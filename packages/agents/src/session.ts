@@ -287,6 +287,8 @@ export interface TurnDeliverable {
   name?: string;
   path: string;
   required: boolean;
+  /** The media type a deliverable that is kept as bytes is declared with (#2534). Absent for text. */
+  mediaType?: string;
 }
 
 /**

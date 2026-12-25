@@ -654,12 +654,16 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           task,
           ...(protectedValues.length || ctx.run.holdsProtectedValue(sent) ? { sensitive: true } : {}),
           ...(protectedValues.length ? { protectedValues } : {}),
-          deliverables: deliverables.map((d) => ({
-            kind: d.kind,
-            ...(d.name ? { name: d.name } : {}),
-            path: d.path,
-            required: d.required,
-          })),
+          deliverables: deliverables.map((d) => {
+            const mediaType = binaryDeliverableType(d.spec, d.path);
+            return {
+              kind: d.kind,
+              ...(d.name ? { name: d.name } : {}),
+              path: d.path,
+              required: d.required,
+              ...(mediaType ? { mediaType } : {}),
+            };
+          }),
           ...(ctx.peerBridge ? { collaboration: ctx.peerBridge } : {}),
         };
         lastTurnContext = turnContext;

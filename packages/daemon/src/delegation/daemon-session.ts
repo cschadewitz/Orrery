@@ -31,7 +31,8 @@
  * - **Artifacts come back** once the remote run succeeds: each of the step's deliverables is
  *   matched to an artifact of the run's own succeeded steps by name (else kind), checked
  *   against the remote's record of it (size and sha256), and written to the deliverable's path
- *   on the agent's host, where the step collects it like any agent's output.
+ *   on the agent's host, where the step collects it like any agent's output. A binary one is read
+ *   in pieces first (#2543, incubating `remote-files`; `bring-binary.ts`).
  * - **Gates are answered only on the delegated run** or a descendant the remote's own run
  *   records tie to it, and every remote call is bounded by the turn's signal and deadline.
  * - **Collaboration is bridged** (#376; experimental `peer-collaboration`). A step in a
@@ -51,6 +52,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import {
+  featureEnabled,
   newId,
   OrreryError,
   RunOriginSchema,
@@ -80,6 +82,7 @@ import {
   ArtifactsGetResultSchema,
   ArtifactsListResultSchema,
   daemonRelation,
+  FILE_METHODS,
   formatProtocolVersion,
   helloOffer,
   HelloResultSchema,
@@ -92,7 +95,9 @@ import {
   type ArtifactView,
   type OpenInputView,
 } from "@orrery/protocol";
+import { bringBinary } from "./bring-binary.js";
 import { RemoteDaemonClient, RemoteFault, RemoteUnreachable } from "./remote-client.js";
+import { RemoteFileInvalid, RemoteFileStalled, type RemoteFileLimits } from "./remote-file.js";
 import {
   delegationKey,
   ReceiptConflict,
@@ -220,6 +225,8 @@ export interface OpenDaemonSessionOptions {
   pollMs?: number;
   /** Per-call limit for remote calls. Default 30 s. */
   callTimeoutMs?: number;
+  /** How long a file being brought over may bring nothing new (#2543). Default 5 min. */
+  fileStallMs?: number;
   /**
    * This daemon's workspace id. With it, each admission states its origin (this workspace,
    * the parent run and the step) to a remote whose `hello.admitFields` lists `origin` (#883).
@@ -289,6 +296,8 @@ function parentOf(path: string): string {
   return at <= 0 ? path.slice(0, 1) : path.slice(0, at);
 }
 
+/** How long a remote that stopped sending is waited for in the middle of a deliverable (#2543). */
+const FILE_STALL_MS = 5 * 60_000;
 /** How long a cancel is read for before it is left to a later session to confirm. */
 const CANCEL_CONFIRM_MS = 30_000;
 /** Refusals of `runs.cancel` that say only that the run is busy right now: send it again. */
@@ -297,6 +306,11 @@ const CANCEL_AGAIN = new Set(["RUN_LEASED_ELSEWHERE", "RUN_STATE", "STORE_LOCK_T
 const MAX_PAGES_PER_ROUND = 50;
 /** How deep a remote input's run may sit below the delegated run. */
 const MAX_CHILD_DEPTH = 8;
+
+/** Whether a daemon sends files (#2534): only when its `hello` lists both methods. */
+export function sendsFiles(hello: { methods?: readonly string[] | undefined }): boolean {
+  return FILE_METHODS.every((m) => hello.methods?.includes(m));
+}
 
 /** The workspace and principal every remote mutation for a receipt is scoped to. */
 /**
@@ -451,6 +465,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
       recordsOrigin(hello),
       takesSensitiveVars(hello),
       takesBridge(hello),
+      sendsFiles(hello),
     );
     await session.sweep();
     return session;
@@ -532,6 +547,8 @@ class DaemonSession implements AgentSession {
   /** The remote run of the turn in flight, for `cancel()`. */
   private current: Turn | undefined;
   private readonly pollMs: number;
+  /** Aborted once the session is closed: a file being brought over ends with it (#2543). */
+  private readonly ending = new AbortController();
 
   constructor(
     private readonly options: OpenDaemonSessionOptions,
@@ -545,6 +562,8 @@ class DaemonSession implements AgentSession {
     private readonly takesSensitive = false,
     /** The remote lists `collaboration` in `hello.admitFields` and serves every bridge method (#376). */
     private readonly bridges = false,
+    /** The remote lists both `files.*` methods in `hello.methods` (#2534). */
+    private readonly sendsFiles = false,
   ) {
     this.id = newId("sess", clock.now());
     this.agentId = options.agent.id;
@@ -584,6 +603,7 @@ class DaemonSession implements AgentSession {
 
   close(): Promise<void> {
     return (this.closing ??= (async () => {
+      this.ending.abort();
       this.client.close();
       try {
         await this.options.transport.close();
@@ -1657,9 +1677,13 @@ class DaemonSession implements AgentSession {
         await this.call("artifacts.get", { artifactId: match.id }, deadline, signal),
       );
       if (got.text === undefined) {
+        const binary = got.omitted?.reason === "binary" && featureEnabled("remote-files");
+        const why = binary ? await this.bring(match, d, deadline, signal) : undefined;
+        if (binary && !why) continue;
         this.note(
           `${this.options.remoteName}: artifact ${match.name} was not brought back (${got.omitted?.reason ?? "no text"}).`,
         );
+        if (why) this.note(why);
         continue;
       }
       const mismatch = artifactMismatch(match, got.artifact, got.text, got.redacted);
@@ -1672,6 +1696,65 @@ class DaemonSession implements AgentSession {
       await this.options.host.fs.mkdirp(parentOf(d.path));
       await this.options.host.fs.writeFile(d.path, got.text);
     }
+  }
+
+  /** One binary deliverable (`bring-binary.ts`, #2543): brought back, or the sentence that says why not. */
+  private async bring(
+    artifact: ArtifactView,
+    deliverable: TurnDeliverable,
+    deadline: number,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    const { profile, remoteName, transport, host } = this.options;
+    try {
+      return await bringBinary({
+        call: (method, params, options) => this.client.call(method, params, options),
+        sendsFiles: this.sendsFiles,
+        artifact,
+        deliverable,
+        fs: host.fs,
+        remoteName,
+        profile,
+        limits: this.fileLimits(this.options.fileStallMs ?? FILE_STALL_MS, deadline, signal),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      const details = { profile, artifactId: artifact.id };
+      if (error instanceof RemoteFileInvalid)
+        throw new OrreryError(
+          "AGENT_PROTOCOL",
+          `the remote daemon's copy of artifact ${artifact.name} does not match its record (${error.message})`,
+          details,
+        );
+      if (error instanceof RemoteFileStalled)
+        throw this.clock.now() >= deadline
+          ? new OrreryError(
+              "STEP_TIMEOUT",
+              `artifact ${artifact.name} did not come from ${remoteName} within the turn timeout`,
+              details,
+            )
+          : new OrreryError(
+              "AGENT_TRANSPORT",
+              `${remoteName} stopped sending artifact ${artifact.name}. The remote run is finished; a retry of this step brings its files over again.`,
+              details,
+            );
+      if (error instanceof RemoteFault || error instanceof RemoteUnreachable) throw classify(profile, transport, error);
+      if (this.ending.signal.aborted)
+        throw new OrreryError("AGENT_TRANSPORT", `the session on ${remoteName} was closed`, details);
+      throw error;
+    }
+  }
+
+  /** What ends a file read from the remote: `signal`, this session's end, `deadline`, and a remote gone quiet. */
+  private fileLimits(stallMs: number, deadline: number, signal: AbortSignal | undefined): RemoteFileLimits {
+    return {
+      signal: signal ? AbortSignal.any([signal, this.ending.signal]) : this.ending.signal,
+      deadline: Date.now() + (deadline - this.clock.now()),
+      stallMs,
+      callMs: this.options.callTimeoutMs ?? 30_000,
+      retryMs: this.pollMs,
+      lost: () => this.options.transport.failed() !== undefined,
+    };
   }
 
   /** A read that may be repeated: retried across a lost connection until the deadline. */
