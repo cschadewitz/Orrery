@@ -107,9 +107,10 @@ const pieces =
     " ",
   );
 
-const paths = "a.yaml .a.yaml workflows/a.yaml workflows/.x/a.yaml workflows/a/b/a.yaml a/b/nested/1/b/ ./a/../a.yaml /a/b/a.yaml a//b/ . ..".split(
-  " ",
-);
+const paths =
+  "a.yaml .a.yaml workflows/a.yaml workflows/.x/a.yaml workflows/a/b/a.yaml a/b/nested/1/b/ ./a/../a.yaml /a/b/a.yaml a//b/ . ..".split(
+    " ",
+  );
 
 export default {
   tree: { run: () => ({ files: TREE, links: LINKS }), cases: [{ name: "files and links" }] },
@@ -126,14 +127,13 @@ export default {
         yield { input: [pattern] };
       }
     },
-  },  // `path.posix.matchesGlob`, which the configuration's authoring checks use.
+  }, // `path.posix.matchesGlob`, which the configuration's authoring checks use.
   match: {
     run: ({ path, pattern }) => posix.matchesGlob(path, pattern),
     *cases({ random }) {
       const pick = (list) => list[Math.floor(random() * list.length)];
       for (const patterns of written.slice(0, 48))
-        for (const pattern of patterns)
-          if (!pattern.includes("$DIR")) yield { input: { path: pick(paths), pattern } };
+        for (const pattern of patterns) if (!pattern.includes("$DIR")) yield { input: { path: pick(paths), pattern } };
       for (let i = 0; i < 400; i++) {
         let pattern = "";
         for (let k = 1 + Math.floor(random() * 7); k > 0; k--) pattern += pick(pieces);
