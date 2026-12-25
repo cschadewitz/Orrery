@@ -54,6 +54,8 @@
     "packages/daemon/native-probe/**/*.ts",
     "docs/preparation/tool-execution-guards/contract.ts",
     "examples/**/*.ts",
+    // Types for a script tests import; ESLint finds it only when named (`*.ts` does not match `.mts`).
+    "tools/coordinator-topology/daemon-row.d.mts",
     "vitest.config.ts",
     "vitest.renderer.config.ts",
     "vitest.global-setup.ts",
