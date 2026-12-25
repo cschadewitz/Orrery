@@ -54,7 +54,9 @@ export type OperatorDiscovery = z.infer<typeof OperatorDiscoverySchema>;
 /**
  * Methods added after protocol 2.36, which `operations` leaves out so a client from before 2.37
  * can still parse discovery for a full grant (its schema caps the list at 100). Every new method
- * goes here; a test fails when the legacy list for a full grant would pass 100.
+ * goes here, behind a flag or not: one that is missing makes discovery fail for an owner, and the
+ * app cannot connect without it. `packages/cli/test/discovery-every-flag.test.ts` starts a daemon
+ * with every flag on and fails when the legacy list differs from the one with every flag off.
  */
 export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "templates.delete",
@@ -158,6 +160,43 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "ui.feedback.list",
   "ui.feedback.add",
   "ui.feedback.resolve",
+  // Peer collaboration (#373, experimental flag `peer-collaboration`): an operator's reads and
+  // steering, and the delegation bridge's calls.
+  "peers.participants.list",
+  "peers.messages.list",
+  "peers.messages.get",
+  "peers.messages.cancel",
+  "peers.steer",
+  "peers.bridge.participants",
+  "peers.bridge.mirror",
+  "peers.bridge.closeMirror",
+  "peers.bridge.claim",
+  "peers.bridge.confirm",
+  "peers.bridge.release",
+  "peers.bridge.send",
+  "peers.bridge.counterparts",
+  // Hooks (experimental flag `hooks`).
+  "hooks.list",
+  "hooks.get",
+  "hooks.trust",
+  "hooks.revoke",
+  "hooks.test",
+  "hooks.deliveries.list",
+  "hooks.deliveries.retry",
+  // Paired devices, the owner's side (incubating flag `mobile-companion`).
+  "devices.pairBegin",
+  "devices.pairConfirm",
+  "devices.list",
+  "devices.rename",
+  "devices.revoke",
+  "devices.setPolicy",
+  "devices.setMode",
+  // Feedback triggers and their intake (experimental flag `feedback-triggers`).
+  "triggers.list",
+  "triggers.get",
+  "triggers.setEnabled",
+  "intake.list",
+  "intake.get",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
