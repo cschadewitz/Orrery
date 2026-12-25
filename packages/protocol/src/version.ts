@@ -1197,6 +1197,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
+ * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
+ * what a file is (its name, media type, size and the hash of the version it would be sent as), or
+ * why it is not sent. `files.read` answers one piece of at most 1 MiB, base64, of exactly the
+ * version named by that hash; any other is refused with the new code `FILE_CHANGED`. A file is
+ * named by a `FileRef`, a union by `kind`, and the one kind here is `artifact`; a daemon refuses a
+ * kind it does not know as invalid params. A client learns that a daemon has the two from
+ * `hello.methods`, never from the minor. 2.180-2.192 belong to other changes, so a daemon at 2.193
+ * does not by that alone have them. An addition.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a

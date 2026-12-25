@@ -43,6 +43,7 @@ function countingStores(): { stores: Stores; counts: Counts } {
       get: (id) => base.artifacts.get(id),
       list: (q) => base.artifacts.list(q),
       bytes: (id) => base.artifacts.bytes(id),
+      bodyIdentity: (a) => base.artifacts.bodyIdentity(a),
       content: (id) => {
         counts.content++;
         return base.artifacts.content(id);
@@ -72,6 +73,7 @@ function breakableStores(): { stores: Stores; broken: Set<string> } {
         return base.artifacts.content(id);
       },
       bytes: (id) => base.artifacts.bytes(id),
+      bodyIdentity: (a) => base.artifacts.bodyIdentity(a),
     },
   };
   return { stores, broken };
