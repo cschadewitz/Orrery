@@ -122,7 +122,6 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     return daemon;
   };
 
-  const made = join(workspace, "auth", "dashboard-lan.cert.pem");
   const daemon = await open(["--dashboard-name", "orrery.lan", "--dashboard-name", "Box.Example"]);
   await cli(["dashboard", "status"]);
   await cli(["dashboard", "status", "--json"]);
