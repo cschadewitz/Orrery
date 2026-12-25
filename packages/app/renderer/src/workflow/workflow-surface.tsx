@@ -14,7 +14,9 @@
  * - **With a run overlaid, the graph is the one that run started on.** A run is pinned to its
  *   workflow version and Orrery keeps that definition (#179), so the viewer draws it and not the
  *   file as it is now, and draws nothing until it has it. When the version on disk is another
- *   one the header carries the `◷ pinned` chip and a caption names both. When the daemon has no
+ *   one the header carries the `◷ pinned` chip and a caption names both. When it is the same one
+ *   the caption claims the version only: the daemon may have answered from the file, which can be
+ *   edited without a new version, and its answer does not say. When the daemon has no
  *   copy of the run's version the definition on disk is drawn and the caption says that instead:
  *   a chip on its own would leave a person believing they were looking at what ran.
  * - **The overlay picker lists runs of this workflow, filtered here.** `runs.list` has no
@@ -107,7 +109,7 @@ export function WorkflowSurface({
 
   /** The definition on disk, which is what Edit and Launch act on. */
   const workflow = state.phase === "ready" ? state.workflow : undefined;
-  /** The definition the overlaid run started on, when the daemon has it. */
+  /** The definition at the version the overlaid run recorded, when the daemon has it. */
   const ran = runDefinition?.phase === "ready" ? runDefinition.workflow : undefined;
   /** What this screen is of: the run's own version while viewing one, else the file. */
   const shown = editing ? workflow : (ran ?? workflow);
@@ -368,8 +370,8 @@ const isVersionMissing = (error: ProtocolError): boolean =>
   error.code === "WORKFLOW_VERSION_NOT_FOUND" || error.code === "WORKFLOW_NOT_FOUND";
 
 /**
- * Which definition is on screen, in words, whenever "the one the run started on, which is also
- * the one on disk" is not the whole answer.
+ * Which definition is on screen, in words, whenever a run is overlaid. Every sentence about the
+ * run's graph is about its version: the daemon's answer does not prove more than that.
  */
 function noteOnGraph({
   state,
@@ -390,9 +392,10 @@ function noteOnGraph({
       return state.error.code === "WORKFLOW_NOT_FOUND"
         ? `${drawn} started on. No definition is on disk.`
         : `${drawn} started on. The definition on disk could not be read: ${state.error.code}.`;
-    return pinned && state.phase === "ready"
+    if (state.phase !== "ready") return undefined;
+    return pinned
       ? `${drawn} is pinned to. The definition on disk is v${state.workflow.version}.`
-      : undefined;
+      : `The graph drawn matches this run's version, v${runDefinition.workflow.version}. If the file was edited without a new version, it may differ from what ran.`;
   }
   if (!overlay || state.phase !== "ready") return undefined;
   if (foreign) return "That run did not run this workflow, so its path is not drawn.";

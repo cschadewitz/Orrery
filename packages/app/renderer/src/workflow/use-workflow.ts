@@ -21,7 +21,9 @@
  *   it is the version on disk, whose file may have been edited without a new version. It is read
  *   once: what a run started on does not change. When the daemon has no copy (a run from before
  *   versions were kept) the feed says so and the viewer says which definition it drew instead,
- *   because presenting another graph as the run's would be inventing one (rule 12).
+ *   because presenting another graph as the run's would be inventing one (rule 12). An answer
+ *   proves the version and not the content: without a kept copy the daemon answers from the file
+ *   when it is at that version, and does not say which it used, so the viewer claims no more.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { ProtocolError, RunSummaryView, RunTraversalView, WorkflowView } from "@orrery/protocol";
@@ -55,7 +57,7 @@ export interface WorkflowOverlay {
 }
 
 /**
- * The definition the overlaid run started on. `unavailable` with an `error` is a read the daemon
+ * The definition at the version the overlaid run recorded. `unavailable` with an `error` is a read the daemon
  * refused; without one there was nothing to ask for: a dry run's version names a draft, never a
  * definition the daemon serves (#183), and a run of another workflow has no version of this one.
  */
@@ -65,7 +67,7 @@ export type RunDefinition =
 export interface WorkflowFeed {
   /** The definition on disk. */
   state: WorkflowState;
-  /** The definition the overlaid run started on. Undefined when no run is asked for. */
+  /** The definition at the version the overlaid run recorded. Undefined when no run is asked for. */
   runDefinition: RunDefinition | undefined;
   /** The overlaid run, once it has answered. Undefined while loading and when none is asked for. */
   overlay: WorkflowOverlay | undefined;

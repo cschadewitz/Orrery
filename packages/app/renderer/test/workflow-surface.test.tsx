@@ -342,6 +342,33 @@ describe("a run overlaid", () => {
     expect(fake.calls.filter((c) => c.method === "workflows.get").map((c) => c.params)).toEqual([{ id: "sdlc" }]);
   });
 
+  it("claims only the version when the daemon may have answered from an edited file", async () => {
+    // No kept copy: the daemon answers the run's v2 from the file, which is still v2 but was
+    // edited since (`announce` renamed). Its answer is a success and looks like any other.
+    const edited: WorkflowView = {
+      ...SDLC_V2,
+      pinned: false,
+      nodes: SDLC_V2.nodes.map((node) => (node.id === "announce" ? { ...node, name: "Tell everyone" } : node)),
+    };
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    fake.script({
+      "workflows.get": () => ({ ok: true, result: { workflow: edited, asOf: "2026-03-01T09:00:00.000Z" } }),
+    });
+    h = harness();
+    teardown.push(h.dispose);
+    renderChrome(h);
+    const canvas = await screen.findByRole("listbox", { name: /graph$/ });
+    expect(named(canvas, "announce").getAttribute("aria-label")).toContain("Tell everyone");
+    expect(
+      screen.getByText(
+        "The graph drawn matches this run's version, v2. If the file was edited without a new version, it may differ from what ran.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/version this run (started on|is pinned to)/)).toBeNull();
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
+  });
+
   it("does not claim a pin when the run is on the version on disk", async () => {
     await open("orrery://workflow/sdlc-item?run=run-child-ok");
     await waitFor(() => expect(screen.getByText(/overlaid/)).toBeTruthy());

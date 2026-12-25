@@ -248,14 +248,17 @@ and the two things a reader of this file would otherwise get wrong:
   graph has its own `start` and its own layers, and drawing it inside its container would
   move every node around it.
 - **A run is drawn on the version it started on, and a pinned one says so twice.** With a run
-  overlaid the viewer asks for the run's recorded version and draws that graph, never the file
-  as it is now, and draws nothing until it has it. When the version on disk is another one the
-  `◷ pinned` chip is in the object header and a caption on the control rail names both: "The
-  graph drawn is v2, the version this run is pinned to. The definition on disk is v3." A run
-  whose workflow has no file any more still draws, without **Edit** and **Launch this workflow**.
-  When the daemon has no copy of the version (a run from before v0.6.0) the definition on disk is
-  drawn and the caption says so: "This run is pinned to v2, and the daemon has no copy of that
-  version. The graph drawn is v3, the definition on disk."
+  overlaid the viewer asks for the run's recorded version and draws nothing until it has an
+  answer. When the version on disk is another one the `◷ pinned` chip is in the object header and
+  a caption on the control rail names both: "The graph drawn is v2, the version this run is pinned
+  to. The definition on disk is v3." When it is the same one the caption claims the version and no
+  more, because the daemon answers from the file when it kept no copy and does not say which it
+  used: "The graph drawn matches this run's version, v3. If the file was edited without a new
+  version, it may differ from what ran." A run whose workflow has no file any more still draws,
+  without **Edit** and **Launch this workflow**. When the daemon has no copy of the version (a run
+  from before v0.6.0) the definition on disk is drawn and the caption says so: "This run is pinned
+  to v2, and the daemon has no copy of that version. The graph drawn is v3, the definition on
+  disk."
 - **The run header carries the version, and not the chip.** `Crumb.version` (#177) prints
   `ai-sdlc v11` on the run crumb, from the `workflowVersion` the run recorded — that is the
   "shown wherever a run's workflow is named" above, on the run header. The `◷ pinned` chip is
