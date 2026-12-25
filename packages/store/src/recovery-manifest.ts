@@ -1,5 +1,6 @@
 /** Strict local engineering inventory envelope; parsing grants no recovery capability. */
 import { z } from "zod";
+import { inStoreAgentArea } from "./store-agent-areas.js";
 
 export const RECOVERY_REASONS = [
   "MANIFEST_INVALID",
@@ -44,7 +45,8 @@ export const RECOVERY_LIMITS = Object.freeze({
   maxManifestBytes: 8 * 1024 * 1024,
 });
 export type RecoveryLimits = { -readonly [Key in keyof typeof RECOVERY_LIMITS]: number };
-export const STORE_COMPONENTS = {
+/** Components every manifest declares, whatever its version. */
+const STORE_COMPONENTS_V1 = {
   runs: ["runs"],
   artifacts: ["artifacts"],
   "artifact-index": ["artifacts/index.jsonl"],
@@ -69,6 +71,55 @@ export const STORE_COMPONENTS = {
   "continuation-locators": ["continuation-locators"],
   "workspace-identity": ["workspace-identity", "workspace-identity/id", ".workspace-identified"],
 } as const;
+/** Durable locations the inventory learned with manifest version 2 (#2429). */
+const STORE_COMPONENTS_V2 = {
+  "store-format": ["store-format.json"],
+  "sqlite-metadata": ["metadata.sqlite"],
+  // Committed transactions stay here until a checkpoint: never a cache.
+  "sqlite-metadata-wal": ["metadata.sqlite-wal"],
+  "sqlite-legacy-workflows": ["workflows.sqlite"],
+  coordinator: ["coordinator"],
+  "ui-views": ["ui-views"],
+  peers: ["peers"],
+  "hook-trust": ["hooks"],
+  "hook-journal": ["hook-journal"],
+  "hook-effects": ["hook-effects"],
+  "hook-mcp-effects": ["hook-mcp-effects"],
+  memory: ["memory"],
+  "feedback-intake": ["intake"],
+  "feedback-intake-payloads": ["intake-payloads"],
+  "feedback-lanes": ["feedback"],
+  "feedback-effects": ["effects"],
+  delegations: ["delegations"],
+  "judge-budget": ["review-judge"],
+  "tool-call-diagnostics": ["diagnostics"],
+  "model-fallback-offer": ["claude-sdk-model-fallback-offer.json"],
+  "agent-work": ["work"],
+  "agent-program": ["program"],
+} as const;
+/** Every durable location of a store. A new one is added here, or to {@link STORE_NOT_DURABLE}. */
+export const STORE_COMPONENTS = { ...STORE_COMPONENTS_V1, ...STORE_COMPONENTS_V2 } as const;
+/** Components a version 1 manifest cannot declare: it predates them. */
+export const COMPONENTS_SINCE_V2: ReadonlySet<string> = new Set(Object.keys(STORE_COMPONENTS_V2));
+/** What a store root may hold that no backup needs, and why. */
+export const STORE_NOT_DURABLE: Readonly<Record<string, string>> = Object.freeze({
+  "format-backups": "copies of this store",
+  ".store-writers": "which processes have the store open now",
+  ".store-switch.json": "a format switch in progress",
+  ".sqlite-switch": "the journal of a switch in progress; the next start finishes or undoes it",
+  "update-handoff.json": "the desktop updater's one-time handoff",
+  "metadata.sqlite-shm": "SQLite rebuilds it from the write-ahead log",
+});
+/**
+ * Whether an entry is left out by decision: a name in {@link STORE_NOT_DURABLE}, or one of
+ * Orrery's own locks. A `.lock` name in an agent's area is that agent's file, not a lock.
+ */
+export function storeEntryNotDurable(path: string): boolean {
+  const parts = path.split("/");
+  if (Object.hasOwn(STORE_NOT_DURABLE, parts[0]!)) return true;
+  if (parts[0]!.startsWith(".orca-update-window")) return true; // rename-keep: update window files of the protocol guard
+  return !inStoreAgentArea(path) && parts.some((part) => part.endsWith(".lock"));
+}
 export const REQUIRED_COMPONENTS = {
   store: Object.keys(STORE_COMPONENTS),
   app: ["preferences", "admission-intents"],
@@ -140,7 +191,8 @@ export const RecoveryRootSchema = z.strictObject({
   access,
 });
 export const RecoveryManifestSchema = z.strictObject({
-  version: z.literal(1),
+  /** 2 since the inventory covers every durable store location (#2429); 1 is still read. */
+  version: z.union([z.literal(1), z.literal(2)]),
   candidateRef: candidate,
   roots: z.array(RecoveryRootSchema).min(1).max(RECOVERY_LIMITS.maxRoots),
   references: z.array(RecoveryReferenceSchema).max(RECOVERY_LIMITS.maxReferences),

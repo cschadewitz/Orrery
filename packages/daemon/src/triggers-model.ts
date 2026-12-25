@@ -1,5 +1,5 @@
 /**
- * Feedback triggers' daemon reads (#1852, protocol 2.79; incubating flag `feedback-triggers`).
+ * Feedback triggers' daemon reads (#1852, protocol 2.79; experimental flag `feedback-triggers`).
  *
  * `triggers.list` and `triggers.get` are answered from a `TriggersReadSource`: a read-only view of
  * the binding store, the lane store, the effect outbox, the intake journal's counts and the

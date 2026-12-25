@@ -1,5 +1,5 @@
 /**
- * The `address-feedback` workflow's command, snapshot and candidate nodes (#1852, #453; incubating
+ * The `address-feedback` workflow's command, snapshot and candidate nodes (#1852, #453; experimental
  * flag `feedback-triggers`). Design: docs/feedback-triggers.md, "Execution".
  *
  * - `custom:feedback-commands` runs the binding's own `prepare` or `verify` vectors as command
@@ -57,7 +57,7 @@
  * is at `v: 2` because of this: a reader that knows only `v: 1` refuses it (C6b's evidence reader
  * then holds the push, `no-candidate`), and a publisher must refuse a provisional candidate. The
  * verify checkout is out of reach of the agent's own sandbox only while no writable root the
- * agent's configuration names contains it. Incubating, not a certified guard.
+ * agent's configuration names contains it. Experimental, not a certified guard.
  */
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";

@@ -97,10 +97,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "feedback-triggers",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1852,
     summary:
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+    warning:
+      "Feedback triggers are experimental. Once you enroll a GitHub repository, a review from a reviewer you named starts an agent run with nobody watching, and Orrery can push the result to that pull request's own branch and post one comment, with the tokens you gave it. It never merges and never forces a push. Your verify commands run code the agent just edited. The agent's sandbox and the verify sandbox are not certified guards. It needs a Linux daemon and the experimental codex-app-server flag, and it pushes only with sealed verify set (feedbackTriggers.verifyIsolation).",
   },
   {
     name: "hooks",

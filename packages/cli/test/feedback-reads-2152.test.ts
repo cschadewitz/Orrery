@@ -15,7 +15,7 @@ import { feedbackReads, triggerSourceHealth } from "../src/feedback-reads.js";
 import { BINDING_ID, createFeedbackWorld, openFeedbackDaemon } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();

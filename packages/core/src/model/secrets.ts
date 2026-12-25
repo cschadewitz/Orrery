@@ -56,7 +56,7 @@ const binding = {
   destination: z.string().min(1).optional(),
   /**
    * What a pinned value is for. Absent on a pinned secret means `review-judge`, as before this
-   * field. `feedback-source` and `feedback-publisher` (#1852, incubating) are the read and the
+   * field. `feedback-source` and `feedback-publisher` (#1852, experimental) are the read and the
    * publish token of a feedback trigger, used only by Orrery's own GitHub client for the
    * principal a grant names. A grant for one purpose never covers another, and no secret has two.
    * Only with `destination`. A release from before this field refuses a config that sets it.

@@ -290,6 +290,50 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect((await journal.events(REPO)).map((e) => e.event.nativeId)).toEqual([1, 2]);
     });
 
+    it("appends nothing for a scan that read what the last checkpoint says, and still checks the writer", async () => {
+      const b = await create();
+      const journal = journalOf(b);
+      const other = "b".repeat(40);
+      const scan = {
+        repositoryId: REPO,
+        bindingId: "b1",
+        completedAt: b.clock.isoNow(),
+        prs: [
+          { number: 7, headSha: SHA },
+          { number: 8, headSha: SHA },
+        ],
+      };
+      const mine = await journal.acquireFence(REPO, "daemon-a");
+      const one = await journal.writeCheckpoint(scan, 0, { fence: mine });
+      const { nextSeq } = await journal.state(REPO);
+      // Later scans of the same heads, in any order: the stored checkpoint, and not one more record.
+      const later = { ...scan, completedAt: "2027-01-01T00:00:00.000Z", prs: [...scan.prs].reverse() };
+      for (let i = 0; i < 3; i++) expect(await journalOf(b).writeCheckpoint(later, 1, { fence: mine })).toEqual(one);
+      expect(await journal.state(REPO)).toMatchObject({ generation: 1, nextSeq });
+      // It is authorized like a write: the fence, then the guard.
+      const guard = () => {
+        throw new Error("lease lost");
+      };
+      await expect(journal.writeCheckpoint(later, 1, { fence: mine, guard })).rejects.toThrow("lease lost");
+      const theirs = await journal.acquireFence(REPO, "daemon-b");
+      await expect(journal.writeCheckpoint(later, 1, { fence: mine })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+      });
+      // A moved head, a pull request gone, and another binding are each a checkpoint of their own.
+      const fence = theirs;
+      const moved = { ...scan, prs: [scan.prs[0]!, { number: 8, headSha: other }] };
+      expect(await journal.writeCheckpoint(moved, 1, { fence })).toMatchObject({ generation: 2 });
+      const gone = { ...scan, prs: [scan.prs[0]!] };
+      expect(await journal.writeCheckpoint(gone, 2, { fence })).toMatchObject({ generation: 3 });
+      expect(await journal.writeCheckpoint({ ...gone, bindingId: "b2" }, 3, { fence })).toMatchObject({
+        generation: 4,
+      });
+      // Back to heads an earlier checkpoint had is a change from the last one.
+      expect(await journal.writeCheckpoint(scan, 4, { fence })).toMatchObject({ generation: 5 });
+      // A writer that read an older generation is refused, whatever it read.
+      await expect(journal.writeCheckpoint(scan, 1, { fence })).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    });
+
     it("lets exactly one of two writers that read the same generation write the next checkpoint", async () => {
       const b = await create();
       const scan = (n: number) => ({

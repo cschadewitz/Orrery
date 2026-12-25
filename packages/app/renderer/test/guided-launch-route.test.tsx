@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Real shell routing, persistent drafts, permission review and exact protected recovery wiring. */
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { OrreryBridge } from "../../src/bridge.js";
 import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
@@ -8,6 +8,11 @@ import type { LaunchReview, RetainedLaunch } from "../../src/configuration-launc
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import type { DiagnosticsStatus } from "../../src/diagnostics-contract.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_TASK } from "../../src/first-run-sample.js";
+import { App } from "../src/App.js";
+import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
+import type { LaunchDraft } from "../src/guided-launch/contracts.js";
+import { draftHasEdits } from "../src/guided-launch/launch-context.js";
+import { CONFIGURED_ROOT } from "../src/guided-launch/production-bindings.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
 import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
@@ -39,6 +44,7 @@ function setup({
   choices = false,
   requestInput = false,
   another = false,
+  boundary = false,
   remote = false,
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
@@ -271,7 +277,15 @@ function setup({
   teardown.push(fake.install());
   const h = harness("darwin", bridge.preferences);
   teardown.push(h.dispose);
-  renderChrome(h);
+  if (boundary)
+    render(
+      <h.Providers>
+        <ConnectionBoundary bridge={bridge.daemonConnection}>
+          <App />
+        </ConnectionBoundary>
+      </h.Providers>,
+    );
+  else renderChrome(h);
   return {
     fake,
     h,
@@ -493,6 +507,63 @@ describe("mounted guided launch route", () => {
     expect(screen.getByRole("heading", { name: "Launch work" })).toBeTruthy();
     expect(f.diagnostics.setEnabled).not.toHaveBeenCalled();
     expect(f.diagnostics.prepareExport).not.toHaveBeenCalled();
+  });
+  it.each<[string, () => void]>([
+    ["only opened", () => {}],
+    [
+      "opened with a workflow chosen",
+      () => {
+        fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: /Safe fixture/ }));
+      },
+    ],
+    [
+      "opened with new work started",
+      () => fireEvent.click(screen.getByRole("button", { name: "Start explicit new work" })),
+    ],
+  ])("reconnects after a server restart without a question when the form was %s (#2426)", async (_, touch) => {
+    const f = setup({ boundary: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    await screen.findByRole("button", { name: "Workflow" });
+    touch();
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    await waitFor(() => expect(activate).toHaveBeenCalledWith(2));
+    expect(screen.queryByRole("dialog", { name: "Daemon changed" })).toBeNull();
+  });
+  it("asks before a server restart discards a launch form with real edits (#2426)", async () => {
+    const f = setup({ boundary: true });
+    await enter();
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it("keeps a deliberately chosen launch mode until the person discards it (#2426)", async () => {
+    const f = setup({ boundary: true });
+    await openLaunch();
+    fireEvent.click(await screen.findByRole("button", { name: "Launch mode" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Submit a Request" }));
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
+    expect(screen.getByLabelText(/^Request title/)).toBeTruthy();
+    expect(activate).not.toHaveBeenCalled();
+  });
+  // The app offers one workspace root today, so another cannot be picked in the mounted form.
+  it("counts another workspace root as an edit, and the starting mode, root and workflow as none (#2426)", () => {
+    const draft = {
+      mode: "direct",
+      rootId: CONFIGURED_ROOT,
+      workflowId: "safe-fixture",
+      vars: {},
+      title: "",
+      body: "",
+    };
+    expect(draftHasEdits(draft as LaunchDraft, {})).toBe(false);
+    expect(draftHasEdits({ ...draft, rootId: "other-project" } as LaunchDraft, {})).toBe(true);
   });
   it("binds Request title/body to the guarded Request command and navigates from its distinct accepted receipt", async () => {
     const f = setup();

@@ -75,7 +75,7 @@ export const PERMISSIONS = [
    * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
    */
   "coordinator.use",
-  /** Feedback trigger reads (#1852, incubating flag `feedback-triggers`): triggers.list/get and triggers.changed. */
+  /** Feedback trigger reads (#1852, experimental flag `feedback-triggers`): triggers.list/get and triggers.changed. */
   "triggers.read",
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
@@ -379,7 +379,7 @@ export const SecretGrantSchema = z.union([
 export type SecretGrant = z.infer<typeof SecretGrantSchema>;
 
 /**
- * The feedback-trigger tokens (#1852, incubating) a principal may have Orrery read for it: each
+ * The feedback-trigger tokens (#1852, experimental) a principal may have Orrery read for it: each
  * entry one secret, pinned to one destination for one purpose (`feedback-source` to read the
  * provider, `feedback-publisher` to publish), on one host with its endpoint binding, read from one
  * source (`secretSourceBinding`). There is no wildcard, and `secrets: "*"` does not cover these

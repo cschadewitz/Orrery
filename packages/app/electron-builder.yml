@@ -69,7 +69,7 @@ extraResources:
       - "package.json"
   # Starters (#1377): the standard workflows New workflow can start from, and the prompt
   # templates they use. This build's own files, read by the main process (workflow-starters.ts).
-  # `address-feedback.yaml` is not a starter: it ships for feedback triggers (incubating, #1852),
+  # `address-feedback.yaml` is not a starter: it ships for feedback triggers (experimental, #1852),
   # whose workspace config names it (docs/feedback-triggers.md, "Setting up a host"; #2325).
   - from: ../../workflows
     to: starters/workflows

@@ -229,7 +229,7 @@ describe("experimental opt-ins in the configuration", () => {
       "claude-agent-sdk": true,
     });
     expect(parseOrreryConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrreryConfig({ experimental: { "feedback-triggers": true } })).toThrow(
+    expect(() => parseOrreryConfig({ experimental: { "docker-images": true } })).toThrow(
       /incubating, not experimental/,
     );
     expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
@@ -263,8 +263,8 @@ describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
     expect(featureChoice("tailnet-hosts", { env: {} })).toBe(false);
     expect(() => featureChoice("tailnet-host", { env: {} })).toThrow(/unknown feature flag/);
-    setProcessOptIns({ "feedback-triggers": true });
-    expect(featureEnabled("feedback-triggers", { env: {} })).toBe(false);
+    setProcessOptIns({ "docker-images": true });
+    expect(featureEnabled("docker-images", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
   });
 });
