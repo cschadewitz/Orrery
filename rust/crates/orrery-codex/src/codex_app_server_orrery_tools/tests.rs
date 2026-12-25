@@ -286,7 +286,13 @@ fn every_refusal_is_the_typescripts() {
                 step::NO_DELIVERABLES,
                 step::FAILED,
             ],
-            _ => &[tool::OFF, tool::READ_OFF, tool::OTHER_THREAD, tool::UNKNOWN],
+            _ => &[
+                tool::OFF,
+                tool::READ_OFF,
+                tool::MEMORY_OFF,
+                tool::OTHER_THREAD,
+                tool::UNKNOWN,
+            ],
         };
         Answer::json(&texts)
     });
