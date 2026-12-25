@@ -34,13 +34,16 @@ public struct LiveDependencies: Sendable {
     public var confirmKeys: (any DeviceKeyStore)?
     /// Where a confirmed command waits until it is seen settled; nil sends no commands.
     public var pendingCommands: (any PendingCommandStore)?
+    /// A run's files (#2548), or nil where none are fetched.
+    public var files: FileDependencies?
 
     public init(
         vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore, http: any HTTPExchanging,
         sockets: (any SocketConnecting)?, device: DeviceDescription, clock: TransportClock = .system,
         push: PushDependencies? = nil, confirmKeys: (any DeviceKeyStore)? = nil,
-        pendingCommands: (any PendingCommandStore)? = nil
+        pendingCommands: (any PendingCommandStore)? = nil, files: FileDependencies? = nil
     ) {
+        self.files = files
         self.confirmKeys = confirmKeys
         self.pendingCommands = pendingCommands
         self.vault = vault
@@ -51,6 +54,20 @@ public struct LiveDependencies: Sendable {
         self.device = device
         self.clock = clock
         self.push = push
+    }
+}
+
+/// What a run's files need from the platform (#2548).
+public struct FileDependencies: Sendable {
+    public var cache: FileCache
+    /// Takes replies of ``FileFetcher/replyBytes`` and stops when the screen goes away.
+    public var http: any HTTPExchanging
+    public var cost: any NetworkCostSource
+
+    public init(cache: FileCache, http: any HTTPExchanging, cost: any NetworkCostSource) {
+        self.cache = cache
+        self.http = http
+        self.cost = cost
     }
 }
 
@@ -89,6 +106,9 @@ public final class LiveCompanionModel {
     /// Answering and cancelling for the session in use (#476).
     public private(set) var commands: CommandController?
     private var runner: CommandRunner?
+    /// The files of the session in use (#2548).
+    public private(set) var files: FileAccess?
+    private var fetcher: FileFetcher?
 
     private let dependencies: LiveDependencies
     private let lifecycle: CompanionLifecycle
@@ -103,7 +123,8 @@ public final class LiveCompanionModel {
         self.dependencies = dependencies
         self.lifecycle = CompanionLifecycle(
             vault: dependencies.vault, keys: dependencies.keys, cache: dependencies.cache,
-            confirmKeys: dependencies.confirmKeys, pendingCommands: dependencies.pendingCommands)
+            confirmKeys: dependencies.confirmKeys, pendingCommands: dependencies.pendingCommands,
+            files: dependencies.files?.cache)
         let clock = dependencies.clock
         self.pushLifecycle = dependencies.push.map {
             PushLifecycle(registrar: PushRegistrar(http: dependencies.http, store: $0.store, wall: { clock.wall() }))
@@ -131,6 +152,7 @@ public final class LiveCompanionModel {
             pushLifecycle?.replace(try? dependencies.vault.load())
             driver = nil
             endCommands()
+            endFiles()
             lifecycle.forget()
             let flow = PairingFlow(
                 payload: payload, http: dependencies.http, keys: dependencies.keys, vault: dependencies.vault,
@@ -187,6 +209,7 @@ public final class LiveCompanionModel {
         }
         self.driver = driver
         startCommands(enrollment)
+        startFiles(enrollment)
         pushLifecycle?.adopt(enrollment)
         screen = .session(CompanionSnapshot())
         Task {
@@ -218,9 +241,28 @@ public final class LiveCompanionModel {
         runner = nil
     }
 
+    /// Fetching for this enrollment, into a cache opened for it alone. Without the cache there are
+    /// no previews, only names.
+    private func startFiles(_ enrollment: StoredEnrollment) {
+        endFiles()
+        guard let needs = dependencies.files, (try? needs.cache.open(enrollmentId: enrollment.enrollmentId)) != nil,
+            let fetcher = try? FileFetcher(
+                enrollment: enrollment, http: needs.http, cache: needs.cache, cost: needs.cost, clock: dependencies.clock)
+        else { return }
+        self.fetcher = fetcher
+        files = FileAccess(service: fetcher, onRevoked: { [weak self] in self?.retry() })
+    }
+
+    private func endFiles() {
+        files = nil
+        fetcher = nil
+    }
+
     private func showSession(_ snapshot: CompanionSnapshot) {
         guard driver != nil else { return }
         screen = .session(snapshot)
+        // The owner took back the right to a run's files: remove the ones this phone has.
+        if snapshot.session != nil, FileRights.of(snapshot.session?.data) != .contents { try? dependencies.files?.cache.clear() }
         if let count = AlertsModel.badge(snapshot), count != badge {
             badge = count
             setBadge(count)
@@ -231,6 +273,7 @@ public final class LiveCompanionModel {
         guard let phase = lifecycle.phase(after: terminal) else { return }
         driver = nil
         endCommands()
+        endFiles()
         if case .needsPairing(let reason) = phase {
             screen = .pairing(.start(reason))
             explainingAlerts = false
@@ -315,6 +358,11 @@ public final class LiveCompanionModel {
         Task { await driver.openArtifact(runId: runId, artifactId: artifactId) }
     }
 
+    public func openRun(_ runId: String) {
+        guard let driver else { return }
+        Task { await driver.openRun(runId) }
+    }
+
     public func foreground() {
         guard let driver else { return }
         Task {
@@ -344,6 +392,7 @@ public final class LiveCompanionModel {
             await driver.replaceCredential(next)
             guard self.driver === driver else { return }
             await runner?.replaceCredential(next)
+            await fetcher?.replaceCredential(next)
             pushLifecycle?.renewed(next)
             await registerPush()
         case .revoked:
@@ -375,7 +424,7 @@ public struct LiveCompanionView: View {
                     onOpenArtifact: { model.openArtifact(runId: $0, artifactId: $1) },
                     attentionRequests: model.attentionRequests,
                     alertsStatus: AlertsModel.status(model.alerts),
-                    commands: model.commands)
+                    commands: model.commands, files: model.files, onOpenRun: { model.openRun($0) })
                 .sheet(isPresented: Binding(get: { model.explainingAlerts }, set: { if !$0 { model.declineAlerts() } })) {
                     AlertsExplanationSheet(onAllow: { model.allowAlerts() }, onNotNow: { model.declineAlerts() })
                 }

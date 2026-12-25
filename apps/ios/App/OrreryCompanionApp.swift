@@ -16,6 +16,9 @@
 // Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may answer and
 // cancel, one that is view only, or one paired without a confirmation key. The fixture flow signs
 // nothing and sends nothing.
+//
+// A run's files (#2548): `-orrery-files on|names-only` plays a daemon that names files to the phone,
+// with or without their contents. The one picture the fixture has is written to the temporary folder.
 
 import OrreryPairing
 import OrreryPush
@@ -56,13 +59,14 @@ struct OrreryCompanionApp: App {
     private var fixtureRoot: some View {
         let options = self.options
         if let source = FixtureBundle.source() {
-            let snapshot = source.snapshot(options.connection, commands: options.commands)
+            let snapshot = FixtureBundle.snapshot(source, options)
             CompanionRootView(
                 snapshot: snapshot,
                 initial: options.destination(in: source.snapshot()),
-                load: { source.snapshot(options.connection, commands: options.commands) },
+                load: { FixtureBundle.snapshot(source, options) },
                 attentionRequests: fixtureAttentionRequests,
-                commands: FixtureBundle.commands(options))
+                commands: FixtureBundle.commands(options),
+                files: FixtureBundle.files(options).map { FileAccess(service: $0) })
             .task {
                 AttentionNotificationRouter.shared.setHandler { tap in
                     if tap == .attention { fixtureAttentionRequests += 1 }
@@ -99,7 +103,14 @@ enum LiveApp {
                 topic: Bundle.main.bundleIdentifier ?? ""),
             // The confirmation key (#476): Secure Enclave, user presence; a software key on the simulator.
             confirmKeys: platformConfirmationKeyStore(),
-            pendingCommands: KeychainPendingCommandStore())
+            pendingCommands: KeychainPendingCommandStore(),
+            // A run's files (#2548): their own connection, which takes a whole piece and stops with
+            // the screen. Without a caches folder there are no previews.
+            files: (try? FileCache.standard()).map { cache in
+                FileDependencies(
+                    cache: cache, http: URLSessionHTTP(timeout: 30, maxBodyBytes: FileFetcher.replyBytes, stopsWhenCancelled: true),
+                    cost: SystemNetworkCost())
+            })
         return LiveCompanionModel(dependencies: dependencies)
     }()
 
@@ -156,6 +167,28 @@ enum FixtureBundle {
     }
 
     @MainActor private static var controller: CommandController?
+
+    /// The screens' packets, naming files when `-orrery-files` asks for it.
+    @MainActor
+    static func snapshot(_ source: FixtureDataSource, _ options: LaunchOptions) -> CompanionSnapshot {
+        let snapshot = source.snapshot(options.connection, commands: options.commands)
+        guard let mode = options.files, let service = files(options) else { return snapshot }
+        return service.naming(in: snapshot, mode)
+    }
+
+    /// The files over the bundled `files.json`: nothing is fetched. One per launch.
+    @MainActor
+    static func files(_ options: LaunchOptions) -> FixtureFileService? {
+        guard options.files != nil else { return nil }
+        if let made = fileService { return made }
+        guard let url = Bundle.main.url(forResource: "files", withExtension: "json"), let data = try? Data(contentsOf: url)
+        else { return nil }
+        fileService = try? FixtureFileService(
+            files: data, folder: FileManager.default.temporaryDirectory.appendingPathComponent("fixture-files", isDirectory: true))
+        return fileService
+    }
+
+    @MainActor private static var fileService: FixtureFileService?
 
     /// The fixtures copied into the app bundle as resources, read through the strict decoder.
     static func source() -> FixtureDataSource? {

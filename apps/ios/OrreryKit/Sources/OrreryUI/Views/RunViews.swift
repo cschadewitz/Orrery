@@ -131,7 +131,8 @@ struct RunDetailScreen: View {
     }
 
     private func content(_ run: MobileRun) -> some View {
-        ScreenColumn {
+        let files = FileModel.byStep(run)
+        return ScreenColumn {
             CardSection {
                 Text(run.title)
                     .orreryText(.title)
@@ -153,7 +154,11 @@ struct RunDetailScreen: View {
                         Text(verbatim: step.nodeId).orreryText(.monoBody).wrapsFully()
                     }
                     .accessibilityElement(children: .combine)
+                    // The files this step made (#2548), when the daemon names them.
+                    ForEach(files.steps[step.stepRunId] ?? []) { FileLinkRow(row: $0, runId: run.runId) }
                 }
+                ForEach(files.other) { FileLinkRow(row: $0, runId: run.runId) }
+                if let note = FileModel.note(run.files) { NoteText(note) }
             }
             CardSection(header: "Artifacts") {
                 if let note = Words.completeness(run.detailCompleteness.artifacts, noun: "artifact", count: run.artifacts.count) {
