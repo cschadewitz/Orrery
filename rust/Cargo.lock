@@ -1967,6 +1967,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-store-format",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -2018,6 +2019,7 @@ name = "orrery-server"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64",
  "bytes",
  "futures-util",
  "http",

@@ -18,8 +18,9 @@ rust = ["rust/crates/orrery-reads/src/agent_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-capabilities.ts"
-state = "todo"
+state = "ported"
 blob = "1201c40c565e2afb4130aa0ec2803662d183b880"
+rust = ["rust/crates/orrery-config/src/config_capabilities.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-collection-edits.ts"
@@ -47,8 +48,9 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
-state = "todo"
+state = "ported"
 blob = "645c2c45d8f73fa94d718a96b5c76726ca02f61e"
+rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-references.ts"
@@ -88,39 +90,45 @@ rust = ["rust/crates/orrery-reads/src/search_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/secrets-model.ts"
-state = "todo"
+state = "ported"
 blob = "3bd4a1ca69bf096ebeb274a29f2fc87c8e63608a"
+rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
-state = "todo"
+state = "ported"
 blob = "63392fb6ed8a14385e0e88b9f1746e1f54361f8b"
+rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]
 ts = "packages/daemon/src/template-methods.ts"
-state = "todo"
+state = "ported"
 blob = "4dbe1d61a7c4466f1849f0bc2f3e6a2499abcdfe"
+rust = ["rust/crates/orrery-config/src/template_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/workflow-draft-methods.ts"
-state = "todo"
+state = "ported"
 blob = "77a0d49b668434657920697ef8bddd63b49bedd4"
+rust = ["rust/crates/orrery-config/src/workflow_draft_methods.rs"]
 
 [[source]]
 ts = "packages/daemon/src/workflow-drafts.ts"
 state = "ported"
 blob = "ad0720950f1d976e850d44787f50d2aa01fdc6ab"
-rust = ["rust/crates/orrery-config/src/refusals.rs", "rust/crates/orrery-config/src/source_files.rs", "rust/crates/orrery-config/src/workflow_drafts.rs", "rust/crates/orrery-config/src/workflow_drafts/activation.rs", "rust/crates/orrery-config/src/workflow_drafts/delete.rs", "rust/crates/orrery-config/src/workflow_drafts/files.rs", "rust/crates/orrery-config/src/workflow_drafts/findings.rs", "rust/crates/orrery-config/src/workflow_drafts/operations.rs", "rust/crates/orrery-config/src/workflow_drafts/preserving.rs", "rust/crates/orrery-config/src/workflow_drafts/publish.rs", "rust/crates/orrery-config/src/workflow_drafts/references.rs", "rust/crates/orrery-config/src/workflow_drafts/rename.rs", "rust/crates/orrery-config/src/workflow_drafts/target.rs"]
+rust = ["rust/crates/orrery-config/src/workflow_drafts.rs", "rust/crates/orrery-config/src/workflow_drafts/delete.rs", "rust/crates/orrery-config/src/workflow_drafts/files.rs", "rust/crates/orrery-config/src/workflow_drafts/findings.rs", "rust/crates/orrery-config/src/workflow_drafts/operations.rs", "rust/crates/orrery-config/src/workflow_drafts/preserving.rs", "rust/crates/orrery-config/src/workflow_drafts/publish.rs", "rust/crates/orrery-config/src/workflow_drafts/references.rs", "rust/crates/orrery-config/src/workflow_drafts/rename.rs", "rust/crates/orrery-config/src/workflow_drafts/target.rs", "rust/crates/orrery-config/src/workflow_drafts/undo.rs"]
 
 [[source]]
 ts = "packages/daemon/src/workflow-inputs.ts"
-state = "todo"
+state = "ported"
 blob = "5c3c98ea4614f563be5cb81b219a9cfe0747eeaa"
+rust = ["rust/crates/orrery-config/src/workflow_inputs.rs"]
 
 [[source]]
 ts = "packages/daemon/src/workflow-model.ts"
-state = "todo"
+state = "ported"
 blob = "75c3a3ec734618c791e5765dd695066a1759b2fe"
+rust = ["rust/crates/orrery-config/src/workflow_model.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agents.ts"
