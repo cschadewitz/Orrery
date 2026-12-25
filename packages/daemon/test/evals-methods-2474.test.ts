@@ -619,6 +619,29 @@ describe("an experiment outlives what started it", () => {
     expect(after.trials.every((t) => t.status !== undefined)).toBe(true);
   });
 
+  it("waits while another process still has the run of a trial, and then goes on", async () => {
+    const w = await setup({ playbook: SLOW });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("one.yaml", suite("one", "writes", 1));
+    const { experimentId } = await w.start(token, "one");
+    const { runId } = await working(w, experimentId);
+    await w.close();
+    // The first orchestrator is still driving that run, as a process slow to stop would be.
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    const started = async () => (await next.journal.read(experimentId)).length;
+    const before = await started();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await next.get(token, experimentId)).experiment).toMatchObject({
+      state: "running",
+      held: "another-process",
+    });
+    expect(await started()).toBe(before);
+    await w.orchestrator.cancel(runId);
+    const { experiment } = await ended(next, token, experimentId);
+    expect(experiment.state).toBe("completed");
+    expect((await next.journal.state(experimentId))!.trials[0]!.runId).toBe(runId);
+  });
+
   it("stays cancelled when the daemon stops before the cancel has finished", async () => {
     const w = await setup({ playbook: SLOW });
     const { token } = await w.issue("laptop", "owner");

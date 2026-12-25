@@ -34,6 +34,7 @@ import {
   prepareExperiment,
   regradeEvalTrial,
   runEvalExperiment,
+  runLeaseResource,
   type EvalEngine,
   type PreparedExperiment,
 } from "@orrery/engine";
@@ -60,7 +61,7 @@ import {
   type EvalsTrialsListParams,
   type EvalsTrialsListResult,
 } from "@orrery/protocol";
-import { lapsed, type ExperimentJournal } from "@orrery/store";
+import { lapsed, ownsLease, type ExperimentJournal } from "@orrery/store";
 import { basename } from "node:path";
 import type { Principal } from "../auth/principal.js";
 import {
@@ -378,7 +379,7 @@ export class EvalsService {
     const driver = this.drivers.get(experimentId);
     if (driver) driver.cancel.abort();
     // The process that has it ends it; if that one stops first, the next look here does.
-    else if (!(await this.elsewhere(experimentId))) this.run(loaded);
+    else if (!(await this.elsewhere(loaded.state))) this.run(loaded);
     // One that was being held as it was cancelled has to be taken up once more to be ended.
     const ended = async () => {
       for (let d = this.drivers.get(experimentId); d; d = this.drivers.get(experimentId)) await d.settled;
@@ -401,7 +402,7 @@ export class EvalsService {
     busy();
     if (!state.ended)
       throw new OrreryError("RUN_STATE", "only an experiment that has ended can be graded again", { experimentId });
-    if (await this.elsewhere(experimentId))
+    if (await this.elsewhere(state))
       throw new ProtocolFault("RUN_LEASED_ELSEWHERE", "another Orrery process is working on this experiment", {
         experimentId,
       });
@@ -477,7 +478,9 @@ export class EvalsService {
       try {
         const loaded = await this.load(id);
         if (!loaded || loaded.state.ended) this.open.delete(id);
-        else if (loaded.state.cancelling ? !(await this.elsewhere(id)) : (await this.heldBy(loaded)) === undefined)
+        else if (
+          loaded.state.cancelling ? !(await this.elsewhere(loaded.state)) : (await this.heldBy(loaded)) === undefined
+        )
           this.run(loaded);
       } catch (error) {
         this.warn("an experiment could not be picked up", { experimentId: id }, error);
@@ -501,17 +504,25 @@ export class EvalsService {
   private async heldBy(loaded: Loaded): Promise<EvalHeldReason | undefined> {
     const { experimentId } = loaded.state;
     if (this.drivers.has(experimentId)) return undefined;
-    if (await this.elsewhere(experimentId)) return "another-process";
+    if (await this.elsewhere(loaded.state)) return "another-process";
     if (!this.host.writable) return "read-only";
     const picked = this.open.has(experimentId) && !this.broken.has(experimentId);
     return (loaded.state.cancelling ? undefined : this.refusal(loaded)) ?? (picked ? undefined : "stopped");
   }
 
-  /** Whether a live process other than this one is working on it. */
-  private async elsewhere(experimentId: string): Promise<boolean> {
+  /** Whether a live process other than this one is working on it, or still has a run of its trials. */
+  private async elsewhere({ experimentId, trials }: ExperimentState): Promise<boolean> {
     if (this.drivers.has(experimentId)) return false;
-    const lease = await this.source.orchestrator.stores.leases.get(`experiment:${experimentId}`);
-    return lease !== undefined && !lapsed(lease);
+    const { leaseHolder, stores } = this.source.orchestrator;
+    const { leases } = stores;
+    const lease = await leases.get(`experiment:${experimentId}`);
+    if (lease && !lapsed(lease)) return true;
+    for (const { runId, status } of trials) {
+      if (!runId || status !== undefined) continue;
+      const run = await leases.get(runLeaseResource(runId));
+      if (run && !ownsLease(run, leaseHolder) && !lapsed(run)) return true;
+    }
+    return false;
   }
 
   /** Take an experiment as far as it goes, in the background. Every trial is its starter's run. */

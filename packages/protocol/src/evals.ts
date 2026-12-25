@@ -150,7 +150,7 @@ export type EvalCountsView = z.infer<typeof EvalCountsViewSchema>;
  *
  * - `starter-credential`: the credential it was started with has ended, or no longer allows it. An
  *   experiment the command line started has none, so this daemon leaves it to the command line.
- * - `another-process`: another Orrery process is running it.
+ * - `another-process`: another Orrery process is running it, or still has a run of one of its trials.
  * - `maintenance`: the daemon is taking no new work, because an update is waiting for it.
  * - `read-only`: this daemon only reads the workspace.
  * - `stopped`: running it failed, as the daemon's log says, or this daemon was started without
