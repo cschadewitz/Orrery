@@ -38,6 +38,8 @@ export * from "./events/hook-ran.js";
 export * from "./events/reduce.js";
 export * from "./events/owned-fs.js";
 
+export * from "./model/evals.js";
+
 export * from "./model/run-provenance.js";
 export * from "./model/recovery.js";
 
