@@ -40,7 +40,7 @@ use crate::hook_trust_serve::daemon_hook_trust;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
-use crate::models::{Models, execution_runtime};
+use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
@@ -159,6 +159,7 @@ async fn serve_app(
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
+    decide_uses(app, auth_dir.as_ref(), engine.clone())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
