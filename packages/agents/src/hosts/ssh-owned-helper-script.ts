@@ -13,6 +13,10 @@
  * only for type and device, which does not show the tree stayed inside the roots, so such a
  * write is recorded `unbound` (`acp-session.ts`); everything else it does is `bound`.
  *
+ * It also reads a file of a run's workspace whole, for `files.*` (#2539): on Linux the same lookup,
+ * checks and copy as `workspace-read.ts`, a piece at a time, from the one file it opened. On any
+ * other system it answers `unsupported`.
+ *
  * Protocol: one JSON object per line each way. The helper first writes
  * `{"hello": 1, "usable": bool}`; `usable` is false where `dir_fd` or `O_NOFOLLOW` is missing,
  * and such a host is treated as having no helper.
@@ -27,7 +31,7 @@ export const OWNED_FS_HELPER_SCRIPT = String.raw`# Orrery's own fs/* executor on
 # one JSON object per line on stdin/stdout and mirrors owned-fs-io.ts: an existing file is bound
 # by dev:ino and checked on the open descriptor; a new file is created through descriptors
 # from the checked anchor (dir_fd), never by a name looked up again from the root.
-import base64, errno, json, os, stat, sys
+import base64, errno, json, os, stat, sys, time
 
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 SAFE = NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -273,7 +277,214 @@ def create(b, data):
         os.close(dfd)
 
 
-OPS = {"resolve": op_resolve, "stillBound": op_still_bound, "read": op_read, "write": op_write}
+# A run's workspace file, read whole (#2539). This mirrors workspace-read.ts on Linux: paths are
+# bytes, the file is looked up with O_PATH from the open workspace folder, and what was found is
+# judged and then opened by its descriptor, never by its name.
+O_PATH = getattr(os, "O_PATH", 0)
+SETTLE_NS = 50 * 10**6
+SCAN_LIMIT = 100000
+READS = {}
+MISSING = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG)
+
+
+class NotServed(Exception):
+    pass
+
+
+def version_of(st):
+    return "%d:%d:%d:%d:%d" % (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def below(root, path):
+    return path != root and path.startswith(root if root.endswith(b"/") else root + b"/")
+
+
+def workspace_name(roots, path):
+    if not path.startswith(b"/"):
+        name = os.path.normpath(path)
+        return None if name == b".." or name.startswith(b"../") else name
+    path = b"/" + os.path.normpath(path).lstrip(b"/")
+    for root in roots:
+        root = b"/" + os.path.normpath(root).lstrip(b"/")
+        if path == root:
+            return b"."
+        if below(root, path):
+            return path[len(root):].lstrip(b"/")
+    return None
+
+
+def linked_from(folders, st):
+    waiting = list(folders)
+    seen = 0
+    while waiting:
+        try:
+            with os.scandir(waiting.pop()) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > SCAN_LIMIT:
+                        return True
+                    try:
+                        found = os.lstat(entry.path)
+                    except FileNotFoundError:
+                        continue
+                    if stat.S_ISDIR(found.st_mode):
+                        waiting.append(entry.path)
+                    elif os.path.samestat(found, st):
+                        return True
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def refused_location(real, st, refuse, scan):
+    above = []
+    folder = os.path.dirname(real)
+    while True:
+        try:
+            above.append(os.lstat(folder))
+        except OSError:
+            return True
+        if os.path.dirname(folder) == folder:
+            break
+        folder = os.path.dirname(folder)
+    folders = []
+    unseen = False
+    for path in refuse:
+        beside = os.path.realpath(os.path.dirname(path))
+        staged = os.path.join(beside, os.path.basename(path) + b".")
+        if real.startswith(staged) and real.endswith(b".tmp"):
+            return True
+        try:
+            entry = os.stat(path)
+            at = os.path.realpath(path)
+        except OSError as e:
+            if e.errno in (errno.EACCES, errno.EPERM):
+                unseen = True
+            elif e.errno not in (errno.ENOENT, errno.ENOTDIR):
+                return True
+            continue
+        if at == real or below(at, real):
+            return True
+        if stat.S_ISDIR(entry.st_mode):
+            if any(os.path.samestat(entry, a) for a in above):
+                return True
+            folders.append(at)
+        elif os.path.samestat(entry, st):
+            return True
+    if st.st_nlink <= 1 or not scan:
+        return False
+    return unseen or linked_from(folders, st)
+
+
+def settled(fd):
+    attempt = 0
+    while True:
+        st = os.fstat(fd)
+        if time.time_ns() - max(st.st_ctime_ns, st.st_mtime_ns) > SETTLE_NS or attempt == 3:
+            return st
+        attempt += 1
+        time.sleep(SETTLE_NS / 1e9 + 0.001)
+
+
+def lookup(name, flags):
+    try:
+        return os.open(name, flags | os.O_CLOEXEC)
+    except OSError as e:
+        if e.errno in MISSING:
+            raise NotServed("missing")
+        if e.errno in (errno.EACCES, errno.EPERM):
+            raise NotServed("unreadable")
+        if e.errno in (errno.ENXIO, errno.ENODEV, errno.EISDIR):
+            raise NotServed("not-a-file")
+        raise
+
+
+def find_in_workspace(req, fds):
+    folder_at = b"/proc/self/fd/%d" % fds[0]
+    name = workspace_name([req["root"].encode("utf-8"), os.readlink(folder_at)], req["path"].encode("utf-8"))
+    if name is None:
+        raise NotServed("outside")
+    found = lookup(folder_at + b"/" + name, O_PATH)
+    fds.append(found)
+    at = b"/proc/self/fd/%d" % found
+    st = os.fstat(found)
+    real = os.readlink(at)
+    root = os.readlink(folder_at)
+    if not below(root, real):
+        raise NotServed("outside")
+    try:
+        same = os.path.samestat(os.lstat(real), st)
+    except OSError:
+        same = False
+    if not same:
+        raise NotServed("swapped")
+    if not stat.S_ISREG(st.st_mode):
+        raise NotServed("not-a-file")
+    fd = lookup(at, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    fds.append(fd)
+    if not os.path.samestat(os.fstat(fd), st):
+        raise NotServed("swapped")
+    return fd, real, real[len(root):].lstrip(b"/").decode("utf-8", "replace")
+
+
+def op_workspace_open(req):
+    if not O_PATH or not DIRECTORY:
+        return {"unsupported": True}
+    flags = O_PATH | DIRECTORY | os.O_CLOEXEC | (0 if req["rootMayBeLink"] else NOFOLLOW)
+    try:
+        fds = [os.open(req["root"].encode("utf-8"), flags)]
+    except OSError as e:
+        if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return {"gone": True}
+        raise
+    kept = None
+    try:
+        if identity_now("/proc/self/fd/%d" % fds[0]) != ident(os.fstat(fds[0])):
+            return {"unsupported": True}
+        fd, real, path = find_in_workspace(req, fds)
+        st = settled(fd)
+        known = req.get("known") == version_of(st)
+        if refused_location(real, st, [p.encode("utf-8") for p in req["refuse"]], not known):
+            raise NotServed("protected")
+        if known:
+            return {"unchanged": True, "path": path}
+        if st.st_size > req["maxBytes"]:
+            return {"tooLarge": st.st_size}
+        kept = fd
+        READS[req["id"]] = fd
+        return {"read": req["id"], "size": st.st_size, "version": version_of(st), "path": path}
+    except NotServed as e:
+        return {"refused": str(e)}
+    finally:
+        for fd in fds:
+            if fd != kept:
+                os.close(fd)
+
+
+def op_workspace_read(req):
+    data = os.pread(READS[req["read"]], min(req["length"], 1 << 20), req["offset"])
+    return {"content": base64.b64encode(data).decode("ascii")}
+
+
+def op_workspace_close(req):
+    fd = READS.pop(req["read"])
+    try:
+        return {"version": version_of(os.fstat(fd))}
+    finally:
+        os.close(fd)
+
+
+OPS = {
+    "resolve": op_resolve,
+    "stillBound": op_still_bound,
+    "read": op_read,
+    "write": op_write,
+    "workspaceOpen": op_workspace_open,
+    "workspaceRead": op_workspace_read,
+    "workspaceClose": op_workspace_close,
+}
 
 
 def main():

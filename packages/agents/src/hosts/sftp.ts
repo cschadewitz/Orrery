@@ -81,6 +81,8 @@ const S_IFLNK = 0o120000;
 export interface SftpAttrs {
   size?: number;
   permissions?: number;
+  /** When the file was last changed, in whole seconds, as version 3 reports it. */
+  mtime?: number;
 }
 
 export function isDirectory(a: SftpAttrs): boolean {
@@ -234,7 +236,10 @@ class Reader {
     if (flags & ATTR_SIZE) a.size = this.u64();
     if (flags & ATTR_UIDGID) this.skip(8);
     if (flags & ATTR_PERMISSIONS) a.permissions = this.u32();
-    if (flags & ATTR_ACMODTIME) this.skip(8);
+    if (flags & ATTR_ACMODTIME) {
+      this.skip(4); // the last access
+      a.mtime = this.u32();
+    }
     if (flags & ATTR_EXTENDED) {
       const n = this.u32();
       for (let i = 0; i < 2 * n; i++) this.bytes();

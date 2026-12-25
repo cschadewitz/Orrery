@@ -21,6 +21,7 @@ import {
   type SpawnAgentOptions,
 } from "../host.js";
 import { readBound, writeBound, writeCompatibility } from "../owned-fs-io.js";
+import { copyWorkspaceFile } from "../workspace-read.js";
 
 const exists = (p: string): Promise<boolean> =>
   access(p).then(
@@ -50,6 +51,7 @@ export const localFileSystem: HostFileSystem = {
     await mkdir(p, { recursive: true });
   },
   bound: { read: readBound, write: writeBound, writeCompatibility },
+  workspace: { copy: (request, write) => copyWorkspaceFile(request, write) },
 };
 
 /** Runs agents as child processes on this machine. */
