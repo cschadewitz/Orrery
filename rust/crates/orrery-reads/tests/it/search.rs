@@ -55,8 +55,14 @@ fn ends_the_read_it_is_in() {
     };
     let found = local(store.reads.search(&one, None)).unwrap();
     assert_eq!(found.truncated, Some(SearchResultTruncated::Limit));
-    // The read failed, so the store never answered it; the run before it is `run-text` itself.
-    assert_eq!(store.events.ranges.borrow().len(), 0);
+    // The read failed, so the store never answered it; the run before it is `run-text` itself. What it
+    // did answer is the first event alone, which says whether the run is an eval trial.
+    let ranges = store.events.ranges.borrow();
+    let answered: Vec<_> = ranges
+        .iter()
+        .map(|(run, range, _)| (run.as_str(), range.limit))
+        .collect();
+    assert_eq!(answered, [("run-text", Some(1))]);
 }
 
 #[test]

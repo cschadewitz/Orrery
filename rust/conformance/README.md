@@ -192,11 +192,14 @@ and every file (after the first daemon and at the end) must be what two TypeScri
 | `retry keys`, `answered as it dies`      | runs, requests and answers with a retry key, sent again; a continuation under way    |
 | `checkpoint`                             | a failed run that starts again from a good step                                      |
 | `client's cursor`                        | a client that watched the run over a socket                                          |
+| `an agent that listens`, `messages half read` | an agent that waits for another's message; messages that were read, not read, taken back |
+| `notes in memory`, `a request to learn from` | notes that three daemons write, pin and forget; an agent that reads a request's record   |
+| `saved views`                            | views that three daemons save, revise, show and delete, with their comments          |
 | `changed over and over`                  | one run through five daemons, of alternating languages                               |
 | `two at once`                            | the first daemon goes on while the second serves, and ends later                     |
 
 ```sh
-node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 13 minutes
+node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 18 minutes
 node rust/conformance/runs-takeover.mjs queue "agent turn"           # some
 node rust/conformance/runs-takeover.mjs --first node                 # only from TypeScript to Rust
 node rust/conformance/runs-takeover.mjs --first node --second node   # TypeScript alone: must pass
@@ -204,6 +207,8 @@ node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one 
 ```
 
 It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`hook retry` and `hook repaired` also need bubblewrap: without it no hook's end is verified, and none is tried again.
+The cases are in `runs-takeover/cases.mjs` and, for what is kept beside the runs, `runs-takeover/kept.mjs`.
 `runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
 first daemon writes while the second one goes on.
