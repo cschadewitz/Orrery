@@ -25,6 +25,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
@@ -230,14 +231,6 @@ impl ResourceResolver for NoResources {
     }
 }
 
-/// One opaque daemon boot identity, shared by every transport.
-pub fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
-    Ok(HelloResultIdentity {
-        workspace_id: workspace_id.to_owned(),
-        instance_id: orrery_sys::crypto::random_uuid(),
-    })
-}
-
 /// The caller as its credential says it is now, when it still holds the permission.
 fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
     Rc::new(move |ctx, permission| {
@@ -295,7 +288,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if sources.identity.is_none()
         && let Some(workspace_id) = &options.workspace_id
     {
-        sources.identity = Some(create_daemon_identity(workspace_id)?);
+        sources.identity = Some(create_daemon_identity(workspace_id));
     }
     if let (Some(identity), Some(workspace_id)) = (&sources.identity, &options.workspace_id)
         && identity.workspace_id != *workspace_id
@@ -354,11 +347,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
-            changes: Rc::new({
-                let sources = sources.clone();
-                move |viewer| sources.changes_for(viewer)
-            }),
-            relays: sources.coordinator_relays.clone(),
+            models: sources.clone(),
             batch_ms: options.batch_ms,
         }))
     };

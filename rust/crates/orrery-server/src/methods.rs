@@ -20,7 +20,7 @@ mod ui;
 
 use std::rc::Rc;
 
-use orrery_auth::{ChangeFeed, Method, MethodTable, Principal, SubscriptionSource};
+use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
@@ -152,22 +152,7 @@ impl MethodSources {
             source: None,
         }
     }
-
-    /// The store-wide change sources one subscriber hears. `viewer` is the caller as its credential says
-    /// it is at each change, so a narrowed grant counts and a revoked credential hears nothing.
-    pub fn changes_for(&self, viewer: &Viewer) -> Vec<ChangeFeed> {
-        let mut feeds = Vec::new();
-        // A person's own views (#1967): only changes to views this caller owns.
-        if let Some(ui) = &self.ui {
-            let viewer = viewer.clone();
-            feeds.push(ui.changes_for(move || Some(viewer()?.id)));
-        }
-        feeds
-    }
 }
-
-/// Who listens on a connection, read as each change lands; `None` once its credential is not valid.
-pub type Viewer = Rc<dyn Fn() -> Option<Principal>>;
 
 /// What a daemon with these sources answers. `hello.methods` is this table's keys, so a method this
 /// daemon will not answer is a method it does not advertise.
@@ -180,10 +165,10 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
     }
-    ui::add(&mut table, sources);
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    ui::add(&mut table, sources);
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {

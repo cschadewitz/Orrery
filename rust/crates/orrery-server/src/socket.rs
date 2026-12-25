@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use http::{HeaderName, HeaderValue, Response, StatusCode, header};
 use orrery_auth::audit::AuditTransport;
-use orrery_auth::changes::{ChangeFeed, SubscriptionSource};
+use orrery_auth::changes::SubscriptionSource;
 use orrery_auth::guard::SubscribeScope;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
@@ -57,8 +57,9 @@ use orrery_protocol::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
+use crate::change_feeds::{Viewer, change_feeds};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
-use crate::methods::Viewer;
+use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
 use crate::subscriptions::{Subscription, SubscriptionOptions};
 use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
@@ -75,11 +76,9 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
-    /// The change sources a subscription on a connection hears beside the engine feed, narrowed to who
-    /// listens (`MethodSources::changes_for`).
-    pub changes: Rc<dyn Fn(&Viewer) -> Vec<ChangeFeed>>,
-    /// The app relays (#1903), which a connection may offer itself as one of.
-    pub relays: Option<CoordinatorRelays>,
+    /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
+    /// (#1903), which a connection may offer itself as one of.
+    pub models: Rc<MethodSources>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -279,7 +278,7 @@ impl Connection {
             subscription.stop();
         }
         // An app relay (#1903) ends with the connection, or with its credential.
-        if let Some(relays) = &self.endpoint.opts.relays {
+        if let Some(relays) = &self.endpoint.opts.models.coordinator_relays {
             relays.closed(&self.relay);
         }
         if let Some(timer) = self.revalidating.take() {
@@ -348,7 +347,11 @@ impl Connection {
             return self.respond(&fail(request.id, wire_error(&refusal)));
         }
         // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
-        let relays = opts.relays.clone().filter(|_| opts.methods.contains_key(method));
+        let relays = opts
+            .models
+            .coordinator_relays
+            .clone()
+            .filter(|_| opts.methods.contains_key(method));
         match (method, relays) {
             (COORDINATOR_RELAY_OFFER_METHOD, Some(relays)) => {
                 orrery_base::spawn(self.clone().offer_relay(relays, who, request));
@@ -429,8 +432,8 @@ impl Connection {
             ..params
         };
         let gated = self.clone().gated(silent);
-        let me = Rc::downgrade(&self);
-        let viewer: Viewer = Rc::new(move || me.upgrade()?.current());
+        let connection = Rc::downgrade(&self);
+        let viewer: Viewer = Rc::new(move || connection.upgrade()?.current());
         let id = format!("sub-{}", NEXT_SUBSCRIPTION_ID.fetch_add(1, Ordering::Relaxed));
         let subscription = Subscription::new(SubscriptionOptions {
             id: id.clone(),
@@ -443,7 +446,7 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: (opts.changes)(&viewer),
+            changes: change_feeds(&opts.models, &viewer),
             peers: None,
             live_inputs: None,
             batch_ms: opts.batch_ms,
