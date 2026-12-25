@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
@@ -27,6 +27,9 @@ use tokio_tungstenite::tungstenite::{Error, Message, error::ProtocolError};
 const MAX_MESSAGE_BYTES: usize = 100 * 1024 * 1024;
 /// The package's `closeTimeout`: how long a connection may last once either side has said goodbye.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many turns the end of a peer's side waits. A request right before it that needs nothing but this
+/// process is answered by then, as in Node, which hears of the end in a turn of its own.
+const TURNS_BEFORE_THE_END: usize = 32;
 /// The package's `maxPendingAutoPongs`.
 const MAX_PENDING_PONGS: usize = 60;
 
@@ -226,9 +229,10 @@ async fn converse(
     on_message: impl Fn(String),
 ) {
     let pongs = Rc::<Cell<usize>>::default();
-    let stream = Flushes {
+    let stream = Carrier {
         stream,
         pending: pongs.clone(),
+        turns: TURNS_BEFORE_THE_END,
     };
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
@@ -351,20 +355,30 @@ async fn write<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// A stream that clears the count of `pending` pongs when it is flushed: the library flushes it only
-/// once all that it has buffered is written.
-struct Flushes<S> {
+/// The stream under the library.
+struct Carrier<S> {
     stream: S,
+    /// The pongs that wait. A flush clears the count: the library flushes only once all that it has
+    /// buffered is written.
     pending: Rc<Cell<usize>>,
+    /// How many turns the end still waits. Once the library has read it, it writes nothing more.
+    turns: usize,
 }
 
-impl<S: AsyncRead + Unpin> AsyncRead for Flushes<S> {
+impl<S: AsyncRead + Unpin> AsyncRead for Carrier<S> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_read(cx, out)
+        let before = out.filled().len();
+        ready!(Pin::new(&mut self.stream).poll_read(cx, out))?;
+        if out.filled().len() == before && self.turns > 0 {
+            self.turns -= 1;
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        Poll::Ready(Ok(()))
     }
 }
 
-impl<S: AsyncWrite + Unpin> AsyncWrite for Flushes<S> {
+impl<S: AsyncWrite + Unpin> AsyncWrite for Carrier<S> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         Pin::new(&mut self.stream).poll_write(cx, bytes)
     }
@@ -574,6 +588,69 @@ mod tests {
             assert_eq!(peer.next().await.unwrap().unwrap(), Message::Close(None));
             assert!(peer.next().await.is_none());
             timeout(Duration::from_secs(1), served).await.unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    fn answers_a_request_whose_peer_ends_its_side_right_behind_it() {
+        local_paused(async {
+            let (mut peer, stream) = duplex(4096);
+            peer.write_all(&frame(TEXT, b"hello")).await.unwrap();
+            peer.shutdown().await.unwrap();
+            let (socket, outbox) = WebSocket::new();
+            let answering = socket.clone();
+            let answer = move |text: String| {
+                let socket = answering.clone();
+                tokio::task::spawn_local(async move {
+                    for _ in 0..5 {
+                        tokio::task::yield_now().await;
+                    }
+                    socket.send(format!("{text} yourself"));
+                });
+            };
+            serve_over(stream, &socket, outbox, answer).await;
+            assert!(!socket.is_open());
+            let mut peer = client(peer).await;
+            assert_eq!(peer.next().await.unwrap().unwrap(), Message::text("hello yourself"));
+        });
+    }
+
+    #[test]
+    fn tells_a_peer_what_it_did_wrong() {
+        local_paused(async {
+            let too_long = (101_u64 << 20).to_be_bytes();
+            for (sent, code) in [
+                (frame(3, b""), 1002),
+                (frame(TEXT | 0x40, b"x"), 1002),
+                // Not masked.
+                (vec![0x80 | TEXT, 1, b'x'], 1002),
+                // The end of a message that has not begun, and a second one within the first.
+                (frame(0, b"x"), 1002),
+                ([vec![TEXT, 0x80, 0, 0, 0, 0], frame(TEXT, b"x")].concat(), 1002),
+                (
+                    [&[0x80 | PING, 0x80 | 126, 0, 126, 0, 0, 0, 0], &[b'x'; 126][..]].concat(),
+                    1002,
+                ),
+                (frame(CLOSE, b"x"), 1002),
+                (frame(TEXT, &[0xff, 0xfe]), 1007),
+                ([&[0x80 | TEXT, 0x80 | 127], &too_long[..], &[0; 4]].concat(), 1009),
+            ] {
+                let (_socket, mut peer, served) = connect();
+                peer.write_all(&sent).await.unwrap();
+                settle().await;
+                let mut peer = client(peer).await;
+                let Some(Ok(Message::Close(Some(goodbye)))) = peer.next().await else {
+                    panic!("no goodbye to {sent:x?}");
+                };
+                assert_eq!(
+                    (u16::from(goodbye.code), goodbye.reason.as_str()),
+                    (code, ""),
+                    "{sent:x?}"
+                );
+                drop(peer);
+                let served = timeout(Duration::from_secs(1), served).await;
+                assert_eq!(served.unwrap().unwrap(), 0, "{sent:x?}");
+            }
         });
     }
 

@@ -13,11 +13,11 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::task::{Context, Poll, ready};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::{HeaderName, HeaderValue, Request, Response, StatusCode, header};
+use http::{HeaderMap, HeaderName, HeaderValue, Request, Response, StatusCode, Version, header};
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Body, Frame, Incoming};
 use hyper::server::conn::http1;
@@ -32,16 +32,21 @@ use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
-use tokio::time::{Sleep, sleep_until};
+use tokio::time::{Instant, Sleep, sleep_until};
 
 use wire::Wire;
 
-/// Node's `--max-http-header-size`.
+/// Node's `--max-http-header-size`: the target, the names and the values of a head.
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Node's `server.maxHeadersCount`.
-const MAX_HEADERS: usize = 2000;
+/// How many headers Node takes: its `maxHeaderPairs`, 2000, counts a name and its value as two.
+const MAX_HEADERS: usize = 1000;
+/// The most that a head may have with what Node does not count: the method, and what stands between the
+/// names and the values.
+const MAX_HEAD_BYTES: usize = 24 * 1024;
 /// Node's `server.requestTimeout`: how long a whole request may take to arrive.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+/// Node's `server.keepAliveTimeout`, as its answers announce it.
+const KEEP_ALIVE: &str = "timeout=5";
 /// Node's `handshakeTimeout`.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -56,20 +61,38 @@ pub struct HttpRequest {
     pub closed: AbortSignal,
     /// Present when the request asks for another protocol: Node's `upgrade` event.
     pub upgrade: Option<OnUpgrade>,
+    /// What Node answers by itself, before any handler of requests, if nobody takes the upgrade. A
+    /// request that asks for none never gets here with one.
+    pub refused: Option<Response<HttpBody>>,
 }
 
 /// The body of a request, which has until a certain time to arrive.
-pub struct RequestBody {
-    incoming: Incoming,
+pub struct RequestBody(Rc<RefCell<Unread>>);
+
+/// What a handler has not read of a body. Once the request has its answer it is the connection's.
+struct Unread {
+    incoming: Option<Incoming>,
     overdue: Pin<Box<Sleep>>,
-    ended: bool,
-    /// Set when it is dropped before its end.
-    left: Rc<Cell<bool>>,
+    reader: Option<Waker>,
 }
 
-impl Drop for RequestBody {
-    fn drop(&mut self) {
-        self.left.set(!self.ended && !self.incoming.is_end_stream());
+impl RequestBody {
+    fn new(incoming: Incoming, deadline: Instant) -> Self {
+        RequestBody(Rc::new(RefCell::new(Unread {
+            incoming: Some(incoming).filter(|incoming| !incoming.is_end_stream()),
+            overdue: Box::pin(sleep_until(deadline)),
+            reader: None,
+        })))
+    }
+
+    /// The rest of it. Whoever still reads it finds its end.
+    fn take_rest(&self) -> Option<RequestBody> {
+        let mut unread = self.0.borrow_mut();
+        let incoming = unread.incoming.take()?;
+        if let Some(reader) = unread.reader.take() {
+            reader.wake();
+        }
+        Some(RequestBody::new(incoming, unread.overdue.deadline()))
     }
 }
 
@@ -78,15 +101,24 @@ impl Body for RequestBody {
     type Error = BodyError;
 
     fn poll_frame(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<std::result::Result<Frame<Bytes>, BodyError>>> {
-        if let Poll::Ready(frame) = Pin::new(&mut self.incoming).poll_frame(cx) {
-            self.ended = frame.is_none();
+        let unread = &mut *self.0.borrow_mut();
+        let Some(incoming) = &mut unread.incoming else {
+            return Poll::Ready(None);
+        };
+        if let Poll::Ready(frame) = Pin::new(incoming).poll_frame(cx) {
+            if frame.is_none() {
+                unread.incoming = None;
+            }
             return Poll::Ready(frame.map(|frame| frame.map_err(|_| BodyError::Aborted)));
         }
-        ready!(self.overdue.as_mut().poll(cx));
-        Poll::Ready(Some(Err(BodyError::TimedOut)))
+        if unread.overdue.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Some(Err(BodyError::TimedOut)));
+        }
+        unread.reader = Some(cx.waker().clone());
+        Poll::Pending
     }
 }
 
@@ -125,12 +157,32 @@ pub fn send_json(status: u16, body: &impl Serialize, headers: &[(&'static str, S
     response
 }
 
-/// What Node's server answers by itself: a status, and the end of the connection.
-pub fn closing_with(status: StatusCode) -> Response<HttpBody> {
+/// A status and nothing more.
+fn bare(status: StatusCode) -> Response<HttpBody> {
     let mut response = Response::new(full_body(Bytes::new()));
     *response.status_mut() = status;
+    response
+}
+
+/// What Node's server answers to what it cannot read: a status, and the end of the connection.
+pub fn closing_with(status: StatusCode) -> Response<HttpBody> {
+    let mut response = bare(status);
+    close(&mut response);
+    undated(response)
+}
+
+fn close(response: &mut Response<HttpBody>) {
     let close = HeaderValue::from_static("close");
     response.headers_mut().insert(header::CONNECTION, close);
+}
+
+/// Marks an answer that Node writes to the socket itself, not as a `ServerResponse`.
+#[derive(Clone)]
+struct Undated;
+
+/// `response` without a `Date`.
+pub fn undated(mut response: Response<HttpBody>) -> Response<HttpBody> {
+    response.extensions_mut().insert(Undated);
     response
 }
 
@@ -381,7 +433,9 @@ async fn serve_connection(
         // The wire has the time limit, and watches for the caller's end.
         .header_read_timeout(None)
         .half_close(true)
-        .max_buf_size(MAX_HEADER_BYTES)
+        // `complete` writes it, where Node does.
+        .auto_date_header(false)
+        .max_buf_size(MAX_HEAD_BYTES)
         .max_headers(MAX_HEADERS)
         .serve_connection(TokioIo::new(wire), service)
         .with_upgrades();
@@ -418,61 +472,111 @@ fn answer(
 ) -> impl Future<Output = std::result::Result<Response<HttpBody>, Destroyed>> {
     // In this turn, before hyper reads on.
     let sent = wire.take_head();
-    let upgrade = asks_to_upgrade(&request).then(|| hyper::upgrade::on(&mut request));
+    let asks_to_upgrade =
+        request.headers().contains_key(header::UPGRADE) && connection_says(request.headers(), "upgrade");
+    let upgrade = asks_to_upgrade.then(|| hyper::upgrade::on(&mut request));
     async move {
         let Some(sent) = sent else { return Err(Destroyed) };
         if let Some(status) = sent.refused {
             return Ok(closing_with(status));
         }
         let (head, body) = request.into_parts();
-        let is_http_11 = head.version == http::Version::HTTP_11;
-        if is_http_11 && !head.headers.contains_key(header::HOST) {
-            // Node's `requireHostHeader`.
-            return Ok(closing_with(StatusCode::BAD_REQUEST));
-        }
+        // Node keeps no connection of HTTP/1.0, whatever its client asks: it writes the head of an answer
+        // before it knows how long the body is. (It knows for the dashboard's files, and may keep that.)
+        let stays = sent.is_http_11 && !connection_says(&head.headers, "close");
+        let version = head.version;
         let headers = head
             .headers
             .iter()
             .map(|(name, value)| (name.as_str(), latin1(value.as_bytes())));
-        let head = IncomingRequest::new(head.method.as_str(), sent.target, headers, peer);
-        // Node's `checkExpectation`.
-        let expected = head.header("expect").filter(|_| is_http_11);
-        if expected.is_some_and(|expected| !regexp!(r"(?:^|\W)100-continue(?:$|\W)", "i").test(expected)) {
-            let mut response = Response::new(full_body(Bytes::new()));
-            *response.status_mut() = StatusCode::EXPECTATION_FAILED;
+        let request = IncomingRequest::new(head.method.as_str(), sent.target, headers, peer);
+        let refused = sent.is_http_11.then_some(&request).and_then(refused_by_node);
+        let gone = AbortOnDrop(AbortController::new());
+        let body = RequestBody::new(body, sent.begun + REQUEST_TIMEOUT);
+        let unread = RequestBody(body.0.clone());
+        let reply = match refused {
+            Some(refused) if upgrade.is_none() => refused.into(),
+            refused => {
+                let request = HttpRequest {
+                    head: request,
+                    body,
+                    closed: gone.0.signal(),
+                    upgrade,
+                    refused,
+                };
+                // Its own task: the caller may go away, and what it asked for is still done.
+                while_watched(finish(handler(request)), &wire, &gone.0).await?
+            }
+        };
+        let response = match reply {
+            Reply::Answer(response) => complete(response, stays, version),
+            Reply::Destroy => return Err(Destroyed),
+        };
+        if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+            wire.upgraded();
             return Ok(response);
         }
-        let gone = AbortOnDrop(AbortController::new());
-        let left = Rc::<Cell<bool>>::default();
-        let request = HttpRequest {
-            head,
-            body: RequestBody {
-                incoming: body,
-                overdue: Box::pin(sleep_until(sent.begun + REQUEST_TIMEOUT)),
-                ended: false,
-                left: left.clone(),
-            },
-            closed: gone.0.signal(),
-            upgrade,
-        };
-        // Its own task: the caller may go away, and what it asked for is still done.
-        let reply = finish(handler(request));
-        match while_watched(reply, &wire, &gone.0).await? {
-            Reply::Answer(mut response) => {
-                if response.status() == StatusCode::SWITCHING_PROTOCOLS {
-                    wire.upgraded();
-                    return Ok(response);
-                }
-                if left.get() {
-                    // hyper serves nothing more behind a body that nobody read, and does not always say so.
-                    let close = HeaderValue::from_static("close");
-                    response.headers_mut().insert(header::CONNECTION, close);
-                }
-                Ok(response.map(|body| while_read(body, wire)))
-            }
-            Reply::Destroy => Err(Destroyed),
+        // `req._dump()`: the next request comes behind the rest of this one. On a connection that ends,
+        // hyper must not wait for that rest.
+        let rest = unread.take_rest();
+        if let Some(mut rest) = rest.filter(|_| !connection_says(response.headers(), "close")) {
+            orrery_base::spawn(async move { while let Some(Ok(_)) = rest.frame().await {} });
         }
+        Ok(response.map(|body| while_read(body, wire)))
     }
+}
+
+/// Node's `requireHostHeader` and `checkExpectation`, for a request of HTTP/1.1.
+fn refused_by_node(head: &IncomingRequest) -> Option<Response<HttpBody>> {
+    if head.header("host").is_none() {
+        let mut refused = bare(StatusCode::BAD_REQUEST);
+        close(&mut refused);
+        return Some(refused);
+    }
+    let expected = head.header("expect")?;
+    let continues = regexp!(r"(?:^|\W)100-continue(?:$|\W)", "i").test(expected);
+    (!continues).then(|| bare(StatusCode::EXPECTATION_FAILED))
+}
+
+/// `response` with what Node adds to each: when it was written, and whether the connection `stays`.
+/// `version` is what hyper takes the request's for.
+fn complete(mut response: Response<HttpBody>, stays: bool, version: Version) -> Response<HttpBody> {
+    // hyper adds `keep-alive` to an answer of HTTP/1.1 to a client of HTTP/1.0 that asks for it.
+    *response.version_mut() = version;
+    let dated = response.extensions_mut().remove::<Undated>().is_none();
+    if dated && let Ok(date) = HeaderValue::from_str(&utc_date(orrery_js::date::now())) {
+        response.headers_mut().insert(header::DATE, date);
+    }
+    if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+        return response;
+    }
+    if !stays {
+        close(&mut response);
+    } else if !response.headers().contains_key(header::CONNECTION) {
+        let headers = response.headers_mut();
+        headers.insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
+        headers.insert(
+            HeaderName::from_static("keep-alive"),
+            HeaderValue::from_static(KEEP_ALIVE),
+        );
+    }
+    response
+}
+
+/// `new Date(time).toUTCString()`: `Fri, 25 Dec 2026 10:00:00 GMT`.
+fn utc_date(time: i64) -> String {
+    const WEEKDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let day = time.div_euclid(86_400_000).rem_euclid(7);
+    let weekday = usize::try_from(day).ok().and_then(|day| WEEKDAYS.get(day));
+    let iso = orrery_js::date::to_iso_string(time);
+    let part = |from, to| iso.get(from..to).unwrap_or_default();
+    let month = part(5, 7).parse::<usize>().ok().and_then(|month| month.checked_sub(1));
+    let month = month.and_then(|month| MONTHS.get(month));
+    let (weekday, month) = (weekday.unwrap_or(&""), month.unwrap_or(&""));
+    format!("{weekday}, {} {month} {} {} GMT", part(8, 10), part(0, 4), part(11, 19))
 }
 
 /// Wait for a handler's reply, and tell the handler if the caller goes away meanwhile. A caller that
@@ -529,15 +633,15 @@ impl Body for Streamed {
     }
 }
 
-/// Node's `req.upgrade`: both headers say so.
-fn asks_to_upgrade(request: &Request<Incoming>) -> bool {
-    let connection = request.headers().get_all(header::CONNECTION);
-    request.headers().contains_key(header::UPGRADE)
-        && connection.iter().any(|value| {
-            latin1(value.as_bytes())
-                .split(',')
-                .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
-        })
+/// Whether a `Connection` header has `option` among its own.
+fn connection_says(headers: &HeaderMap, option: &str) -> bool {
+    let mut values = headers.get_all(header::CONNECTION).iter();
+    values.any(|value| says(value.as_bytes(), option))
+}
+
+fn says(connection: &[u8], option: &str) -> bool {
+    let mut options = connection.split(|&byte| byte == b',');
+    options.any(|said| said.trim_ascii().eq_ignore_ascii_case(option.as_bytes()))
 }
 
 /// Header bytes as Node reads them.

@@ -57,6 +57,11 @@ fn closes((_, headers, _): &(u16, String, String)) -> bool {
     headers.lines().any(|line| line == "connection: close")
 }
 
+fn header<'a>((_, headers, _): &'a (u16, String, String), name: &str) -> Option<&'a str> {
+    let mut lines = headers.lines().filter_map(|line| line.split_once(": "));
+    lines.find_map(|(known, value)| (known == name).then_some(value))
+}
+
 /// Send `parts`, each on its own, and give the statuses that come back before the connection ends or
 /// falls silent, and whether it ended.
 async fn exchange(client: &mut DuplexStream, parts: impl IntoIterator<Item = &[u8]>) -> (Vec<u8>, bool) {
@@ -87,6 +92,13 @@ fn refuses_a_request_that_can_be_read_in_two_ways() {
             post("Content-Length: 2\r\ncontent-length: 3\r\n\r\n{}"),
             post("Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
             post("Transfer-Encoding: gzip\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: chunked, chunked\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: Chunked ,gzip, chunked\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: chunked, gzip\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: chunked,\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: chunked\t\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding: xchunked\r\n\r\n0\r\n\r\n"),
+            post("Transfer-Encoding:\r\n\r\n0\r\n\r\n"),
             // Lines without a carriage return, each in turn.
             "GET /x HTTP/1.1\nHost: h\n\n".to_owned(),
             "GET /x HTTP/1.1\nHost: h\r\n\r\n".to_owned(),
@@ -96,6 +108,24 @@ fn refuses_a_request_that_can_be_read_in_two_ways() {
             // Not HTTP at all, and no line yet either.
             "\u{16}\u{3}\u{1}".to_owned(),
             "get /x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            // Methods, targets and versions that Node does not take. Of the versions it takes more.
+            "FROB /x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GETS /x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "FRO".to_owned(),
+            "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_owned(),
+            "GET x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET ?x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET h:/x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET ://h/x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET http://a<b/x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /x\u{1} HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /\u{e9} HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /x y HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET  /x HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "CONNECT a#b HTTP/1.1\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /x HTTP/1.2\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /x HTTP/2.0\r\nHost: h\r\n\r\n".to_owned(),
+            "GET /x\r\nHost: h\r\n\r\n".to_owned(),
         ] {
             let seen = Seen::default();
             let mut client = connect(echo(&seen));
@@ -103,6 +133,7 @@ fn refuses_a_request_that_can_be_read_in_two_ways() {
             let got = answers(&got);
             assert_eq!(got.len(), 1, "{refused:?}");
             assert_eq!((got[0].0, closes(&got[0])), (400, true), "{refused:?}");
+            assert_eq!(header(&got[0], "date"), None, "{refused:?}");
             assert!(ended, "{refused:?}");
             assert_eq!(*seen.borrow(), [], "{refused:?}");
         }
@@ -119,6 +150,21 @@ fn refuses_a_chunked_body_whose_lines_node_does_not_take() {
             "2\r\n{}\r\n0\n\r\n",
             "2\r\n{}\r\n0\r\n\n",
             "2\r\n{}\r\n0\r\nA: b\n\r\n",
+            // Extensions, of any chunk.
+            "2;\r\n{}\r\n0\r\n\r\n",
+            "2; a\r\n{}\r\n0\r\n\r\n",
+            "2;a b\r\n{}\r\n0\r\n\r\n",
+            "2;a\n\r\n{}\r\n0\r\n\r\n",
+            "2;a=b=c\r\n{}\r\n0\r\n\r\n",
+            "2;a=b;\r\n{}\r\n0\r\n\r\n",
+            "2;a=\"b\r\n{}\r\n0\r\n\r\n",
+            "2;a=\"b\"c\r\n{}\r\n0\r\n\r\n",
+            "2;a=\"b\\\"\r\n{}\r\n0\r\n\r\n",
+            "2;a=\"\u{7f}\"\r\n{}\r\n0\r\n\r\n",
+            "2\r\n{}\r\n0;\r\n\r\n",
+            // A length for a body that has ended.
+            "2\r\n{}\r\n0\r\nContent-Length: 2\r\n\r\n",
+            "2\r\n{}\r\n0\r\nA: b\r\ntransfer-encoding: chunked\r\n\r\n",
             "x\r\n{}\r\n0\r\n\r\n",
             "\r\n0\r\n\r\n",
             "11111111111111111\r\n",
@@ -130,6 +176,33 @@ fn refuses_a_chunked_body_whose_lines_node_does_not_take() {
             assert!(ended, "{body:?}");
             let seen = seen.borrow();
             assert_eq!(*seen, [("/x".to_owned(), Err(BodyError::Aborted))], "{body:?}");
+        }
+    });
+}
+
+#[test]
+fn takes_what_node_takes_around_a_chunk() {
+    local_paused(async {
+        for body in [
+            "2;a\r\n{}\r\n0\r\n\r\n",
+            "02;a=\r\n{}\r\n00;a=b;c\r\n\r\n",
+            "2;a=\"b;\\\"\u{e9}\t\";c=!\"d\"\r\n{}\r\n0\r\n\r\n",
+            "2\r\n{}\r\n0\r\nContent-Lengths: 2\r\nTransfer: chunked\r\n\r\n",
+        ] {
+            for encoding in [
+                "chunked",
+                "CHUNKED  ",
+                "\t gzip , chunked",
+                "chunked x, chunked",
+                ",chunked",
+            ] {
+                let seen = Seen::default();
+                let mut client = connect(echo(&seen));
+                let request = format!("POST /x HTTP/1.1\r\nHost: h\r\nTransfer-Encoding:{encoding}\r\n\r\n{body}{GET}");
+                let (got, _) = exchange(&mut client, [request.as_bytes()]).await;
+                assert_eq!(statuses(&got), [200, 200], "{encoding:?} {body:?}");
+                assert_eq!(seen.borrow()[0], ("/x".to_owned(), Ok("{}".to_owned())), "{body:?}");
+            }
         }
     });
 }
@@ -174,6 +247,54 @@ fn finds_every_head_of_a_connection_however_its_bytes_arrive() {
     });
 }
 
+/// hyper would refuse some of them.
+#[test]
+fn takes_every_target_that_node_takes() {
+    local_paused(async {
+        let visible: String = ('!'..='~').collect();
+        for target in [
+            &format!("/{visible}"),
+            &format!("/a?{visible}#{visible}"),
+            "/",
+            "//a",
+            "*",
+            "*a",
+            "http://h/a<b>",
+            "h://[::1]:1?{}",
+            "http://a@b:c",
+        ] {
+            let seen = Seen::default();
+            let mut client = connect(echo(&seen));
+            let body = "GET / HTTP/1.1";
+            let request = format!(
+                "POST {target} HTTP/1.1\r\nHost: h\r\nContent-Length: {}\r\n\r\n{body}{GET}",
+                body.len()
+            );
+            let (got, ended) = exchange(&mut client, [request.as_bytes()]).await;
+            assert_eq!((statuses(&got), ended), (vec![200, 200], false), "{target}");
+            let first = (target.to_owned(), Ok(body.to_owned()));
+            assert_eq!(*seen.borrow(), [first, ("/a".to_owned(), Ok(String::new()))]);
+        }
+    });
+}
+
+#[test]
+fn hangs_up_on_a_request_to_connect() {
+    local_paused(async {
+        for target in ["127.0.0.1:1", "a", "/x"] {
+            let seen = Seen::default();
+            let mut client = connect(echo(&seen));
+            let request = format!("CONNECT {target} HTTP/1.1\r\nHost: h\r\n\r\n{GET}");
+            assert_eq!(
+                exchange(&mut client, [request.as_bytes()]).await,
+                (Vec::new(), true),
+                "{target}"
+            );
+            assert_eq!(*seen.borrow(), []);
+        }
+    });
+}
+
 #[test]
 fn refuses_a_head_over_the_limit() {
     local_paused(async {
@@ -188,6 +309,42 @@ fn refuses_a_head_over_the_limit() {
             "x".repeat(MAX_HEADER_BYTES - 100)
         );
         assert_eq!(statuses(&exchange(&mut client, [long.as_bytes()]).await.0), [200]);
+    });
+}
+
+/// It counts the target, the names and the values, and nothing between them.
+#[test]
+fn counts_a_head_as_node_does() {
+    local_paused(async {
+        let get =
+            |target: usize, headers: &str| format!("GET /{} HTTP/1.1\r\nHost: h\r\n{headers}\r\n", "a".repeat(target));
+        let lines = |count: usize, line: &str| line.repeat(count);
+        let limit = MAX_HEADER_BYTES;
+        for (request, status) in [
+            // `/`, `Host` and `h` are 6 bytes, and `X` is one.
+            (get(limit - 7, ""), 200),
+            (get(limit - 6, ""), 431),
+            (get(0, &format!("X: \t {}\r\n", "x".repeat(limit - 8))), 200),
+            (get(0, &format!("X: \t {}\r\n", "x".repeat(limit - 7))), 431),
+            (get(0, &format!("X:{} \r\n", "x".repeat(limit - 8))), 431),
+            // Many short ones are more bytes than the limit, and not more of those that count.
+            (get(0, &lines(999, "abcdefgh: 12345678\r\n")), 200),
+            (get(0, &lines(999, "a:1\r\n")), 200),
+            (get(0, &lines(1000, "a:1\r\n")), 431),
+            // Node counts none of these, but does not hold them either.
+            (get(0, &format!("X:{}x\r\n", " ".repeat(MAX_HEAD_BYTES))), 431),
+        ] {
+            for size in [1000, request.len()] {
+                let mut client = connect(echo(&Seen::default()));
+                let (got, ended) = exchange(&mut client, request.as_bytes().chunks(size)).await;
+                assert_eq!(
+                    (statuses(&got), ended),
+                    (vec![status], status != 200),
+                    "{} {request:.60}",
+                    request.len()
+                );
+            }
+        }
     });
 }
 
@@ -209,13 +366,77 @@ fn answers_417_to_an_expectation_other_than_100_continue() {
             let (got, _) = exchange(&mut client, [request.as_bytes()]).await;
             assert_eq!(statuses(&got), expected, "{request:?}");
         }
-        // The connection serves on.
-        let seen = Seen::default();
-        let mut client = connect(echo(&seen));
-        let refused = "GET /x HTTP/1.1\r\nHost: h\r\nExpect: banana\r\n\r\n";
-        let (got, ended) = exchange(&mut client, [refused.as_bytes(), GET.as_bytes()]).await;
-        assert_eq!((statuses(&got), ended), (vec![417, 200], false));
-        assert_eq!(*seen.borrow(), [("/a".to_owned(), Ok(String::new()))]);
+        // The connection serves on, behind the body.
+        for rest in [
+            "\r\n",
+            "Content-Length: 2\r\n\r\n{}",
+            "Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n1\r\n}\r\n0\r\n\r\n",
+        ] {
+            let seen = Seen::default();
+            let mut client = connect(echo(&seen));
+            let refused = format!("POST /x HTTP/1.1\r\nHost: h\r\nExpect: banana\r\n{rest}");
+            let (got, ended) = exchange(&mut client, [refused.as_bytes(), GET.as_bytes()]).await;
+            assert_eq!((statuses(&got), ended), (vec![417, 200], false), "{rest:?}");
+            assert_eq!(*seen.borrow(), [("/a".to_owned(), Ok(String::new()))]);
+        }
+    });
+}
+
+/// What Node adds to an answer. A client goes by it when it has another request.
+#[test]
+fn says_when_it_answers_and_whether_the_connection_stays() {
+    local_paused(async {
+        let with = |version: &str, headers: &str| format!("GET /x HTTP/{version}\r\n{headers}\r\n");
+        for (request, connection) in [
+            (with("1.1", "Host: h\r\n"), "keep-alive"),
+            (with("1.1", "Host: h\r\nConnection: keep-alive\r\n"), "keep-alive"),
+            (with("1.1", "Host: h\r\nConnection: Close\r\n"), "close"),
+            (
+                with("1.1", "Host: h\r\nConnection: x, close\r\nConnection: keep-alive\r\n"),
+                "close",
+            ),
+            (with("1.1", ""), "close"),
+            (with("1.0", ""), "close"),
+            (with("1.0", "Connection: keep-alive\r\n"), "close"),
+        ] {
+            let mut client = connect(echo(&Seen::default()));
+            let (got, ended) = exchange(&mut client, [request.as_bytes()]).await;
+            let got = &answers(&got)[0];
+            let kept = connection == "keep-alive";
+            assert_eq!(header(got, "connection"), Some(connection), "{request:?}");
+            assert_eq!(header(got, "keep-alive"), kept.then_some("timeout=5"), "{request:?}");
+            assert_eq!(ended, !kept, "{request:?}");
+            let date = orrery_js::date::parse(header(got, "date").unwrap()).unwrap();
+            assert!((orrery_js::date::now() - date).abs() < 60_000);
+        }
+    });
+}
+
+#[test]
+fn writes_a_date_as_http_does() {
+    assert_eq!(utc_date(0), "Thu, 01 Jan 1970 00:00:00 GMT");
+    assert_eq!(utc_date(951_868_799_999), "Tue, 29 Feb 2000 23:59:59 GMT");
+    assert_eq!(utc_date(1_798_200_000_000), "Fri, 25 Dec 2026 12:00:00 GMT");
+}
+
+/// A client of HTTP/1.0 gets no chunks: only the end of the connection ends a body whose length is not
+/// known.
+#[test]
+fn sends_no_chunks_to_a_client_of_http_10() {
+    local_paused(async {
+        let handler: HttpHandler = Rc::new(|_| {
+            let frames = [Ok(Frame::data(Bytes::from_static(b"one ")))].into_iter();
+            let frames = frames.chain([Ok(Frame::data(Bytes::from_static(b"two")))]);
+            let body = http_body_util::StreamBody::new(futures_util::stream::iter(frames));
+            let body: HttpBody = Box::pin(body);
+            Box::pin(async { Response::new(body).into() })
+        });
+        let mut client = connect(handler);
+        let (got, ended) = exchange(&mut client, [b"GET /x HTTP/1.0\r\n\r\n".as_slice()]).await;
+        let got = String::from_utf8(got).unwrap();
+        assert!(got.ends_with("\r\n\r\none two"), "{got}");
+        assert!(!got.contains("transfer-encoding"), "{got}");
+        assert!(ended);
     });
 }
 
@@ -267,7 +488,7 @@ fn ends_an_idle_connection_without_an_answer() {
             })
         }));
         answered.write_all(GET.as_bytes()).await.unwrap();
-        assert_eq!(until_ended(&mut client).await, (vec![200], 60));
+        assert_eq!(until_ended(&mut client).await, (vec![200], 6));
         assert_eq!(until_ended(&mut answered).await, (vec![200], 500));
     });
 }
@@ -386,6 +607,93 @@ fn forgets_a_connection_whose_handler_panicked() {
 }
 
 // ---------------------------------------------------------------- what nobody reads
+
+/// Node's `req._dump()`.
+#[test]
+fn serves_on_behind_a_body_that_nobody_read() {
+    local_paused(async {
+        let heard = Rc::<RefCell<Vec<String>>>::default();
+        let handler: HttpHandler = {
+            let heard = heard.clone();
+            Rc::new(move |request| {
+                heard.borrow_mut().push(request.head.url.clone());
+                Box::pin(async move {
+                    // One byte over the limit, or not a byte.
+                    if request.head.url == "/large" {
+                        assert_eq!(read_body(request.body, 10).await, Err(BodyError::TooLarge));
+                    }
+                    Response::new(full_body("")).into()
+                })
+            })
+        };
+        let mut client = connect(handler);
+        let (mut reader, mut writer) = tokio::io::split(&mut client);
+        let sending = async {
+            for (target, length) in [("/none", 0), ("/some", 3), ("/large", 300_000), ("/unread", 3_000_000)] {
+                let head = format!("POST {target} HTTP/1.1\r\nHost: h\r\nContent-Length: {length}\r\n\r\n");
+                writer.write_all(head.as_bytes()).await.unwrap();
+                writer.write_all(&vec![b'x'; length]).await.unwrap();
+            }
+            let chunked = "POST /chunks HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nxx\r\n0\r\n\r\n";
+            writer.write_all(chunked.as_bytes()).await.unwrap();
+            writer
+                .write_all(b"GET /last HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        };
+        let mut got = Vec::new();
+        let (_, read) = tokio::join!(sending, reader.read_to_end(&mut got));
+        read.unwrap();
+        assert_eq!(statuses(&got), [200; 6]);
+        assert_eq!(
+            *heard.borrow(),
+            ["/none", "/some", "/large", "/unread", "/chunks", "/last"]
+        );
+    });
+}
+
+/// It is read for as long as the request may take, and no longer.
+#[test]
+fn ends_a_connection_whose_unread_body_does_not_come() {
+    local_paused(async {
+        let mut client = connect(Rc::new(|_| Box::pin(async { Response::new(full_body("")).into() })));
+        let head = "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 100\r\n\r\n";
+        client.write_all(head.as_bytes()).await.unwrap();
+        // And for a while once this side has ended.
+        let (statuses, seconds) = until_ended(&mut client).await;
+        assert_eq!((statuses, seconds), (vec![200], 300));
+    });
+}
+
+/// `req.resume()` and an answer that closes: the rest of the body is not waited for.
+#[test]
+fn ends_a_connection_whose_handler_still_reads_a_body_that_does_not_come() {
+    local_paused(async {
+        let read = Rc::<Cell<bool>>::default();
+        let handler: HttpHandler = {
+            let read = read.clone();
+            Rc::new(move |request| {
+                let read = read.clone();
+                orrery_base::spawn(async move {
+                    let mut body = request.body;
+                    while let Some(Ok(_)) = body.frame().await {}
+                    read.set(true);
+                });
+                Box::pin(async {
+                    let mut refused = Response::new(full_body(""));
+                    close(&mut refused);
+                    refused.into()
+                })
+            })
+        };
+        let mut client = connect(handler);
+        let head = "POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 100\r\n\r\n";
+        client.write_all(head.as_bytes()).await.unwrap();
+        assert_eq!(until_ended(&mut client).await, (vec![200], 0));
+        settle().await;
+        assert!(read.get());
+    });
+}
 
 /// A handler that answers 403 without a look at the body.
 fn refusing() -> HttpHandler {
