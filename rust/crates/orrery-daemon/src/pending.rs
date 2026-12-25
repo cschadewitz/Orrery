@@ -6,7 +6,6 @@ pub const LEFT_OUT: &[&str] = &[
     "ADMISSION: corrections of pending input and dry runs",
     "CONFIG: the editing of prompt templates",
     "HOOKS: plugins, and the methods of hooks",
-    "PEERS: peer collaboration",
     "DASHBOARD: phones, and the use of the daemon's machine",
     "GUARDS: judge.status",
     "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
