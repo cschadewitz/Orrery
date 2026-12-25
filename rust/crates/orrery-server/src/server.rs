@@ -25,6 +25,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use futures_util::future::{join, join_all};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -36,6 +37,7 @@ use orrery_auth::{
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
+use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -47,6 +49,7 @@ use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::runtime_idle::RuntimeIdle;
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -90,6 +93,10 @@ pub struct DaemonOptions {
     pub secrets: Option<Rc<SecretsReadModel>>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
+    /// The execution runtime of this daemon's own runs, which `maintenance.runtime` proves idle. The
+    /// proof is offered only with token authentication, and while every model that starts work is one
+    /// of this runtime's.
+    pub runtime_idle: Option<Rc<DaemonExecutionRuntime>>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
     /// Instead of the table made from `sources`.
@@ -125,6 +132,7 @@ impl DaemonOptions {
             secrets: None,
             coordinator: None,
             maintenance: MaintenanceOptions::default(),
+            runtime_idle: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -173,8 +181,7 @@ impl DaemonHandle {
             .closed
             .borrow_mut()
             .get_or_insert_with(|| {
-                // From this moment no call is let in.
-                self.running.pending.close();
+                self.running.stop();
                 Promise::spawn(close(self.running.clone()))
             })
             .clone();
@@ -182,14 +189,23 @@ impl DaemonHandle {
     }
 }
 
+impl Running {
+    /// From this moment no call is let in, and no connection becomes a WebSocket: one that did while
+    /// the open ones are being closed would be left over.
+    fn stop(&self) {
+        self.pending.close();
+        for socket in &self.sockets {
+            socket.detach();
+        }
+    }
+}
+
 async fn close(running: Rc<Running>) -> Result<()> {
-    // An open socket is not one of the server's connections any more.
-    for socket in &running.sockets {
-        socket.close().await;
-    }
-    for server in &running.servers {
-        server.close().await;
-    }
+    running.stop();
+    // All of them end in this turn. An open socket is not one of the server's connections any more.
+    let servers = join_all(running.servers.iter().map(HttpServer::close));
+    let sockets = join_all(running.sockets.iter().map(|socket| socket.close()));
+    join(servers, sockets).await;
     // Every coordinator turn ends and every coordinator session closes with the daemon.
     if let Some(coordinator) = &running.coordinator {
         coordinator.shutdown().await;
@@ -292,7 +308,11 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
-    let maintenance = Maintenance::new(options.maintenance);
+    let runtime_idle = RuntimeIdle::new(options.runtime_idle, &auth, sources.identity.as_ref());
+    let maintenance = Maintenance::new(MaintenanceOptions {
+        runtime: runtime_idle.as_ref().map(|idle| idle.proof.clone()),
+        ..options.maintenance
+    });
     sources.maintenance = Some(maintenance.clone());
     if let Some(model) = options.secrets {
         let current = current_principal(auth.clone());
@@ -319,6 +339,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     let sources = Rc::new(sources);
+    if let Some(runtime_idle) = runtime_idle {
+        runtime_idle.bind(&sources, &maintenance)?;
+    }
 
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an

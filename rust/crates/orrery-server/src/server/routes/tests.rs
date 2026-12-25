@@ -8,7 +8,8 @@ use orrery_auth::audit::MemoryAuditSink;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::link_proof::{LINK_PROOF_ANSWERS_PER_MINUTE, LinkProver, link_proof_nonce};
 use orrery_auth::ownership::OwnershipStore;
-use orrery_auth::transport::TokenAuthOptions;
+use orrery_auth::session_tokens::SessionToolsets;
+use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions};
 use orrery_auth::{AuthorizerOptions, DaemonAuthOptions};
 use orrery_base::Json;
 use orrery_protocol::generated::remotes::{LINK_PROOF_CREDENTIAL_HEADER, LINK_PROOF_NONCE_HEADER};
@@ -192,5 +193,39 @@ fn refuses_past_the_bound_with_429_and_reads_no_store_for_a_refused_request() {
         assert_eq!(daemon.store.0.get(), LINK_PROOF_ANSWERS_PER_MINUTE);
         assert_eq!(daemon.reasons(), ["link-proof-rate-limited", "link-proof-rate-limited"]);
         daemon.server.close().await;
+    });
+}
+
+/// The caller of `/session-rpc` has shown no token before its body is read.
+#[test]
+fn answers_408_to_a_caller_whose_body_does_not_come() {
+    orrery_testkit::local_paused(async {
+        let auth = DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions::default());
+        let resolver = AuthorizerOptions::new(Rc::new(NoResources), OwnershipStore::in_memory());
+        let authorizer = Authorizer::new(resolver);
+        let gate = Rc::new(TransportGate::new(auth, "127.0.0.1", authorizer.clone()).unwrap());
+        let routes = Rc::new(Routes {
+            methods: Rc::default(),
+            ctx: MethodContext::default(),
+            authorizer,
+            session_tools: Some(SessionRpcOptions {
+                tokens: Rc::default(),
+                toolsets: SessionToolsets::default(),
+                audit: None,
+            }),
+            link_proof: None,
+        });
+        let handler = routes.handler(gate, Listener::Main, None);
+        for path in ["/rpc", SESSION_RPC_PATH] {
+            let mut caller = crate::http::tests::connect(handler.clone());
+            let head = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{{");
+            caller.write_all(head.as_bytes()).await.unwrap();
+            let started = tokio::time::Instant::now();
+            let mut answered = String::new();
+            caller.read_to_string(&mut answered).await.unwrap();
+            assert_eq!(started.elapsed().as_secs(), 300, "{path}");
+            assert!(answered.starts_with("HTTP/1.1 408 Request Timeout\r\nconnection: close\r\n"));
+            assert!(answered.ends_with("\r\n\r\n"));
+        }
     });
 }

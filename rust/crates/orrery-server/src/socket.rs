@@ -89,6 +89,8 @@ static NEXT_SUBSCRIPTION_ID: AtomicU64 = AtomicU64::new(1);
 /// The WebSocket endpoint of one listener.
 pub struct SocketEndpoint {
     opts: SocketOptions,
+    /// Whether it takes connections no more.
+    detached: Cell<bool>,
     next: Cell<u64>,
     open: RefCell<HashMap<u64, Open>>,
     /// The one socket each enrollment holds.
@@ -104,6 +106,7 @@ impl SocketEndpoint {
     pub fn new(opts: SocketOptions) -> Rc<Self> {
         Rc::new(SocketEndpoint {
             opts,
+            detached: Cell::new(false),
             next: Cell::new(0),
             open: RefCell::default(),
             devices: RefCell::default(),
@@ -112,6 +115,9 @@ impl SocketEndpoint {
 
     /// Node's `upgrade` event.
     pub fn upgrade(self: &Rc<Self>, request: HttpRequest) -> Reply {
+        if self.detached.get() {
+            return Reply::Destroy;
+        }
         // One path only: an upgrade anywhere else is a client's mistake, and answering it would mean
         // guessing what it wanted.
         let Some(upgrade) = request.upgrade.filter(|_| request.head.path() == SOCKET_PATH) else {
@@ -156,11 +162,21 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
-    /// Close every open connection at once. `DaemonHandle::close` calls it before closing the server.
+    /// Take no connection from here on: `server.off("upgrade")`. A request that was let in before may
+    /// still ask for one, and nobody would close it.
+    pub fn detach(&self) {
+        self.detached.set(true);
+    }
+
+    /// Close every open connection at once, and take no other.
     pub async fn close(&self) {
+        self.detach();
         let open = self.open.take();
-        for Open { connection, task } in open.into_values() {
+        for Open { connection, task } in open.values() {
+            connection.socket.ended();
             task.abort();
+        }
+        for Open { connection, task } in open.into_values() {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
             connection.closed();
@@ -314,6 +330,8 @@ impl Connection {
 
     /// The connection has ended.
     fn closed(self: &Rc<Self>) {
+        // What still waits for an answer looks at this before it attaches anything to the connection.
+        self.socket.ended();
         self.stop_all();
         if let Some(enrollment_id) = &self.enrollment_id {
             let mut devices = self.endpoint.devices.borrow_mut();

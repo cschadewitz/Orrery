@@ -372,7 +372,7 @@ impl Client {
     }
 
     /// `next`, for a test that would otherwise hang when what it waits for never comes.
-    async fn soon(&mut self) -> Arrived {
+    pub async fn soon(&mut self) -> Arrived {
         let next = tokio::time::timeout(Duration::from_secs(5), self.next()).await;
         next.expect("the daemon sent nothing for five seconds")
     }
@@ -400,5 +400,23 @@ impl Client {
                 Arrived::Notification | Arrived::Response(_) => {}
             }
         }
+    }
+}
+
+/// One credential's calls, over one of the two ways to ask the daemon.
+pub enum Caller<'a> {
+    Http(&'a DaemonHandle, &'a str),
+    Socket(&'a mut Client),
+}
+
+impl Caller<'_> {
+    /// The result of a call that is let in and succeeds.
+    pub async fn read(&mut self, method: &str, params: &Json) -> Json {
+        let answer = match self {
+            Caller::Http(daemon, token) => rpc_as(daemon, token, &request(1, method, params.clone())).await,
+            Caller::Socket(client) => client.call(method, params.clone()).await,
+        };
+        assert_eq!(answer["ok"], json!(true), "{method}: {answer:?}");
+        answer["result"].clone()
     }
 }

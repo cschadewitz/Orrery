@@ -1,4 +1,4 @@
-//! The run, input, claim, artifact and workflow reads, and the search over them.
+//! The run, claim, artifact and workflow reads, and the search over them.
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use orrery_protocol::event_support::event_type_readable;
 use orrery_protocol::generated::workflows::WorkflowsListParams;
 use orrery_reads::read_model::ReadModel;
 
-use super::{MethodSources, row};
+use super::{MethodSources, inputs, row};
 use crate::generated::methods::METHODS;
 
 /// `methods` of daemon/src/methods.ts, after `hello`.
@@ -40,16 +40,7 @@ pub fn add(table: &mut MethodTable, model: &Rc<ReadModel>, sources: &Rc<MethodSo
             .retain(|event| event_type_readable(event.event_type().as_str(), params.protocol.as_ref()));
         Ok(page)
     });
-    row!(table, in METHODS, model, "inputs.list", |reads, params, ctx| {
-        let mut result = reads.inputs_list(&params, ctx.list_scope.as_ref()).await?;
-        result.pending_revisions = None;
-        for input in &mut result.inputs {
-            // Only authenticated projections may install these fields, never a legacy read model.
-            input.revision = None;
-            input.revision_action_id = None;
-        }
-        Ok(result)
-    });
+    inputs::add(table, model, sources);
     row!(table, in METHODS, model, "claims.list", |reads, params, ctx| {
         reads.claims_list(&params, ctx.list_scope.as_ref()).await
     });
