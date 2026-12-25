@@ -146,7 +146,13 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      # The dashboard's page is compiled into the daemon.
+      - name: Install and build the TypeScript
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc -b tsconfig.build.json
+          pnpm --filter @orrery/dashboard run build
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       # Each in a directory of its own, outside the workspace: the versions Orrery is pinned to, and one
