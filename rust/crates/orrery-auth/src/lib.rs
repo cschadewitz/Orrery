@@ -1,3 +1,30 @@
 //! Credentials, principals, authorization, the method table type and change sources.
 //!
 //! Piece: SERVER. See rust/PORTING.md.
+
+/// Types from this crate's Zod schemas: rust/schema-export/README.md.
+#[rustfmt::skip]
+#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
+pub mod generated;
+pub mod artifact_projection;
+pub mod audit;
+pub mod bootstrap;
+pub mod credentials;
+pub mod devices;
+pub mod errors;
+pub mod guard;
+pub mod link_proof;
+pub mod method;
+pub mod operations;
+pub mod ownership;
+mod parse;
+pub mod principal;
+pub mod private_file;
+pub mod resources;
+pub mod stand_in;
+pub mod transport;
+
+pub use guard::{Authorizer, AuthorizerOptions, Binding, RequestMeta, bind_principal, principal_of};
+pub use method::{Method, MethodContext, MethodTable, RunListScope};
+pub use principal::{Permission, Principal, ResourceScope, holds, holds_mobile, holds_plan};
+pub use transport::{DaemonAuthOptions, IncomingRequest, TransportGate};
