@@ -1,8 +1,9 @@
 /**
  * What Claude makes up, on the Agent SDK route: tool calls with any name and any input, asks, results and
- * notices, under seven sets of rules. Both daemons have to decide and note the same.
+ * notices, under nine sets of rules. Both daemons have to decide and note the same. Claude may search the project's
+ * memory, mark and propose, so what is remembered afterwards is compared as well.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
@@ -75,6 +76,22 @@ const AGENTS = {
   "serving-strictly": {
     permissions: { default: "deny", rules: [rule("allow", { kind: "other", titlePattern: "^notes: look_up$" })] },
   },
+  remembering: {
+    permissions: {
+      default: "deny",
+      rules: [
+        rule("ask", { titlePattern: "^orrery-memory: memory_search$" }),
+        rule("deny", { titlePattern: "^orrery-memory: memory_propose$" }),
+        rule("allow", { kind: "read" }),
+      ],
+    },
+  },
+  leading: {
+    permissions: {
+      default: "allow",
+      rules: [rule("deny", { titlePattern: "sudo" }), rule("ask", { kind: "fetch" })],
+    },
+  },
   asking: {
     permissions: {
       default: "ask",
@@ -86,6 +103,12 @@ const AGENTS = {
       ],
     },
   },
+};
+
+/** What `leading` may hand work to. A role's own rules hold as well for what it does. */
+const ROLES = {
+  helper: { default: "allow", rules: [rule("deny", { kind: "fetch" }), rule("deny", { kind: "edit" })] },
+  reader: { default: "ask", rules: [rule("allow", { kind: "read" }), rule("deny", { kind: "execute" })] },
 };
 
 /** An MCP server whose tools answer well, badly and with nonsense. It keeps all that it is sent. */
@@ -162,13 +185,29 @@ export function prepare(workspace, home) {
     ...(id.startsWith("serving") && { mcpServers }),
     ...more,
   }));
-  const works = agents.map(({ id }) => workflowOf(id, { work: step(id, { prompt: "seed {{ vars.seed }}" }) }));
-  configure(workspace, agents, works);
+  const works = agents.map(({ id }) => {
+    const subagents = Object.keys(ROLES).map((role) => ({ role, description: `A ${role}`, prompt: `Be a ${role}.` }));
+    const prompt = "seed {{ vars.seed }}";
+    return workflowOf(id, { work: step(id, { prompt, ...(id === "leading" && { subagents }) }) });
+  });
+  const roles = Object.entries(ROLES).map(([id, permissions]) => ({
+    ...{ id, name: id, type: "acp", driver: "claude-agent-sdk", command, roles: [id], permissions },
+  }));
+  configure(workspace, [...agents, ...roles], works);
+  // No agent has these tools unless the workspace's owner says so.
+  appendFileSync(join(workspace, "orrery.config.yaml"), "\nmemory:\n  search: true\n  marks: true\n");
   checkout(workspace, home);
 }
 
+const NOTES_KEPT = [
+  { kind: "convention", text: "Tabs, never spaces." },
+  { kind: "lesson", text: "Owls are quiet: żółć \u{1f980}.", why: "They were heard once.", topic: "owls" },
+  { kind: "rationale", text: "Two\nlines about tabs." },
+];
+
 export async function session({ start, home, record }) {
   const daemon = await start();
+  for (const note of NOTES_KEPT) await daemon.must("memory.add", note);
   const { play } = runs({
     daemon: () => daemon,
     record,
@@ -183,5 +222,6 @@ export async function session({ start, home, record }) {
       .split("\n")
       .map((line) => JSON.parse(line)),
   );
+  await daemon.call("memory.list", {});
   await daemon.stop();
 }

@@ -1,12 +1,12 @@
 /**
  * The real Claude Code in whole programs, on the Agent SDK route and through the Claude ACP adapter: turns, tools,
- * permissions, questions, MCP, sessions that steps share, live controls, cancels and a restart.
+ * permissions, questions, MCP, project memory, sessions that steps share, live controls, cancels and a restart.
  *
  * `ORRERY_CLAUDE_SDK_CLAUDE` and `ORRERY_CLAUDE_ADAPTER` name them, as they do for the TypeScript suites. The model is
  * the stand-in of those suites, so no account is needed, and everything it is sent is compared: the prompts, the tools
  * that Claude has and what each of its calls came back with.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configure, runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
@@ -55,7 +55,12 @@ export async function prepare(workspace, home) {
   writeFileSync(join(home, "outside", "secret.txt"), "not for Claude\n");
   writeFileSync(join(workspace, "notes.txt"), "a line of notes\n");
   configure(workspace, agentsOf(model, home), ROUTES.flatMap(workflowsOf));
+  // No agent has these tools unless the workspace's owner says so.
+  appendFileSync(join(workspace, "orrery.config.yaml"), "\nmemory:\n  search: true\n  marks: true\n");
 }
+
+/** The server that Orrery's memory tools are on: its own in the daemon, or one relayed to the adapter. */
+const MEMORY = { sdk: "orrery", acp: "orrery-memory" };
 
 export async function session({ start: serve, workspace, home, record, transcript }) {
   let daemon = await serve();
@@ -67,8 +72,10 @@ export async function session({ start: serve, workspace, home, record, transcrip
   /** What the model was sent since the last time. */
   const told = (what) => record(`the model at ${what}`, model.sent());
 
+  await daemon.must("memory.add", { kind: "lesson", text: "Owls are quiet.", why: "They were heard once." });
   for (const route of ROUTES) {
     const turn = `${route}-turn`;
+    const memory = (tool, input) => call(`mcp__${MEMORY[route]}__memory_${tool}`, input);
     await daemon.call("agents.ping", { agentId: route });
     const question = {
       questions: [
@@ -91,6 +98,8 @@ export async function session({ start: serve, workspace, home, record, transcrip
       "a read outside": call("Read", { file_path: join(home, "outside", "secret.txt") }),
       "a write": call("Write", { file_path: join(workspace, `${route}.txt`), content: "written\n" }),
       "an MCP call": call("mcp__notes__look_up", { about: "owls" }),
+      "a search of memory": memory("search", { query: "owls", limit: 2 }),
+      "a proposal": memory("propose", { kind: "lesson", text: "Some owls are loud.", topic: "owls" }),
     })) {
       await play(turn, text);
       told(`${route}: ${what}`);
@@ -157,6 +166,7 @@ export async function session({ start: serve, workspace, home, record, transcrip
     told(`${route}: a session after a restart`);
   }
   await daemon.call("agents.list", {});
+  await daemon.call("memory.list", {});
   await daemon.call("runs.list", { limit: 100 });
   await daemon.stop();
   letGo({ home, record, transcript });
