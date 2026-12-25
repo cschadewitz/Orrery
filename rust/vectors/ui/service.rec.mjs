@@ -11,12 +11,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  OrreryError,
-  keyedId,
-  peerRunScopeId,
-  uiSpecDigest,
-} from "../../../packages/core/src/index.js";
+import { OrreryError, keyedId, peerRunScopeId, uiSpecDigest } from "../../../packages/core/src/index.js";
 import { JournalPeerService, MemoryService } from "../../../packages/engine/src/index.js";
 import {
   AgentsListParamsSchema,
@@ -88,7 +83,8 @@ function resolved(value, answers, turn) {
   const count = Number(made[3]);
   if (made[1] === "x") return "x".repeat(count);
   if (made[1] === "turn") return turn + count;
-  if (made[1] === "notes") return Array.from({ length: count }, (_, i) => ({ id: `m${i}`, kind: "section", title: "A", children: [] }));
+  if (made[1] === "notes")
+    return Array.from({ length: count }, (_, i) => ({ id: `m${i}`, kind: "section", title: "A", children: [] }));
   let nested = [];
   for (let i = 1; i < count; i++) nested = [nested];
   return nested;
@@ -158,7 +154,9 @@ const principalOfCast = ({ permissions = [], device, id, credentialId, scope }) 
   ...(credentialId ? { credentialId } : {}),
   scope: scope ?? { workflows: "*", runs: "all" },
   permissions: new Set(permissions),
-  ...(device ? { device: { enrollmentId: "enrollment-1", audience: "mobile" }, mobilePermissions: new Set(["mobile.read"]) } : {}),
+  ...(device
+    ? { device: { enrollmentId: "enrollment-1", audience: "mobile" }, mobilePermissions: new Set(["mobile.read"]) }
+    : {}),
 });
 
 /** A daemon with the methods under test, who may call it, and what each call left behind. */
@@ -336,7 +334,10 @@ class ViewWorld extends World {
       case "validated":
         return views.validated(params.of, params.actor);
       case "delete":
-        return views.delete({ viewId: params.viewId }, { actor: { principalId: "casey" }, authority: params.authority });
+        return views.delete(
+          { viewId: params.viewId },
+          { actor: { principalId: "casey" }, authority: params.authority },
+        );
     }
     throw new Error(`no act ${act}`);
   }
@@ -374,7 +375,13 @@ const CAST = {
   // The same person's agent, a client that only looks, and the daemon's own gateway for two threads.
   agent: { id: "casey", credentialId: "c_agent", permissions: ["ui.read", "ui.propose"] },
   looker: { id: "casey", credentialId: "c_look", permissions: ["ui.read", "ui.data.read"], transport: "socket" },
-  thread: { id: "casey", credentialId: "c_owner", permissions: OWNER, transport: "coordinator", coordinator: { threadId: "thr_a" } },
+  thread: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: OWNER,
+    transport: "coordinator",
+    coordinator: { threadId: "thr_a" },
+  },
   approved: {
     id: "casey",
     credentialId: "c_owner",
@@ -413,19 +420,42 @@ const run = { field: "run", label: "Run", as: "object" };
 const PARTS = {
   note: () => [note("why"), {}],
   waiting: () => [
-    { id: "waiting-stat", kind: "stat", label: "Waiting on you", value: { data: "waiting", field: "$count" }, noun: "input" },
+    {
+      id: "waiting-stat",
+      kind: "stat",
+      label: "Waiting on you",
+      value: { data: "waiting", field: "$count" },
+      noun: "input",
+    },
     { waiting: { source: "inputs.list", limit: 20 } },
   ],
   table: ({ pick }) => [
-    { id: "runs-table", kind: "table", data: "active", columns: [run, { field: "status", label: "Status", as: "status" }] },
-    { active: { source: "runs.list", params: { status: [pick(["running", "failed"])], roots: true }, limit: pick([1, 5, 50]) } },
+    {
+      id: "runs-table",
+      kind: "table",
+      data: "active",
+      columns: [run, { field: "status", label: "Status", as: "status" }],
+    },
+    {
+      active: {
+        source: "runs.list",
+        params: { status: [pick(["running", "failed"])], roots: true },
+        limit: pick([1, 5, 50]),
+      },
+    },
   ],
   week: ({ pick }) => [
     { id: "week-status", kind: "status-counts", data: "week" },
     { week: { source: "runs.countByStatus", params: { createdWithin: pick(["P1D", "P7D"]) } } },
   ],
   agents: () => [
-    { id: "agent-list", kind: "list", data: "agents", primary: { field: "agent", as: "object" }, status: { field: "health" } },
+    {
+      id: "agent-list",
+      kind: "list",
+      data: "agents",
+      primary: { field: "agent", as: "object" },
+      status: { field: "health" },
+    },
     { agents: { source: "agents.list" } },
   ],
   days: ({ pick }) => [
@@ -436,7 +466,9 @@ const PARTS = {
 
 function validSpec(choose, title) {
   const { pick, chance, int, random } = choose;
-  const parts = Object.keys(PARTS).sort(() => random() - 0.5).slice(0, pick([1, 1, 1, 2, 3]));
+  const parts = Object.keys(PARTS)
+    .sort(() => random() - 0.5)
+    .slice(0, pick([1, 1, 1, 2, 3]));
   const [children, data] = [[], {}];
   for (const part of parts) {
     const [node, needs] = PARTS[part](choose);
@@ -455,7 +487,17 @@ function validSpec(choose, title) {
 /** A spec that some other build wrote, which this one does not take. */
 const NEWER = '{"10":1,"9":[],"title":"Newer"}';
 
-const TITLES = ["Active work", "Active work", "What waits on you", "Runs of the week", "Überblick: läuft", "Active Work Dashboard", "Go 🚀 now", "日本語の表", "password=hunter2 sk-ant-api03-abcdef"];
+const TITLES = [
+  "Active work",
+  "Active work",
+  "What waits on you",
+  "Runs of the week",
+  "Überblick: läuft",
+  "Active Work Dashboard",
+  "Go 🚀 now",
+  "日本語の表",
+  "password=hunter2 sk-ant-api03-abcdef",
+];
 
 /** Ways for a spec not to be one, or to be one with something said about it. */
 const FAULTS = [
@@ -485,11 +527,21 @@ const FAULTS = [
   (spec) => ({ ...spec, data: {} }),
   (spec) => ({ ...spec, root: stack([spec.root, spec.root]) }),
   (spec) => ({ ...spec, root: stack([spec.root, note("n1", "Tab\there"), note("n2", "1\n2\n3\n4\n5\n6\n7\n8\n9")]) }),
-  (spec) => ({ ...spec, root: stack([{ id: "form", kind: "form", children: [] }, { id: "s", kind: "stat", label: "S", value: { data: "gone", field: "$count" } }]) }),
-  (spec) => ({ ...spec, root: stack([note("n1"), note("n2"), note("n3"), note("n4"), note("n5"), note("n6"), note("n7")]) }),
+  (spec) => ({
+    ...spec,
+    root: stack([
+      { id: "form", kind: "form", children: [] },
+      { id: "s", kind: "stat", label: "S", value: { data: "gone", field: "$count" } },
+    ]),
+  }),
+  (spec) => ({
+    ...spec,
+    root: stack([note("n1"), note("n2"), note("n3"), note("n4"), note("n5"), note("n6"), note("n7")]),
+  }),
   (spec) => {
     let root = note("last");
-    for (let depth = 0; depth < 8; depth++) root = { id: `s${depth}`, kind: "section", title: "Down", children: [root] };
+    for (let depth = 0; depth < 8; depth++)
+      root = { id: `s${depth}`, kind: "section", title: "Down", children: [root] };
     return { ...spec, data: {}, root };
   },
 ];
@@ -518,9 +570,33 @@ async function viewCalls(choose, options, length) {
   const someone = (view, write) => {
     if (chance(0.12)) return pick(Object.keys(CAST));
     if (view?.owner === "robin") return chance(0.8) ? "robin" : pick(["helper", "casey", "agent"]);
-    if (write === "save") return weighed([[4, "casey"], [3, "agent"], [3, "thread"], [2, "approved"], [1, "gateway"], [1, "loopback"], [2, "robin"], [1, "helper"]]);
-    if (write) return weighed([[10, "casey"], [1, "loopback"], [1, "agent"], [1, "thread"], [1, "robin"]]);
-    return weighed([[6, "casey"], [2, "agent"], [2, "looker"], [2, "thread"], [1, "robin"], [1, "reader"]]);
+    if (write === "save")
+      return weighed([
+        [4, "casey"],
+        [3, "agent"],
+        [3, "thread"],
+        [2, "approved"],
+        [1, "gateway"],
+        [1, "loopback"],
+        [2, "robin"],
+        [1, "helper"],
+      ]);
+    if (write)
+      return weighed([
+        [10, "casey"],
+        [1, "loopback"],
+        [1, "agent"],
+        [1, "thread"],
+        [1, "robin"],
+      ]);
+    return weighed([
+      [6, "casey"],
+      [2, "agent"],
+      [2, "looker"],
+      [2, "thread"],
+      [1, "robin"],
+      [1, "reader"],
+    ]);
   };
   const gone = () => (calls.length && chance(0.7) ? `<${int(world.answers.length)}>` : NEVER.view);
   const params = {
@@ -566,7 +642,12 @@ async function viewCalls(choose, options, length) {
         viewId: view ? place(view.id) : gone(),
         revision: revision?.number ?? 1 + int(9),
         ...(chance(0.5)
-          ? { nodeId: revision && chance(0.8) ? pick(nodeIds(JSON.parse(revision.spec).root ?? note("root"))) : pick(["root", "gone", "no id"]) }
+          ? {
+              nodeId:
+                revision && chance(0.8)
+                  ? pick(nodeIds(JSON.parse(revision.spec).root ?? note("root")))
+                  : pick(["root", "gone", "no id"]),
+            }
           : {}),
         text: chance(0.85)
           ? pick(["Too wide.", "Show the failed ones first.", "Größer 🙂 bitte.", "token ghp_0123456789abcdef"])
@@ -610,7 +691,9 @@ async function viewCalls(choose, options, length) {
   const request = (name, view) => {
     const write = WRITES.includes(name) && name;
     const given = params[name](view);
-    const spoil = chance(0.02) && pick([{ owner: "robin" }, { viewId: "view_1" }, { revision: 0 }, { revision: "1" }, { expectedRevision: 1 }]);
+    const spoil =
+      chance(0.02) &&
+      pick([{ owner: "robin" }, { viewId: "view_1" }, { revision: 0 }, { revision: "1" }, { expectedRevision: 1 }]);
     return {
       who: someone(view, write),
       method: METHODS[name],
@@ -618,7 +701,16 @@ async function viewCalls(choose, options, length) {
       ...(chance(write ? 0.03 : 0.2) ? { on: "reader" } : {}),
       ...(chance(0.08) ? { bare: true } : {}),
       ...(name === "save" && chance(0.15)
-        ? { check: chance(0.5) ? {} : { error: pick([{ message: "The thread was closed." }, { code: "AUTH_FORBIDDEN", message: "The approval was withdrawn.", details: { actionId: "act_1" } }]) } }
+        ? {
+            check: chance(0.5)
+              ? {}
+              : {
+                  error: pick([
+                    { message: "The thread was closed." },
+                    { code: "AUTH_FORBIDDEN", message: "The approval was withdrawn.", details: { actionId: "act_1" } },
+                  ]),
+                },
+          }
         : {}),
     };
   };
@@ -642,7 +734,9 @@ async function viewCalls(choose, options, length) {
       [0.5, "catalog"],
     ]);
     // What only a view with a comment or a pin can answer is mostly asked of one that has it.
-    const fit = { resolve: (view) => view.feedback.some((item) => !item.resolvedAt), unpin: (view) => view.pinned }[name];
+    const fit = { resolve: (view) => view.feedback.some((item) => !item.resolvedAt), unpin: (view) => view.pinned }[
+      name
+    ];
     const fitting = fit && chance(0.8) ? state().filter(({ view }) => fit(view)) : [];
     const asked = name === "new" ? request("save") : request(name, fitting.length ? pick(fitting).view : chosen());
     return name === "query" && chance(0.2) ? { ...asked, turns: 4 } : asked;
@@ -659,49 +753,70 @@ async function viewCalls(choose, options, length) {
     return weighed([
       [4, { act: "sweep", ...(chance(0.1) ? { on: "reader" } : {}) }],
       [3, { act: "restart" }],
-      [5, {
-        act: "append",
-        viewId,
-        input: {
-          author,
-          ...pick([
-            { type: "view.deleted", payload: chance(0.5) ? { reason: "expired" } : {} },
-            { type: "view.pinned", payload: {} },
-            { type: "view.unpinned", payload: {} },
-            { type: "view.kept", payload: {} },
-            { type: "view.renamed", payload: { title: "By another process" } },
-            { type: "view.activated", payload: { revision: 1 } },
-            {
-              type: "view.revised",
-              payload: {
-                number: (view?.latestRevision ?? 0) + 1,
-                spec: NEWER,
-                digest: uiSpecDigest(chance(0.9) ? NEWER : "{}"),
+      [
+        5,
+        {
+          act: "append",
+          viewId,
+          input: {
+            author,
+            ...pick([
+              { type: "view.deleted", payload: chance(0.5) ? { reason: "expired" } : {} },
+              { type: "view.pinned", payload: {} },
+              { type: "view.unpinned", payload: {} },
+              { type: "view.kept", payload: {} },
+              { type: "view.renamed", payload: { title: "By another process" } },
+              { type: "view.activated", payload: { revision: 1 } },
+              {
+                type: "view.revised",
+                payload: {
+                  number: (view?.latestRevision ?? 0) + 1,
+                  spec: NEWER,
+                  digest: uiSpecDigest(chance(0.9) ? NEWER : "{}"),
+                },
               },
-            },
+            ]),
+          },
+        },
+      ],
+      [
+        5,
+        {
+          act: "break",
+          fault: {
+            method: pick(["append", "state", "state", "list", "purge", "purge", "compact"]),
+            ...(view && chance(0.5) ? { viewId } : {}),
+            ...(chance(0.15)
+              ? { method: "state", lost: pick(["revision", "comments", "comments", "view"]) }
+              : {
+                  error: pick([
+                    { message: "ENOSPC: no space left on device" },
+                    { code: "RETRY_CONFLICT", message: "it kept moving", details: { viewId: "?" } },
+                  ]),
+                }),
+          },
+        },
+      ],
+      [
+        2,
+        {
+          act: "credential",
+          credentialId: pick(["c_owner", "c_look"]),
+          now: pick([
+            { revoked: true },
+            { id: "casey", credentialId: "c_owner", permissions: ["ui.data.read"] },
+            { id: "mallory", credentialId: "c_owner", permissions: OWNER },
           ]),
         },
-      }],
-      [5, {
-        act: "break",
-        fault: {
-          method: pick(["append", "state", "state", "list", "purge", "purge", "compact"]),
-          ...(view && chance(0.5) ? { viewId } : {}),
-          ...(chance(0.15)
-            ? { method: "state", lost: pick(["revision", "comments", "comments", "view"]) }
-            : { error: pick([{ message: "ENOSPC: no space left on device" }, { code: "RETRY_CONFLICT", message: "it kept moving", details: { viewId: "?" } }]) }),
+      ],
+      [
+        2,
+        {
+          act: "validated",
+          of: { viewId, revision: view && chance(0.8) ? pick(view.revisions).number : 3 },
+          ...(chance(0.9) ? { actor: { principalId: view?.owner ?? "casey" } } : {}),
         },
-      }],
-      [2, {
-        act: "credential",
-        credentialId: pick(["c_owner", "c_look"]),
-        now: pick([{ revoked: true }, { id: "casey", credentialId: "c_owner", permissions: ["ui.data.read"] }, { id: "mallory", credentialId: "c_owner", permissions: OWNER }]),
-      }],
-      [2, {
-        act: "validated",
-        of: { viewId, revision: view && chance(0.8) ? pick(view.revisions).number : 3 },
-        ...(chance(0.9) ? { actor: { principalId: view?.owner ?? "casey" } } : {}),
-      }],
+      ],
       // What no method does: a proposer that deletes, and a daemon that only reads.
       [1, { act: "delete", viewId, ...pick([{ authority: "proposer" }, { authority: "owner", on: "reader" }]) }],
     ]);
@@ -710,12 +825,25 @@ async function viewCalls(choose, options, length) {
     // What a lost comment is noticed by.
     if (calls.at(-1)?.fault?.lost === "comments" && chance(0.7)) return request("add", chosen());
     if (chance(0.06))
-      return { together: Array.from({ length: 2 + int(2) }, () => request(pick(WRITES), state().length ? pick(state()).view : undefined)) };
+      return {
+        together: Array.from({ length: 2 + int(2) }, () =>
+          request(pick(WRITES), state().length ? pick(state()).view : undefined),
+        ),
+      };
     return chance(0.14) ? act() : one();
   };
   while (calls.length < length) {
     // At least a millisecond, so that two views never have ids of one time, whose order is random.
-    const after = 1 + weighed([[8, int(9)], [6, int(40 * SECOND)], [4, int(HOUR)], [2, int(DAY)], [1, 2 * DAY + int(14 * DAY)], [0.3, -int(MINUTE)]]);
+    const after =
+      1 +
+      weighed([
+        [8, int(9)],
+        [6, int(40 * SECOND)],
+        [4, int(HOUR)],
+        [2, int(DAY)],
+        [1, 2 * DAY + int(14 * DAY)],
+        [0.3, -int(MINUTE)],
+      ]);
     const call = next();
     // Not two new views at once, for the same reason.
     if (call.together?.filter(({ params: { viewId } }) => viewId === undefined).length > 1) continue;
@@ -738,8 +866,18 @@ function fullViews() {
       of("casey", "ui.feedback.add", { viewId: "<0>", revision: 1, text: "On the first." }),
       of("agent", "ui.views.save", save, { turns: 49 }),
       of("casey", "ui.views.activate", { viewId: "<0>", revision: 3 }),
-      of("agent", "ui.views.save", { ...save, expectedRevision: "<turn+50>", spec: small("More <turn>"), addresses: ["<1.feedback>"] }, { turns: 1 }),
-      of("agent", "ui.views.save", { ...save, expectedRevision: "<turn+51>", spec: small("Yet more <turn>") }, { turns: 4 }),
+      of(
+        "agent",
+        "ui.views.save",
+        { ...save, expectedRevision: "<turn+50>", spec: small("More <turn>"), addresses: ["<1.feedback>"] },
+        { turns: 1 },
+      ),
+      of(
+        "agent",
+        "ui.views.save",
+        { ...save, expectedRevision: "<turn+51>", spec: small("Yet more <turn>") },
+        { turns: 4 },
+      ),
       { after: 1, act: "break", fault: { method: "compact", error: { message: "EIO: i/o error" } } },
       of("agent", "ui.views.save", { ...save, expectedRevision: 55, spec: small("The last") }),
       of("casey", "ui.views.get", { viewId: "<0>" }),
@@ -766,7 +904,13 @@ const READ_ANSWERS = [
     "runs.list": {
       result: {
         runs: [
-          { runId: "run_1", name: "Fix the \u202elogin", workflowId: "ship", status: "running", createdAt: "2026-12-20T08:00:00.000Z" },
+          {
+            runId: "run_1",
+            name: "Fix the \u202elogin",
+            workflowId: "ship",
+            status: "running",
+            createdAt: "2026-12-20T08:00:00.000Z",
+          },
           { runId: "run_2", workflowId: "fix", status: "failed", createdAt: "2026-12-19T08:00:00.000Z" },
         ],
         total: 2,
@@ -835,7 +979,8 @@ class PeerWorld extends World {
       journal: new InMemoryMailboxJournal(this.clock),
       clock: () => this.at,
       limits,
-      presence: (participant, { waiting }) => (waiting ? "listening" : participant.label.startsWith("B") ? "busy" : "idle"),
+      presence: (participant, { waiting }) =>
+        waiting ? "listening" : participant.label.startsWith("B") ? "busy" : "idle",
       artifactVisible: ({ artifactId }) => !artifactId.startsWith("hidden"),
     });
     const service = breaking(this.service, this.faults);
@@ -951,20 +1096,81 @@ const PEER_CAST = {
   casey: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS },
   viewer: { id: "viewer", credentialId: "c_view", permissions: ["runs.read"], transport: "dashboard" },
   // Only the runs they started, only the runs of one workflow, and neither with the grant to read them.
-  robin: { id: "robin", credentialId: "c_robin", permissions: RUNS_AND_PEERS, scope: { workflows: "*", runs: "owned" } },
-  fixer: { id: "fixer", credentialId: "c_fix", permissions: ["runs.read", "runs.control"], scope: { workflows: ["fix"], runs: "all" } },
+  robin: {
+    id: "robin",
+    credentialId: "c_robin",
+    permissions: RUNS_AND_PEERS,
+    scope: { workflows: "*", runs: "owned" },
+  },
+  fixer: {
+    id: "fixer",
+    credentialId: "c_fix",
+    permissions: ["runs.read", "runs.control"],
+    scope: { workflows: ["fix"], runs: "all" },
+  },
   blind: { id: "blind", credentialId: "c_blind", permissions: ["agents.read"] },
   phone: { id: "casey", credentialId: "c_phone", permissions: RUNS_AND_PEERS, device: true },
   local: { id: "casey", permissions: RUNS_AND_PEERS, nobody: true },
   // Threads: an approved action of one, and the reads that are made for one.
-  acting: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_a" } },
-  reading: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "coordinator", thread: "thr_a" },
-  second: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_c" }, thread: "thr_c" },
-  crossed: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_a" }, thread: "thr_c" },
-  closed: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_gone" } },
-  theirs: { id: "robin", credentialId: "c_robin", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_b" }, scope: { workflows: "*", runs: "owned" } },
-  thief: { id: "robin", credentialId: "c_robin", permissions: RUNS_AND_PEERS, transport: "coordinator", via: { coordinator: "thr_a" } },
-  hook: { id: "casey", credentialId: "c_owner", permissions: RUNS_AND_PEERS, transport: "hook", via: { hook: "h1", delivery: "d1" } },
+  acting: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_a" },
+  },
+  reading: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    thread: "thr_a",
+  },
+  second: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_c" },
+    thread: "thr_c",
+  },
+  crossed: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_a" },
+    thread: "thr_c",
+  },
+  closed: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_gone" },
+  },
+  theirs: {
+    id: "robin",
+    credentialId: "c_robin",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_b" },
+    scope: { workflows: "*", runs: "owned" },
+  },
+  thief: {
+    id: "robin",
+    credentialId: "c_robin",
+    permissions: RUNS_AND_PEERS,
+    transport: "coordinator",
+    via: { coordinator: "thr_a" },
+  },
+  hook: {
+    id: "casey",
+    credentialId: "c_owner",
+    permissions: RUNS_AND_PEERS,
+    transport: "hook",
+    via: { hook: "h1", delivery: "d1" },
+  },
 };
 const THREADS = { thr_a: "casey", thr_c: "casey", thr_b: "robin" };
 const RUNS = {
@@ -1004,9 +1210,39 @@ async function peerCalls(choose, options, length) {
     return held.length && chance(0.95) ? placeOf("message", pick(held).envelope.messageId) : NEVER.message;
   };
   const said = () => pick(["Done with the parser.", "Größer 🙂?", "line one\nline two", "<x*900>", "Is <turn> fine?"]);
-  const reading = (root) => weighed([[8, "casey"], [3, "viewer"], [root === "run_fix" ? 4 : 1, "robin"], [root === "run_fix" ? 3 : 1, "fixer"], [0.5, "blind"], [0.5, "phone"], [1, "local"]]);
-  const acting = (root) => weighed([[6, "acting"], [1, "second"], [0.5, "crossed"], [0.4, "closed"], [root === "run_fix" ? 5 : 0.5, "theirs"], [0.5, "thief"], [0.3, "casey"], [0.3, "hook"], [0.3, "reading"]]);
-  const inbox = (root) => weighed([[7, "reading"], [2, "acting"], [1.5, "second"], [root === "run_fix" ? 5 : 0.5, "theirs"], [0.5, "crossed"], [0.4, "thief"], [0.3, "casey"], [0.3, "hook"]]);
+  const reading = (root) =>
+    weighed([
+      [8, "casey"],
+      [3, "viewer"],
+      [root === "run_fix" ? 4 : 1, "robin"],
+      [root === "run_fix" ? 3 : 1, "fixer"],
+      [0.5, "blind"],
+      [0.5, "phone"],
+      [1, "local"],
+    ]);
+  const acting = (root) =>
+    weighed([
+      [6, "acting"],
+      [1, "second"],
+      [0.5, "crossed"],
+      [0.4, "closed"],
+      [root === "run_fix" ? 5 : 0.5, "theirs"],
+      [0.5, "thief"],
+      [0.3, "casey"],
+      [0.3, "hook"],
+      [0.3, "reading"],
+    ]);
+  const inbox = (root) =>
+    weighed([
+      [7, "reading"],
+      [2, "acting"],
+      [1.5, "second"],
+      [root === "run_fix" ? 5 : 0.5, "theirs"],
+      [0.5, "crossed"],
+      [0.4, "thief"],
+      [0.3, "casey"],
+      [0.3, "hook"],
+    ]);
 
   const register = () => {
     const root = pick(ROOTS);
@@ -1029,16 +1265,25 @@ async function peerCalls(choose, options, length) {
         label: again?.label ?? name,
         ownerPrincipalId: "casey",
         attempt: { stepRunId: step },
-        can: pick([["discover", "send", "receive"], ["discover", "send", "receive"], ["discover", "send", "receive"], ["receive"]]),
+        can: pick([
+          ["discover", "send", "receive"],
+          ["discover", "send", "receive"],
+          ["discover", "send", "receive"],
+          ["receive"],
+        ]),
         deliveryMode: pick(["tools", "tools", "checkpoint"]),
         steer: chance(0.3),
         inboxTurns: 1,
-        ...(chance(0.1) ? { bridged: { workspaceId: "ws_far", remoteParticipantId: keyedId("ppt", "far", step) } } : {}),
+        ...(chance(0.1)
+          ? { bridged: { workspaceId: "ws_far", remoteParticipantId: keyedId("ppt", "far", step) } }
+          : {}),
       },
     };
   };
   const send = async () => {
-    const able = people.filter((one) => !one.closed && one.input?.can.includes("send") && one.input.deliveryMode === "tools");
+    const able = people.filter(
+      (one) => !one.closed && one.input?.can.includes("send") && one.input.deliveryMode === "tools",
+    );
     const from = pick(able.length && chance(0.93) ? able : people);
     const near = people.filter((one) => one.root === from.root && one.id !== from.id);
     const shares = (one) => !one.closed && one.groups.some((group) => from.groups.includes(group));
@@ -1054,13 +1299,21 @@ async function peerCalls(choose, options, length) {
         ...(chance(0.1) ? { intent: "steer" } : {}),
         ...(chance(0.15) ? { inReplyTo: await message(from.root) } : {}),
         ...(chance(0.1) ? { threadId: await message(from.root) } : {}),
-        ...(chance(0.2) ? { artifactRefs: [{ artifactId: pick(["art_1", "art_1", "hidden_1"]), ...(chance(0.5) ? { runId: from.root } : {}) }] } : {}),
+        ...(chance(0.2)
+          ? {
+              artifactRefs: [
+                { artifactId: pick(["art_1", "art_1", "hidden_1"]), ...(chance(0.5) ? { runId: from.root } : {}) },
+              ],
+            }
+          : {}),
         idempotencyKey: `key_${chance(0.95) ? calls.length : 1}`,
       },
     };
   };
   const claims = () =>
-    world.answers.flatMap(({ result }, at) => (result?.claimId ? [{ claimId: `<${at}.claim>`, as: calls[at].as }] : [])).slice(-2);
+    world.answers
+      .flatMap(({ result }, at) => (result?.claimId ? [{ claimId: `<${at}.claim>`, as: calls[at].as }] : []))
+      .slice(-2);
   const requests = {
     "peers.participants.list": async (root, runId) => ({ who: reading(root), params: { runId } }),
     "peers.messages.list": async (root, runId) => {
@@ -1079,11 +1332,20 @@ async function peerCalls(choose, options, length) {
         },
       };
     },
-    "peers.messages.get": async (root, runId) => ({ who: reading(root), params: { runId, messageId: await message(root) } }),
-    "peers.messages.cancel": async (root, runId) => ({ who: reading(root), params: { runId, messageId: await message(root) } }),
+    "peers.messages.get": async (root, runId) => ({
+      who: reading(root),
+      params: { runId, messageId: await message(root) },
+    }),
+    "peers.messages.cancel": async (root, runId) => ({
+      who: reading(root),
+      params: { runId, messageId: await message(root) },
+    }),
     "peers.join": async (root, runId) => ({
       who: acting(root),
-      params: { runId, groups: pick([["team"], ["team"], ["team", "ops"], ["ops"], ["nobody-in-it"], ["team", "team"], []]) },
+      params: {
+        runId,
+        groups: pick([["team"], ["team"], ["team", "ops"], ["ops"], ["nobody-in-it"], ["team", "team"], []]),
+      },
     }),
     "peers.send": async (root, runId) => {
       const own = people.find((one) => one.root === root && one.thread);
@@ -1105,7 +1367,10 @@ async function peerCalls(choose, options, length) {
         ...(chance(0.12) ? { action: "act_1" } : {}),
       };
     },
-    "peers.inbox": async (root, runId) => ({ who: inbox(root), params: { runId, ...(chance(0.4) ? { maxMessages: pick([1, 2]) } : {}) } }),
+    "peers.inbox": async (root, runId) => ({
+      who: inbox(root),
+      params: { runId, ...(chance(0.4) ? { maxMessages: pick([1, 2]) } : {}) },
+    }),
     "peers.ack": async (root, runId) => ({
       who: inbox(root),
       params: { runId, messageIds: [...new Set([await message(root), ...(chance(0.4) ? [await message(root)] : [])])] },
@@ -1126,7 +1391,11 @@ async function peerCalls(choose, options, length) {
     const threads = people.filter((one) => one.thread && !one.closed);
     if (!threads.length || !["peers.send", "peers.inbox", "peers.ack"].includes(method) || chance(0.2)) return {};
     const { root, thread } = pick(threads);
-    const who = { thr_a: method === "peers.send" ? "acting" : pick(["reading", "acting"]), thr_c: "second", thr_b: "theirs" }[thread];
+    const who = {
+      thr_a: method === "peers.send" ? "acting" : pick(["reading", "acting"]),
+      thr_c: "second",
+      thr_b: "theirs",
+    }[thread];
     return { root, who };
   };
   /** A run whose steps have written to each other. */
@@ -1147,30 +1416,43 @@ async function peerCalls(choose, options, length) {
       [5, "peers.ack"],
     ]);
     const { root = people.length && chance(0.7) ? pick(people).root : pick(ROOTS), ...as } =
-      ["peers.messages.get", "peers.messages.cancel"].includes(method) && chance(0.9) ? await talkative() : threadsOwn(method);
+      ["peers.messages.get", "peers.messages.cancel"].includes(method) && chance(0.9)
+        ? await talkative()
+        : threadsOwn(method);
     const runId = chance(0.94) ? pick(treeOf(root)) : pick([...Object.keys(RUNS), "run_gone", ""]);
     const { action = `act_${calls.length}`, ...asked } = await requests[method](root, runId);
-    return { method, action, ...asked, ...as, ...(chance(0.05) ? { on: "reader" } : {}), ...(chance(0.05) ? { bare: true } : {}) };
+    return {
+      method,
+      action,
+      ...asked,
+      ...as,
+      ...(chance(0.05) ? { on: "reader" } : {}),
+      ...(chance(0.05) ? { bare: true } : {}),
+    };
   };
   const act = async () => {
     const steps = people.filter((one) => !one.thread);
     const claimed = claims();
-    const what = steps.length < 3 ? "register" : weighed([
-      [steps.length < 7 ? 14 : 2, "register"],
-      [3, "advance"],
-      [2, "close"],
-      [30, "send"],
-      [9, "claim"],
-      [claimed.length ? 9 : 0, "confirm"],
-      [claimed.length ? 4 : 0, "release"],
-      [2, "sweep"],
-      [4, "presence"],
-      [2, "run"],
-      [6, "break"],
-    ]);
+    const what =
+      steps.length < 3
+        ? "register"
+        : weighed([
+            [steps.length < 7 ? 14 : 2, "register"],
+            [3, "advance"],
+            [2, "close"],
+            [30, "send"],
+            [9, "claim"],
+            [claimed.length ? 9 : 0, "confirm"],
+            [claimed.length ? 4 : 0, "release"],
+            [2, "sweep"],
+            [4, "presence"],
+            [2, "run"],
+            [6, "break"],
+          ]);
     const waiting = [];
     for (const one of steps)
-      for (const { deliveries } of await messagesOf(one.root)) if (deliveries[one.id]?.state === "pending") waiting.push(one);
+      for (const { deliveries } of await messagesOf(one.root))
+        if (deliveries[one.id]?.state === "pending") waiting.push(one);
     const one = pick(what === "claim" && waiting.length ? waiting : steps);
     const scopeId = peerRunScopeId(chance(0.9) ? pick(ROOTS) : "run_nowhere");
     switch (what) {
@@ -1181,7 +1463,10 @@ async function peerCalls(choose, options, length) {
       case "advance": {
         const { root, id, step } = one;
         const attempt = { stepRunId: `${step}_again` };
-        return { act: "advance", input: { scopeId: peerRunScopeId(root), participantId: id, attempt, deliveryMode: "tools" } };
+        return {
+          act: "advance",
+          input: { scopeId: peerRunScopeId(root), participantId: id, attempt, deliveryMode: "tools" },
+        };
       }
       case "close": {
         const { root, id } = pick(people);
@@ -1204,14 +1489,34 @@ async function peerCalls(choose, options, length) {
           { act: "run", runId: "run_late", facts: { unknown: true } },
         ]);
       case "break": {
-        const method = pick(["participants", "participants", "messages", "message", "message", "cancel", "confirm", "claim", "discover"]);
-        const error = pick([{ message: "journal unreadable" }, { code: "PEER_STATE", message: "it moved", details: { seq: 3 } }]);
+        const method = pick([
+          "participants",
+          "participants",
+          "messages",
+          "message",
+          "message",
+          "cancel",
+          "confirm",
+          "claim",
+          "discover",
+        ]);
+        const error = pick([
+          { message: "journal unreadable" },
+          { code: "PEER_STATE", message: "it moved", details: { seq: 3 } },
+        ]);
         return { act: "break", fault: { method, ...(method === "message" && chance(0.5) ? {} : { error }) } };
       }
     }
   };
   while (calls.length < length) {
-    const after = 1 + weighed([[12, int(9)], [6, int(9 * SECOND)], [1, int(HOUR)], [0.3, int(2 * DAY)]]);
+    const after =
+      1 +
+      weighed([
+        [12, int(9)],
+        [6, int(9 * SECOND)],
+        [1, int(HOUR)],
+        [0.3, int(2 * DAY)],
+      ]);
     const call = { after, ...(people.length < 3 || chance(0.42) ? await act() : await request()) };
     calls.push(call);
     await world.play(call);
@@ -1273,7 +1578,11 @@ class MemoryWorld extends World {
     world.dir = await mkdtemp(join(tmpdir(), "orrery-walk-"));
     const stores = memoryStores(clock);
     world.journal = stores.memory;
-    for (const [who, runId] of [["owner", "run_owner"], ["reader", "run_reader"], ["local", "run_local"]]) {
+    for (const [who, runId] of [
+      ["owner", "run_owner"],
+      ["reader", "run_reader"],
+      ["local", "run_local"],
+    ]) {
       const run = { workflowId: "wf", workflowVersion: "1", vars: {} };
       await stores.execution.putInputs({ runId, ...run, sensitiveNames: [], secrets: [] });
       const payload = { ...run, workspace: { hostId: "local", cwd: "/w" }, actor: world.actorOf(who) };
@@ -1302,9 +1611,11 @@ class MemoryWorld extends World {
     world.main = world.guard(only(methodsFor({ memory: model, control: {} }), "memory."));
     world.readerTables = world.guard(only(methodsFor({ memory: model }), "memory."));
     for (const who of Object.keys(input.cast))
-      model.changesFor(() => (input.cast[who].nobody ? undefined : world.actorOf(who))).onChange((change) => {
-        world.now.told.push([who, change]);
-      });
+      model
+        .changesFor(() => (input.cast[who].nobody ? undefined : world.actorOf(who)))
+        .onChange((change) => {
+          world.now.told.push([who, change]);
+        });
     return world;
   }
 
@@ -1417,14 +1728,29 @@ async function memoryCalls(choose, options, length) {
   const some = (share, key, value) => (chance(share) ? { [key]: value() } : {});
   const text = () => (chance(0.05) ? pick(["", "   "]) : chance(0.8) ? `${pick(NOTES)} ${int(30)}` : pick(NOTES));
   const topic = () => (chance(0.94) ? pick(["package-manager", "tests"]) : pick(["Not Kebab", ""]));
-  const note = () => ({ kind: pick(MEMORY_KINDS), text: text(), ...some(0.3, "why", text), ...some(0.4, "topic", topic) });
+  const note = () => ({
+    kind: pick(MEMORY_KINDS),
+    text: text(),
+    ...some(0.3, "why", text),
+    ...some(0.4, "topic", topic),
+  });
   const write = () => ({
     ...note(),
     ...some(0.6, "owner", () => pick(["user", "user", "shared"])),
     ...some(0.6, "place", () => pick(["project", "repo", "everywhere"])),
     ...some(0.4, "visibility", () => pick(["private", "shareable"])),
   });
-  const writer = () => weighed([[options.loopback ? 1 : 18, "owner"], [2, "second"], [1.5, "bounded"], [1.5, "reader"], [0.6, "viewer"], [0.5, "client"], [options.loopback ? 20 : 1, "local"], [0.5, "nobody"]]);
+  const writer = () =>
+    weighed([
+      [options.loopback ? 1 : 18, "owner"],
+      [2, "second"],
+      [1.5, "bounded"],
+      [1.5, "reader"],
+      [0.6, "viewer"],
+      [0.5, "client"],
+      [options.loopback ? 20 : 1, "local"],
+      [0.5, "nobody"],
+    ]);
   const active = ({ status }) => status === "active";
   const proposed = ({ status }) => status === "proposed";
   const time = () => new Date(world.at + pick([-20, -3, -1, 0, 1]) * DAY + 1).toISOString();
@@ -1436,9 +1762,13 @@ async function memoryCalls(choose, options, length) {
       const kept = old && chance(0.8) ? { owner: old.owner.kind, place: old.place.kind } : {};
       return { id, ...write(), ...kept };
     },
-    "memory.list": async () => some(0.5, "status", () => pick([["active"], ["proposed", "active"], ["superseded"], []])),
+    "memory.list": async () =>
+      some(0.5, "status", () => pick([["active"], ["proposed", "active"], ["superseded"], []])),
     "memory.get": async () => ({ id: await target() }),
-    "memory.pin": async () => ({ id: await target((entry) => active(entry) && entry.level !== "L3"), ...some(0.4, "reason", text) }),
+    "memory.pin": async () => ({
+      id: await target((entry) => active(entry) && entry.level !== "L3"),
+      ...some(0.4, "reason", text),
+    }),
     "memory.unpin": async () => ({ id: await target((entry) => entry.level === "L3"), ...some(0.4, "reason", text) }),
     "memory.forget": async () => {
       const home = world.answers.flatMap(({ result }, at) =>
@@ -1458,7 +1788,20 @@ async function memoryCalls(choose, options, length) {
     "memory.declinePin": async () => ({ id: await target((entry) => active(entry) && entry.level === "L1") }),
   };
   const request = async () => {
-    const method = weighed([[14, "memory.add"], [5, "memory.supersede"], [5, "memory.list"], [6, "memory.get"], [7, "memory.pin"], [4, "memory.unpin"], [5, "memory.forget"], [8, "memory.digest"], [6, "memory.accept"], [3, "memory.reject"], [4, "memory.undo"], [4, "memory.declinePin"]]);
+    const method = weighed([
+      [14, "memory.add"],
+      [5, "memory.supersede"],
+      [5, "memory.list"],
+      [6, "memory.get"],
+      [7, "memory.pin"],
+      [4, "memory.unpin"],
+      [5, "memory.forget"],
+      [8, "memory.digest"],
+      [6, "memory.accept"],
+      [3, "memory.reject"],
+      [4, "memory.undo"],
+      [4, "memory.declinePin"],
+    ]);
     return {
       who: writer(),
       method,
@@ -1496,7 +1839,14 @@ async function memoryCalls(choose, options, length) {
     };
   };
   const act = async () => {
-    const what = weighed([[8, "propose"], [5, "brief"], [12, "journal"], [0.6, "revoke"], [2, "repo"], [4, "break"]]);
+    const what = weighed([
+      [8, "propose"],
+      [5, "brief"],
+      [12, "journal"],
+      [0.6, "revoke"],
+      [2, "repo"],
+      [4, "break"],
+    ]);
     const run = pick(["run_owner", "run_owner", "run_owner", "run_local", "run_reader", "run_missing"]);
     if (what === "propose") return { act: "propose", run, note: { ...note(), text: pick(NOTES), topic: "tests" } };
     if (what === "brief") return { act: "brief", run };
@@ -1504,7 +1854,13 @@ async function memoryCalls(choose, options, length) {
     if (what === "repo") return { act: "repo", repo: pick([REPO, REPO, null]) };
     if (what === "break") {
       const method = pick(["append", "state", "purge", "read", "declines", "decline"]);
-      return { act: "break", fault: { method, error: pick([{ message: "the disk is full" }, { code: "RETRY_CONFLICT", message: "it kept moving" }]) } };
+      return {
+        act: "break",
+        fault: {
+          method,
+          error: pick([{ message: "the disk is full" }, { code: "RETRY_CONFLICT", message: "it kept moving" }]),
+        },
+      };
     }
     const [type, payload] = pick([
       ["memory.activated", { entryId: await target(proposed) }],
@@ -1521,7 +1877,14 @@ async function memoryCalls(choose, options, length) {
   try {
     const next = [];
     while (calls.length < length) {
-      const after = 1 + weighed([[8, int(9)], [5, int(HOUR)], [3, int(DAY)], [1, int(20 * DAY)]]);
+      const after =
+        1 +
+        weighed([
+          [8, int(9)],
+          [5, int(HOUR)],
+          [3, int(DAY)],
+          [1, int(20 * DAY)],
+        ]);
       const call = { after, ...(next.shift() ?? (calls.length > 4 && chance(0.35) ? await act() : await request())) };
       calls.push(call);
       await world.play(call);
@@ -1534,7 +1897,11 @@ async function memoryCalls(choose, options, length) {
       if (call.event?.type === "memory.activated" && !error && chance(0.3))
         next.push({ who: writer(), method: "memory.undo", params: { id: call.event.payload.entryId } });
       if (result?.suggestions?.length && chance(0.5))
-        next.push({ who: writer(), method: "memory.declinePin", params: { id: placeOf(pick(result.suggestions).entry.id) } });
+        next.push({
+          who: writer(),
+          method: "memory.declinePin",
+          params: { id: placeOf(pick(result.suggestions).entry.id) },
+        });
     }
   } finally {
     await world.close();
@@ -1553,7 +1920,10 @@ export default {
         yield { name: `a walk ${i + 1}`, input: await viewCalls(choose, options, 60) };
       }
       for (const [most, calls] of Object.entries(fullViews()))
-        yield { name: `a view with the most ${most}`, input: { cast: CAST, quotas: {}, callsPerMinute: 60, reads: READ_ANSWERS[0], calls } };
+        yield {
+          name: `a view with the most ${most}`,
+          input: { cast: CAST, quotas: {}, callsPerMinute: 60, reads: READ_ANSWERS[0], calls },
+        };
     },
   },
   peers: {
@@ -1594,7 +1964,12 @@ export default {
     async *cases({ random }) {
       const choose = chooser(random);
       for (let i = 0; i < times(8); i++) {
-        const pins = { pinKinds: i % 3 === 2 ? [] : MEMORY_KINDS.slice(0, 3), pinConfirmations: 1, pinReads: 1, fadeDays: 7 };
+        const pins = {
+          pinKinds: i % 3 === 2 ? [] : MEMORY_KINDS.slice(0, 3),
+          pinConfirmations: 1,
+          pinReads: 1,
+          fadeDays: 7,
+        };
         const options = {
           loopback: i % 5 === 4,
           home: i % 3 < 2,
