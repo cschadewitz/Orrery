@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** `orrery` command line. */
 // First, before any module that reads the environment while it loads.
+import "./start-env.js";
 import "./legacy-env.js";
 import "./owned-fs-addon-env.js";
 import { parseArgs } from "node:util";
@@ -8,6 +9,7 @@ import { consoleLogger, describeError, isOrreryError, type Logger } from "@orrer
 import { isProtocolFault } from "@orrery/protocol";
 import { commands, ORRERY_VERSION } from "./commands/index.js";
 import { assertClosedUpdateCommand, enterCommandUpdateBootstrap } from "./update-bootstrap.js";
+import { becomeRustDaemon, rustDaemonBinary } from "./rust-daemon.js";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 
@@ -186,7 +188,15 @@ export function credentialIdLast(argv: string[]): string[] {
   return argv;
 }
 
-export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+export interface MainOptions {
+  /**
+   * This process is the `orrery` command and nothing else, so `serve` may put the Rust daemon in its
+   * place (`becomeRustDaemon`). Never set by code that calls `main` as a function.
+   */
+  program?: boolean;
+}
+
+export async function main(argv: string[] = process.argv.slice(2), options: MainOptions = {}): Promise<number> {
   try {
     const { values, positionals } = parseArgs({
       args: credentialIdLast(argv),
@@ -224,13 +234,18 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       process.stderr.write(`unknown command '${name}'\n\n${USAGE}`);
       return 1;
     }
-    assertClosedUpdateCommand(name, values);
-    await enterCommandUpdateBootstrap([
-      values.cwd ?? process.cwd(),
-      ...(values.config ? [dirname(resolve(values.config))] : []),
-      ...(values.dir ? [resolve(values.dir)] : []),
-      resolve(homedir(), ".orrery"),
-    ]);
+    // Before the update fence: the daemon that serves is the one that takes part in it.
+    const rust = name === "serve" ? rustDaemonBinary() : undefined;
+    if (rust && options.program) return await becomeRustDaemon(rust, argv);
+    if (!rust) {
+      assertClosedUpdateCommand(name, values);
+      await enterCommandUpdateBootstrap([
+        values.cwd ?? process.cwd(),
+        ...(values.config ? [dirname(resolve(values.config))] : []),
+        ...(values.dir ? [resolve(values.dir)] : []),
+        resolve(homedir(), ".orrery"),
+      ]);
+    }
     return await command.run({
       cwd: values.cwd ?? process.cwd(),
       configPath: values.config,
@@ -302,5 +317,5 @@ if (invokedDirectly) {
   // no handler at all. `serve` anywhere in the arguments is the daemon: mistaking a flag's
   // value for it only means logging and carrying on, which is the safer way to be wrong.
   installProcessErrorHandlers({ keepRunning: process.argv.slice(2).includes("serve") });
-  void main().then((code) => exitWhenDone(code));
+  void main(process.argv.slice(2), { program: true }).then((code) => exitWhenDone(code));
 }
