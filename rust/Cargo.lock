@@ -1317,6 +1317,7 @@ dependencies = [
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "orrery-yaml",
  "pretty_assertions",
  "serde",
