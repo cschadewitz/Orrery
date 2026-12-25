@@ -1,6 +1,6 @@
 // Experiments over real runs (#2471): the scripted agent, a real repository, a file store and restarts.
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -95,7 +95,7 @@ async function world(
   if (!dir) {
     dir = await mkdtemp(join(tmpdir(), "orrery-evals-"));
     dirs.push(dir);
-    execFileSync("mkdir", [join(dir, "repo")]);
+    await mkdir(join(dir, "repo"));
     git(join(dir, "repo"), "init", "-q", "-b", "main");
     await writeFile(join(dir, "repo", "seed.txt"), "one");
     git(join(dir, "repo"), "add", ".");
@@ -109,6 +109,7 @@ async function world(
       promptLog: join(dir, `${id}.log`),
     }),
     id,
+    permissions: { default: "ask" as const },
   });
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
@@ -318,6 +319,28 @@ describe("stopping and starting again", () => {
     expect((await w.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
   });
 
+  it("records a trial cut off in the middle of a step as unknown, and ends its run", async () => {
+    const w = await world({ isolated: false, playbook: slow });
+    const { experimentId } = await createExperiment(w.engine, one);
+    const stop = new AbortController();
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal });
+    const runId = await working(w, experimentId);
+    // What a killed process leaves: a store in which the step started and never ended.
+    const left = join(w.repo, "..", "left");
+    await cp(join(w.repo, "..", "store"), left, { recursive: true });
+    stop.abort();
+    expect((await going).ended).toBeUndefined();
+    await w.engine.orchestrator.cancel(runId);
+    await rm(join(w.repo, "..", "store"), { recursive: true });
+    await cp(left, join(w.repo, "..", "store"), { recursive: true });
+    await rm(join(w.repo, "..", "store", "leases"), { recursive: true, force: true });
+    const later = await w.restart();
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(state.trials[0]).toMatchObject({ runId, attempt: 1, status: "unknown", round: 0 });
+    expect((await later.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
+    expect(state.ended?.outcome).toBe("completed");
+  });
+
   it("starts the reserved run after a crash between the record and the launch", async () => {
     const w = await world({ isolated: false });
     const { experimentId } = await createExperiment(w.engine, one);
@@ -362,6 +385,28 @@ describe("stopping and starting again", () => {
 });
 
 describe("judges", () => {
+  it("are named before anything is recorded, by the agent the configuration gives them", async () => {
+    const w = await world({ isolated: false });
+    const prepared = await prepareExperiment(
+      w.engine,
+      suite(`
+target: { workflow: writes }
+cases:
+  - id: a
+    graders: [{ id: own, type: judge, agent: second, rubric: Is it short?, artifacts: [note] }]
+variants: [{ id: old, overrides: { roles: { builder: second } } }]
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: builder }, rubric: Is it kind?, artifacts: [note] }]
+`),
+      actor,
+    );
+    expect(prepared.judges).toEqual([
+      { graderId: "kind", agentId: "first", artifacts: ["note"] },
+      { graderId: "own", caseId: "a", agentId: "second", artifacts: ["note"] },
+    ]);
+    expect(await w.engine.journal.list()).toEqual([]);
+  });
+
   it("sends one only the artifacts its grader names, and grades again without a run", async () => {
     const sent: string[] = [];
     let verdict = "fail";
@@ -387,6 +432,8 @@ graders:
       ["ended", "pass"],
     ]);
     expect(sent[0]).toContain("good note");
+    // Only what trials spent and judges cost: half a dollar for the one question so far.
+    expect(state.spent).toEqual([{ currency: "USD", amount: 0.5 }]);
     verdict = "pass";
     const again = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: never });
     expect(again.trials[0]).toMatchObject({ round: 2, grades: [{ verdict: "pass" }, { verdict: "pass" }] });
