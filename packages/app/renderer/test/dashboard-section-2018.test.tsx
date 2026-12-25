@@ -285,13 +285,72 @@ describe("#2018 Settings › Dashboard", () => {
     await waitFor(() => expect(calls.pending).toBe(3));
   });
 
-  it("signs a browser session out", async () => {
+  const SIGN_OUT = { name: "Sign out browser-main-abcdefgh" };
+  const CONFIRM = { name: "Confirm sign out of browser-main-abcdefgh" };
+
+  it("asks on the row before it signs a browser out, with Keep focused, and says what it does (#2017)", async () => {
     const { sent, said } = show({});
-    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Sign out browser-main-abcdefgh" })));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", SIGN_OUT)));
+    expect(sent).toEqual([]);
+    const ask = screen.getByRole("group", { name: "Sign out browser-main-abcdefgh?" });
+    const [keep, confirm] = within(ask).getAllByRole("button");
+    expect(keep!.textContent).toBe("Keep");
+    expect(document.activeElement).toBe(keep);
+    expect(confirm!.textContent).toBe("✕ Confirm sign out");
+    expect(document.getElementById(confirm!.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "This signs that browser out. Its credential is not revoked, so it can sign in again with it.",
+    );
+    fireEvent.click(confirm!);
     await waitFor(() =>
       expect(sent).toEqual([{ method: "revoke", params: { id: "ds_AAAAAAAAAAAAAAAA", expected: DRAWN } }]),
     );
     await waitFor(() => expect(said).toContain("The browser session was ended."));
+  });
+
+  it("signs nobody out on Keep, or when focus leaves the row", async () => {
+    const { sent } = show({});
+    fireEvent.click(await waitFor(() => screen.getByRole("button", SIGN_OUT)));
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("button", CONFIRM)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", SIGN_OUT));
+    fireEvent.click(screen.getByRole("button", SIGN_OUT));
+    act(() => screen.getByRole("button", { name: "Refresh" }).focus());
+    expect(screen.queryByRole("button", CONFIRM)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" }));
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps what a sign-out came to, and the focus, once the session has left the list", async () => {
+    const answers = [SESSIONS, { sessions: [] }];
+    show({ overrides: { sessions: () => ok(answers.length > 1 ? answers.shift()! : answers[0]!) } });
+    fireEvent.click(await waitFor(() => screen.getByRole("button", SIGN_OUT)));
+    fireEvent.click(screen.getByRole("button", CONFIRM));
+    await waitFor(() => expect(screen.getByText("No browser is signed in.")).toBeTruthy());
+    const group = screen.getByRole("group", { name: "Open browser sessions" });
+    expect(within(group).getByText("Signed out.")).toBeTruthy();
+    expect(document.activeElement).toBe(group);
+  });
+
+  it("copies an address, and says so only when the clipboard took it (#2017)", async () => {
+    const written: string[] = [];
+    let refuse = false;
+    vi.stubGlobal("navigator", {
+      clipboard: {
+        writeText: (text: string) =>
+          refuse ? Promise.reject(new Error("no")) : Promise.resolve(void written.push(text)),
+      },
+    });
+    teardown.push(() => vi.unstubAllGlobals());
+    const { said } = show({});
+    const copy = await waitFor(() => screen.getByRole("button", { name: /^Copy the address on / }));
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.textContent).toBe("Copied"));
+    expect(written).toEqual(["http://127.0.0.1:6722/dashboard/"]);
+    expect(said.some((sentence) => sentence.startsWith("Copied the address on "))).toBe(true);
+    refuse = true;
+    fireEvent.click(copy);
+    await waitFor(() => expect(said).toContain("The address was not copied."));
+    expect(copy.textContent).toBe("Copy address");
   });
 
   it("shows a read the daemon refused, in words", async () => {
@@ -364,7 +423,8 @@ describe("#2018 Settings › Dashboard", () => {
     expect(sent).toHaveLength(1);
     await act(async () => release?.());
     await waitFor(() => expect(screen.getByText("No browser waits with K7QM-4XRT any more.")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Sign out browser-main-abcdefgh" }));
+    fireEvent.click(screen.getByRole("button", SIGN_OUT));
+    fireEvent.click(screen.getByRole("button", CONFIRM));
     await waitFor(() => expect(screen.getByText("That session had already ended.")).toBeTruthy());
   });
 
