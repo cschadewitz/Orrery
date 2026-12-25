@@ -1,0 +1,453 @@
+//! `RegExp`, run by an engine that takes JavaScript's syntax as it is.
+//!
+//! Without the `u` or `v` flag JavaScript matches UTF-16 units, so `^.$` does not match an emoji.
+//! That is kept: a text with characters outside the BMP is matched as units.
+
+use crate::SyntaxError;
+use crate::string;
+use regress::{Match, Regex};
+use std::borrow::Cow;
+use std::fmt;
+
+/// A compiled pattern. There is no `lastIndex`: `test` and `exec` always start where they are told.
+pub struct RegExp {
+    source: String,
+    flags: String,
+    regex: Regex,
+    unicode: bool,
+    global: bool,
+    sticky: bool,
+}
+
+/// What `exec` gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegExpMatch {
+    /// Where the match begins, in UTF-16 units: JavaScript's `match.index`.
+    pub index: usize,
+    /// Where the match begins and ends in the text's bytes, for slicing it in Rust.
+    pub bytes: std::ops::Range<usize>,
+    groups: Vec<Option<String>>,
+    names: Vec<(String, usize)>,
+    end: usize,
+}
+
+impl RegExpMatch {
+    /// `match[index]`; 0 is the whole match.
+    pub fn get(&self, index: usize) -> Option<&str> {
+        self.groups.get(index)?.as_deref()
+    }
+
+    /// `match.length`: the whole match and every group, taken part or not.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// The whole match, `match[0]`.
+    pub fn text(&self) -> &str {
+        self.get(0).unwrap_or_default()
+    }
+
+    /// `match.groups.name`.
+    pub fn name(&self, name: &str) -> Option<&str> {
+        // A name may stand in several alternatives; the one that took part has a value.
+        self.names
+            .iter()
+            .filter(|(group, _)| group == name)
+            .find_map(|(_, index)| self.get(*index))
+    }
+}
+
+impl fmt::Debug for RegExp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+/// `String(regexp)`: `/source/flags`.
+impl fmt::Display for RegExp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "/{}/{}", self.source(), self.flags)
+    }
+}
+
+impl RegExp {
+    /// `new RegExp(pattern, flags)`.
+    pub fn new(pattern: &str, flags: &str) -> Result<Self, SyntaxError> {
+        let mut seen = String::new();
+        for flag in flags.chars() {
+            if !"dgimsuvy".contains(flag)
+                || seen.contains(flag)
+                || (seen.contains('u') && flag == 'v')
+                || (seen.contains('v') && flag == 'u')
+            {
+                return Err(SyntaxError::new(format!(
+                    "Invalid flags supplied to RegExp constructor '{flags}'"
+                )));
+            }
+            seen.push(flag);
+        }
+        let regex = Regex::with_flags(pattern, flags).map_err(|error| {
+            SyntaxError::new(format!(
+                "Invalid regular expression: /{pattern}/{flags}: {}",
+                reason(pattern, &error.text)
+            ))
+        })?;
+        let mut sorted: Vec<char> = seen.chars().collect();
+        sorted.sort_unstable();
+        Ok(Self {
+            source: pattern.to_owned(),
+            flags: sorted.into_iter().collect(),
+            regex,
+            unicode: seen.contains(['u', 'v']),
+            global: seen.contains('g'),
+            sticky: seen.contains('y'),
+        })
+    }
+
+    /// `regexp.source`: `/` and line ends are escaped, and an empty pattern is `(?:)`.
+    pub fn source(&self) -> Cow<'_, str> {
+        if self.source.is_empty() {
+            return Cow::Borrowed("(?:)");
+        }
+        if !self.source.contains(['/', '\n', '\r', '\u{2028}', '\u{2029}']) {
+            return Cow::Borrowed(&self.source);
+        }
+        let mut out = String::with_capacity(self.source.len() + 2);
+        let (mut escaped, mut class) = (false, false);
+        for char in self.source.chars() {
+            match char {
+                '/' if !escaped && !class => out.push_str("\\/"),
+                '\n' | '\r' | '\u{2028}' | '\u{2029}' => {
+                    if escaped {
+                        out.pop();
+                    }
+                    out.push_str(match char {
+                        '\n' => "\\n",
+                        '\r' => "\\r",
+                        '\u{2028}' => "\\u2028",
+                        _ => "\\u2029",
+                    });
+                }
+                _ => out.push(char),
+            }
+            if escaped {
+                escaped = false;
+            } else {
+                match char {
+                    '\\' => escaped = true,
+                    '[' => class = true,
+                    ']' => class = false,
+                    _ => {}
+                }
+            }
+        }
+        Cow::Owned(out)
+    }
+
+    /// `regexp.flags`.
+    pub fn flags(&self) -> &str {
+        &self.flags
+    }
+
+    /// `regexp.test(text)`.
+    pub fn test(&self, text: &str) -> bool {
+        self.exec(text).is_some()
+    }
+
+    /// `regexp.exec(text)`, `text.match(regexp)` without `g`.
+    pub fn exec(&self, text: &str) -> Option<RegExpMatch> {
+        self.exec_from(text, 0)
+    }
+
+    /// `regexp.lastIndex = from; regexp.exec(text)`, `from` in UTF-16 units.
+    pub fn exec_from(&self, text: &str, from: usize) -> Option<RegExpMatch> {
+        self.matches(text, from).next()
+    }
+
+    /// `text.matchAll(regexp)`.
+    pub fn match_all(&self, text: &str) -> Vec<RegExpMatch> {
+        self.matches(text, 0).collect()
+    }
+
+    /// `text.search(regexp)`; `None` for -1.
+    pub fn search(&self, text: &str) -> Option<usize> {
+        self.exec(text).map(|found| found.index)
+    }
+
+    /// `text.replace(regexp, replacement)`, with `$1`, `$<name>`, `$&`, `` $` ``, `$'` and `$$`. Every
+    /// match with the `g` flag, else the first.
+    pub fn replace(&self, text: &str, replacement: &str) -> String {
+        self.replace_with(text, |found| expand(replacement, text, found))
+    }
+
+    /// `text.replace(regexp, (match) => ...)`.
+    pub fn replace_with(&self, text: &str, mut replace: impl FnMut(&RegExpMatch) -> String) -> String {
+        let found: Vec<RegExpMatch> = if self.global {
+            self.match_all(text)
+        } else {
+            self.exec(text).into_iter().collect()
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut at = 0;
+        for found in &found {
+            out.push_str(&between(text, at, found.index));
+            out.push_str(&replace(found));
+            at = found.end;
+        }
+        out.push_str(&between(text, at, usize::MAX));
+        string::join_halves(out)
+    }
+
+    /// `text.split(regexp)`, with the captured groups between the parts.
+    pub fn split(&self, text: &str) -> Vec<Option<String>> {
+        if text.is_empty() {
+            return if self.test(text) {
+                Vec::new()
+            } else {
+                vec![Some(String::new())]
+            };
+        }
+        let length = string::len(text);
+        let mut parts = Vec::new();
+        let mut at = 0;
+        for found in self.matches(text, 0) {
+            // An empty match at the end of the last part, or at the end of the text, splits nothing.
+            if found.index >= length || found.end == at {
+                continue;
+            }
+            parts.push(Some(between(text, at, found.index)));
+            parts.extend(found.groups.iter().skip(1).cloned());
+            at = found.end;
+        }
+        parts.push(Some(between(text, at, length)));
+        parts
+    }
+
+    fn matches<'a>(&'a self, text: &'a str, from: usize) -> Box<dyn Iterator<Item = RegExpMatch> + 'a> {
+        let wide = !text.is_ascii() && text.chars().any(|char| u32::from(char) > 0xffff);
+        let found: Box<dyn Iterator<Item = RegExpMatch> + 'a> = if wide {
+            let units = string::units(text);
+            if from > units.len() {
+                return Box::new(std::iter::empty());
+            }
+            let found: Vec<Match> = if self.unicode {
+                self.regex.find_from_utf16(&units, from).collect()
+            } else {
+                self.regex.find_from_ucs2(&units, from).collect()
+            };
+            Box::new(found.into_iter().map(move |found| {
+                let group = |range: std::ops::Range<usize>| string::from_units(&units[range]);
+                let bytes = string::byte_offset(text, found.start())..string::byte_offset(text, found.end());
+                capture(&found, found.start(), found.end(), bytes, group)
+            }))
+        } else {
+            if from > string::len(text) {
+                return Box::new(std::iter::empty());
+            }
+            let found = self.regex.find_from(text, string::byte_offset(text, from));
+            Box::new(found.map(move |found| {
+                let index = string::len(&text[..found.start()]);
+                let end = index + string::len(&text[found.range()]);
+                capture(&found, index, end, found.range(), |range| text[range].to_owned())
+            }))
+        };
+        if !self.sticky {
+            return found;
+        }
+        let mut next = from;
+        Box::new(found.take_while(move |found| {
+            let here = found.index == next;
+            next = found.end;
+            here
+        }))
+    }
+}
+
+fn capture(
+    found: &Match,
+    index: usize,
+    end: usize,
+    bytes: std::ops::Range<usize>,
+    text: impl Fn(std::ops::Range<usize>) -> String,
+) -> RegExpMatch {
+    let groups: Vec<Option<std::ops::Range<usize>>> = found.groups().collect();
+    let names = found
+        .named_groups()
+        .filter_map(|(name, range)| {
+            let range = range?;
+            let index = groups.iter().skip(1).position(|group| group.as_ref() == Some(&range))? + 1;
+            Some((name.to_owned(), index))
+        })
+        .collect();
+    RegExpMatch {
+        index,
+        bytes,
+        end,
+        names,
+        groups: groups.into_iter().map(|group| group.map(&text)).collect(),
+    }
+}
+
+fn between(text: &str, from: usize, to: usize) -> String {
+    string::slice(text, from as isize, Some(to.min(isize::MAX as usize) as isize))
+}
+
+fn expand(replacement: &str, text: &str, found: &RegExpMatch) -> String {
+    let mut out = String::new();
+    let mut rest = replacement;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let bytes = rest.as_bytes();
+        let digit = |at: usize| {
+            bytes
+                .get(at)
+                .filter(|digit| digit.is_ascii_digit())
+                .map(|digit| usize::from(digit - b'0'))
+        };
+        match bytes.first() {
+            Some(b'$') => out.push('$'),
+            Some(b'&') => out.push_str(found.text()),
+            Some(b'`') => out.push_str(&between(text, 0, found.index)),
+            Some(b'\'') => out.push_str(&between(text, found.end, usize::MAX)),
+            Some(b'0'..=b'9') => {
+                let one = digit(0).unwrap_or_default();
+                let two = digit(1)
+                    .map(|low| one * 10 + low)
+                    .filter(|two| (1..found.groups.len()).contains(two));
+                let (group, width) = match two {
+                    Some(two) => (two, 2),
+                    None if (1..found.groups.len()).contains(&one) => (one, 1),
+                    None => {
+                        out.push('$');
+                        continue;
+                    }
+                };
+                out.push_str(found.get(group).unwrap_or_default());
+                rest = &rest[width..];
+                continue;
+            }
+            Some(b'<') if !found.names.is_empty() => {
+                if let Some(end) = rest.find('>') {
+                    out.push_str(found.name(&rest[1..end]).unwrap_or_default());
+                    rest = &rest[end + 1..];
+                } else {
+                    out.push('$');
+                }
+                continue;
+            }
+            _ => {
+                out.push('$');
+                continue;
+            }
+        }
+        rest = &rest[1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The engine's reason in V8's words, as far as the pattern tells which of V8's reasons it is.
+fn reason<'a>(pattern: &str, text: &'a str) -> &'a str {
+    match text {
+        // The engine says this for a missing parenthesis as well as for one too many.
+        "Unbalanced parenthesis" if opens(pattern) > 0 => "Unterminated group",
+        "Unbalanced parenthesis" => "Unmatched ')'",
+        "Unbalanced bracket" => "Unterminated character class",
+        "Quantifier not allowed here" | "Invalid atom character" | "Invalid braced quantifier" => "Nothing to repeat",
+        "Invalid quantifier" => "numbers out of order in {} quantifier",
+        "Incomplete escape" => "\\ at end of pattern",
+        "Invalid token at named capture group identifier" if pattern.ends_with("(?") => "Invalid group",
+        "Invalid token at named capture group identifier" => "Invalid capture group name",
+        "Range values reversed, start char code is greater than end char code." => {
+            "Range out of order in character class"
+        }
+        "Invalid character range" => "Invalid character class",
+        "Invalid group modifier" => "Invalid group",
+        "Invalid unicode escape" => "Invalid Unicode escape",
+        "Invalid character escape" => "Invalid escape",
+        text if text.starts_with("Backreference to invalid named capture group") => "Invalid named capture referenced",
+        _ => text,
+    }
+}
+
+/// How many groups the pattern opens and does not close.
+fn opens(pattern: &str) -> i32 {
+    let (mut open, mut class, mut escaped) = (0, false, false);
+    for char in pattern.chars() {
+        match char {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '[' => class = true,
+            ']' => class = false,
+            '(' if !class => open += 1,
+            ')' if !class => open -= 1,
+            _ => {}
+        }
+    }
+    open
+}
+
+/// `text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")`, the usual way to quote a text for a pattern.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for char in text.chars() {
+        if ".*+?^${}()|[]\\".contains(char) {
+            out.push('\\');
+        }
+        out.push(char);
+    }
+    out
+}
+
+/// A pattern written in the source, compiled once: `regexp!(r"^\d+$").test(text)`, `regexp!("a", "gi")`.
+#[macro_export]
+macro_rules! regexp {
+    ($pattern:expr) => {
+        $crate::regexp!($pattern, "")
+    };
+    ($pattern:expr, $flags:expr) => {{
+        static PATTERN: ::std::sync::LazyLock<$crate::regexp::RegExp> =
+            ::std::sync::LazyLock::new(|| match $crate::regexp::RegExp::new($pattern, $flags) {
+                Ok(pattern) => pattern,
+                Err(error) => panic!("{error}"),
+            });
+        &*PATTERN
+    }};
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RegExp;
+
+    #[test]
+    fn refuses_a_bad_pattern_in_v8s_words() {
+        for (pattern, reason) in [
+            ("(", "Unterminated group"),
+            (")", "Unmatched ')'"),
+            ("[", "Unterminated character class"),
+            ("*", "Nothing to repeat"),
+            ("a{2,1}", "numbers out of order in {} quantifier"),
+            ("\\", "\\ at end of pattern"),
+            ("(?<1>x)", "Invalid capture group name"),
+            ("[b-a]", "Range out of order in character class"),
+            ("(?a)", "Invalid group"),
+        ] {
+            let error = RegExp::new(pattern, "").unwrap_err().message;
+            assert_eq!(error, format!("Invalid regular expression: /{pattern}/: {reason}"));
+        }
+        assert_eq!(
+            RegExp::new("a", "gg").unwrap_err().message,
+            "Invalid flags supplied to RegExp constructor 'gg'"
+        );
+    }
+
+    #[test]
+    fn a_static_pattern_is_compiled_once() {
+        let matches = |text: &str| crate::regexp!(r"^\d+$").test(text);
+        assert!(matches("12"));
+        assert!(!matches("1x"));
+        assert_eq!(crate::regexp!("a/b", "gi").to_string(), "/a\\/b/gi");
+    }
+}
