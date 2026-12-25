@@ -130,6 +130,11 @@ blob = "7837e9f6158cc989f05b2b65ce05778065c03c56"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs"]
 
 [[source]]
+ts = "packages/daemon/src/host-resources/node-os.ts"
+state = "todo"
+blob = "3bb883abecce26d212d555dbbc1fc68053aa031f"
+
+[[source]]
 ts = "packages/daemon/src/host-resources/parsers.ts"
 state = "ported"
 blob = "af6289635f77c031c2baba9bf8ce96cca1a5bbb3"
@@ -427,6 +432,11 @@ ts = "packages/daemon/test/host-resources-native.test.ts"
 state = "ported"
 blob = "2e7b7382ed1c83a9815a9dd6d726586b06dbab75"
 rust = ["rust/crates/orrery-dashboard/src/host_resources/native_io.rs", "rust/crates/orrery-dashboard/src/host_resources/native_io_worker.rs", "rust/crates/orrery-dashboard/src/host_resources/sources.rs"]
+
+[[test]]
+ts = "packages/daemon/test/host-resources-os-1819.test.ts"
+state = "todo"
+blob = "7d374fe7bcafd2487c04b231c4f82804f5d1e22b"
 
 [[test]]
 ts = "packages/daemon/test/mobile-commands.test.ts"
