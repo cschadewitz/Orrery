@@ -297,6 +297,30 @@ workspace it names. The parent's delegation receipt (`delegation/receipts`) keep
 so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
 replayed admission. Absent on every other run and on older logs and receipts.
 
+### Store format: turn limits
+
+A root run can be admitted with a turn limit (#2443, `engine/src/turn-limit.ts`; incubating flag
+`one-off-workflows`, which also needs `coordinator`): how many prompts it and every child run below
+it may send to agents. Only in-process callers can set one; no config key or protocol method does.
+No migration: runs without one, and older logs, have none of these records.
+
+- The limit is `turnLimit` in the run's private execution inputs, and each child run inherits it from
+  its parent's. A checkpoint attempt inherits its source's, and goes on with the source's count.
+- Each turn is a write-once record in the execution store, `run-turn:<runId>:<n>`, written just
+  before the turn is recorded and its prompt sent. First prompts, retries, follow-ups, code reviews
+  and peer inbox turns count. A command step sends no prompt and does not. A person's steering of a
+  turn that is already running does not either. A step delegated to another daemon counts its own
+  prompt here; the turns the other daemon's run takes are not counted.
+- A turn whose prompt then never left (a crash or an error between the two) stays counted, so the
+  count is never behind the prompts sent.
+- With no turn left, the step asks a `decision` before its next prompt and the run pauses. `continue`
+  adds the limit's number of turns again, once per limit reached (`run-turn-more:<runId>:<allowed>`)
+  however many branches ask. A step stopped between two of its own prompts starts over. Anything else
+  stops the run: `run-turn-stop:<runId>` is written and every run of the tree ends `cancelled`.
+- An unattended run (`humanInput: auto`) stops at the limit, whatever answer it is configured with.
+- A peer inbox turn is extra, so with no turn left it is not taken and nobody is asked; its messages
+  wait for the participant's next prompt.
+
 ### Store format: dry runs
 
 A dry run (#183, `engine/src/dry-run.ts`) is stored like any run, in the same event log and

@@ -84,6 +84,11 @@ export interface DirectAdmissionCommand {
   /** Values redacted wherever they appear in the run (#363). */
   protectedValues?: string[] | undefined;
   /**
+   * How many agent turns the run and its child runs may take before a person is asked (#2443,
+   * incubating `one-off-workflows`). Trusted in-process callers only: no wire method takes it yet.
+   */
+  turnLimit?: { max: number } | undefined;
+  /**
    * A fence (#883, `admissions.fence`): claims the key so that no later admission under it can
    * admit a run. Never set by `runs.admit`.
    */

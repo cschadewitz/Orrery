@@ -121,6 +121,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
   },
   {
+    name: "one-off-workflows",
+    stage: "incubating",
+    issue: 2440,
+    summary:
+      "Let the coordinator write a workflow graph for one task and run it, once approved, without saving it as a workflow (only with `coordinator` on).",
+  },
+  {
     name: "peer-collaboration",
     stage: "experimental",
     issue: 1853,

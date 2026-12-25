@@ -135,6 +135,11 @@ export class RunContext {
     return executionLogger(this.deps.logger, () => this.redactionInputs());
   }
 
+  /** The turn limit this run was admitted with or inherited (#2443). */
+  get turnLimit(): ExecutionInputs["turnLimit"] {
+    return this.executionInputs?.turnLimit;
+  }
+
   /** Remember secret values a session of this run read, so nothing written later carries them. */
   addRuntimeSecrets(values: readonly string[]): void {
     for (const value of values) if (value.length) this.runtimeSecrets.add(value);

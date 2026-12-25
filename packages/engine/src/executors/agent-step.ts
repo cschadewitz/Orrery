@@ -379,6 +379,8 @@ async function gateTurnPrompt(
 
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
+  // A run at its turn limit asks before the step claims or renders anything (#2443).
+  await ctx.turnLimit?.hold();
   // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -524,6 +526,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       const fileCheckpoint = session.fileCheckpoints
         ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
         : undefined;
+      // Counted just before it is recorded and sent (#2443). At the limit this asks, and nothing is sent.
+      try {
+        await ctx.turnLimit?.take();
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
       await ctx
         .emit({
           type: "agent.turn.started",
@@ -674,6 +683,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       // (#376), before the deliverables are collected. Not for a typed result, whose session's
       // every turn must answer in its shape, and not after a stop other than the turn's own end.
       while (peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < peers.inboxTurns) {
+        // An inbox turn is extra: with no turn left (#2443) the messages wait for the next prompt.
+        if (ctx.turnLimit && !(await ctx.turnLimit.hasRoom())) break;
         const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
@@ -693,6 +704,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ctx.live?.requeue(queuedInboxGuidance);
             return { kind: "failed", error: inbox.blocked, retryable: false };
           }
+          await ctx.turnLimit?.take();
           await ctx.emit({
             type: "agent.turn.started",
             payload: {
@@ -896,6 +908,7 @@ export async function runReviewTurn(
   if (ctx.revisionInput)
     return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
   const target = codeReviewTarget(spec.review);
+  await ctx.turnLimit?.hold();
   // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -914,6 +927,7 @@ export async function runReviewTurn(
       );
     if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const described = `code review: ${JSON.stringify(target)}`;
+    await ctx.turnLimit?.take();
     await ctx.emit({
       type: "agent.turn.started",
       payload: {

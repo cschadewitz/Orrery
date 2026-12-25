@@ -24,6 +24,7 @@ import type {
 import type { Orchestrator } from "./orchestrator.js";
 import { GIT_OBJECT, GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
 import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
+import { RUN_TURN_LIMIT_MAX } from "./turn-limit.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
   completeAdmissionExecutionPolicy,
@@ -57,6 +58,8 @@ export const DirectAdmissionCommandSchema = z
     sensitiveVars: z.array(z.string().min(1).max(128)).min(1).max(64).optional(),
     /** Values redacted wherever they appear in the run (#363). */
     protectedValues: z.array(z.string().min(1).max(65_536)).min(1).max(256).optional(),
+    /** The run's turn limit (#2443), recorded with it. */
+    turnLimit: z.strictObject({ max: z.number().int().min(1).max(RUN_TURN_LIMIT_MAX) }).optional(),
     fence: z.literal(true).optional(),
   })
   .refine((command) => command.expectedGitRefObject === undefined || command.gitRef !== undefined, {
@@ -299,6 +302,7 @@ export class DirectAdmissionService {
       ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
       ...(command.sensitiveVars ? { sensitiveVars: command.sensitiveVars } : {}),
       ...(command.protectedValues ? { protectedValues: command.protectedValues } : {}),
+      ...(command.turnLimit !== undefined ? { turnLimit: command.turnLimit } : {}),
     };
   }
   private async recover(command: DirectAdmissionCommand, context: RetryContext): Promise<DirectAdmissionResult> {
@@ -362,6 +366,12 @@ export class DirectAdmissionService {
       canonicalJson(root.collaboration ?? null) !== canonicalJson(material.command.collaboration ?? null) ||
       root.workspace.rootProvisioning?.ref !== material.command.gitRef ||
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
+    )
+      throw unavailable();
+    // The limit is in the run's private record (#2443): a run without the one it was admitted with is not it.
+    if (
+      material.command.turnLimit !== undefined &&
+      (await stores.execution.getInputs(binding.runId))?.turnLimit?.max !== material.command.turnLimit.max
     )
       throw unavailable();
     return true;

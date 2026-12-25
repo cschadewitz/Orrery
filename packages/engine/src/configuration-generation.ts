@@ -420,6 +420,7 @@ export class ConfigurationGenerations {
         allowedGitRef,
         sensitiveVars,
         protectedValues,
+        turnLimit,
       } = options;
       const requestId = recordedRequestId ?? options.requestId;
       const vars =
@@ -478,6 +479,7 @@ export class ConfigurationGenerations {
           : {}),
         ...(sensitiveVars?.length ? { sensitiveVars: [...sensitiveVars] } : {}),
         ...(protectedValues?.length ? { protectedValues: [...protectedValues] } : {}),
+        ...(turnLimit !== undefined ? { turnLimit: { max: turnLimit.max } } : {}),
       };
     };
     return Object.freeze({

@@ -77,6 +77,8 @@ export interface StepContext {
   readonly templates: TemplateRegistry;
   readonly workflows: WorkflowRegistry;
   readonly humanInput: HumanInputPort;
+  /** The run's turn limit (#2443, incubating `one-off-workflows`); absent on a run without one. */
+  readonly turnLimit?: import("../turn-limit.js").StepTurnLimit | undefined;
   /** Long-term plan: dependencies, risks, decisions, schedule. */
   readonly plan: PlanService;
   /**
