@@ -151,7 +151,7 @@ async fn can_listen(host: &str, port: u16) -> bool {
 mod tests {
     use std::process::{Child, Command};
 
-    use tokio::task::LocalSet;
+    use orrery_testkit::{local, until};
 
     use super::*;
 
@@ -167,60 +167,48 @@ mod tests {
         let counted = count.clone();
         (count, Rc::new(move || counted.set(counted.get() + 1)))
     }
-    async fn until(what: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !what() {
-            assert!(Instant::now() < deadline, "waited too long");
-            sleep(Duration::from_millis(5)).await;
-        }
+    #[test]
+    fn closes_a_serving_process_once_the_launcher_is_gone_and_ends_it_when_that_takes_too_long() {
+        local(async {
+            let mut launcher = launcher();
+            let ((ended, end), (stopped, stop)) = (counter(), counter());
+            let options = LauncherWatchOptions {
+                look: Duration::from_millis(10),
+                close: Duration::from_millis(50),
+                end,
+            };
+            LauncherWatch::new(launcher.id(), options).serving(move || stop());
+            sleep(Duration::from_millis(100)).await;
+            assert_eq!(stopped.get(), 0);
+            kill(&mut launcher);
+            until(|| stopped.get() == 1).await;
+            assert_eq!(ended.get(), 0);
+            until(|| ended.get() == 1).await;
+            assert_eq!(stopped.get(), 1);
+        });
     }
 
-    #[tokio::test]
-    async fn closes_a_serving_process_once_the_launcher_is_gone_and_ends_it_when_that_takes_too_long() {
-        LocalSet::new()
-            .run_until(async {
-                let mut launcher = launcher();
-                let ((ended, end), (stopped, stop)) = (counter(), counter());
-                let options = LauncherWatchOptions {
-                    look: Duration::from_millis(10),
-                    close: Duration::from_millis(50),
+    #[test]
+    fn ends_a_process_that_is_still_starting_at_once_also_when_only_asked_to_look() {
+        local(async {
+            let mut launcher = launcher();
+            let (ended, end) = counter();
+            let minute = Duration::from_secs(60);
+            let watch = LauncherWatch::new(
+                launcher.id(),
+                LauncherWatchOptions {
+                    look: minute,
+                    close: minute,
                     end,
-                };
-                LauncherWatch::new(launcher.id(), options).serving(move || stop());
-                sleep(Duration::from_millis(100)).await;
-                assert_eq!(stopped.get(), 0);
-                kill(&mut launcher);
-                until(|| stopped.get() == 1).await;
-                assert_eq!(ended.get(), 0);
-                until(|| ended.get() == 1).await;
-                assert_eq!(stopped.get(), 1);
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn ends_a_process_that_is_still_starting_at_once_also_when_only_asked_to_look() {
-        LocalSet::new()
-            .run_until(async {
-                let mut launcher = launcher();
-                let (ended, end) = counter();
-                let minute = Duration::from_secs(60);
-                let watch = LauncherWatch::new(
-                    launcher.id(),
-                    LauncherWatchOptions {
-                        look: minute,
-                        close: minute,
-                        end,
-                    },
-                );
-                watch.look();
-                assert_eq!(ended.get(), 0);
-                kill(&mut launcher);
-                watch.look();
-                watch.look();
-                assert_eq!(ended.get(), 1);
-            })
-            .await;
+                },
+            );
+            watch.look();
+            assert_eq!(ended.get(), 0);
+            kill(&mut launcher);
+            watch.look();
+            watch.look();
+            assert_eq!(ended.get(), 1);
+        });
     }
 
     #[tokio::test]

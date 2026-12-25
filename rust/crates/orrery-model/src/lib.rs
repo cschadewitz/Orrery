@@ -2,6 +2,7 @@
 //!
 //! Piece: SCHEMA. See rust/PORTING.md.
 
+pub mod admission_retry;
 pub mod command_words;
 mod feedback_triggers;
 pub mod js;
