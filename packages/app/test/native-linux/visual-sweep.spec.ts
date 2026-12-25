@@ -452,6 +452,7 @@ async function chooseTheme(page: Page, theme: "light" | "dark") {
  * Attention shows no "could not be refreshed" notice. Each state is captured.
  */
 async function liveStateAgrees(page: Page) {
+  // A count and its unit are joined by a no-break space, so the patterns take any space.
   const counts = async () => {
     await openSurface(page, "Attention");
     const attention = await page.getByTestId("attention").locator(".orrery-attn__head").innerText();
@@ -463,9 +464,9 @@ async function liveStateAgrees(page: Page) {
     await openSurface(page, "Machines");
     const machines = await page.locator("body").innerText();
     return {
-      attention: Number(/(\d+) waiting/.exec(attention)?.[1] ?? 0),
+      attention: Number(/(\d+)\s+waiting/.exec(attention)?.[1] ?? 0),
       badge: Number(badge.trim() || 0),
-      machines: Number(/(\d+) asks? waiting/.exec(machines)?.[1] ?? 0),
+      machines: Number(/(\d+)\s+asks?\s+waiting/.exec(machines)?.[1] ?? 0),
     };
   };
   // The surfaces re-read a moment after each push, so agreement is awaited, not sampled once.
@@ -521,7 +522,7 @@ sweep("seed a fresh install and capture every surface", async () => {
     await openSurface(page, "Agents");
     await capture(page, "seeded-agents");
     for (const agent of ["atlas", "asking-builder", "planner-billing"])
-      await expect(page.getByText(agent, { exact: true }).first()).toBeVisible();
+      await expect(page.locator(`[data-agent-id="${agent}"]`)).toBeVisible();
   });
   await attempt("seeded-questions", async () => {
     await openSurface(page, "Attention");
