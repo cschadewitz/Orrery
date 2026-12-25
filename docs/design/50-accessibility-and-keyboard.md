@@ -79,6 +79,7 @@ the meantime stays where they put it.
 | Run tree | `F` | Filter to failed and waiting descendants |
 | Streams | `G` / `⇧G` | Top / bottom, `⇧G` re-enters following |
 | Streams | `/` | Search within the stream, `N` / `⇧N` to cycle matches |
+| Streams | `Enter` | Open the file on the selected line, or the line's menu when it names several; only while the daemon sends files (#2541) |
 | Cards | `1`–`9`, `Enter`, `⇧Enter`, `G` | Select option, submit, submit with a note, go to the run |
 | Workflow canvas | `↑` / `↓` | Move the selection within a layer; top to bottom, to the previous / next layer |
 | Workflow canvas | `→` / `←` | Move the selection to the next / previous layer; top to bottom, within a layer |
