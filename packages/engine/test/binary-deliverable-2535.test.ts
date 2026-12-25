@@ -237,7 +237,7 @@ describe("a text deliverable", () => {
 
     const events = await stores.events.read(state.run.id);
     const recorded = events.flatMap((e) => (e.type === "artifact.recorded" ? [e.payload.artifact] : []));
-    const stored = { ...texts, held: "token [REDACTED] here\n" };
+    const stored: Record<string, string> = { ...texts, held: "token [REDACTED] here\n" };
     const expected = {
       report: ["text/markdown", { title: "Ünïcode ✓", verdict: "approve" }],
       table: ["application/json", { rows: [1, 2] }],
