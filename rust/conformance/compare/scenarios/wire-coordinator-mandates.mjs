@@ -1,6 +1,7 @@
 /** What a person lets the coordinator do ahead of time: asked for, narrowed, used up, revoked, ended, and never offered. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { coordinatorWith } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { agentOf, prepare } from "./wire-coordinator.mjs";
@@ -173,11 +174,12 @@ export async function session({ start, home, workspace }) {
   const file = join(workspace, "orrery.config.yaml");
   const text = readFileSync(file, "utf8");
   for (const [name, more] of [
-    ["no mandates", "  mandates:\n    maxActions: 0\n"],
-    ["nothing that ends or starts a run", "  approvals:\n    run: deny\n    mutate: deny\n"],
-    ["two actions for an hour", "  mandates:\n    maxActions: 2\n    maxHours: 1\n"],
+    ["no mandates", { mandates: { maxActions: 0 } }],
+    ["nothing that ends or starts a run", { approvals: { run: "deny", mutate: "deny" } }],
+    ["two actions for an hour", { mandates: { maxActions: 2, maxHours: 1 } }],
   ]) {
-    writeFileSync(file, `${text.trimEnd()}\n${more}`);
+    writeFileSync(file, text);
+    coordinatorWith(workspace, more);
     daemon = await start();
     const { thread: opened } = await daemon.must("coordinator.threads.open", {}, { as: carol.token });
     const { tools } = await daemon.must(
