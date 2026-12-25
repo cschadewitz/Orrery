@@ -135,6 +135,47 @@ import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
 
+/**
+ * A phone gate's marker (#476, protocol 2.172) for `nodeId` of a pinned definition: only for a gate
+ * marked `phone: continue-or-stop` that verifies (`phoneGateOf`), whose recorded and listed options
+ * are exactly the ones it declares, in order. The workflow id is the run's root id.
+ */
+function phoneGateMarker(
+  definition: WorkflowGraph,
+  nodeId: string,
+  workflowId: string,
+  recorded: readonly { id: string }[],
+  listed: readonly { id: string }[],
+): OpenInputView["phoneGate"] {
+  const checked = phoneGateOf(definition, nodeId);
+  if (!checked?.ok) return undefined;
+  const node = definition.nodes[nodeId];
+  if (node?.type !== "gate") return undefined;
+  const declared = node.options.map((option) => option.id);
+  if (
+    !isDeepStrictEqual(
+      recorded.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  if (
+    !isDeepStrictEqual(
+      listed.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  const { gate } = checked;
+  return {
+    shape: gate.shape,
+    workflowId: workflowId.split(INLINE_WORKFLOW_SEPARATOR)[0]!,
+    stepName: gate.stepName,
+    continueOptionId: gate.continueOptionId,
+    stopOptionId: gate.stopOptionId,
+  };
+}
+
 /** Resolve an inline graph only within the stored root, without any live-definition fallback. */
 function storedInputDefinition(root: WorkflowDefinition, workflowId: string): WorkflowDefinition | undefined {
   const [rootId, ...path] = workflowId.split(INLINE_WORKFLOW_SEPARATOR);
@@ -876,6 +917,7 @@ export class ReadModel {
    */
   async inputRevisionActionId(
     input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+    found?: { phoneGate?: OpenInputView["phoneGate"] },
   ): Promise<string | undefined> {
     if (input.kind !== "decision" || input.live) return undefined;
     const unavailable = () => new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
@@ -934,6 +976,14 @@ export class ReadModel {
       )
         throw unavailable();
     }
+    // A phone gate (#476, protocol 2.172), from the same pinned lookup: never a second one.
+    const phoneGate = phoneGateMarker(
+      definition,
+      before.step.nodeId,
+      workflowId,
+      before.request.options,
+      input.options,
+    );
     const after = await current();
     if (
       !isDeepStrictEqual(after.created, before.created) ||
@@ -941,58 +991,30 @@ export class ReadModel {
       !isDeepStrictEqual(after.request.options, before.request.options)
     )
       throw unavailable();
+    if (found && phoneGate) found.phoneGate = phoneGate;
     return actionId;
   }
 
   /**
    * Whether this pending input is a phone gate (#476, protocol 2.172): a durable workflow gate whose
    * node, in the definition the run pinned, is marked `phone: continue-or-stop` and verifies
-   * (`phoneGateOf`), offered with exactly the two options that definition declares. Read from the
-   * stored snapshot only, as `inputRevisionActionId` reads it, with the run's provenance revision
-   * checked: a run that pinned no definition (it predates versioning) has no phone gate. Every
-   * doubt is `undefined`, which keeps the gate on the desktop.
+   * (`phoneGateOf`), offered with exactly the two options that definition declares. Read by
+   * {@link inputRevisionActionId}'s one pinned lookup, with the run's provenance revision checked:
+   * a run that pinned no definition (it predates versioning) has no phone gate. Like that
+   * projection, the caller authorizes and filters the input first. Every doubt is `undefined`,
+   * which keeps the gate on the desktop.
    */
   async inputPhoneGate(
-    request: Pick<HumanInputRequest, "id" | "runId" | "stepRunId" | "kind" | "liveDecision" | "options">,
-    state: RunState,
+    input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
   ): Promise<OpenInputView["phoneGate"]> {
-    if (request.kind !== "decision" || request.liveDecision) return undefined;
-    const step = state.steps[request.stepRunId];
-    if (!step || step.nodeType !== "gate" || step.runId !== request.runId) return undefined;
+    if (input.kind !== "decision" || input.live) return undefined;
+    const found: { phoneGate?: OpenInputView["phoneGate"] } = {};
     try {
-      const [created] = await this.orc.stores.events.readTypes(request.runId, ["run.created"]);
-      if (created?.type !== "run.created" || created.runId !== request.runId) return undefined;
-      if (created.payload.workflowStored !== true) return undefined;
-      const { workflowId, workflowVersion, provenance } = created.payload;
-      const rootId = workflowId.split(INLINE_WORKFLOW_SEPARATOR)[0]!;
-      const root = await this.orc.stores.workflows.get(rootId, workflowVersion);
-      if (!root || root.version !== workflowVersion) return undefined;
-      const definition = storedInputDefinition(root, workflowId);
-      if (
-        !definition ||
-        (provenance &&
-          (provenance.workflow.id !== workflowId ||
-            provenance.workflow.version !== workflowVersion ||
-            provenance.workflow.revision !== workflowRevision(definition)))
-      )
-        return undefined;
-      const checked = phoneGateOf(definition, step.nodeId);
-      if (!checked?.ok) return undefined;
-      const { gate } = checked;
-      const node = definition.nodes[step.nodeId];
-      const declared = node?.type === "gate" ? node.options.map((o) => o.id) : [];
-      const offered = request.options.map((o) => o.id);
-      if (!isDeepStrictEqual(offered, declared)) return undefined;
-      return {
-        shape: gate.shape,
-        workflowId: rootId,
-        stepName: gate.stepName,
-        continueOptionId: gate.continueOptionId,
-        stopOptionId: gate.stopOptionId,
-      };
+      await this.inputRevisionActionId(input, found);
     } catch {
       return undefined;
     }
+    return found.phoneGate;
   }
 
   /** Who owns which work item, and whether the run that took it is still alive. */
@@ -1390,7 +1412,6 @@ export class ReadModel {
     // from the registry and not the log, because a host's type is configuration: a log that
     // had frozen a copy of it would be wrong the first time somebody moved the agent.
     const session = await pass.agentSession(request.runId, request.stepRunId);
-    const phoneGate = live ? undefined : await this.inputPhoneGate(request, state);
     const registry = this.orc.agents;
     const hostType = session && registry.hasHost(session.hostId) ? registry.host(session.hostId).spec.type : undefined;
     return {
@@ -1414,7 +1435,6 @@ export class ReadModel {
       waitingMs: elapsed(request.requestedAt, pass.now) ?? 0,
       artifacts,
       ...(step?.nodeId ? { nodeId: step.nodeId } : {}),
-      ...(phoneGate ? { phoneGate } : {}),
       ...(session ? { agent: { id: session.agentId, hostId: session.hostId, ...(hostType ? { hostType } : {}) } } : {}),
       // What each "always" would write, bound to this ask and agent (#702). Only with an
       // agent: a rule is written for one, and a preview that named none could not be checked.

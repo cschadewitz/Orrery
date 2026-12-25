@@ -80,6 +80,7 @@ import {
   protocolError,
   SESSION_RPC_PATH,
   socketUrlFor,
+  type InputsListResult,
   type PeersSteerParams,
   type PeersSteerResult,
   type ProtocolError,
@@ -729,8 +730,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         if (!visibility.get(input.runId)) continue;
         if (authority() !== original || !(await authorizer.runs.allows(principal(), input.runId)))
           throw authForbidden();
-        const actionId = await reads.inputRevisionActionId(input);
-        projected.push({ ...input, ...(actionId === undefined ? {} : { revisionActionId: actionId }) });
+        // A phone gate's marker (#476, 2.172) comes from the same pinned lookup, never a second.
+        const found: { phoneGate?: (typeof input)["phoneGate"] } = {};
+        const actionId = await reads.inputRevisionActionId(input, found);
+        projected.push({
+          ...input,
+          ...(actionId === undefined ? {} : { revisionActionId: actionId }),
+          ...(found.phoneGate ? { phoneGate: found.phoneGate } : {}),
+        });
       }
       await recheck();
       return { inputs: projected, recheck };
@@ -1147,6 +1154,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   const mobileReads = ctx.reads;
   const mobileLeases = opts.operatorSources?.leases;
   if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    // Each listed row is already one the device may read. A durable gate's phone-gate marker
+    // (#476, 2.172) is read from the definition its run pinned; the facade and the answer handler
+    // decide whether this device may use it.
+    const withPhoneGates = async (result: InputsListResult): Promise<InputsListResult> => {
+      const inputs = [];
+      for (const input of result.inputs) {
+        const phoneGate = await mobileReads.inputPhoneGate(input);
+        inputs.push(phoneGate ? { ...input, phoneGate } : input);
+      }
+      return { ...result, inputs };
+    };
     const sources = opts.operatorSources;
     // To read, never to act: a run that borrows its readers is visible, and nothing more.
     const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
@@ -1156,7 +1174,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       events: sources.events,
       leases: mobileLeases,
       allowsRun,
-      inputs: (scope) => mobileReads.inputsList({}, scope),
+      inputs: async (scope) => withPhoneGates(await mobileReads.inputsList({}, scope)),
       artifactRun: sources.artifactRun,
       artifact: sources.artifact,
     });
@@ -1204,9 +1222,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               workspaceId,
               // To act, not to read: a run that borrows its readers grants a restricted device nothing.
               allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
-              inputs: (principal, runId) => {
+              inputs: async (principal, runId) => {
                 const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
-                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+                return withPhoneGates(await mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible }));
               },
               getState: (runId) => control.executionOrchestrator.getState(runId),
               control,
