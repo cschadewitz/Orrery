@@ -8,6 +8,7 @@
 {"case":"timeout","input":"timeout","output":"The SSH connection did not finish opening in time."}
 {"case":"tailnet-unavailable","input":"tailnet-unavailable","output":"This profile connects through your tailnet, and Tailscale is not running or not signed in on this computer. Start Tailscale and connect again."}
 {"case":"tailnet-moved","input":"tailnet-moved","output":"The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. Orrery will not connect to another machine in its place: pick the machine from your tailnet again."}
+{"case":"tailnet-offline","input":"tailnet-offline","output":"The machine this profile connects to is offline on your tailnet."}
 {"case":"approval-needed","input":"approval-needed","output":"This machine's tailnet policy asks you to approve the login in your browser (Tailscale SSH check mode), and nobody can be asked here. Approve one yourself from this computer, as the same account: connect to the machine in the desktop app, or run `tailscale ssh` to it. Then try again. For unattended use, your tailnet policy needs an `accept` rule for this machine."}
 {"case":"ssh-failed","input":"ssh-failed","output":"ssh exited before the tunnel opened."}
 {"case":"closed","input":"closed","output":"The tunnel was closed."}

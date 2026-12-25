@@ -14,6 +14,7 @@ pub mod coordinator_relay;
 pub mod operator_tools;
 pub mod remote_access;
 pub mod session_tools;
+pub mod tailnet;
 
 pub use coordinator_relay::*;
 pub mod first_run_fence;

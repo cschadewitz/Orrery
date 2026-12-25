@@ -39,7 +39,7 @@ const withPins = (files, use) => {
 
 const CODES = [
   ["ssh-missing", "auth-failed", "host-key-changed", "host-key-missing", "pin-write-failed", "unreachable"],
-  ["forward-failed", "timeout", "tailnet-unavailable", "tailnet-moved", "approval-needed", "ssh-failed", "closed"],
+  ["forward-failed", "timeout", "tailnet-unavailable", "tailnet-moved", "tailnet-offline", "approval-needed", "ssh-failed", "closed"],
 ].flat();
 
 const FAILURES = [

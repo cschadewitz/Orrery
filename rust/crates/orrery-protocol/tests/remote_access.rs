@@ -22,7 +22,7 @@ fn told<T: Into<Value>>(result: Result<T>) -> Value {
 
 #[test]
 fn every_refusal_tells_people_what_the_typescript_tells_them() {
-    const CODES: [TunnelRefusalCode; 13] = [
+    const CODES: [TunnelRefusalCode; 14] = [
         TunnelRefusalCode::SshMissing,
         TunnelRefusalCode::AuthFailed,
         TunnelRefusalCode::HostKeyChanged,
@@ -33,6 +33,7 @@ fn every_refusal_tells_people_what_the_typescript_tells_them() {
         TunnelRefusalCode::Timeout,
         TunnelRefusalCode::TailnetUnavailable,
         TunnelRefusalCode::TailnetMoved,
+        TunnelRefusalCode::TailnetOffline,
         TunnelRefusalCode::ApprovalNeeded,
         TunnelRefusalCode::SshFailed,
         TunnelRefusalCode::Closed,
