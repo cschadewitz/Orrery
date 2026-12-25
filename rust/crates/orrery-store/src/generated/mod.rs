@@ -15,26 +15,51 @@ pub mod intake_journal;
 pub mod intake_payloads;
 pub mod lease_store;
 pub mod memory_usage;
+#[cfg(test)]
+mod typed;
 pub mod user_memory_home;
 
-pub use claim_store::WorkItemClaim;
+pub use claim_store::{WORK_ITEM_CLAIM_SCHEMA, WorkItemClaim};
 pub use continuation_admission_store::ContinuationLocator;
 pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
 pub use effect_outbox::{
-    FeedbackEffectRecord, FeedbackEffectRecordIntent, FeedbackEffectRecordOutcome, HookHttpEffectRecord,
-    HookHttpEffectRecordIntent, HookHttpEffectRecordOutcome, HookMcpEffectRecord, HookMcpEffectRecordIntent,
-    HookMcpEffectRecordOutcome,
+    FEEDBACK_EFFECT_RECORD_SCHEMA, FeedbackEffectRecord, FeedbackEffectRecordIntent, FeedbackEffectRecordOutcome,
+    HOOK_HTTP_EFFECT_RECORD_SCHEMA, HOOK_MCP_EFFECT_RECORD_SCHEMA, HookHttpEffectRecord, HookHttpEffectRecordIntent,
+    HookHttpEffectRecordOutcome, HookMcpEffectRecord, HookMcpEffectRecordIntent, HookMcpEffectRecordOutcome,
 };
 pub use execution_store::{ExecutionInputs, ExecutionSensitivity};
-pub use feedback_dispatch::StoredFeedbackFence;
-pub use feedback_lane_store::{StoredFeedbackBatch, StoredFeedbackIntent, StoredFeedbackLane};
+pub use feedback_dispatch::{STORED_FEEDBACK_FENCE_SCHEMA, StoredFeedbackFence};
+pub use feedback_lane_store::{
+    STORED_FEEDBACK_BATCH_SCHEMA, STORED_FEEDBACK_INTENT_SCHEMA, STORED_FEEDBACK_LANE_SCHEMA, StoredFeedbackBatch,
+    StoredFeedbackIntent, StoredFeedbackLane,
+};
 pub use hook_journal::{
-    HookAttemptOutcome, HookAttemptOutcomeCompletion, HookDeliveryState, HookFailureReason, HookJournalCursor,
-    HookJournalCursorSource, HookJournalRecord, HookSkipReason,
+    HOOK_ATTEMPT_OUTCOME_SCHEMA, HOOK_DELIVERY_STATE_SCHEMA, HOOK_FAILURE_REASON_SCHEMA, HOOK_JOURNAL_CURSOR_SCHEMA,
+    HOOK_JOURNAL_RECORD_SCHEMA, HOOK_SKIP_REASON_SCHEMA, HookAttemptOutcome, HookAttemptOutcomeCompletion,
+    HookDeliveryState, HookFailureReason, HookJournalCursor, HookJournalCursorSource, HookJournalRecord,
+    HookSkipReason,
 };
-pub use hook_trust_store::HookTrustRecord;
-pub use intake_journal::{IntakeBaseline, IntakeCheckpoint, IntakeCheckpointPrs, IntakeRecord};
+pub use hook_trust_store::{HOOK_TRUST_RECORD_SCHEMA, HookTrustRecord};
+pub use intake_journal::{
+    INTAKE_BASELINE_SCHEMA, INTAKE_CHECKPOINT_SCHEMA, INTAKE_RECORD_SCHEMA, IntakeBaseline, IntakeCheckpoint,
+    IntakeCheckpointPrs, IntakeRecord,
+};
 pub use intake_payloads::{
-    FeedbackPayload, FeedbackPayloadIssueComment, FeedbackPayloadReview, FeedbackPayloadReviewComment,
+    FEEDBACK_PAYLOAD_SCHEMA, FeedbackPayload, FeedbackPayloadIssueComment, FeedbackPayloadReview,
+    FeedbackPayloadReviewComment,
 };
-pub use lease_store::Lease;
+pub use lease_store::{LEASE_SCHEMA, Lease};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-store",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

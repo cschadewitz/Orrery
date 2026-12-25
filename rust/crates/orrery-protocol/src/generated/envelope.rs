@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/envelope.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -226,3 +227,19 @@ impl ResponseMessageNotOk {
     pub const KIND: &'static str = "response";
     pub const OK: bool = false;
 }
+
+/// `RequestIdSchema`
+pub static REQUEST_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1667);
+/// `RequestMessageSchema`
+pub static REQUEST_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1669);
+/// `ResponseMessageSchema`
+pub static RESPONSE_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1673);
+/// `NotificationMessageSchema`
+pub static NOTIFICATION_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1675);
+/// `MessageSchema`
+pub static MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
+orrery_schema::parsed!(RequestId, REQUEST_ID_SCHEMA);
+orrery_schema::parsed!(RequestMessage, REQUEST_MESSAGE_SCHEMA);
+orrery_schema::parsed!(ResponseMessage, RESPONSE_MESSAGE_SCHEMA);
+orrery_schema::parsed!(NotificationMessage, NOTIFICATION_MESSAGE_SCHEMA);
+orrery_schema::parsed!(Message, MESSAGE_SCHEMA);

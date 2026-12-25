@@ -18,9 +18,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::guard::Binding;
-use crate::stand_in::{
-    AnswerGuard, CancelGuard, ExecutionResumeAuthority, LiveAnswerAuthority, MutationActor, ParamsSchema,
-};
+use crate::stand_in::{AnswerGuard, CancelGuard, ExecutionResumeAuthority, LiveAnswerAuthority, ParamsSchema};
+use orrery_model::MutationActor;
 
 /// `(params, ctx) => result`, on JSON: the guard reads and rewrites both without knowing the method.
 pub type Handler = Rc<dyn Fn(Json, MethodContext) -> LocalBoxFuture<'static, Result<Json>>>;

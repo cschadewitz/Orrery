@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/triggers/address-feedback.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -214,3 +215,19 @@ orrery_schema::string_enum! {
         NeedsDecision = "needs-decision",
     }
 }
+
+/// `AddressFeedbackLaunchSchema`
+pub static ADDRESS_FEEDBACK_LAUNCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
+/// `PayloadId`
+pub static PAYLOAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1308);
+/// `PayloadBody`
+pub static PAYLOAD_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `AddressFeedbackPayloadSchema`
+pub static ADDRESS_FEEDBACK_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+/// `AddressFeedbackItemSchema`
+pub static ADDRESS_FEEDBACK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 17);
+/// `FeedbackOutcomeSchema`
+pub static FEEDBACK_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 23);
+orrery_schema::parsed!(AddressFeedbackPayload, ADDRESS_FEEDBACK_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(AddressFeedbackItem, ADDRESS_FEEDBACK_ITEM_SCHEMA);
+orrery_schema::parsed!(FeedbackOutcome, FEEDBACK_OUTCOME_SCHEMA);

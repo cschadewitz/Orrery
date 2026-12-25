@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/hooks/tool-effect.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -166,3 +167,18 @@ orrery_schema::string_enum! {
         Interrupted = "interrupted",
     }
 }
+
+/// `DeliveryId`
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1985);
+/// `Attempt`
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1986);
+/// `Iso`
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1987);
+/// `EffectId`
+pub static EFFECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1988);
+/// `HookMcpEffectIntentSchema`
+pub static HOOK_MCP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1990);
+/// `HookMcpEffectOutcomeSchema`
+pub static HOOK_MCP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1993);
+orrery_schema::parsed!(HookMcpEffectIntent, HOOK_MCP_EFFECT_INTENT_SCHEMA);
+orrery_schema::parsed!(HookMcpEffectOutcome, HOOK_MCP_EFFECT_OUTCOME_SCHEMA);

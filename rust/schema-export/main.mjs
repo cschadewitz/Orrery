@@ -2,32 +2,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { crateOf } from "./crates.mjs";
+import { describe } from "./describe.mjs";
 import { FILES, ROOT, load } from "./load.mjs";
 import { Rust } from "./rust.mjs";
 import { Types } from "./types.mjs";
-
-const rules = readFileSync(join(ROOT, "rust/port-map/crates.txt"), "utf8")
-  .split("\n")
-  .map((line) => line.replace(/#.*$/, "").trim().split(/\s+/))
-  .filter(([pattern, crate]) => pattern && crate)
-  .map(([pattern, crate]) => ({ matches: glob(pattern), crate }));
-
-function glob(pattern) {
-  const source = pattern
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-    .replaceAll("**", "\0")
-    .replaceAll("*", "[^/]*")
-    .replaceAll("\0", ".*");
-  const expression = new RegExp(`^${source}$`);
-  return (file) => expression.test(file);
-}
-
-/** Every schema of core is in orrery-model, whichever crate has the logic of its file. */
-function crateOf(file) {
-  if (file.startsWith("packages/core/")) return "orrery-model";
-  if (file.startsWith("packages/protocol/")) return "orrery-protocol";
-  return rules.find((rule) => rule.matches(file)).crate;
-}
 
 /** orrery-sys is below the schemas, so what little it has is written by hand. */
 const BY_HAND = new Set(["orrery-sys"]);
@@ -48,10 +27,12 @@ for (const file of FILES) {
   }
   if (found.length > 0) consts.set(file, found);
 }
-const rust = new Rust(types, consts);
+const owners = [...new Set([...types.roots.values()].map((root) => crateOf(root.file)))];
+const graphs = describe(types, loaded, owners);
+const rust = new Rust(types, consts, graphs);
 const check = process.argv.includes("--check");
 let stale = false;
-const crates = [...new Set(types.decls.map((decl) => decl.crate))].filter((crate) => !BY_HAND.has(crate));
+const crates = owners.filter((crate) => !BY_HAND.has(crate));
 for (const crate of crates) {
   const folder = join(ROOT, "rust/crates", crate, "src/generated");
   const files = rust.crate(crate);
@@ -59,6 +40,10 @@ for (const crate of crates) {
   const paths = [];
   const formatted = new Map();
   for (const [name, source] of files) {
+    if (!name.endsWith(".rs")) {
+      formatted.set(name, source);
+      continue;
+    }
     const out = execFileSync("rustfmt", ["--edition", "2024", "--config-path", join(ROOT, "rust/rustfmt.toml")], {
       input: source,
       encoding: "utf8",

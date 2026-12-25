@@ -12,18 +12,21 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-yaml.workspace = true
+orrery-schema.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-stacker.workspace = true
 tokio.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 orrery-vectors.workspace = true

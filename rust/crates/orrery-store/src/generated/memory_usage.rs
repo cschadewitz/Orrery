@@ -1,6 +1,7 @@
 //! Generated from packages/store/src/memory-usage.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -50,3 +51,7 @@ pub struct UsageFileDeclined {
     pub at: String,
     pub confirmations: i64,
 }
+
+/// `UsageFileSchema`
+pub static USAGE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 56);
+orrery_schema::parsed!(UsageFile, USAGE_FILE_SCHEMA);

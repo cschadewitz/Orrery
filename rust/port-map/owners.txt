@@ -8,7 +8,7 @@ packages/core/src/model/command-words.ts            GUARDS
 # A file here is generated types and schemas (SCHEMA's program writes them) plus functions and
 # refinements. Its owner writes the functions and refinements.
 packages/core/src/model/agent.ts                   ACP
-packages/core/src/model/capabilities.ts            ACP
+packages/core/src/model/capabilities.ts             CORE
 packages/core/src/model/elicitation.ts             ACP
 packages/core/src/model/tool-execution-guards.ts   ACP
 packages/core/src/model/strict-permission.ts       GUARDS
@@ -32,6 +32,8 @@ packages/core/src/errors.ts                        LEAD
 packages/core/src/util/clock.ts                    LEAD
 packages/core/src/util/logger.ts                   LEAD
 packages/core/src/strict-permission.ts             GUARDS
+packages/core/src/hooks/older-releases.ts           CORE
+packages/core/src/hooks/secret-refs.ts              CORE
 packages/core/src/hooks/**                         HOOKS
 packages/core/src/events/hook-ran.ts               HOOKS
 packages/core/src/peers/**                         PEERS
@@ -50,7 +52,7 @@ packages/core/test/coordinator-*                   COORDINATOR
 packages/core/test/agent-diagnostics*              ACP
 packages/core/test/elicitation*                    ACP
 packages/core/test/claude-sdk-caps*                ACP
-packages/core/test/capabilities*                   ACP
+packages/core/test/capabilities*                    CORE
 packages/core/test/feedback-triggers*              TRIGGERS
 packages/core/test/remote-pool*                    HOSTS
 packages/core/test/continuation*                   ADMISSION

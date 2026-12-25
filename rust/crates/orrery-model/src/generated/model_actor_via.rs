@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/actor-via.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -51,3 +52,10 @@ impl From<CoordinatorVia> for ActorVia {
         Self::CoordinatorVia(value)
     }
 }
+
+/// `HookViaSchema`
+pub static HOOK_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 623);
+/// `ActorViaSchema`
+pub static ACTOR_VIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 624);
+orrery_schema::parsed!(HookVia, HOOK_VIA_SCHEMA);
+orrery_schema::parsed!(ActorVia, ACTOR_VIA_SCHEMA);

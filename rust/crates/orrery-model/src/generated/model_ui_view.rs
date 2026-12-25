@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/ui-view.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -871,3 +872,41 @@ impl Serialize for UiViewEventViewRedactedViewFeedbackAdded {
 impl UiViewEventViewRedactedViewFeedbackAdded {
     pub const WAS: &'static str = "view.feedback.added";
 }
+
+/// `UiViewIdSchema`
+pub static UI_VIEW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2245);
+/// `RefId`
+pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2246);
+/// `UiViewRouteSchema`
+pub static UI_VIEW_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2247);
+/// `UiSpecDigestSchema`
+pub static UI_SPEC_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2248);
+/// `UiViewTitleSchema`
+pub static UI_VIEW_TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+/// `UiViewNoteSchema`
+pub static UI_VIEW_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
+/// `UiViewFeedbackTextSchema`
+pub static UI_VIEW_FEEDBACK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
+/// `UiSpecTextSchema`
+pub static UI_SPEC_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+/// `UiViewAuthorSchema`
+pub static UI_VIEW_AUTHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2261);
+/// `UiViewStatusSchema`
+pub static UI_VIEW_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2262);
+/// `UiViewRevisionSchema`
+pub static UI_VIEW_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
+/// `UiViewFeedbackSchema`
+pub static UI_VIEW_FEEDBACK_SCHEMA: Schema = Schema::at(&super::GRAPH, 2267);
+/// `UiViewSchema`
+pub static UI_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
+/// `Addresses`
+pub static ADDRESSES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
+/// `RevisionNumber`
+pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2272);
+/// `UiViewEventSchema`
+pub static UI_VIEW_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2310);
+orrery_schema::parsed!(UiViewAuthor, UI_VIEW_AUTHOR_SCHEMA);
+orrery_schema::parsed!(UiViewRevision, UI_VIEW_REVISION_SCHEMA);
+orrery_schema::parsed!(UiViewFeedback, UI_VIEW_FEEDBACK_SCHEMA);
+orrery_schema::parsed!(UiView, UI_VIEW_SCHEMA);
+orrery_schema::parsed!(UiViewEvent, UI_VIEW_EVENT_SCHEMA);

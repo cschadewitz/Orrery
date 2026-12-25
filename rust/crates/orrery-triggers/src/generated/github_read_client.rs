@@ -1,5 +1,6 @@
 //! Generated from packages/integrations/src/github/read-client.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -202,3 +203,31 @@ pub struct PullRequestWireBase {
     pub r#ref: String,
     pub repo: PullRequestWireHeadRepo,
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1308);
+/// `Text`
+pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 59);
+/// `Time`
+pub static TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
+/// `AccountWire`
+pub static ACCOUNT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 63);
+/// `RepositoryWire`
+pub static REPOSITORY_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 66);
+/// `LabelWire`
+pub static LABEL_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+/// `PullRequestWire`
+pub static PULL_REQUEST_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
+/// `ReviewWire`
+pub static REVIEW_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 82);
+/// `ReviewCommentWire`
+pub static REVIEW_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
+/// `IssueCommentWire`
+pub static ISSUE_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 86);
+orrery_schema::parsed!(AccountWire, ACCOUNT_WIRE_SCHEMA);
+orrery_schema::parsed!(RepositoryWire, REPOSITORY_WIRE_SCHEMA);
+orrery_schema::parsed!(LabelWire, LABEL_WIRE_SCHEMA);
+orrery_schema::parsed!(PullRequestWire, PULL_REQUEST_WIRE_SCHEMA);
+orrery_schema::parsed!(ReviewWire, REVIEW_WIRE_SCHEMA);
+orrery_schema::parsed!(ReviewCommentWire, REVIEW_COMMENT_WIRE_SCHEMA);
+orrery_schema::parsed!(IssueCommentWire, ISSUE_COMMENT_WIRE_SCHEMA);

@@ -20,131 +20,17 @@
 //! The registry's read tools are listed here by name; a test in the protocol crate holds the list
 //! equal to the registry's `read` tools and fails when a listed tool changes effect.
 
-use indexmap::IndexMap;
-use orrery_base::{Json, JsonObject};
-use serde::{Deserialize, Serialize};
+use orrery_base::{Json, JsonObject, json};
 
-use super::events::{HookContextPresence, HookEventName, hook_event_context};
+use super::events::{HookContextPresence, hook_event_context};
 use super::issue_path::PathIssue;
-use super::names;
+use crate::{
+    HOOK_ORRERY_READ_TOOLS, HOOK_ORRERY_RUN_TOOLS, HookEventName, HookMcpHandler, HookOrreryHandler, HookTemplate,
+    HookTemplateValue, HookTemplateValueField,
+};
 
-names! {
-    /// The envelope fields a template may take, by path. Ids, names, numbers and times only: none of
-    /// them can hold text a run, an agent or a person wrote.
-    HookTemplateField {
-        HookId = "hookId",
-        Event = "event",
-        DeliveryId = "deliveryId",
-        Redelivery = "redelivery",
-        At = "at",
-        DaemonInstanceId = "daemon.instanceId",
-        DaemonWorkspaceId = "daemon.workspaceId",
-        RunId = "run.id",
-        RunRootRunId = "run.rootRunId",
-        RunWorkflowId = "run.workflowId",
-        RunWorkflowVersion = "run.workflowVersion",
-        StepId = "step.id",
-        StepNodeId = "step.nodeId",
-        StepNodeType = "step.nodeType",
-        StepAttempt = "step.attempt",
-        StepAgentId = "step.agentId",
-        StepHostId = "step.hostId",
-    }
-}
-
-pub const HOOK_TEMPLATE_FIELDS: &[HookTemplateField] = HookTemplateField::ALL;
-
-/// Arguments in one template.
-pub const HOOK_TEMPLATE_KEYS: usize = 32;
-/// Characters of one literal string in a template.
-pub const HOOK_TEMPLATE_LITERAL_CHARS: usize = 1_024;
-
-/// One argument's value: a literal, or one envelope field taken whole.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum HookTemplateValue {
-    Field {
-        field: HookTemplateField,
-    },
-    /// A string, a finite number, a boolean or `null`.
-    Literal(Json),
-}
-
-/// A tool's arguments: a flat object of literals and envelope fields.
-pub type HookTemplate = IndexMap<String, HookTemplateValue>;
-
-/// Call `tool` on catalog server `server` with `input`. The server is a `capabilities.mcpServers`
-/// id; it must be granted (`capabilities.use`) to the principal that trusts the hook, and again at
-/// every call.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HookMcpHandler {
-    pub server: String,
-    pub tool: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input: Option<HookTemplate>,
-}
-
-/// Call `tool` from the operator registry as the principal that trusted the hook. `runId`, when a
-/// tool takes one, may only be the triggering run: `{ field: "run.id" }`. A run tool is given it
-/// whether the template names it or not.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HookOrreryHandler {
-    pub tool: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input: Option<HookTemplate>,
-}
-
-/// The operator registry's `read` tools for every audience, by name, but those in
-/// `HOOK_ORRERY_WITHHELD_READ_TOOLS`. An `orrery` hook may call any of them. Coordinator-only reads
-/// (the peer inbox and its acknowledgement, #1890) are never a hook's: a hook is not a coordinator
-/// thread, and peer message bodies never reach a hook.
-pub const HOOK_ORRERY_READ_TOOLS: [&str; 26] = [
-    "get_daemon_resources",
-    "discover_orrery",
-    "list_daemons",
-    "list_runs",
-    "list_steps",
-    "list_children",
-    "get_events",
-    "list_approvals",
-    "list_artifacts",
-    "list_workflows",
-    "get_workflow_graph",
-    "list_requests",
-    "list_work_items",
-    "get_run_provenance",
-    "list_launch_choices",
-    "list_agents",
-    "get_plan",
-    "get_schedule",
-    "get_configuration_status",
-    "preflight_launch",
-    "get_artifact",
-    "get_workflow_draft",
-    "get_dry_run_report",
-    "get_agent_session",
-    "get_admission",
-    "get_continuation",
-];
-
-/// Registry reads for every audience that an `orrery` hook may still not call: the agent-designed
-/// UI tools (#1973, and the comments on a view, #1974), and the keyed-command lookup (#474). A
-/// trusted hook reading saved view definitions is a cross-feature choice of its own, not made when
-/// agent-designed UI landed; the operator path keeps the tools.
-pub const HOOK_ORRERY_WITHHELD_READ_TOOLS: [&str; 6] = [
-    "get_ui_catalog",
-    "validate_ui_view",
-    "list_ui_views",
-    "get_ui_view",
-    "get_ui_feedback",
-    // Whether a hook may read command receipts is a choice for when the mobile branch lands.
-    "get_command_status",
-];
-
-/// The only tools with an effect an `orrery` hook may call, and only on the run that triggered it.
-/// `pause` is named by the design; the registry has no such tool yet, so a definition naming it is
-/// refused until one exists (`hook_orrery_tool_refusal`).
-pub const HOOK_ORRERY_RUN_TOOLS: [&str; 2] = ["cancel_run", "pause"];
+/// An envelope field a template may take, by path.
+pub type HookTemplateField = crate::HookTemplateValueFieldField;
 
 /// The run tools the registry has today.
 const AVAILABLE_RUN_TOOLS: [&str; 1] = ["cancel_run"];
@@ -178,21 +64,6 @@ pub fn hook_orrery_tool_refusal(tool: &str) -> Option<String> {
     Some(format!(
         "an orrery hook calls only a read tool, or cancel_run or pause on the run that triggered it; '{tool}' is neither"
     ))
-}
-
-/// Arguments Orrery fills in for an `orrery` hook, never a template: the daemon targeted.
-pub const HOOK_ORRERY_FILLED_ARGUMENTS: [&str; 1] = ["target"];
-
-/// The envelope fields `template` takes.
-pub fn hook_template_fields(template: Option<&HookTemplate>) -> Vec<HookTemplateField> {
-    template
-        .into_iter()
-        .flat_map(IndexMap::values)
-        .filter_map(|value| match value {
-            HookTemplateValue::Field { field } => Some(*field),
-            HookTemplateValue::Literal(_) => None,
-        })
-        .collect()
 }
 
 /// Whether an event's envelope can hold a field.
@@ -246,7 +117,7 @@ pub fn hook_tool_handler_issues(events: &[HookEventName], handler: HookToolHandl
     };
     let mut issues = Vec::new();
     for (key, value) in input.iter().flatten() {
-        let HookTemplateValue::Field { field } = value else {
+        let Some(HookTemplateValue::Field(HookTemplateValueField { field })) = value else {
             continue;
         };
         for event in events {
@@ -284,8 +155,11 @@ pub fn resolve_hook_template(
     let mut input = JsonObject::new();
     for (key, value) in template.into_iter().flatten() {
         let value = match value {
-            HookTemplateValue::Literal(literal) => literal.clone(),
-            HookTemplateValue::Field { field } => {
+            None => Json::Null,
+            Some(HookTemplateValue::String(text)) => json!(text),
+            Some(HookTemplateValue::Number(number)) => orrery_js::json::number(*number),
+            Some(HookTemplateValue::Boolean(value)) => json!(value),
+            Some(HookTemplateValue::Field(HookTemplateValueField { field })) => {
                 let mut parts = field.as_str().split('.');
                 let first = parts.next().and_then(|part| envelope.get(part));
                 let at = parts.fold(first, |at, part| at?.as_object()?.get(part));

@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/update-handoff.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -62,3 +63,11 @@ orrery_schema::string_enum! {
         OrcaUpdateHandoff = "orca-update-handoff",
     }
 }
+
+/// `digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2525);
+/// `version`
+pub static VERSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2526);
+/// `UpdateHandoffSchema`
+pub static UPDATE_HANDOFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2529);
+orrery_schema::parsed!(UpdateHandoff, UPDATE_HANDOFF_SCHEMA);

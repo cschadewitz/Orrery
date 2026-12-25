@@ -33,7 +33,6 @@ use crate::credentials::{check_scope, enrollment_id};
 use crate::parse::present;
 use crate::principal::ResourceScope;
 use crate::private_file::{self, write_private_file};
-use crate::stand_in::with_file_lock;
 
 pub const DEVICES_FILE: &str = "devices.json";
 pub const DEVICE_PUSH_FILE: &str = "device-push.json";
@@ -380,7 +379,7 @@ impl DeviceRegistry {
             }
             Kept::File(file) => {
                 private_file::create_parent(file)?;
-                with_file_lock(&private_file::lock_of(file), run).await
+                private_file::locked(file, run).await
             }
         }
     }
@@ -392,7 +391,7 @@ impl DeviceRegistry {
 /// Returns whether an address was removed.
 pub async fn remove_push_address(file: &Path, enrollment_id: &str) -> Result<bool> {
     private_file::create_parent(file)?;
-    with_file_lock(&private_file::lock_of(file), async || {
+    private_file::locked(file, async || {
         let text = match private_file::read(file) {
             Ok(text) => text,
             Err(error) if error.errno() == Some("ENOENT") => return Ok(false),

@@ -38,14 +38,17 @@ fn commit(path: &str) {
     );
 }
 
+fn work_item(slug: &str) -> WorkItem {
+    let at = "2026-01-01T00:00:00.000Z";
+    let [id, request_id, slug, title] = ["wi_1", "req_1", slug, "t"].map(str::to_owned);
+    WorkItem::new(id, request_id, slug, title, at.to_owned(), at.to_owned())
+}
+
 async fn provision(cwd: &str, slug: Option<&str>, parent: Option<Workspace>) -> Result<Workspace> {
     let input = ProvisionInput {
         run_id: "run_1".to_owned(),
         workflow_id: "w".to_owned(),
-        work_item: slug.map(|slug| WorkItem {
-            slug: slug.to_owned(),
-            ..Default::default()
-        }),
+        work_item: slug.map(work_item),
         parent,
         ..Default::default()
     };
@@ -177,7 +180,7 @@ fn admits_a_ref_by_exact_name_by_prefix_or_by_its_own_allowance() {
     assert!(!allowed("refs/heads/feature2") && !allowed("refs/heads/team") && !allowed("refs/heads/other"));
     assert!(!ref_allowed("refs/heads/feature", &[], None));
     let allowance = |git_ref: &str, object: &str| GitRefAllowance {
-        r#ref: git_ref.to_owned(),
+        git_ref: git_ref.to_owned(),
         object: object.to_owned(),
     };
     let object = "a".repeat(40);

@@ -4,12 +4,29 @@ pub mod recovery_inventory;
 pub mod recovery_manifest;
 pub mod store_format;
 pub mod store_format_carryover;
+#[cfg(test)]
+mod typed;
 
 pub use recovery_inventory::RecoveryInventoryPlan;
 pub use recovery_manifest::{
-    RecoveryComponent, RecoveryEntry, RecoveryEntryKind, RecoveryManifest, RecoveryManifestEnumeration,
-    RecoveryManifestExternal, RecoveryManifestExternalKind, RecoveryManifestObservation, RecoveryManifestReasons,
-    RecoveryReference, RecoveryRoot, RecoveryRootRole,
+    RECOVERY_COMPONENT_SCHEMA, RECOVERY_ENTRY_SCHEMA, RECOVERY_MANIFEST_SCHEMA, RECOVERY_REFERENCE_SCHEMA,
+    RECOVERY_ROOT_SCHEMA, RecoveryComponent, RecoveryEntry, RecoveryEntryKind, RecoveryManifest,
+    RecoveryManifestEnumeration, RecoveryManifestExternal, RecoveryManifestExternalKind, RecoveryManifestObservation,
+    RecoveryManifestReasons, RecoveryReference, RecoveryRoot, RecoveryRootRole,
 };
 pub use store_format::{StoreFormatMarker, StoreFormatMarkerConvertedFrom};
 pub use store_format_carryover::SlotIdentity;
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-store-format",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

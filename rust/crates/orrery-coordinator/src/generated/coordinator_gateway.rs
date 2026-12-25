@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/coordinator/gateway.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -18,3 +19,7 @@ pub struct WatchReadRun {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<String>,
 }
+
+/// `WatchReadSchema`
+pub static WATCH_READ_SCHEMA: Schema = Schema::at(&super::GRAPH, 14);
+orrery_schema::parsed!(WatchRead, WATCH_READ_SCHEMA);
