@@ -6,16 +6,30 @@
  * and what an address answers (`scheme.ts`). It knows nothing of Electron (`window-wiring.ts`).
  *
  * Every `open` asks the daemon, also for a file that is in the cache: whether this connection may
- * still have it is the daemon's to say.
+ * still have it is the daemon's to say. Only a daemon that cannot be asked leaves it unasked
+ * (#2546): then a file opens if this connection was given that very record before and the file is
+ * here, marked with when the daemon last said so. It is asked about as soon as the daemon can be;
+ * if the answer is no longer that file, the address ends and the file is deleted. **Until then a
+ * permission withdrawn on the daemon is not known here.**
  */
 import { isDeepStrictEqual } from "node:util";
-import { FILE_MAX_BYTES, FILES_READ_METHOD, FILES_STAT_METHOD, FilesStatParamsSchema } from "@orrery/protocol";
-import type { FileHandle } from "../../files-bridge.js";
+import {
+  FILE_MAX_BYTES,
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesStatParamsSchema,
+  type FileOmitted,
+  type FileRef,
+  type FileView,
+} from "@orrery/protocol";
+import type { FileHandle, KeptFileChecked } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
-import { Lane } from "./lane.js";
+import { FileFailure } from "./failure.js";
+import { Lane, type Priority } from "./lane.js";
+import { rememberedKey } from "./remembered.js";
 import { answer, refusal } from "./scheme.js";
 import { TokenTable, type Grant } from "./tokens.js";
-import { FileTransfer, type FilesClient, type TransferTiming } from "./transfer.js";
+import { failureOf, FileTransfer, type FilesClient, type TransferStore, type TransferTiming } from "./transfer.js";
 
 /** The connection as it is now. Losing and regaining the same daemon does not change it. */
 export interface FilesConnection {
@@ -26,12 +40,18 @@ export interface FilesConnection {
   client: FilesClient;
   /** `hello.methods`, once a hello was answered. */
   methods: readonly string[] | undefined;
+  /** The daemon cannot be asked just now, as far as the app knows. */
+  offline?: boolean;
+  /** The workspace the daemon proved to be. Without one nothing it says is remembered. */
+  workspaceId?: string | undefined;
 }
 
 export interface RemoteFilesOptions {
   /** `undefined` while there is none, as after a refused credential. */
   connection(): FilesConnection | undefined;
   cache: FileCache;
+  /** A file that was shown unasked has been asked about. */
+  onChecked?: (window: number, checked: KeptFileChecked) => void;
   timing?: Partial<TransferTiming>;
 }
 
@@ -42,49 +62,125 @@ interface Link {
   client: FilesClient;
   lane: Lane;
   ended: AbortController;
-  transfers: Map<string, { transfer: FileTransfer; users: number }>;
+  transfers: Map<string, { transfer: FileTransfer; users: number; askedAt: number }>;
+}
+
+/** A file on screen that its daemon was not asked about. */
+interface Unasked {
+  window: number;
+  ref: FileRef;
+  /** The record it is, by value. */
+  key: string;
 }
 
 /** How long the daemon may take to describe a file. It may have to hash it first. */
 const STAT_TIMEOUT_MS = 60_000;
 
+/** How soon a daemon that could not be asked is asked again, while the app holds it to be there. */
+const ASK_AGAIN_MS = 5_000;
+
+const changed = () =>
+  new FileFailure("closed", undefined, "The connection or the page changed before the file was described");
+
 export class RemoteFiles {
   private link: Link | undefined;
   /** The page each window shows. Another object is another page. */
   private readonly pages = new Map<number, object>();
-  private readonly tokens = new TokenTable((grant) => this.unuse(grant));
+  private readonly tokens = new TokenTable((grant) => {
+    this.unasked.delete(grant.url);
+    this.unuse(grant);
+  });
+  /** By address. */
+  private readonly unasked = new Map<string, Unasked>();
+  private asking = false;
+  private askAgain: NodeJS.Timeout | undefined;
+  /** Aborted when the connection is lost, for a question that has another answer (`openKept`). */
+  private lost = new AbortController();
   /** Transfers being closed, so quitting waits for them. */
   private readonly closing = new Set<Promise<void>>();
 
   constructor(private readonly options: RemoteFilesOptions) {}
 
-  /** `window.orrery.files.open`. Throws when the daemon refuses or cannot be reached. */
+  /** `window.orrery.files.open`. Throws when the daemon refuses, or cannot be reached and never gave the file. */
   async open(window: number, params: unknown): Promise<FileHandle> {
     const { ref } = FilesStatParamsSchema.parse(params);
     const link = this.current();
-    const methods = this.options.connection()?.methods;
-    if (!link || !methods) throw new Error("Not connected to a daemon");
-    if (!methods.includes(FILES_STAT_METHOD) || !methods.includes(FILES_READ_METHOD)) return { state: "unsupported" };
+    const connection = this.options.connection();
+    if (!link || !connection) throw new Error("Not connected to a daemon");
+    const { methods, offline, workspaceId } = connection;
+    if (methods && !(methods.includes(FILES_STAT_METHOD) && methods.includes(FILES_READ_METHOD)))
+      return { state: "unsupported" };
     const page = this.page(window);
-    // Through the lane too: describing files takes no more of the daemon's connections than reading.
-    const { file, omitted } = await link.lane.run("interactive", () =>
-      link.client.filesStat({ ref }, AbortSignal.any([link.ended.signal, AbortSignal.timeout(STAT_TIMEOUT_MS)])),
-    );
-    if (this.current() !== link || this.page(window) !== page)
-      throw new Error("The connection or the page changed before the file was described");
-    if (omitted) return { state: "omitted", reason: omitted.reason, detail: omitted.detail };
-    if (!file || !isDeepStrictEqual(file.ref, ref) || file.size > FILE_MAX_BYTES)
-      throw new Error("The daemon described another file than the one asked for");
-    const { url } = this.tokens.issue({ window, view: file, transfer: this.use(link, file) });
-    return {
-      state: "ready",
-      url,
-      name: file.name,
-      mediaType: file.mediaType,
-      size: file.size,
-      contentHash: file.contentHash,
-      ...(file.redacted ? { redacted: true as const } : {}),
+    const assertSame = () => {
+      if (this.current() !== link || this.page(window) !== page) throw changed();
     };
+    const kept = await this.options.cache.recall(link.holder, ref, workspaceId).catch(() => undefined);
+    const openKept = async (): Promise<FileHandle | undefined> => {
+      const transfer = kept && (await this.kept(link, kept.view));
+      if (!transfer) return undefined;
+      try {
+        assertSame();
+      } catch (error) {
+        this.unuse({ transfer });
+        throw error;
+      }
+      const handle = this.show(window, kept.view, transfer);
+      this.unasked.set(handle.url, { window, ref, key: rememberedKey(link.holder, ref) });
+      this.ask(ASK_AGAIN_MS);
+      return { ...handle, lastChecked: new Date(kept.checkedAt).toISOString() };
+    };
+    if (offline || !methods) {
+      const handle = await openKept();
+      if (handle) return handle;
+    }
+    if (!methods) throw new Error("Not connected to a daemon");
+    let described: Awaited<ReturnType<RemoteFiles["describe"]>>;
+    try {
+      assertSame();
+      described = await this.describe(link, ref, "interactive", kept && !offline ? this.lost.signal : undefined);
+    } catch (error) {
+      const handle = !offline && failureOf(error).kind === "unavailable" ? await openKept() : undefined;
+      if (handle) return handle;
+      throw error;
+    }
+    assertSame();
+    const { file, omitted, askedAt } = described;
+    if (!file) return { state: "omitted", reason: omitted.reason, detail: omitted.detail };
+    return this.show(window, file, this.use(link, file, askedAt));
+  }
+
+  /**
+   * Fetches a file nobody has asked for and keeps it (`ahead.ts`), one call at a time and only while
+   * nothing else is asked for. Resolves with the bytes that took: none for a file that is here
+   * already, is larger than `maxBytes` or is not sent. Throws a `FileFailure`.
+   */
+  async ahead(ref: FileRef, maxBytes: number): Promise<number> {
+    const link = this.current();
+    if (!link) throw new FileFailure("closed");
+    try {
+      const { file, askedAt } = await this.describe(link, ref, "idle");
+      if (this.link !== link) throw new FileFailure("closed");
+      if (!file || file.size > maxBytes) return 0;
+      if (await this.options.cache.holds(file.contentHash, file.size, link.holder)) return 0;
+      const transfer = this.use(link, file, askedAt);
+      try {
+        await transfer.whole(link.ended.signal, "idle");
+      } finally {
+        this.unuse({ transfer });
+      }
+      return file.size;
+    } catch (error) {
+      throw link.ended.signal.aborted ? new FileFailure("closed", error) : failureOf(error);
+    }
+  }
+
+  /** Another call for a file nobody has asked for yet, in the same one place. */
+  idle<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const link = this.current();
+    if (!link) return Promise.reject(new FileFailure("closed"));
+    return link.lane.run("idle", () =>
+      work(AbortSignal.any([link.ended.signal, AbortSignal.timeout(STAT_TIMEOUT_MS)])),
+    );
   }
 
   /** `window.orrery.files.release`. An address that is not this window's is ignored. */
@@ -105,9 +201,15 @@ export class RemoteFiles {
     this.tokens.endWindow(window);
   }
 
-  /** The target or the credential may have changed. Ends every address of an earlier one. */
+  /**
+   * The target, the credential or whether the daemon can be asked may have changed. Ends every
+   * address of an earlier connection, and asks about what was shown unasked.
+   */
   connectionChanged(): void {
     this.current();
+    if (this.options.connection()?.offline) this.lost.abort();
+    else if (this.lost.signal.aborted) this.lost = new AbortController();
+    this.ask();
   }
 
   /** Quitting: ends every address and leaves the cache in order. */
@@ -141,28 +243,180 @@ export class RemoteFiles {
   }
 
   private endLink(): void {
+    clearTimeout(this.askAgain);
+    const unasked = [...this.unasked];
     this.tokens.endAll();
     this.link?.ended.abort();
+    // What is left was fetched for nobody yet.
+    for (const { transfer } of this.link?.transfers.values() ?? []) this.finish(transfer);
     this.link = undefined;
+    for (const [url, { window }] of unasked) this.options.onChecked?.(window, { url, state: "ended" });
+  }
+
+  /**
+   * What the daemon says the file is. Its answer is also the answer for every showing of that
+   * record it was not asked about, and for what is remembered of it.
+   */
+  private async describe(
+    link: Link,
+    ref: FileRef,
+    priority: Priority,
+    lost?: AbortSignal,
+  ): Promise<
+    { file: FileView; omitted?: never; askedAt: number } | { file?: never; omitted: FileOmitted; askedAt: number }
+  > {
+    const askedAt = Date.now();
+    const { cache } = this.options;
+    const signals = [link.ended.signal, AbortSignal.timeout(STAT_TIMEOUT_MS), ...(lost ? [lost] : [])];
+    try {
+      // Through the lane too: describing files takes no more of the daemon's connections than reading.
+      const { file, omitted } = await link.lane.run(priority, () =>
+        link.client.filesStat({ ref }, AbortSignal.any(signals)),
+      );
+      if (this.link !== link) throw changed();
+      if (omitted) {
+        await this.withdraw(link, ref);
+        return { omitted, askedAt };
+      }
+      if (!file || !isDeepStrictEqual(file.ref, ref) || file.size > FILE_MAX_BYTES)
+        throw new FileFailure("damaged", undefined, "The daemon described another file than the one asked for");
+      const before = await cache.recall(link.holder, ref, undefined).catch(() => undefined);
+      if (before && before.view.contentHash !== file.contentHash) await this.withdraw(link, ref);
+      this.remember(link, file, askedAt);
+      for (const [url, { window }] of this.showing(link, ref)) {
+        this.unasked.delete(url);
+        this.options.onChecked?.(window, { url, state: "current" });
+      }
+      return { file, askedAt };
+    } catch (error) {
+      if (this.link === link && failureOf(error).kind === "refused") await this.withdraw(link, ref);
+      throw error;
+    }
+  }
+
+  /** The addresses that show this record unasked. */
+  private showing(link: Link, ref: FileRef): [string, Unasked][] {
+    const key = rememberedKey(link.holder, ref);
+    return [...this.unasked].filter(([, file]) => file.key === key);
+  }
+
+  /**
+   * The daemon's answer is not the file it gave before: whatever shows that one unasked ends, and
+   * the file is deleted. One that was described when it was opened keeps its address, as before.
+   */
+  private async withdraw(link: Link, ref: FileRef): Promise<void> {
+    for (const [url, { window }] of this.showing(link, ref)) {
+      this.tokens.release(url, window);
+      this.options.onChecked?.(window, { url, state: "ended" });
+    }
+    await Promise.all(this.closing);
+    await this.options.cache.disown(link.holder, ref);
+  }
+
+  /**
+   * Asks about every file shown unasked, after `delay`. While the app holds the daemon to be away
+   * nothing is asked: its coming back leads here again. One that could not be asked although the
+   * daemon should be there is asked again a little later.
+   */
+  private ask(delay = 0): void {
+    clearTimeout(this.askAgain);
+    if (this.unasked.size === 0 || this.asking) return;
+    this.askAgain = setTimeout(() => void this.askNow(), delay).unref();
+  }
+
+  private async askNow(): Promise<void> {
+    const link = this.current();
+    const connection = this.options.connection();
+    if (!link || !connection?.methods || connection.offline || this.asking) return;
+    this.asking = true;
+    for (const [url, { ref }] of [...this.unasked]) {
+      if (!this.unasked.has(url)) continue;
+      try {
+        await this.describe(link, ref, "interactive", this.lost.signal);
+      } catch (error) {
+        if (failureOf(error).kind === "unavailable") break;
+        // Answered, and with nothing that can be read as this file.
+        this.end(url);
+      }
+    }
+    this.asking = false;
+    this.ask(ASK_AGAIN_MS);
+  }
+
+  private end(url: string): void {
+    const file = this.unasked.get(url);
+    if (!file) return;
+    this.tokens.release(url, file.window);
+    this.options.onChecked?.(file.window, { url, state: "ended" });
+  }
+
+  private remember(link: Link, view: FileView, askedAt: number): void {
+    const workspaceId = this.options.connection()?.workspaceId;
+    if (this.link !== link || workspaceId === undefined) return;
+    // Not remembering costs only the offline copy.
+    this.options.cache.remember(link.holder, workspaceId, view, askedAt).catch(() => undefined);
+  }
+
+  private show(window: number, view: FileView, transfer: FileTransfer): Extract<FileHandle, { state: "ready" }> {
+    const { url } = this.tokens.issue({ window, view, transfer });
+    const { name, mediaType, size, contentHash, redacted } = view;
+    return { state: "ready", url, name, mediaType, size, contentHash, ...(redacted ? { redacted } : {}) };
   }
 
   /** One transfer for everyone who shows the same version of the same file. */
-  private use(link: Link, view: Grant["view"]): FileTransfer {
-    const key = JSON.stringify([view.contentHash, view.size, view.ref]);
-    let entry = link.transfers.get(key);
-    if (!entry || entry.transfer.failure) {
-      const { client, lane, holder } = link;
-      const { cache: store, timing } = this.options;
-      const transfer = new FileTransfer({ view, client, lane, store, holder, ...(timing ? { timing } : {}) });
-      entry = { transfer, users: 0 };
-      link.transfers.set(key, entry);
-    }
-    entry.users += 1;
+  private use(link: Link, view: FileView, askedAt: number): FileTransfer {
+    const entry = this.join(link, JSON.stringify([view.contentHash, view.size, view.ref]), view, this.options.cache);
+    entry.askedAt = askedAt;
     return entry.transfer;
   }
 
-  private unuse({ transfer }: Grant): void {
-    const { transfers } = this.link!;
+  /** The file as the cache has it, all of it checked now, and never fetched. `undefined`: it is not there. */
+  private async kept(link: Link, view: FileView): Promise<FileTransfer | undefined> {
+    const { cache } = this.options;
+    const store: TransferStore = {
+      open: (...file) => cache.open(...file),
+      stage: () => Promise.reject(new Error("The file is not on this computer")),
+    };
+    const { transfer } = this.join(link, JSON.stringify(["kept", view.contentHash, view.size, view.ref]), view, store);
+    try {
+      await transfer.whole(link.ended.signal);
+      return transfer;
+    } catch {
+      this.unuse({ transfer });
+      return undefined;
+    }
+  }
+
+  private join(link: Link, key: string, view: FileView, store: TransferStore) {
+    let entry = link.transfers.get(key);
+    if (!entry || entry.transfer.failure) {
+      const { client, lane, holder } = link;
+      const { timing } = this.options;
+      const added = {
+        transfer: new FileTransfer({
+          view,
+          client,
+          lane,
+          store,
+          holder,
+          onWhole: () => {
+            if (added.askedAt > 0) this.remember(link, view, added.askedAt);
+          },
+          ...(timing ? { timing } : {}),
+        }),
+        users: 0,
+        askedAt: 0,
+      };
+      entry = added;
+      link.transfers.set(key, entry);
+    }
+    entry.users += 1;
+    return entry;
+  }
+
+  private unuse({ transfer }: Pick<Grant, "transfer">): void {
+    // Its connection ended, and ended it.
+    const transfers = this.link?.transfers ?? new Map<string, never>();
     for (const [key, entry] of transfers) {
       if (entry.transfer !== transfer) continue;
       entry.users -= 1;
