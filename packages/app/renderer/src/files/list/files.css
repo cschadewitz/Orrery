@@ -1,0 +1,189 @@
+/* The Files section of a run or a step (#2544): a bar that opens it, the filter, and one scroller
+   with the pictures over the rows, which is the list substrate's. */
+
+/* A band of the detail pane. Closed it is its bar. */
+.orrery-files {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+/* On a run it has half the pane and what the run's own facts leave; on a step the output keeps the
+   larger part. Both have a floor, and under it the pane itself scrolls: bars, a line of pictures. */
+.orrery-files:has(> .orrery-files__body) {
+  min-height: calc(var(--row-h) * 8);
+}
+.orrery-files[data-of="run"]:has(> .orrery-files__body) {
+  flex: 1 0 50%;
+}
+.orrery-files[data-of="step"]:has(> .orrery-files__body) {
+  height: 40%;
+}
+
+/* What is over it scrolls under this edge, and in a short window keeps its two headings. */
+.orrery-inspector__body:has(+ .orrery-files) {
+  min-height: calc(var(--row-h) * 3);
+  padding-bottom: var(--space-2);
+}
+/* A step's metrics end in a line already, and its output begins without one. */
+.orrery-step__metrics + .orrery-files {
+  border-top: 0;
+}
+.orrery-files[data-of="step"] {
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+
+.orrery-files__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--bar-pane);
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+}
+/* type: eyebrow */
+.orrery-files__toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--hit-min);
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+.orrery-files__twisty {
+  width: var(--icon-sm);
+  font-size: var(--icon-md);
+}
+/* As the run tree's: the bundled symbol face has no downward triangle. */
+.orrery-files__caret {
+  display: inline-block;
+  margin-left: var(--space-1);
+  transform: rotate(90deg);
+}
+.orrery-files__toggle[aria-expanded="true"] > .orrery-files__twisty {
+  transform: rotate(90deg);
+}
+.orrery-files__count,
+.orrery-files__missing {
+  color: var(--ink-secondary);
+}
+.orrery-files__missing {
+  flex: none;
+  margin: 0;
+  padding: var(--space-1) var(--space-3) var(--space-2);
+}
+.orrery-files__find {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- what came of Save all ---------- */
+
+.orrery-files__saved > * {
+  margin: 0 var(--space-3) var(--space-2);
+}
+.orrery-files__failed {
+  max-height: calc(var(--row-h) * 4);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  color: var(--ink-secondary);
+}
+.orrery-files__failed > li {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- the list ---------- */
+
+.orrery-files__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* The substrate's floor: under it the sentences over the list take the room, and the body scrolls. */
+.orrery-files__list {
+  min-height: calc(var(--row-h) * 3);
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-files__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--row-h);
+  padding: 0 var(--space-3) 0 calc(var(--space-3) - var(--stroke-rail));
+  border-left: var(--stroke-rail) solid transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.orrery-files__row:hover {
+  background: var(--surface-hover);
+}
+.orrery-files__row--selected {
+  border-left-color: var(--accent);
+  background: var(--surface-selected);
+}
+/* The folder gives way before the name does. */
+.orrery-files__row > .orrery-files__name {
+  flex: 0 1 auto;
+}
+.orrery-files__dir {
+  flex: 1 1000 0;
+  color: var(--ink-tertiary);
+}
+.orrery-files__fact {
+  flex: none;
+  color: var(--ink-secondary);
+}
+
+/* ---------- pictures ---------- */
+
+.orrery-files__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--file-tile));
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+/* The list clips, so the ring is inside it. */
+.orrery-files__grid:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+.orrery-files__tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.orrery-files__tile:hover {
+  background: var(--surface-hover);
+}
+.orrery-files__tile[aria-selected="true"] {
+  background: var(--surface-selected);
+  box-shadow: inset 0 calc(-1 * var(--stroke-rail)) 0 0 var(--accent);
+}
+/* The same height with a picture, without one yet, and with words in its place. */
+.orrery-files__frame {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  height: calc(var(--file-tile) * 3 / 4);
+  overflow: hidden;
+  background: var(--surface-sunken);
+  color: var(--ink-secondary);
+}
+.orrery-files__frame > img {
+  max-width: 100%;
+  max-height: 100%;
+  background: var(--picture-ground);
+}
+.orrery-files__tile > .orrery-files__name {
+  padding: var(--space-1) var(--space-1-5);
+}
