@@ -1452,9 +1452,12 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-auth",
+ "orrery-base",
+ "orrery-js",
  "orrery-protocol",
  "orrery-schema",
  "orrery-store",
+ "pretty_assertions",
  "serde",
  "serde_json",
 ]

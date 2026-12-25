@@ -7,6 +7,7 @@ pub mod host_resources;
 pub mod http_client;
 pub mod operator_host_resources;
 pub mod push;
+mod timers;
 
 #[cfg(test)]
 mod host_resource_fixtures;
