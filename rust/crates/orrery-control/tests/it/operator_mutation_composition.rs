@@ -15,6 +15,7 @@ use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_control::request_submission::{ExecuteRun, RequestSubmissionModel, RequestSubmissionOptions};
 use orrery_js::json::stringify;
 use orrery_model::HumanInputRequest;
+use orrery_reads::presentation_revision;
 use orrery_run::live_input::LiveExecution as _;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_store::{LeaseRequest, execution_events, file_stores};
@@ -317,6 +318,66 @@ fn ordinary_answers_retain_exact_step_identity_explicit_lease_refusal_note_and_n
         let cancelled = f.call("operator.cancel", cancel).await.unwrap();
         assert_includes(&cancelled, json!({ "runId": run_id }));
         assert_eq!(f.count(run_id, "run.cancelled").await, 1);
+    });
+}
+
+/// A run of `review` that waits for an answer, with its question.
+async fn reviewed(f: &Fixture) -> (String, HumanInputRequest) {
+    let admitted = f.admit("gate-run").await;
+    let run_id = admitted["result"]["runId"].as_str().unwrap().to_owned();
+    f.first_execution.clone().await;
+    let input = f.runs.pending_inputs(Some(&run_id), None).await.unwrap().remove(0);
+    (run_id, input)
+}
+
+#[test]
+fn withholds_what_an_action_did_from_a_credential_that_was_revoked_while_it_ran() {
+    local(async {
+        let f = fixture(true, "review").await;
+        let (run_id, _) = reviewed(&f).await;
+        let (credentials, owner) = (f.people.credentials.clone(), f.owner.credential.id.clone());
+        f.runs.cancelled.once(move |_, cancel| {
+            let (credentials, owner) = (credentials.clone(), owner.clone());
+            async move {
+                cancel.await?;
+                assert!(credentials.revoke(&owner).await?);
+                Ok(())
+            }
+        });
+        let cancel = json!({ "target": target(), "runId": run_id });
+        assert_eq!(code(f.call("operator.cancel", cancel).await), "AUTH_INVALID");
+        assert_eq!(f.count(&run_id, "run.cancelled").await, 1);
+    });
+}
+
+#[test]
+fn an_answer_to_what_was_shown_checks_the_credential_again_under_the_writer_lease() {
+    local(async {
+        for revoked in [true, false] {
+            let f = fixture(true, "review").await;
+            let (run_id, input) = reviewed(&f).await;
+            let (credentials, owner) = (f.people.credentials.clone(), f.owner.credential.id.clone());
+            f.runs.answered.once(move |_, accept| {
+                let (credentials, owner) = (credentials.clone(), owner.clone());
+                async move {
+                    if revoked {
+                        assert!(credentials.revoke(&owner).await?);
+                    }
+                    accept.await
+                }
+            });
+            let mut decision = decision(&run_id, &input);
+            decision["presentationRevision"] = json!(presentation_revision(&input));
+            let answer = json!({ "target": target(), "decision": decision });
+            let answered = f.call("operator.answer", answer).await;
+            if revoked {
+                assert_eq!(code(answered), "AUTH_INVALID");
+            } else {
+                answered.unwrap();
+            }
+            let expected = if revoked { 0 } else { 1 };
+            assert_eq!(f.count(&run_id, "human.answered").await, expected);
+        }
     });
 }
 
