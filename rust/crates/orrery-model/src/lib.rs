@@ -3,6 +3,7 @@
 //! Piece: SCHEMA. See rust/PORTING.md.
 
 pub mod command_words;
+pub mod hooks;
 pub mod js;
 pub mod permission;
 pub mod permission_types;
