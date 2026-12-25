@@ -114,6 +114,7 @@ describe("archive-check.py", () => {
     MinimumOSVersion: "18.0",
     UIDeviceFamily: [1],
     NSCameraUsageDescription: "Scans the pairing code.",
+    NSFaceIDUsageDescription: "Confirms each command.",
     ...extra,
   });
   const signedEnts = (extra = {}) => ({

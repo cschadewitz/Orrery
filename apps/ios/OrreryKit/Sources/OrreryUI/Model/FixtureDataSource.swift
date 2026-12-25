@@ -87,9 +87,18 @@ public struct FixtureDataSource: Sendable {
     }
 
     /// The snapshot a phone would hold under `connection`, with the packets it would still show.
-    public func snapshot(_ connection: FixtureConnection = .connected) -> CompanionSnapshot {
+    /// With `commands` `.on`, the session is the fixture's with the owner's `commands` policy and
+    /// the `commands` capability (schema minor 1), as `cases.json` `commands-session` has it.
+    public func snapshot(_ connection: FixtureConnection = .connected, commands: FixtureCommands? = nil) -> CompanionSnapshot {
+        var shown = session
+        if commands == .on {
+            shown.data.policy = MobileSessionPolicy(mode: "commands")
+            if !shown.data.capabilities.contains(MobileContract.commandsCapability) {
+                shown.data.capabilities.append(MobileContract.commandsCapability)
+            }
+        }
         var snapshot = CompanionSnapshot(
-            session: session, runs: runs, attention: attention, artifacts: artifacts, isSynthetic: true)
+            session: shown, runs: runs, attention: attention, artifacts: artifacts, isSynthetic: true)
         switch local[connection.rawValue] {
         case .connection(let status)?:
             snapshot.connection = status
