@@ -48,6 +48,16 @@ People update one machine at a time, so a TypeScript daemon delegates to a Rust 
 node rust/conformance/run.mjs run --lead node packages/cli/test/delegation-883.test.ts
 ```
 
+They may also update a machine while work that one gave the other still runs. `delegation-takeover.mjs` does that:
+two machines over SSH, and at a question or in the middle of the agent's turn one of them, or both, stops or is
+killed and starts again as the other language's daemon. A person then does what the recovery panel offers. What
+the panel says, the events of both runs and the end must be those of TypeScript daemons that only restart.
+
+```sh
+node rust/conformance/delegation-takeover.mjs                      # every case, under four minutes
+node rust/conformance/delegation-takeover.mjs question-parent      # some
+```
+
 ## Which daemon really ran
 
 A suite whose daemon was the TypeScript one after all would pass and prove nothing. So:
