@@ -2,7 +2,7 @@
 
 use icu_collator::options::CollatorOptions;
 use icu_collator::{Collator, CollatorBorrowed};
-use icu_locale_core::locale;
+use icu_locale_core::{Locale, locale};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::LazyLock;
@@ -202,10 +202,23 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// `a.localeCompare(b)` with Node's default locale, English.
+/// Node's default locale: the first of these variables that is set, even to nothing, without its character
+/// set. That is ICU's rule; on Windows it asks the system instead, and this takes English.
+fn default_locale(variable: impl Fn(&str) -> Option<String>) -> Locale {
+    let named = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(variable);
+    let named = named.filter(|_| !cfg!(windows)).unwrap_or_default();
+    let name = named.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+    let language = name.split('-').next().unwrap_or_default();
+    // `C`, and what is no locale, sort as English does.
+    name.parse().or_else(|_| language.parse()).unwrap_or(locale!("en"))
+}
+
+/// `a.localeCompare(b)` with Node's default locale.
 pub fn locale_compare(a: &str, b: &str) -> Ordering {
-    static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> =
-        LazyLock::new(|| Collator::try_new(locale!("en").into(), CollatorOptions::default()).ok());
+    static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> = LazyLock::new(|| {
+        let locale = default_locale(|name| Some(std::env::var_os(name)?.to_string_lossy().into_owned()));
+        Collator::try_new(locale.into(), CollatorOptions::default()).ok()
+    });
     match COLLATOR.as_ref() {
         Some(collator) => collator.compare(a, b),
         None => compare(a, b),
@@ -320,4 +333,52 @@ pub fn to_utf8(text: &str) -> Cow<'_, str> {
 /// `Buffer.byteLength(text)`.
 pub fn byte_len(text: &str) -> usize {
     text.len() - text.chars().filter(|char| as_surrogate(*char).is_some()).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sorted(variables: &[(&str, &str)]) -> String {
+        let value = |name: &str| {
+            variables
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        };
+        let collator = Collator::try_new(default_locale(value).into(), CollatorOptions::default()).unwrap();
+        let mut words = ["Z", "b", "B", "ä", "aa", "cz", "ch", "ı", "i"];
+        words.sort_by(|a, b| collator.compare(a, b));
+        words.join(" ")
+    }
+
+    // Each is the order Node gives with these variables.
+    #[test]
+    #[cfg(not(windows))]
+    fn the_environment_names_the_language_that_words_are_sorted_in() {
+        const ENGLISH: &str = "ä aa b B ch cz i ı Z";
+        const DANISH: &str = "B b ch cz i ı Z ä aa";
+        for name in [
+            "C",
+            "POSIX",
+            "C.UTF-8",
+            "en_US.UTF-8",
+            "de_DE@euro",
+            "",
+            "_",
+            "bogus",
+            "xx_YY",
+        ] {
+            assert_eq!(sorted(&[("LC_ALL", name)]), ENGLISH, "{name}");
+        }
+        for name in ["da_DK.UTF-8", "da-DK", "DA_dk", "da_DKK", "da"] {
+            assert_eq!(sorted(&[("LANG", name)]), DANISH, "{name}");
+        }
+        assert_eq!(sorted(&[("LANG", "cs_CZ.UTF-8")]), "ä aa b B cz ch i ı Z");
+        assert_eq!(sorted(&[("LANG", "tr_TR.UTF-8")]), "ä aa b B ch cz ı i Z");
+        assert_eq!(sorted(&[]), ENGLISH);
+        assert_eq!(sorted(&[("LC_MESSAGES", "da_DK"), ("LANG", "cs_CZ")]), DANISH);
+        assert_eq!(sorted(&[("LC_ALL", ""), ("LANG", "da_DK")]), ENGLISH);
+        assert_eq!(sorted(&[("LC_COLLATE", "da_DK")]), ENGLISH);
+    }
 }

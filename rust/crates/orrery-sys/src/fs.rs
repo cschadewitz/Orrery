@@ -20,7 +20,7 @@ pub mod sync;
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use orrery_base::InFlight;
 
@@ -324,13 +324,15 @@ pub enum LinkKind {
 struct Calls {
     next: u64,
     open: BTreeSet<u64>,
+    /// What is to be done once every call before the number has ended.
+    waiting: Vec<(u64, Box<dyn FnOnce() + Send>)>,
 }
 
 static CALLS: Mutex<Calls> = Mutex::new(Calls {
     next: 0,
     open: BTreeSet::new(),
+    waiting: Vec::new(),
 });
-static CALL_ENDED: Condvar = Condvar::new();
 
 /// One of them. It ends when this is dropped, which also happens to a call that never got to run.
 struct Call(u64);
@@ -347,29 +349,31 @@ impl Call {
 
 impl Drop for Call {
     fn drop(&mut self) {
-        CALLS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .open
-            .remove(&self.0);
-        CALL_ENDED.notify_all();
+        let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+        calls.open.remove(&self.0);
+        let oldest = calls.open.first().copied().unwrap_or(calls.next);
+        let ready: Vec<_> = calls.waiting.extract_if(.., |(limit, _)| *limit <= oldest).collect();
+        drop(calls);
+        for (_, run) in ready {
+            run();
+        }
     }
 }
 
-/// Runs `run` on a thread of its own once every call asked for so far has ended.
+/// Runs `run` once every call asked for so far has ended: on the thread that ends the last of them, or here
+/// and now. It starts no thread, because the machine may refuse one.
 ///
 /// This is for giving up a claim on a file when the work under it was dropped: a write that was already
 /// on its way to the disk still lands, and must not land after somebody else has the claim.
 pub(crate) fn after_open_calls(run: impl FnOnce() + Send + 'static) {
-    let limit = CALLS.lock().unwrap_or_else(PoisonError::into_inner).next;
-    std::thread::spawn(move || {
-        let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
-        while calls.open.first().is_some_and(|oldest| *oldest < limit) {
-            calls = CALL_ENDED.wait(calls).unwrap_or_else(PoisonError::into_inner);
-        }
+    let mut calls = CALLS.lock().unwrap_or_else(PoisonError::into_inner);
+    if calls.open.is_empty() {
         drop(calls);
         run();
-    });
+    } else {
+        let limit = calls.next;
+        calls.waiting.push((limit, Box::new(run)));
+    }
 }
 
 /// Runs a blocking call on the pool. The call goes on to its end if the caller stops waiting.
