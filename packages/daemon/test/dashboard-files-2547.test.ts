@@ -595,10 +595,10 @@ describe("a download under way", () => {
     const read = vi.spyOn(h.stores.artifacts, "bytes");
     let before = 0;
     const sizes: number[] = [];
-    const original = Buffer.from.bind(Buffer);
-    vi.spyOn(Buffer, "from").mockImplementation((...args: Parameters<typeof Buffer.from>) => {
+    const original = Buffer.from.bind(Buffer) as (...args: unknown[]) => Buffer<ArrayBuffer>;
+    vi.spyOn(Buffer, "from").mockImplementation((...args: unknown[]) => {
       const made = original(...args);
-      if ((args[1] as unknown) === "base64" && made.length === FILE_PIECE_MAX_BYTES) sizes.push(made.length);
+      if (args[1] === "base64" && made.length === FILE_PIECE_MAX_BYTES) sizes.push(made.length);
       return made;
     });
     const done = await interrupted(cookie, token, async () => {
@@ -641,6 +641,37 @@ describe("a download under way", () => {
     expect(cut.bytes).toBeLessThan(PIECES * FILE_PIECE_MAX_BYTES);
   });
 
+  it("is withheld when the credential ends while a piece is being read, whichever read that is", async () => {
+    const token = await put("small", "synthetic body");
+    const original = h.stores.artifacts.get.bind(h.stores.artifacts);
+    let looked = 0;
+    let revokeAt = 0;
+    let credentialId = "";
+    vi.spyOn(h.stores.artifacts, "get").mockImplementation(async (id) => {
+      if (++looked === revokeAt) await h.credentials.revoke(credentialId);
+      return original(id);
+    });
+    /** One request by a fresh credential, revoked inside the `at`th look at the file's record. */
+    const asked = async (at: number, method = "GET") => {
+      const issued = await h.credentials.issue({ principal: "someone", preset: "viewer" });
+      const cookie = await signIn(issued.token);
+      [looked, revokeAt, credentialId] = [0, at, issued.credential.id];
+      return get(cookie, token, {}, { method });
+    };
+    expect((await asked(0)).status).toBe(200);
+    // Describing the file looks at its record, and so does reading its one piece.
+    const looks = looked;
+    expect(looks).toBeGreaterThanOrEqual(2);
+    for (let at = 1; at <= looks; at++) {
+      const reply = await asked(at);
+      expect([reply.status, jsonOf(reply).error.code], `look ${at}`).toEqual([401, "AUTH_INVALID"]);
+      expect(reply.bytes.toString()).not.toContain("synthetic body");
+    }
+    // An answer without bytes says what the file is, so it is held back the same way.
+    const head = await asked(1, "HEAD");
+    expect([head.status, head.headers["content-disposition"]]).toEqual([401, undefined]);
+  });
+
   it("does not keep its session from going idle", async () => {
     const token = await large();
     const cookie = await signIn(h.tokens.viewer);
@@ -665,10 +696,8 @@ describe("dashboard.files", () => {
     const { runId } = (await h.rpc(h.tokens.alice, "runs.start", { workflowId: "gated" })).body.result as {
       runId: string;
     };
-    const [step] = (await h.orchestrator.getState(runId)).steps.values
-      ? [...(await h.orchestrator.getState(runId)).steps.values()]
-      : [];
-    const by = { runId, stepRunId: step?.id ?? "s-1", agentId: "claude" };
+    const [step] = Object.values((await h.orchestrator.getState(runId)).steps);
+    const by = { runId, stepRunId: step!.id, agentId: "claude" };
     const plan = await put("reports/plan", "# Plan\n", { mediaType: "text/markdown", producedBy: by });
     const drawing = await put("drawing", "<svg/>", { mediaType: "image/svg+xml", producedBy: by, version: 2 });
     const archive = await put("bundle", "PK", { mediaType: "application/zip", producedBy: by });
@@ -692,7 +721,7 @@ describe("dashboard.files", () => {
       size: PNG.length,
       preview: "image",
     });
-    if (step) expect(told.get(plan)!.step).toEqual({ stepRunId: step.id, nodeId: step.nodeId });
+    expect(told.get(plan)!.step).toEqual({ stepRunId: step!.id, nodeId: step!.nodeId });
     expect(rows.map((row) => Date.parse(row.createdAt))).toEqual(
       rows.map((row) => Date.parse(row.createdAt)).toSorted((a, b) => b - a),
     );
