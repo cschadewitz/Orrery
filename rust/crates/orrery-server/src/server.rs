@@ -19,6 +19,7 @@ mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
+mod operator_reads;
 mod routes;
 mod views;
 
@@ -67,6 +68,7 @@ use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -102,6 +104,9 @@ pub struct DaemonOptions {
     pub secrets: Option<Rc<SecretsReadModel>>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
+    /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
+    /// workspace identity.
+    pub operator: Option<OperatorSources>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
     /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
@@ -147,6 +152,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            operator: None,
             coordinator: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
@@ -370,6 +376,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    let (operator_reads, method_names) = operator_reads::operator_reads(
+        options.operator,
+        &auth,
+        &authorizer,
+        sources.identity.as_ref(),
+        &sources.orrery_version,
+    );
+    sources.operator_reads = operator_reads;
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
@@ -396,6 +410,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
+    operator_reads::name_methods(&method_names, &methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 

@@ -159,6 +159,33 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
 }
 
 #[test]
+fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let ask = |method: &str, params: Json| daemon.call(method, Some(token.trim()), params).1;
+    let hello = daemon.hello(Some(token.trim())).1;
+    let discovery = &ask("operator.discover", json!({}))["result"];
+    assert_eq!(discovery["target"], hello["result"]["identity"]);
+    assert_eq!(discovery["authentication"], json!("credential"));
+    let listed = |list: &Json, name: &str| list.as_array().unwrap().contains(&json!(name));
+    for method in ["operator.discover", "operator.page", "runs.list"] {
+        assert!(listed(&discovery["allOperations"], method), "{method}: {discovery}");
+        assert!(listed(&hello["result"]["methods"], method), "{method}");
+    }
+    let config = &ask("operator.config", json!({ "target": discovery["target"] }))["result"];
+    assert_eq!(config["target"], discovery["target"]);
+    let unknown = ask("operator.discover", json!({ "principal": "someone else" }));
+    assert_eq!(unknown["error"]["code"], json!("PROTOCOL_MESSAGE"));
+    assert_eq!(
+        daemon.call("operator.discover", None, json!({})).1["error"]["code"],
+        json!("AUTH_REQUIRED")
+    );
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+#[test]
 fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
     let config = "storeDir: .orrery\nremotes:\n  - id: member\n    destination: ops@member.example\n";
     let workspace = TempWorkspace::with_config(config);
@@ -249,9 +276,13 @@ fn admits_one_run_for_a_key_and_drives_it() {
             "expectedGitRefObject"
         ])
     );
-    let named = hello["capabilities"].as_array().unwrap().iter().take(3);
-    let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
-    assert_eq!(named, ["runs.admit", "admissions.get", "admissions.reconcile"]);
+    let named = hello["capabilities"].as_array().unwrap().iter();
+    let named = named.map(|name| name.as_str().unwrap());
+    let after_the_operators: Vec<_> = named.skip_while(|name| name.starts_with("operator.")).take(3).collect();
+    assert_eq!(
+        after_the_operators,
+        ["runs.admit", "admissions.get", "admissions.reconcile"]
+    );
 
     let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
     let admitted = call("runs.admit", admission.clone())["result"].clone();

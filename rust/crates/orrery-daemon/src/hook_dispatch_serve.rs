@@ -59,6 +59,7 @@ use orrery_base::{
 use orrery_control::hooks_model::HooksTestSource;
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::{HOOKS_FLAG, PathFlavour, hook_command_variables, run_hooks};
+use orrery_engine::orchestrator::ToolHookSessionScope;
 use orrery_hooks::hook_runner::{
     AuthorizeHookSecretUse, HookContainmentChoice, HookProcessSlots, HookRunnerOptions, HookSecrets, hook_containment,
     run_hook_command,
@@ -72,9 +73,8 @@ use orrery_hooks::hooks::{
 use orrery_hooks::lifecycle::{
     LifecycleBus, LifecycleGateRunner, LifecycleSubscription, RawLifecycleEvent, chain_gate_runners,
 };
-use orrery_model::{OrreryConfig, StepRun, WorkspaceProviderConfig};
+use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
 use orrery_protocol::{HelloResultIdentity, PROTOCOL_VERSION, format_protocol_version};
-use orrery_run::run_context::RunContext;
 use orrery_store::{
     EffectOutbox, HOOK_EFFECT_OUTBOX_DIR, HookJournal, HookTrustStore, JsonlDurableInbox, JsonlDurableInboxOptions,
     hook_http_effect_record_schema,
@@ -125,20 +125,6 @@ impl ServeHookDispatchOptions {
     }
 }
 
-/// The agent session a tool gate is for.
-pub struct ToolHookSessionScope {
-    pub rc: Rc<RunContext>,
-    pub agent_id: String,
-    pub host_id: String,
-    /// The host's type (`local`, `ssh`, …) and the session's working directory there (#1947). On an
-    /// SSH host the directory is on that host: a gate built from this scope makes the calls' paths
-    /// relative to it (`HookToolGateOptions::agent_host`), while its hooks run on the daemon's host.
-    pub host_type: String,
-    pub cwd: String,
-    /// The step the session works on now: a pooled session moves from step to step.
-    pub step: Rc<dyn Fn() -> StepRun>,
-}
-
 pub struct ServeHookDispatch {
     /// The gates `memory.admitting` asks, for the consolidation source.
     pub admission_gates: Rc<dyn LifecycleGateRunner>,
@@ -146,8 +132,6 @@ pub struct ServeHookDispatch {
     pub containment: HookContainmentChoice,
     /// What `hooks.test` runs with here (#1944): the daemon offers the method with it.
     pub test: HooksTestSource,
-    contexts: Rc<HookContexts>,
-    setup: HookSetup,
     bus: LifecycleBus,
     dispatcher: HookDispatcher,
     stopping: AbortController,
@@ -205,6 +189,10 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
     let plugins = app.orchestrator.lifecycle_gates.get();
     let chained = chain_gate_runners([plugins, Some(admission_gates.clone())]);
     app.orchestrator.lifecycle_gates.set(chained);
+    app.orchestrator.tool_hooks.set({
+        let (contexts, setup) = (contexts.clone(), setup.clone());
+        Some(Rc::new(move |session| tool_gate(&contexts, &setup, session).map(Some)))
+    });
 
     let stopping = AbortController::new();
     let route = containment.clone();
@@ -228,8 +216,6 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
         admission_gates,
         containment,
         test: hook_test_source(source, contexts.clone()),
-        contexts,
-        setup,
         bus,
         dispatcher,
         stopping,
@@ -269,69 +255,68 @@ impl ServeHookDispatch {
         }
         self.dispatcher.close().await;
     }
+}
 
-    /// `tool.pre` and `permission.request` for one agent session.
-    pub fn tool_gate(&self, session: ToolHookSessionScope) -> Result<HookToolGate> {
-        let contexts = &self.contexts;
-        let rc = session.rc;
-        let admitted = contexts.live_generation(&rc.id);
-        // Without the run's generation its hooks are those of the active one, and every one fails closed.
-        let used = admitted.clone().unwrap_or_else(|| contexts.current());
-        let hooks = used.snapshot.config.hooks.as_ref();
-        let local = session.host_type == "local";
-        let mut setup = self.setup.clone();
-        if local {
-            setup.workspace_root.clone_from(&session.cwd);
-        }
-        HookToolGate::new(HookToolGateOptions {
-            setup,
-            hooks: run_hooks(hooks, &rc.definition),
-            variables: contexts.variables.clone(),
-            context: {
-                let (contexts, rc) = (contexts.clone(), rc.clone());
-                let admitted = admitted.is_some();
-                let (agent_id, host_id, step) = (session.agent_id, session.host_id, session.step);
-                Rc::new(move || {
-                    if !admitted {
-                        return None;
-                    }
-                    let root_run_id = contexts.live_root(&rc.id)?;
-                    let step = step();
-                    let step = HookEnvelopeStep {
-                        agent_id: Some(agent_id.clone()),
-                        host_id: Some(host_id.clone()),
-                        ..HookEnvelopeStep::new(step.id, step.node_id, step.node_type, step.attempt)
-                    };
-                    let run = HookEnvelopeRun {
-                        id: rc.id.clone(),
-                        root_run_id,
-                        workflow_id: rc.definition.id.clone(),
-                        workflow_version: rc.definition.version.clone(),
-                    };
-                    let secrets = rc.clone();
-                    Some(HookEnvelopeScope {
-                        run,
-                        step: Some(step),
-                        secrets: HookEnvelopeRedaction::new(move |value| secrets.redact_secrets(value)),
-                    })
-                })
-            },
-            writable_roots: {
-                let contexts = contexts.clone();
-                Rc::new(move || {
-                    let roots = contexts.writable_roots(admitted.clone(), false);
-                    Box::pin(async move { Ok(roots) })
-                })
-            },
-            agent_host: (!local).then_some(session.cwd),
-            allowed_urls: allowed_urls(hooks),
-            clock: None,
-            ran: Rc::new(move |_, payload| {
-                let rc = rc.clone();
-                Box::pin(async move { rc.emit(payload).await.map(drop) })
-            }),
-        })
+/// `tool.pre` and `permission.request` for one agent session.
+fn tool_gate(contexts: &Rc<HookContexts>, setup: &HookSetup, session: ToolHookSessionScope) -> Result<HookToolGate> {
+    let rc = session.rc;
+    let admitted = contexts.live_generation(&rc.id);
+    // Without the run's generation its hooks are those of the active one, and every one fails closed.
+    let used = admitted.clone().unwrap_or_else(|| contexts.current());
+    let hooks = used.snapshot.config.hooks.as_ref();
+    let local = session.host_type == "local";
+    let mut setup = setup.clone();
+    if local {
+        setup.workspace_root.clone_from(&session.cwd);
     }
+    HookToolGate::new(HookToolGateOptions {
+        setup,
+        hooks: run_hooks(hooks, &rc.definition),
+        variables: contexts.variables.clone(),
+        context: {
+            let (contexts, rc) = (contexts.clone(), rc.clone());
+            let admitted = admitted.is_some();
+            let (agent_id, host_id, step) = (session.agent.id.clone(), session.host_id, session.step);
+            Rc::new(move || {
+                if !admitted {
+                    return None;
+                }
+                let root_run_id = contexts.live_root(&rc.id)?;
+                let step = step();
+                let step = HookEnvelopeStep {
+                    agent_id: Some(agent_id.clone()),
+                    host_id: Some(host_id.clone()),
+                    ..HookEnvelopeStep::new(step.id, step.node_id, step.node_type, step.attempt)
+                };
+                let run = HookEnvelopeRun {
+                    id: rc.id.clone(),
+                    root_run_id,
+                    workflow_id: rc.definition.id.clone(),
+                    workflow_version: rc.definition.version.clone(),
+                };
+                let secrets = rc.clone();
+                Some(HookEnvelopeScope {
+                    run,
+                    step: Some(step),
+                    secrets: HookEnvelopeRedaction::new(move |value| secrets.redact_secrets(value)),
+                })
+            })
+        },
+        writable_roots: {
+            let contexts = contexts.clone();
+            Rc::new(move || {
+                let roots = contexts.writable_roots(admitted.clone(), false);
+                Box::pin(async move { Ok(roots) })
+            })
+        },
+        agent_host: (!local).then_some(session.cwd),
+        allowed_urls: allowed_urls(hooks),
+        clock: None,
+        ran: Rc::new(move |_, payload| {
+            let rc = rc.clone();
+            Box::pin(async move { rc.emit(payload).await.map(drop) })
+        }),
+    })
 }
 
 fn runner(containment: HookContainmentChoice) -> HookCommandRunner {
