@@ -405,7 +405,9 @@ describe("RT-7: a hook that forks and exits", () => {
     const result = await run(request("tool.pre", ["linger", "10"]));
     if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED });
-    const observed = { ...result, completion: "observed" as const };
+    // A Job Object's end carries an assurance; a cgroup leaf's has none.
+    const { assurance: _job, ...bare } = result;
+    const observed = { ...bare, completion: "observed" as const };
     expect(() => requireAcceptedCompletion(observed)).toThrow(HookCompletionNotAccepted);
   });
 });
