@@ -5,10 +5,20 @@ blob = "304b54dfdc52ffb1b51d149f6283f7a65c3f3e46"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]
+ts = "packages/core/src/evals/artifacts.ts"
+state = "todo"
+blob = "e15c341f64c2d9d08dd9189dae1d280137b3ad64"
+
+[[source]]
 ts = "packages/core/src/evals/from-run.ts"
 state = "not-needed"
 blob = "027bb21f16795c54745b4c84af04e6fc6c562b6e"
 note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/grade.ts"
+state = "todo"
+blob = "0aa5cddd87ed20518bd28447935481fd4f6b7b12"
 
 [[source]]
 ts = "packages/core/src/evals/index.ts"
@@ -17,10 +27,20 @@ blob = "de00fb131663608578520a1c785a6384c91da753"
 note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
+ts = "packages/core/src/evals/judge.ts"
+state = "todo"
+blob = "77fbfef34b42bfa79d73904c9a0b6c37b35d9c5f"
+
+[[source]]
 ts = "packages/core/src/evals/load.ts"
 state = "not-needed"
 blob = "3beeec85591084afdeec625fdded0720911c0fff"
 note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/pattern.ts"
+state = "todo"
+blob = "10166ad65b06654a87caf80944b9ff7d35138778"
 
 [[source]]
 ts = "packages/core/src/evals/plan.ts"
@@ -33,6 +53,16 @@ ts = "packages/core/src/evals/reduce.ts"
 state = "not-needed"
 blob = "867baa9ea948f1dfcca00da5a683b0fc718a7ca7"
 note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/evals/report.ts"
+state = "todo"
+blob = "9bc32234d38d89b9caa8b811fa2ea1d62144868e"
+
+[[source]]
+ts = "packages/core/src/evals/statistics.ts"
+state = "todo"
+blob = "121964e506f95656249a075373e438e8787cd18d"
 
 [[source]]
 ts = "packages/core/src/evals/validate.ts"
@@ -68,6 +98,11 @@ ts = "packages/core/src/events/reduce.ts"
 state = "ported"
 blob = "9cd8ff04aca4e575687c246be47fd1de57c6bfca"
 rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
+
+[[source]]
+ts = "packages/core/src/events/run-usage.ts"
+state = "todo"
+blob = "93609c0b555a00ada641f7020fc8e462b3836516"
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"
@@ -447,9 +482,24 @@ blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
 note = "The daemon never reaches evals (unreached.txt)."
 
 [[test]]
+ts = "packages/core/test/evals-graders-2467.test.ts"
+state = "todo"
+blob = "d58b915c5945095cc3515b57d6eda1a65bb88b74"
+
+[[test]]
+ts = "packages/core/test/evals-judge-2468.test.ts"
+state = "todo"
+blob = "c0512fd8770405b38f2c4463473760d5c140f6ce"
+
+[[test]]
 ts = "packages/core/test/evals-reduce-2466.test.ts"
 state = "todo"
 blob = "759331a51c14af611bf3ccebd9dbd06efb5c1f35"
+
+[[test]]
+ts = "packages/core/test/evals-report-2469.test.ts"
+state = "todo"
+blob = "9fb91cacc099452d6c0d964084a101582dc636c8"
 
 [[test]]
 ts = "packages/core/test/evals-suite-2464.test.ts"
