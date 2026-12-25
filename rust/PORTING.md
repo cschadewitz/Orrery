@@ -113,10 +113,16 @@ current-thread Tokio runtime inside a `LocalSet`:
 
 ### Validation comes from the schemas
 
-Zod schemas are not ported by hand. `orrery-model` and `orrery-protocol` are generated from them,
-defaults, limits and messages included. Only `refine`, `superRefine` and `transform` bodies are
-written in Rust, registered under the name the generator gives them. If a schema you need is
-missing from the generated set, tell SCHEMA.
+Zod schemas are not ported by hand. SCHEMA's program writes the types, constants and schemas of
+every file into `generated/`: core's are at `orrery_model::<Name>`, the protocol's at
+`orrery_protocol::<Name>`. `schema-export/README.md` has the names and shapes. If something you
+need is missing from the generated set, tell SCHEMA.
+
+The rest of such a file belongs to the piece that `owners.txt` names: its functions, and the bodies
+of `refine`, `superRefine` and `transform` as `fn(&Value) -> bool` or `fn(&Value, &mut RefineCtx)`.
+They go into a module with the file's name beside `generated/`, and SCHEMA registers the
+refinements. So does an interface that is not a schema. Set the file to `ported` once these are in
+and tested.
 
 ### Errors
 
@@ -164,13 +170,25 @@ Three kinds of proof, all needed:
 Never weaken a check to make it pass: no `#[ignore]`, no loosened comparison, no longer timeout to
 hide a race. If a TypeScript test is wrong, say so to the lead with the evidence.
 
+`orrery-testkit` (a dev-dependency) has what most tests need: `local(async { … })` runs a test on one
+thread with `spawn_local`, `local_paused` does it with stopped time, `until(|| …).await` is
+`vi.waitFor`, `Lines` is a logger that keeps its lines, and `TempWorkspace` is a directory with
+files. Move a fake there once a second crate needs it.
+
+Read the environment with `std::env::var`. Nothing changes it after `main` has started: the values
+meant for one launch are taken out before the first thread runs (`orrery_daemon::launch`), so a
+child process may inherit the rest.
+
+Start a program with `orrery_base::child_process`, not with Tokio's `Command`: it has Node's order
+of events, exit codes, signals and spawn errors.
+
 Run only your own crates' tests while you work:
 
 ```sh
 cargo test -p orrery-store
 cargo clippy -p orrery-store --all-targets -- -D warnings
 cargo fmt --all
-cargo check -p orrery-store --target x86_64-pc-windows-gnu     # and aarch64-apple-darwin
+tools/check-target.sh x86_64-pc-windows-gnu -p orrery-store     # and aarch64-apple-darwin
 ```
 
 ## The port map
@@ -182,10 +200,15 @@ git blob it was ported from. Update it with the command, never by hand:
 cargo xtask map set ported packages/store/src/jsonl-log.ts rust/crates/orrery-store/src/jsonl_log.rs
 cargo xtask map set covered packages/store/test/x.test.ts --note "covered by jsonl_log::tests::torn_line"
 cargo xtask map check     # progress, and entries that do not hold
+cargo xtask map left STORE # what a piece still has to do
 cargo xtask map drift     # TypeScript that changed since it was ported
 ```
 
 `stub` means the surface exists and the body does not. `ported` means finished and tested.
+
+`port-map/unreached.txt` lists the code that `orrery serve` never reaches, because only the command
+line, the app or tests use it. Look there before you port a file, and leave out what it lists. A
+file that is listed whole counts as settled without an entry of yours.
 
 `main` keeps moving. The lead merges it in regularly. After each merge, run `map drift`, bring your
 changed files up to date and set them again.
