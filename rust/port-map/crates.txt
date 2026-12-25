@@ -15,6 +15,9 @@ packages/core/src/**                               orrery-core
 # --- protocol
 packages/protocol/src/first-run-fence.ts           orrery-sys
 packages/protocol/src/first-run-windows.ts         orrery-sys
+packages/protocol/src/update-window.ts             orrery-daemon
+packages/protocol/src/update-handoff.ts            orrery-daemon
+packages/protocol/src/closed-first-run-inspection.ts orrery-daemon
 packages/protocol/src/**                           orrery-protocol
 
 # --- store
@@ -140,6 +143,7 @@ packages/daemon/src/tailnet-ingress.ts             orrery-server
 packages/daemon/src/**                             orrery-reads
 
 # --- cli and plugins: only what `orrery serve` runs
+packages/integrations/src/mcp/session.ts           orrery-mcp
 packages/integrations/**                           orrery-triggers
 packages/cli/src/feedback-*.ts                     orrery-triggers
 packages/cli/src/hook-*.ts                         orrery-daemon
@@ -170,6 +174,7 @@ packages/cli/**                                    orrery-daemon
 #                   SessionOrigin, HookAdmittingRun, HeldRunLease, AnswerGuard, CancelGuard,
 #                   sessionCancelledBeforeOpen, dryRunDefinitionKey, runLeaseResource,
 #                   checkpointAttempts; GenerationMaterial; FanOut and pausedByChildren
+# orrery-mcp        the daemon binary runs a stdio server for one toolset: `mcp --toolset <name>` (COORDINATOR)
 # orrery-hooks      MemoryAdmittingGate, MemoryAdmittingVerdict
 # orrery-auth       from daemon/methods.ts: MethodContext, MethodTable; from daemon/subscriptions.ts and
 #                   session-rpc.ts: the change sources and SessionToolset; RunListScope;

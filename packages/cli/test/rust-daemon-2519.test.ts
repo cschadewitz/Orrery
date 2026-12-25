@@ -1,0 +1,179 @@
+// `orrery serve` handing over to the Rust daemon (#2519), with a stand-in program for the daemon.
+import { spawn } from "node:child_process";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commands } from "../src/commands/index.js";
+import { main as run } from "../src/main.js";
+import {
+  DAEMON_BIN_ENV,
+  DAEMON_HOST_ENV,
+  DAEMON_IMPL_ENV,
+  rustDaemonBinary,
+  serveArguments,
+} from "../src/rust-daemon.js";
+import { readOrreryVersion } from "../src/version.js";
+
+const repo = fileURLToPath(new URL("../../../", import.meta.url));
+const main = join(repo, "packages/cli/src/main.ts");
+let dir: string;
+let program: string;
+
+/** Says how it was started, then waits for SIGTERM and exits 7. */
+const STAND_IN = `#!${process.execPath}
+const { ${DAEMON_HOST_ENV}: host, ORRERY_UPDATE_ATTEMPT: attempt, ORRERY_STOP_WITH_LAUNCHER: launcher } = process.env;
+process.once("SIGTERM", () => { process.stdout.write("last words"); process.exitCode = 7; clearInterval(alive); });
+const alive = setInterval(() => {}, 1000);
+console.error("line \\u2028 one");
+console.log(JSON.stringify({ pid: process.pid, ppid: process.ppid, argv: process.argv.slice(2), host: JSON.parse(host), attempt, launcher }));
+`;
+
+interface Started {
+  pid: number;
+  ppid: number;
+  argv: string[];
+  host: Record<string, unknown>;
+  attempt?: string;
+  launcher?: string;
+}
+
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "orrery-rust-daemon-")));
+  program = join(dir, "orrery-daemon.cjs");
+  writeFileSync(program, STAND_IN);
+  chmodSync(program, 0o755);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const on = () => ({
+  [DAEMON_IMPL_ENV]: "rust",
+  [DAEMON_BIN_ENV]: program,
+  ORRERY_INCUBATING: "rust-daemon",
+});
+
+describe("which daemon serves", () => {
+  it("is this one unless another is asked for", () => {
+    expect(rustDaemonBinary({})).toBeUndefined();
+    expect(rustDaemonBinary({ [DAEMON_IMPL_ENV]: "node", [DAEMON_BIN_ENV]: program })).toBeUndefined();
+    // The flag alone changes nothing: the incubating test run turns every flag on.
+    expect(rustDaemonBinary({ ORRERY_INCUBATING: "all", [DAEMON_BIN_ENV]: program })).toBeUndefined();
+    expect(rustDaemonBinary(on())).toBe(program);
+  });
+
+  it("is never this one in silence when the Rust one was asked for", () => {
+    expect(() => rustDaemonBinary({ ...on(), ORRERY_INCUBATING: "" })).toThrow(
+      "ORRERY_DAEMON_IMPL=rust needs the incubating 'rust-daemon' flag: set ORRERY_INCUBATING=rust-daemon",
+    );
+    expect(() => rustDaemonBinary({ ...on(), [DAEMON_IMPL_ENV]: "Rust" })).toThrow(/must be 'node' or 'rust'/);
+    expect(() => rustDaemonBinary({ ...on(), [DAEMON_BIN_ENV]: "" })).toThrow(/needs ORRERY_DAEMON_BIN/);
+    expect(() => rustDaemonBinary({ ...on(), [DAEMON_BIN_ENV]: join(dir, "missing") })).toThrow(/cannot run .*missing/);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a program that cannot be executed", () => {
+    chmodSync(program, 0o644);
+    expect(() => rustDaemonBinary(on())).toThrow(/cannot run/);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("orrery serve", () => {
+  /** Run the CLI's own entry, stop it once it has said how it was started, and return both. */
+  async function serve(...argv: string[]) {
+    const child = spawn(process.execPath, ["--import", "tsx", main, ...argv], {
+      cwd: repo,
+      env: { PATH: process.env.PATH, HOME: dir, ...on(), ORRERY_UPDATE_ATTEMPT: "attempt-1" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
+    child.stdout.on("data", (chunk: Buffer) => {
+      const before = out.includes("\n");
+      out += chunk.toString();
+      if (!before && out.startsWith("{") && out.includes("\n")) child.kill("SIGTERM");
+    });
+    const code = await new Promise((done) => child.once("close", (exit, signal) => done(exit ?? signal)));
+    return { child, code, out, err };
+  }
+
+  it("becomes the Rust daemon: same process, arguments, environment, output and exit code", async () => {
+    const argv = ["--cwd", dir, "serve", "--port", "0", "--allow-origin", "https://a.example", "--read-only"];
+    const { child, code, out, err } = await serve(...argv);
+    expect({ code, err }).toEqual({ code: 7, err: "line \u2028 one\n" });
+    const [first, rest] = out.split("\n");
+    const started = JSON.parse(first!) as Started;
+    expect(rest).toBe("last words");
+    expect(started.pid).toBe(child.pid);
+    expect(started.argv).toEqual(argv);
+    // A one-time variable another module takes out of the environment while it loads.
+    expect(started.attempt).toBe("attempt-1");
+    expect(started.launcher).toBeUndefined();
+    expect(started.host).toEqual({
+      node: process.execPath,
+      nodeArgs: ["--import", "tsx"],
+      cli: main,
+      assets: resolve(repo),
+      version: readOrreryVersion(),
+    });
+  });
+
+  it("still answers for its own command line", async () => {
+    for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+    const out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      expect(await run(["serve", "--help"], { program: true })).toBe(0);
+      expect(out.mock.calls.join("")).toMatch(/^usage: orrery serve /);
+      expect(await run(["serve", "--no-such-flag"], { program: true })).toBe(1);
+      expect(err.mock.calls.join("")).toMatch(/^error: Unknown option '--no-such-flag'/);
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+  });
+});
+
+describe("the serve command called as a function", () => {
+  it.skipIf(process.platform === "win32")(
+    "runs the Rust daemon as a child until this process is told to stop",
+    async () => {
+      for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+      const out: string[] = [];
+      const err: string[] = [];
+      const done = commands.serve!.run({
+        cwd: dir,
+        flags: { port: "0", "read-only": true, "allow-origin": ["https://a.example", "-b"], quiet: false },
+        positionals: [],
+        out: (line) => void out.push(line),
+        err: (line) => void err.push(line),
+      });
+      await vi.waitFor(() => expect(out).toHaveLength(1), 10_000);
+      process.emit("SIGTERM", "SIGTERM");
+      expect(await done).toBe(7);
+      const started = JSON.parse(out[0]!) as Started;
+      expect(started.ppid).toBe(process.pid);
+      expect(started.launcher).toBe("1");
+      expect(started.argv).toEqual([
+        "--cwd",
+        dir,
+        "serve",
+        "--port=0",
+        "--read-only",
+        "--allow-origin=https://a.example",
+        "--allow-origin=-b",
+      ]);
+      expect(out[1]).toBe("last words");
+      expect(err).toEqual(["line \u2028 one"]);
+    },
+  );
+
+  it("names the config it was given", () => {
+    expect(
+      serveArguments({ cwd: "/w", configPath: "/w/o.yaml", flags: { config: "x", cwd: "y" }, positionals: [] }),
+    ).toEqual(["--cwd", "/w", "--config", "/w/o.yaml", "serve"]);
+  });
+});
