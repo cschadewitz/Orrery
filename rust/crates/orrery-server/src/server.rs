@@ -40,6 +40,7 @@ use orrery_auth::{
 use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, SystemClock, json, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::live_input_notifications::LiveInputChangeSource;
+use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -53,7 +54,7 @@ use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::methods::{Admissions, CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -96,6 +97,8 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// Direct admissions and the receipts of admissions. Offered with token authentication only.
+    pub admission_retries: Option<AdmissionRetryModel>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
@@ -143,6 +146,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            admission_retries: None,
             coordinator: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
@@ -185,6 +189,7 @@ struct Running {
     coordinator: Option<CoordinatorService>,
     dashboard: Option<Rc<DashboardDaemon>>,
     views: MountedViews,
+    admissions: Option<AdmissionRetryModel>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -220,6 +225,9 @@ async fn close(running: Rc<Running>) -> Result<()> {
 }
 
 async fn close_transports(running: &Running) {
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(AdmissionRetryModel::close);
     // An open socket is not one of the server's connections any more.
     for socket in &running.sockets {
         socket.close().await;
@@ -233,6 +241,9 @@ async fn close_transports(running: &Running) {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
+    if let Some(admissions) = admissions {
+        admissions.await;
+    }
     running.views.close().await;
 }
 
@@ -360,6 +371,16 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     }
     let authorizer = authorizer_for(&auth);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
+    if let (Some(model), Some(workspace_id), Some(token)) =
+        (&options.admission_retries, &options.workspace_id, auth.token())
+    {
+        sources.admissions = Some(Admissions {
+            model: model.clone(),
+            workspace_id: workspace_id.clone(),
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        });
+    }
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let dashboard = dashboard::dashboard_of(
         mount,
@@ -431,6 +452,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         coordinator: coordinator.service,
         dashboard: dashboard.clone(),
         views,
+        admissions: options.admission_retries,
         pending,
         closed: RefCell::new(None),
     };

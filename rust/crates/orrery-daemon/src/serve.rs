@@ -27,6 +27,7 @@ use orrery_store::workspace_identity;
 use orrery_sys::os;
 use tokio::sync::Notify;
 
+use crate::admissions::admission_retries;
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
@@ -172,6 +173,7 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live));
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -215,6 +217,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        admission_retries,
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {

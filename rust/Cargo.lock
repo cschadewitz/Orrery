@@ -2016,6 +2016,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
+ "orrery-admission",
  "orrery-auth",
  "orrery-base",
  "orrery-config",

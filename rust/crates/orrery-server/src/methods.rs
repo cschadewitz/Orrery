@@ -6,6 +6,7 @@
 //! call is an unknown method, not a method that refuses. "Absent" and "present but refusing" are
 //! different promises, and a client that has to hide a button needs the first one.
 
+mod admissions;
 mod agents;
 mod config;
 mod control;
@@ -53,6 +54,7 @@ use orrery_ui::memory_methods::memory_methods;
 use orrery_ui::memory_model::MemoryModel;
 use orrery_ui::view_service::UiViewService;
 
+pub use admissions::Admissions;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -92,6 +94,9 @@ pub struct MethodSources {
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
     pub control: Option<Rc<ControlModel>>,
+    /// `runs.admit`, `runs.recover` and `admissions.*`, which also need `control`. The server makes it from
+    /// `DaemonOptions::admission_retries`, with token authentication only.
+    pub admissions: Option<Admissions>,
     /// Side-effect-free launch preflight, using the same resolver as admission.
     pub workflow_inputs: Option<Rc<WorkflowInputsModel>>,
     /// Handshake health and the ping that produces it. Present whenever the daemon has a configured
@@ -150,6 +155,7 @@ impl MethodSources {
             secrets: None,
             remotes: None,
             control: None,
+            admissions: None,
             workflow_inputs: None,
             agents: None,
             config: None,
@@ -165,6 +171,10 @@ impl MethodSources {
             maintenance: None,
             source: None,
         }
+    }
+
+    fn admissions(&self) -> Option<&Admissions> {
+        self.admissions.as_ref().filter(|_| self.control.is_some())
     }
 }
 
@@ -220,6 +230,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.control {
         control::add(&mut table, model);
+    }
+    if let Some(admissions) = sources.admissions() {
+        admissions::add(&mut table, admissions, sources);
     }
     if let Some(model) = &sources.workflow_inputs {
         // Read-only, but requires launch authority before resolving a workflow.
@@ -313,6 +326,8 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
     let methods = methods_for(sources);
     put(&mut hello, "methods", Some(&methods.keys().collect::<Vec<_>>()));
+    let admit_fields = sources.admissions().map(|_| admissions::admit_fields(sources));
+    put(&mut hello, "admitFields", admit_fields.as_ref());
     Ok(Json::Object(hello))
 }
 
@@ -348,9 +363,13 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         .control
         .as_ref()
         .is_some_and(|control| control.supports_live_inputs());
-    let modelled = [
+    let admits = sources.admissions().is_some();
+    let first = [C::RunsAdmit, C::AdmissionsGet, C::AdmissionsReconcile];
+    let last = [
         (live, C::InputsLive),
         (sources.workflow_inputs.is_some(), C::WorkflowsValidateInputs),
     ];
-    announced_capabilities(given.chain(modelled.into_iter().filter(|(on, _)| *on).map(|(_, name)| name)))
+    let first = first.into_iter().filter(|_| admits);
+    let last = last.into_iter().filter_map(|(on, name)| on.then_some(name));
+    announced_capabilities(first.chain(given).chain(last))
 }
