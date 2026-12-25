@@ -608,6 +608,12 @@ rust = ["rust/crates/orrery-daemon/src/dashboard.rs"]
 note = "what serve does is ported there; dashboard status stays TypeScript: scenario dashboard-commands of compare.mjs"
 
 [[test]]
+ts = "packages/cli/test/dashboard-live/live.spec.ts"
+state = "covered"
+blob = "cfebe2964b0b684c07e56aaf0d1fcb90f5c4776f"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"
 state = "covered"
 blob = "371e75a50d5d88f2a985df3e5eed6b35f6c29893"
@@ -629,7 +635,7 @@ note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs
 [[test]]
 ts = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 state = "covered"
-blob = "9303e4bd9ecae671ee4435e8ce9783bf8f6ae227"
+blob = "d70851b74f49c34c0767cdcb85c7f3a12d6442e0"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
