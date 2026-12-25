@@ -56,6 +56,7 @@ import {
   type Enrollment,
 } from "./enrollment.js";
 import { DelegationReceipts, type DelegationBinding } from "./receipts.js";
+import type { ReachOptions } from "./remote-reach.js";
 
 export {
   takesBridge,
@@ -118,6 +119,7 @@ export {
   type LinkCheckOptions,
   type PurposeFiles,
 } from "./links.js";
+export type { ReachOptions } from "./remote-reach.js";
 export { remotesModel, type RemotesModel, type RemotesSource } from "./remotes-model.js";
 
 /** Tunnel refusals that only the person can fix; a retry would meet them again. */
@@ -441,6 +443,71 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
   };
 }
 
+/**
+ * A remote's enrollment and the credential that was enrolled, checked before ssh starts. A refusal
+ * says what a person has to do.
+ */
+function enrolledRemote(
+  remote: RemoteDaemonSpec,
+  profile: ConnectionProfile,
+  files: RemoteFiles,
+): { enrollment: Enrollment; token: string } {
+  const { id } = remote;
+  // The record first: it names the credential generation (an issued one's own file), so a
+  // re-enrollment that has not committed yet never changes what this session sends.
+  const enrollment = enrolled(remote, files);
+  const token = readRemoteCredential(remote, enrolledCredentialFile(files, enrollment));
+  // The bearer goes only where enrollment proved it belongs: this route, these keys, this
+  // credential. Each is checked before ssh starts.
+  if (!sameRoute(routeOf(profile), enrollment.route))
+    throw delegationRefusal(
+      id,
+      "not-enrolled",
+      `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orrery remote enroll ${id}\` to enroll the new route.`,
+    );
+  if (credentialIdOf(token) !== enrollment.credentialId)
+    throw delegationRefusal(
+      id,
+      "not-enrolled",
+      `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
+    );
+  return { enrollment, token };
+}
+
+/** The tunnel to an enrolled remote: only its enrolled host keys are taken. */
+function remoteTunnel(
+  options: Pick<DelegationOptions, "tunnel">,
+  profile: ConnectionProfile,
+  files: RemoteFiles,
+  enrollment: Enrollment,
+): SshTunnel {
+  return (
+    options.tunnel?.(profile, files, enrollment) ??
+    new SshTunnel({
+      profile,
+      knownHostsFile: files.knownHostsFile,
+      pinnedOnly: true,
+      expectKeys: enrollment.keys,
+      ...tailnetDial(profile),
+    })
+  );
+}
+
+/** How `delegatedWorkspaces` reaches a delegated step's remote (#2543), with a session's own checks. */
+export function remoteReach(options: Pick<DelegationOptions, "remotes" | "configDir" | "tunnel">): ReachOptions {
+  return {
+    remotes: options.remotes,
+    ready: (remote) => {
+      const profile = remoteProfile(remote);
+      const files = remoteFiles(options.configDir, remote);
+      const { enrollment, token } = enrolledRemote(remote, profile, files);
+      const tunnel = remoteTunnel(options, profile, files, enrollment);
+      const { workspaceId, principalId } = enrollment;
+      return { token, tunnel, transport: tunnelTransport(tunnel), workspaceId, principalId };
+    },
+  };
+}
+
 /** Open one delegated session: the remote's profile, enrollment, credential, tunnel and session. */
 function openRemote(receipts: DelegationReceipts, options: DelegationOptions): SessionFactoryLike {
   return async (open) => {
@@ -476,33 +543,8 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
         );
       await new Promise((r) => setTimeout(r, 250));
     }
-    // The record first: it names the credential generation (an issued one's own file), so a
-    // re-enrollment that has not committed yet never changes what this session sends.
-    const enrollment = enrolled(remote, files);
-    const token = readRemoteCredential(remote, enrolledCredentialFile(files, enrollment));
-    // The bearer goes only where enrollment proved it belongs: this route, these keys, this
-    // credential. Each is checked before ssh starts.
-    if (!sameRoute(routeOf(profile), enrollment.route))
-      throw delegationRefusal(
-        id,
-        "not-enrolled",
-        `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orrery remote enroll ${id}\` to enroll the new route.`,
-      );
-    if (credentialIdOf(token) !== enrollment.credentialId)
-      throw delegationRefusal(
-        id,
-        "not-enrolled",
-        `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
-      );
-    const tunnel =
-      options.tunnel?.(profile, files, enrollment) ??
-      new SshTunnel({
-        profile,
-        knownHostsFile: files.knownHostsFile,
-        pinnedOnly: true,
-        expectKeys: enrollment.keys,
-        ...tailnetDial(profile),
-      });
+    const { enrollment, token } = enrolledRemote(remote, profile, files);
+    const tunnel = remoteTunnel(options, profile, files, enrollment);
     try {
       await tunnel.open();
     } catch (error) {

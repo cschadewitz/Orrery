@@ -107,6 +107,7 @@ import {
   type DelegationReceipt,
   type DelegationReceipts,
 } from "./receipts.js";
+import { StepRuns } from "./step-runs.js";
 import { createPeerBridge, localPeerBridgeEnd, takesCollaboration, type PeerBridge } from "./peer-bridge.js";
 import { remotePeerBridgeEnd } from "./peer-bridge-remote.js";
 
@@ -663,6 +664,7 @@ class DaemonSession implements AgentSession {
     const signal = options.signal;
     let receipt = await this.resolve(turn, task, deadline, signal);
     const runId = receipt.remoteRunId!;
+    this.recordStepRun(turn, runId);
     if (receipt.state === "settled") {
       // This delegation's run already succeeded (an earlier attempt, or this daemon before a
       // restart, did not get to record the step): its artifacts are brought back again.
@@ -744,6 +746,21 @@ class DaemonSession implements AgentSession {
       // Questions still being asked belong to this turn only.
       current.abort.abort();
       if (this.current === current) this.current = undefined;
+    }
+  }
+
+  /** Which run this attempt follows, for reading its files later (#2543). The step goes on without it. */
+  private recordStepRun({ runId: parentRunId, stepRunId }: TurnContext, remoteRunId: string): void {
+    if (!featureEnabled("remote-files")) return;
+    const { profile, receipts } = this.options;
+    try {
+      new StepRuns(receipts.dir).record({ parentRunId, stepRunId, profile, remoteRunId, ...this.scope });
+    } catch (error) {
+      this.logger.warn("the remote run of a delegated step was not recorded", {
+        profile,
+        stepRunId,
+        error: String(error),
+      });
     }
   }
 

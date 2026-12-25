@@ -49,7 +49,7 @@ export function filesRefused(error: unknown, remoteName: string, profile: string
   if (!(error instanceof RemoteFault)) return undefined;
   if (error.code === "PROTOCOL_METHOD" || error.code === "PROTOCOL_MESSAGE") return cannotSendFiles(remoteName);
   if (error.code === "AUTH_FORBIDDEN")
-    return `This daemon's credential for ${remoteName} may not read files there. Run \`orrery remote enroll ${profile} --issue\` to get one that may.`;
+    return `This daemon's credential for ${remoteName} may not read files there. With \`remote-files\` on there, run \`orrery remote enroll ${profile} --issue\` here to get one that may.`;
   return undefined;
 }
 

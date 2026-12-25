@@ -49,7 +49,9 @@ export type WorkspaceRefusal =
   /** The path came to lead elsewhere while it was opened. */
   | "swapped"
   /** A name Windows gives a meaning of its own. */
-  | "unsafe-name";
+  | "unsafe-name"
+  /** Another daemon ran the step, and does not serve it (#2543). */
+  | "remote";
 
 export interface WorkspaceCopyRequest {
   /** The workspace's folder, absolute on the host. */
@@ -81,6 +83,8 @@ export type WorkspaceCopy =
        * checked, before and after (`hosts/ssh-workspace-read.ts` has what that leaves open).
        */
       bound: boolean;
+      /** Another daemon sent it with its run's protected values taken out (#2543). */
+      redacted?: true;
     }
   | { outcome: "unchanged"; path: string }
   | { outcome: "refused"; reason: WorkspaceRefusal }
@@ -89,6 +93,8 @@ export type WorkspaceCopy =
   | { outcome: "changed" }
   /** The workspace's folder is not there. */
   | { outcome: "gone" }
+  /** Another daemon ran the step and does not send the file (#2543); `detail` says why. */
+  | { outcome: "withheld"; reason: "protected" | "tooLarge"; detail: string }
   /** This host cannot do it for any path; `detail` says why, and says nothing about the path. */
   | { outcome: "unsupported"; detail: string };
 
