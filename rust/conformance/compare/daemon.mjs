@@ -63,6 +63,14 @@ const withoutLateLooks = (lines) =>
     ? lines.filter((line) => !LOOKED_LATER.test(line) && !LOOKS_AGAIN.test(line))
     : lines;
 
+/**
+ * Whether what starts a run was refused, with nothing left behind, for the list of admissions was held longer than
+ * the 100 ms that either daemon waits for it. The daemon holds it itself at its start, and at times later, until
+ * its disk has written how far it has read.
+ */
+const catalogHeld = ({ body }) =>
+  body?.error?.code === "STORE_LOCK_TIMEOUT" && body.error.details?.path?.endsWith("catalog.lock") === true;
+
 /** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
 const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 
@@ -354,25 +362,28 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       record(step, answer);
       return answer;
     },
-    /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false, patienceMs, at, headers: more } = {}) {
+    /**
+     * Call a method as the local owner and record the answer. Returns the response message. What starts a run is
+     * asked again while the list of admissions is held; a scenario that holds it itself asks `once`.
+     */
+    async call(method, params, { as, quiet = false, patienceMs, at, headers: more, once = false } = {}) {
       const headers = {
         ...more,
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
-      const answer = await exchange({
-        at,
-        headers,
-        patienceMs,
-        // How often a client polled must not show in the ids of what it asked next.
-        body: JSON.stringify({
-          kind: "request",
-          id: quiet ? "poll" : ++id,
-          method,
-          ...(params !== undefined && { params }),
-        }),
+      // How often a client polled must not show in the ids of what it asked next.
+      const body = JSON.stringify({
+        kind: "request",
+        id: quiet ? "poll" : ++id,
+        method,
+        ...(params !== undefined && { params }),
       });
+      let answer = await exchange({ at, headers, patienceMs, body });
+      for (let tries = 1; !once && tries < 20 && catalogHeld(answer); tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        answer = await exchange({ at, headers, patienceMs, body });
+      }
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));

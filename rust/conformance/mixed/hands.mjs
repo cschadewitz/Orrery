@@ -106,7 +106,8 @@ export const quietCli = (workspace, home) => (args, more) =>
  * machine one is refused by chance. A story that holds that lock itself asks `once`.
  */
 export function patient(daemon) {
-  const once = daemon.call;
+  const { call } = daemon;
+  const once = (method, params, options) => call(method, params, { ...options, once: true });
   const asked = async (method, params, options) => {
     for (;;) {
       const answer = await once(method, params, { ...options, quiet: true });
