@@ -8,7 +8,9 @@ use orrery_schema::Function;
 use crate::hook_journal;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[hook_journal::FUNCTIONS, OWN];
+pub static FUNCTIONS: &[&[Function]] = &[
+    hook_journal::FUNCTIONS,
+];
 
 static OWN: &[Function] = &[Function::is(
     "store/src/user-memory-home.ts#UserMemoryHomeBackupSchema",

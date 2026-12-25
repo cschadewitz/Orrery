@@ -1186,6 +1186,7 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-peers",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
@@ -1828,9 +1829,11 @@ dependencies = [
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

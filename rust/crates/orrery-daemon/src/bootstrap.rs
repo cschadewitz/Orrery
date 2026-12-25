@@ -108,6 +108,7 @@ pub async fn bootstrap(
     let agents = Rc::new(agent_registry(&config, &config_dir)?);
     let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
     let executors = Rc::new(builtin_executors());
+    orrery_plan::executors::register(&executors);
     let inputs = workspace_inputs(&config, &config_dir);
     let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;
     let stores = open_stores(&store_dir, store, &logger)?;

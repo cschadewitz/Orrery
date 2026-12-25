@@ -137,8 +137,9 @@ rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
-state = "todo"
+state = "ported"
 blob = "8204c74a6487ecdbb5883979dab0716118024828"
+rust = ["rust/crates/orrery-model/src/artifact.rs"]
 
 [[source]]
 ts = "packages/core/src/model/capabilities.ts"
@@ -386,18 +387,21 @@ rust = ["rust/crates/orrery-plan/src/generated/program_nodes.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-admission-event.ts"
-state = "todo"
+state = "ported"
 blob = "485a7bb2eb8fd842bd62ece483768d71a4be7431"
+rust = ["rust/crates/orrery-admission/src/program/request_admission_event.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-submission.ts"
-state = "todo"
+state = "ported"
 blob = "2ed1a9129c44506416367c1d1eac20258d014093"
+rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/service.ts"
-state = "todo"
+state = "ported"
 blob = "075ea49055b60bd12e491bd352585e55a692f7ad"
+rust = ["rust/crates/orrery-admission/src/program/service.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/submission-store.ts"
@@ -568,8 +572,9 @@ blob = "e86cd6897b759fad1145579ea667e274af2beaab"
 
 [[test]]
 ts = "packages/engine/test/plan-artifact-intake.test.ts"
-state = "todo"
+state = "ported"
 blob = "14d9ee0277f87d4df141d71f53b220c9a5c2fa33"
+rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
@@ -578,8 +583,9 @@ blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
 
 [[test]]
 ts = "packages/engine/test/plan-service-multiprocess.test.ts"
-state = "todo"
+state = "ported"
 blob = "3354adc2284469f67f91f67096a1cde436040515"
+rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/plan.e2e.test.ts"
@@ -588,8 +594,9 @@ blob = "28ef463c4832539f29e732eb11fc3d783da2f958"
 
 [[test]]
 ts = "packages/engine/test/plan.service.test.ts"
-state = "todo"
+state = "ported"
 blob = "5ba9bf8ee094bd4208bfd815ba821b723e3420ae"
+rust = ["rust/crates/orrery-plan/tests/plan/service.rs", "rust/crates/orrery-plan/tests/plan/steps.rs"]
 
 [[test]]
 ts = "packages/engine/test/program-settlement.test.ts"
