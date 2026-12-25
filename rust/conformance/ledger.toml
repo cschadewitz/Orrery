@@ -1137,14 +1137,15 @@ how = "process"
 needs = "ORRERY_MEMORY_BENCH_AGENTS"
 node = 0
 node_skipped = 10
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "tools/test/memory-benchmark-hosted.test.js"
 how = "process"
 node = 30
-rust = "failing"
-rust_passed = 29
+rust = "passing"
+rust_passed = 30
 
 [[suite]]
 file = "tools/test/memory-benchmark-orrery-arms.test.js"
@@ -1172,15 +1173,15 @@ note = "Two of its 24 failed on the counting machine: its Git did not run a `tex
 file = "tools/test/memory-benchmark-tasks.test.js"
 how = "process"
 node = 47
-rust = "failing"
-rust_passed = 46
+rust = "passing"
+rust_passed = 47
 
 [[suite]]
 file = "tools/test/memory-benchmark.test.js"
 how = "process"
 node = 41
-rust = "failing"
-rust_passed = 40
+rust = "passing"
+rust_passed = 41
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"
