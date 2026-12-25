@@ -1,0 +1,952 @@
+# Every suite that starts a daemon, and whether it passes with the Rust one.
+# Written by `node rust/conformance/run.mjs`; see rust/conformance/README.md. Edit `how`, `needs`
+# and `note` by hand, never the results.
+
+[[suite]]
+file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/daemon-client-devices-472.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/daemon-client.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/first-run-recovery.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/first-run-workspace.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/fleet-daemons.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/layout/layout.spec.ts"
+how = "browser"
+project = "layout"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/mac-candidate-session-guards.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-managed-update-application.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-replacement-commit.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-replacement-recovery.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-admission.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-application.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-drain.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-guards.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-rehearsal.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/mac-update-wiring.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/native-lifecycle-integration.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/native-linux/remote-enroll.spec.ts"
+how = "browser"
+project = "linux-native"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/notifications.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/protocol-window.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/remote-profiles-live.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/remote-profiles-verdict.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/remotes-review-1229.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/revision-fixture.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/runtime-auth-startup.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/runtime-auth.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/app/test/server-update-ssh.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/smoke/admission-intents.spec.ts"
+how = "browser"
+project = "admission-intents"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/smoke/app-shell.spec.ts"
+how = "browser"
+project = "smoke"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/smoke/revision-workflow.spec.ts"
+how = "browser"
+project = "revision-workflow"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/smoke/upgrade-launch.spec.ts"
+how = "browser"
+project = "upgrade-launch"
+rust = "untried"
+
+[[suite]]
+file = "packages/app/test/subscription-silent-peer-1198.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/admission-retry-wiring.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/coordinator-command-1884.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/coordinator-export-1906.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/coordinator-injection-live-1896.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/coordinator-topology-1902.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/coordinator-views-live-1974.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/dashboard-enrollment-2011.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/dashboard-serve-2010.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/dashboard-sessions-2017.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/dashboard-signin-2018.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/delegation-883.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/delegation-machines-885.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/hooks-serve-1950.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/launcher-watch-2424.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/memory-command-1397.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-command-377.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/peers-live-1856.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-live-five-1856.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-native-1856.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-presence-2254.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-ssh-host-2254.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/pool-enrollment-1233.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/protected-scoped-permission-owner.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/remote-server-config-1233.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/revision-rpc-wiring.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/runtime-auth.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/serve-request-wiring.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/tailnet-hosts-1225.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/tailnet-setup-2448.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/cli/test/triggers-status-1852.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/ui-command-1973.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/cli/test/update-bootstrap.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/daemon/test/admission-dispatch-settlement.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/admission-execution-projection.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/auth-device-fence.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/close-settlement.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/config-generation-security.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/container-deployment-1866.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/continuation-admission-transport.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-actions-e2e-1885.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-answers-1889.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-injection-1896.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-mandates-1894.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-memory-1905.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-methods-1880.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-preset-1897.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-publish-1892.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-relay-1903.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-routing-1899.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-run-tools-1893.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-service-1881.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-transports-1904.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-views-1974.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-watches-1895.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-events-2007.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-lan-2015.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-reads-2004.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-reads-2005.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-seam-2003.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-security-2016.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-serve-2010.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-session-management-2017.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-sessions-2006.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-signin-2018.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-signin-changed-2018.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-static-2008.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dashboard-watch-2007.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/dry-run-authority.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/hooks-acts-1944.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/hooks-reads-1938.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/host-resources-mount.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/input-revision-restriction.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/intake-methods-1852.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/judge-status-701.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/link-proof-2011.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/live-input-integration.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/live-input-notifications.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/maintenance.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/memory-consolidation-audience-1402.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/memory-methods-1397.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/mobile-commands.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/mobile-facade.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/mobile-push.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/mobile-watch.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/operator-command-retry.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/operator-mutation-composition.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/operator-sessions-1887.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/peers-bridge-wire-376.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/peers-five-agents-1856.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/peers-presence-frames-2254.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/peers-reads-377.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/peers-steer-1854.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/proxy-socket-1863.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/recovery-methods.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/recovery-safe-failures-357.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/request-execution-renewal.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/request-submission-wiring.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/restricted-list-cost-367.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/revision-production-transport.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/runtime-drain.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/runtime-integration.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/runtime-maintenance-renewal.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/runtime-maintenance.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/scoped-permission-bridge.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/secrets-rpc-336.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-artifact-references.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-configuration-boundary.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-deployment.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-http.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-sensitive-integration.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/security-socket.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/sensitive-release-canaries.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/server.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/session-token-boundary-1855.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/session-tokens-1855.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/socket.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/tailnet-ingress.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/template-authoring-integration.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/triggers-budget-1852.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/triggers-control-1852.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/triggers-methods-1852.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-catalog-1965.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-data-method-1968.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-feedback-1972.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-security-1975.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-tools-wire-1973.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/daemon/test/ui-views-1967.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/dashboard/test/browser/policy.spec.ts"
+how = "browser"
+project = "dashboard-policy"
+rust = "untried"
+
+[[suite]]
+file = "packages/engine/test/protected-execution-inputs.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/acp-diagnostic-privacy.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/fixture-helper-timeout.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/fixture-progress-lifecycle.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/m10-supported-client-exposure.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/m10-supported-client-retry.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-host-resources.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-daemon.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-replay-diagnostics.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-root-worktree.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/mcp-ui-security-1975.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
+how = "inside"
+
+[[suite]]
+file = "packages/integrations/test/operator-admission-fresh-validation.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/integrations/test/operator-readiness-classification.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "packages/testing/test/two-daemons.test.ts"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/auth-negative-probe.test.js"
+how = "inside"
+
+[[suite]]
+file = "tools/test/demo-seed.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/m10-owned-plugin.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-agents.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-hosted.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-orrery-arms.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-side.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-suite.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark-tasks.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/memory-benchmark.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/native-mac-candidate-identity.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/native-mac-identity.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/native-mac-validator-integration.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/packaged-mac-acceptance-packet.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/packaged-mac-packaging-plan.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/server-bundle-smoke.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/server-native-files.test.js"
+how = "process"
+rust = "untried"
+
+[[suite]]
+file = "tools/test/store-compat-rehearsal/store-boundary.test.js"
+how = "process"
+rust = "untried"

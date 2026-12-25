@@ -1,42 +1,54 @@
 [[source]]
 ts = "packages/agents/src/host.ts"
-state = "todo"
+state = "ported"
 blob = "b29e7550570e191ff0ef12e878b391bc051e3144"
+rust = ["rust/crates/orrery-contracts/src/agents/host.rs"]
+note = "the shared process functions are in agents/process.rs, and killIfRunning is ChildProcess::kill"
 
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
-state = "todo"
+state = "stub"
 blob = "2a7a55e0d2bccee33782cd410e895fac40cf6eb2"
+rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
+note = "bound I/O waits for orrery_guards::owned_fs_io"
 
 [[source]]
 ts = "packages/agents/src/hosts/registry.ts"
-state = "todo"
+state = "ported"
 blob = "8de0a14eedf1069d69ab3554ad5df205b87d5657"
+rust = ["rust/crates/orrery-contracts/src/agents/registry.rs"]
+note = "createHost is orrery_hosts::create_host"
 
 [[source]]
 ts = "packages/agents/src/hosts/sftp.ts"
-state = "todo"
+state = "ported"
 blob = "cdc40c5c2b234b13732356b279638bbb5d4e6c75"
+rust = ["rust/crates/orrery-hosts/src/sftp.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
-state = "todo"
+state = "ported"
 blob = "fff31050049ea6f4998233e840e4be5a570e08b8"
+rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
+note = "the file systems are in ssh_file_system.rs"
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-fs.ts"
-state = "todo"
+state = "ported"
 blob = "b6b593b167f4f9bdff2e8923e7e729b24c3061d2"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_fs.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-helper-script.ts"
-state = "todo"
+state = "ported"
 blob = "3358dfdf05ee32a086fc43cc9efe744cc3433529"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_script.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
-state = "todo"
+state = "ported"
 blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
+rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
 
 [[source]]
 ts = "packages/core/src/model/remote-pool-edits.ts"
@@ -120,23 +132,28 @@ blob = "7cfc3ea407b90efc10ec2e6ac8a9d9477ac32533"
 
 [[test]]
 ts = "packages/agents/test/hosts.test.ts"
-state = "todo"
+state = "ported"
 blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
+rust = ["rust/crates/orrery-hosts/tests/it/local_host.rs"]
+note = "the SSH arguments are in src/ssh_host_tests.rs, the registry in orrery-contracts"
 
 [[test]]
 ts = "packages/agents/test/ssh-failures.test.ts"
-state = "todo"
+state = "ported"
 blob = "0901b9d9892099a0f4b7866d500f2917465e38cc"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
-state = "todo"
+state = "ported"
 blob = "f457b9ba1b139e2097e7935329bede5703e61777"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-sftp.test.ts"
-state = "todo"
+state = "ported"
 blob = "3cfd1588bb1fcb4d0db195394248814ce45f2a90"
+rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]
 ts = "packages/core/test/remote-pool-drain-1237.test.ts"

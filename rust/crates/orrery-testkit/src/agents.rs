@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use orrery_base::{LocalBoxFuture, OrreryError, Promise, Resolver, Result};
 use orrery_contracts::acp::{MessageStream, nd_json_stream};
 use orrery_contracts::agents::{
-    AgentHost, AgentProcessHandle, AgentSpec, AgentStdio, ExecOptions, ExecResult, HostFileSystem, HostSpec,
+    AgentHost, AgentProcessHandle, AgentSpec, AgentStdio, ExecOptions, ExecResult, HostFileSystem, HostSpec, LocalHost,
     ProcessExit, Signal, SpawnAgentOptions,
 };
 use serde_json::Value;
@@ -69,11 +69,7 @@ pub struct ScriptedHost {
 impl ScriptedHost {
     pub fn new<W: Future<Output = ()> + 'static>(play: impl Fn(Script) -> W + 'static) -> Rc<Self> {
         Rc::new(ScriptedHost {
-            spec: HostSpec {
-                id: "local".to_owned(),
-                r#type: "local".to_owned(),
-                ..HostSpec::default()
-            },
+            spec: LocalHost::new("local".to_owned()).into(),
             play: Rc::new(move |script| Box::pin(play(script))),
             processes: RefCell::default(),
         })
@@ -159,7 +155,7 @@ impl AgentProcessHandle for ScriptedProcess {
 #[async_trait(?Send)]
 impl AgentHost for ScriptedHost {
     fn id(&self) -> &str {
-        &self.spec.id
+        self.spec.id()
     }
     fn spec(&self) -> &HostSpec {
         &self.spec
