@@ -4,12 +4,17 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
-/// can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
-/// offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
-/// was withheld from every one of them. `reads` never takes part in the negotiation, and an older
-/// daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
-pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 183 };
+/// 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
+/// `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
+/// `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
+/// closed shape, so they are sent only to a client that asks with the new optional
+/// `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
+/// that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
+/// of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
+/// methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
+/// sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
+/// a daemon at 2.200 does not by that alone have them. An addition.
+pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 200 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they
 /// offer in `hello` instead of `PROTOCOL_VERSION`. The minor rule refuses a daemon older in
