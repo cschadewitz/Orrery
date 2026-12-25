@@ -290,8 +290,9 @@ blob = "bfb0e097ca77b2e36fd50bfe934d98fe6d3e85f1"
 
 [[test]]
 ts = "packages/store/test/daemon-connection-identity.test.ts"
-state = "todo"
+state = "ported"
 blob = "b8ca48652e0c99fd8896ba0fd80e527caf9fb693"
+rust = ["rust/crates/orrery-store/tests/store/workspace_identity.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-batching.test.ts"
@@ -522,8 +523,9 @@ blob = "4a81ecfc2f6e6695a8b5c2d9969d48d6e2ef152d"
 
 [[test]]
 ts = "packages/store/test/store-dir-migration.test.ts"
-state = "todo"
+state = "ported"
 blob = "26d031fa13ba50e34e8535e9bb89f00793f7d1c6"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_dir_migration.rs"]
 
 [[test]]
 ts = "packages/store/test/stores.test.ts"
@@ -542,8 +544,10 @@ blob = "4ce7170497c1e9bec40f6b6523f463bbd5fdaea2"
 
 [[test]]
 ts = "packages/store/test/user-memory-home.test.ts"
-state = "todo"
+state = "ported"
 blob = "204e62d44934c52196690cdf77132361181c02c7"
+rust = ["rust/crates/orrery-store/tests/store/user_memory_home.rs"]
+note = "The restore tests stay in TypeScript: only the command line restores a home."
 
 [[test]]
 ts = "packages/store/test/windows-sync-journal.test.ts"
