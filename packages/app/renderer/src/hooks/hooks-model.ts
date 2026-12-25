@@ -16,6 +16,8 @@
  * not asked.
  */
 import type { RunStatus } from "@orrery/design";
+import { sameValue } from "../config/configuration-adapter.js";
+import { isObject } from "../config/structured-form/collection-model.js";
 import { counted } from "../ui/count.js";
 import {
   HOOK_REFUSAL_REASONS,
@@ -160,6 +162,55 @@ export function trustLine(hook: Pick<HookView, "trust" | "enabled" | "counted">)
  */
 export const waitsForTrust = (hook: Pick<HookView, "trust" | "enabled" | "counted">): boolean =>
   hook.enabled && hook.counted && hook.trust.state !== "trusted";
+
+/** A daemon hook a configuration change adds, or whose definition it changes. */
+export interface HookChange {
+  hookRef: string;
+  hookId: string;
+  change: "new" | "changed";
+}
+
+/** What a configuration change does to hooks (`hookChanges`). */
+export interface HookChanges {
+  hooks: readonly HookChange[];
+  /** It changes which workflows load or which scopes count, so workflow and node hooks may start to. */
+  scopes: boolean;
+}
+
+/**
+ * The hooks a configuration change adds or changes, from the two parsed documents, or undefined when
+ * it touches none. Only ids and the kind of change leave here: a definition holds program paths,
+ * arguments and environment values. A definition left disabled needs no trust and is not listed;
+ * enabling it changes it.
+ *
+ * This is what to show, never what is trusted: the daemon decides that from its own digests, so a
+ * difference that is only spelling reads "changed" here and "trusted" on the hook's row.
+ */
+export function hookChanges(before: unknown, after: unknown): HookChanges | undefined {
+  const was = new Map(declaredHooks(before).map((hook) => [hook.id, hook]));
+  const hooks = declaredHooks(after).flatMap((hook): HookChange[] => {
+    if (hook.enabled === false) return [];
+    const old = was.get(hook.id);
+    if (old !== undefined && sameValue(old, hook)) return [];
+    return [{ hookRef: `daemon/${hook.id}`, hookId: hook.id, change: old === undefined ? "new" : "changed" }];
+  });
+  const scopes =
+    !sameValue(field(before, "workflows"), field(after, "workflows")) ||
+    !sameValue(field(field(before, "hooks"), "sources"), field(field(after, "hooks"), "sources"));
+  return hooks.length > 0 || scopes ? { hooks, scopes } : undefined;
+}
+
+const field = (value: unknown, key: string): unknown => (isObject(value) ? value[key] : undefined);
+
+/** `hooks.list` as written, each entry that has an id. */
+function declaredHooks(config: unknown): (Record<string, unknown> & { id: string })[] {
+  const list = field(field(config, "hooks"), "list");
+  return Array.isArray(list)
+    ? list.filter(
+        (hook): hook is Record<string, unknown> & { id: string } => isObject(hook) && typeof hook["id"] === "string",
+      )
+    : [];
+}
 
 /** A delivery's state as a run status, for `StatusChip`. Skipped is not a run status: it has its own word. */
 export function deliveryStatus(state: HookLastOutcome["state"]): RunStatus | undefined {

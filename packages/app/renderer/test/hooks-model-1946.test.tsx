@@ -12,6 +12,7 @@ import { hookAskNote } from "../src/attention/hook-note.js";
 import { HooksAttention } from "../src/hooks/hooks-attention.js";
 import {
   groupByEvent,
+  hookChanges,
   hookSupport,
   protocolHas,
   refusalText,
@@ -47,6 +48,48 @@ afterEach(() => {
   h?.dispose();
   h = undefined;
   while (teardown.length) teardown.pop()?.();
+});
+
+describe("the hooks a configuration change adds or changes", () => {
+  const config = (list: unknown[], rest: object = {}) => ({ version: 3, hooks: { list }, ...rest });
+  const notify = { id: "notify", event: "run.finished", command: { program: `/opt/${CANARY}` } };
+
+  it("names new and changed hooks by id, and never carries a definition", () => {
+    const changes = hookChanges(
+      config([notify, { id: "same", event: "run.finished", timeout: 5 }]),
+      config([
+        { ...notify, timeout: 9 },
+        { timeout: 5, event: "run.finished", id: "same" },
+        { id: "guard", event: "tool.pre" },
+      ]),
+    );
+    expect(changes).toEqual({
+      hooks: [
+        { hookRef: "daemon/notify", hookId: "notify", change: "changed" },
+        { hookRef: "daemon/guard", hookId: "guard", change: "new" },
+      ],
+      scopes: false,
+    });
+    expect(JSON.stringify(changes)).not.toContain(CANARY);
+  });
+
+  it("leaves out a hook that stays disabled, and names one that is enabled", () => {
+    expect(hookChanges(config([]), config([{ ...notify, enabled: false }]))).toBeUndefined();
+    expect(hookChanges(config([{ ...notify, enabled: false }]), config([notify]))?.hooks).toHaveLength(1);
+  });
+
+  it("is nothing for a change that touches no hook, a reorder or a removal", () => {
+    const other = { id: "other", event: "run.finished" };
+    expect(hookChanges({ agents: [] }, { agents: [{ id: "a" }] })).toBeUndefined();
+    expect(hookChanges(config([notify, other]), config([other, notify]))).toBeUndefined();
+    expect(hookChanges(config([notify]), { version: 1 })).toBeUndefined();
+    expect(hookChanges(undefined, null)).toBeUndefined();
+  });
+
+  it("says when workflow hooks may start to count", () => {
+    expect(hookChanges({ workflows: ["a/*.yaml"] }, { workflows: ["b/*.yaml"] })).toEqual({ hooks: [], scopes: true });
+    expect(hookChanges({ hooks: { sources: ["daemon"] } }, { hooks: {} })).toEqual({ hooks: [], scopes: true });
+  });
 });
 
 describe("what a daemon offers", () => {
