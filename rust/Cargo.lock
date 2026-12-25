@@ -1177,8 +1177,10 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-hooks",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-peers",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
@@ -1484,6 +1486,7 @@ name = "orrery-delegation"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
@@ -1713,10 +1716,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "futures-util",
-<<<<<<< HEAD
-=======
  "indexmap",
->>>>>>> origin/claude/project-thread-b01zyw
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
@@ -1739,6 +1739,7 @@ dependencies = [
 name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",

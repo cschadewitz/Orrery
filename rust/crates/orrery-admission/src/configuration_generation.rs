@@ -450,9 +450,6 @@ impl Launches for ConfigurationGenerations {
 
 /// `{ generationValidation }` of a refused candidate, whose text is safe to send.
 fn validation_details(path: &str, message: &str) -> JsonObject {
-    let issue = JsonObject::from_iter([
-        ("path".to_owned(), path.into()),
-        ("message".to_owned(), message.into()),
-    ]);
+    let issue = JsonObject::from_iter([("path".to_owned(), path.into()), ("message".to_owned(), message.into())]);
     JsonObject::from_iter([("generationValidation".to_owned(), issue.into())])
 }

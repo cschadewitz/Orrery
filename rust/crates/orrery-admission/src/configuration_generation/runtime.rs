@@ -14,7 +14,7 @@ use orrery_core::workflow::{
     Issues, NodeIssue, NodeValidation, ValidationContext, WorkflowRegistry, validate_workflow, workflow_revision,
 };
 use orrery_hooks::generated::plugin::PLUGIN_RESTORATION_RECORDS_SCHEMA;
-use orrery_hooks::plugin_restoration::{PluginRestorationReason, plugin_restoration_refusal};
+use orrery_hooks::plugin_restoration::plugin_restoration_refusal;
 use orrery_js::json::to_value;
 use orrery_js::string::compare;
 use orrery_model::workflow::ValidationIssue;
@@ -54,7 +54,9 @@ pub(super) fn validation_context(
             let issues = check_node_collaboration(config, check.path, check.collaboration);
             let issues = issues.into_iter();
             Issues {
-                errors: issues.map(|issue| ValidationIssue::new(issue.path, issue.message)).collect(),
+                errors: issues
+                    .map(|issue| ValidationIssue::new(issue.path, issue.message))
+                    .collect(),
                 warnings: Vec::new(),
             }
         })),
@@ -86,7 +88,7 @@ fn sorted(mut ids: Vec<String>) -> Vec<String> {
 }
 
 fn legacy() -> OrreryError {
-    plugin_restoration_refusal(PluginRestorationReason::LegacyGeneration)
+    plugin_restoration_refusal("legacy_generation")
 }
 
 impl Runtime {
@@ -122,7 +124,9 @@ impl Runtime {
         }
         // A partially validated descriptor must never reach a restoration factory.
         let restore = self.options.restore_plugin_executors.as_ref();
-        let restore = restore.filter(|_| describes_its_plugins(&snapshot)).ok_or_else(unavailable)?;
+        let restore = restore
+            .filter(|_| describes_its_plugins(&snapshot))
+            .ok_or_else(unavailable)?;
         let executors = restore(Rc::new(snapshot.clone())).await?;
         let candidate = self.material(snapshot, definitions, Some(executors.clone()))?;
         let known = Rc::new(move |node: &NodeDef| match executors.get(node.r#type()) {
@@ -200,7 +204,10 @@ impl Runtime {
     ) -> Result<Rc<GenerationMaterial>> {
         // Compatibility is symmetric: an older unbound generation must not pick up newly installed
         // executors, host mutations or plan callbacks from the current bootstrap.
-        let bound = self.boot.as_ref().filter(|boot| boot.runtime_bootstrap_bound == Some(true));
+        let bound = self
+            .boot
+            .as_ref()
+            .filter(|boot| boot.runtime_bootstrap_bound == Some(true));
         if restored.is_none() && bound.is_some_and(|boot| boot.runtime_binding != snapshot.runtime_binding) {
             return Err(legacy());
         }
@@ -232,7 +239,10 @@ impl Runtime {
             }
         };
         let inputs = snapshot.workspace_inputs.as_ref();
-        agents.set_capabilities(config.capabilities.clone(), inputs.map(|inputs| inputs.config_dir.clone()))?;
+        agents.set_capabilities(
+            config.capabilities.clone(),
+            inputs.map(|inputs| inputs.config_dir.clone()),
+        )?;
         agents.set_secrets(config.secrets.clone())?;
         let mut workflows = WorkflowRegistry::default();
         for definition in definitions {
@@ -269,7 +279,7 @@ impl Runtime {
         };
         let restoration = loaded.plugin_restoration.as_ref().map(|records| {
             let records = PLUGIN_RESTORATION_RECORDS_SCHEMA.read::<Vec<Json>>(&to_value(records));
-            records.map_err(|_| plugin_restoration_refusal(PluginRestorationReason::InvalidDescriptor))
+            records.map_err(|_| plugin_restoration_refusal("invalid_descriptor"))
         });
         let mut snapshot = GenerationSnapshot {
             id: random_uuid(),
@@ -294,7 +304,13 @@ impl Runtime {
             snapshot.runtime_fingerprint = loaded.runtime_fingerprint.filter(|digest| !digest.is_empty());
             snapshot.runtime_bootstrap_bound = loaded.runtime_bootstrap_bound.then_some(true);
             snapshot.runtime_hosts = Some(sorted(hosts.iter().map(|host| host.id().to_owned()).collect()));
-            snapshot.effective_agents = Some(agents.list_agents().iter().map(|agent| AgentSpec::clone(agent)).collect());
+            snapshot.effective_agents = Some(
+                agents
+                    .list_agents()
+                    .iter()
+                    .map(|agent| AgentSpec::clone(agent))
+                    .collect(),
+            );
             snapshot.effective_roles = Some(agents.list_roles());
             let runtime = AgentRegistry::default();
             for host in hosts {
@@ -365,11 +381,11 @@ impl Runtime {
                 "hook programs cannot be checked without the configuration's directory",
             ));
         };
-        let issues = hook_load_issues(&HookLoadInput {
+        let input = HookLoadInput {
             kepler_task_dir: inputs.kepler_task_dir.as_deref(),
             ..HookLoadInput::new(config, &workflows, &inputs.config_dir)
-        });
-        match issues.await?.into_iter().next() {
+        };
+        match hook_load_issues(&input).await?.into_iter().next() {
             Some(issue) => Err(candidate_invalid(&issue.path, &issue.message)),
             None => Ok(()),
         }
@@ -380,7 +396,11 @@ impl Runtime {
 fn describes_its_plugins(snapshot: &GenerationSnapshot) -> bool {
     let config = &snapshot.config;
     let hosts = config.hosts.iter().map(|host| host.id().to_owned()).collect();
-    let mut specs = snapshot.plugin_restoration.iter().flatten().map(|record| record["spec"].as_str());
+    let mut specs = snapshot
+        .plugin_restoration
+        .iter()
+        .flatten()
+        .map(|record| record["spec"].as_str());
     snapshot.runtime_binding.is_some()
         && snapshot.effective_agents.is_some()
         && snapshot.effective_roles.is_some()

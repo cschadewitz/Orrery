@@ -42,12 +42,9 @@ impl GenerationLaunch {
             LaunchPurpose::Request => Some(material.snapshot.config.program.workflow.clone()),
             LaunchPurpose::Workflow => None,
         });
-        let id = id.filter(|id| !id.is_empty()).ok_or_else(|| {
-            OrreryError::new(
-                ErrorCode::WorkflowNotFound,
-                "workflow launch requires a workflow id",
-            )
-        })?;
+        let id = id
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| OrreryError::new(ErrorCode::WorkflowNotFound, "workflow launch requires a workflow id"))?;
         let live = match material.workflows.has(&id) {
             true => Some(material.workflows.get(&id)?.clone()),
             false => None,
@@ -126,7 +123,10 @@ impl GenerationLaunch {
             options.vars
         };
         if self.purpose == LaunchPurpose::Request {
-            self.check_request(vars.as_ref(), options.overrides.as_ref().and_then(|o| o.item_workflow.as_ref()))?;
+            self.check_request(
+                vars.as_ref(),
+                options.overrides.as_ref().and_then(|o| o.item_workflow.as_ref()),
+            )?;
         }
         let some = |text: Option<String>| text.filter(|text| !text.is_empty());
         let list = |items: Option<Vec<String>>| items.filter(|items| !items.is_empty());
@@ -171,7 +171,10 @@ impl GenerationLaunch {
         }
         let declared = schema.and_then(|schema| schema.fields.get(ITEM_WORKFLOW));
         let default = declared.and_then(|field| field.default.as_ref());
-        let given = [vars.and_then(|vars| vars.get(ITEM_WORKFLOW)), definition.vars.get(ITEM_WORKFLOW)];
+        let given = [
+            vars.and_then(|vars| vars.get(ITEM_WORKFLOW)),
+            definition.vars.get(ITEM_WORKFLOW),
+        ];
         let given = given.into_iter().flatten().find(|value| !value.is_null()).or(default);
         let item_workflow = overridden.map(String::as_str).or(given.and_then(Json::as_str));
         match item_workflow {

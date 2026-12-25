@@ -5,7 +5,6 @@
 //! Piece: PEERS. See rust/PORTING.md.
 
 pub mod checkpoint;
-mod page;
 pub mod collaboration;
 pub mod live_delivery;
 mod page;

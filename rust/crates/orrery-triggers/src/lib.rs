@@ -13,7 +13,7 @@ pub mod publish;
 pub mod recovery;
 pub mod router;
 
+pub mod refinements;
+
 #[cfg(test)]
 mod testing;
-
-pub mod refinements;

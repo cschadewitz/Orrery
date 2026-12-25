@@ -219,7 +219,7 @@ orrery_schema::string_enum! {
 /// `AddressFeedbackLaunchSchema`
 pub static ADDRESS_FEEDBACK_LAUNCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
 /// `PayloadId`
-pub static PAYLOAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1308);
+pub static PAYLOAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1311);
 /// `PayloadBody`
 pub static PAYLOAD_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
 /// `AddressFeedbackPayloadSchema`

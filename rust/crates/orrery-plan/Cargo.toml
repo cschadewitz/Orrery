@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-schema.workspace = true

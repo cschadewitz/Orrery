@@ -16,11 +16,8 @@ mod legacy_names;
 mod load;
 mod memory_journal;
 mod memory_rules;
-<<<<<<< HEAD
-mod mermaid_export;
-=======
 mod memory_schemas;
->>>>>>> origin/claude/project-thread-b01zyw
+mod mermaid_export;
 mod peers_collaboration;
 mod peers_contract;
 mod peers_reducer;

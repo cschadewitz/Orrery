@@ -44,7 +44,43 @@ const TEXTS = [
   "𝒳y",
   "one\ntwo",
   "TOKEN",
+  "nul\0",
+  "a..b",
+  "C:\\tools\\run.ps1",
+  "${ORRERY_HOOKS_DIR}/check.cmd",
+  "${HOME}/x${",
+  "{{ run.id }}",
+  "Content-Type",
+  "content-type",
+  "orrery-key",
+  "https://user:secret@example.com/",
+  "2026-01-02T03:14:05.678Z",
+  "2026-01-04T03:04:05.678Z",
+  "2026-02-30",
+  "2026-01-02T03:04:05.678Z|run_1",
+  "constructor",
+  "\u200bhidden",
+  "e\u0301",
+  "/opt/node",
+  "get_run",
+  "pause",
 ];
+
+/** Texts that the refinements around a value know of: the ones in their source. */
+const known = [];
+const literals = new Map();
+function literalsOf(fn) {
+  let found = literals.get(fn);
+  if (found === undefined) {
+    found = [...(fn.source ?? fn.toString()).matchAll(/"([^"\\\n]{1,60})"/g)]
+      .map(([, text]) => text)
+      .filter((text) => !/ .* /.test(text) && text !== "custom");
+    literals.set(fn, found);
+  }
+  return found;
+}
+const functionsOf = (schema) =>
+  [schema, ...(schema._zod.def.checks ?? [])].map((at) => at._zod.userFn ?? at._zod.def.fn).filter(Boolean);
 const JUNK = () => [
   null,
   true,
@@ -158,7 +194,21 @@ function matching(source, rng) {
   return alternatives()();
 }
 
-const accepts = (schema, value) => schema.safeParse(value).success;
+function accepts(schema, value) {
+  try {
+    return schema.safeParse(value).success;
+  } catch {
+    // A function that cannot read the value.
+    return false;
+  }
+}
+
+/** Whether a function measures the value, as in `(text) => utf8Bytes(text) <= LIMIT`. */
+const isMeasured = (schema) =>
+  functionsOf(schema).some((fn) => /[lL]ength(\(.*\))? <=/.test(fn.source ?? fn.toString()));
+
+/** Whether a function has a say about the whole value, such as which fields go together. */
+const isRefined = (schema) => functionsOf(schema).length > 0;
 
 function text(schema, rng) {
   const at = schema._zod.def;
@@ -166,12 +216,18 @@ function text(schema, rng) {
     (check) => check._zod.def,
   );
   let last = "a";
+  // Two bytes a character, so that the bytes reach their limit long before the characters do.
+  if (isMeasured(schema) && rng.chance(0.2))
+    return "é".repeat(rng.pick([128, 1024, 4096, 16_384, 65_536]) / 2) + (rng.chance(0.5) ? "a" : "");
+  // Now and then one that a refinement does not like.
+  const settles = isRefined(schema) && rng.chance(0.2);
   for (let tries = 0; tries < 24; tries++) {
     const pattern = rng.pick(checks.filter((check) => check.pattern).concat([undefined]))?.pattern;
-    last = pattern && tries < 16 ? matching(pattern.source, rng) : rng.pick(TEXTS);
+    if (known.length > 0 && rng.chance(0.3)) last = rng.pick(known);
+    else last = pattern && tries < 16 ? matching(pattern.source, rng) : rng.pick(TEXTS);
     const min = Math.max(0, ...checks.map((check) => check.minimum ?? check.length ?? 0));
     if (last.length < min && min < 2000) last = last.padEnd(min, "a");
-    if (accepts(schema, last)) return last;
+    if (settles || accepts(schema, last)) return last;
   }
   return last;
 }
@@ -186,8 +242,20 @@ function count(schema, rng) {
   return last;
 }
 
-/** A value that fits, if its refinements let one through. */
+/** A value of the right form, and mostly one that its refinements let through. */
 export function sample(schema, rng, depth = 0) {
+  const before = known.length;
+  for (const fn of functionsOf(schema)) known.push(...literalsOf(fn));
+  let last;
+  for (let tries = depth > 12 || !isRefined(schema) || rng.chance(0.2) ? 1 : 16; tries > 0; tries--) {
+    last = once(schema, rng, depth);
+    if (tries > 1 && accepts(schema, last)) break;
+  }
+  known.length = before;
+  return last;
+}
+
+function once(schema, rng, depth) {
   if (depth > 30) return null;
   const at = schema._zod.def;
   const inner = (of) => sample(of, rng, depth + 1);
@@ -214,7 +282,9 @@ export function sample(schema, rng, depth = 0) {
       const min = Math.max(0, ...checks.map((check) => check.minimum ?? check.length ?? 0));
       const max = Math.min(50, ...checks.map((check) => check.maximum ?? check.length ?? 50));
       const size = Math.min(max, Math.max(min, several()));
-      return Array.from({ length: Math.min(size, 50) }, () => inner(at.element));
+      const items = Array.from({ length: Math.min(size, 50) }, () => inner(at.element));
+      if (items.length > 0 && items.length < max && rng.chance(0.1)) items.push(structuredClone(items[0]));
+      return items;
     }
     case "object": {
       const out = {};
@@ -230,7 +300,13 @@ export function sample(schema, rng, depth = 0) {
       const keys = at.keyType._zod.values;
       const out = {};
       if (keys && !at.partial) for (const key of keys) out[key] = inner(at.valueType);
-      else for (let i = several(); i > 0; i--) out[inner(at.keyType)] = inner(at.valueType);
+      else {
+        const many = isMeasured(schema) && rng.chance(0.2);
+        for (let i = many ? 80 : several(); i > 0; i--) out[inner(at.keyType)] = inner(at.valueType);
+        // Names for which only the case is another.
+        if (functionsOf(schema).length > 0 && rng.chance(0.1))
+          for (const key of Object.keys(out)) out[key.toUpperCase()] = out[key];
+      }
       return out;
     }
     case "union": {
