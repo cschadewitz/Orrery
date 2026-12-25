@@ -5,7 +5,6 @@
 pub const LEFT_OUT: &[&str] = &[
     "HOOKS: plugins, and the methods of hooks",
     "DASHBOARD: phones, and the use of the daemon's machine",
-    "GUARDS: judge.status",
     "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 

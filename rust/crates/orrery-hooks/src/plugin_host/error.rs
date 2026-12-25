@@ -1,0 +1,97 @@
+//! Errors as they cross between the daemon and the plugin host.
+
+use std::fmt;
+
+use orrery_base::error::ThrownKind;
+use orrery_base::{Json, OrreryError, json};
+use orrery_contracts::agents::host::{is_host_file_missing, mark_host_file_missing};
+
+/// An `Error` of another class than `OrreryError`, as plugin code threw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginError {
+    pub name: String,
+    pub message: String,
+}
+
+impl fmt::Display for PluginError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for PluginError {}
+
+/// The error the host described. A description that makes no sense is an error too, never a success.
+pub fn read_error(described: &Json) -> OrreryError {
+    let text = |name: &str| described.get(name).and_then(Json::as_str).unwrap_or_default();
+    let error = match text("kind") {
+        "orrery" => {
+            let error = OrreryError::new(text("code"), text("message"));
+            match described.get("details") {
+                Some(details) => error.with_details(details.clone()),
+                None => error,
+            }
+        }
+        "thrown" => OrreryError::thrown(thrown_kind(text("type")), text("text")),
+        _ => OrreryError::foreign(PluginError {
+            name: text("name").to_owned(),
+            message: text("message").to_owned(),
+        }),
+    };
+    match described.get("missing") {
+        Some(Json::Bool(true)) => mark_host_file_missing(error),
+        _ => error,
+    }
+}
+
+fn thrown_kind(name: &str) -> ThrownKind {
+    match name {
+        "string" => ThrownKind::String,
+        "undefined" => ThrownKind::Undefined,
+        "number" => ThrownKind::Number,
+        "boolean" => ThrownKind::Boolean,
+        _ => ThrownKind::Object,
+    }
+}
+
+/// What the host makes an error of again.
+pub fn write_error(error: &OrreryError) -> Json {
+    let mut described = if error.is_orrery() {
+        json!({ "kind": "orrery", "code": error.code().as_str(), "message": error.message() })
+    } else {
+        let name = error.downcast_ref::<PluginError>().map_or("Error", |error| &error.name);
+        json!({ "kind": "error", "name": name, "message": error.message() })
+    };
+    if let Some(details) = error.details() {
+        described["details"] = Json::Object(details.clone());
+    }
+    if is_host_file_missing(error) {
+        described["missing"] = Json::Bool(true);
+    }
+    described
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_base::ErrorCode;
+
+    use super::*;
+
+    #[test]
+    fn an_orrery_error_keeps_its_code_details_and_marks_both_ways() {
+        let error = OrreryError::new(ErrorCode::NotSupported, "no").with_details(json!({ "a": 1 }));
+        let described = write_error(&mark_host_file_missing(error));
+        let back = read_error(&described);
+        assert!(back.is(ErrorCode::NotSupported) && is_host_file_missing(&back));
+        assert_eq!((back.message(), back.detail("a")), ("no", Some(&json!(1))));
+    }
+
+    #[test]
+    fn other_errors_keep_their_class_name_and_thrown_values_their_type() {
+        let described = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function" });
+        assert_eq!(write_error(&read_error(&described)), described);
+        let thrown = read_error(&json!({ "kind": "thrown", "type": "string", "text": "stop" }));
+        assert!(!thrown.is_orrery());
+        assert_eq!(thrown.to_js_string(), "stop");
+    }
+}

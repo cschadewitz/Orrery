@@ -94,6 +94,24 @@ async fn sends_a_request_and_reads_the_answer() {
 }
 
 #[tokio::test]
+async fn adds_no_header_to_a_request_whose_headers_are_exact() {
+    local(async {
+        let server = serve(vec![answer(200, "connection: close\r\n", "")]).await;
+        let request = Request::new("POST", server.url.clone())
+            .header("accept", "application/json")
+            .exact_headers()
+            .body("{}");
+        HttpFetch::new().fetch(request).await.unwrap();
+        let sent = server.requests.borrow()[0].to_ascii_lowercase();
+        let names = sent.lines().skip(1).filter_map(|line| Some(line.split_once(": ")?.0));
+        let mut names: Vec<_> = names.collect();
+        names.sort_unstable();
+        assert_eq!(names, ["accept", "content-length", "host"]);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
     local(async {
         let other = serve(vec![answer(200, "", "there")]).await;

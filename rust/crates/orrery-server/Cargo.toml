@@ -53,8 +53,8 @@ base64.workspace = true
 orrery-contracts.workspace = true
 orrery-guards.workspace = true
 orrery-hosts.workspace = true
+orrery-judge.workspace = true
 orrery-peers.workspace = true
-orrery-engine.workspace = true
 orrery-plan = { workspace = true, features = ["fixture"] }
 orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
