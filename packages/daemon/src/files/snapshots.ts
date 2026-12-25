@@ -21,9 +21,10 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { chmod, lstat, mkdir, open, readdir, readFile, rename, unlink, type FileHandle } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, readFile, unlink, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { OrreryError, sha256 } from "@orrery/core";
+import { replaceFile } from "@orrery/store";
 
 /** The most the folder holds. Four files of the largest size a daemon sends. */
 const MAX_BYTES = 1_073_741_824;
@@ -118,8 +119,7 @@ export class Snapshots {
     // Looks again when the same bytes were kept anew meanwhile: that is another entry.
     for (let entry = this.live(hash); entry; entry = this.live(hash)) {
       const looked = entry;
-      const stats = await lstat(join(this.dir, hash)).catch(() => undefined);
-      if (!stats?.isFile() || stats.size !== looked.size) await this.inTurn(() => this.release(hash, looked));
+      if (!(await this.isWhole(hash, looked))) await this.inTurn(() => this.release(hash, looked));
       else if (this.used(hash, looked)) return true;
     }
     return false;
@@ -196,12 +196,20 @@ export class Snapshots {
         try {
           await file.sync().finally(() => file.close());
           await this.inTurn(async () => {
+            const before = this.held.get(name);
+            // The same bytes are there. Windows does not replace a file that somebody has open.
+            if (before && (await this.isWhole(name, before)) && this.used(name, before)) {
+              before.old = false;
+              this.wait();
+              if (await removed(path)) this.bytes -= size;
+              return;
+            }
             for (const [oldest, entry] of this.held) {
               if (this.held.size < MAX_COPIES) break;
               await this.release(oldest, entry);
             }
-            await rename(path, join(this.dir, name));
-            // The same bytes may have been kept before, and are then replaced by themselves.
+            await replaceFile(path, join(this.dir, name));
+            // What was held under the name was not whole any more.
             this.bytes -= this.held.get(name)?.size ?? 0;
             this.held.delete(name);
             this.held.set(name, { size, usedAt: Date.now() });
@@ -244,6 +252,12 @@ export class Snapshots {
     if (stats.uid !== process.getuid()) return false;
     if ((stats.mode & 0o077) !== 0) await chmod(this.dir, 0o700);
     return true;
+  }
+
+  /** Whether the copy is on the disk as a file of its size. Only `read` looks at the bytes. */
+  private async isWhole(hash: string, { size }: Held): Promise<boolean> {
+    const stats = await lstat(join(this.dir, hash)).catch(() => undefined);
+    return stats?.isFile() === true && stats.size === size;
   }
 
   private live(hash: string): Held | undefined {
