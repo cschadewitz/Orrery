@@ -850,6 +850,32 @@ fn refuses_a_scope_id_its_root_run_does_not_derive_and_a_re_registration_that_na
 }
 
 #[test]
+fn a_registration_whose_record_the_schema_refuses_fails_as_the_schemas_own_error() {
+    local(async {
+        let t = Peers::new();
+        for label in [String::new(), "n".repeat(121)] {
+            let named = PeerRegistration {
+                label,
+                ..registration("api")
+            };
+            // A node's name has no bound in the workflow, and a participant's label has one.
+            let error = t.try_join(named).await.unwrap_err();
+            let issues = error
+                .downcast_ref::<orrery_schema::ZodError>()
+                .expect("the schema's error");
+            assert!(issues.to_string().contains("label"), "{issues}");
+        }
+        assert!(
+            orrery_store::MailboxJournal::state(&*t.journal, &scope_id())
+                .await
+                .unwrap()
+                .participants
+                .is_empty()
+        );
+    });
+}
+
+#[test]
 fn keeps_a_key_for_the_retention_it_admitted_the_message_under_whatever_the_next_process_configures() {
     local(async {
         const DAY: i64 = 24 * 60 * 60_000;

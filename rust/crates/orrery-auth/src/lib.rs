@@ -21,6 +21,7 @@ pub mod notifications;
 pub mod operations;
 pub mod ownership;
 mod parse;
+pub mod peer_authority;
 pub mod principal;
 pub mod private_file;
 pub mod resources;

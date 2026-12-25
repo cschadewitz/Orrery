@@ -1213,6 +1213,7 @@ dependencies = [
  "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-peers",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
