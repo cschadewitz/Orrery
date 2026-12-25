@@ -1,65 +1,22 @@
 //! Types that other pieces generate or port, under their own names, until they land. When a real one
 //! does, its stand-in goes and the name is re-exported from there.
 
-use std::rc::Rc;
-
-use async_trait::async_trait;
 use orrery_auth::Permission;
-use orrery_base::{JsonObject, Result, json};
-use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
-use orrery_protocol::{CLIENT_PROTOCOL, OperatorCollection, OperatorDiscovery, ProtocolVersion};
+use orrery_core::memory::MemorySessionPlace;
+use orrery_protocol::{
+    CoordinatorDaemonView, CoordinatorDaemonViewProtocol, LinkedDaemonViewLink, OperatorCollection, OperatorDiscovery,
+    THIS_DAEMON_ID,
+};
 
-/// ENGINE, `orrery_run::orchestrator`: opens an agent session, whichever driver runs the agent.
-#[async_trait(?Send)]
-pub trait SessionFactory {
-    async fn open(&self, options: OpenSessionOptions) -> Result<Rc<dyn AgentSession>>;
-}
-
-/// CORE and PEERS: packages/core/src/memory/{brief,search}.ts, packages/engine/src/memory/*.ts.
-pub const MEMORY_BRIEF_BUDGET_TOKENS: f64 = 1500.0;
-pub const MEMORY_SEARCH_LIMIT: i64 = 8;
-pub const MEMORY_SEARCH_MAX_LIMIT: i64 = 20;
-pub const MEMORY_SEARCH_MAX_QUERY_CHARS: usize = 500;
+/// PEERS, packages/engine/src/memory/service.ts.
 pub const MEMORY_PROPOSALS_PER_TURN: usize = 3;
-pub const MEMORY_PROPOSAL_TEXT_CHARS: usize = 1_000;
-pub const MEMORY_PROPOSAL_WHY_CHARS: usize = 500;
-
-/// CORE, packages/core/src/memory/brief.ts: an entry a brief or a search showed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryBriefEntry {
-    pub id: String,
-    pub revision: String,
-}
-
-/// CORE, packages/core/src/memory/brief.ts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryBrief {
-    pub text: String,
-    pub hash: String,
-    pub entries: Vec<MemoryBriefEntry>,
-}
-
-/// CORE, packages/core/src/memory/search.ts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemorySearchResult {
-    pub text: String,
-    pub entries: Vec<MemoryBriefEntry>,
-    pub omitted: i64,
-}
-
-/// CORE, packages/core/src/memory/scope.ts: where a session works.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemorySessionPlace {
-    pub workspace: String,
-    pub repo: Option<String>,
-}
 
 /// PEERS, packages/engine/src/memory/service.ts: the `memory:` settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryBriefConfig {
     pub repo: Option<String>,
     pub private_entries: Option<bool>,
-    pub brief_tokens: Option<f64>,
+    pub brief_tokens: Option<i64>,
     pub search: Option<bool>,
     pub marks: Option<bool>,
 }
@@ -69,7 +26,7 @@ pub struct MemoryBriefConfig {
 pub struct MemoryBriefScope {
     pub place: MemorySessionPlace,
     pub allow_private: bool,
-    pub budget_tokens: f64,
+    pub budget_tokens: i64,
     pub search: bool,
     pub marks: bool,
 }
@@ -79,7 +36,7 @@ pub(crate) fn brief_scope(
     workspace: &str,
     run: Option<&MemoryBriefConfig>,
     live: Option<&MemoryBriefConfig>,
-    default_budget: f64,
+    default_budget: i64,
 ) -> MemoryBriefScope {
     let repo = |config: Option<&MemoryBriefConfig>| config.and_then(|config| config.repo.clone());
     let both = |read: fn(&MemoryBriefConfig) -> Option<bool>| {
@@ -97,30 +54,6 @@ pub(crate) fn brief_scope(
         search: both(|config| config.search),
         marks: both(|config| config.marks),
     }
-}
-
-/// SERVER, packages/protocol/src/version.ts: how a daemon that answered `hello` relates to a client.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProtocolRelation {
-    Current,
-    Previous,
-}
-
-/// SERVER, packages/protocol/src/version.ts: `daemonRelation(daemon)`, with this build's own window
-/// (no previous protocol).
-pub(crate) fn daemon_relation(daemon: &ProtocolVersion) -> Option<ProtocolRelation> {
-    let compatible = CLIENT_PROTOCOL.major == daemon.major && daemon.minor >= CLIENT_PROTOCOL.minor;
-    compatible.then_some(ProtocolRelation::Current)
-}
-
-/// SERVER, packages/protocol/src/version.ts.
-pub(crate) fn format_protocol_version(version: &ProtocolVersion) -> String {
-    format!("{}.{}", version.major, version.minor)
-}
-
-/// SERVER, packages/protocol/src/version.ts: what a client puts in `hello`.
-pub(crate) fn hello_offer() -> JsonObject {
-    crate::value::object(json!({ "protocol": CLIENT_PROTOCOL }))
 }
 
 /// SERVER, packages/protocol/src/operator-reads.ts: what a discovering client may call.
@@ -147,5 +80,27 @@ pub(crate) fn operator_collection_permission(collection: OperatorCollection) -> 
         | OperatorCollection::Plans
         | OperatorCollection::PlanItems
         | OperatorCollection::Schedule => Permission::PlanRead,
+    }
+}
+
+/// SERVER, packages/protocol/src/linked-daemons.ts: this daemon's own row of `linkedDaemonsOf`, as
+/// the coordinator lists it. Its tools are the caller's to fill in.
+pub(crate) fn daemon_here(discovery: &OperatorDiscovery) -> CoordinatorDaemonView {
+    CoordinatorDaemonView {
+        id: THIS_DAEMON_ID.to_owned(),
+        name: "This daemon".to_owned(),
+        link: LinkedDaemonViewLink::Here,
+        reachable: true,
+        last_heard_at: Some(discovery.as_of.clone()),
+        checked_at: Some(discovery.as_of.clone()),
+        target: Some(discovery.target.clone()),
+        protocol: Some(CoordinatorDaemonViewProtocol {
+            major: discovery.protocol.major,
+            minor: discovery.protocol.minor,
+        }),
+        orrery_version: Some(discovery.orrery_version.clone()),
+        credential_expires_at: None,
+        tools: Vec::new(),
+        problem: None,
     }
 }
