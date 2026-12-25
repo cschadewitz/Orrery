@@ -32,8 +32,12 @@ with those, the ones that stop most suites first.
 ## What a daemon keeps
 
 `node rust/conformance/soak.mjs` does the same work over and over (connections, requests cut off half way, reads,
-runs, questions, cancels) and prints the daemon's memory, open files, threads and child processes after each
-batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+runs, questions, cancels, pages, watches, phones) and prints the daemon's memory, open files, threads and child
+processes after each batch; `--impl node` does it to the TypeScript daemon. A figure that keeps growing by the same amount is a leak.
+
+`node rust/conformance/storm.mjs` lets 24 clients at once ask every method what `--seed` makes up, some of them gone
+before their answer, while runs start, ask and end. The daemon must answer each request, must not panic and must stop when
+told to; then both daemons must read the same from the store that is left. It lists what was answered INTERNAL.
 
 ## How a suite reaches its daemon
 
@@ -114,9 +118,13 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
 - `run(daemon)`: the daemon serves, and you ask it with `daemon.call`, `http`, `socket` and `until`.
   Use `must` for a call that the rest needs: a scenario that is refused early compares nothing.
   `args` and `env` are for `orrery serve`.
-- `session(session)`: you start daemons yourself. `session.start({ args, env })` gives a daemon as above,
+- `session(session)`: you start daemons yourself. `session.start({ args, env, through })` gives a daemon as
+  above, `through` being a program that starts it and becomes it, such as a shell with another umask;
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
+
+`damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
+gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
 
 `dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
 namespace gives one (Linux, as root, with `iproute2`):
@@ -138,6 +146,9 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
+
+`phones-handover` and `dashboard-lan` also let one daemon go on with what the other left: pairings half done,
+commands, alerts on their way, the certificate for the local network.
 
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
@@ -234,7 +245,7 @@ agents were asked. Where two branches race for the disk, one of a few plays must
 ```sh
 (cd rust && cargo test -p orrery-engine --test made_up --no-run)                 # says which program it built
 node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program>  # 100 stories, about a minute
-node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group given
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group binary
 ```
 
 # How fast both daemons are
@@ -249,3 +260,75 @@ node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
 
 It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
 the daemon's. The start includes the `orrery` command, which is a Node program for both.
+
+# When the machine fails the daemon
+
+A disk fills up, a file system turns read-only, somebody deletes a directory. `faults.mjs` makes such a
+trouble under `orrery serve` of one language while a client starts, answers, cancels, configures and publishes,
+ends the trouble, and asks for the same once more. Then a daemon of the other language serves what is left,
+reads every run and starts a new one. The answers, both daemons' output and every file (after the first daemon
+and at the end) must be what two TypeScript daemons make of the same case.
+
+| Case                                                 | What goes wrong                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| `full: …`                                            | no room at all when a person starts, answers, cancels, reads, applies or publishes |
+| `full: an agent's turn`, `full for a while`          | no room when an agent's turn ends; for longer than a lease lasts         |
+| `full: its own log`                                  | no room for the daemon's own log, which is a file on the same disk       |
+| `room for <n>: a new run`, `room for <n>: an answer` | room for so many more pages of 4 KB, so that another write fails each time |
+| `room for little: other stores`                      | the same for a draft, a note, grants and a phone's pairing               |
+| `a torn line`, `a small file limit`                  | room for the first bytes of a run's next event; no file may grow (`RLIMIT_FSIZE`) |
+| `read-only`                                          | the store's file system is mounted read-only, and writable again         |
+| `a file it may not read`                             | a run's log belongs to another account for a while                       |
+| `few descriptors`, `no more processes`               | clients hold every descriptor; the account may start no process          |
+| `no agent program`                                   | the agent's program is not there                                         |
+| `a deleted directory`, `a deleted key`               | directories of the store are deleted while the daemon serves             |
+| `the clock`                                          | the clock goes an hour forward, two back and an hour forward             |
+
+```sh
+node rust/conformance/faults.mjs                                   # everything, about 30 minutes
+node rust/conformance/faults.mjs "a torn line" "full: an answer"   # some
+node rust/conformance/faults.mjs --only node                       # TypeScript alone: must pass
+node rust/conformance/faults.mjs --dir /tmp/faults                 # keeps the transcripts
+```
+
+It needs Linux and root, `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`. Each disk is a
+file system of 64 MB in memory, in a mount namespace that ends with the program; no limit and no clock but the
+daemon's own is changed. `the clock` also needs `faketime` (Debian and Ubuntu have it) and is left out without it.
+
+A lock whose holder found no room to write who it is stays, in both languages, until a person clears it
+(`docs/storage/file-locks.md`). The cases say which locks are left and clear them. Beyond the comparison, a
+case fails in either language when a run or an answer that a daemon acknowledged is gone, a log keeps a line that
+nobody can read, or a lock is still held at the end.
+
+# A daemon that runs for weeks
+
+Where `soak.mjs` shows what one daemon keeps, `growth.mjs` compares the two. It has `orrery serve` do the same thing again and again, each time from its beginning to its end, and
+looks after some of the rounds at what the daemon holds: memory (`RssAnon`), descriptors, threads, TCP
+connections and child processes, all from `/proc`, and the files and bytes of the store. After a warm-up of a
+quarter of the rounds nothing may grow by more than noise that does not grow in the TypeScript daemon too, and
+the store may grow no faster than there. An idle daemon is watched for a minute: its CPU time, how often it wakes,
+and what it writes.
+
+| Load                                                      | What is done                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `connections of their own`, `kept connections`            | every read, over a connection for each call and over kept ones      |
+| `watching clients`, `cut sockets`, `deaf clients`         | sockets that subscribe to all there is and close, break, never read |
+| `clients that leave`, `refusals`                          | requests given up at any point; bad tokens, bodies, paths, methods  |
+| `agent runs`, `cancelled turns`, `failed runs`            | runs to their end, cancelled in a turn, failed and resumed          |
+| `answered questions`, `worktrees`, `composed runs`        | runs that wait for a person, in git worktrees, with child runs      |
+| `hooks`, `configuration`, `drafts`, `memory`, `peers`     | deliveries, changes applied, drafts, notes, agents that write to each other |
+| `triggers`, `views`, `dashboard`, `coordinator`           | reads, views, browsers with streams, threads with turns             |
+| `idle`                                                    | nothing                                                             |
+
+```sh
+node rust/conformance/growth.mjs                                       # everything, 10 to 12 minutes
+node rust/conformance/growth.mjs "cut sockets" idle                    # some
+node rust/conformance/growth.mjs hooks --impl rust --rounds 200        # one language, for a small growth
+```
+
+A round of the loads with runs takes seconds, so they do few: a descriptor or a process that is left behind in each
+is found, a few kilobytes are not. More rounds find those. Memory then grows until the caches are full, which hold
+up to 256 runs, and by some hundred bytes for each run and note in the store after that; both languages do that.
+So that the readings mean something, the TypeScript daemon collects its garbage before each, and the Rust daemon's
+allocator keeps no freed memory for each thread (`GLIBC_TUNABLES`). It needs Linux, `npx tsc -b tsconfig.build.json`
+and `cargo build -p orrery-daemon`, no network and no real agent.

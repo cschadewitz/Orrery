@@ -16,7 +16,8 @@ use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_contracts::agents::model::{AgentSpec, HostSpec};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, ExecOptions, ExecResult, HostFileSystem,
-    OpenSessionOptions, PermissionBasis, PermissionRuleRecord, PromptOptions, ProtectedPaths, SpawnAgentOptions,
+    OpenSessionOptions, PermissionBasis, PermissionRuleRecord, PromptOptions, ProtectedPaths, ReadBytesOptions,
+    SpawnAgentOptions,
 };
 use orrery_core::util::frontmatter::parse_front_matter;
 use orrery_guards::permissions::{PermissionContext, PermissionEvalContext, resolve_permission};
@@ -205,6 +206,9 @@ impl HostFileSystem for Files {
     async fn read_file(&self, path: &str) -> Result<String> {
         let file = self.0.borrow().get(path).cloned();
         file.ok_or_else(|| OrreryError::plain(format!("ENOENT {path}")))
+    }
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
+        Err(OrreryError::plain("text-only fixture"))
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.0.borrow_mut().insert(path.to_owned(), content.to_owned());

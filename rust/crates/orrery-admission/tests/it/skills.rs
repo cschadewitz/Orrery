@@ -17,6 +17,9 @@ use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
+/// Elsewhere the folder of a skill is refused whatever is in it.
+const DELIVERS_FOLDERS: bool = cfg!(target_os = "linux");
+
 fn temp() -> TempDir {
     tempfile::Builder::new()
         .prefix("orrery-capabilities-")
@@ -126,6 +129,9 @@ fn reads_within_the_byte_budget_and_refuses_past_it() {
         too_large: true,
     };
     assert_eq!(bounded(9), Err(refusal));
+    if !DELIVERS_FOLDERS {
+        return;
+    }
     // Delivery charges each file the block that names it too, before reading it.
     let mut budget = SkillDeliveryBudget { bytes: 10, entries: 64 };
     let delivered = read_skill_for_delivery("s", "s", Some(text(dir.path())), None, &mut budget);
@@ -134,6 +140,9 @@ fn reads_within_the_byte_budget_and_refuses_past_it() {
 
 #[test]
 fn spends_one_budget_across_all_of_a_steps_skills() {
+    if !DELIVERS_FOLDERS {
+        return;
+    }
     let dir = temp();
     for (name, files) in [("a", 20), ("b", 20), ("c", 30)] {
         for i in 0..files {
@@ -196,7 +205,9 @@ fn bounds_how_many_files_a_skill_may_bring() {
         error: "skill 'many' has more than 64 files and directories".into(),
         too_large: true,
     };
-    assert_eq!(deliver(&dir, "many"), Err(refusal));
+    if DELIVERS_FOLDERS {
+        assert_eq!(deliver(&dir, "many"), Err(refusal));
+    }
     assert_eq!(read(&dir, "many"), Ok(65));
 }
 

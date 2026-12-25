@@ -34,7 +34,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> T {
 /// A program of the TypeScript suite's fixtures.
 pub fn fixture(name: &str) -> String {
     let path = repository("packages/agents/test/fixtures/hook-runner").join(name);
-    path.canonicalize().unwrap().to_str().unwrap().to_owned()
+    orrery_testkit::real_path(path).to_str().unwrap().to_owned()
 }
 
 /// `process.execPath`: the Node the fixtures run in.
@@ -43,10 +43,10 @@ pub fn node() -> &'static str {
     NODE.get_or_init(|| {
         let path = std::env::var_os("PATH").unwrap();
         let node = std::env::split_paths(&path)
-            .map(|directory| directory.join("node"))
+            .map(|directory| directory.join("node").with_extension(std::env::consts::EXE_EXTENSION))
             .find(|node| node.is_file())
             .expect("the hook fixtures are programs for Node: put `node` on the PATH");
-        node.canonicalize().unwrap().to_str().unwrap().to_owned()
+        orrery_testkit::real_path(node).to_str().unwrap().to_owned()
     })
 }
 

@@ -1,12 +1,13 @@
 /**
  * An ACP agent that says what the seed in its first argument makes up: every message of the protocol, valid or
  * with something in it changed, taken away or of another type, requests with odd ids, and junk between them.
- * Every message it gets is kept in the file its second argument names.
+ * Every message it gets is kept in the file its second argument names. With a third argument it says that it is
+ * `cline`, `copilot` or `opencode`, and has the settings that Orrery guards on it (rust/vectors/acp/guarded.rec.mjs).
  */
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const [, , seed, log] = process.argv;
+const [, , seed, log, product] = process.argv;
 const MESSAGES = 60;
 
 /** Numbers in [0, 1), the same for the same seed (mulberry32). */
@@ -138,6 +139,15 @@ const toolFields = () =>
     rawInput: anything(3),
     rawOutput: anything(3),
   });
+/** What Cline calls its tools in what it asks, and one that Orrery refuses by itself. */
+const CLINE_ASKS = [
+  'run_commands: {"commands":["ls"]}',
+  'read_files: {"files":[{"path":"one.txt"}]}',
+  'editor: {"path":"folder/three.txt"}',
+  "apply_patch",
+  "spawn_agent",
+  "ask_question: ",
+];
 const toolCallId = () => pick(["t1", "t2", "t3", "t4", ""]);
 const choice = () => ({ value: pick(["small", "large", "x"]), name: text(), ...maybe({ description: text() }) });
 const option = () => ({
@@ -154,6 +164,39 @@ const option = () => ({
           : some(2, () => ({ group: text(), name: text(), options: some(2, choice) })),
       }),
 });
+/** The setting by which an agent of a product would stop asking, seldom on. */
+const GUARDED = {
+  cline: () => ({
+    id: "auto_approve",
+    name: text(),
+    ...(chance(0.7)
+      ? { type: "boolean", currentValue: chance(0.15) }
+      : { type: "select", currentValue: pick(["false", "false", "false", "true", ""]), options: some(2, choice) }),
+  }),
+  copilot: () =>
+    chance(0.5)
+      ? { id: "allow_all", name: text(), type: "boolean", currentValue: chance(0.15) }
+      : {
+          id: pick(["mode", "allow_all"]),
+          name: text(),
+          type: "select",
+          currentValue: pick(["off", "agent", "plan", "off", "https://a.example/#autopilot", "on"]),
+          options: some(2, choice),
+        },
+  opencode: () => ({
+    id: "mode",
+    name: text(),
+    ...(chance(0.95)
+      ? { type: "select", currentValue: chance(0.85) ? "build" : pick(["plan", "", "Build"]), options: some(2, choice) }
+      : { type: "boolean", currentValue: true }),
+  }),
+};
+/** All its settings. */
+const settings = () => {
+  const settings = some(3, option);
+  if (product && chance(0.7)) settings.splice(below(settings.length + 1), 0, GUARDED[product]());
+  return settings;
+};
 const modes = () => ({
   currentModeId: pick(["ask", "code"]),
   availableModes: some(2, () => ({ id: pick(["ask", "code"]), name: text(), ...maybe({ description: text() }) })),
@@ -177,7 +220,7 @@ const UPDATES = {
     availableCommands: some(2, () => ({ name: text(), description: text(), ...maybe({ input: { hint: text() } }) })),
   }),
   current_mode_update: () => ({ currentModeId: pick(["ask", "code"]) }),
-  config_option_update: () => ({ configOptions: some(3, option) }),
+  config_option_update: () => ({ configOptions: settings() }),
   session_info_update: () => maybe({ title: text(), updatedAt: "2026-01-01T00:00:00Z" }),
   usage_update: () => ({
     used: pick(NUMBERS),
@@ -209,7 +252,11 @@ const property = () =>
 const REQUESTS = {
   "session/request_permission": () => ({
     sessionId,
-    toolCall: { toolCallId: toolCallId(), ...toolFields() },
+    toolCall: {
+      toolCallId: toolCallId(),
+      ...toolFields(),
+      ...(product === "cline" && chance(0.8) ? { title: pick(CLINE_ASKS) } : {}),
+    },
     options: some(4, () => ({
       optionId: pick(["yes", "always", "no", "never"]),
       name: text(),
@@ -261,12 +308,29 @@ const write = (line) => new Promise((resolve) => process.stdout.write(`${line}\n
 /** Long enough that what was said before is dealt with: updates, requests and junk are taken side by side. */
 const settle = () => pause(25);
 
+const isObject = (value) => typeof value === "object" && value !== null;
+const isText = (value) => typeof value === "string" && !value.startsWith("@raw ");
+/**
+ * What a question of Cline's must have right for both languages to do the same with it (rust/DIFFERENCES.md).
+ * Without a call, or with a title that is no text, its guard in TypeScript ends the session, and Rust refuses the
+ * question. The guard also answers with the name of an option by itself, and Rust cancels where that is no text.
+ */
+function mend(params, right) {
+  if (!isObject(params)) return;
+  params.toolCall ??= right.toolCall;
+  if (isObject(params.toolCall) && !isText(params.toolCall.title ?? "")) params.toolCall.title = "editor";
+  for (const option of Array.isArray(params.options) ? params.options : [])
+    if (isObject(option) && !isText(option.optionId)) option.optionId = "no";
+}
+
 const waiting = new Map();
 let asked = 0;
 async function ask() {
   const method = pick(Object.keys(REQUESTS));
   const id = chance(0.9) ? ++asked : pick(["text", "", 7.5, -1, null, raw("1.0"), { a: 1 }]);
-  const message = { jsonrpc: "2.0", id, method, params: perhaps(REQUESTS[method]()) };
+  const right = REQUESTS[method]();
+  const message = { jsonrpc: "2.0", id, method, params: perhaps(right) };
+  if (product === "cline" && method === "session/request_permission") mend(message.params, right);
   await settle();
   const answered = new Promise((resolve) => waiting.set(jsonOf(id), resolve));
   await write(jsonOf(message));
@@ -278,12 +342,19 @@ async function ask() {
   await settle();
 }
 
+/** Orrery took back the turn of an agent that may no longer go on. */
+let cancelled = false;
 async function turn() {
   writeFileSync(join(cwd, "one.txt"), "one\ntwo\r\nthree\n");
   for (let i = 0; i < MESSAGES; i++) {
     const kind = random();
-    if (kind < 0.8) await write(jsonOf({ jsonrpc: "2.0", ...update() }));
-    else if (kind < 0.9) await ask();
+    if (kind < 0.8) {
+      const said = jsonOf({ jsonrpc: "2.0", ...update() });
+      await write(said);
+      // What it says from here on would be heard or not, as fast as Orrery is.
+      if (product && said.includes("config_option_update")) await settle();
+      if (cancelled) return { result: { stopReason: "cancelled" } };
+    } else if (kind < 0.9) await ask();
     else {
       await settle();
       await write(pick(JUNK)());
@@ -310,13 +381,21 @@ async function answer(method, params) {
     };
     const authMethods = some(2, () => ({ id: "login", name: text(), ...maybe({ description: text() }) }));
     const agentInfo = { name: text(), version: "1", ...maybe({ title: text() }) };
+    if (product === "cline" && chance(0.95)) {
+      Object.assign(agentInfo, { name: "cline", version: chance(0.95) ? "3.0.75" : "3.0.76" });
+      return { result: { protocolVersion: 1, agentCapabilities, agentInfo } };
+    }
     const result = { protocolVersion: 1, agentCapabilities, ...maybe({ agentInfo, authMethods }) };
     return { result: perhaps(result, 0.2) };
   }
   if (method === "session/new") {
     ({ cwd } = params);
-    return { result: perhaps({ sessionId, ...maybe({ modes: modes(), configOptions: some(3, option) }) }, 0.1) };
+    return { result: perhaps({ sessionId, ...maybe({ modes: modes(), configOptions: settings() }) }, 0.1) };
   }
+  if (method === "session/set_config_option" && product)
+    return chance(0.8)
+      ? { result: perhaps({ configOptions: settings() }, 0.2) }
+      : { error: { code: -32602, message: text() } };
   if (method === "session/prompt") return turn();
   return { error: { code: -32601, message: `"Method not found": ${method}` } };
 }
@@ -324,6 +403,7 @@ async function answer(method, params) {
 function hear(line) {
   appendFileSync(log, `${line}\n`);
   const message = JSON.parse(line);
+  if (message.method === "session/cancel") cancelled = true;
   if (message.method === undefined) waiting.get(JSON.stringify(message.id))?.("answered");
   else if (message.id !== undefined)
     void answer(message.method, message.params).then((outcome) =>

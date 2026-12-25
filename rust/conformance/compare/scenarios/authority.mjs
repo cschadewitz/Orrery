@@ -470,6 +470,14 @@ export async function session(session) {
       { runId: his.runId, name: "note", version: 9 },
       { runId: hers.runId, artifactId: his.artifactId },
     ],
+    "files.stat": artifacts.map((artifactId) => ({ ref: { kind: "artifact", artifactId } })),
+    // The hash is that of the demo's: to whoever may read them, the other two answer that they are another version.
+    "files.read": artifacts.map((artifactId) => ({
+      ref: { kind: "artifact", artifactId },
+      contentHash: demoArtifacts[0].contentHash,
+      offset: 0,
+      length: 8,
+    })),
     "workflows.list": [{}],
     "workflows.get": ["side", "compare", "family", "family::one::child", "ai-sdlc", "none"].map((id) => ({ id })),
     "workflows.validateInputs": ["side", "compare", "none"].map((workflowId) => ({ workflowId, vars: {} })),

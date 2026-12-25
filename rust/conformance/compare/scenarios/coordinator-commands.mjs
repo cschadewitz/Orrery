@@ -4,6 +4,7 @@
  */
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { heard } from "../coordinating.mjs";
 import { ask, askWithout, blur, clientOf, idIn, inTurn, issue, MILLISECONDS } from "../command-line.mjs";
 import { everyFeature } from "../features.mjs";
 import { prepare as withCoordinator } from "./coordinator.mjs";
@@ -127,4 +128,5 @@ export async function session(session) {
   }
   const lines = ["ping broken", "coordinator threads", "coordinator chat", "coordinator stop"];
   await ask(session, { args: ["--read-only"] }, lines);
+  session.record("what the agent was told", heard(home));
 }

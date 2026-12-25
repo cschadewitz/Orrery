@@ -7,7 +7,7 @@ export const prepare = asJudges;
 export async function session(session) {
   const named = (agent, more) => ({ provider: { kind: "claude-agent-sdk", agent, model: "haiku", ...more } });
   const judges = await agents(session, named("claude").provider);
-  const { issue, open, status, play, stop, attempt, granted, configure, signIn } = judges;
+  const { asked, issue, open, status, play, stop, attempt, granted, configure, signIn } = judges;
   configure();
   const who = await issue("who");
   await open();
@@ -42,4 +42,6 @@ export async function session(session) {
     signIn(said);
     await attempt(`signed in ${how}`, {}, who);
   }
+  // Two daemons that both cannot start it are the same, and compare nothing.
+  if (asked().length === 0) throw new Error("no judge was ever asked");
 }

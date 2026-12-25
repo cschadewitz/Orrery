@@ -98,7 +98,7 @@ impl LockedJsonlLog<'_> {
 
     /// Cut the file back to `size` bytes.
     pub async fn truncate(&self, size: usize) -> Result<()> {
-        Ok(self.handle.truncate(size as u64).await?)
+        Ok(self.handle.cut(size as u64).await?)
     }
 
     /// Append `text` at the end of the file.
@@ -327,7 +327,7 @@ impl JsonlLogDir {
                 // Prepare completely before touching a torn tail or extending the journal.
                 let serialized = line_of(&record);
                 if end != bytes.len() {
-                    handle.truncate(end as u64).await?;
+                    handle.cut(end as u64).await?;
                 }
                 handle.write_file(serialized).await?;
                 record
