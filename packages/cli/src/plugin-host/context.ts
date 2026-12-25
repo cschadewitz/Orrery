@@ -95,6 +95,7 @@ const RUN_REFUSED: Record<Exclude<keyof RunContext, RunProvided | RunInherited>,
   emitOwned: "async",
   settleDetached: "async",
   syncWorkItems: "async",
+  turnLimit: "value",
 };
 
 const EVENT_READS = ["read", "readTypes", "readRange", "lastSeq", "listRuns"] as const satisfies (keyof EventStore)[];
