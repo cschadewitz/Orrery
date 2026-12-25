@@ -25,6 +25,14 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
 
+## Connections
+
+- A caller that ends only its own side of an HTTP connection still gets its answer. Node hangs up on it.
+- `HTTP/0.9` and `HTTP/2.0` in a request line are refused like any other unknown version.
+- A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
+  goodbye with the code 1014 counts as one that does.
+- More than 60 pings in one write are all answered. The `ws` package hangs up.
+
 ## Where a Node limit is gone
 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.

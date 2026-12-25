@@ -1225,8 +1225,9 @@ blob = "21bba7eb2a93d3a9e68b93236c6e0564e6382416"
 
 [[test]]
 ts = "packages/cli/test/runtime-auth.test.ts"
-state = "todo"
+state = "covered"
 blob = "2b16974f8e23094c8f2d171486558bb4ff8149be"
+note = "The command line stays TypeScript. What it asks of the daemon: `lifecycle`, `startup`, `handshake` and `principals` of compare.mjs, and rust/crates/orrery-auth/tests/it/auth_credentials.rs."
 
 [[test]]
 ts = "packages/cli/test/runtime-launch.test.ts"

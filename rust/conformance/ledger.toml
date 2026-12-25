@@ -551,7 +551,7 @@ stands = "Its subject is the command line, which stays as it is. The daemon's si
 file = "packages/cli/test/runtime-auth.test.ts"
 how = "inside"
 node = 17
-note = "It calls the `serve` command as a function."
+stands = "Most of it is the command line, which stays as it is. What it asks of the daemon: `lifecycle` (its lines, and `hello` without authentication and read-only), `startup` (what it refuses), `handshake` (a call without a token) and `principals` (credentials that are issued while it runs) of `compare.mjs`, `rust/crates/orrery-auth/tests/it/auth_credentials.rs` (the files of the first credential)."
 
 [[suite]]
 file = "packages/cli/test/serve-request-wiring.test.ts"
