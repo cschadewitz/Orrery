@@ -395,6 +395,8 @@ export async function session(session) {
     for (const [what, change] of Object.entries(others)) await moved("rests", what, change);
     await stop();
     started();
+    // Two daemons that both cannot start it are the same, and compare nothing.
+    if (seen.size === 0) throw new Error("no Claude Code was ever started");
   } finally {
     judge.close();
   }
