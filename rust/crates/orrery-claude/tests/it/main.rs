@@ -4,11 +4,16 @@ mod adapter;
 #[cfg(unix)]
 mod attestation;
 mod audit;
+#[cfg(unix)]
+mod caps;
 mod file_checkpoints;
 #[cfg(unix)]
 mod fork;
 #[cfg(unix)]
 mod launch;
+mod live_controls;
+#[cfg(unix)]
+mod live_steer;
 mod questions;
 #[cfg(unix)]
 mod resume;
@@ -18,7 +23,12 @@ mod secrets;
 mod session;
 #[cfg(unix)]
 mod stand;
+#[cfg(unix)]
+mod subagents;
 mod support;
 mod telemetry;
 mod tool_only;
+#[cfg(unix)]
+mod typed_result;
+mod usage;
 mod windows;
