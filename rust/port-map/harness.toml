@@ -1140,6 +1140,30 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 
 [[test]]
+ts = "packages/cli/test/one-off-graph-authoring-2441.test.ts"
+state = "not-needed"
+blob = "2e114ee62a85c9c79017ff81a21a19669126d1e9"
+note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
+
+[[test]]
+ts = "packages/cli/test/one-off-graph-authoring.ts"
+state = "not-needed"
+blob = "9842c9802614a4ba378e51b225f1fd43d9c84a4f"
+note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
+
+[[test]]
+ts = "packages/cli/test/one-off-graph-check.ts"
+state = "not-needed"
+blob = "934f7ce0dc42d2f297f39367923c9d4e859ae163"
+note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
+
+[[test]]
+ts = "packages/cli/test/one-off-graph-tasks.ts"
+state = "not-needed"
+blob = "0e81f0d7eeda6befff7bf905710bda2cfc125127"
+note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
+
+[[test]]
 ts = "packages/cli/test/one-off-start-2444.test.ts"
 state = "ported"
 blob = "9878fac9537cbb1e360bcd2086061fac3ebaf51f"
@@ -1190,7 +1214,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-guard-1856.test.ts"
 state = "not-needed"
-blob = "945be4cbbc92de8d7db6aa7fe66a117e50f314c2"
+blob = "13eae66b4340d6ffd2c40cfbbf77fc064469f746"
 note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
@@ -1596,4 +1620,3 @@ ts = "packages/testing/test/two-daemons.test.ts"
 state = "covered"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
 note = "Runs with the Rust daemon as it is (rust/conformance/ledger.toml)."
-
