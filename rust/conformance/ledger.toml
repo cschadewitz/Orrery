@@ -442,6 +442,15 @@ rust = "passing"
 rust_passed = 8
 
 [[suite]]
+file = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_CODEX_BIN"
+node = 6
+rust = "passing"
+rust_passed = 6
+note = "With a real Claude Code and a real Codex whose models are the suite's stand-ins, on either daemon."
+
+[[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3

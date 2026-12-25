@@ -54,6 +54,8 @@ class Host {
   }
 
   private frame(kind: number, payload: Buffer): void {
+    // Once a test has closed the adapter's input, nothing reads what Claude Code still says as it ends.
+    if (this.adapter.stdin!.writableEnded) return;
     const header = Buffer.alloc(5);
     header.writeUInt32BE(payload.byteLength, 0);
     header.writeUInt8(kind, 4);
