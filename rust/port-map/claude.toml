@@ -451,24 +451,9 @@ state = "todo"
 blob = "f21ca19d8e0b1b70f86bf4ae5cd8dd5f2842b503"
 
 [[test]]
-ts = "packages/agents/test/judged-advice-1151.test.ts"
-state = "todo"
-blob = "1fde47ff092dc3eff643370ee0a2afe12136a878"
-
-[[test]]
 ts = "packages/agents/test/judged-edit-session-701.test.ts"
 state = "todo"
 blob = "ff96a30cc8b36fa22466b5d9e1da65becbbdd0fb"
-
-[[test]]
-ts = "packages/agents/test/judged-lane-702.test.ts"
-state = "todo"
-blob = "e5ffb7d96fbfb4b9896f9b5db553af5f138ff068"
-
-[[test]]
-ts = "packages/agents/test/judged-network-1184.test.ts"
-state = "todo"
-blob = "9ca2313ba99590f5fc9c0b2b1debcb267a6d7711"
 
 [[test]]
 ts = "packages/agents/test/judged-read-session-701.test.ts"
@@ -561,11 +546,6 @@ rust = ["rust/crates/orrery-judge/tests/it/credentials.rs", "rust/crates/orrery-
 ts = "packages/agents/test/review-judge.test.ts"
 state = "todo"
 blob = "2a06e3be98900f912044df3938986095175dfff3"
-
-[[test]]
-ts = "packages/agents/test/saved-judged-rules-701.test.ts"
-state = "todo"
-blob = "7e219a202d230b39a6f2e2c91dca98c50d7069fa"
 
 [[test]]
 ts = "packages/daemon/test/effective-judged-rules-701.test.ts"

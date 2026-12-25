@@ -241,6 +241,11 @@ packages/agents/test/tool-hooks-*.test.ts          GUARDS
 packages/agents/test/verified-targets-*            GUARDS
 packages/agents/test/mcp-title-*                   GUARDS
 packages/agents/test/*claude-sdk*                  CLAUDE
+packages/agents/test/saved-judged-rules-*          GUARDS
+packages/agents/test/judged-lane-*                 GUARDS
+packages/agents/test/judged-network-*              GUARDS
+packages/agents/test/judged-advice-*               GUARDS
+packages/agents/test/sidecar-lock-child.ts         GUARDS
 packages/agents/test/*judge*                       CLAUDE
 packages/agents/test/*codex-exec*                  GUARDS
 packages/agents/test/*codex*                       CODEX
