@@ -104,11 +104,13 @@ export class Snapshots {
 
   /** Whether the copy of `hash` is kept and still on the disk. If so, this is a use of it. */
   async use(hash: string): Promise<boolean> {
-    const entry = this.live(hash);
-    if (!entry) return false;
-    const stats = await lstat(join(this.dir, hash)).catch(() => undefined);
-    if (stats?.isFile() && stats.size === entry.size) return this.used(hash, entry);
-    await this.inTurn(() => this.drop(hash, entry));
+    // Looks again when the same bytes were kept anew meanwhile: that is another entry.
+    for (let entry = this.live(hash); entry; entry = this.live(hash)) {
+      const looked = entry;
+      const stats = await lstat(join(this.dir, hash)).catch(() => undefined);
+      if (!stats?.isFile() || stats.size !== looked.size) await this.inTurn(() => this.drop(hash, looked));
+      else if (this.used(hash, looked)) return true;
+    }
     return false;
   }
 
