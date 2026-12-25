@@ -16,3 +16,19 @@ indexmap.workspace = true
 orrery-schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+async-trait.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+orrery-base.workspace = true
+orrery-js.workspace = true
+p256.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+orrery-vectors.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
