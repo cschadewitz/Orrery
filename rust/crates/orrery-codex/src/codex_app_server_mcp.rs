@@ -202,7 +202,7 @@ mod tests {
     use super::*;
 
     fn failed(error: OrreryError) -> Answer {
-        let details = error.details().map(|details| orrery_js::json::stringify(details));
+        let details = error.details().map(orrery_js::json::stringify);
         Answer::error(Some(error.code().as_str()), error.message(), details.as_deref())
     }
 
