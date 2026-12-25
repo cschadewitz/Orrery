@@ -49,6 +49,7 @@ error_codes! {
     ExpressionEval => "EXPRESSION_EVAL",
     ArtifactMissing => "ARTIFACT_MISSING",
     ArtifactInvalid => "ARTIFACT_INVALID",
+    FileChanged => "FILE_CHANGED",
     AgentHostNotFound => "AGENT_HOST_NOT_FOUND",
     AgentNotFound => "AGENT_NOT_FOUND",
     AgentTransport => "AGENT_TRANSPORT",

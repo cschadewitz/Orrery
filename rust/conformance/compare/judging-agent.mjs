@@ -55,6 +55,21 @@ const TURNS = {
 };
 export const TURNING = Object.keys(TURNS).map((name) => `turn-${name}`);
 
+/** One JSON message for each line of the output, and the answers to those that are requests. */
+export function connection() {
+  const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  const waiting = new Map();
+  let count = 0;
+  /** Send a request that `make` writes, and wait for its answer. */
+  const request = (make) =>
+    new Promise((resolve) => {
+      const id = `ask-${++count}`;
+      waiting.set(id, resolve);
+      send(make(id));
+    });
+  return { send, request, waiting };
+}
+
 function serve(dir) {
   const claude = process.argv.includes("--output-format");
   const like = process.env.JUDGING;
@@ -70,17 +85,7 @@ function serve(dir) {
     variables: Object.keys(process.env).sort(),
   });
   if (like === "dies") process.exit(3);
-  const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
-
-  const waiting = new Map();
-  let count = 0;
-  /** Send a request that `make` writes, and wait for its answer. */
-  const request = (make) =>
-    new Promise((resolve) => {
-      const id = `ask-${++count}`;
-      waiting.set(id, resolve);
-      send(make(id));
-    });
+  const { send, request, waiting } = connection();
 
   /** Until the agent that is started now, for the next question, is ready for it. */
   const next = async () => {
@@ -184,7 +189,8 @@ function overAcp({ send, request, waiting, note, judge, like }) {
   });
 }
 
-function asClaudeCode({ send, request, waiting, note, judge, like, next }) {
+/** Claude Code on such a connection. It has `judge(turn, prompt)` answer, and `turn` do what a session of it can. */
+export function asClaudeCode({ send, request, waiting, note, judge, like, next }) {
   const ids = { session_id: "stand-in-session" };
   let hooks = {};
   let uuid = 0;
@@ -219,6 +225,20 @@ function asClaudeCode({ send, request, waiting, note, judge, like, next }) {
     await control({ subtype: "can_use_tool", tool_name: name, input, tool_use_id: "t1" });
   };
   const turn = {
+    ids,
+    content: say,
+    control,
+    /** The callbacks for an event with a tool of this name. */
+    hooks: (event, tool) =>
+      (hooks[event] ?? [])
+        .filter(({ matcher }) => !matcher || new RegExp(`^(?:${matcher})$`).test(tool))
+        .flatMap(({ hookCallbackIds }) => hookCallbackIds),
+    /** What a tool gave back. */
+    gave: (tool_use_id, content, is_error) =>
+      send({
+        ...{ type: "user", ...ids, uuid: `u${++uuid}`, parent_tool_use_id: null },
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id, content, is_error }] },
+      }),
     say: (text) => say([{ type: "text", text }]),
     think: (thinking) => say([{ type: "thinking", thinking, signature: "s" }]),
     note: () => send({ type: "system", subtype: "status", status: null, uuid: `s${++uuid}`, ...ids }),
