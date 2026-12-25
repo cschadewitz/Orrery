@@ -1840,6 +1840,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       readOnly: !ctx.control,
       draining: () => maintenance.admissionClosed(),
       current: (invocation) => current(invocation).principal,
+      isPage: (invocation) => principalOf(invocation)?.meta.transport === "dashboard",
       answers: (name) => Object.hasOwn(methods, name),
       // The caller's own read, through the guarded table: the operation check, the scope filter
       // and the recount are the guard's, as they are for a direct call.

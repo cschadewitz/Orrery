@@ -28,6 +28,7 @@ import {
 } from "@orrery/engine";
 import {
   OPERATOR_QUESTION_IN_APP,
+  hostReadingMethodsOf,
   OPERATOR_ROW_BYTES,
   ProtocolFault,
   displayStatusForRun,
@@ -177,6 +178,7 @@ export class OperatorReadModel {
     const p = await this.principal();
     const all = this.options.operations(p);
     const held = [...p.permissions].filter((x) => holds(p, x));
+    const hostReadings = hostReadingMethodsOf(all);
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
@@ -189,6 +191,7 @@ export class OperatorReadModel {
       // A complete legacy set for clients before 2.37, and the full set beside it (#1378).
       operations: legacyOperations(all),
       allOperations: all,
+      ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       asOf: this.stamp(),
       collections: Object.keys(this.options.collections).filter(
         (c) =>

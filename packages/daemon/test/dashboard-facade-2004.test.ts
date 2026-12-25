@@ -483,7 +483,28 @@ describe("dashboard.overview: the host part", () => {
     const host = hostOf(await f.full());
     expect(OperatorHostResourcesResultSchema.safeParse(host).success).toBe(true);
     expect(host).toMatchObject({ daemonInstanceId: identity.instanceId, sequence: 1 });
-    expect(f.calls.find(([name]) => name === "operator.hostResources")![1]).toEqual({ target: identity });
+    expect(f.calls.find(([name]) => name === "operator.hostResources")![1]).toEqual({
+      target: identity,
+      protocol: PROTOCOL_VERSION,
+    });
+  });
+
+  it("sends a Windows machine's CPU and memory to its own page, and to a hub that reads them (#1819)", async () => {
+    const f = facade();
+    f.state.sample = () => hostResourceFixture("windows");
+    const older = await f.full();
+    expect(hostOf(older).cpu).toMatchObject({ status: "unsupported", reason: "unsupported-platform" });
+    expect(hostOf(older).capabilities).toEqual(["storage"]);
+    const hub = (await f.table[DASHBOARD_OVERVIEW_METHOD]!.handle(
+      { protocol: PROTOCOL_VERSION },
+      invocation,
+    )) as DashboardOverviewFullPacket;
+    expect(hostOf(hub).memory).toMatchObject({ status: "available", value: { freeBytes: null } });
+    // What each is told differs, so neither may answer the other's `since`.
+    expect(hub.revision).not.toBe(older.revision);
+    f.source.isPage = () => true;
+    expect(hostOf(await f.full()).cpu).toMatchObject({ status: "available", source: "node-os-cpus" });
+    expect(f.made("operator.hostResources")).toBe(1);
   });
 
   it("never relays workstream counts", async () => {

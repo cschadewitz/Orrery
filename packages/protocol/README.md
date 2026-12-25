@@ -91,6 +91,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 4), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
 | 2.198 | the pictures and files of a run on a paired phone, behind the `mobile-companion` and `remote-files` flags together: `mobile.fileStat` and `mobile.filePiece` (pieces of at most 256 KiB, each of exactly the version its hash names) for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional `files` on the run of `mobile.run` and on `mobile.attention` items (#2548). 2.195-2.197 are assigned to other changes |
 | 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
+| 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -506,7 +507,8 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; fileFields?: string[]; store? }
+          sessionSlots?; deployment?; admitFields?: string[]; fileFields?: string[];
+          hostReadingMethods?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -514,8 +516,11 @@ daemon-wide agent session cap, sessions open and steps queued, present when the 
 the agent methods; `deployment` (2.2, #879) names the managed server updater that launched
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
-#339) is the store's metadata backend and whether the app may switch it; `fileFields` (2.199, #2545)
-lists the optional `files.stat` parameters the daemon takes, present when it serves that method.
+#339) is the store's metadata backend and whether the app may switch it;
+`fileFields` (2.199, #2545) lists the optional `files.stat` parameters the daemon takes, present when
+it serves that method;
+`hostReadingMethods` (2.200, #1819) lists which of `operator.hostResources` and
+`dashboard.overview` take the optional `protocol`, for a caller that may call them.
 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
@@ -2099,7 +2104,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 operator.discover    params: {}
                      result: { target; protocol; orreryVersion; principalId; authentication: "credential";
                                scope: { runs; workflows; permissions; allPermissions? }; operations: string[];
-                               collections: string[]; asOf }
+                               collections: string[]; hostReadingMethods?: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
                                requestId?; status?; planId?; itemId?; cursor?;
                                limit = 50 }                                   // limit at most 100
@@ -2117,7 +2122,7 @@ operator.preflight   params: { target; purpose: "request" | "workflow"; workflow
 operator.artifact    params: { target; runId; artifactId; maxBytes = 16384 }  // at most 16 KiB
                      result: { target; artifact: OperatorRow; text?;
                                omitted?: "binary" | "tooLarge" | "sensitive"; asOf }
-operator.hostResources params: { target }
+operator.hostResources params: { target; protocol? }  // protocol: only if hostReadingMethods lists it
                      result: the host-resource snapshot
 ```
 
@@ -2228,7 +2233,7 @@ dashboard.session    params: {}
                      result: packet "session"  — data: { protocol; mode: "read-only";
                                role: "standalone" | "hub"; scope; sections; limits;
                                credentialExpiresAt? }
-dashboard.overview   params: { since? }
+dashboard.overview   params: { since?; protocol? }  // protocol: for a hub, only if hostReadingMethods lists it
                      result: packet "overview" — data: { daemon; runs; attention; sessions;
                                agents; host }, or { unchanged: true } when `since` is
                                the current revision
@@ -2266,7 +2271,7 @@ Each section of the overview carries its own state, and a missing value is never
 | `attention` | `runs.read` | `waiting` | `inputs.list` |
 | `sessions` | none | `inUse`, `cap?`, `queued` | `hello.sessionSlots` |
 | `agents` | `agents.read` | a count per health state and their `total` | `agents.list` |
-| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts | `operator.hostResources` |
+| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts, in the shape `protocol` reads; the dashboard's own page is always sent the current one | `operator.hostResources` |
 
 The daemon makes each of those reads as the caller, through the same guard, so a count is
 never larger than the one the caller could read directly, and a section the caller may not

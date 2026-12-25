@@ -52,6 +52,12 @@ export const OperatorDiscoverySchema = readingLegacyVersion(
      * reads it through `discoveredOperations`, which falls back to `operations`.
      */
     allOperations: z.array(z.string().max(80)).max(256).optional(),
+    /**
+     * Those of them that take the optional `protocol` parameter naming the protocol the caller reads
+     * the host snapshot in, as `hello.hostReadingMethods` lists them (2.200, #1819). Absent from a
+     * daemon without the parameter, which refuses it.
+     */
+    hostReadingMethods: z.array(z.string().max(80)).max(20).optional(),
     collections: z.array(z.string().max(80)).max(20),
     asOf: z.iso.datetime(),
   }),
