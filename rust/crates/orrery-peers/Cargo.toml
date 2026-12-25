@@ -21,12 +21,17 @@ serde_json.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures-util.workspace = true
+indexmap.workspace = true
 orrery-base.workspace = true
+orrery-contracts.workspace = true
 orrery-core.workspace = true
+orrery-guards.workspace = true
 orrery-js.workspace = true
+orrery-mcp.workspace = true
 orrery-model.workspace = true
 orrery-run.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
+orrery-sys.workspace = true
 serde.workspace = true
 tokio.workspace = true
