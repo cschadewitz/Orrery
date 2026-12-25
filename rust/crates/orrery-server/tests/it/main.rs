@@ -1,5 +1,6 @@
 //! The server over real sockets, as `packages/daemon/test` drives the TypeScript one.
 
+mod activations;
 mod admission_execution_projection;
 mod admission_execution_routes;
 mod asking_agent;
@@ -62,6 +63,9 @@ mod runtime_maintenance_renewal;
 mod runtime_work;
 mod save_judged_rule;
 mod secrets;
+// Its `ssh` is a script.
+#[cfg(unix)]
+mod secrets_over_ssh;
 mod security_artifact_references;
 mod security_configuration_boundary;
 mod security_deployment;
@@ -88,6 +92,7 @@ mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
 mod watched_stores;
+mod workflow_methods;
 mod workspace_app;
 mod world;
 

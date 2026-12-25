@@ -13,6 +13,7 @@ pub mod environment;
 #[cfg(target_os = "linux")]
 pub mod holder;
 pub mod http;
+mod http_watch;
 pub mod outcome;
 #[cfg(target_os = "linux")]
 pub mod pid_namespace;

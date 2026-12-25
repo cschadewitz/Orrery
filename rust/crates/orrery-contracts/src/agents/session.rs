@@ -75,6 +75,12 @@ impl TurnResult {
     }
 }
 
+/// What the model is told when a person sends guidance into its turn (#1174): the same words on every
+/// route, and at the next prompt for what no turn took.
+pub fn person_guidance(text: &str) -> String {
+    format!("A person sent you this guidance while you work: {text}")
+}
+
 /// Where a person's guidance sent into a running turn went (#1174).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

@@ -18,7 +18,7 @@ use orrery_auth::errors::auth_forbidden;
 use orrery_auth::guard::Authorizer;
 use orrery_auth::principal::{Permission, holds};
 use orrery_auth::resources::RunAccessKind;
-use orrery_base::{AsyncLocal, ErrorCode, Json, OrreryError, Promise, Result, Subscription, finish, spawn};
+use orrery_base::{AsyncLocal, ErrorCode, Json, OrreryError, Promise, Result, Subscription, finish, next_turn, spawn};
 use orrery_js::json;
 use orrery_model::admission_retry::{RetryAuthority, RetryOptions, RetryResult};
 use orrery_model::continuation_admission::{
@@ -423,7 +423,8 @@ impl ContinuationAdmissionModel {
 
     /// Wait during orderly daemon shutdown; admission and reconciliation never await settlement.
     pub async fn drain(&self) {
-        finish(async {}).await;
+        // What was admitted just now starts its attachment in the next turn.
+        next_turn().await;
         self.continuations.0.tasks.settle().await;
     }
 
