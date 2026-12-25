@@ -1,7 +1,7 @@
 /**
  * Which paths of a run's workspace may be listed (#2544), the same set over every way there is: this
- * machine, this machine as macOS does it, an SSH host's `python3` helper, and SFTP against the local
- * server fixture. Real files, links, FIFOs and hard links; nothing is opened for reading.
+ * machine and an SSH host's `python3` helper. Real files, links, FIFOs and hard links; nothing is
+ * opened for reading. A host that serves no file lists none.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -49,20 +49,12 @@ function sshHost(options: SshHostOptions): SshHost {
 
 type Look = (request: WorkspaceLookRequest) => Promise<WorkspaceLook>;
 
-const ways: { name: string; hardLinks: boolean; look: () => Look }[] = [
-  ...(process.platform === "linux"
-    ? [{ name: "this machine", hardLinks: true, look: () => localFileSystem.workspace!.look! }]
-    : []),
-  {
-    name: "this machine, as macOS does it",
-    hardLinks: true,
-    look: () => (request) => lookAtWorkspaceFiles(request, "darwin"),
-  },
+const ways: { name: string; look: () => Look }[] = [
+  ...(process.platform === "linux" ? [{ name: "this machine", look: () => localFileSystem.workspace!.look! }] : []),
   ...(process.platform === "linux"
     ? [
         {
           name: "an SSH host's helper",
-          hardLinks: true,
           look: () =>
             sshHost({
               sftp: false,
@@ -72,16 +64,6 @@ const ways: { name: string; hardLinks: boolean; look: () => Look }[] = [
         },
       ]
     : []),
-  {
-    name: "SFTP",
-    hardLinks: false,
-    look: () =>
-      sshHost({
-        ownedHelper: false,
-        openSftpChannel: () =>
-          spawn(process.execPath, ["--import", "tsx", server], { stdio: ["pipe", "pipe", "pipe"] }),
-      }).fs.workspace!.look!,
-  },
 ];
 
 const request = (paths: string[], more: Partial<WorkspaceLookRequest> = {}): WorkspaceLookRequest => ({
@@ -92,7 +74,7 @@ const request = (paths: string[], more: Partial<WorkspaceLookRequest> = {}): Wor
   ...more,
 });
 
-describe.each(ways)("a look at the files of a workspace: $name", ({ look, hardLinks }) => {
+describe.each(ways)("a look at the files of a workspace: $name", ({ look }) => {
   it("answers each path in order with where it really is, its size and when it changed", async () => {
     await symlink("src", p("ws", "dir-link"));
     await utimes(p("ws", "a.txt"), 1_700_000_000, 1_700_000_000);
@@ -142,7 +124,7 @@ describe.each(ways)("a look at the files of a workspace: $name", ({ look, hardLi
     });
   });
 
-  it.runIf(hardLinks)("leaves out a hard link to a refused file, and not another hard link in the batch", async () => {
+  it("leaves out a hard link to a refused file, and not another hard link in the batch", async () => {
     await mkdir(p("store"));
     await writeFile(p("store", "record"), "SECRET");
     await link(p("store", "record"), p("ws", "harmless.txt"));
@@ -171,7 +153,23 @@ describe.each(ways)("a look at the files of a workspace: $name", ({ look, hardLi
 
   it.skipIf(process.getuid?.() === 0)("leaves out a file this account may not read", async () => {
     await chmod(p("ws", "a.txt"), 0);
-    // SFTP is not asked: it learns that when the file is opened.
-    if (hardLinks) expect(await look()(request(["a.txt"]))).toEqual({ outcome: "looked", files: [undefined] });
+    expect(await look()(request(["a.txt"]))).toEqual({ outcome: "looked", files: [undefined] });
+  });
+});
+
+describe("a host that serves no file of a workspace", () => {
+  const sftpOnly = () =>
+    sshHost({
+      ownedHelper: false,
+      openSftpChannel: () => spawn(process.execPath, ["--import", "tsx", server], { stdio: ["pipe", "pipe", "pipe"] }),
+    }).fs.workspace!.look!;
+  it.each<[string, () => Look]>([
+    ["macOS", () => (what) => lookAtWorkspaceFiles(what, "darwin")],
+    ["Windows", () => (what) => lookAtWorkspaceFiles(what, "win32")],
+    ["SSH without the helper", sftpOnly],
+  ])("lists none, whatever the paths: %s", async (_, look) => {
+    const unsupported = { outcome: "unsupported", detail: expect.any(String) };
+    expect(await look()(request(["a.txt", "nothing", "../outside/secret.txt"]))).toEqual(unsupported);
+    expect(await look()(request(["a.txt"], { root: p("nowhere") }))).toEqual(unsupported);
   });
 });

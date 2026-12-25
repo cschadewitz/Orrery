@@ -895,8 +895,7 @@ go on at the next offset.
 - **Asking again** (2.199, #2545). A caller that has a version sends its hash as `knownHash`. While the
   daemon would send that very version, protected values as they are now, the answer is `unchanged` and
   repeats the hash; in any other case it is what it would have been without `knownHash`. For a file in a
-  run's workspace that takes no copy where the host can tell that the file did not change (its
-  identity, size and times); over SFTP it is copied to find out. Only a daemon that lists `knownHash`
+  run's workspace that takes no copy while its identity, size and times are what they were. Only a daemon that lists `knownHash`
   in `hello.fileFields` takes it: another refuses the call as invalid.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
   artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is

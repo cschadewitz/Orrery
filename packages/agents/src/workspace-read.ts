@@ -4,7 +4,7 @@
  * `hosts/ssh-workspace-read.ts` is the same for an SSH host.
  *
  * The caller names a file, and a name can be pointed somewhere else at any moment, so no decision
- * here rests on one that was looked at earlier. On Linux:
+ * here rests on one that was looked at earlier:
  *
  * - The workspace's folder is opened first. When it is not there the answer is `gone`, whatever the
  *   path was.
@@ -16,10 +16,12 @@
  * - That same file, not its name, is then opened for reading and copied.
  *
  * So a link swapped at any point changes nothing after the lookup, and before it only what is
- * found, which is then judged. macOS and Windows have no such lookup in Node. There the file is
- * bound and opened as Orrery's own file executor does it (`owned-fs-io.ts`), and the path must still
- * lead to the open file afterwards. A folder that is swapped for a link and swapped back within
- * that instant is not seen: that is the residual there. This path is tested on Linux only.
+ * found, which is then judged.
+ *
+ * **Linux only.** macOS and Windows have no such lookup in Node: there a file can be opened by its
+ * path only, and a folder swapped for a link and back within the open would not be seen. No file is
+ * served on a check that can be passed that way, so on any other system every path is `unsupported`,
+ * before anything is looked at, until there is a native lookup that binds the file there.
  *
  * A copy is of one version. The file's size and times are read before and after, and must be the
  * same. A time says something only once the clock has moved past it, so a file changed a moment ago
@@ -29,10 +31,8 @@
  */
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, readlink, realpath, stat, type FileHandle } from "node:fs/promises";
-import { basename, dirname, isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
+import { basename, dirname, posix, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { bindOwnedFs, openBoundForRead, OwnedFsNotDispatched, stillBound } from "./owned-fs-io.js";
-import { physicalPathOf } from "./permissions.js";
 import type { WorkspaceChanges, WorkspaceChangesRequest } from "./workspace-changes.js";
 import type { WorkspaceLook, WorkspaceLookRequest } from "./workspace-look.js";
 
@@ -50,8 +50,6 @@ export type WorkspaceRefusal =
   | "unreadable"
   /** The path came to lead elsewhere while it was opened. */
   | "swapped"
-  /** A name Windows gives a meaning of its own. */
-  | "unsafe-name"
   /** Another daemon ran the step, and does not serve it (#2543). */
   | "remote";
 
@@ -76,15 +74,10 @@ export type WorkspaceCopy =
   | {
       outcome: "copied";
       size: number;
-      /** Device, inode, size, and times in ns. Absent where the host does not report all of them. */
-      version?: string | undefined;
+      /** Device, inode, size, and times in ns. */
+      version: string;
       /** Where the file is, relative to the workspace, with links followed and `/` between names. */
       path: string;
-      /**
-       * True when containment was decided on the open file. False where only its path could be
-       * checked, before and after (`hosts/ssh-workspace-read.ts` has what that leaves open).
-       */
-      bound: boolean;
       /** Another daemon sent it with its run's protected values taken out (#2543). */
       redacted?: true;
     }
@@ -97,7 +90,10 @@ export type WorkspaceCopy =
   | { outcome: "gone" }
   /** Another daemon ran the step and does not send the file (#2543); `detail` says why. */
   | { outcome: "withheld"; reason: "protected" | "tooLarge"; detail: string }
-  /** This host cannot do it for any path; `detail` says why, and says nothing about the path. */
+  /**
+   * This host cannot show for any path that what it opens is in the workspace, so it opens none.
+   * `detail` says why, and says nothing about the path.
+   */
   | { outcome: "unsupported"; detail: string };
 
 export interface WorkspaceReads {
@@ -116,9 +112,9 @@ export interface WorkspaceReads {
 export interface WorkspaceReadSeam {
   /** The workspace is open, and the file has not been looked up. */
   beforeLookup?(): void | Promise<void>;
-  /** The file is found (on Linux) or open (elsewhere), and has not been judged. */
+  /** The file is found, and has not been judged. */
   found?(): void | Promise<void>;
-  /** Uses another platform's way on this one. */
+  /** Answers as on another platform. */
   platform?: NodeJS.Platform;
   /** How many entries `refuse` folders may hold together before a hard link is not looked for. */
   scanLimit?: number;
@@ -147,51 +143,20 @@ const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)
 const idOf = (stats: BigIntStats): string => `${stats.dev}:${stats.ino}`;
 const versionOf = (s: BigIntStats): string => `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
 
-/** Names Windows opens as a device whatever folder they are in, with or without an extension. */
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])\s*(?:\..*)?$/i;
-
-/**
- * `path` relative to `root` as Windows would read it, or undefined when it is outside or anything
- * in it could mean something else than a file of that name in that folder: a network or device
- * path, a drive's own current folder, an alternate data stream, a device name, or a name ending in
- * a dot or space, which Windows drops.
- */
-export function windowsWorkspacePath(root: string, path: string): string | undefined {
-  const written = path.replaceAll("/", "\\");
-  const absolute = /^[A-Za-z]:\\/.test(written);
-  const names = (absolute ? written.slice(3) : written).split("\\");
-  if (!absolute && written.startsWith("\\")) return undefined;
-  for (const name of names) {
-    if (name === "" || name === "." || name === "..") continue;
-    if (/[<>:"|?*]/.test(name) || /[. ]$/.test(name) || WINDOWS_DEVICE.test(name)) return undefined;
-  }
-  if (!absolute && climbs(win32.normalize(written), "\\")) return undefined;
-  return inside(win32, win32.resolve(root), win32.resolve(root, written));
-}
-
-/** Whether Windows opens `root` as a folder of a local drive: `C:\\…`, not a network or device path. */
-export const isWindowsDrivePath = (root: string): boolean => /^[A-Za-z]:[\\/]/.test(root);
-
 /** `path` relative to one of `roots` (the folder as recorded, and as the host resolves it), or undefined. */
 export function posixWorkspacePath(roots: readonly string[], path: string): string | undefined {
   if (!posix.isAbsolute(path)) {
     const name = posix.normalize(path);
-    return climbs(name, "/") ? undefined : name;
+    return climbs(name) ? undefined : name;
   }
   for (const root of roots) {
-    const name = inside(posix, posix.normalize(root), posix.normalize(path));
-    if (name !== undefined) return name;
+    const name = posix.relative(posix.normalize(root), posix.normalize(path));
+    if (!climbs(name)) return name || ".";
   }
   return undefined;
 }
 
-const climbs = (path: string, separator: string): boolean => path === ".." || path.startsWith(`..${separator}`);
-
-/** `path` relative to `root` when it is that folder or below it. Both are absolute and normalized. */
-function inside(paths: typeof posix, root: string, path: string): string | undefined {
-  const name = paths.relative(root, path);
-  return climbs(name, paths.sep) || paths.isAbsolute(name) ? undefined : name || ".";
-}
+const climbs = (path: string): boolean => path === ".." || path.startsWith("../");
 
 /** A file that was found, and what it was judged by. Paths are the kernel's, as bytes. */
 interface Found {
@@ -212,12 +177,9 @@ export async function copyWorkspaceFile(
     return handle;
   };
   try {
-    const platform = seam.platform ?? process.platform;
-    const { file, root, real } =
-      platform === "linux"
-        ? await findOnLinux(request, keep, seam)
-        : await findElsewhere(request, keep, seam, platform);
-    const path = pathIn(root, real).toString("utf8").replaceAll(sep, "/");
+    onlyOnLinux(seam.platform);
+    const { file, root, real } = await find(request, keep, seam);
+    const path = pathIn(root, real).toString("utf8");
     const stats = await settled(file);
     const version = versionOf(stats);
     // A hard link made since would have moved the change time, so a known version needs no second look.
@@ -238,7 +200,7 @@ export async function copyWorkspaceFile(
       await write(buffer.subarray(0, bytesRead));
     }
     if (copied !== size || versionOf(await file.stat({ bigint: true })) !== version) return { outcome: "changed" };
-    return { outcome: "copied", size, version, path, bound: true };
+    return { outcome: "copied", size, version, path };
   } catch (error) {
     if (error instanceof Refused) return { outcome: "refused", reason: error.reason };
     if (error instanceof Gone) return { outcome: "gone" };
@@ -272,13 +234,21 @@ function lookupRefusal(error: unknown): Refused {
   }
 }
 
+/** Throws on any other system, before anything is looked at. */
+export function onlyOnLinux(platform: NodeJS.Platform = process.platform): void {
+  if (platform !== "linux")
+    throw new Unsupported(
+      "files of a workspace are read only on Linux, where the file opened can be shown to be in it",
+    );
+}
+
 /** The workspace's folder, open, and the name the kernel answers for it through. */
 export interface OpenFolder {
   asked: string;
   at: string;
 }
 
-export async function openFolderOnLinux(
+export async function openFolder(
   request: Pick<WorkspaceCopyRequest, "root" | "rootMayBeLink">,
   keep: Keep,
 ): Promise<OpenFolder> {
@@ -295,7 +265,7 @@ export async function openFolderOnLinux(
 }
 
 /** The ordinary file `path` leads to from the open folder, found and shown to be in it, not opened. */
-export async function locateOnLinux(
+export async function locate(
   folder: OpenFolder,
   path: string,
   keep: Keep,
@@ -323,9 +293,9 @@ export async function locateOnLinux(
   return { root: rootNow, real, stats, at };
 }
 
-async function findOnLinux(request: WorkspaceCopyRequest, keep: Keep, seam: WorkspaceReadSeam): Promise<Found> {
-  const folder = await openFolderOnLinux(request, keep);
-  const { root, real, stats, at } = await locateOnLinux(folder, request.path, keep, seam);
+async function find(request: WorkspaceCopyRequest, keep: Keep, seam: WorkspaceReadSeam): Promise<Found> {
+  const folder = await openFolder(request, keep);
+  const { root, real, stats, at } = await locate(folder, request.path, keep, seam);
   const file = await keep(open(at, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY)).catch(
     (error: unknown) => {
       throw lookupRefusal(error);
@@ -333,64 +303,6 @@ async function findOnLinux(request: WorkspaceCopyRequest, keep: Keep, seam: Work
   );
   if (idOf(await file.stat({ bigint: true })) !== idOf(stats)) throw new Refused("swapped");
   return { file, root, real };
-}
-
-/** The workspace's folder with links followed, where the kernel is not asked. */
-export async function folderElsewhere(
-  request: Pick<WorkspaceCopyRequest, "root" | "rootMayBeLink">,
-  platform: NodeJS.Platform,
-): Promise<string> {
-  if (platform === "win32" && !isWindowsDrivePath(request.root))
-    throw new Unsupported("a workspace on Windows is read only from a folder of a local drive");
-  const here = await (request.rootMayBeLink ? stat : lstat)(request.root).catch((error: unknown) => {
-    if (codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR") throw new Gone();
-    throw error;
-  });
-  const root = physicalPathOf(request.root);
-  if (!here.isDirectory() || root === undefined) throw new Gone();
-  return root;
-}
-
-/** Where `asked` leads to now, by name, when that is inside `root`. */
-export function placeElsewhere(
-  folder: string,
-  root: string,
-  asked: string,
-  platform: NodeJS.Platform,
-): { path: string; real: string } {
-  let name: string | undefined;
-  if (platform === "win32") {
-    name = windowsWorkspacePath(folder, asked) ?? windowsWorkspacePath(root, asked);
-    if (name === undefined) throw new Refused("unsafe-name");
-  } else name = posixWorkspacePath([folder, root], asked);
-  if (name === undefined) throw new Refused("outside");
-  const path = resolve(root, name);
-  const real = physicalPathOf(path);
-  if (real === undefined) throw new Refused("missing");
-  const rest = relative(root, real);
-  if (rest === "" || climbs(rest, sep) || isAbsolute(rest)) throw new Refused("outside");
-  return { path, real };
-}
-
-async function findElsewhere(
-  request: WorkspaceCopyRequest,
-  keep: Keep,
-  seam: WorkspaceReadSeam,
-  platform: NodeJS.Platform,
-): Promise<Found> {
-  const root = await folderElsewhere(request, platform);
-  await seam.beforeLookup?.();
-  const { path, real } = placeElsewhere(request.root, root, request.path, platform);
-  const binding = bindOwnedFs(real);
-  if (!binding) throw new Refused("not-a-file");
-  if (!binding.exists) throw new Refused("missing");
-  const file = await keep(openBoundForRead(binding)).catch((error: unknown) => {
-    if (error instanceof OwnedFsNotDispatched) throw new Refused("swapped");
-    throw new Refused("unreadable");
-  });
-  await seam.found?.();
-  if (!stillBound(path, binding) || physicalPathOf(request.root) !== root) throw new Refused("swapped");
-  return { file, root: Buffer.from(root), real: Buffer.from(real) };
 }
 
 const SEPARATOR = Buffer.from(sep);

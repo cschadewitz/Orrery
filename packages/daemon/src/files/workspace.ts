@@ -14,7 +14,8 @@
  * **One version.** The file is copied whole into a private folder (`snapshots.ts`), and every piece is
  * read from that copy. Which copies a ref may be sent is kept here, beside the ref: run, step, host,
  * folder and path. So a copy made for one run is not reached through another run's ref, though the
- * bytes and their hash be the same. A ref whose copy has gone is looked at again like a new one.
+ * bytes and their hash be the same. A ref whose copy has gone is looked at again like a new one, also
+ * when what was prepared from that copy is still in memory: no version outlives its copy.
  *
  * **A file that is written again and again** (#2545) is copied for one look at a time, however many
  * ask: those that come meanwhile share the next look. Of the versions that are not the newest any
@@ -93,11 +94,10 @@ export interface Folder {
 interface Version {
   /** Hash of the file as it was copied. */
   raw: string;
-  /** What the host reports of that version; absent where it cannot. */
-  identity?: string | undefined;
+  /** What the host reports of that version. */
+  identity: string;
   /** Relative to the workspace, links followed. */
   path: string;
-  bound: boolean;
   /** Protected values were taken out where it was copied from. */
   redacted?: true;
   /**
@@ -118,8 +118,6 @@ class Refused extends Error {
   }
 }
 
-const NOT_BOUND = "read by path over SFTP: not shown to be the file that was checked";
-
 export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"workspace"> {
   /** By ref, newest version last; the refs in the order they were last used. */
   const versions = new Map<string, Version[]>();
@@ -133,7 +131,6 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     // The identity is the latest: the same bytes may have been written again.
     const newest: Version = Object.assign(same ?? { ...found, usedAt: 0 }, {
       identity: found.identity,
-      bound: found.bound,
       usedAt: Date.now(),
     });
     const old = known.filter((v) => v !== same).sort((a, b) => a.usedAt - b.usedAt);
@@ -245,15 +242,17 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         version = found.version;
       }
       version.usedAt = Date.now();
-      options.copies.use(version.raw);
-      const { path, bound } = version;
+      const { path } = version;
+      const note = folder.elsewhere?.note;
+      const noted = note === undefined ? {} : { reason: note };
       // Told before its copy is read: how it is sent under what is protected now is known.
       if (
         knownHash !== undefined &&
         version.sent.get((await whatIsProtected(source, ref.runId)).digest) === knownHash
       ) {
-        const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
-        await record({ outcome: "served", path, contentHash: knownHash, ...(reason ? { reason } : {}) });
+        // Kept for the next time, so that the host need not give the file again to tell the same.
+        await options.copies.use(version.raw);
+        await record({ outcome: "served", path, contentHash: knownHash, ...noted });
         return { unchanged: knownHash };
       }
       const found = await prepared(ref, key, version, options.copies);
@@ -262,10 +261,9 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
         else {
           const { contentHash } = found.file;
           // A piece of another version is refused (`FilesModel.read`), and the caller is told which there is.
-          const reason = folder.elsewhere?.note ?? (bound ? undefined : NOT_BOUND);
           await record(
             wanted === undefined || wanted === contentHash
-              ? { outcome: "served", path, contentHash, ...(reason ? { reason } : {}) }
+              ? { outcome: "served", path, contentHash, ...noted }
               : { outcome: "failed", path, contentHash, reason: "FILE_CHANGED" },
           );
         }
@@ -287,6 +285,11 @@ export function workspaceFiles(source: WorkspaceFileSource): FileResolver<"works
     let current = await whatIsProtected(source, ref.runId);
     for (;;) {
       const { needles, digest } = current;
+      // Also for a body that is held ready, which is sent only as long as its copy is kept.
+      if (!(await copies.use(version.raw))) {
+        source.prepared.forget(key);
+        return undefined;
+      }
       const body = await source.prepared
         .get(preparedKey(key, version.raw), digest, async () => {
           const bytes = await copies.read(version.raw);

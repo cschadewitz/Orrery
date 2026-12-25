@@ -1,8 +1,8 @@
 /**
  * Reading one file of a run's workspace, contained in it (#2539), the same set over every way there
- * is: this machine, this machine as macOS does it, an SSH host's `python3` helper, SFTP against the
- * local server fixture, and a real sshd where there is one. Real files, links, FIFOs and devices;
- * a race is made to happen by acting inside the open.
+ * is: this machine, an SSH host's `python3` helper, and a real sshd where there is one. Real files,
+ * links, FIFOs and devices; a race is made to happen by acting inside the open. Where what was opened
+ * cannot be shown to be in the workspace, over SFTP and on macOS and Windows, nothing is opened.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -32,7 +32,6 @@ import {
   localFileSystem,
   posixWorkspacePath,
   SshHost,
-  windowsWorkspacePath,
   type SshHostOptions,
   type WorkspaceCopy,
   type WorkspaceCopyRequest,
@@ -75,16 +74,6 @@ function sshHost(options: SshHostOptions, spec: Record<string, unknown> = {}): S
   return host;
 }
 
-const sftpHost = (env: Record<string, string> = {}) =>
-  sshHost({
-    ownedHelper: false,
-    openSftpChannel: () =>
-      spawn(process.execPath, ["--import", "tsx", server], {
-        stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env, ...env },
-      }),
-  });
-
 /** `before` is Python run first: it may replace `os.open` to act at the moment of an open. */
 const helperHost = (before = "") =>
   sshHost({
@@ -99,8 +88,6 @@ type Copy = (request: WorkspaceCopyRequest, write: (piece: Uint8Array) => Promis
 
 interface Way {
   name: string;
-  /** Whether what was opened is what was judged. SFTP is best effort and says so. */
-  bound: boolean;
   /** A copy for each test, made when it is first needed. */
   copy: () => Copy;
   /** A copy during whose open `from` becomes a link to `to`. */
@@ -140,7 +127,6 @@ const ways: Way[] = [
     ? [
         {
           name: "this machine",
-          bound: true,
           copy: () => localFileSystem.workspace!.copy,
           swapping:
             (from: string, to: string): Copy =>
@@ -149,18 +135,10 @@ const ways: Way[] = [
         },
       ]
     : []),
-  {
-    name: "this machine, as macOS does it",
-    bound: true,
-    copy: () => (request, write) => copyWorkspaceFile(request, write, { platform: "darwin" }),
-    swapping: (from, to) => (request, write) =>
-      copyWorkspaceFile(request, write, { platform: "darwin", beforeLookup: () => swap(from, to) }),
-  },
   ...(python && process.platform === "linux"
     ? [
         {
           name: "an SSH host's helper",
-          bound: true,
           copy: () => helperHost().fs.workspace!.copy,
           // The lookup from the open folder is the one open that names something in it.
           swapping: (from: string, to: string) =>
@@ -168,12 +146,6 @@ const ways: Way[] = [
         },
       ]
     : []),
-  {
-    name: "SFTP",
-    bound: false,
-    copy: () => sftpHost().fs.workspace!.copy,
-    swapping: (from, to) => sftpHost({ FAKE_SFTP_SWAP: `${from}>${to}` }).fs.workspace!.copy,
-  },
 ];
 
 const request = (path: string, more: Partial<WorkspaceCopyRequest> = {}): WorkspaceCopyRequest => ({
@@ -210,7 +182,7 @@ function contained(way: Way): void {
     await symlink(p("ws", "src"), p("ws", "inner-dir"));
     const copy = way.copy();
     const { result, text } = await copied(copy, request("big é.bin"));
-    expect(result).toMatchObject({ outcome: "copied", size: everyByte.length, path: "big é.bin", bound: way.bound });
+    expect(result).toMatchObject({ outcome: "copied", size: everyByte.length, path: "big é.bin" });
     expect(createHash("sha256").update(text, "latin1").digest("hex")).toBe(
       createHash("sha256").update(everyByte).digest("hex"),
     );
@@ -400,44 +372,42 @@ describe.skipIf(process.platform === "win32").each(ways)("a workspace file over 
     expect({ outcome: second.result.outcome, text: second.text }).toEqual({ outcome: "refused", text: "" });
   });
 
-  if (way.bound) {
-    it("refuses a hard link to a protected file, and to a file in a protected folder", async () => {
-      await mkdir(p("store", "runs", "deep"), { recursive: true });
-      await writeFile(p("store", "runs", "deep", "log"), "SECRET");
-      await writeFile(p("config.yaml"), "SECRET");
-      await link(p("store", "runs", "deep", "log"), p("ws", "harmless.txt"));
-      await link(p("config.yaml"), p("ws", "notes.txt"));
-      await link(p("ws", "a.txt"), p("ws", "twin.txt"));
-      const refuse = [p("store"), p("config.yaml")];
-      const copy = way.copy();
-      await expectRefused(copy, request("harmless.txt", { refuse }), "protected");
-      await expectRefused(copy, request("notes.txt", { refuse }), "protected");
-      // Two names in the workspace itself are no reason.
-      expect((await copied(copy, request("twin.txt", { refuse }))).text).toBe("inside");
-    });
+  it("refuses a hard link to a protected file, and to a file in a protected folder", async () => {
+    await mkdir(p("store", "runs", "deep"), { recursive: true });
+    await writeFile(p("store", "runs", "deep", "log"), "SECRET");
+    await writeFile(p("config.yaml"), "SECRET");
+    await link(p("store", "runs", "deep", "log"), p("ws", "harmless.txt"));
+    await link(p("config.yaml"), p("ws", "notes.txt"));
+    await link(p("ws", "a.txt"), p("ws", "twin.txt"));
+    const refuse = [p("store"), p("config.yaml")];
+    const copy = way.copy();
+    await expectRefused(copy, request("harmless.txt", { refuse }), "protected");
+    await expectRefused(copy, request("notes.txt", { refuse }), "protected");
+    // Two names in the workspace itself are no reason.
+    expect((await copied(copy, request("twin.txt", { refuse }))).text).toBe("inside");
+  });
 
-    it("copies nothing again while the file is the version it gave, and sees a change that keeps size and time", async () => {
-      const copy = way.copy();
-      const first = await copied(copy, request("a.txt"));
-      const { version: known } = first.result as { version: string };
-      expect(known).toMatch(/^\d+:\d+:6:\d+:\d+$/);
-      const again = await copied(copy, request("a.txt", { known }));
-      expect(again).toEqual({ result: { outcome: "unchanged", path: "a.txt" }, text: "" });
-      // Still asked whether it may be read at all.
-      await expectRefused(copy, request("a.txt", { known, refuse: [p("ws", "a.txt")] }), "protected");
+  it("copies nothing again while the file is the version it gave, and sees a change that keeps size and time", async () => {
+    const copy = way.copy();
+    const first = await copied(copy, request("a.txt"));
+    const { version: known } = first.result as { version: string };
+    expect(known).toMatch(/^\d+:\d+:6:\d+:\d+$/);
+    const again = await copied(copy, request("a.txt", { known }));
+    expect(again).toEqual({ result: { outcome: "unchanged", path: "a.txt" }, text: "" });
+    // Still asked whether it may be read at all.
+    await expectRefused(copy, request("a.txt", { known, refuse: [p("ws", "a.txt")] }), "protected");
 
-      const then = new Date("2026-01-01T00:00:00Z");
-      await utimes(p("ws", "a.txt"), then, then);
-      const dated = (await copied(copy, request("a.txt"))).result as { version: string };
-      const handle = await open(p("ws", "a.txt"), "r+");
-      await handle.write("INSIDE", 0);
-      await handle.close();
-      await utimes(p("ws", "a.txt"), then, then);
-      const changed = await copied(copy, request("a.txt", { known: dated.version }));
-      expect(changed.text).toBe("INSIDE");
-      expect(changed.result).toMatchObject({ outcome: "copied" });
-    });
-  }
+    const then = new Date("2026-01-01T00:00:00Z");
+    await utimes(p("ws", "a.txt"), then, then);
+    const dated = (await copied(copy, request("a.txt"))).result as { version: string };
+    const handle = await open(p("ws", "a.txt"), "r+");
+    await handle.write("INSIDE", 0);
+    await handle.close();
+    await utimes(p("ws", "a.txt"), then, then);
+    const changed = await copied(copy, request("a.txt", { known: dated.version }));
+    expect(changed.text).toBe("INSIDE");
+    expect(changed.result).toMatchObject({ outcome: "copied" });
+  });
 });
 
 describe.runIf(process.platform === "linux")("a workspace file on Linux", () => {
@@ -493,59 +463,55 @@ describe.runIf(process.platform === "linux")("a workspace file on Linux", () => 
   });
 });
 
-describe.skipIf(process.platform === "win32")("what is left open over SFTP", () => {
-  it("reads what a link led to when it was swapped in and out again within the open, and says it is not bound", async () => {
-    const host = sftpHost({
-      FAKE_SFTP_SWAP: `${p("ws", "a.txt")}>${p("outside", "secret.txt")}`,
-      FAKE_SFTP_SWAP_BACK: "1",
-    });
-    // The two files are alike in size, mode and second, or the look after the open would tell.
-    await writeFile(p("outside", "secret.txt"), "SECRET");
-    await writeFile(p("ws", "a.txt"), "inside");
-    const now = new Date();
-    for (const file of [p("outside", "secret.txt"), p("ws", "a.txt")]) await utimes(file, now, now);
-    const { result, text } = await copied(host.fs.workspace!.copy, request("a.txt"));
-    expect(result).toEqual({ outcome: "copied", size: 6, path: "a.txt", bound: false });
-    expect(text).toBe("SECRET");
-  });
+/** `unsupported` in the same words for every path, there or not, and not a byte given. */
+async function expectUnsupported(copy: Copy): Promise<void> {
+  await symlink(p("outside", "secret.txt"), p("ws", "link"));
+  const answers: unknown[] = [];
+  for (const more of [{}, { root: p("nowhere") }])
+    for (const path of ["a.txt", "src/b.txt", "nothing", "link", "../outside/secret.txt", "/etc/passwd"])
+      answers.push(await copied(copy, request(path, more)));
+  expect(answers[0]).toEqual({ result: { outcome: "unsupported", detail: expect.any(String) }, text: "" });
+  expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+}
 
-  it("does not see a hard link to a protected file", async () => {
-    await mkdir(p("store"));
-    await writeFile(p("store", "log"), "SECRET");
-    await link(p("store", "log"), p("ws", "harmless.txt"));
-    const { result } = await copied(sftpHost().fs.workspace!.copy, request("harmless.txt", { refuse: [p("store")] }));
-    expect(result).toMatchObject({ outcome: "copied", bound: false });
+describe.each(["darwin", "win32", "freebsd"] as const)("a daemon's own host that is %s", (platform) => {
+  it("serves no path, and looks at none", async () => {
+    const looked = () => {
+      throw new Error("looked");
+    };
+    await expectUnsupported((what, write) =>
+      copyWorkspaceFile(what, write, { platform, beforeLookup: looked, found: looked }),
+    );
   });
 });
 
 describe("an SSH host", () => {
-  it("that has neither python3 nor SFTP says so, the same for every path", async () => {
+  const dead = "head -c 9 >/dev/null; exit 127";
+  it.each([
+    ["has no python3", dead],
+    ["has a python3 that cannot run the helper", `echo '{"hello": 1, "usable": false}'; cat >/dev/null`],
+  ])("that %s serves no path, though it has SFTP", async (_, command) => {
+    let sftp = 0;
     const host = sshHost({
-      // Each reads what it is first sent before it ends, as the `ssh` it stands for does.
-      openOwnedHelper: () => spawn("sh", ["-c", "head -c 9 >/dev/null; exit 127"], { stdio: ["pipe", "pipe", "pipe"] }),
-      openSftpChannel: () =>
-        spawn("sh", ["-c", "head -c 9 >/dev/null; echo 'subsystem request failed on channel 0' >&2; exit 1"], {
-          stdio: ["pipe", "pipe", "pipe"],
-        }),
+      openOwnedHelper: () => spawn("sh", ["-c", command], { stdio: ["pipe", "pipe", "pipe"] }),
+      openSftpChannel: () => {
+        sftp++;
+        return spawn(process.execPath, ["--import", "tsx", server], { stdio: ["pipe", "pipe", "pipe"] });
+      },
     });
-    const answers = await Promise.all(
-      ["a.txt", "nothing", "../outside/secret.txt"].map((path) => copied(host.fs.workspace!.copy, request(path))),
-    );
-    expect(answers[0]!.result).toMatchObject({ outcome: "unsupported" });
-    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
+    await expectUnsupported(host.fs.workspace!.copy);
+    expect(sftp).toBe(0);
+    // Its other files are still read over SFTP.
+    expect(await host.fs.readFile(p("ws", "a.txt"))).toBe("inside");
+    expect(sftp).toBe(1);
   });
 
-  it("whose python3 cannot run the helper is read over SFTP", async () => {
-    const host = sshHost({
-      openOwnedHelper: () =>
-        spawn("sh", ["-c", `echo '{"hello": 1, "usable": false}'; cat >/dev/null`], {
-          stdio: ["pipe", "pipe", "pipe"],
-        }),
-      openSftpChannel: () =>
-        spawn(process.execPath, ["--import", "tsx", server], { stdio: ["pipe", "pipe", "pipe"], env: process.env }),
-    });
-    const { result, text } = await copied(host.fs.workspace!.copy, request("a.txt"));
-    expect([result, text]).toEqual([{ outcome: "copied", size: 6, path: "a.txt", bound: false }, "inside"]);
+  it("whose helper is turned off serves no path", async () => {
+    await expectUnsupported(sshHost({ ownedHelper: false }).fs.workspace!.copy);
+  });
+
+  it.runIf(python)("that is not Linux serves no path", async () => {
+    await expectUnsupported(helperHost('import sys\nsys.platform = "darwin"').fs.workspace!.copy);
   });
 
   it("that does not answer fails without the path", async () => {
@@ -559,47 +525,7 @@ describe("an SSH host", () => {
 });
 
 describe("a workspace path", () => {
-  it("on Windows is a plain name in a folder of the drive, or refused", () => {
-    const root = "C:\\work\\ws";
-    for (const [path, name] of [
-      ["a.txt", "a.txt"],
-      ["src/b.txt", "src\\b.txt"],
-      ["src\\..\\a.txt", "a.txt"],
-      ["C:\\work\\ws\\src\\b.txt", "src\\b.txt"],
-      ["c:/WORK/ws/a.txt", "a.txt"],
-      ["console.log", "console.log"],
-      ["com10", "com10"],
-    ])
-      expect(windowsWorkspacePath(root, path!), path).toBe(name);
-    for (const path of [
-      "..\\x",
-      "src/../../x",
-      "C:\\work\\other",
-      "D:\\work\\ws\\a.txt",
-      "C:a.txt",
-      "\\work\\ws\\a.txt",
-      "\\\\server\\share\\a.txt",
-      "//server/share/a.txt",
-      "\\\\?\\C:\\work\\ws\\a.txt",
-      "\\\\.\\C:\\work\\ws\\a.txt",
-      "a.txt:stream",
-      "a.txt::$DATA",
-      "src:x\\b.txt",
-      "con",
-      "NUL.txt",
-      "src\\aux .log",
-      "COM1",
-      "lpt\u00b9.txt",
-      "conin$",
-      "a.txt.",
-      "a.txt ",
-      "src.\\b.txt",
-      "a*.txt",
-    ])
-      expect(windowsWorkspacePath(root, path), path).toBeUndefined();
-  });
-
-  it("elsewhere may hold anything a name may, and never climbs", () => {
+  it("may hold anything a name may, and never climbs", () => {
     expect(posixWorkspacePath(["/ws"], "..a/b:c\\d")).toBe("..a/b:c\\d");
     expect(posixWorkspacePath(["/link", "/real/ws"], "/real/ws/a")).toBe("a");
     expect(posixWorkspacePath(["/ws"], "/ws")).toBe(".");
@@ -608,10 +534,7 @@ describe("a workspace path", () => {
   });
 });
 
-describe.each([
-  ["through its helper", true],
-  ["over its SFTP", false],
-])("a workspace file over a real sshd, %s", (_, helper) => {
+describe("a workspace file over a real sshd", () => {
   let host: SshHost;
   beforeAll(async () => {
     sshd = await loopbackSshd({ commands: true, sftp: true });
@@ -624,7 +547,6 @@ describe.each([
         user: sshd.user,
         sshArgs: sshd.sshArgs.slice(0, -1),
       }) as never,
-      helper ? {} : { ownedHelper: false },
     );
   }, 60_000);
   afterAll(async () => {
@@ -635,5 +557,5 @@ describe.each([
   beforeEach((context) => {
     if (!sshd) context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
   });
-  contained({ name: "sshd", bound: helper, copy: () => host.fs.workspace!.copy });
+  contained({ name: "sshd", copy: () => host.fs.workspace!.copy });
 });
