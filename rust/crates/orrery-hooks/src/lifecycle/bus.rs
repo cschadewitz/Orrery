@@ -154,7 +154,7 @@ impl LifecycleBus {
         }
         own.started.set(true);
         let bus = Rc::downgrade(own);
-        let listen = Rc::new(move |event: &orrery_store::OrreryEvent| {
+        let listen = Rc::new(move |event: &orrery_model::OrreryEvent| {
             if let Some(bus) = Self::up(&bus) {
                 bus.run_record(event);
             }
@@ -163,7 +163,7 @@ impl LifecycleBus {
         own.stops.borrow_mut().push(stop);
         if let Some(plans) = &own.options.plans {
             let bus = Rc::downgrade(own);
-            let listen = Rc::new(move |event: &orrery_store::PlanEvent| {
+            let listen = Rc::new(move |event: &orrery_model::PlanEvent| {
                 if let Some(bus) = Self::up(&bus) {
                     bus.plan_record(event);
                 }
@@ -348,7 +348,7 @@ impl LifecycleBus {
         self.wake();
     }
 
-    fn run_record(&self, event: &orrery_store::OrreryEvent) {
+    fn run_record(&self, event: &orrery_model::OrreryEvent) {
         let own = &self.0;
         if own.closed.get() {
             return;
@@ -494,7 +494,7 @@ impl LifecycleBus {
         }
     }
 
-    fn plan_record(&self, event: &orrery_store::PlanEvent) {
+    fn plan_record(&self, event: &orrery_model::PlanEvent) {
         if self.0.closed.get() {
             return;
         }
