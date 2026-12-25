@@ -9,10 +9,9 @@
  *
  * There are two ways to read one back, because there are two kinds of caller:
  *
- * - `content(id)` decodes UTF-8 and returns a `string`. Every artifact Orrery produces today
- *   is text - specs, plans, diffs, reports - and this is unchanged for all of them: a
- *   string put in is the same string read out, and the hash of it is the hash it always was,
- *   because hashing a string in Node is hashing its UTF-8 bytes.
+ * - `content(id)` decodes UTF-8 and returns a `string`, for the artifacts that are text -
+ *   specs, plans, diffs, reports: a string put in is the same string read out, and the hash of
+ *   it is the hash it always was, because hashing a string in Node is hashing its UTF-8 bytes.
  * - `bytes(id)` returns the blob untouched, for a caller that knows it is not text.
  *
  * The index says which one is meaningful, and it already did: `mediaType` is the producer's
