@@ -359,7 +359,7 @@ enum Recovered {
     /// The outbox could not be read, so the delivery is left as it is.
     Unknown,
     /// The delivery goes again.
-    Retry(HookDelivery),
+    Retry(Box<HookDelivery>),
 }
 
 /// An effect's one outcome, as recovery reads it.
@@ -1217,7 +1217,7 @@ impl Inner {
             let interrupted = self
                 .retry_recovered(journal_id, delivery, HookFailureReason::Interrupted, None)
                 .await?;
-            return Ok(Recovered::Retry(interrupted));
+            return Ok(Recovered::Retry(Box::new(interrupted)));
         };
         let reason = end.reason.unwrap_or(HookFailureReason::Interrupted);
         let settle = if end.success {
@@ -1229,7 +1229,7 @@ impl Inner {
             HookDeliverySettle::Failed { reason, outcome }
         } else {
             let retried = self.retry_recovered(journal_id, delivery, reason, end.retried).await?;
-            return Ok(Recovered::Retry(retried));
+            return Ok(Recovered::Retry(Box::new(retried)));
         };
         self.settle_recovered(journal_id, delivery, settle, Some(handler))
             .await?;
@@ -1300,7 +1300,7 @@ impl Inner {
         };
         match recovered {
             Recovered::Settled | Recovered::Unknown => Ok(None),
-            Recovered::Retry(delivery) => Ok(Some(delivery)),
+            Recovered::Retry(delivery) => Ok(Some(*delivery)),
             Recovered::NotThere => {
                 let reason = HookFailureReason::Interrupted;
                 self.retry_recovered(journal_id, &delivery, reason, None)

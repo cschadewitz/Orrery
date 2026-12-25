@@ -21,6 +21,7 @@ hyper-util.workspace = true
 hyper.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
+orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-fetch.workspace = true
 orrery-hosts.workspace = true

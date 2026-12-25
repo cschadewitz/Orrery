@@ -1564,6 +1564,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
  "orrery-fetch",
  "orrery-guards",

@@ -14,7 +14,7 @@ use orrery_js::string;
 use orrery_store::HookJournalCursor;
 use sha2::{Digest as _, Sha256};
 
-const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+pub(super) const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const DIGITS: usize = 26;
 
 /// The stable id of `hook_ref`'s delivery of the event at `cursor`.
