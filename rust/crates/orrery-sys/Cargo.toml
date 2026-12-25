@@ -11,6 +11,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets a test make a file call fail or wait. See src/fs/faults.rs.
+faults = []
+
 [dependencies]
 getrandom.workspace = true
 hex.workspace = true
@@ -42,4 +46,5 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+pretty_assertions.workspace = true
 tempfile.workspace = true
