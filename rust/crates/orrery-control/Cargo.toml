@@ -14,6 +14,8 @@ workspace = true
 [dev-dependencies]
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [dependencies]
 async-trait.workspace = true
@@ -21,6 +23,7 @@ futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
 indexmap.workspace = true
+orrery-acp.workspace = true
 orrery-admission.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
@@ -29,7 +32,9 @@ orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-engine.workspace = true
 orrery-guards.workspace = true
+orrery-hosts.workspace = true
 orrery-js.workspace = true
+orrery-judge.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true
