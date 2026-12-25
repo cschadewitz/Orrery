@@ -275,8 +275,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/config.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-driver-1154.test.ts"
-state = "todo"
+state = "ported"
 blob = "8d4473e0be81f1c3aec8175a44184d674c7f2471"
+rust = ["rust/crates/orrery-codex/src/codex_app_server/tests.rs", "rust/crates/orrery-daemon/src/session_factory/tests.rs", "rust/crates/orrery-model/tests/codex_app_server_driver_1154.rs", "rust/crates/orrery-acp/tests/it/codex_app_server_driver_1154.rs", "rust/crates/orrery-delegation/tests/it/codex_app_server_driver_1154.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts"
@@ -318,8 +319,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/image.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-installed-evidence-1165.test.ts"
-state = "todo"
+state = "ported"
 blob = "ea3e5c91706f1a74cbd2b9c82b6f8e4be5b1f8e6"
+rust = ["rust/crates/orrery-daemon/tests/codex/installed_evidence.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-mcp-real-1163.test.ts"
@@ -378,13 +380,15 @@ note = "CodexThreadPolicy has no value for untrusted, so the case that refuses s
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-wire-1165.test.ts"
-state = "todo"
+state = "ported"
 blob = "71737233e8f17590eae6b2eb9ca827b7346e06ad"
+rust = ["rust/crates/orrery-daemon/tests/codex/wire.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-wire.ts"
-state = "todo"
+state = "ported"
 blob = "c2da44b02d389443d1df757011d867ca9659b6cf"
+rust = ["rust/crates/orrery-daemon/tests/codex/support/wire.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-exec-gate-acceptance-1026.test.ts"

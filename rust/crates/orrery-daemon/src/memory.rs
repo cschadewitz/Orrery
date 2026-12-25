@@ -11,6 +11,7 @@ use orrery_admission::launch::{LaunchSelection, Launches as _};
 use orrery_auth::bootstrap::AuthDirectory;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Subscription, json, spawn, system_clock};
 use orrery_core::memory::{MemoryBrief, MemorySearchResult, repo_identity};
+use orrery_engine::orchestrator::MemoryBriefStep;
 use orrery_hooks::lifecycle::{LifecycleGateRunner, LifecycleMemorySource};
 use orrery_memory::{
     ConsolidationLaunch, ConsolidationLaunched, MemoryBriefConfig, MemoryBriefLimits, MemoryBriefScope,
@@ -130,15 +131,25 @@ impl ProjectMemory {
         brief_scope(&self.workspace, run, live.as_ref(), MEMORY_BRIEF_BUDGET_TOKENS)
     }
 
-    /// The brief of a step of run `run_id` (#1396), which was admitted with the settings `run`.
-    pub async fn brief(&self, run_id: &str, run: Option<&MemoryBriefConfig>) -> Result<Option<MemoryBrief>> {
-        let scope = self.scope(run);
+    /// Gives the engine's steps their brief and their tools.
+    pub fn serve_steps(&self, app: &App) {
+        let memory = self.clone();
+        app.orchestrator.memory_brief.set(Some(Rc::new(move |step| {
+            let memory = memory.clone();
+            Box::pin(async move { memory.brief(step).await })
+        })));
+        app.orchestrator.memory_tools.set(Some(Rc::new(self.clone())));
+    }
+
+    /// A step's brief (#1396).
+    async fn brief(&self, step: MemoryBriefStep) -> Result<Option<MemoryBrief>> {
+        let scope = self.scope(step.run.as_ref());
         let limits = MemoryBriefLimits {
             allow_private: scope.allow_private,
             budget_tokens: Some(scope.budget_tokens),
             ..MemoryBriefLimits::default()
         };
-        self.service.brief_for_run(run_id, &scope.place, limits).await
+        self.service.brief_for_run(&step.run_id, &scope.place, limits).await
     }
 
     /// What answers the `memory.*` methods (#1397). Writes are redacted with the configured secrets.
@@ -170,9 +181,10 @@ impl ProjectMemory {
 
     /// Consolidation (#1402): after each request ends, and now for those that ended while this daemon was
     /// down or whose consolidation did not finish. Only for a daemon that may write its store; it does
-    /// nothing while the owner has not opted in (`memory.consolidate.enabled`). `admission_gates` are what
-    /// `memory.admitting` asks (#1941), only where live hook dispatch is wired.
-    pub fn consolidate(&self, app: &App, admission_gates: Option<Rc<dyn LifecycleGateRunner>>) -> MemoryConsolidator {
+    /// nothing while the owner has not opted in (`memory.consolidate.enabled`).
+    ///
+    /// `gates`: what `memory.admitting` asks (#1941), only where live hook dispatch is wired.
+    pub fn consolidate(&self, app: &App, gates: Option<Rc<dyn LifecycleGateRunner>>) -> MemoryConsolidator {
         let (place, settings) = (self.settings.clone(), self.settings.clone());
         let workspace = self.workspace.clone();
         let source = MemoryConsolidationSource {
@@ -180,7 +192,9 @@ impl ProjectMemory {
             // The live configuration, and for a running consolidation the one it was admitted under too.
             place: Rc::new(move |admitted| place.read(|live| consolidation_place(&workspace, live, admitted))),
             settings: Rc::new(move |admitted| settings.read(|live| consolidation_settings(live, admitted))),
-            admission_gates: admission_gates.map(|gates| Rc::new(move || Some(gates.clone())) as _),
+            admission_gates: gates.map(|gates| -> Rc<dyn Fn() -> Option<Rc<dyn LifecycleGateRunner>>> {
+                Rc::new(move || Some(gates.clone()))
+            }),
         };
         let engine = Rc::downgrade(&app.orchestrator);
         let generations = app.generations.clone();
@@ -230,6 +244,13 @@ impl ProjectMemory {
             consolidator.source(),
             Some(app.logger.clone()),
         );
+        // The per-request spend cap (`memory.consolidate.maxBudgetUsd`) on each agent step of a
+        // consolidation.
+        let budget = consolidator.clone();
+        app.orchestrator.consolidation_budget.set(Some(Rc::new(move |asked| {
+            let budget = budget.clone();
+            Box::pin(async move { budget.budget(asked).await })
+        })));
         let settled = consolidator.clone();
         app.program
             .set_on_settled(Some(Rc::new(move |request| settled.settled(request))));

@@ -20,9 +20,10 @@ use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::live_input::LiveExecution;
-use orrery_run::orchestrator::OrchestratorControl;
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
+    start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -30,7 +31,7 @@ use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileCo
 use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
-use crate::admissions::{admission_retries, continuation_admissions, request_submissions};
+use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
@@ -42,7 +43,7 @@ use crate::judge::{judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
-use crate::models::{Models, execution_runtime};
+use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
@@ -167,7 +168,14 @@ async fn serve_app(
             || probe_agent_sandbox(AgentSandboxProbeOptions::default()),
         );
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
+    decide_uses(app, auth_dir.as_ref(), engine.clone())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    warn_of_linked_daemons(loaded, &*app.logger);
+    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
+    if let Some(memory) = &memory {
+        attach_lifecycle(app, memory);
+        memory.serve_steps(app);
+    }
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
         judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
@@ -184,11 +192,6 @@ async fn serve_app(
         }
         _ => None,
     };
-    warn_of_linked_daemons(loaded, &*app.logger);
-    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
-    if let Some(memory) = &memory {
-        attach_lifecycle(app, memory);
-    }
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
@@ -223,11 +226,14 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        // `plan.changed` is folded from this process's plan journal, the store's own listener list.
+        plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.
         agents: (!update.is_closed()).then(|| models.agents.clone()),
         config: Some(models.config.clone()),
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
+        admission_execution_source: Some(admission_execution_source(app)),
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
@@ -259,7 +265,15 @@ async fn serve_app(
             move || generations.current().agents.clone()
         }))),
         judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
-        operator: Some(operator_sources(app, &models)),
+        operator: Some(operator_sources(
+            app,
+            &models,
+            live.as_ref().map(|live| live.port().clone() as _),
+        )),
+        runtime_idle: live.as_ref().map(|live| RuntimeIdle {
+            runtime: live.clone(),
+            orchestrator: app.orchestrator.clone(),
+        }),
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
@@ -285,10 +299,8 @@ async fn serve_app(
         return Err(error);
     }
     let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
-    let admission_gates = hook_dispatch.as_ref().map(|hooks| hooks.admission_gates.clone());
-    let consolidator = memory
-        .filter(|_| !read_only)
-        .map(|memory| memory.consolidate(app, admission_gates));
+    let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
+    let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     let feedback_triggers = match &auth_dir {
         Some(auth_dir) if !read_only => {
             let parts = TriggerParts {

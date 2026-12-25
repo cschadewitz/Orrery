@@ -163,8 +163,8 @@ fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
     let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
     let mut daemon = Daemon::start(&workspace, &[]);
     let token = daemon.token();
-    let ask = |method: &str, params: Json| daemon.call(method, Some(token.trim()), params).1;
-    let hello = daemon.hello(Some(token.trim())).1;
+    let ask = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let hello = daemon.hello(Some(&token)).1;
     let discovery = &ask("operator.discover", json!({}))["result"];
     assert_eq!(discovery["target"], hello["result"]["identity"]);
     assert_eq!(discovery["authentication"], json!("credential"));
@@ -309,6 +309,36 @@ fn admits_one_run_for_a_key_and_drives_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
+    // What an operator's tools see of it.
+    let page = |collection: &str, more: Json| {
+        let mut params = json!({ "target": hello["identity"], "collection": collection });
+        let (into, from) = (params.as_object_mut().unwrap(), more.as_object().unwrap());
+        into.extend(from.clone());
+        let page = call("operator.page", params);
+        assert_eq!(page["ok"], json!(true), "{collection}: {page}");
+        page["result"]["items"].as_array().unwrap().clone()
+    };
+    let run_id = &admitted["runId"];
+    let runs = page("runs", json!({}));
+    assert_eq!((&runs[0]["id"], &runs[0]["status"]), (run_id, &json!("succeeded")));
+    let of_the_run = json!({ "runId": run_id });
+    assert!(page("runs", of_the_run.clone())[0]["continuationState"].is_string());
+    let kinds = |rows: Vec<Json>| -> Vec<String> {
+        let kinds = rows.iter().map(|row| row["kind"].as_str().unwrap().to_owned());
+        kinds.collect()
+    };
+    let events = kinds(page("events", of_the_run.clone()));
+    assert_eq!(events[0], "run.created");
+    assert_eq!(events.last().unwrap(), "run.completed");
+    assert!(!page("provenance", of_the_run.clone()).is_empty());
+    assert_eq!(kinds(page("inputs", of_the_run.clone())), [""; 0]);
+    assert_eq!(kinds(page("graph", of_the_run)), ["start", "end", "edge"]);
+    assert_eq!(kinds(page("workflows", json!({}))), ["workflow"]);
+    assert!(kinds(page("choices", json!({}))).contains(&"item-workflow".to_owned()));
+    let launch = json!({ "target": hello["identity"], "purpose": "workflow", "workflowId": "program", "vars": {} });
+    let checked = call("operator.preflight", launch);
+    assert_eq!(checked["result"]["validation"]["ok"], json!(true), "{checked}");
+
     // A client's guard: another workspace than this one is refused before anything is claimed.
     let mut scope = json!({ "workspaceId": hello["identity"]["workspaceId"], "principalId": "local-owner" });
     let elsewhere = json!({ "workspaceId": "00000000-0000-4000-8000-000000000001", "principalId": "local-owner" });
@@ -335,6 +365,88 @@ fn admits_one_run_for_a_key_and_drives_it() {
         call("runs.list", json!({}))["result"]["runs"].as_array().unwrap().len(),
         1
     );
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\
+                     nodes: {s: {type: start}, g: {type: gate, question: Go?, options: [go]}, e: {type: end}}\n\
+                     edges: [{from: s, to: g}, {from: g, to: e}]\n";
+
+/// A submitted request is one run, which a keyed continuation takes past its question. An updater that asks
+/// learns when nothing runs here any more, and holds new work back from then on.
+#[test]
+fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
+    let workspace = TempWorkspace::with_config(
+        "storeDir: .orrery\nprogram: { workflow: gated, itemWorkflow: gated }\nworkflows: ['workflows/*.yaml']\n",
+    );
+    workspace.write("workflows/gated.yaml", GATED);
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let call = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let until = |run_id: &Json, status: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let got = call("runs.get", json!({ "runId": run_id }));
+            if got["result"]["run"]["status"] == json!(status) {
+                return got["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{got}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let request = json!({ "title": "A request", "body": "Do it.", "idempotencyKey": "submitted" });
+    let submitted = call("requests.submit", request.clone());
+    assert_eq!(submitted["result"]["state"], json!("accepted"), "{submitted}");
+    let run_id = &submitted["result"]["runId"];
+    assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
+    let listed = call("requests.admissions", json!({}));
+    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+
+    let paused = until(run_id, "waiting");
+    assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));
+    let input = call("inputs.list", json!({ "runId": run_id }))["result"]["inputs"][0]["id"].clone();
+    let continuation = json!({
+        "command": {
+            "runId": run_id,
+            "expectedBoundary": paused["continuation"]["expectedBoundary"],
+            "decision": { "requestId": input, "optionId": "go" },
+        },
+        "retry": { "idempotencyKey": "continued" },
+    });
+    let continued = call("runs.continue", continuation.clone());
+    assert_eq!(continued["ok"], json!(true), "{continued}");
+    until(run_id, "succeeded");
+    assert_eq!(
+        call("runs.continue", continuation)["result"]["result"]["continuationId"],
+        continued["result"]["result"]["continuationId"]
+    );
+
+    let identity = daemon.hello(Some(&token)).1["result"]["identity"].clone();
+    let target = json!({
+        "workspaceId": identity["workspaceId"],
+        "instanceId": identity["instanceId"],
+        "processId": daemon.program.id(),
+    });
+    let updater = |action: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let params = json!({ "action": action, "token": "updater", "target": target });
+            let answer = call("maintenance.runtime", params);
+            if answer["result"]["outcome"] != json!("blocked") {
+                return answer["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert_eq!(updater("prepare")["outcome"], json!("held"));
+    let refused = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert_eq!(updater("resume")["outcome"], json!("released"));
+    let admitted = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(admitted["result"]["state"], json!("accepted"), "{admitted}");
     daemon.program.kill().unwrap();
     daemon.ended();
 }

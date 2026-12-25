@@ -11,6 +11,7 @@ mod judge_secret_grant;
 mod link_proof;
 mod peers_authority;
 mod permission_lifetime_rollback;
+mod plan_scope;
 mod secret_use_authority;
 mod session_tokens;
 mod support;

@@ -19,7 +19,7 @@
 
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result, node_path};
+use orrery_base::{ErrorCode, OrreryError, Result, json, node_path};
 use orrery_core::hooks::{NODE_PLATFORM, hook_digest, is_hook_digest};
 use orrery_sys::durable_file::{replace_file, sync_directory};
 use orrery_sys::fs::{self, FileHandle, OpenFlags, Stat};
@@ -73,7 +73,7 @@ pub struct HookProgramBytes {
 }
 
 fn refused(message: impl AsRef<str>) -> OrreryError {
-    OrreryError::new(ErrorCode::ConfigInvalid, message)
+    OrreryError::new(ErrorCode::ConfigInvalid, message).with_details(json!({}))
 }
 
 /// Open for reading without following a final link where the platform can say so.

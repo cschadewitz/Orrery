@@ -17,7 +17,7 @@ use orrery_plan::AdmissionStore;
 use orrery_run::orchestrator::{Orchestrator, StartRunOptions};
 use orrery_schema::Parse as _;
 
-use super::request_submission::{RequestSubmissionOptions, RequestSubmissionService, submission_request};
+use super::request_submission::{RequestSubmissionOptions, RequestSubmissionService, new_request_id, request_at};
 use crate::admission_retry::RegisteredRetryClaims;
 use crate::launch::Launches;
 
@@ -161,7 +161,9 @@ impl ProgramService {
             ));
         }
         let orchestrator = &self.orchestrator;
-        let request = submission_request(&input, &**orchestrator.clock(), None);
+        let clock = &**orchestrator.clock();
+        let now = clock.iso_now();
+        let request = request_at(&input, new_request_id(clock), now.clone(), now);
         let mut vars = orrery_base::JsonObject::new();
         if let Some(item_workflow) = self.item_workflow_id.as_deref().filter(|id| !id.is_empty()) {
             vars.insert("itemWorkflow".into(), item_workflow.into());
@@ -219,18 +221,22 @@ impl ProgramService {
         admitted: &SubmittedRequest,
         authority: Option<Rc<dyn SubmissionAuthority>>,
     ) -> Result<RunState> {
-        let Some(submissions) = &self.submissions else {
-            return self.orchestrator.run(&admitted.run_id).await;
+        let (orchestrator, run_id) = (self.orchestrator.clone(), admitted.run_id.clone());
+        let Some(submissions) = self.submissions.clone() else {
+            return finish(async move { orchestrator.run(&run_id).await }).await;
         };
-        let admission_id = admitted.admission_id.as_deref().filter(|id| !id.is_empty());
+        let admission_id = admitted.admission_id.clone().filter(|id| !id.is_empty());
         let (Some(authority), Some(admission_id)) = (authority.or_else(|| self.authority.clone()), admission_id) else {
             return Err(OrreryError::new(
                 ErrorCode::NotSupported,
                 "Request execution requires its admission and explicit authority",
             ));
         };
-        let run = async |run_id: &str| self.orchestrator.run(run_id).await;
-        execute_accepted_submission(&**submissions, admission_id, &admitted.run_id, authority, run).await
+        finish(async move {
+            let run = async |run_id: &str| orchestrator.run(run_id).await;
+            execute_accepted_submission(&*submissions, &admission_id, &run_id, authority, run).await
+        })
+        .await
     }
 
     /// Continue a parked run tree (see `Orchestrator::resume`) and record the outcome on its Request.
@@ -246,6 +252,11 @@ impl ProgramService {
 
     /// Mirror a finished program run onto its Request; paused or live runs leave it untouched.
     pub async fn settle(&self, state: &RunState) -> Result<Option<Request>> {
+        let (service, state) = (self.clone(), state.clone());
+        finish(async move { service.settle_now(&state).await }).await
+    }
+
+    async fn settle_now(&self, state: &RunState) -> Result<Option<Request>> {
         let Some(request_id) = state.run.request_id.as_deref().filter(|id| !id.is_empty()) else {
             return Ok(None);
         };

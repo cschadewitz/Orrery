@@ -1,5 +1,5 @@
-//! From packages/engine/test/revision-input.test.ts and revision-input-journal.test.ts. The
-//! journal and the retry claims are the real ones, over a log and a claim store in memory.
+//! From packages/engine/test/revision-input.test.ts. The journal and the retry claims are the real
+//! ones, over a log and a claim store in memory.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -711,6 +711,19 @@ async fn one_registration_keeps_concurrent_callers_apart() {
             uncertain.detail("reason"),
             Some(&json!("revision-publication-uncertain"))
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn replacement_winning_the_race_prevents_dispatch_of_the_superseded_payload() {
+    local(async {
+        let f = setup();
+        let receipt = f.submit().await.unwrap();
+        f.replace(&receipt, "new", "k").await.unwrap();
+        let to = delivery_target(&receipt);
+        let claimed = f.delivery.claim(&to, async |_| Ok("base".into())).await;
+        assert_eq!(code(claimed), ErrorCode::RevisionStale);
     })
     .await;
 }

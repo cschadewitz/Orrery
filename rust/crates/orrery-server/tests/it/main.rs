@@ -4,13 +4,18 @@ mod auth_device_fence;
 mod connection_identity;
 mod container_deployment;
 mod coordinator;
+mod dashboard;
 mod delegation;
+mod harness;
 mod ingress;
 mod intake_methods;
 mod judge_status;
 mod link_proof;
 mod memory;
+mod operator_sessions;
 mod peer_bridge;
+mod plan_changed;
+mod plan_scope;
 mod protocol_window;
 mod save_judged_rule;
 mod security_deployment;
@@ -26,3 +31,8 @@ mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+
+/// The scripted agent of the coordinator's own tests.
+#[allow(dead_code)]
+#[path = "../../../orrery-coordinator/tests/coordinator/scripted.rs"]
+mod scripted;
