@@ -170,8 +170,9 @@ async fn serve_app(
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
         remotes: (!read_only).then(|| {
+            let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
-                .enrollment(&app.generations, &identity.workspace_id, store.writer.clone())
+                .enrolling(generations, workspace_id, store.writer.clone())
         }),
         source: Some(engine),
         ..MethodSources::new(context.launch.version(), capabilities)

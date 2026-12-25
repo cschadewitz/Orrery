@@ -1,4 +1,5 @@
-//! `remotes.*` (#1206, #1229): the delegation remotes this daemon enrolls.
+//! `remotes.*` (#1206): delegation remotes enrolled by this daemon, the route a workspace the desktop app
+//! set up in first-run admits.
 
 use orrery_auth::MethodTable;
 use orrery_core::features::feature_enabled;
@@ -15,23 +16,23 @@ pub fn add(table: &mut MethodTable, model: &RemotesModel) {
         with & REMOTES_LIST_PARAMS_SCHEMA,
         model,
         "remotes.list",
-        |remotes, RemotesListParams {}, _ctx| Ok(remotes.list())
+        |remotes, RemotesListParams {}, _| Ok(remotes.list())
     );
     row!(
         table,
         with & REMOTES_BINDING_PARAMS_SCHEMA,
         model,
         "remotes.binding",
-        |remotes, params, _ctx| remotes.binding(&params)
+        |remotes, params, _| remotes.binding(&params)
     );
-    // With the experimental flag only, like the bindings it reads.
+    // #1229 (2.21): with the experimental flag only, like the bindings it reads.
     if feature_enabled("tailnet-hosts") {
         row!(
             table,
             with & REMOTES_BINDING_PARAMS_SCHEMA,
             model,
             "remotes.tailnetBinding",
-            |remotes, params, _ctx| remotes.tailnet_binding(&params)
+            |remotes, params, _| remotes.tailnet_binding(&params)
         );
     }
     row!(
@@ -41,8 +42,8 @@ pub fn add(table: &mut MethodTable, model: &RemotesModel) {
         "remotes.enroll",
         |remotes, params, ctx| {
             // The caller, as the guard authenticated it: a coordinator link's owner (#1899).
-            let caller = ctx.mutation_actor.as_ref().map(|actor| actor.principal_id.clone());
-            remotes.enroll(params, caller).await
+            let enrolled_by = ctx.mutation_actor.as_ref().map(|actor| actor.principal_id.clone());
+            remotes.enroll(params, enrolled_by).await
         }
     );
 }

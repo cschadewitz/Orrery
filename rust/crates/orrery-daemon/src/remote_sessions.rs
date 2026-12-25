@@ -89,33 +89,32 @@ impl RemoteSessions {
         Rc::new(receipt_member(&self.receipts_dir()))
     }
 
-    /// The remotes are read from the active configuration at each open, once there is one.
-    pub fn read_from(&self, generations: &Rc<ConfigurationGenerations>) {
-        let _ = self.daemon.generations.set(Rc::downgrade(generations));
-    }
-
-    /// Delegation remotes enrolled by this daemon (#1206): the route a workspace the desktop app set up in
-    /// first-run admits, since its fence refuses `orrery remote enroll`. Offered only while this process
-    /// holds that workspace's fence, `writer`.
-    pub fn enrollment(
+    /// Enrollment of this daemon's remotes by the daemon itself (#1206): the route a workspace the desktop app
+    /// set up in first-run admits, since its fence refuses `orrery remote enroll`. For a daemon that may write
+    /// its workspace, and only while it holds that workspace's fence.
+    pub fn enrolling(
         &self,
-        generations: &Rc<ConfigurationGenerations>,
-        workspace_id: &str,
+        generations: Rc<ConfigurationGenerations>,
+        workspace_id: String,
         writer: Option<FirstRunWriterHold>,
     ) -> RemotesModel {
-        let (generations, workspace_id) = (generations.clone(), workspace_id.to_owned());
         RemotesModel::new(RemotesSource {
             config_dir: self.config_dir.clone(),
             config: Rc::new(move || Rc::new(generations.current().snapshot.config.clone())),
             receipts_dir: self.receipts_dir(),
             principal: Rc::new(move |purpose| {
-                let name = issuing_principal(purpose.unwrap_or(DEFAULT_PURPOSE), &workspace_id, &os::hostname());
-                Box::pin(async move { Ok(name) })
+                let principal = issuing_principal(purpose.unwrap_or(DEFAULT_PURPOSE), &workspace_id, &os::hostname());
+                Box::pin(async move { Ok(principal) })
             }),
             admitted: Rc::new(move || writer.as_ref().is_none_or(FirstRunWriterHold::check)),
             tunnel: None,
             on_credential_check: None,
         })
+    }
+
+    /// The remotes are read from the active configuration at each open, once there is one.
+    pub fn read_from(&self, generations: &Rc<ConfigurationGenerations>) {
+        let _ = self.daemon.generations.set(Rc::downgrade(generations));
     }
 
     /// A remote's reachability and refused steps are published here as `remote.changed` (#1947).
