@@ -192,6 +192,21 @@ Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows i
 tests open the options, the confirm sheet and the outcome at two text sizes, run the
 accessibility audit on each, and check that a view-only phone says how to allow commands.
 
+### Pairing
+
+Without a stored credential the app opens Pairing. On the desktop, Settings › Devices › Pair a
+phone shows the pairing payload as a QR code, until the payload expires. The payload is JSON
+text, never a URL. On the phone, **Scan pairing code** opens VisionKit's
+`DataScannerViewController` for QR codes only; the first code it reads goes, as text, through
+the same `PairingPayload.parse` as text pasted under **Or paste the pairing text**, so anything
+else is refused with "This is not an Orrery pairing code." and nothing in it is opened.
+
+The camera is asked for (`NSCameraUsageDescription`) only when the person first taps Scan. Where
+the scanner cannot open, the button stays on the screen, disabled, with the reason under it
+(`ScannerAccess` in `PairingScreenModel.swift`): the camera was not allowed (turn it on in
+Settings), or there is no camera scanner here, as in the simulator. Pasting works in every case.
+The permission is read again each time the app comes back to the foreground.
+
 Signing is off in `project.yml`; the simulator needs none. `App/OrreryCompanion.entitlements`
 grants `aps-environment` `development` for a signed debug build; with signing off it is not
 applied, so the simulator gets no device token, but `xcrun simctl push` still delivers alerts.
@@ -230,7 +245,9 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   every connection fixture on Attention; no screen offers to act. The largest size runs every
   audit check. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
-  is proven by the largest-size launch instead.
+  is proven by the largest-size launch instead. `PairingScreenTests` opens the live app with no
+  credential and checks that Scan pairing code is there, disabled with its reason (the simulator
+  has no camera scanner), and that pasting is offered.
 - Then the attention alerts: a second step boots the same simulator and, for each of
   `Push/attention-waiting.apns` and `Push/attention-failed.apns`, sends it with
   `xcrun simctl push` every two seconds and runs its one `PushNotificationTests` case alone

@@ -410,7 +410,10 @@ credential check.
 1. A desktop holding `devices.manage` calls `devices.pairBegin` with a label, the `https`
    origin the phone will use, and optionally a narrower scope. The daemon issues a pairing
    credential whose only grant is `mobile.pair`, valid for ten minutes at most, and returns the
-   payload the desktop shows as a QR code. At most five pairings are open at once.
+   payload the desktop shows as a QR code. At most five pairings are open at once. The QR code
+   is that same one-time payload, pairing token included, drawn on screen and nowhere else, and
+   only until it expires: treat the screen like the code, and do not let it be photographed or
+   shared.
 2. The phone creates a P-256 key and calls `devices.pairClaim` with the pairing token, its
    public key (SubjectPublicKeyInfo, DER) and a proof: an ECDSA P-256 SHA-256 signature over
    the pairing id, the workspace id and the endpoint. The daemon verifies it with `node:crypto`

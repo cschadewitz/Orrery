@@ -70,3 +70,58 @@ public enum PairingCodeText {
         "Pairing code " + code.map(String.init).joined(separator: " ")
     }
 }
+
+/// Whether the phone let Orrery use the camera. The app shell reads it from AVFoundation; this is
+/// Foundation only so the words below are tested on Linux.
+public enum CameraPermission: Sendable, Hashable {
+    /// Never asked: the system asks when the person first chooses to scan.
+    case notAsked
+    case allowed
+    /// Denied by the person, or blocked by a restriction such as Screen Time.
+    case refused
+}
+
+/// Whether the Pairing screen can scan a QR code now, and what it says when it cannot. Scanning is
+/// only one way in: pasting the pairing text works in every case.
+public enum ScannerAccess: Sendable, Hashable {
+    /// The camera scanner can open now.
+    case ready
+    /// The scanner can open once the system has asked for the camera.
+    case askFirst
+    /// The person, or a restriction, did not allow the camera.
+    case refused
+    /// No camera scanner here: the simulator, a device without one, or the camera is busy.
+    case unavailable
+
+    /// `supported` and `available` are VisionKit's `DataScannerViewController.isSupported` and
+    /// `.isAvailable`.
+    public init(supported: Bool, permission: CameraPermission, available: Bool) {
+        guard supported else {
+            self = .unavailable
+            return
+        }
+        switch permission {
+        case .notAsked: self = .askFirst
+        case .refused: self = .refused
+        case .allowed: self = available ? .ready : .unavailable
+        }
+    }
+
+    /// Whether Scan pairing code is enabled.
+    public var canScan: Bool {
+        switch self {
+        case .ready, .askFirst: true
+        case .refused, .unavailable: false
+        }
+    }
+
+    /// Why scanning is off, shown under the disabled Scan button. Nil while it can scan.
+    public var notice: String? {
+        switch self {
+        case .ready, .askFirst: nil
+        case .refused:
+            "Orrery is not allowed to use the camera, so it cannot scan. Turn on Camera for Orrery in Settings, or paste the pairing text below."
+        case .unavailable: "Scanning is not available on this device right now. Paste the pairing text below instead."
+        }
+    }
+}

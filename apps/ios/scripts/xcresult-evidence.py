@@ -48,6 +48,8 @@ OTHER_TESTS = [
     "FixtureBundleTests/testEveryConnectionFixtureMakesASnapshot()",
     "FixtureBundleTests/testEveryScreenHasADestination()",
     "FixtureBundleTests/testTheBundledCommandFixturesDecode()",
+    # Pairing: the scan button without a camera scanner, and paste still offered.
+    "PairingScreenTests/testScanWithoutACameraSaysWhyAndKeepsPaste()",
 ]
 
 
