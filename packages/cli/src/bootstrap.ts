@@ -100,6 +100,7 @@ import {
   type HostIpcInventory,
   type OpenSessionOptions,
   type ProtectedPaths,
+  inProcessMemoryServer,
   offeredOrreryMemoryTools,
   offeredOrreryPeerTools,
 } from "@orrery/agents";
@@ -702,7 +703,12 @@ export function makeSessionFactory(
         });
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
+      // The project memory tools (#1815) the owner opted in to, in process like the peer tools below.
+      const memoryTools = toolOnly
+        ? undefined
+        : inProcessMemoryServer(options.localMcpServers, options.agent.mcpServers);
       return openClaudeSdkSession({
+        ...(memoryTools ? { memoryTools } : {}),
         // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
         ...(peersOffered
           ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }

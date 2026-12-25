@@ -549,7 +549,8 @@ A spare is only ever given to a session with exactly the same setup: the same ag
 Code executable and version, environment, settings sources, sandbox and Orrery settings. When the
 agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
 own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
-typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
+typed step (`output`, whose schema Claude Code takes only at start), is offered project memory's tools
+(`memory.search` or `memory.marks`, also start-only), keeps file checkpoints
 (`fileCheckpoints: on`, also start-only), has turn or budget caps (`maxTurns`,
 `maxBudgetUsd` or a step's `limits`, also start-only), has MCP
 servers, was delivered secrets, or loads the `project` or `local` settings sources (the
@@ -924,6 +925,11 @@ session does. Claude's use of them is not asked about, and they answer only in a
   entries given (1 to 50, each with `content` of at most 500 characters, a `status` of
   `pending`, `in_progress` or `completed`, and an optional `priority`), as Claude Code's own
   `TodoWrite` does.
+
+With project memory on and the owner's opt-in (`memory.search`, `memory.marks`), the same server also
+offers `memory_search`, `memory_mark` and `memory_propose` (#1815). Orrery's policy decides each call as
+`orrery-memory: <tool>`. A session with them always starts cold, and one with role subagents goes
+without them; see [Project memory](../PROJECT-MEMORY.md#searching-mid-turn).
 
 Because Orrery serves its tools under the name `orrery`, an agent's own MCP server may not be named
 `orrery` on this route; such a config is refused before the session starts.

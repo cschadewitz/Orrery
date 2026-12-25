@@ -59,6 +59,8 @@ on:
       - packages/cli/test/codex-app-server-questions-real-1170.test.ts
       - packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts
       - packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts
+      - packages/agents/src/memory-tools-in-process.ts
+      - packages/cli/test/memory-tools-in-process-real-1815.test.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-model-stand-in.ts
       - tools/codex-protocol.mjs
@@ -170,6 +172,7 @@ jobs:
             packages/cli/test/codex-app-server-questions-real-1170.test.ts \
             packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts \
             packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts \
+            packages/cli/test/memory-tools-in-process-real-1815.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
           # The suites skip their Codex tests without ORRERY_CODEX_BIN; here every test has to have run.
           node -e '
