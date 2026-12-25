@@ -3,7 +3,6 @@
 //! how a revoked or narrowed credential ends one, and orrery-server's tests the socket beside it.
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use orrery_auth::audit::AuditEvent;
 use orrery_auth::credentials::IssueOptions;
@@ -15,7 +14,7 @@ use orrery_testkit::local_paused;
 use pretty_assertions::assert_eq;
 
 use super::methods::DASHBOARD_COLLECTION_READS;
-use super::options::{DASHBOARD_LISTENERS, DashboardListener};
+use super::options::DASHBOARD_LISTENERS;
 use super::site_testing::*;
 use super::watch_testing::{advance, event};
 

@@ -42,8 +42,8 @@ pub use dashboard_signin::*;
 pub use devices::{PairingDelivery, PairingProof, pairing_delivery_proof_message, pairing_proof_message};
 pub use generated::*;
 pub use mobile::{
-    MobileConsequence, MobilePacketKind, MobileRenewal, MobileSignedCommand, mobile_command_signing_message,
-    mobile_renew_proof_message, parse_mobile_invalidated, parse_mobile_packet,
+    MobileConsequence, MobileErrorCode, MobilePacketKind, MobileRenewal, MobileSignedCommand,
+    mobile_command_signing_message, mobile_renew_proof_message, parse_mobile_invalidated, parse_mobile_packet,
 };
 pub use mobile_push::*;
 pub use read_projections::{ProjectionDecodeResult, ProjectionRefusal, ProjectionRejectReason};

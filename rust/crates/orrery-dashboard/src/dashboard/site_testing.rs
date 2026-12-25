@@ -127,7 +127,7 @@ impl SubscriptionSource for Feed {
     fn subscribe(&self, listener: Rc<dyn Fn(&OrreryEvent)>, _run_id: Option<&str>) -> Subscription {
         self.0.attach(listener)
     }
-    async fn events_range(&self, _run_id: &str, _after: Option<i64>) -> Result<Vec<OrreryEvent>> {
+    async fn events_range(&self, _run_id: &str, _after: Option<i64>, _limit: Option<i64>) -> Result<Vec<OrreryEvent>> {
         Ok(vec![])
     }
 }
