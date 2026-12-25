@@ -191,6 +191,12 @@ impl Step {
         let mut vars: JsonObject = run.vars.into_iter().collect();
         vars.extend(options.vars.clone().unwrap_or_default());
         let mut undefined_vars = options.undefined_vars.clone();
+        for name in self.rc.hidden_vars() {
+            if !vars.contains_key(&name) {
+                vars.insert(name.clone(), Json::Null);
+                undefined_vars.push(name);
+            }
+        }
         let mut start = StartRunOptions {
             parent_run_id: Some(self.rc.id.clone()),
             parent_step_run_id: Some(self.id.clone()),

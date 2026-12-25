@@ -111,6 +111,8 @@ pub struct RunContext {
     pub generation: RefCell<Option<Rc<GenerationMaterial>>>,
     deps: RunContextDeps,
     public_projection: RefCell<RunState>,
+    /// See `hide_vars`.
+    hidden_vars: RefCell<Vec<String>>,
     protected: Rc<Protected>,
     /// Sensitivity promotions from parallel children run one after another.
     sensitivity_update: tokio::sync::Mutex<()>,
@@ -161,6 +163,7 @@ impl RunContext {
             generation: RefCell::default(),
             deps,
             public_projection: RefCell::new(public_projection),
+            hidden_vars: RefCell::default(),
             protected: Rc::new(Protected {
                 inputs: RefCell::new(inputs),
                 runtime: RefCell::default(),
@@ -370,6 +373,12 @@ impl RunContext {
         for state in [&self.state, &self.public_projection] {
             state.borrow_mut().run.vars.retain(|name, _| !names.contains(name));
         }
+        self.hidden_vars.borrow_mut().extend_from_slice(names);
+    }
+
+    /// The vars that are `undefined` now: a child run gets them so, and they hide its workflow's own.
+    pub fn hidden_vars(&self) -> Vec<String> {
+        self.hidden_vars.borrow().clone()
     }
 
     async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
@@ -390,6 +399,11 @@ impl RunContext {
         };
         apply_event(&mut self.state.borrow_mut(), &private)?;
         apply_event(&mut self.public_projection.borrow_mut(), &event)?;
+        if let OrreryEventPayload::VarsSet(set) = &private.payload {
+            self.hidden_vars
+                .borrow_mut()
+                .retain(|name| !set.vars.contains_key(name));
+        }
         // A turn record is the evidence that a prompt may have been sent, and the prompt goes out
         // right after it: it must survive a crash or power loss first, or a lost record would let a
         // step that acted look as if it never had (#357). A store that cannot sync an exact event

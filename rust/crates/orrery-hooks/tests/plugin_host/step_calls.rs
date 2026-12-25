@@ -71,7 +71,7 @@ fn an_event_that_no_run_can_have_is_refused_and_nothing_is_recorded() {
                 step.execute(&failing(&format!("ctx('emit', {{ event: {event} }})")))
                     .await,
             );
-            assert_eq!(error["kind"], "error", "{event}: {error}");
+            assert_eq!(error["code"], "RUN_STATE", "{event}: {error}");
         }
         assert_eq!(step.events("step.started").await, [Json::Null; 0]);
     });
