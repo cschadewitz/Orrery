@@ -439,6 +439,8 @@ async function take(
         throw error;
       }
       // Two that took the directory for theirs both write, then both look, so at least one gives way.
+      // A power loss in between can leave both tokens. Nothing says which one held the lock, so it
+      // is not cleared: the timeout tells a person what to do.
       if (readdirSync(path).length > 1) {
         discard(path, token);
         return false;
@@ -601,16 +603,18 @@ export async function withFileLock<T>(
     }
     await watch.look(path);
     if (Date.now() >= deadline) {
-      const empty = await readdir(path).then(
-        (names) => names.length === 0,
-        () => false,
+      const entries = await readdir(path).then(
+        (names) => names.length,
+        () => undefined,
       );
       throw new OrreryError(
         "STORE_LOCK_TIMEOUT",
         `lock ${path} still held after ${timeoutMs}ms` +
-          (empty
+          (entries === 0
             ? `. It is an empty directory, which names no holder: a process may have been ended while taking it. Stop every Orrery process that uses it, then remove that empty directory and try again`
-            : ""),
+            : (entries ?? 0) > 1
+              ? `. It holds ${entries} entries instead of one owner record, so its holder cannot be told and it is never cleared: a power loss may have interrupted several processes taking it. Do not remove any of them while a process they name may be running. Stop every Orrery process that uses this store, on every machine, then remove that whole lock directory and try again (docs/storage/file-locks.md, "Recovering a lock by hand")`
+              : ""),
         { path, timeoutMs, holder: await watch.evidence(path) },
       );
     }

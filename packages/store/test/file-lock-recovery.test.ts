@@ -154,6 +154,28 @@ it.skipIf(process.platform === "win32").each([
   }),
 );
 
+it.each([
+  ["two ended processes", (dead: string) => [dead, dead]],
+  ["an ended process and one cut off while it was written", (dead: string) => [dead, ""]],
+])("never clears a lock holding the records of %s, and says how to (#2491)", (_, records) =>
+  inFolder(async (dir, lock) => {
+    const dead = JSON.stringify({ pid: 2 ** 22 + 1, host: hostname(), at: 1 });
+    await mkdir(lock);
+    const names = ["owner.1.a.json", "owner.2.b.json"];
+    for (const [i, record] of records(dead).entries()) await writeFile(join(lock, names[i]!), record);
+    const refused = withFileLock(lock, () => Promise.resolve(), { timeoutMs: 50 });
+    await expect(refused).rejects.toMatchObject({
+      code: "STORE_LOCK_TIMEOUT",
+      message: expect.stringMatching(/holds 2 entries.*Stop every Orrery process.*remove that whole lock directory/),
+    });
+    expect((await readdir(lock)).sort()).toEqual(names);
+    expect(await readdir(dir)).toEqual(["x.lock"]);
+    // What the message asks for is enough.
+    await rm(lock, { recursive: true });
+    expect(await withFileLock(lock, () => Promise.resolve("taken"))).toBe("taken");
+  }),
+);
+
 it("on Windows never publishes part of a lock while the claim stays open (#2491)", () =>
   inFolder(async (dir, lock) => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;

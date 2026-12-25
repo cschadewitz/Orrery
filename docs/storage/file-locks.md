@@ -91,6 +91,14 @@ message then says so, and it is left for a person to clear by the steps below. T
 - on Linux and macOS, one ended while taking or releasing a lock on a mounted filesystem that
   refuses to rename directories, or as root on macOS while taking one.
 
+On a mounted filesystem that refuses to rename directories, a lock can also be left with **more than
+one owner token**. Two contenders may there write a token into the same directory; each then looks,
+and one that sees the other's gives way, so only one goes on. A power loss, or both being ended,
+between those steps leaves both tokens. Nothing in them says which one held the lock, so it is never
+cleared, even when both name ended processes: a contender times out with `STORE_LOCK_TIMEOUT`, whose
+message says how many entries it found, and a person clears it by the steps under
+[Recovering a lock by hand](#recovering-a-lock-by-hand).
+
 Taking a lock on Windows never falls back to two steps: while the claim is kept open the contender
 waits, and at its deadline it fails with nothing published.
 
@@ -163,7 +171,9 @@ stop and leave the lock in place.
    timers and autostart) until you finish.
 2. **Check it is the right lock.** Confirm the directory named in the error
    (`details.path`) is inside the store you intend to recover, and that its owner token
-   names a holder you have accounted for in step 1.
+   names a holder you have accounted for in step 1. If it holds more than one token, read every
+   `owner.*.json` in it (`host` and `pid`) and account for each. If one is empty or cannot be
+   read, its holder is unknown: go on only if step 1 covers every machine that can reach the store.
 3. **Take a consistent backup** of the whole store while every writer is stopped, and
    keep it until the store has run cleanly again.
 4. **Move to one local owner.** Put the store on one host's local disk with a single
