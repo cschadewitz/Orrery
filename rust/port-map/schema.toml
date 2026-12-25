@@ -539,11 +539,6 @@ state = "todo"
 blob = "d8048e9f853ef6f7def9eb04f7fc55abcd97b067"
 
 [[source]]
-ts = "packages/protocol/src/remote-access.ts"
-state = "todo"
-blob = "fa77e6061d71e89bc08d318e6b884a5ea83d8bf4"
-
-[[source]]
 ts = "packages/protocol/src/remotes.ts"
 state = "todo"
 blob = "1fe953ed066e084da6a4c4085dd090c75cdfe79f"
@@ -627,11 +622,6 @@ blob = "663e603542b0b8e230130882350a02e6549b78b0"
 ts = "packages/protocol/src/subscriptions.ts"
 state = "todo"
 blob = "e46f1a828b2bc5106cdf5db8b480536f06fe2c4a"
-
-[[source]]
-ts = "packages/protocol/src/tailnet.ts"
-state = "todo"
-blob = "7cfc3ea407b90efc10ec2e6ac8a9d9477ac32533"
 
 [[source]]
 ts = "packages/protocol/src/templates.ts"
@@ -1164,11 +1154,6 @@ state = "todo"
 blob = "374cab85d401fe5ee450259e7d82c73ee2558652"
 
 [[test]]
-ts = "packages/protocol/test/remote-access.test.ts"
-state = "todo"
-blob = "27988e64daa1e95f3562c56d88c70f630f5163a9"
-
-[[test]]
 ts = "packages/protocol/test/revision-input.test.ts"
 state = "todo"
 blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"
@@ -1237,21 +1222,6 @@ blob = "e02283bff15e0b556ce8c7c69aeb88e111839447"
 ts = "packages/protocol/test/status.test.ts"
 state = "todo"
 blob = "b9d3fadf815c28b47f3b06ea6ffe886d24c293eb"
-
-[[test]]
-ts = "packages/protocol/test/tailnet-https-flag-2448.test.ts"
-state = "todo"
-blob = "79c9383aa7c744f706132924854b38c139230c67"
-
-[[test]]
-ts = "packages/protocol/test/tailnet-ingress-version.test.ts"
-state = "todo"
-blob = "4439b29a5462405eab2566910ddee8563128682c"
-
-[[test]]
-ts = "packages/protocol/test/tailnet.test.ts"
-state = "todo"
-blob = "0f05c6812f9de6d5901cdaf735a12ed3f111d179"
 
 [[test]]
 ts = "packages/protocol/test/triggers-1852.test.ts"
