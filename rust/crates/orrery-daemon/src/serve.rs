@@ -39,6 +39,7 @@ use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_give
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, execution_runtime};
+use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
@@ -229,6 +230,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        operator: Some(operator_sources(app, &models)),
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {

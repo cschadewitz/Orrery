@@ -1943,6 +1943,7 @@ dependencies = [
  "base64",
  "futures-util",
  "hex",
+ "hmac",
  "indexmap",
  "orrery-admission",
  "orrery-auth",

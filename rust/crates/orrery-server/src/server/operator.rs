@@ -24,7 +24,7 @@ impl LateTable {
         let _ = self.0.set(Rc::downgrade(table));
     }
 
-    fn get(&self) -> Option<Rc<MethodTable>> {
+    pub(super) fn get(&self) -> Option<Rc<MethodTable>> {
         self.0.get()?.upgrade()
     }
 }
