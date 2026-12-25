@@ -29,6 +29,7 @@ mod live_steer;
 mod mcp;
 #[cfg(unix)]
 mod mcp_forms;
+mod memory_tools_in_process;
 #[cfg(unix)]
 mod orrery_read;
 #[cfg(unix)]
