@@ -202,6 +202,17 @@ describe("copies of workspace files", () => {
     expect(copies.heldBytes).toBe(2);
   });
 
+  it("are found while the same bytes are kept again", async () => {
+    const copies = new Snapshots(dir);
+    const hash = await keep(copies, "the same bytes");
+    for (let i = 0; i < 20; i++) {
+      let kept = false;
+      const again = keep(copies, "the same bytes").then(() => (kept = true));
+      while (!kept) expect(await copies.use(hash)).toBe(true);
+      await again;
+    }
+  });
+
   it("are not given when they are not what they were", async () => {
     const copies = new Snapshots(dir);
     const hash = await keep(copies, "as it was");
