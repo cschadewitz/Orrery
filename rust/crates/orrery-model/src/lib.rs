@@ -22,4 +22,5 @@ pub mod permission_types;
 pub mod recovery;
 pub mod request;
 pub mod revision_input;
+pub mod secrets;
 pub mod submission;
