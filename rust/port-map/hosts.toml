@@ -7,10 +7,9 @@ note = "the shared process functions are in agents/process.rs, and killIfRunning
 
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
-state = "stub"
+state = "ported"
 blob = "2a7a55e0d2bccee33782cd410e895fac40cf6eb2"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
-note = "bound I/O waits for orrery_guards::owned_fs_io"
 
 [[source]]
 ts = "packages/agents/src/hosts/registry.ts"

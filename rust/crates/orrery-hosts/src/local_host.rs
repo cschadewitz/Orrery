@@ -13,6 +13,7 @@ use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
     OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
 };
+use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_sys::fs;
 
 use crate::secrets::{literal_env, secret_text, source_missing, source_not_text, trim_secret, without_withheld};
@@ -63,16 +64,16 @@ impl HostFileSystem for LocalFileSystem {
 
 #[async_trait(?Send)]
 impl BoundFs for LocalFileSystem {
-    async fn read(&self, _binding: &OwnedFsBinding, _options: BoundReadOptions) -> Result<String> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::read_bound")
+    async fn read(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String> {
+        read_bound(binding, options).await
     }
 
-    async fn write(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::write_bound")
+    async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        write_bound(binding, content).await
     }
 
-    async fn write_compatibility(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::write_compatibility")
+    async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        write_compatibility(binding, content).await
     }
 }
 
