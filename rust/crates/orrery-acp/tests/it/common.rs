@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -12,11 +11,13 @@ use orrery_contracts::agents::{
     SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::LocalHost;
+use orrery_testkit::ScriptedAgents;
+pub use orrery_testkit::repository;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// This machine as a host that remembers what it spawned.
+/// This machine as a host that plays the scripted agent and remembers what it spawned.
 pub struct Here {
     host: Rc<dyn AgentHost>,
     pub processes: RefCell<Vec<Rc<dyn AgentProcessHandle>>>,
@@ -25,7 +26,7 @@ pub struct Here {
 impl Here {
     pub fn new() -> Rc<Self> {
         Rc::new(Here {
-            host: Rc::new(LocalHost::new(LocalSpec::new("local".to_owned()))),
+            host: ScriptedAgents::on(LocalHost::new(LocalSpec::new("local".to_owned()))),
             processes: RefCell::default(),
         })
     }
@@ -82,27 +83,6 @@ pub fn node_agent(id: &str, program: &str, env: &[(&str, &str)], mut spec: Value
         .collect::<serde_json::Map<_, _>>()
         .into();
     agent(spec)
-}
-
-pub fn repository() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    root.canonicalize().expect("the repository")
-}
-
-/// `scriptedAgentSpec`: the repository's scripted agent, from its sources, with `env` as the
-/// options that builder turns into environment variables.
-pub fn scripted_agent(env: &[(&str, &str)], args: &[&str]) -> AgentSpec {
-    let root = repository();
-    let at = |path: &str| root.join(path).to_str().expect("a path in UTF-8").to_owned();
-    let mut spec = node_agent("scripted", "", env, serde_json::json!({}));
-    spec.args = vec![
-        at("node_modules/tsx/dist/cli.mjs"),
-        "--tsconfig".to_owned(),
-        at("tsconfig.json"),
-        at("packages/testing/src/scripted-agent/main.ts"),
-    ];
-    spec.args.extend(args.iter().map(|arg| (*arg).to_owned()));
-    spec
 }
 
 pub fn options(host: &Rc<Here>, agent: AgentSpec) -> OpenSessionOptions {

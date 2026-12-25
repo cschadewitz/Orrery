@@ -276,11 +276,20 @@ fn admits_one_run_for_a_key_and_drives_it() {
             "expectedGitRefObject"
         ])
     );
-    // The operator's commands come first, then what else its models bring.
     let named = hello["capabilities"].as_array().unwrap().iter();
     let named = named.map(|name| name.as_str().unwrap());
-    let named: Vec<_> = named.skip_while(|name| name.starts_with("operator.")).take(3).collect();
-    assert_eq!(named, ["runs.admit", "admissions.get", "admissions.reconcile"]);
+    let named: Vec<_> = named.filter(|name| !name.starts_with("operator.")).take(6).collect();
+    assert_eq!(
+        named,
+        [
+            "continuations.get",
+            "runs.continue",
+            "continuations.reconcile",
+            "runs.admit",
+            "admissions.get",
+            "admissions.reconcile"
+        ]
+    );
 
     let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
     let admitted = call("runs.admit", admission.clone())["result"].clone();

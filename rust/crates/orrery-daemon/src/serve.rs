@@ -21,15 +21,18 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
+use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileConfigReader};
+use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
-use crate::admissions::admission_retries;
+use crate::admissions::{admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
@@ -46,6 +49,7 @@ use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
+use crate::triggers::{self, TriggerParts};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
@@ -175,6 +179,10 @@ async fn serve_app(
         _ => None,
     };
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
+    let continuations = match &live {
+        Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
+        None => None,
+    };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -188,7 +196,12 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
-    let sources = MethodSources {
+    // Feedback triggers (#1852, #2152): off unless their flag is on.
+    let trigger_reads = match &auth_dir {
+        Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
+        _ => None,
+    };
+    let mut sources = MethodSources {
         identity: Some(identity.clone()),
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
@@ -206,12 +219,22 @@ async fn serve_app(
                 .enrolling(generations, workspace_id, store.writer.clone())
         }),
         memory: memory.as_ref().map(ProjectMemory::model),
-        source: Some(engine),
-        admission_retries,
+        source: Some(engine.clone()),
+        request_submissions: (live.as_ref())
+            .and_then(|live| request_submissions(app, live))
+            .map(Rc::new),
+        admission_retries: admission_retries.clone(),
+        continuation_admissions: continuations.clone(),
+        operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
         submission_workspace_id: Some(identity.workspace_id.clone()),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
+    let feedback = TriggerSources {
+        reads: trigger_reads.as_ref().map(FeedbackReads::source),
+        ..TriggerSources::default()
+    };
+    feedback.mount(&auth, &mut sources);
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port: port(flags.text("port"))?,
@@ -245,7 +268,23 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
     let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
+    let feedback_triggers = match &auth_dir {
+        Some(auth_dir) if !read_only => {
+            let parts = TriggerParts {
+                loaded,
+                auth_dir,
+                engine,
+                workspace_id: &identity.workspace_id,
+                admissions: admission_retries,
+                reads: trigger_reads,
+                configuration: configuration(context, update),
+            };
+            triggers::start(app, parts).await?
+        }
+        _ => None,
+    };
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
     if let Some(hook_dispatch) = &hook_dispatch {
@@ -296,14 +335,41 @@ async fn serve_app(
     if let Some(status) = dashboard_status {
         status.clear();
     }
+    if let Some(triggers) = feedback_triggers {
+        triggers.close().await;
+    }
     if let Some(consolidator) = consolidator {
         consolidator.close();
+    }
+    if let Some(recovery) = recovery {
+        recovery.close().await;
     }
     stopped?;
     if let Some(live) = live {
         live.close();
     }
-    daemon.close().await
+    daemon.close().await?;
+    if let Some(continuations) = continuations {
+        continuations.drain().await;
+    }
+    Ok(())
+}
+
+/// Reads the configuration that `serve` was started on, as it is now.
+fn configuration(context: &Context, update: &Rc<UpdateBootstrap>) -> FeedbackProfileConfigReader {
+    let (cwd, file) = (context.cwd.clone(), config_path(context).map(str::to_owned));
+    let (update, version) = (update.clone(), context.launch.version().to_owned());
+    Rc::new(move || {
+        let (cwd, file) = (cwd.clone(), file.clone());
+        let (update, version) = (update.clone(), version.clone());
+        Box::pin(async move {
+            let loaded = load_config(&cwd, file.as_deref(), &update, &version).await?;
+            Ok(FeedbackProfileConfig {
+                config: loaded.config,
+                config_dir: loaded.config_dir,
+            })
+        })
+    })
 }
 
 /// What starts this daemon closed, and what closes it while an update waits to replace it.

@@ -19,6 +19,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::rc::Rc;
 
 use orrery_base::Promise;
+use orrery_base::child_process::required_env;
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 
 #[cfg(unix)]
@@ -154,7 +155,10 @@ pub fn spawn<A: AsRef<OsStr>>(
             command.current_dir(cwd);
         }
         if let Some(env) = &options.env {
-            command.env_clear().envs(env.iter().map(|(name, value)| (name, value)));
+            command
+                .env_clear()
+                .envs(required_env(env.iter().map(|(name, _)| name.as_os_str())))
+                .envs(env.iter().map(|(name, value)| (name, value)));
         }
         command
     };

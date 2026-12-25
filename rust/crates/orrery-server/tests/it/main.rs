@@ -6,6 +6,7 @@ mod container_deployment;
 mod coordinator;
 mod delegation;
 mod ingress;
+mod intake_methods;
 mod link_proof;
 mod memory;
 mod operator_sessions;
@@ -20,6 +21,10 @@ mod session_rpc;
 mod socket;
 mod socket_lifecycle;
 mod support;
+mod triggers_budget;
+mod triggers_control;
+mod triggers_fixture;
+mod triggers_methods;
 
 /// The scripted agent of the coordinator's own tests.
 #[allow(dead_code)]
