@@ -93,9 +93,10 @@ impl Writer {
                 self.find(value, path);
             }
             Kind::Array(of) | Kind::Nullable(of) => self.find(of, path),
-            Kind::Union(of) | Kind::Tagged { of, .. } | Kind::Tuple(of) => {
+            Kind::Union(of) | Kind::OneOf(of) | Kind::Tagged { of, .. } => {
                 of.iter().for_each(|of| self.find(of, path));
             }
+            Kind::Tuple { items, rest } => items.iter().chain(rest).for_each(|of| self.find(of, path)),
             Kind::Both(left, right) => {
                 self.find(left, path);
                 self.find(right, path);
@@ -222,7 +223,7 @@ impl Writer {
                 }
             }
             Kind::Union(of) => put("anyOf", several(of).into()),
-            Kind::Tagged { of, .. } => put("oneOf", several(of).into()),
+            Kind::OneOf(of) | Kind::Tagged { of, .. } => put("oneOf", several(of).into()),
             Kind::Both(left, right) => {
                 let mut all = Vec::new();
                 for side in [left, right] {
@@ -230,10 +231,13 @@ impl Writer {
                 }
                 put("allOf", all.into());
             }
-            Kind::Tuple(of) => {
+            Kind::Tuple { items: of, rest } => {
                 put("type", "array".into());
                 put("prefixItems", several(of).into());
-                put("items", false.into());
+                put(
+                    "items",
+                    rest.as_ref().map_or_else(|| false.into(), |rest| self.of(rest).into()),
+                );
                 let needed = |of: &&Schema| match self.io {
                     Io::Input => input_absent(of) == Absent::Refused,
                     Io::Output => !of.node().optional,
@@ -242,7 +246,9 @@ impl Writer {
                 if min > 0 {
                     put("minItems", min.into());
                 }
-                put("maxItems", of.len().into());
+                if rest.is_none() {
+                    put("maxItems", of.len().into());
+                }
                 write_size(node, put);
             }
             Kind::Nullable(of) => {
@@ -309,7 +315,8 @@ fn is_transforming(schema: &Schema, seen: &mut HashSet<(usize, u32)>) -> bool {
         }
         Kind::Record { key: a, value: b, .. } | Kind::Both(a, b) | Kind::Pipe(a, b) => any(a) || any(b),
         Kind::Object(object) => object.shape.iter().any(|(_, of)| any(of)),
-        Kind::Union(of) | Kind::Tagged { of, .. } | Kind::Tuple(of) => of.iter().any(any),
+        Kind::Union(of) | Kind::OneOf(of) | Kind::Tagged { of, .. } => of.iter().any(any),
+        Kind::Tuple { items, rest } => items.iter().chain(rest).any(any),
         _ => false,
     }
 }

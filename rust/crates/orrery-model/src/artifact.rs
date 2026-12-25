@@ -10,8 +10,9 @@ use orrery_js::string;
 use orrery_schema::Schema;
 
 /// `z.fromJSONSchema(schema)`
-fn from_json_schema(_schema: &IndexMap<String, Value>) -> Result<Schema, OrreryError> {
-    todo!("SCHEMA: orrery_schema::from_json_schema")
+fn from_json_schema(schema: &IndexMap<String, Value>) -> Result<Schema, OrreryError> {
+    let schema = schema.iter().map(|(key, value)| (key.clone(), value.clone()));
+    orrery_schema::from_json_schema(&Value::Object(schema.collect()))
 }
 
 /// Why `schema` cannot be a step's output schema, or `None` when it can.

@@ -26,7 +26,7 @@ use orrery_js::json::{Value, from_value, json, to_value};
 use orrery_model::{
     ArtifactRef, Decision, Dependency, Plan, PlanEvent, PlanEventType, PlanOrigin, PlanOriginKind, VarsSet,
 };
-use orrery_run::step::{ResolvedArtifact, StepContext, StepOutcome};
+use orrery_run::step::{NodeExecutorRegistry, ResolvedArtifact, StepContext, StepOutcome};
 use orrery_schema::ZodError;
 
 pub use await_dependencies::PlanAwaitExecutor;
@@ -36,6 +36,7 @@ pub use register::PlanRegisterExecutor;
 pub use schedule::{PlanScheduleExecutor, render_schedule_markdown};
 
 use crate::generated::plan_nodes::PolicyOverrides;
+use crate::materialize::MaterializeWorkItemsExecutor;
 use crate::service::PlanService;
 
 pub const PLAN_EXECUTOR_TYPES: [&str; 5] = [
@@ -45,6 +46,17 @@ pub const PLAN_EXECUTOR_TYPES: [&str; 5] = [
     "custom:plan-dispatch",
     "custom:plan-await",
 ];
+
+/// Add the executors of the planning nodes and of `custom:materialize-work-items` to the engine's own.
+pub fn register(registry: &NodeExecutorRegistry) {
+    registry
+        .register(Rc::new(MaterializeWorkItemsExecutor))
+        .register(Rc::new(PlanRegisterExecutor))
+        .register(Rc::new(DecisionMatrixExecutor))
+        .register(Rc::new(PlanScheduleExecutor))
+        .register(Rc::new(PlanDispatchExecutor))
+        .register(Rc::new(PlanAwaitExecutor));
+}
 
 /// `ctx.plan`: the plan service that the orchestrator put with the step's services.
 pub(crate) fn plan_service(ctx: &dyn StepContext) -> Result<Rc<PlanService>> {

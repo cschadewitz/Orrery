@@ -12,10 +12,10 @@ use tempfile::TempDir;
 
 use super::*;
 
-struct Fixture {
+pub(crate) struct Fixture {
     dir: TempDir,
     control: String,
-    data: Vec<String>,
+    pub(crate) data: Vec<String>,
 }
 
 fn directory(at: &Path) -> String {
@@ -56,9 +56,22 @@ async fn free_directory(at: &Path) -> String {
     panic!("no directory with free slots");
 }
 
+fn publish(control: &str, identity: &FenceDirectory, state: &UpdateWindowState) {
+    write(&path::join(&[control, "window.json"]), state).unwrap();
+    for root in &state.roots {
+        write(&guard(&root.path), &anchor_of(&state.id, root, identity)).unwrap();
+    }
+    let enrollment = Enrollment {
+        id: state.id.clone(),
+        roots: state.roots.clone(),
+        control: identity.clone(),
+    };
+    write(&path::join(&[control, "enrolled.json"]), &enrollment).unwrap();
+}
+
 impl Fixture {
     /// What `provisionUpdateWindow` leaves: an open window over `count` roots.
-    async fn new(count: usize) -> Fixture {
+    pub(crate) async fn new(count: usize) -> Fixture {
         let dir = TempDir::new().unwrap();
         let control = free_directory(&dir.path().join("control")).await;
         let mut data = Vec::new();
@@ -67,18 +80,18 @@ impl Fixture {
         }
         let identity = fence_directory(&control).unwrap();
         let roots: Vec<_> = data.iter().map(|root| fence_directory(root).unwrap()).collect();
-        let state = UpdateWindowState::new(random_uuid(), roots.clone(), Phase::Open);
-        write(&path::join(&[&control, "window.json"]), &state).unwrap();
-        for root in &roots {
-            write(&guard(&root.path), &anchor_of(&state.id, root, &identity)).unwrap();
-        }
-        let enrollment = Enrollment {
-            id: state.id,
-            roots,
-            control: identity,
-        };
-        write(&path::join(&[&control, "enrolled.json"]), &enrollment).unwrap();
+        let state = UpdateWindowState::new(random_uuid(), roots, Phase::Open);
+        publish(&control, &identity, &state);
         Fixture { dir, control, data }
+    }
+
+    /// Another window takes the place of this one.
+    pub(crate) fn replace(&self, id: &str) {
+        let state = UpdateWindowState {
+            id: id.to_owned(),
+            ..state(&self.control).unwrap()
+        };
+        publish(&self.control, &fence_directory(&self.control).unwrap(), &state);
     }
 
     fn window(&self) -> String {
