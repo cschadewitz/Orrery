@@ -124,7 +124,7 @@ impl World {
 pub struct Watched {
     runs: RefCell<IndexMap<String, Vec<OrreryEvent>>>,
     publisher: EventPublisher,
-    asked: RefCell<BTreeMap<String, String>>,
+    asked: RefCell<Vec<(String, char)>>,
     /// Called at each read with the run and the letter, for what happens while a list is read.
     pub during: RefCell<Option<Rc<dyn Fn(&str, char)>>>,
     /// While it is true, every look at the host of the secrets waits.
@@ -147,15 +147,21 @@ impl Watched {
     }
 
     pub fn note(&self, run_id: &str, letter: char) {
-        self.asked
-            .borrow_mut()
-            .entry(run_id.to_owned())
-            .or_default()
-            .push(letter);
+        self.asked.borrow_mut().push((run_id.to_owned(), letter));
         let during = self.during.borrow().clone();
         if let Some(during) = during {
             during(run_id, letter);
         }
+    }
+
+    /// Takes back what the store of protected events read before a second look at this run: its first line and
+    /// those of the runs above it, its last, and its first again.
+    fn untell(&self, run_id: &str) {
+        let mut asked = self.asked.borrow_mut();
+        let mut last = || asked.pop().expect("a protected read");
+        let own = |letter| (run_id.to_owned(), letter);
+        assert_eq!([last(), last()], [own('f'), own('r')]);
+        while last() != own('f') {}
     }
 
     fn log(&self, run_id: &str) -> Vec<OrreryEvent> {
@@ -171,7 +177,11 @@ impl Watched {
     /// What was asked since it was taken last: `f`irst lines, `a`ll of a log, `t`ypes, `r`anges, `l`ast seqs.
     pub fn asked(&self) -> JsonObject {
         let mut told = JsonObject::new();
-        for (run_id, letters) in self.asked.borrow().clone() {
+        let mut by_run: BTreeMap<String, String> = BTreeMap::new();
+        for (run_id, letter) in self.asked.borrow().clone() {
+            by_run.entry(run_id).or_default().push(letter);
+        }
+        for (run_id, letters) in by_run {
             let mut letters: Vec<char> = letters.chars().collect();
             letters.sort_unstable();
             let letters: String = letters.into_iter().collect();
@@ -185,6 +195,20 @@ impl Watched {
         }
         told
     }
+}
+
+/// Whether this is the second look at a run that seems stale, which the TypeScript does not take: at the newest of
+/// the events that say whether it goes on.
+fn second_look(range: &EventRange) -> bool {
+    let going = [
+        "run.started",
+        "run.resumed",
+        "run.paused",
+        "run.completed",
+        "run.failed",
+        "run.cancelled",
+    ];
+    range.limit == Some(1) && range.types.as_ref().is_some_and(|types| *types == going)
 }
 
 #[async_trait(?Send)]
@@ -216,7 +240,11 @@ impl EventStore for Watched {
             && range.types.is_none()
             && range.matches.is_none()
             && !range.cost_updates_only;
-        self.note(run_id, if only_first { 'f' } else { 'r' });
+        if second_look(&range) {
+            self.untell(run_id);
+        } else {
+            self.note(run_id, if only_first { 'f' } else { 'r' });
+        }
         let mut events = Vec::new();
         for event in self.log(run_id) {
             if matches_range(&event, &range)? {
