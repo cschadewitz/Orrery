@@ -152,29 +152,67 @@ extension EnvironmentValues {
     @Entry var commandController: CommandController? = nil
 }
 
-/// The last card of the approval summary: why this is answered on the desktop. Gate answers stay
-/// there until a phone-safe gate format exists, so nothing here asks the daemon, and with no
-/// options to show the card stands where a view-only phone's does.
+/// The last card of the approval summary. A phone gate (protocol 2.172) on a phone that may
+/// answer it shows Orrery's sentence and its two answers; any other item says why it is answered on
+/// the desktop, and nothing here asks the daemon until the person taps an answer.
 struct AnswerCard: View {
     let row: MobileAttentionRow
     @Environment(\.commandController) private var controller
 
-    /// With commands on: why this is answered on the desktop. Nil otherwise.
-    private var desktopReason: String? {
-        guard let controller, controller.access == .enabled else { return nil }
+    private enum Shown {
+        case access(String)
+        case desktop(String)
+        case phoneGate(PhoneGateOffer, CommandController)
+    }
+
+    private var shown: Shown {
+        guard let controller, controller.access == .enabled else {
+            return .access((controller?.access ?? .readOnly).actionNote)
+        }
         switch AnswerOffer.of(row) {
-        case .desktopOnly(let why): return why
+        case .desktopOnly(let why): return .desktop(why)
+        case .phoneGate(let offer):
+            // A server that does not take an answer from a phone: the desktop, as before.
+            guard controller.serves(.answer) else { return .desktop(AnswerOffer.desktopText) }
+            return .phoneGate(offer, controller)
         }
     }
 
     var body: some View {
         CardSection(header: "Answer") {
-            if let why = desktopReason {
+            switch shown {
+            case .access(let note):
+                NoteText(note)
+                    .accessibilityIdentifier("command-access-note")
+            case .desktop(let why):
                 NoteText(why)
                     .accessibilityIdentifier("answer-desktop-note")
-            } else {
-                NoteText((controller?.access ?? .readOnly).actionNote)
-                    .accessibilityIdentifier("command-access-note")
+            case .phoneGate(let offer, let controller):
+                NoteText(offer.question, strong: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("phone-gate-question")
+                NoteText(PhoneGateOffer.note)
+                Button {
+                    Task { await controller.choose(offer.continueIntent) }
+                } label: {
+                    Text(PhoneGateOffer.continueLabel)
+                        .wrapsFully()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .orreryButton()
+                .accessibilityHint("Shows what Continue does before you confirm it")
+                .accessibilityIdentifier("phone-gate-continue")
+                Button {
+                    Task { await controller.choose(offer.stopIntent) }
+                } label: {
+                    Text(PhoneGateOffer.stopLabel)
+                        .wrapsFully()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // A resting control: the danger tone is only on the confirm that commits it.
+                .orreryButton()
+                .accessibilityHint("Shows what stopping the run does before you confirm it")
+                .accessibilityIdentifier("phone-gate-stop")
             }
         }
     }
@@ -278,6 +316,8 @@ private struct ConfirmView: View {
     let confirmation: CommandConfirmation
     let controller: CommandController
 
+    private var isDanger: Bool { confirmation.intent.kind == .cancel || confirmation.stopsTheRun }
+
     var body: some View {
         VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
             Text(confirmation.title)
@@ -285,6 +325,7 @@ private struct ConfirmView: View {
                 .foregroundStyle(Color.orrery(.inkPrimary))
                 .wrapsFully()
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("confirm-title")
             if let notice = confirmation.notice {
                 CardSection { NoteText(notice, strong: true).accessibilityIdentifier("confirm-notice") }
             }
@@ -305,8 +346,9 @@ private struct ConfirmView: View {
                     Task { await controller.confirm(confirmation) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space1) {
-                        // A cancel cannot be taken back: its confirm is the danger tone, led by ✕.
-                        if confirmation.intent.kind == .cancel {
+                        // A cancel, or a phone gate's Stop the run, cannot be taken back: its
+                        // confirm is the danger tone, led by ✕.
+                        if isDanger {
                             OrreryGlyph("✕", style: .labelStrong, color: .onAccent)
                         }
                         Text(confirmation.confirmLabel)
@@ -317,7 +359,7 @@ private struct ConfirmView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .orreryText(.labelStrong)
-                .tint(confirmation.intent.kind == .cancel ? Color.orrery(.statusFailed) : Color.orrery(.accent))
+                .tint(isDanger ? Color.orrery(.statusFailed) : Color.orrery(.accent))
                 .accessibilityHint(CommandConfirmation.confirmHint)
                 .accessibilityIdentifier("command-confirm")
                 NoteText(CommandConfirmation.confirmHint)

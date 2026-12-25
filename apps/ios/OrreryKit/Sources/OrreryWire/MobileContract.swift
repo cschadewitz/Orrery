@@ -27,6 +27,8 @@ public enum MobileContract {
     public static let cursorLength = 2048
     /// Unicode code points in a capability, an attention source or an invalidation reason.
     public static let nameLength = 80
+    /// Unicode code points in a phone gate's step name (protocol 2.172).
+    public static let phoneGateStepNameLength = 80
     /// Capabilities one session may list.
     public static let maxCapabilities = 32
     /// Unicode code points in a media type.

@@ -50,7 +50,16 @@ public enum Fixtures {
     /// command-cases.json: variants of commands.json entries, each accepted or refused with zod's path.
     public static let commandCases: [CommandCase] = {
         guard case .array(let items) = try! load("command-cases") else { fatalError("command-cases.json is not an array") }
-        return items.map(CommandCase.init)
+        return items.map { CommandCase($0) }
+    }()
+
+    /// phone-gates.json (protocol 2.172): a phone gate's attention packet, its two answers'
+    /// presentations, Orrery's words, and cases each accepted or refused with zod's path.
+    public static let phoneGates = try! entries("phone-gates")
+    public static func phoneGate(_ id: String) -> JSONValue { phoneGates.first { $0.id == id }!.value }
+    public static let phoneGateCases: [CommandCase] = {
+        guard case .array(let items) = phoneGate("cases") else { fatalError("phone-gates.json cases") }
+        return items.map { CommandCase($0, file: "phone-gates") }
     }()
 
     /// A base fixture from packets, notifications or local, or a materialized case.
@@ -162,8 +171,11 @@ public struct CommandCase: Sendable {
     public let accepts: Bool
     public let reason: MobileRejectReason?
     public let path: String?
+    /// The fixture file the base is read from: `commands` or `phone-gates`.
+    public let file: String
 
-    init(_ value: JSONValue) {
+    init(_ value: JSONValue, file: String = "commands") {
+        self.file = file
         func text(_ key: String) -> String? {
             if case .string(let s)? = value[member: key] { return s }
             return nil
@@ -179,7 +191,7 @@ public struct CommandCase: Sendable {
     }
 
     public func materialize() -> JSONValue {
-        Fixtures.command(base).applying(changes)
+        (file == "phone-gates" ? Fixtures.phoneGate(base) : Fixtures.command(base)).applying(changes)
     }
 }
 

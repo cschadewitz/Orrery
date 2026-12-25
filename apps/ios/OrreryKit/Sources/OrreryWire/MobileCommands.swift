@@ -36,6 +36,10 @@ public enum MobileCommandOutcome: String, Sendable, Codable, CaseIterable {
 /// another key is shown as not confirmable from this phone.
 public enum MobileConsequenceKey: String, Sendable, Codable, CaseIterable {
     case answerRecordOnly = "ANSWER_RECORD_ONLY"
+    /// A phone gate's Continue (protocol 2.172).
+    case answerContinue = "ANSWER_CONTINUE"
+    /// A phone gate's Stop the run (protocol 2.172).
+    case answerStop = "ANSWER_STOP"
     case cancelRun = "CANCEL_RUN"
     case launchWorkflow = "LAUNCH_WORKFLOW"
 }
@@ -82,9 +86,11 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
     public var consequenceText: String
     public var evidence: MobileEvidence
     /// The option ids an answer's gate offers. Ids only: an option's label stays on the desktop.
-    /// The daemon no longer sends them (gate answers stay on the desktop), and the app offers
-    /// nothing from them.
+    /// The daemon sends them only with a phone gate (its two ids), and the app offers nothing
+    /// from them: it words the two answers from ``phoneGate``.
     public var options: [String]?
+    /// The phone gate this answer confirms (protocol 2.172), on an actionable presentation only.
+    public var phoneGate: MobilePhoneGate?
     public var actionable: Bool
     public var blocked: MobileCommandRefusal?
     public var presentationRevision: String
@@ -98,7 +104,7 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
         kind: String, target: [String: String], payload: [String: String], consequenceKey: String,
         consequenceText: String, evidence: MobileEvidence, options: [String]?, actionable: Bool,
         blocked: MobileCommandRefusal?, presentationRevision: String, nonce: String?, expiresAt: String?,
-        policyRevision: String, asOf: String
+        policyRevision: String, asOf: String, phoneGate: MobilePhoneGate? = nil
     ) {
         self.kind = kind
         self.target = target
@@ -107,6 +113,7 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
         self.consequenceText = consequenceText
         self.evidence = evidence
         self.options = options
+        self.phoneGate = phoneGate
         self.actionable = actionable
         self.blocked = blocked
         self.presentationRevision = presentationRevision
@@ -324,6 +331,7 @@ private enum CommandSchemas {
         let options = c.optional(value[member: "options"]) { c, v in
             c.array(v, path + ["options"], max: MobileContract.maxPageSize) { c, item, at in c.id(item, at) }
         }
+        let phoneGate = c.optional(value[member: "phoneGate"]) { c, v in Schemas.phoneGate(&c, v, path + ["phoneGate"]) }
         let actionable = c.bool(value[member: "actionable"], path + ["actionable"])
         let blocked = c.optional(value[member: "blocked"]) { c, v in c.word(v, path + ["blocked"], MobileCommandRefusal.self) }
         let revision = c.id(value[member: "presentationRevision"], path + ["presentationRevision"])
@@ -343,13 +351,28 @@ private enum CommandSchemas {
                 evidence.completeness != .omitted || evidence.artifactIds.isEmpty
             }
         }
-        guard let kind, let target, let payload, let consequence, let evidence, let options, let actionable, let blocked,
-            let revision, let nonce, let expiresAt, let policyRevision, let asOf, c.issues.count == start
+        // A phone gate comes only with an actionable answer of one of its two options, read from
+        // what was sent, as zod's refinement reads it.
+        if let gate = value[member: "phoneGate"] {
+            c.refine(since: start, path + ["phoneGate"]) {
+                guard case .string(let kindText)? = value[member: "kind"], sameScalars(kindText, MobileCommandKind.answer.rawValue),
+                    case .bool(true)? = value[member: "actionable"],
+                    case .string(let option)? = value[member: "payload"]?[member: "optionId"]
+                else { return false }
+                let named = [gate[member: "continueOptionId"], gate[member: "stopOptionId"]].contains { id in
+                    if case .string(let text)? = id { return sameScalars(text, option) }
+                    return false
+                }
+                return named
+            }
+        }
+        guard let kind, let target, let payload, let consequence, let evidence, let options, let phoneGate, let actionable,
+            let blocked, let revision, let nonce, let expiresAt, let policyRevision, let asOf, c.issues.count == start
         else { return nil }
         return MobileCommandPresentation(
             kind: kind, target: target, payload: payload, consequenceKey: consequence.0, consequenceText: consequence.1,
             evidence: evidence, options: options, actionable: actionable, blocked: blocked, presentationRevision: revision,
-            nonce: nonce, expiresAt: expiresAt, policyRevision: policyRevision, asOf: asOf)
+            nonce: nonce, expiresAt: expiresAt, policyRevision: policyRevision, asOf: asOf, phoneGate: phoneGate)
     }
 
     static func evidence(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileEvidence? {

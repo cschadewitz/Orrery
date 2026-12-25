@@ -168,11 +168,139 @@ final class CommandModelTests: XCTestCase {
         XCTAssertEqual(CommandWords.discardRecord, "Discard record")
     }
 
+    // MARK: - Phone gates (protocol 2.172)
+
+    func phoneGates() throws -> Data {
+        try Data(contentsOf: Fixtures.directory.appendingPathComponent("phone-gates.json"))
+    }
+
+    func phoneGateService() throws -> FixtureCommandService {
+        try FixtureCommandService(
+            commands: Data(contentsOf: Fixtures.directory.appendingPathComponent("commands.json")), phoneGates: phoneGates())
+    }
+
+    func phoneGateOffer() throws -> PhoneGateOffer {
+        let items = try source().withPhoneGates(phoneGates()).attention.data.items
+        guard case .phoneGate(let offer) = AnswerOffer.of(items[0]) else { throw XCTSkip("no phone gate offer") }
+        return offer
+    }
+
+    func testAPhoneGateIsOfferedContinueAndStopTheRun() throws {
+        let items = try source().withPhoneGates(phoneGates()).attention.data.items
+        let offer = try phoneGateOffer()
+        XCTAssertEqual(offer.question, "Let synthetic-release continue past deploy?")
+        XCTAssertEqual(PhoneGateOffer.continueLabel, "Continue")
+        XCTAssertEqual(PhoneGateOffer.stopLabel, "Stop the run")
+        XCTAssertEqual(
+            offer.continueIntent,
+            .answer(runId: "synthetic-run-release", stepRunId: "synthetic-step-deploy", requestId: "synthetic-input-deploy", optionId: "ship"))
+        XCTAssertEqual(offer.stopIntent.optionId, "halt")
+        // The unmarked gate after it is still answered on the desktop.
+        XCTAssertEqual(AnswerOffer.of(items[1]), .desktopOnly(AnswerOffer.desktopText))
+    }
+
+    func testAPhoneGateOfAShapeThisBuildDoesNotKnowStaysOnTheDesktop() throws {
+        let items = try source().withPhoneGates(phoneGates()).attention.data.items
+        guard case .known(var item) = items[0] else { return XCTFail("known") }
+        item.phoneGate?.shape = "approve-or-reject"
+        XCTAssertEqual(AnswerOffer.of(.known(item)), .desktopOnly(AnswerOffer.desktopText))
+        // No marker at all: the desktop, whatever the protocol version says.
+        item.phoneGate = nil
+        XCTAssertEqual(AnswerOffer.of(.known(item)), .desktopOnly(AnswerOffer.desktopText))
+        // A marker on a gate that is no longer waiting offers nothing.
+        guard case .known(var answered) = items[0] else { return XCTFail("known") }
+        answered.state = .answered
+        XCTAssertEqual(AnswerOffer.of(.known(answered)), .desktopOnly("This is no longer waiting."))
+    }
+
+    func testContinueIsConfirmedInOrrerysWords() async throws {
+        let offer = try phoneGateOffer()
+        let intent = offer.continueIntent
+        let service = try phoneGateService()
+        let presentation = try await service.prepare(intent).get()
+        let confirmation = CommandConfirmation(intent: intent, presentation: presentation, host: "h")
+        XCTAssertEqual(confirmation.title, "Let synthetic-release continue past deploy?")
+        XCTAssertEqual(
+            confirmation.consequence,
+            "Answer Continue for deploy in run synthetic-run-release of synthetic-release. When the run is resumed in Orrery on your desktop, it continues past deploy.")
+        // The phone's words match the daemon's sentence for the same key and ids.
+        XCTAssertEqual(confirmation.consequence, presentation.consequenceText)
+        XCTAssertTrue(confirmation.canConfirm)
+        XCTAssertFalse(confirmation.stopsTheRun)
+        XCTAssertEqual(confirmation.confirmLabel, "Confirm Continue")
+        XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input", "Answer"])
+        XCTAssertEqual(confirmation.facts.last?.value, "Continue")
+        guard case .resolved(_, let resolution) = await service.confirm(presentation, intent: intent) else {
+            return XCTFail("resolved")
+        }
+        XCTAssertEqual(resolution.outcome, .recorded)
+        XCTAssertEqual(
+            CommandWords.outcome(resolution), "Answer recorded. It takes effect when the run is resumed in Orrery on your desktop.")
+    }
+
+    func testStopTheRunIsConfirmedInOrrerysWords() async throws {
+        let offer = try phoneGateOffer()
+        let intent = offer.stopIntent
+        let presentation = try await phoneGateService().prepare(intent).get()
+        let confirmation = CommandConfirmation(intent: intent, presentation: presentation, host: "h")
+        XCTAssertEqual(confirmation.title, "Let synthetic-release continue past deploy?")
+        XCTAssertEqual(
+            confirmation.consequence,
+            "Answer Stop the run for deploy in run synthetic-run-release of synthetic-release. When the run is resumed in Orrery on your desktop, it stops at deploy and does not finish.")
+        XCTAssertEqual(confirmation.consequence, presentation.consequenceText)
+        XCTAssertTrue(confirmation.canConfirm)
+        XCTAssertTrue(confirmation.stopsTheRun)
+        XCTAssertEqual(confirmation.confirmLabel, "Confirm Stop the run")
+    }
+
+    func testAPhoneGateAnswerIsConfirmableOnlyWithItsMarkerAndItsKey() async throws {
+        let offer = try phoneGateOffer()
+        let intent = offer.continueIntent
+        let presentation = try await phoneGateService().prepare(intent).get()
+        // No marker: like any other answer, never confirmable here.
+        var unmarked = presentation
+        unmarked.phoneGate = nil
+        XCTAssertFalse(CommandConfirmation(intent: intent, presentation: unmarked, host: "h").canConfirm)
+        XCTAssertEqual(CommandConfirmation(intent: intent, presentation: unmarked, host: "h").title, "Answer this decision?")
+        // A shape this build does not know.
+        var unknown = presentation
+        unknown.phoneGate?.shape = "approve-or-reject"
+        XCTAssertFalse(CommandConfirmation(intent: intent, presentation: unknown, host: "h").canConfirm)
+        // The key says stop, the option continues: nothing is worded, nothing confirmed.
+        var crossed = presentation
+        crossed.consequenceKey = MobileConsequenceKey.answerStop.rawValue
+        let mixed = CommandConfirmation(intent: intent, presentation: crossed, host: "h")
+        XCTAssertNil(mixed.consequence)
+        XCTAssertFalse(mixed.canConfirm)
+        // The record-only key, even with a marker.
+        var recordOnly = presentation
+        recordOnly.consequenceKey = MobileConsequenceKey.answerRecordOnly.rawValue
+        XCTAssertFalse(CommandConfirmation(intent: intent, presentation: recordOnly, host: "h").canConfirm)
+        // Not actionable.
+        var blocked = presentation
+        blocked.actionable = false
+        XCTAssertFalse(CommandConfirmation(intent: intent, presentation: blocked, host: "h").canConfirm)
+        // Another gate's answer on the same phone is still refused by the fixture daemon.
+        let other = CommandIntent.answer(
+            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
+            optionId: "approve")
+        let refused = try await phoneGateService().prepare(other).get()
+        XCTAssertFalse(refused.actionable)
+        XCTAssertNil(refused.phoneGate)
+    }
+
+    func testCommandsOnSaysWhichDecisionsThePhoneAnswers() {
+        XCTAssertTrue(CommandAccess.enabled.detail.contains("Continue or Stop the run"))
+        XCTAssertTrue(CommandAccess.enabled.detail.contains("Other decisions are answered on your desktop"))
+    }
+
     func testLaunchArgumentsChooseTheCommandFixture() {
         XCTAssertNil(LaunchOptions(arguments: []).commands)
         XCTAssertTrue(LaunchOptions(arguments: []).hasConfirmationKey)
         XCTAssertEqual(LaunchOptions(arguments: ["-orrery-commands", "on"]).commands, .on)
         XCTAssertEqual(LaunchOptions(arguments: ["-orrery-commands", "read-only"]).commands, .readOnly)
         XCTAssertFalse(LaunchOptions(arguments: ["-orrery-commands", "no-key"]).hasConfirmationKey)
+        XCTAssertFalse(LaunchOptions(arguments: []).phoneGate)
+        XCTAssertTrue(LaunchOptions(arguments: ["-orrery-commands", "on", "-orrery-phone-gate"]).phoneGate)
     }
 }

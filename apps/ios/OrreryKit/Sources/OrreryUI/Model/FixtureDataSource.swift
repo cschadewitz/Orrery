@@ -26,7 +26,7 @@ public enum FixtureDataSourceError: Error, Equatable {
 public struct FixtureDataSource: Sendable {
     public let session: MobilePacket<MobileSessionData>
     public let runs: MobilePacket<MobileRunsData>
-    public let attention: MobilePacket<MobileAttentionData>
+    public private(set) var attention: MobilePacket<MobileAttentionData>
     public let artifacts: [String: MobilePacket<MobileArtifactData>]
     private let local: [String: LocalFixture]
 
@@ -84,6 +84,27 @@ public struct FixtureDataSource: Sendable {
         self.attention = attention
         self.artifacts = artifacts
         self.local = try LocalFixture.parse(local)
+    }
+
+    /// These fixtures with Attention replaced by `phone-gates.json`'s `attention` packet (protocol
+    /// 2.172): a phone gate first, then the other items. It goes through the same strict decoder
+    /// and must carry the session's identity.
+    public func withPhoneGates(_ data: Data) throws -> FixtureDataSource {
+        guard case .success(let value) = MobileWire.decodeJSON(data), let packet = value[member: "attention"] else {
+            throw FixtureDataSourceError.shape("phone-gates")
+        }
+        guard case .success(let parsed) = MobileWire.parsePacket(packet) else {
+            throw FixtureDataSourceError.shape("phone-gates.attention")
+        }
+        guard case .attention(let attention) = parsed else { throw FixtureDataSourceError.shape("phone-gates.attention") }
+        let same =
+            attention.context.workspaceId == session.context.workspaceId
+            && attention.context.principalId == session.context.principalId
+            && attention.context.enrollmentId == session.context.enrollmentId
+        guard same else { throw FixtureDataSourceError.wrongIdentity("phone-gates.attention") }
+        var copy = self
+        copy.attention = attention
+        return copy
     }
 
     /// The snapshot a phone would hold under `connection`, with the packets it would still show.

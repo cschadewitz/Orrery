@@ -4,7 +4,8 @@ The mobile companion's native code (#473, experimental flag `mobile-companion`):
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
 and, once the owner allows it (#476), cancels a run through the command contract in the same
-file. Gate answers stay on the desktop until a phone-safe gate format exists (below).
+file, and answers a phone gate (protocol 2.172) with Continue or Stop the run. Every other gate
+answer stays on the desktop (below).
 A phone the owner left view only says "View only. Allow commands for this phone in Orrery on your
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
@@ -167,15 +168,23 @@ enrollment regardless.
   id and signature are sent again, never a new id. After a relaunch or a reconnect the phone only
   looks up; sending again needs a tap. A command the daemon has not settled is shown as in
   progress or unknown, and refusals are worded plainly.
-- **Gate answers stay on the desktop.** A gate's question, option ids and option labels are
-  its workflow author's text, and an id such as `approve` or `yes` says nothing about what the
-  option does there, so the phone could not show the decision the desktop shows. Until a
-  phone-safe gate format exists (one whose canonical wording and decision context the daemon can
-  verify, with no raw author text sent to the phone; it is being designed), the approval screen
-  sends no answer preparation and always says "Answer this one in Orrery on your desktop." The
-  app no longer probes a gate for its option ids. The daemon refuses every gate answer from a
-  phone anyway (`not-available`, no option ids, no nonce), and an answer presentation is never
-  confirmable on the phone. Cancel is unchanged.
+- **Gate answers stay on the desktop, except phone gates.** A gate's question, option ids and
+  option labels are its workflow author's text, and an id such as `approve` or `yes` says nothing
+  about what the option does there, so the phone could not show the decision the desktop shows.
+  The exception is a gate its workflow marks `phone: continue-or-stop` (protocol 2.172,
+  [docs/WORKFLOWS.md](../../docs/WORKFLOWS.md#phone-gates-phone-continue-or-stop)): the daemon
+  verified from the run's pinned graph that one option continues and the other stops the run, and
+  sends the attention item a `phoneGate` marker with ids only (workflow id, the gate's step name,
+  the two option ids). The approval screen then shows Orrery's own sentence, "Let <workflow>
+  continue past <step>?", with **Continue** and **Stop the run**; the confirm sheet repeats the
+  sentence, words the consequence from `ANSWER_CONTINUE` or `ANSWER_STOP` and the ids, and asks
+  for Face ID or the passcode. A confirmed answer is recorded; it takes effect when the run is
+  resumed in Orrery on the desktop. Nothing the author wrote (question, labels, prompt) reaches the
+  phone. The app finds phone gates by presence alone, never by protocol version: an item or a
+  presentation without `phoneGate`, or with a shape this build does not know, is answered on the
+  desktop. For every other gate the approval screen sends no answer preparation and says "Answer
+  this one in Orrery on your desktop.", and the daemon refuses its answer anyway (`not-available`,
+  no option ids, no nonce). Cancel is unchanged.
 
 ## The app
 
@@ -196,12 +205,15 @@ screen:
 -orrery-connection connected|offline|reconnecting|offline-empty|revoked|unavailable
 -orrery-request-notifications    ask for alerts at launch (the simulator push test)
 -orrery-commands on|read-only|no-key   the command fixtures: allowed, view only, or paired without a confirmation key
+-orrery-phone-gate               Attention leads with a phone gate (phone-gates.json, protocol 2.172)
 ```
 
-With `-orrery-commands on` the approval screen offers the gate's options and run detail offers
-Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows its receipt. The UI
-tests open the options, the confirm sheet and the outcome at two text sizes, run the
-accessibility audit on each, and check that a view-only phone says how to allow commands.
+With `-orrery-commands on` the approval screen says to answer the gate on the desktop and run
+detail offers Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows its
+receipt. With `-orrery-phone-gate` as well, the approval screen is a phone gate's, with Continue
+and Stop the run, and confirming plays `phone-gates.json`. The UI tests open the approval screen,
+the confirm sheets and the outcome at two text sizes, run the accessibility audit on them, and
+check that a view-only phone says how to allow commands.
 
 Signing is off in `project.yml`; the simulator needs none. `App/OrreryCompanion.entitlements`
 grants `aps-environment` `development` for a signed debug build; with signing off it is not
@@ -408,5 +420,5 @@ proof and needs no key; the first signed run is the first test of signing and up
    alerts included, passed its phone cases under #477; the accessibility pass and a reinstall
    check on a device were not run.
 2. A signed physical-device check of cancelling a run (#476, #477), and, as its own check, of
-   recovery: a lost reply, a relaunch and a reconnect with a command pending. Gate answers stay
-   on the desktop until a phone-safe gate format exists, so there is no answer acceptance to run.
+   recovery: a lost reply, a relaunch and a reconnect with a command pending, and of answering a
+   phone gate Continue and Stop the run against a paired daemon (protocol 2.172).

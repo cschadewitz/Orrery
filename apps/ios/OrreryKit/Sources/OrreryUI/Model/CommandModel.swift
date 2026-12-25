@@ -4,12 +4,18 @@
 // - A phone offers commands only when its session lists the `commands` capability, its policy is
 //   `commands`, it registered a confirmation key at pairing, and the catalog serves the kind.
 // - `cancel` is offered on a run not yet ended.
-// - Gate answers stay on the desktop until a phone-safe gate format exists. A gate's question,
+// - Gate answers stay on the desktop, except a phone gate (protocol 2.172). A gate's question,
 //   option ids and labels are its workflow author's text, and an id such as `approve` says
 //   nothing about what the option does there, so the phone cannot show the decision the desktop
-//   shows. The approval screen sends no answer preparation and says "Answer this one in Orrery on
-//   your desktop.", and an answer presentation is never confirmable here. The daemon refuses
-//   every gate answer anyway (`not-available`, no option ids, no nonce).
+//   shows. A gate its workflow marks `phone: continue-or-stop` is different: the daemon verified
+//   from the run's pinned graph that one option continues and the other stops the run, and sends
+//   `phoneGate` with the ids only. The phone then words it itself ("Let <workflow> continue past
+//   <step>?", Continue, Stop the run) and nothing the author wrote is shown. The feature is
+//   detected by presence alone: an item or presentation without `phoneGate`, or with a shape
+//   this build does not know, is answered on the desktop, whatever the protocol version.
+// - Any other gate: the approval screen sends no answer preparation and says "Answer this one in
+//   Orrery on your desktop.", and its answer presentation is never confirmable here. The daemon
+//   refuses those answers anyway (`not-available`, no option ids, no nonce).
 // - The consequence is worded here from the presentation's key and ids; nothing a run wrote is
 //   shown as one, and a key this build does not know offers nothing.
 // - A tapped notification never acts: it only opens Attention.
@@ -46,7 +52,7 @@ public enum CommandAccess: Sendable, Hashable {
     public var detail: String {
         switch self {
         case .enabled:
-            "This phone can cancel a run. You confirm each cancel, and it is sent once. Decisions are answered on your desktop. Nothing is queued to send later, and a notification never acts."
+            "This phone can cancel a run, and answer Continue or Stop the run where a workflow marks a gate for the phone. You confirm each command, and it is sent once. Other decisions are answered on your desktop. Nothing is queued to send later, and a notification never acts."
         case .readOnly:
             "This phone reads runs and what waits on you. To cancel runs here, allow commands for this phone in Orrery on your desktop."
         case .needsPairing:
@@ -64,15 +70,16 @@ public enum CommandAccess: Sendable, Hashable {
     }
 }
 
-/// What a person may do about one attention item from this phone: today, always answer it on the
-/// desktop. The sentence says why.
+/// What a person may do about one attention item from this phone: answer a phone gate with
+/// Continue or Stop the run, or answer it on the desktop. The sentence says why.
 public enum AnswerOffer: Sendable, Hashable {
     /// Not from a phone; the sentence says why.
     case desktopOnly(String)
+    /// A gate the daemon verified as continue-or-stop (protocol 2.172), named exactly.
+    case phoneGate(PhoneGateOffer)
 
-    /// A gate a phone could otherwise name exactly: it is answered on the desktop until a
-    /// phone-safe gate format exists, since its options' meaning is author text the phone never
-    /// gets.
+    /// A gate a phone could otherwise name exactly: it is answered on the desktop, since its
+    /// options' meaning is author text the phone never gets.
     public static let desktopText = "Answer this one in Orrery on your desktop."
 
     public static func of(_ row: MobileAttentionRow) -> AnswerOffer {
@@ -92,7 +99,43 @@ public enum AnswerOffer: Sendable, Hashable {
         guard item.stepRunId != nil, item.requestId != nil else {
             return .desktopOnly("This decision cannot be named exactly from the phone. Decide on your desktop.")
         }
-        return .desktopOnly(desktopText)
+        // Presence alone: no marker, or a shape this build does not know, keeps the desktop.
+        guard let gate = item.phoneGate, gate.isContinueOrStop, let step = item.stepRunId, let request = item.requestId else {
+            return .desktopOnly(desktopText)
+        }
+        return .phoneGate(PhoneGateOffer(runId: item.runId, stepRunId: step, requestId: request, gate: gate))
+    }
+}
+
+/// A phone gate's two answers, worded by Orrery from its ids: never the gate's own question or
+/// labels.
+public struct PhoneGateOffer: Sendable, Hashable {
+    public let runId: String
+    public let stepRunId: String
+    public let requestId: String
+    public let gate: MobilePhoneGate
+
+    public init(runId: String, stepRunId: String, requestId: String, gate: MobilePhoneGate) {
+        self.runId = runId
+        self.stepRunId = stepRunId
+        self.requestId = requestId
+        self.gate = gate
+    }
+
+    /// "Let <workflow> continue past <step>?"
+    public var question: String { gate.question }
+    public static let continueLabel = MobilePhoneGate.continueWords
+    public static let stopLabel = MobilePhoneGate.stopWords
+    /// Under the question: what either answer does, and when.
+    public static let note =
+        "Your answer is recorded now. It takes effect when the run is resumed in Orrery on your desktop."
+
+    public var continueIntent: CommandIntent {
+        .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: gate.continueOptionId)
+    }
+
+    public var stopIntent: CommandIntent {
+        .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: gate.stopOptionId)
     }
 }
 
@@ -122,9 +165,30 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         self.notice = notice
     }
 
+    /// The phone gate this answer confirms: an answer whose presentation carries a marker of a
+    /// shape this build knows. Nil for anything else, and then no answer is confirmable.
+    public var phoneGate: MobilePhoneGate? {
+        guard intent.kind == .answer, let gate = presentation.phoneGate, gate.isContinueOrStop else { return nil }
+        return gate
+    }
+
+    /// Which of the phone gate's two answers this is: "Continue" or "Stop the run".
+    public var phoneGateAnswer: String? {
+        switch phoneGate?.answer(for: intent.optionId) {
+        case .proceed?: return MobilePhoneGate.continueWords
+        case .stop?: return MobilePhoneGate.stopWords
+        case nil: return nil
+        }
+    }
+
+    /// Whether this confirms Stop the run, which cannot be taken back once the run resumes.
+    public var stopsTheRun: Bool {
+        phoneGate?.answer(for: intent.optionId) == .stop
+    }
+
     public var title: String {
         switch intent.kind {
-        case .answer: "Answer this decision?"
+        case .answer: phoneGate?.question ?? "Answer this decision?"
         case .cancel: "Cancel this run?"
         case .launch: "Not available"
         }
@@ -135,6 +199,7 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         if let run = intent.target["runId"] { rows.append(FactRow("Run", run, machine: true)) }
         if let step = intent.target["stepRunId"] { rows.append(FactRow("Step", step, machine: true)) }
         if let request = intent.target["requestId"] { rows.append(FactRow("Input", request, machine: true)) }
+        if let answer = phoneGateAnswer { rows.append(FactRow("Answer", answer)) }
         return rows
     }
 
@@ -145,9 +210,16 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         switch presentation.consequence {
         case .cancelRun?:
             return "Cancel run \(run) and the runs it is waiting on. Work in progress stops."
+        case .answerContinue?:
+            // The key, the marker and the chosen id must agree, or nothing is worded.
+            guard let gate = phoneGate, gate.answer(for: intent.optionId) == .proceed else { return nil }
+            return "Answer Continue for \(gate.stepName) in run \(run) of \(gate.workflowId). When the run is resumed in Orrery on your desktop, it continues past \(gate.stepName)."
+        case .answerStop?:
+            guard let gate = phoneGate, gate.answer(for: intent.optionId) == .stop else { return nil }
+            return "Answer Stop the run for \(gate.stepName) in run \(run) of \(gate.workflowId). When the run is resumed in Orrery on your desktop, it stops at \(gate.stepName) and does not finish."
         case .answerRecordOnly?, .launchWorkflow?, nil:
-            // Gate answers stay on the desktop: an option id alone does not say what the person
-            // would be choosing. A launch is never sent.
+            // Any other gate answer stays on the desktop: an option id alone does not say what
+            // the person would be choosing. A launch is never sent.
             return nil
         }
     }
@@ -156,6 +228,8 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
     public var followUp: String? {
         switch presentation.consequence {
         case .answerRecordOnly?: "This records the answer only. The run continues when it is resumed on your desktop."
+        case .answerContinue?, .answerStop?:
+            "This records the answer only. Nothing moves until the run is resumed on your desktop."
         case .cancelRun?: "The run shows Cancel requested until it confirms the cancel."
         default: nil
         }
@@ -165,13 +239,19 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         Words.evidence(presentation.evidence.completeness)
     }
 
+    /// A cancel, or a phone gate's Continue or Stop the run; never any other answer.
     public var canConfirm: Bool {
-        presentation.actionable && consequence != nil && intent.kind == .cancel && intent.matches(presentation)
+        guard presentation.actionable, consequence != nil, intent.matches(presentation) else { return false }
+        switch intent.kind {
+        case .cancel: return true
+        case .answer: return phoneGateAnswer != nil
+        case .launch: return false
+        }
     }
 
     public var confirmLabel: String {
         switch intent.kind {
-        case .answer: "Confirm answer"
+        case .answer: phoneGateAnswer.map { "Confirm \($0)" } ?? "Confirm answer"
         case .cancel: "Confirm cancel"
         case .launch: "Confirm"
         }
@@ -216,7 +296,7 @@ public enum CommandWords {
     /// A resolved outcome, as the person reads it.
     public static func outcome(_ resolution: MobileCommandResolution) -> String {
         switch resolution.outcome {
-        case .recorded: "Answer recorded. The run continues when it is resumed on your desktop."
+        case .recorded: "Answer recorded. It takes effect when the run is resumed in Orrery on your desktop."
         case .cancelled: "Run cancelled."
         case .requested: "Cancel requested. The run has not confirmed it yet."
         case .ended: "The run had already ended. Nothing was cancelled."

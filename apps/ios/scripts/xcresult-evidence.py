@@ -39,11 +39,15 @@ OTHER_TESTS = [
     "ScreenAuditTests/testAnswerOnDesktopLargest()",
     "ScreenAuditTests/testCancelConfirmStandard()",
     "ScreenAuditTests/testCancelConfirmLargest()",
+    # Phone gates (protocol 2.172): Continue and Stop the run, and the confirm sheet, at both sizes.
+    "ScreenAuditTests/testPhoneGateStandard()",
+    "ScreenAuditTests/testPhoneGateLargest()",
     "ScreenAuditTests/testViewOnlyPhonesSayHowToEnableCommands()",
     "FixtureBundleTests/testTheBundledFixturesDecode()",
     "FixtureBundleTests/testEveryConnectionFixtureMakesASnapshot()",
     "FixtureBundleTests/testEveryScreenHasADestination()",
     "FixtureBundleTests/testTheBundledCommandFixturesDecode()",
+    "FixtureBundleTests/testThePhoneGateFixturesDecode()",
 ]
 
 

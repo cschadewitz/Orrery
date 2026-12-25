@@ -15,7 +15,9 @@
 //
 // Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may cancel
 // (gate answers stay on the desktop), one that is view only, or one paired without a confirmation
-// key. The fixture flow signs nothing and sends nothing.
+// key. With `-orrery-phone-gate` as well, Attention leads with a phone gate (protocol 2.172,
+// `phone-gates.json`) that the fixture phone may answer Continue or Stop the run. The fixture flow
+// signs nothing and sends nothing.
 
 import OrreryPairing
 import OrreryPush
@@ -55,7 +57,7 @@ struct OrreryCompanionApp: App {
     @ViewBuilder
     private var fixtureRoot: some View {
         let options = self.options
-        if let source = FixtureBundle.source() {
+        if let source = FixtureBundle.source(options) {
             let snapshot = source.snapshot(options.connection, commands: options.commands)
             CompanionRootView(
                 snapshot: snapshot,
@@ -145,9 +147,16 @@ enum FixtureBundle {
     static func commands(_ options: LaunchOptions) -> CommandController? {
         if let made = controller { return made }
         guard let url = Bundle.main.url(forResource: "commands", withExtension: "json"),
-            let data = try? Data(contentsOf: url),
-            let service = try? FixtureCommandService(commands: data)
+            let data = try? Data(contentsOf: url)
         else { return nil }
+        var gates: Data?
+        if options.phoneGate {
+            guard let url = Bundle.main.url(forResource: "phone-gates", withExtension: "json"),
+                let read = try? Data(contentsOf: url)
+            else { return nil }
+            gates = read
+        }
+        guard let service = try? FixtureCommandService(commands: data, phoneGates: gates) else { return nil }
         let made = CommandController(
             service: service, hasConfirmationKey: options.hasConfirmationKey, host: "orrery-host.example.invalid",
             synthetic: true)
@@ -158,10 +167,16 @@ enum FixtureBundle {
     @MainActor private static var controller: CommandController?
 
     /// The fixtures copied into the app bundle as resources, read through the strict decoder.
-    static func source() -> FixtureDataSource? {
+    /// With `-orrery-phone-gate`, Attention is `phone-gates.json`'s.
+    static func source(_ options: LaunchOptions = LaunchOptions()) -> FixtureDataSource? {
         guard let packets = Bundle.main.url(forResource: "packets", withExtension: "json"),
-            let local = Bundle.main.url(forResource: "local", withExtension: "json")
+            let local = Bundle.main.url(forResource: "local", withExtension: "json"),
+            let source = try? FixtureDataSource(packets: Data(contentsOf: packets), local: Data(contentsOf: local))
         else { return nil }
-        return try? FixtureDataSource(packets: Data(contentsOf: packets), local: Data(contentsOf: local))
+        guard options.phoneGate else { return source }
+        guard let gates = Bundle.main.url(forResource: "phone-gates", withExtension: "json"),
+            let data = try? Data(contentsOf: gates)
+        else { return nil }
+        return try? source.withPhoneGates(data)
     }
 }
