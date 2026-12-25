@@ -58,12 +58,15 @@ export interface EvalOptions {
   functions?: Record<string, ExprFunction>;
   /** Answers the `matches` operator in place of a regular expression tried on this thread. */
   matches?: (text: string, pattern: string) => boolean;
+  /** Told of each function call that is really made, before its arguments are read. */
+  onCall?: (fn: string, args: readonly Expr[]) => void;
 }
 
 export function evaluateExpression(src: string, context: unknown, options: EvalOptions = {}): unknown {
   return evalAst(parseExpression(src), context, {
     functions: { ...BUILTIN_FUNCTIONS, ...(options.functions ?? {}) },
     matches: options.matches ?? ((text, pattern) => new RegExp(pattern).test(text)),
+    onCall: options.onCall ?? (() => {}),
   });
 }
 
@@ -97,6 +100,7 @@ function evalAst(e: Expr, ctx: unknown, env: Required<EvalOptions>): unknown {
     case "call": {
       const fn = env.functions[e.fn];
       if (!fn) throw new OrreryError("EXPRESSION_EVAL", `unknown function ${e.fn}()`);
+      env.onCall(e.fn, e.args);
       return fn(...e.args.map((a) => evalAst(a, ctx, env)));
     }
     case "unary": {

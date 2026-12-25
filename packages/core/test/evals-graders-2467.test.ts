@@ -10,6 +10,7 @@ import {
   type GradableTrial,
   type RunState,
 } from "../src/index.js";
+import type { PatternLimits } from "../src/evals/pattern.js";
 
 const AT = "2026-12-25T00:00:00.000Z";
 
@@ -87,11 +88,15 @@ const trial = (more: Partial<GradableTrial> = {}): GradableTrial => ({
   ...more,
 });
 
-const grade = async (grader: Record<string, unknown>, more: Partial<GradableTrial> = {}, patternTimeoutMs?: number) => {
+const grade = async (
+  grader: Record<string, unknown>,
+  more: Partial<GradableTrial> = {},
+  patterns?: Partial<PatternLimits>,
+) => {
   const [result] = await gradeWithBuiltInChecks(
     [EvalGraderSchema.parse({ id: "g", ...grader })],
     trial(more),
-    patternTimeoutMs === undefined ? {} : { patternTimeoutMs },
+    patterns ? { patterns } : {},
   );
   return EvalGradeSchema.parse(result);
 };
@@ -217,12 +222,45 @@ describe("a slow pattern", () => {
         { id: "quick", type: "text", artifact: "review", matches: "!$" },
       ].map((g) => EvalGraderSchema.parse(g)),
       trial(slow),
-      { patternTimeoutMs: 300 },
+      { patterns: { timeoutMs: 300 } },
     );
     clearInterval(timer);
     expect(grades.map((g) => g.verdict)).toEqual(["ungraded", "ungraded", "pass"]);
-    expect(grades[0]!.reason).toBe("a pattern took too long");
+    expect(grades[0]!.reason).toBe("matching patterns took too long");
     expect(ticks).toBeGreaterThan(5);
+  });
+});
+
+describe("many ordinary patterns", () => {
+  const times = (n: number) => ({
+    type: "expression",
+    when: Array.from({ length: n }, () => "artifacts.review.content matches 'x$'").join("&&"),
+  });
+  const content = (length: number) => ({ artifacts: [artifact("review", { content: "x".repeat(length) })] });
+
+  it("may be tried up to the limit, and not past it", async () => {
+    expect(await verdict(times(20), content(10), { tests: 20 })).toBe("pass");
+    expect(await grade(times(21), content(10), { tests: 20 })).toMatchObject({
+      verdict: "ungraded",
+      reason: "it needs more pattern matching than one check may do",
+    });
+  });
+  it("share one allowance of text", async () => {
+    expect(await verdict(times(10), content(1_000), { chars: 10_100 })).toBe("pass");
+    expect(await verdict(times(11), content(1_000), { chars: 10_100 })).toBe("ungraded");
+  });
+  it("share one allowance of time, though none is slow", async () => {
+    const lazy = content(5_000_000);
+    const many = { ...times(80), when: times(80).when.replaceAll("x$", "y").replaceAll("&&", "||") };
+    expect(await grade(many, lazy, { totalMs: 100, chars: Infinity })).toMatchObject({
+      verdict: "ungraded",
+      reason: "matching patterns took too long",
+    });
+  });
+  it("leave the next grader its own allowance", async () => {
+    const graders = [times(3), times(2)].map((g, i) => EvalGraderSchema.parse({ id: `g${i}`, ...g }));
+    const grades = await gradeWithBuiltInChecks(graders, trial(content(10)), { patterns: { tests: 2 } });
+    expect(grades.map((g) => g.verdict)).toEqual(["ungraded", "pass"]);
   });
 });
 
@@ -249,6 +287,14 @@ describe("expression", () => {
     ["exists(artifacts.report) ? artifacts.report.data.ok : true", "pass"],
     ["default(artifacts.report.data.verdict, 'none') == 'none'", "pass"],
     ["artifacts.review.data.score == 7 || artifacts.report.data.ok", "pass"],
+    // Only a check that ran counts, and only for the artifact it was about.
+    ["(true || exists(artifacts.report)) && artifacts.report.data.verdict != 'bad'", "ungraded"],
+    ["(true || 'report' in artifacts) && artifacts.report.data.verdict != 'bad'", "ungraded"],
+    ["!exists(artifacts.other) && artifacts.report.data.verdict != 'bad'", "ungraded"],
+    ["!exists(artifacts.report) && artifacts.report.data.verdict != 'bad'", "pass"],
+    // The answers to patterns are kept in the order they were asked for.
+    ["artifacts.review.content matches 'nope' || artifacts.review.content matches 'NULL'", "pass"],
+    ["artifacts.review.content matches 'NULL' && artifacts.review.content matches 'nope'", "fail"],
   ])("%s: %s", async (source, expected) => {
     expect(await verdict(when(source))).toBe(expected);
   });
