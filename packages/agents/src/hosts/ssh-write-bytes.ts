@@ -5,9 +5,8 @@
  * this one write (`set -C`: never one that is already there) and readable by its own account only.
  * It counts what came, and only when that is the size it was told gives the file its name. So a
  * connection that drops, a source that fails and a cancel before the last piece leave the target as
- * it was. The staging
- * file is removed by the shell that made it; one is left behind only when that shell is killed or
- * its machine stops.
+ * it was. The staging file is removed by the shell that made it; one is left behind only when that
+ * shell is killed or its machine stops.
  *
  * The command is started once the first piece is in hand, so a source that fails at once never
  * reaches the host. A host that takes nothing for `idleMs` ends the write; waiting for the source is
@@ -51,9 +50,16 @@ export async function shellWriteBytes(
   cancelled.catch(() => undefined);
   signal?.addEventListener("abort", cancel, { once: true });
   const source = pieces[Symbol.asyncIterator]();
+  /** The next piece that has anything in it. */
+  const following = async () => {
+    for (;;) {
+      const next = await Promise.race([source.next(), cancelled]);
+      if (next.done || next.value.byteLength > 0) return next;
+    }
+  };
   let child: PipedChildProcess | undefined;
   try {
-    let next = await Promise.race([source.next(), cancelled]);
+    let next = await following();
     const staging = posix.join(posix.dirname(path), `.orrery-${randomBytes(12).toString("hex")}.part`);
     child = start(writeBytesScript(path, staging, size));
     const { stdin, stdout, stderr } = child;
@@ -78,11 +84,11 @@ export async function shellWriteBytes(
     let sent = 0;
     while (!next.done && child.exitCode === null) {
       const piece = next.value;
-      // Sent only once the source has gone past it, so a source that fails always leaves the host
-      // short of the size.
-      next = await Promise.race([source.next(), cancelled]);
+      // Sent only once the source has gone past it, so a source that fails, or has more than it
+      // promised, always leaves the host short of the size.
+      next = await following();
       sent += piece.byteLength;
-      if (sent > size) throw new Error(`more than the ${size} bytes of the file came`);
+      if (sent > size || (sent === size && !next.done)) throw new Error(`more than the ${size} bytes of the file came`);
       if (!stdin.write(piece)) await within(Promise.race([new Promise((r) => stdin.once("drain", r)), ended]));
     }
     if (child.exitCode === null && sent !== size) throw new Error(`got ${sent} of the ${size} bytes of the file`);

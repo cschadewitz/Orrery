@@ -148,6 +148,27 @@ describe.skipIf(windows)("writeFileBytes over an SSH connection that fails", () 
     expect(await readFile(p("out", "a.bin"), "utf8")).toBe("old");
   });
 
+  it("publishes nothing when more bytes come than were promised, though the host goes on without us", async () => {
+    // As over a real connection: the remote command does not end with `ssh`, only its input does.
+    const host = await sshHost(
+      `setsid /bin/bash -c 'touch "$2/started"; cat | /bin/sh -c "$1"; touch "$2/over"' - "$*" "$(dirname "$0")" <&0`,
+    );
+    const tooMany = async function* () {
+      yield everyByte;
+      yield new Uint8Array(0);
+      await expect.poll(() => existsSync(p("started"))).toBe(true);
+      yield everyByte;
+    };
+    await mkdir(p("out"));
+    await writeFile(p("out", "a.bin"), "old");
+    await expect(host.fs.writeFileBytes(p("out", "a.bin"), { size: 256, pieces: tooMany() })).rejects.toThrow(
+      "more than the 256 bytes",
+    );
+    await expect.poll(() => existsSync(p("over"))).toBe(true);
+    expect(await readFile(p("out", "a.bin"), "utf8")).toBe("old");
+    expect(await inFolder("out")).toEqual(["a.bin"]);
+  });
+
   it("says what the host said when it cannot write there", async () => {
     const host = await sshHost();
     await mkdir(p("out", "a.bin"), { recursive: true });
