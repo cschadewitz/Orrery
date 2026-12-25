@@ -41,13 +41,16 @@ export function prepare(workspace, home) {
   const judges = Object.entries(JUDGES).map(([id, said]) => [id, { command: program, args: [], ...said }]);
   const more = (inside) => {
     const read = (name) => ({ read: inside(`judged/play-${name}.md`) });
-    return {
+    const write = (name) => ({ write: inside(`judged/play-${name}.md`), content: "Written.\n" });
+    // Until the judges are ready, or have failed: whether they are is a matter of speed otherwise.
+    const rest = { wait: join(dir, "waits") };
+    const plays = {
       turns: ANSWERS.map(read),
-      // Not before the judges are ready, or have failed.
-      ready: [{ wait: join(dir, "waits") }, read("covered")],
       ...Object.fromEntries(ALONE.map((name) => [name, [read(name), read("covered")]])),
+      ready: [rest, read("covered")],
+      some: [...["covered", "not"].map(read), write("covered"), { ask: command("echo play-covered") }],
       kinds: [
-        ...["covered", "turn-tool"].map((name) => ({ write: inside(`judged/play-${name}.md`), content: "Written.\n" })),
+        ...["covered", "turn-tool"].map(write),
         ...["npm test", "echo play-not", "echo play-turn-asks"].map((words) => ({ ask: command(words) })),
         { ask: { kind: "search", title: "Search", ...at(inside("judged/play-covered.md")) } },
         { ask: { kind: "edit", title: "Edit outside", ...at("/srv/other/play-covered.md") } },
@@ -56,6 +59,7 @@ export function prepare(workspace, home) {
         read("covered"),
       ],
     };
+    return Object.fromEntries(Object.entries(plays).map(([name, actions]) => [name, [...actions, rest]]));
   };
   judged(workspace, home, more, { ...AGENTS, ...Object.fromEntries(judges) }, [...ANSWERS, ...ALONE]);
 }
@@ -139,17 +143,18 @@ export async function agents(session, provider) {
         last = now;
       }
     },
-    /** Play beside something else that goes on. */
-    playBeside: self.play,
-    async play(...played) {
-      const playing = self.play(...played);
-      if (played[1] === "ready") {
-        while (!existsSync(join(dir, "waits"))) await wait(20);
-        await judges.quiet();
+    /** Play, and let the agent go on only when all is quiet, unless the play is `beside` others. */
+    async play(by, name, who, beside = false) {
+      let over = false;
+      const playing = self.play(by, name, who).finally(() => (over = true));
+      playing.catch(() => {});
+      while (!over) {
+        await wait(20);
+        if (!existsSync(join(dir, "waits"))) continue;
+        if (!beside) await judges.quiet();
         unlinkSync(join(dir, "waits"));
       }
       await playing;
-      await judges.quiet();
     },
     /** Stop, and look at what the judges were told and at what is left of them. */
     async stop() {
@@ -164,13 +169,13 @@ export async function agents(session, provider) {
       });
     },
     issue: (name) => self.issue(name, { disclose: ["edits", "mcp-calls", "commands", "network-hosts"] }),
-    /** Start with this said of the judge, look at the setup, let something be judged, and stop. */
+    /** Start with this said of the judge, look at the setup, let something be judged unless `play` is null, and stop. */
     async attempt(step, said, who, { env, play = "ready" } = {}) {
       record("an attempt", step);
       self.configure(said);
       await judges.open(env);
       await self.status(who);
-      await judges.play("judged", play, who);
+      if (play) await judges.play("judged", play, who);
       await judges.stop();
     },
     /** The same with a grant for just that. */
@@ -190,23 +195,23 @@ export async function agents(session, provider) {
 export async function session(session) {
   const named = (agent, more = { billing: "unverified" }) => ({ provider: { kind: "acp", agent, ...more } });
   const judges = await agents(session, named("own").provider);
-  const { asked, release, quiet, issue, open, status, play, playBeside, stop, attempt, granted, configure } = judges;
+  const { asked, release, quiet, issue, open, status, play, stop, attempt, granted, configure } = judges;
   configure();
   const who = await issue("who");
   await open();
   await status(who);
   for (const name of ["turns", "turn-stays"]) await play("judged", name, who);
   await play("judged", "kinds", who);
-  for (const by of ["shut", "many"]) await play(by, "few", who);
+  for (const by of ["shut", "many"]) await play(by, "some", who);
 
   // Three questions at once: two are asked, and the third goes to the person without a judge.
   const waiting = [];
   for (const before of [asked().length, asked().length + 1]) {
-    waiting.push(playBeside("judged", "turn-waits", who));
+    waiting.push(play("judged", "turn-waits", who, true));
     while (asked().length === before) await wait(20);
   }
   const [first, second] = asked().slice(-2);
-  await playBeside("judged", "one", who);
+  await play("judged", "one", who, true);
   release(first);
   await waiting[0];
   release(second);
@@ -215,15 +220,17 @@ export async function session(session) {
   await stop();
   await attempt("no answer in time", { limits: { timeoutMs: 1_500 } }, who, { play: "turn-silent" });
 
-  for (const more of [
-    {},
-    { billing: "plan" },
-    { billing: "unverified", model: "a b" },
-    { billing: "unverified", x: 1 },
-  ])
-    await attempt(`said of it: ${JSON.stringify(more)}`, named("own", more), who);
-  for (const agent of ["nobody", "claude", "secret", "argued"]) await attempt(`by ${agent}`, named(agent), who);
-  await attempt("with a destination", { destination: "https://127.0.0.1/", credential: "judge-key" }, who);
+  await attempt("nothing said of the bill", named("own", {}), who);
+  await attempt("by another than was granted", named("argued"), who);
+  const wrong = {
+    "another bill": named("own", { billing: "plan" }),
+    "no name of a model": named("own", { billing: "unverified", model: "a b" }),
+    "an unknown field": named("own", { billing: "unverified", x: 1 }),
+    "a destination": { destination: "https://127.0.0.1/", credential: "judge-key" },
+    ...Object.fromEntries(["nobody", "claude", "secret"].map((agent) => [`by ${agent}`, named(agent)])),
+  };
+  // The status says that these are invalid, and one of those has been played above.
+  for (const [step, said] of Object.entries(wrong)) await attempt(step, said, who, { play: null });
   for (const agent of ["argued", "missing", "dies", "signed-out"]) await granted(`granted ${agent}`, named(agent));
   for (const agent of ["silent", "closed"])
     await granted(`granted ${agent}`, { ...named(agent), limits: { timeoutMs: 1_500 } });

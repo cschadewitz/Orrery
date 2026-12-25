@@ -14,13 +14,16 @@ export async function session(session) {
   await status(who);
   for (const name of ["turns", "turn-stays"]) await play("judged", name, who);
   await play("judged", "kinds", who);
-  for (const by of ["shut", "many"]) await play(by, "few", who);
+  for (const by of ["shut", "many"]) await play(by, "some", who);
   await stop();
   await attempt("no answer in time", { limits: { timeoutMs: 1_500 } }, who, { play: "turn-silent" });
 
-  for (const more of [{ model: undefined }, { billing: "unverified" }, { model: "default" }])
-    await attempt(`said of it: ${JSON.stringify({ model: "-", ...more })}`, named("claude", more), who);
-  for (const agent of ["own", "claude-tools"]) await attempt(`by ${agent}`, named(agent), who);
+  await attempt("no model named", named("claude", { model: undefined }), who);
+  await attempt("another model", named("claude", { model: "default" }), who);
+  await attempt("by another than was granted", named("claude-tools"), who);
+  // The status says that these are invalid, and one of those has been played above.
+  await attempt("a bill that is only for ACP", named("claude", { billing: "unverified" }), who, { play: null });
+  await attempt("by one over ACP", named("own"), who, { play: null });
   for (const way of ["missing", "dies", "tools", "plugins", "unsaid"])
     await granted(`granted ${way}`, named(`claude-${way}`));
   await granted("granted silent", { ...named("claude-silent"), limits: { timeoutMs: 1_500 } });

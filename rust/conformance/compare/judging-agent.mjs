@@ -59,7 +59,8 @@ function serve(dir) {
   const claude = process.argv.includes("--output-format");
   const like = process.env.JUDGING;
   const file = (name) => join(dir, name);
-  const log = file(`asked/${String(process.hrtime.bigint()).padStart(20, "0")}-${process.pid}.jsonl`);
+  const nameOf = (time) => String(time).padStart(20, "0");
+  const log = file(`asked/${nameOf(process.hrtime.bigint())}-${process.pid}.jsonl`);
   const note = (said) => appendFileSync(log, `${JSON.stringify(said)}\n`);
   note({
     pid: process.pid,
@@ -81,9 +82,10 @@ function serve(dir) {
       send(make(id));
     });
 
-  /** Until the agent that is started for the next question, after this one, is ready for it. */
+  /** Until the agent that is started now, for the next question, is ready for it. */
   const next = async () => {
-    const newer = () => readdirSync(file("asked")).filter((name) => file(`asked/${name}`) > log);
+    const now = nameOf(process.hrtime.bigint());
+    const newer = () => readdirSync(file("asked")).filter((name) => name > now);
     const told = () =>
       newer()
         .map((name) => readFileSync(file(`asked/${name}`), "utf8"))
