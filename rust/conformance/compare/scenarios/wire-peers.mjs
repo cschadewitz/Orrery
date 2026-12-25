@@ -83,6 +83,8 @@ export function prepare(workspace, home) {
 const NOBODY = "ppt_0000000000000000000000000Z";
 const LEAD = "ppt_0000000000000000000000000A";
 
+const AT_WORK = ["queued", "running"];
+
 export async function session({ start, home }) {
   let daemon = await start();
   const { record } = daemon;
@@ -153,7 +155,7 @@ export async function session({ start, home }) {
 
   // Who may bridge, and which run. One whose owner may not use peers has none to bridge.
   const unasked = (await must("stranger", "runs.admit", admit("strangers", { collaboration }))).runId;
-  await daemon.until("runs.get", { runId: unasked }, ({ run }) => run.status !== "running", 60_000);
+  await daemon.until("runs.get", { runId: unasked }, ({ run }) => !AT_WORK.includes(run.status), 60_000);
   await as("stranger", "peers.bridge.mirror", {
     ...scoped,
     runId: unasked,
@@ -219,9 +221,10 @@ export async function session({ start, home }) {
       { quiet: true },
     ).then(({ error, result }) => record(`a send with ${Object.keys(wrong)[0]} wrong`, error ?? result));
   const asked = await as("parent", "peers.bridge.send", { ...to, ...send("Which test fails?", "bridge:pmsg_one") });
+  // The agent answers with two, and what comes beside them is written down in an order of its own.
+  await daemon.until("peers.messages.list", { runId }, ({ messages }) => messages.length === 3, 60_000);
   await as("parent", "peers.bridge.send", { ...to, ...send("Which test fails?", "bridge:pmsg_one") });
   await as("parent", "peers.bridge.send", { ...to, ...send("Another.", "bridge:pmsg_one") });
-  await daemon.until("peers.messages.list", { runId }, ({ messages }) => messages.length === 3, 60_000);
   await as("other", "peers.bridge.claim", { ...to, ...few });
   // What is given back is there again only after a moment.
   const claim = async (step) => {
