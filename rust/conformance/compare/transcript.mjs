@@ -1,8 +1,9 @@
 /**
  * Compares what two daemons did with the same requests on the same store.
  *
- * Everything must be equal, key order included, except what is new on each run: ids, times, ports,
- * tokens and the hashes made of them. A new value is not ignored. It is paired with its twin from the
+ * Everything must be equal, except what is new on each run: ids, times, ports, tokens and the hashes
+ * made of them. The order of an object's keys is told apart from the rest, because the fields of a typed
+ * object may have another one and the entries of a map may not (rust/PORTING.md). A new value is not ignored. It is paired with its twin from the
  * other daemon the first time the two are seen together, and from then on each must appear exactly
  * where the other does. So a run id that turns up in the wrong place is still a difference.
  */
@@ -81,6 +82,8 @@ class Comparison {
   /** The paired ids that only a key or a token showed to be ids. */
   #short = new Map();
   differences = [];
+  /** `{ path, left, right }` for each object with the same keys in another order. */
+  reordered = [];
 
   /** `spans`: when each daemon's run began and ended, `[{ since, until }, { since, until }]`. */
   constructor(spans) {
@@ -175,9 +178,12 @@ class Comparison {
       !Array.isArray(right)
     ) {
       const [a, b] = [Object.keys(left), Object.keys(right)];
-      if (a.length !== b.length || !a.every((name, i) => this.text(name, b[i])))
+      const twins = a.map((name) => (Object.hasOwn(right, name) ? name : this.twinOf(name)));
+      const reordered = twins.every((name) => Object.hasOwn(right, name)) && twins.some((name, i) => name !== b[i]);
+      if (a.length === b.length && reordered) this.reordered.push({ path, left: a.join(" "), right: b.join(" ") });
+      else if (a.length !== b.length || !a.every((name, i) => this.text(name, b[i])))
         return this.#differ(`${path} keys`, a.join(" "), b.join(" "));
-      a.forEach((name, i) => this.values(`${path}.${name}`, left[name], right[b[i]], name));
+      a.forEach((name, i) => this.values(`${path}.${name}`, left[name], right[reordered ? twins[i] : b[i]], name));
     } else if (left !== right) this.#differ(path, left, right);
   }
 }
@@ -244,10 +250,14 @@ function compareFiles(comparison, left, right, before) {
     comparison.differences.push({ path: step, left: "no such file", right: value });
 }
 
-/** Everything that differs between two runs, `{ since, until, transcript, files }`. */
+/**
+ * What differs between two runs, `{ since, until, transcript, files }`: `differences`, and `reordered`,
+ * one object for each two orders that the same keys have.
+ */
 export function compareRuns(left, right, before) {
   const comparison = new Comparison([left, right]);
   compareSteps(comparison, left.transcript, right.transcript);
   compareFiles(comparison, left.files, right.files, before);
-  return comparison.differences;
+  const orders = new Map(comparison.reordered.map((one) => [`${one.left}\n${one.right}`, one]));
+  return { differences: comparison.differences, reordered: [...orders.values()] };
 }
