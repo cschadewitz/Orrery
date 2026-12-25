@@ -21,7 +21,6 @@ getrandom.workspace = true
 hmac.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
-orrery-schema.workspace = true
 p256.workspace = true
 sha2.workspace = true
 subtle.workspace = true
