@@ -14,7 +14,7 @@ import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSession
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 
 const dirs: string[] = [];
 // The daemon's own CODEX_CONFIG is what an agent inherits on its host; none here.
@@ -94,6 +94,18 @@ describe("with project memory on", () => {
       acceptanceCoveredAdapter: true,
       agentInfo: CLAUDE,
     });
+  });
+
+  it("has a session refuse Codex's title thread only where it switched Codex's memories off (#2507)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
+    const off = async (agent: Record<string, unknown>) => (await open(CODEX, agent)).seen.options!.codexOwnMemoryOff;
+    expect(await off({})).toBe(true);
+    expect(await off({ ownMemory: "off" })).toBe(true);
+    expect(await off({ ownMemory: "on" })).toBeUndefined();
+    // Orrery could not set the switch, and the session's record says so.
+    expect(await off({ env: { CODEX_CONFIG: "not json" } })).toBeUndefined();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    expect(await off({})).toBeUndefined();
   });
 
   it("switches it on when the agent asks, beside its own Claude settings", async () => {

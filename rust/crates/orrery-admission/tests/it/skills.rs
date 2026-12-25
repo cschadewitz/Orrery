@@ -32,6 +32,7 @@ fn write(dir: &TempDir, name: &str, content: impl AsRef<[u8]>) {
     fs::write(path, content).unwrap();
 }
 
+#[cfg(target_os = "linux")]
 fn chmod(dir: &TempDir, name: &str, mode: u32) {
     fs::set_permissions(dir.path().join(name), fs::Permissions::from_mode(mode)).unwrap();
 }

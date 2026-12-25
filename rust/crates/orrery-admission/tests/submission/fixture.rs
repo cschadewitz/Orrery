@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
+use orrery_admission::admission_execution::{AdmissionExecutionPolicy, AdmissionExecutionRuntime};
 use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::launch::{CapturedLaunch, LaunchCheck, LaunchSelection, Launches, RecordedLaunch};
@@ -32,6 +33,8 @@ pub struct Options {
     pub strict_inputs: bool,
     /// The program's `token` is no secret.
     pub public_token: bool,
+    /// Another workflow beside the program.
+    pub also: Option<&'static str>,
 }
 
 type Check = Rc<dyn Fn(&SubmissionCommand) -> Result<()>>;
@@ -134,6 +137,21 @@ impl RunAdmissionVerifier for Authority {
         } else {
             Err(Self::unowned())
         }
+    }
+}
+
+/// Whoever may submit the program, and owns the run, may have it driven.
+struct Attaching(Rc<Authority>);
+
+#[async_trait(?Send)]
+impl AdmissionExecutionRuntime for Attaching {
+    async fn authorize(&self, policy: &AdmissionExecutionPolicy) -> Result<()> {
+        let command = SubmissionCommand {
+            workflow_id: Some(policy.binding.workflow.id.clone()),
+            ..SubmissionCommand::new(String::new(), String::new())
+        };
+        self.0.authorize(&command).await?;
+        self.0.verify_run_admitted(&policy.binding.run_id).await
     }
 }
 
@@ -341,16 +359,15 @@ impl Fixture {
         stores.requests = requests.clone();
         stores.events = events.clone();
         stores.execution = execution.clone();
-        let stores = Rc::new(stores);
-        let engine = Rc::new(Engine::new(stores.clone(), shared));
-        engine.register(program(options));
-        let (weak, loader) = (Rc::downgrade(&engine), engine.clone());
-        let weak: Weak<dyn Orchestrator> = weak;
+        let workflows = Vec::from_iter([program(options)].into_iter().chain(options.also.map(workflow)));
+        let engine = Engine::new(stores, shared, workflows.clone());
+        let stores = engine.stores().clone();
+        let surface: Rc<dyn Orchestrator> = engine.own.clone();
         let options = GenerationOptions {
             store: Rc::new(stores.execution.clone()),
             workflows: stores.workflows.clone(),
             load_assets: Rc::new(move |_| {
-                let workflows = loader.workflows();
+                let workflows = workflows.clone();
                 Box::pin(async move {
                     Ok(GenerationAssets {
                         workflows,
@@ -358,7 +375,7 @@ impl Fixture {
                     })
                 })
             }),
-            admission: Rc::new(weak),
+            admission: Rc::new(Rc::downgrade(&surface)),
             validate_custom_node: None,
             node_types: None,
             restore_plugin_executors: None,
@@ -369,7 +386,7 @@ impl Fixture {
             .await
             .unwrap();
         let generations = Rc::new(generations);
-        engine.generations.replace(Some(generations.clone()));
+        engine.own.generations.set(Some(generations.clone()));
         let launches = Rc::new(FixtureLaunches {
             engine: engine.clone(),
             generations,
@@ -381,6 +398,8 @@ impl Fixture {
         });
         let admissions = Admissions::over(admissions);
         let authority = Authority::new(stores.clone(), "workspace-test", "owner");
+        let attaching = Attaching(authority.clone());
+        engine.own.admission_execution.set(Some(Rc::new(attaching)));
         let mut fixture = Fixture {
             service: Rc::new(submissions(&engine, &admissions, launching(&launches), None)),
             engine,
@@ -460,7 +479,7 @@ fn submissions(
     retries: Option<Rc<RegisteredRetryClaims>>,
 ) -> RequestSubmissionService {
     let options = RequestSubmissionOptions {
-        stores: engine.stores.clone(),
+        stores: engine.stores().clone(),
         clock: engine.clock().clone(),
         admissions: admissions.clone(),
         launches,

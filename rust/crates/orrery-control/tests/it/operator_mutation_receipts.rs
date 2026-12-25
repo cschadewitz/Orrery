@@ -115,7 +115,7 @@ async fn fixture(kind: Kind) -> Fixture {
         execution_failed,
     });
     let authority = Admitter::new(runs.stores());
-    runs.admission_execution.replace(Some(authority.clone()));
+    runs.engine.admission_execution.set(Some(authority.clone()));
     Fixture {
         kind,
         authority,
