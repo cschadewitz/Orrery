@@ -265,6 +265,45 @@ describe("stopping", () => {
   });
 });
 
+describe("stopping while a trial is graded", () => {
+  it("records no grade and no end, and the next start grades it without running it again", async () => {
+    const journal = new Journal(suiteOf("concurrency: 1"));
+    const runs = new Runs();
+    const stop = new AbortController();
+    const state = await go(journal, runs, {
+      stop: stop.signal,
+      grade: async () => {
+        stop.abort();
+        return undefined;
+      },
+    });
+    expect(state.trials[0]).toMatchObject({ status: "finished", round: 0 });
+    expect(state.ended).toBeUndefined();
+    expect(journal.of("trial.graded")).toEqual([]);
+
+    const after = await go(journal, runs);
+    expect(after.ended?.outcome).toBe("completed");
+    expect(journal.of("trial.graded")).toHaveLength(4);
+    expect(runs.driven.filter((t) => t === "a.old.1")).toHaveLength(1);
+  });
+
+  it("does not end the experiment when the last trial is the one left ungraded", async () => {
+    const journal = new Journal(suiteOf("concurrency: 1"));
+    const last = (await journal.state()).trials.at(-1)!.plan.trialId;
+    const stop = new AbortController();
+    const state = await go(journal, new Runs(), {
+      stop: stop.signal,
+      grade: async (trial) => {
+        if (trial.plan.trialId !== last) return pass();
+        stop.abort();
+        return undefined;
+      },
+    });
+    expect(state.trials.every((t) => t.status === "finished")).toBe(true);
+    expect(state.ended).toBeUndefined();
+  });
+});
+
 describe("a crash at any write", () => {
   // Each trial writes three events and the experiment one more.
   const writes = 4 * 3 + 1;
@@ -311,7 +350,7 @@ describe("grading again", () => {
       journal,
       "a.old.1",
       async () => [{ graderId: "done", verdict: "fail", reason: "on reflection" }],
-      new AbortController().signal,
+      { cancel: never() },
     );
     expect(state.trials[0]).toMatchObject({ round: 2, grades: [{ verdict: "fail" }] });
     expect(journal.of("trial.graded").filter((e) => e.trialId === "a.old.1")).toHaveLength(2);

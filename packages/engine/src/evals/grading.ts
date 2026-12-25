@@ -29,14 +29,18 @@ export interface EvalGradingOptions {
   orchestrator: Orchestrator;
   suite: EvalSuite;
   ask: EvalJudgeAsk;
+  /** Awaited right before each question is sent. A throw keeps it from being sent and fails the grading. */
+  beforeSend?: () => Promise<void>;
 }
 
 /**
  * `cancel` stops judges. What they had cost is still recorded, on a grade that says nothing was decided.
+ * `stop` stops them too, and then there are no grades unless every judge had already answered.
  */
-export function evalGrading({ orchestrator, suite, ask }: EvalGradingOptions): GradeTrial {
+export function evalGrading({ orchestrator, suite, ask, beforeSend }: EvalGradingOptions): GradeTrial {
   const slots = limiter(JUDGES);
-  return async (trial, cancel) => {
+  return async (trial, { cancel, stop }) => {
+    const signal = stop ? AbortSignal.any([cancel, stop]) : cancel;
     const c = suite.cases.find((one) => one.id === trial.plan.caseId)!;
     const graders = evalGradersFor(suite, c);
     const state = await orchestrator.getState(trial.runId!);
@@ -63,11 +67,15 @@ export function evalGrading({ orchestrator, suite, ask }: EvalGradingOptions): G
       createdAt,
       ...(content !== undefined && !content.includes("\0") ? { text: content } : {}),
     }));
+    let unasked = false;
     await Promise.all(
       graders.map(async (grader) => {
         if (grader.type !== "judge") return;
         const material = { case: c, artifacts: shown, secrets: protectedNeedles(secrets) };
-        const outcome = await slots(() => gradeWithEvalJudge(grader, material, ask, { signal: cancel }));
+        const outcome = await slots(() =>
+          gradeWithEvalJudge(grader, material, ask, { signal, ...(beforeSend ? { beforeSend } : {}) }),
+        );
+        if (!("grade" in outcome) && !cancel.aborted) return void (unasked = true);
         grades.set(
           grader.id,
           "grade" in outcome
@@ -81,6 +89,7 @@ export function evalGrading({ orchestrator, suite, ask }: EvalGradingOptions): G
         );
       }),
     );
+    if (unasked) return undefined;
     // In the suite's order, whatever answered first.
     return graders.map((grader) => grades.get(grader.id)!);
   };

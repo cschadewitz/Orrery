@@ -50,7 +50,7 @@ function usageOf(cost: AgentAnswer["cost"], answered: boolean): EvalUsage {
 const codeOf = (error: unknown) => (error instanceof OrreryError ? error.code : "unknown");
 
 export function evalJudgeAsk({ resolveAgent, logger = silentLogger }: EvalJudgeAskOptions): EvalJudgeAsk {
-  return async (selector, { system, schema, text }, { signal }) => {
+  return async (selector, { system, schema, text }, { signal, beforeSend }) => {
     if (!featureEnabled(EVALS_FLAG)) throw new OrreryError("NOT_SUPPORTED", `evals need the ${EVALS_FLAG} feature on`);
     let agent: AgentSpec;
     try {
@@ -76,6 +76,7 @@ export function evalJudgeAsk({ resolveAgent, logger = silentLogger }: EvalJudgeA
         startNext: false,
         signal,
       });
+      await beforeSend?.();
       const answer = await asker.ask(text, { signal, beforeSend: () => void (sent = true) });
       return { agentId, model: answer.model, text: answer.text, usage: usageOf(answer.cost, true) };
     } catch (error) {

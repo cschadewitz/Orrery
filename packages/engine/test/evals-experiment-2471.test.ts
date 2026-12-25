@@ -16,6 +16,7 @@ import {
   WorkflowRegistry,
   type EvalJudgeAsk,
   type EvalSuite,
+  type ExperimentState,
 } from "@orrery/core";
 import {
   ConfigurationGenerations,
@@ -105,7 +106,7 @@ interface World {
   engine: EvalEngine;
   repo: string;
   /** The same store and repository, as another process would open them. */
-  restart(changed?: { playbook?: PlaybookInput; store?: string }): Promise<World>;
+  restart(changed?: { playbook?: PlaybookInput; store?: string; judge?: EvalJudgeAsk }): Promise<World>;
   asked: string[];
 }
 
@@ -709,5 +710,105 @@ graders:
     // Cancelled before anything was asked: nothing to record.
     const { seq } = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: stop.signal });
     expect(seq).toBe(stopped.seq);
+  });
+
+  /** Judges that answer `verdict` when let go, whatever is aborted meanwhile. */
+  const slowJudge = (verdict: string) => {
+    const sent: string[] = [];
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => (letGo = resolve));
+    let bothSent = () => {};
+    const busy = new Promise<void>((resolve) => (bothSent = resolve));
+    const ask: EvalJudgeAsk = async (_agent, question, { beforeSend }) => {
+      await beforeSend?.();
+      sent.push(question.text);
+      if (sent.length === 2) bothSent();
+      await released;
+      return {
+        agentId: "first",
+        text: JSON.stringify({ verdict, score: null, reason: "because" }),
+        usage: { costs: [{ currency: "USD", amount: 0.5 }], costComplete: true },
+      };
+    };
+    return { ask, sent, letGo, busy };
+  };
+  const judged = ["one", "two", "three"].map(
+    (id) => `  - { id: ${id}, type: judge, agent: { role: builder }, rubric: Is it ${id}?, artifacts: [note] }\n`,
+  );
+  // Two are asked at once, so the third is still waiting when the lease goes.
+  const THREE = suite(`${WRITES}repeats: 1\nworkspace: shared\ngraders:\n${judged.join("")}`);
+  const verdicts = (state: ExperimentState) => state.trials[0]!.grades.map((g) => g.verdict);
+
+  it("are asked nothing more, and grade nothing, for a process that lost the experiment", async () => {
+    const old = slowJudge("fail");
+    const w = await world({ isolated: false, judge: old.ask });
+    const { experimentId } = await createExperiment(w.engine, THREE);
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: never });
+    going.catch(() => undefined);
+    await old.busy;
+    await w.engine.orchestrator.stores.leases.forceRelease(`experiment:${experimentId}`);
+
+    // The next owner is at the same trial, with its judges asked, when the first ones answer.
+    const next = slowJudge("pass");
+    const later = await w.restart({ judge: next.ask });
+    const goingOn = runEvalExperiment(later.engine, experimentId, { cancel: never });
+    await next.busy;
+    old.letGo();
+    await expect(going).rejects.toMatchObject({ code: "RUN_LEASED" });
+    expect(old.sent).toHaveLength(2);
+    expect((await later.engine.journal.state(experimentId))!.trials[0]).toMatchObject({ round: 0 });
+
+    next.letGo();
+    const state = await goingOn;
+    expect(state.ended?.outcome).toBe("completed");
+    expect(verdicts(state)).toEqual(["pass", "pass", "pass"]);
+    expect(next.sent).toHaveLength(3);
+    expect(state.spent).toEqual([{ currency: "USD", amount: 1.5 }]);
+    const types = (await later.engine.journal.read(experimentId)).map((e) => e.type);
+    expect(types.filter((t) => t === "trial.graded" || t === "experiment.ended")).toHaveLength(2);
+    expect(await later.engine.orchestrator.listRuns()).toHaveLength(1);
+  });
+
+  it("add no round to a trial graded again by a process that lost the experiment", async () => {
+    const first = slowJudge("pass");
+    first.letGo();
+    const w = await world({ isolated: false, judge: first.ask });
+    const { experimentId, seq } = await run(w, THREE);
+
+    const old = slowJudge("fail");
+    const again = await w.restart({ judge: old.ask });
+    const going = regradeEvalTrial(again.engine, experimentId, "a.baseline.1", { cancel: never });
+    going.catch(() => undefined);
+    await old.busy;
+    await w.engine.orchestrator.stores.leases.forceRelease(`experiment:${experimentId}`);
+    old.letGo();
+    await expect(going).rejects.toMatchObject({ code: "RUN_LEASED" });
+    expect(old.sent).toHaveLength(2);
+    expect((await w.engine.journal.state(experimentId))!.seq).toBe(seq);
+  });
+
+  it("are left for the next start when Orrery stops, and nothing is recorded", async () => {
+    const stop = new AbortController();
+    const asked = vi.fn();
+    // As the agent's own asker does: it settles without an answer once it is aborted.
+    const judge: EvalJudgeAsk = async (_agent, _question, { signal }) => {
+      asked();
+      stop.abort();
+      expect(signal.aborted).toBe(true);
+      return { agentId: "first", failed: "It was stopped.", usage: { costs: [], costComplete: false } };
+    };
+    const w = await world({ isolated: false, judge });
+    const { experimentId } = await createExperiment(w.engine, THREE);
+    const state = await runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal });
+    expect(state.ended).toBeUndefined();
+    expect(state.trials[0]).toMatchObject({ status: "finished", round: 0 });
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    const next = slowJudge("pass");
+    next.letGo();
+    const later = await w.restart({ judge: next.ask });
+    const done = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(verdicts(done)).toEqual(["pass", "pass", "pass"]);
+    expect(await later.engine.orchestrator.listRuns()).toHaveLength(1);
   });
 });

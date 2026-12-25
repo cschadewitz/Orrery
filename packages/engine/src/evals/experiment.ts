@@ -11,6 +11,7 @@
 import {
   DAEMON_AGENT_TYPE,
   evalSuiteRevision,
+  isOrreryError,
   newId,
   OrreryError,
   planEvalTrials,
@@ -225,43 +226,54 @@ export async function cancelEvalExperiment(
   return (await journal.append({ type: "experiment.cancelling", actor })).state;
 }
 
-/** Start or continue an experiment, until it ends or Orrery stops. */
+/**
+ * Start or continue an experiment, until it ends or Orrery stops. Rejects with `RUN_LEASED` when
+ * another process runs it, or took it over meanwhile: from then on this one sends and records nothing.
+ */
 export async function runEvalExperiment(
   engine: EvalEngine,
   experimentId: string,
   { cancel, stop }: RunEvalOptions,
 ): Promise<ExperimentState> {
-  return owned(engine, experimentId, async (lost) => {
-    const { experiment, actor, journal } = await open(engine, experimentId);
+  return owned(engine, experimentId, async (tenure) => {
+    const { experiment, actor, journal } = await open(engine, experimentId, tenure);
     if (experiment.ended) return experiment;
     const state = await runExperiment({
       journal,
       runs: new EvalTrialRuns({ ...engine, experiment, actor }),
-      grade: await grading(engine, experiment),
+      grade: await grading(engine, experiment, tenure),
       cancel,
-      stop: stop ? AbortSignal.any([stop, lost]) : lost,
+      stop: stop ? AbortSignal.any([stop, tenure.lost]) : tenure.lost,
     });
+    if (!state.ended) await tenure.check();
     return state;
   });
 }
 
 /**
  * Grade a finished trial again (its latest attempt), as a further round. Runs nothing but judges.
- * One that is cancelled keeps the grades there were.
+ * One that is cancelled keeps the grades there were, and one that is stopped records nothing. Rejects
+ * with `RUN_LEASED` as `runEvalExperiment` does.
  */
 export async function regradeEvalTrial(
   engine: EvalEngine,
   experimentId: string,
   trialId: string,
-  { cancel }: RunEvalOptions,
+  { cancel, stop }: RunEvalOptions,
 ): Promise<ExperimentState> {
-  return owned(engine, experimentId, async () => {
-    const { experiment, journal } = await open(engine, experimentId);
-    return regradeTrial(journal, trialId, await grading(engine, experiment), cancel);
+  return owned(engine, experimentId, async (tenure) => {
+    const { experiment, journal } = await open(engine, experimentId, tenure);
+    const state = await regradeTrial(journal, trialId, await grading(engine, experiment, tenure), {
+      cancel,
+      stop: stop ? AbortSignal.any([stop, tenure.lost]) : tenure.lost,
+    });
+    if (state.seq === experiment.seq) await tenure.check();
+    return state;
   });
 }
 
-async function open({ journal }: Pick<EvalEngine, "journal">, experimentId: string) {
+/** With `tenure`, its appends are refused once this process no longer runs the experiment. */
+async function open({ journal }: Pick<EvalEngine, "journal">, experimentId: string, tenure?: Tenure) {
   const [created] = await journal.read(experimentId);
   const experiment = await journal.state(experimentId);
   if (created?.type !== "experiment.created" || !experiment)
@@ -269,12 +281,15 @@ async function open({ journal }: Pick<EvalEngine, "journal">, experimentId: stri
   if (!created.actor) throw new OrreryError("RUN_STATE", "the experiment does not say who started it");
   const own: TrialJournal = {
     state: async () => (await journal.state(experimentId))!,
-    append: (event) => journal.append(experimentId, event),
+    append: (event) => {
+      const write = () => journal.append(experimentId, event);
+      return tenure ? tenure.write(write) : write();
+    },
   };
   return { experiment, actor: created.actor, journal: own };
 }
 
-async function grading(engine: EvalEngine, experiment: ExperimentState): Promise<GradeTrial> {
+async function grading(engine: EvalEngine, experiment: ExperimentState, tenure: Tenure): Promise<GradeTrial> {
   const { orchestrator, generations } = engine;
   const id = experiment.pins.configGeneration;
   if (!id) throw new OrreryError("RUN_STATE", "the experiment does not say which configuration it runs");
@@ -283,14 +298,24 @@ async function grading(engine: EvalEngine, experiment: ExperimentState): Promise
   const ask =
     engine.judge?.(material) ??
     evalJudgeAsk({ resolveAgent: (selector) => material.agents.resolve(selector).agent, logger: orchestrator.logger });
-  return evalGrading({ orchestrator, suite: experiment.suite, ask });
+  return evalGrading({ orchestrator, suite: experiment.suite, ask, beforeSend: tenure.check });
 }
 
-/** Run `work` as the only process running this experiment. `lost` aborts if that stops being so. */
+/** This process's hold on an experiment. */
+interface Tenure {
+  /** Aborts once the hold is known to be gone. */
+  lost: AbortSignal;
+  /** Write while nobody can take the experiment over; `RUN_LEASED` when somebody has. */
+  write: <T>(write: () => Promise<T>) => Promise<T>;
+  /** Rejects with `RUN_LEASED` when the hold is gone, which the store knows before `lost` does. */
+  check: () => Promise<void>;
+}
+
+/** Run `work` as the only process running this experiment. */
 async function owned<T>(
   { orchestrator }: EvalEngine,
   experimentId: string,
-  work: (lost: AbortSignal) => Promise<T>,
+  work: (tenure: Tenure) => Promise<T>,
 ): Promise<T> {
   const { leases } = orchestrator.stores;
   const holder = newId("orc");
@@ -304,8 +329,17 @@ async function owned<T>(
     throw new OrreryError("RUN_LEASED", `experiment ${experimentId} is being run by pid ${lease.pid} on ${lease.host}`);
   const lost = new AbortController();
   const keeper = keepLease(leases, lease, { onLost: () => lost.abort() });
+  const write: Tenure["write"] = async (action) => {
+    try {
+      return await leases.withOwnership(lease, action);
+    } catch (error) {
+      // The other trials and judges stop now, not at the next heartbeat.
+      if (isOrreryError(error, "RUN_LEASED")) lost.abort();
+      throw error;
+    }
+  };
   try {
-    return await work(lost.signal);
+    return await work({ lost: lost.signal, write, check: () => write(async () => undefined) });
   } finally {
     await keeper.release();
   }

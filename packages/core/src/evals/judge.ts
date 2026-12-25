@@ -78,11 +78,14 @@ export type EvalJudgeReply = Asked &
 /**
  * Puts one question to the agent a selector names. What the agent does wrong is a `failed` reply, not
  * a rejection. Settles soon after `signal` aborts, as `failed` with what is known of the cost.
+ *
+ * `beforeSend` is awaited once the agent is ready and right before the question goes to it. If it
+ * throws, nothing is sent and the ask rejects with that.
  */
 export type EvalJudgeAsk = (
   agent: AgentSelector,
   question: EvalJudgeQuestion,
-  options: { signal: AbortSignal },
+  options: { signal: AbortSignal; beforeSend?: () => Promise<void> },
 ) => Promise<EvalJudgeReply>;
 
 // ----------------------------------------------------------------- question
@@ -267,14 +270,21 @@ export async function gradeWithEvalJudge(
   grader: EvalJudgeGrader,
   material: EvalJudgeMaterial,
   ask: EvalJudgeAsk,
-  { signal, timeoutMs = EVAL_JUDGE_LIMITS.timeoutMs }: { signal?: AbortSignal; timeoutMs?: number } = {},
+  {
+    signal,
+    timeoutMs = EVAL_JUDGE_LIMITS.timeoutMs,
+    beforeSend,
+  }: { signal?: AbortSignal; timeoutMs?: number; beforeSend?: () => Promise<void> } = {},
 ): Promise<EvalJudgeOutcome> {
   if (signal?.aborted) return { cancelled: true };
   const question = evalJudgeQuestion(grader, material);
   if ("grade" in question) return { grade: { graderId: grader.id, ...question.grade } };
 
   const timeout = AbortSignal.timeout(timeoutMs);
-  const reply = await ask(grader.agent, question, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const reply = await ask(grader.agent, question, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    ...(beforeSend ? { beforeSend } : {}),
+  });
   const { agentId, model, usage } = reply;
   const judge = agentId
     ? { judge: { agentId, ...(model ? { model } : {}), rubricRevision: evalRubricRevision(grader.rubric), usage } }
