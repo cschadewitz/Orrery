@@ -1,6 +1,6 @@
 //! `PluginHost` itself: calls both ways, cancellation, streams, and a host that goes away.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -119,6 +119,55 @@ fn notifications_go_both_ways() {
             *told.borrow(),
             json!({ "op": "notify", "method": "news", "params": { "n": 1 } })
         );
+    });
+}
+
+/// A plugin that says more than the daemon takes, whose log is written slowly for example: what waits stays
+/// with the plugin.
+#[test]
+fn what_a_host_says_and_the_daemon_does_not_take_waits_with_the_host() {
+    const MESSAGES: usize = 1_000;
+    let own = r#"{ talk: async ({ messages, left }) => {
+        const { writeFileSync } = process.getBuiltinModule("node:fs");
+        for (let n = 1; n <= messages; n++) {
+          notify("talk", { n, text: "x".repeat(65_536) });
+          await new Promise(setImmediate);
+          writeFileSync(left, String(n * 65_536 - process.stdout.writableLength));
+        }
+    } }"#;
+    local(async {
+        let mut program = program("plain");
+        program.args.push(own.to_owned());
+        let host = PluginHost::start(&program, silent_logger()).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        // How many bytes have left the host.
+        let left = dir.path().join("left");
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let most = Rc::new(Cell::new(0));
+        let (all, file, taken, daemon) = (heard.clone(), left.clone(), most.clone(), host.clone());
+        host.on_notify(
+            "talk",
+            Rc::new(move |message| {
+                all.borrow_mut().push(message["n"].as_u64().unwrap() as usize);
+                if taken.get() > 0 {
+                    return;
+                }
+                // The daemon's thread does something else, until no more comes.
+                let written = || std::fs::read_to_string(&file).ok().and_then(|n| n.parse().ok());
+                while taken.get() == 0 || written() != Some(taken.get()) {
+                    taken.set(written().unwrap_or(0));
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                // The answer comes after all that the host has said before.
+                assert_eq!(daemon.call_sync("echo", json!(1)).unwrap(), Some(json!(1)));
+            }),
+        );
+        let params = json!({ "messages": MESSAGES, "left": left.to_string_lossy() });
+        host.call("talk", params, None).await.unwrap();
+        let most = most.get();
+        assert!(most < 6 * 1024 * 1024, "{most} bytes wait in the daemon");
+        assert_eq!(*heard.borrow(), (1..=MESSAGES).collect::<Vec<_>>());
+        host.close().await;
     });
 }
 
