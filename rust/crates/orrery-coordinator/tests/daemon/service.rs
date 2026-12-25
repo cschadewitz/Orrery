@@ -1,8 +1,8 @@
 //! The coordinator service and its host session over a daemon, from
 //! packages/daemon/test/coordinator-service-1881.test.ts (#1881). Synthetic credentials only.
 //!
-//! Not here: "hosts a turn on the Claude Agent SDK route with no tools of its own, reaching the gateway in
-//! process (#1904)", which needs that route's sessions (`orrery_claude::session`).
+//! "hosts a turn on the Claude Agent SDK route with no tools of its own, reaching the gateway in process
+//! (#1904)" is in `transports.rs`, with that route's stand-in.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

@@ -10,9 +10,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures_util::FutureExt;
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
-use orrery_base::{AbortController, FakeClock, Json, Promise, Resolver, Result, json};
+use orrery_base::{AbortController, Json, Promise, Resolver, Result, json};
 use orrery_contracts::agents::{LocalMcpCallContext, LocalMcpServer, LocalMcpToolResult};
 use orrery_coordinator::gateway::{ActionApproval, CoordinatorApprovals, ReadApproval};
 use orrery_coordinator::generated::coordinator_memory::ProposeArgs;
@@ -224,9 +225,6 @@ impl CoordinatorMemoryService for Guarded {
     }
 }
 
-/// How long the owner's credential is good for on the credentials' clock, which only a test moves.
-pub const GOOD_FOR_MS: i64 = 60_000;
-
 pub struct Setup {
     pub turns: Vec<Vec<Step>>,
     pub hold: Option<Hold>,
@@ -271,7 +269,6 @@ pub struct Rig {
     pub journal: Rc<DelayedJournal>,
     pub script: Rc<ScriptedCoordinator>,
     pub under_the_lock: Rc<RefCell<Option<AsTheLockIsTaken>>>,
-    pub clock: FakeClock,
     pub owner_actor: MutationActor,
     /// The token of `laptop`, whose threads these are.
     pub owner: String,
@@ -279,13 +276,21 @@ pub struct Rig {
     pub bounded: String,
 }
 
+/// Revokes the credential of `actor`, at once.
+pub fn revoke(credentials: &CredentialStore, actor: &MutationActor) {
+    let credential = actor.credential_id.as_ref().expect("a credential");
+    let revoked = credentials
+        .revoke(credential)
+        .now_or_never()
+        .expect("a store in memory");
+    assert!(revoked.unwrap(), "it was not in force");
+}
+
 pub async fn setup(options: Setup) -> Rig {
-    let clock = FakeClock::new();
-    let credentials = Rc::new(CredentialStore::with(None, Rc::new(clock.clone())).unwrap());
+    let credentials = Rc::new(CredentialStore::in_memory().unwrap());
     let owner = IssueOptions {
         principal: "laptop".to_owned(),
         preset: Some(PresetName::Owner),
-        ttl_ms: Some(GOOD_FOR_MS),
         ..IssueOptions::default()
     };
     let owner = credentials.issue(owner).await.unwrap();
@@ -391,7 +396,6 @@ pub async fn setup(options: Setup) -> Rig {
         journal,
         script,
         under_the_lock,
-        clock,
         owner_actor,
         owner: owner.token,
         bounded,
@@ -498,13 +502,19 @@ impl Rig {
         self.service.list(&self.owner_actor).await.unwrap().len()
     }
 
-    /// The owner's credential is no longer the one in force.
-    pub fn revoke(&self) {
-        self.clock.advance(GOOD_FOR_MS);
+    /// How many the owner sees with a new credential.
+    pub async fn entries_seen_with_another_credential(&self) -> usize {
+        let owner = self.s.daemon.issue("laptop", PresetName::Owner).await;
+        let actor = MutationActor {
+            credential_id: Some(owner.credential.id),
+            ..MutationActor::new("laptop".to_owned())
+        };
+        self.service.list(&actor).await.unwrap().len()
     }
 
-    pub fn restore(&self) {
-        self.clock.advance(-GOOD_FOR_MS);
+    /// Revokes the owner's credential, at once.
+    pub fn revoke(&self) {
+        revoke(&self.s.daemon.credentials, &self.owner_actor);
     }
 
     pub async fn close(self) {
@@ -638,7 +648,7 @@ fn with_the_project_memory_flag_off_the_daemon_builds_no_coordinator_memory_what
 
 /// While the journal waits at `hold`, `change` happens: the prompt goes without the brief, and the
 /// journal says why.
-fn goes_without_the_brief(hold: Hold, change: impl Fn(&Rig), undo: impl Fn(&Rig), reason: &str) {
+fn goes_without_the_brief(hold: Hold, change: impl Fn(&Rig), reason: &str) {
     local(async {
         let _on = both_on();
         let options = Setup {
@@ -652,7 +662,6 @@ fn goes_without_the_brief(hold: Hold, change: impl Fn(&Rig), undo: impl Fn(&Rig)
         change(&s);
         s.journal.release();
         let prompt = s.first_prompt().await;
-        undo(&s);
         s.turn_ended(&thread).await;
         assert!(!prompt.contains(SHARED_NOTE), "{prompt}");
         assert!(!prompt.contains(PRIVATE_NOTE), "{prompt}");
@@ -679,22 +688,22 @@ fn opt_out(s: &Rig) {
 
 #[test]
 fn the_owners_credential_revoked_while_the_journal_append_waits_the_prompt_goes_without_the_brief() {
-    goes_without_the_brief(Hold::Briefed, Rig::revoke, Rig::restore, "authority");
+    goes_without_the_brief(Hold::Briefed, Rig::revoke, "authority");
 }
 
 #[test]
 fn private_notes_turned_out_of_briefs_while_the_journal_append_waits_the_prompt_goes_without_the_brief() {
-    goes_without_the_brief(Hold::Briefed, opt_out, |_| (), "scope");
+    goes_without_the_brief(Hold::Briefed, opt_out, "scope");
 }
 
 #[test]
 fn the_owners_credential_revoked_while_the_history_read_waits_the_prompt_goes_without_the_brief() {
-    goes_without_the_brief(Hold::History, Rig::revoke, Rig::restore, "authority");
+    goes_without_the_brief(Hold::History, Rig::revoke, "authority");
 }
 
 #[test]
 fn private_notes_turned_out_of_briefs_while_the_history_read_waits_the_prompt_goes_without_the_brief() {
-    goes_without_the_brief(Hold::History, opt_out, |_| (), "scope");
+    goes_without_the_brief(Hold::History, opt_out, "scope");
 }
 
 #[test]

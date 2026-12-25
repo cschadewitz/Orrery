@@ -187,6 +187,7 @@ fn a_gate_answered_elsewhere_before_the_approval_is_not_answered_again_and_the_a
         let answers = answered(&s).await;
         assert_eq!(answers.len(), 1);
         assert_includes(&answers[0], json!({ "answer": "hold" }));
+        assert_eq!(answers[0]["actor"]["principalId"], json!("laptop"));
         assert_eq!(answers[0]["actor"].get("via"), None);
         s.turn("done?").await;
         let prompt = second_prompt(&s);

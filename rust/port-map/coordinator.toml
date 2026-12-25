@@ -342,7 +342,7 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/scoped_reads.rs"]
 ts = "packages/daemon/test/coordinator-service-1881.test.ts"
 state = "ported"
 blob = "fdae5a97c9dd7e50e89b39fe886bff2cf02059f4"
-rust = ["rust/crates/orrery-coordinator/tests/daemon/service.rs", "rust/crates/orrery-coordinator/tests/daemon/transports.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs"]
+rust = ["rust/crates/orrery-coordinator/tests/daemon/service.rs", "rust/crates/orrery-coordinator/tests/daemon/transports.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-summary-retention-1906.test.ts"

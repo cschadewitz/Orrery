@@ -41,6 +41,7 @@ struct Play {
     tool: &'static str,
     arguments: Json,
     /// Call this once each turn has ended, outside any turn (Claude Code's side of the SDK route only).
+    #[cfg_attr(not(unix), allow(dead_code, reason = "Claude Code's stand-in runs on Unix only"))]
     late: Option<(&'static str, Json)>,
 }
 
@@ -162,8 +163,8 @@ impl Stand {
     }
 
     /// Say `text`, and wait for the turn it starts to end: its first opens the session.
-    async fn turn(&self, text: &str) {
-        self.on.send(&self.thread, text).await;
+    async fn turn(&self, text: &str) -> String {
+        let turn = self.on.send(&self.thread, text).await;
         let ended = async {
             while self.on.thread(&self.thread).await.running_turn.is_some() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -171,6 +172,7 @@ impl Stand {
         };
         let waited = tokio::time::timeout(Duration::from_secs(10), ended).await;
         waited.expect("the turn is still running after ten seconds");
+        turn
     }
 
     /// What the session was opened with.
@@ -513,9 +515,9 @@ mod claude_sdk {
             let claude = stand_in();
             let transport: Rc<dyn Transport> = claude.clone();
             let s = Stand::over(&transport, list_runs()).await;
-            s.turn("hello").await;
+            let turn = s.turn("hello").await;
             let thread = to_value(&s.on.thread(&s.thread).await);
-            assert_eq!(thread["turns"][0]["status"], json!("completed"));
+            assert_includes(&thread["turns"][0], json!({ "id": turn, "status": "completed" }));
             let calls = thread["toolCalls"].as_array().unwrap();
             assert_eq!(calls.len(), 1);
             assert_eq!(calls[0]["tool"], json!("list_runs"));

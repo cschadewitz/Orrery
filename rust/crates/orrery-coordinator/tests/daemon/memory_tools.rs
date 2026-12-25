@@ -11,7 +11,7 @@ use orrery_memory::MemoryBriefLimits;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
-use crate::memory::{GOOD_FOR_MS, SECRET, SHARED_NOTE, Setup, both_on, setup};
+use crate::memory::{SECRET, SHARED_NOTE, Setup, both_on, revoke, setup};
 use crate::scripted::{call, say, text_of};
 use crate::support::{AGENT, WORKSPACE, assert_includes};
 
@@ -256,15 +256,14 @@ fn checks_the_owners_credential_again_under_the_memory_journals_lock_revoked_the
         let session = s.hanging().await;
         let before = s.entries().await;
         // Revoked after every earlier check passed, as the journal's lock is taken: only the guard sees it.
-        let clock = s.clock.clone();
-        *s.under_the_lock.borrow_mut() = Some(Box::new(move || clock.advance(GOOD_FOR_MS)));
+        let (credentials, owner) = (s.s.daemon.credentials.clone(), s.owner_actor.clone());
+        *s.under_the_lock.borrow_mut() = Some(Box::new(move || revoke(&credentials, &owner)));
         let answer = session
             .refused("memory_propose", json!({ "kind": "lesson", "text": "late" }))
             .await;
         assert!(s.under_the_lock.borrow().is_none(), "the lock was never taken");
         assert!(answer.contains("AUTH_INVALID"), "{answer}");
-        s.restore();
-        assert_eq!(s.entries().await, before);
+        assert_eq!(s.entries_seen_with_another_credential().await, before);
         let made = s.journal.first_call(&session.thread).await;
         assert_includes(&made["result"], json!({ "outcome": "denied", "code": "AUTH_INVALID" }));
         s.close().await;

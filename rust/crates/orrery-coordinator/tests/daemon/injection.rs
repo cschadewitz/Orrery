@@ -1266,7 +1266,7 @@ impl Joined {
 
 #[test]
 fn are_data_under_the_inboxs_notice_what_an_agent_writes_sends_joins_and_cancels_nothing_without_a_card() {
-    let _on = both_on();
+    let _on = only_features(&["coordinator", "peer-collaboration"]);
     local(async {
         let p = Joined::new().await;
         let told = [
