@@ -5144,13 +5144,10 @@ export class Orchestrator {
   }
 
   private ownHumanInput(rc: RunContext): HumanInputPort | undefined {
-    for (const runId of this.runAncestry(rc)) {
-      const port = this.treeHumanInput.get(runId);
-      if (port) return port;
-      // A trial nothing here is running, resumed by hand say, still asks nobody: it parks.
-      if (this.live.get(runId)?.state.run.evalTrial) return new PausingHumanInput();
-    }
-    return undefined;
+    const own = this.runAncestry(rc).find((runId) => this.treeHumanInput.has(runId));
+    if (own !== undefined) return this.treeHumanInput.get(own);
+    // A trial no experiment is running here, resumed by hand say, still asks nobody: it parks.
+    return rc.state.run.evalTrial ? new PausingHumanInput() : undefined;
   }
 
   /** This run and every run above it that this process is driving, nearest first. */

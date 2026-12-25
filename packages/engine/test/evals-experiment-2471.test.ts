@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   parseEvalSuite,
@@ -31,7 +31,9 @@ import { fileStores, JsonlExperimentJournal } from "@orrery/store";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 
 const dirs: string[] = [];
+beforeEach(() => void vi.stubEnv("ORRERY_INCUBATING", "evals"));
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 const git = (cwd: string, ...args: string[]) =>
@@ -59,6 +61,20 @@ edges:
   - { from: start, to: ok }
   - { from: ok, to: done, when: "choice == 'go'" }
   - { from: ok, to: no, when: "choice == 'halt'" }
+`);
+/** Its gate is asked by a child run. */
+const nested = parseWorkflow(`
+id: nested
+name: Nested
+version: '1'
+start: start
+nodes:
+  start: { type: start }
+  child: { type: subworkflow, workflow: gated }
+  done: { type: end }
+edges:
+  - { from: start, to: child }
+  - { from: child, to: done }
 `);
 const writes = parseWorkflow(`
 id: writes
@@ -131,7 +147,7 @@ async function world(
   const orchestrator = new Orchestrator({
     stores,
     agents: AgentRegistry.fromConfig(cfg),
-    workflows: new WorkflowRegistry().register(gated()).register(writes),
+    workflows: new WorkflowRegistry().register(gated()).register(nested).register(writes),
     templates: new TemplateRegistry(),
     humanInput: person,
     logger: silentLogger,
@@ -148,7 +164,7 @@ async function world(
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
-    loadAssets: async () => ({ workflows: [gated(), writes], templates: [] }),
+    loadAssets: async () => ({ workflows: [gated(), nested, writes], templates: [] }),
     admission: {
       validateStartRun: (opts, material) => orchestrator.validateStartRun(opts, material),
       startRun: (opts, material) => orchestrator.startRun(opts, material),
@@ -156,9 +172,7 @@ async function world(
   });
   await generations.initialize(cfg, "test");
   orchestrator.generations = generations;
-  const journal = new JsonlExperimentJournal(join(dir, "store"), {
-    features: { env: { ORRERY_INCUBATING: "evals" } },
-  });
+  const journal = new JsonlExperimentJournal(join(dir, "store"));
   const { judge } = options;
   return {
     engine: { orchestrator, generations, journal, ...(judge ? { judge: () => judge } : {}) },
@@ -259,6 +273,16 @@ describe("what a trial may ask", () => {
     expect(state.trials[0]).toMatchObject({ status: "needs-person", attempt: 1, round: 0 });
     expect(state.trials[0]!.reason).toContain('"ok"');
     expect((await w.engine.orchestrator.getState(state.trials[0]!.runId!)).run.status).toBe("cancelled");
+    expect(w.asked).toEqual([]);
+  });
+
+  it("holds to the same in a child run", async () => {
+    const w = await world({ isolated: false });
+    const child = shared.replace("workflow: gated", "workflow: nested");
+    const go = await run(w, suite(`${child}answers: { ok: go }`));
+    expect(go.trials[0]).toMatchObject({ status: "finished", outcome: "success" });
+    const left = await run(w, suite(child));
+    expect(left.trials[0]).toMatchObject({ status: "needs-person" });
     expect(w.asked).toEqual([]);
   });
 
