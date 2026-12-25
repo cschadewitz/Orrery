@@ -18,10 +18,12 @@
 //!   under the agent it started and hashing the image it runs, accepts the session only when that image is
 //!   pinned in `CLAUDE_HOOK_VERIFIED_PAIRS`.
 //!
-//! From packages/cli/test/claude-hook-acceptance-704.test.ts.
+//! From packages/cli/test/claude-hook-acceptance-704.test.ts, and `question` from
+//! tools/test/claude-acp-question-1133.test.js.
 
 mod hook;
 mod mode;
+mod question;
 mod settings;
 
 use std::path::{Path, PathBuf};

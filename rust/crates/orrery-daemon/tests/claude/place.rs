@@ -72,13 +72,17 @@ pub fn on(variable: &str, features: &[&str], test: impl AsyncFnOnce(&Place)) {
     });
 }
 
-/// The adapter from its TypeScript source, which Node strips the types of.
+/// The process that holds the SDK: the one-file bundle that `ORRERY_CLAUDE_SDK_ADAPTER` names, as a release
+/// ships it, or the TypeScript source, which Node strips the types of.
 pub fn adapter() -> ClaudeAdapterProgram {
-    let repository = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
-    let source = repository.join("packages/agents/src/claude-sdk-adapter.ts");
+    let script = std::env::var("ORRERY_CLAUDE_SDK_ADAPTER").unwrap_or_else(|_| {
+        let repository = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+        let source = repository.join("packages/agents/src/claude-sdk-adapter.ts");
+        source.to_str().unwrap().to_owned()
+    });
     ClaudeAdapterProgram {
         program: "node".to_owned(),
-        args: vec!["--no-warnings".to_owned(), source.to_str().unwrap().to_owned()],
+        args: vec!["--no-warnings".to_owned(), script],
         env: Vec::new(),
     }
 }

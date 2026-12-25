@@ -88,6 +88,8 @@ fn runs_a_command_the_person_allows() {
         let session = open(p, options).await;
         prompt(&session, &bash("echo ran > allowed.txt")).await;
         assert_eq!(person.titles(), ["echo ran > allowed.txt"]);
+        // Read before the file, so that a shell that could not run the command says why.
+        never_says(&p.model.told(0), r#""is_error":true"#);
         says(&p.read(&format!("{WORKSPACE}/allowed.txt")), "ran");
         close(session).await;
     });
@@ -236,14 +238,11 @@ fn refuses_the_command_sandbox_and_the_verified_image_check_on_windows_starting_
     });
 }
 
-/// Whether a Claude Code runs from the npm install under `prefix`.
+/// Whether a Claude Code runs from the npm install under `prefix`: Windows lets nobody write to the file of a
+/// program that runs.
 #[cfg(windows)]
 fn claude_runs(prefix: &str) -> bool {
-    let list = r#"Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | ForEach-Object { $_.ExecutablePath }"#;
-    let listed = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-Command", list])
-        .output()
-        .expect("a list of processes");
-    let listed = String::from_utf8_lossy(&listed.stdout).to_lowercase();
-    listed.lines().any(|path| path.starts_with(&prefix.to_lowercase()))
+    let program = std::path::Path::new(prefix).join("node_modules/@anthropic-ai/claude-code/bin/claude.exe");
+    assert!(program.exists());
+    std::fs::OpenOptions::new().write(true).open(program).is_err()
 }

@@ -10,17 +10,17 @@ use orrery_core::template::TemplateRegistry;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json::{Value, stringify, to_value};
 use orrery_model::elicitation::{ElicitationAnswer, encode_elicitation_answer};
-use orrery_model::{MutationActor, RunState, RunStatus};
+use orrery_model::{AgentSpec, MutationActor, RunState, RunStatus};
 use orrery_protocol::generated::inputs::InputKind;
 use orrery_protocol::{InputsAnswerParams, InputsListParams, OpenInputView};
 use orrery_reads::ReadModel;
 use orrery_run::live_input::{LiveAnswerAuthority, LiveDecisionTarget, LiveExecution, LiveHumanInput};
-use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
+use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, StartRunOptions};
 use pretty_assertions::assert_eq;
 
 use crate::engine::engine;
 use crate::model::{bash, call};
-use crate::place::{Place, real, says};
+use crate::place::{Place, real, says, sessions};
 
 /// `{ port, executionSignal }`: live input without the daemon's checks around it.
 struct Live(Rc<LiveHumanInput>);
@@ -49,16 +49,21 @@ impl LiveAnswerAuthority for Alice {
 }
 
 /// A run of one Claude turn that waits for a person.
-struct Waiting {
+pub struct Waiting {
     live: Rc<Live>,
     control: ControlModel,
-    input: OpenInputView,
+    pub input: OpenInputView,
     done: Promise<Result<RunState>>,
 }
 
 impl Waiting {
     /// Starts a run whose prompt is `text`, and waits until it asks.
     async fn on(p: &Place, text: &str) -> Waiting {
+        Waiting::through(p, p.agent(json!({})), Rc::new(sessions(&p.at("orrery"))), text).await
+    }
+
+    /// The same, with this agent and where its sessions come from.
+    pub async fn through(p: &Place, agent: AgentSpec, sessions: Rc<dyn SessionFactory>, text: &str) -> Waiting {
         let text = stringify(&Value::from(text));
         let workflow = format!(
             "
@@ -75,7 +80,8 @@ edges: [{{from: s, to: work}}, {{from: work, to: end}}]
         let live = Rc::new(Live(Rc::new(LiveHumanInput::new("boot").unwrap())));
         let orchestrator = Orchestrator::new(OrchestratorOptions {
             live_input: Some(live.clone()),
-            ..engine(p, p.agent(json!({})), &workflow, TemplateRegistry::default())
+            session_factory: sessions,
+            ..engine(p, agent, &workflow, TemplateRegistry::default())
         });
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
         let start = StartRunOptions {
@@ -121,8 +127,18 @@ edges: [{{from: s, to: work}}, {{from: work, to: end}}]
         }
     }
 
+    /// The key and kind of each field of the form it asks with.
+    pub fn fields(&self) -> Vec<[Value; 2]> {
+        let context = to_value(&self.input.context);
+        let fields = context["elicitation"]["fields"].as_array().expect("a form");
+        let fields = fields
+            .iter()
+            .map(|field| ["key", "kind"].map(|name| field[name].clone()));
+        fields.collect()
+    }
+
     /// Alice answers, and the run goes on to its end.
-    async fn answer(self, option: &str, note: Option<&str>) {
+    pub async fn answer(self, option: &str, note: Option<&str>) {
         let alice = MutationActor::new("alice".to_owned());
         let params = InputsAnswerParams {
             run_id: Some(self.input.run_id.clone()),
@@ -140,6 +156,31 @@ edges: [{{from: s, to: work}}, {{from: work, to: end}}]
         assert_eq!(state.run.status, RunStatus::Completed);
         self.live.0.close();
     }
+}
+
+pub const QUESTION: &str = "Which database should the service use?";
+
+/// The question, as Claude's `AskUserQuestion` takes it.
+pub fn which_database() -> Value {
+    json!({
+        "questions": [{
+            "question": QUESTION,
+            "header": "Database",
+            "multiSelect": false,
+            "options": [
+                { "label": "Postgres", "description": "Relational" },
+                { "label": "SQLite", "description": "Embedded" },
+            ],
+        }],
+    })
+}
+
+/// The answer to it: a choice, and a remark.
+pub fn postgres() -> String {
+    let content = [("question_0", "Postgres"), ("question_0_custom", "with pgvector")];
+    encode_elicitation_answer(&ElicitationAnswer::Accept {
+        content: content.map(|(key, value)| (key.to_owned(), json!(value))).into(),
+    })
 }
 
 /// #1122.
@@ -165,30 +206,11 @@ fn tells_the_model_a_persons_decline_note_given_through_orrerys_live_answer_path
 #[test]
 fn puts_claudes_question_to_the_person_and_gives_the_model_their_answer() {
     real(async |p| {
-        const QUESTION: &str = "Which database should the service use?";
-        let ask = json!({
-            "questions": [{
-                "question": QUESTION,
-                "header": "Database",
-                "multiSelect": false,
-                "options": [
-                    { "label": "Postgres", "description": "Relational" },
-                    { "label": "SQLite", "description": "Embedded" },
-                ],
-            }],
-        });
-        let run = Waiting::on(p, &call("AskUserQuestion", ask)).await;
+        let run = Waiting::on(p, &call("AskUserQuestion", which_database())).await;
         assert_eq!(run.input.kind, InputKind::Question);
-        let context = to_value(&run.input.context);
-        let fields = context["elicitation"]["fields"].as_array().expect("a form");
-        let fields: Vec<_> = fields.iter().map(|field| [&field["key"], &field["kind"]]).collect();
-        assert_eq!(fields, [["question_0", "choice"], ["question_0_custom", "text"]]);
+        assert_eq!(run.fields(), [["question_0", "choice"], ["question_0_custom", "text"]]);
         let before = p.model.count();
-        let content = [("question_0", "Postgres"), ("question_0_custom", "with pgvector")];
-        let answer = ElicitationAnswer::Accept {
-            content: content.map(|(key, value)| (key.to_owned(), json!(value))).into(),
-        };
-        run.answer(&encode_elicitation_answer(&answer), None).await;
+        run.answer(&postgres(), None).await;
         // Claude Code's own tool result for the answer, as the model reads it.
         let told = p.model.told(before);
         says(&told, &format!(r#"\"{QUESTION}\"=\"Postgres\""#));
