@@ -30,6 +30,8 @@ const NEW = new RegExp(
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // Where a spare Claude Code waits for a session.
     String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
+    String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
