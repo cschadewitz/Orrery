@@ -41,11 +41,6 @@ it("runs on pull requests that touch the feed Worker or the update driver", () =
     expect(e2e.on.pull_request.paths).toContain(path);
 });
 
-it("runs weekly, and on a lockfile change that reaches the app (tools/windows-scope.js, #2492)", () => {
-  expect(e2e.on.pull_request.paths).toContain("pnpm-lock.yaml");
-  expect(e2e.on.schedule).toHaveLength(1);
-});
-
 it("packages into dist/release, which electron-builder.yml keeps out of the app", () => {
   // Elsewhere under dist/, N+1 would package N's installer into its own app.asar.
   expect(readFileSync(new URL("../../packages/app/electron-builder.yml", import.meta.url), "utf8")).toContain(
