@@ -550,6 +550,18 @@ describe("prompt content and update mapping (#1120)", () => {
     );
   });
 
+  it("hands over a picture a tool returned beside an update that only notes it (#2536)", async () => {
+    const data = Buffer.from("a picture, told apart by nothing here").toString("base64");
+    const session = await open();
+    const events = collect(session);
+    await session.prompt(`picture ${data}`);
+    const done = events.find((e) => e.summary.kind === "tool_call_update")!;
+    expect(done.media).toEqual([{ data, mediaType: "image/png" }]);
+    expect(done.summary.result!.text).toContain("the picture");
+    expect(done.summary.result!.text).toContain("[image]");
+    expect(JSON.stringify(events.map((e) => e.summary))).not.toContain(data);
+  });
+
   it("reports a tool result only for a tool call it saw", () => {
     const tools = new Map<string, string>();
     const stray = sessionUpdates(

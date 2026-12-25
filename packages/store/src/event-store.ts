@@ -54,6 +54,12 @@ export interface EventRange {
    */
   costUpdatesOnly?: boolean | undefined;
   /**
+   * A text in the record of every event `match` accepts, such as an id in its payload (#2536): a
+   * store on disk skips the records without it unparsed. Only a hint, so give `match` as well. It
+   * must need no JSON escaping.
+   */
+  recordHolds?: string | undefined;
+  /**
    * A further test on the parsed event, for filters the store cannot see in a raw line -
    * `stepRunId`, say, which lives in a payload. Applied after `types`, and counted against
    * `limit` like `types` is, so paging stays correct through it.

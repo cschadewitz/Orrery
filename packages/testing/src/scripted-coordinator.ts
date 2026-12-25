@@ -10,7 +10,7 @@
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   type AgentSession,
   type LocalMcpToolResult,
   type OpenSessionOptions,
@@ -78,12 +78,7 @@ export function scriptedCoordinatorFactory(
     script.onOpen?.(record);
     const listeners = new Set<(e: SessionUpdateEvent) => void>();
     const emit = (update: acp.SessionUpdate) => {
-      const event: SessionUpdateEvent = {
-        sessionId: acpSessionId,
-        raw: update,
-        summary: summarizeUpdate(update),
-        at: Date.now(),
-      };
+      const event = sessionUpdateEvent(acpSessionId, update, Date.now());
       for (const listener of listeners) listener(event);
     };
     let resolveClosed!: () => void;

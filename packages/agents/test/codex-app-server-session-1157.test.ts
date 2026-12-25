@@ -1447,6 +1447,30 @@ describe("a turn", () => {
     await session.close();
   });
 
+  it("hands over a picture a tool returned beside an update that only notes it (#2536)", async () => {
+    const data = Buffer.from("a picture, told apart by nothing here").toString("base64");
+    const call = { type: "mcpToolCall", id: "m1", server: "browser", tool: "screenshot", arguments: {} };
+    const content = [
+      { type: "text", text: "the page" },
+      { type: "image", data, mimeType: "image/png" },
+    ];
+    const s = scriptedHost(
+      turnPlaying((peer) => {
+        item(peer, "item/started", { ...call, status: "inProgress", result: null, error: null });
+        item(peer, "item/completed", { ...call, status: "completed", result: { content }, error: null });
+      }),
+    );
+    const session = await open(s.host);
+    const events: SessionUpdateEvent[] = [];
+    session.onUpdate((e) => events.push(e));
+    await session.prompt("go");
+    expect(events.map((e) => e.media)).toEqual([undefined, [{ data, mediaType: "image/png" }]]);
+    expect(events[1]!.summary.result!.text).toContain("the page");
+    expect(events[1]!.summary.result!.text).toContain("[image]");
+    expect(JSON.stringify(events.map((e) => e.summary))).not.toContain(data);
+    await session.close();
+  });
+
   it("reports a message, a command and a patch as ACP updates, then end_turn", async () => {
     const cmd = {
       type: "commandExecution",

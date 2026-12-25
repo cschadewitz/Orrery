@@ -66,6 +66,7 @@ export type IdPrefix =
   | "pcl" // Peer delivery claim
   | "ptk" // Peer participant capability token
   | "exp" // Eval experiment (#2464)
+  | "med" // A picture or recording an agent returned (#2536)
   | "stk"; // Session capability token, of any subject kind (#1855)
 
 export function newId(prefix: IdPrefix, now?: number): string {

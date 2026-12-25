@@ -87,6 +87,7 @@ const STORE_COMPONENTS_V2 = {
   "hook-effects": ["hook-effects"],
   "hook-mcp-effects": ["hook-mcp-effects"],
   memory: ["memory"],
+  media: ["media"],
   "feedback-intake": ["intake"],
   "feedback-intake-payloads": ["intake-payloads"],
   "feedback-lanes": ["feedback"],
