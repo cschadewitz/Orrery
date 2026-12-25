@@ -98,6 +98,13 @@ impl App {
         }
     }
 
+    /// The daemon stops: what is in flight goes on for a moment, in the plugin host too.
+    pub fn stopping(&self) {
+        if let Some(plugins) = &self.plugins {
+            plugins.stopping();
+        }
+    }
+
     /// End the plugin host, and give back what the stores hold open.
     pub async fn close(&self) {
         if let Some(lifecycle) = &self.lifecycle {

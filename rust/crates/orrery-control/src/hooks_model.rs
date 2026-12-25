@@ -29,7 +29,8 @@ use orrery_auth::Principal;
 use orrery_auth::audit::{AuditSink, AuditTransport};
 use orrery_auth::method::PlanRunVisible;
 use orrery_base::{
-    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Result, Subscription, json, system_clock,
+    AbortSignal, Clock, ErrorCode, Json, Listeners, LocalBoxFuture, OrreryError, Result, Subscription, json,
+    system_clock,
 };
 use orrery_core::hooks::{DeclaredHook, HookCommandVariables, hook_events, hook_handler_kind, hook_sources};
 use orrery_hooks::hooks::{
@@ -41,7 +42,7 @@ use orrery_js::json as js;
 use orrery_js::string::{compare, locale_compare};
 use orrery_model::WorkspaceProviderConfig;
 use orrery_protocol::generated::hooks::{
-    HookTrustViewTrusted, HookTrustViewUnknown, HookTrustViewUntrusted, HooksTestResultOutcome,
+    HookMatchView, HookTrustViewTrusted, HookTrustViewUnknown, HookTrustViewUntrusted, HooksTestResultOutcome,
     HooksTrustResultNotTrusted, HooksTrustResultTrusted,
 };
 use orrery_protocol::{
@@ -58,6 +59,7 @@ use orrery_store::{
     HOOK_DELIVERY_ATTEMPTS, HookDelivery, HookDeliveryReopen, HookDeliveryState, HookJournal, HookJournalCursorSource,
     HookJournalWriteOptions, HookTrustCheck, HookTrustReview, HookTrustStore,
 };
+use serde::Serialize;
 
 /// How many deliveries `hooks.deliveries.list` gives when the call names no `limit`.
 const DELIVERIES_LISTED: i64 = 100;
@@ -490,18 +492,26 @@ fn declared(generation: &GenerationMaterial, reference: &str) -> Result<Declared
     found.ok_or_else(|| refused("not-declared", "hookRef", reference))
 }
 
+/// A matcher as a view shows it. Validated at load against its event's: every field is a pattern or a list
+/// of them, but for `followUp`, which is `true` or `false` and is shown as that word.
+fn match_view(matcher: &impl Serialize) -> Result<HookMatchView> {
+    let mut shown = js::to_value(matcher);
+    for value in shown.as_object_mut().into_iter().flat_map(|fields| fields.values_mut()) {
+        if let Json::Bool(word) = value {
+            *value = word.to_string().into();
+        }
+    }
+    js::from_value(shown).map_err(OrreryError::foreign)
+}
+
 /// `hook` as `hooks.list` shows it, but for its last outcome.
 fn view(hook: &DeclaredHook, counted: bool, trust: HookTrustView) -> Result<HookView> {
     let (origin, definition) = (&hook.origin, &hook.definition);
-    // Validated at load against each event's matcher: every field a pattern or a list of them.
-    let matcher = definition
-        .r#match
-        .as_ref()
-        .map(|matcher| js::from_value(js::to_value(matcher)));
+    let matcher = definition.r#match.as_ref().map(match_view);
     Ok(HookView {
         workflow_id: origin.workflow_id().map(str::to_owned),
         node_id: origin.node_id().map(str::to_owned),
-        r#match: matcher.transpose().map_err(OrreryError::foreign)?,
+        r#match: matcher.transpose()?,
         ..HookView::new(
             hook.r#ref.clone(),
             definition.id.clone(),

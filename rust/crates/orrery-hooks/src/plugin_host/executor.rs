@@ -119,15 +119,17 @@ fn still_pending(error: OrreryError) -> OrreryError {
 }
 
 /// What the interpreter makes of the plugin's answer. As in the TypeScript, whatever is neither `paused`
-/// nor `failed` counts as completed, and an answer that then has no result fails the run: here the step
-/// fails and is not tried again.
+/// nor `failed` counts as completed, and an answer that then has no result, or one without its list of
+/// artifacts, fails the run: here the step fails and is not tried again.
 fn read_outcome(node_type: &str, outcome: Option<Json>) -> StepOutcome {
     let outcome = outcome.unwrap_or_default();
     let read = match outcome.get("kind").and_then(Json::as_str) {
         Some("paused") => Some(read_paused(&outcome)),
         Some("failed") => read_failed(&outcome),
         _ => {
-            let result = outcome.get("result").and_then(|result| StepResult::parse(result).ok());
+            let listed = |result: &&Json| result.get("artifactIds").is_some();
+            let result = outcome.get("result").filter(listed);
+            let result = result.and_then(|result| StepResult::parse(result).ok());
             result.map(StepOutcome::completed)
         }
     };
@@ -229,8 +231,11 @@ mod tests {
     #[test]
     fn what_a_plugin_leaves_out_means_what_it_means_in_the_typescript() {
         let whole = json!({ "kind": "completed", "result": { "artifactIds": [], "data": {} } });
-        assert_eq!(passed_on(json!({ "kind": "completed", "result": {} })), whole);
-        assert_eq!(passed_on(json!({ "result": {} })), whole);
+        assert_eq!(
+            passed_on(json!({ "kind": "completed", "result": { "artifactIds": [] } })),
+            whole
+        );
+        assert_eq!(passed_on(json!({ "result": { "artifactIds": [] } })), whole);
         let failed = json!({ "kind": "failed", "error": { "code": "A", "message": "b" } });
         assert_eq!(passed_on(failed)["retryable"], true);
         assert_eq!(passed_on(json!({ "kind": "paused" }))["reason"], "");
@@ -242,7 +247,12 @@ mod tests {
             json!(null),
             json!("done"),
             json!({ "kind": "completed" }),
-            json!({ "kind": "completed", "result": { "choice": 5 } }),
+            json!({ "kind": "completed", "result": { "data": { "fine": true } } }),
+            json!({ "kind": "completed", "result": { "artifactIds": "none", "data": {} } }),
+            json!({ "kind": "completed", "result": { "artifactIds": [], "data": null } }),
+            json!({ "kind": "completed", "result": { "artifactIds": [], "data": "text" } }),
+            json!({ "kind": "completed", "result": { "artifactIds": [], "data": {}, "outcome": "maybe" } }),
+            json!({ "kind": "completed", "result": { "artifactIds": [], "data": {}, "choice": 5 } }),
             json!({ "kind": "failed" }),
             json!({ "kind": "failed", "error": "broken" }),
         ];
