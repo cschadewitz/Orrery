@@ -53,6 +53,8 @@ env:
 jobs:
   probe:
     name: build the guest probe
+    # A sync pull request only carries what main already tested (#2492).
+    if: ${{ !startsWith(github.head_ref, 'feature-sync/') }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -123,6 +125,8 @@ jobs:
 
   image:
     name: Windows Server VM image
+    # A sync pull request only carries what main already tested (#2492).
+    if: ${{ !startsWith(github.head_ref, 'feature-sync/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     outputs:

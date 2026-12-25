@@ -41,6 +41,8 @@ env:
 jobs:
   installer:
     name: build the x64 installer and the probe
+    # A sync pull request only carries what main already tested (#2492).
+    if: ${{ !startsWith(github.head_ref, 'feature-sync/') }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

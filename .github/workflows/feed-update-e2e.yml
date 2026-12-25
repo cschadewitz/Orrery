@@ -12,7 +12,9 @@
 # that the updated app relaunches, that the Worker's Range answers were used
 # (electron-updater may fall back to a full download and still pass), signed-feed
 # acceptance (feed-publish.yml and release-accept-arm64.yml check that), or the prerelease
-# opt-in. Runs on pull requests that touch any of these parts, and by hand.
+# opt-in. Runs on pull requests that touch any of these parts, nightly, and by hand. It takes an
+# hour of Windows machines, so a change to pnpm-lock.yaml alone waits for the nightly run (#2492);
+# a bump of Electron, electron-builder or electron-updater also changes packages/app/package.json.
 # GitHub-hosted only; no secret, no bucket, no release signing (the #995 `handoff` job signs
 # with a throwaway certificate it makes and trusts itself).
 name: Desktop feed (update test)
@@ -34,8 +36,9 @@ on:
       - packages/app/test/windows-update/**
       - packages/app/electron-builder.yml
       - packages/app/package.json
-      - pnpm-lock.yaml
       - .github/workflows/feed-update-e2e.yml
+  schedule:
+    - cron: "37 8 * * *"
   workflow_dispatch:
 
 permissions:
@@ -53,6 +56,8 @@ env:
 jobs:
   update:
     name: update N to N+1 through a local feed (${{ matrix.arch }}, ${{ matrix.mode }})
+    # A sync pull request only carries what main already tested (#2492).
+    if: ${{ !startsWith(github.head_ref, 'feature-sync/') }}
     strategy:
       fail-fast: false
       matrix:

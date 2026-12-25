@@ -41,6 +41,26 @@ it("runs on pull requests that touch the feed Worker or the update driver", () =
     expect(e2e.on.pull_request.paths).toContain(path);
 });
 
+it("leaves a lockfile-only change to the nightly run, but not a bump of the packaging tools (#2492)", () => {
+  expect(e2e.on.pull_request.paths).not.toContain("pnpm-lock.yaml");
+  expect(e2e.on.schedule).toHaveLength(1);
+  // These bumps change this manifest, since it names an exact lower bound for each.
+  expect(e2e.on.pull_request.paths).toContain("packages/app/package.json");
+  const manifest = JSON.parse(readFileSync(new URL("../../packages/app/package.json", import.meta.url), "utf8"));
+  const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+  for (const name of ["electron", "electron-builder", "electron-updater"])
+    expect(declared[name]).toMatch(/^\^\d+\.\d+\.\d+$/);
+});
+
+it("skips the bot's sync pull requests, as the other hour-long Windows tests do (#2492)", () => {
+  const skip = "${{ !startsWith(github.head_ref, 'feature-sync/') }}";
+  for (const name of ["feed-update-e2e.yml", "windows-power-cut.yml", "windows-restart.yml"])
+    for (const [id, job] of Object.entries(workflow(name).jobs))
+      // A job that needs a skipped one is skipped with it.
+      if (!job.needs) expect(job.if, `${name} ${id}`).toBe(skip);
+      else expect(job.if, `${name} ${id}`).toBeUndefined();
+});
+
 it("packages into dist/release, which electron-builder.yml keeps out of the app", () => {
   // Elsewhere under dist/, N+1 would package N's installer into its own app.asar.
   expect(readFileSync(new URL("../../packages/app/electron-builder.yml", import.meta.url), "utf8")).toContain(
