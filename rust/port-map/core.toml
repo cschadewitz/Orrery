@@ -112,6 +112,18 @@ blob = "fe707b74b458b6638ef1b1c06361b1cb362a7277"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
+ts = "packages/core/src/hooks/older-releases.ts"
+state = "ported"
+blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
+rust = ["rust/crates/orrery-model/src/hooks/older_releases.rs"]
+
+[[source]]
+ts = "packages/core/src/hooks/secret-refs.ts"
+state = "ported"
+blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
+
+[[source]]
 ts = "packages/core/src/ids.ts"
 state = "ported"
 blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
@@ -126,6 +138,12 @@ blob = "f65b86ec1ff29f880e8184b9ce918951b768a305"
 ts = "packages/core/src/model/artifact.ts"
 state = "todo"
 blob = "8204c74a6487ecdbb5883979dab0716118024828"
+
+[[source]]
+ts = "packages/core/src/model/capabilities.ts"
+state = "ported"
+blob = "3afdcd42d87673a940ab9909f67187895b767e34"
+rust = ["rust/crates/orrery-model/src/capabilities.rs"]
 
 [[source]]
 ts = "packages/core/src/model/evals.ts"
@@ -371,6 +389,11 @@ state = "todo"
 blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 
 [[test]]
+ts = "packages/core/test/capabilities.test.ts"
+state = "todo"
+blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
+
+[[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
 state = "not-needed"
 blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
@@ -539,4 +562,3 @@ blob = "0c8aad3d1138d2a6d6e13a4c67e912f4d52689d4"
 ts = "packages/engine/test/program.e2e.test.ts"
 state = "todo"
 blob = "b9e4a9e7bb43231071933410f6bde184e18a574c"
-
