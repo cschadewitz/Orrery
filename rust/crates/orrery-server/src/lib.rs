@@ -5,6 +5,7 @@
 pub mod http;
 pub mod methods;
 pub mod server;
+pub mod subscriptions;
 
 pub use methods::{MethodSources, methods_for};
 pub use server::{

@@ -9,6 +9,7 @@ pub mod generated;
 pub mod artifact_projection;
 pub mod audit;
 pub mod bootstrap;
+pub mod changes;
 pub mod credentials;
 pub mod devices;
 pub mod errors;
@@ -25,6 +26,7 @@ pub mod resources;
 pub mod stand_in;
 pub mod transport;
 
+pub use changes::{Announce, ChangeFeed, PeersChange, PeersChangeSource, SubscriptionSource};
 pub use guard::{Authorizer, AuthorizerOptions, Binding, RequestMeta, bind_principal, principal_of};
 pub use method::{Method, MethodContext, MethodTable, RunListScope};
 pub use principal::{Permission, Principal, ResourceScope, holds, holds_mobile, holds_plan};
