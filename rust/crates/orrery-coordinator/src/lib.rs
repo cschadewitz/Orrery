@@ -3,6 +3,7 @@
 //! Piece: COORDINATOR. See rust/PORTING.md.
 
 pub mod answers;
+pub mod coordinator_model;
 pub mod delegation;
 pub mod gateway;
 pub mod held_messages;
