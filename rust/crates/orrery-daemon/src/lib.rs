@@ -5,6 +5,8 @@
 pub mod args;
 pub mod closed_first_run_inspection;
 pub mod config_file;
+pub mod desktop_carryover;
+pub mod desktop_sqlite_switch;
 pub mod first_run_recovery;
 pub mod launch;
 pub mod launcher_watch;
@@ -17,6 +19,8 @@ pub mod recovery_log;
 pub mod serve;
 mod stop_signals;
 pub mod store_opening;
+pub mod store_privacy;
+pub mod tailnet_ingress;
 pub mod typed_workspace;
 pub mod update_bootstrap;
 pub mod update_handoff;

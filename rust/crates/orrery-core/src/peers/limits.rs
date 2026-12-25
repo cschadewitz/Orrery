@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 macro_rules! limits {
     ($($field:ident),+ $(,)?) => {
         /// Every limit, settled.
-        #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(rename_all = "camelCase")]
         pub struct PeerLimits { $(pub $field: i64),+ }
 

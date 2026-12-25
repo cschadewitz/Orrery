@@ -130,21 +130,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "fe22aa5a9cd5d5ca",
         has_one_end,
     ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema",
-        "d7fa145e6b276ea5",
-        |params| !(has(params, "expiresAt") && is_delegation(params)),
-    ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema.2",
-        "58830a0da66aeb55",
-        |params| !(has(params, "credential") && !is_delegation(params)),
-    ),
-    Function::is(
-        "protocol/src/remotes.ts#RemotesEnrollParamsSchema.3",
-        "c83e9fd6e6ceb7d5",
-        |params| !(has(params, "credential") && is_true(params, "rotate")),
-    ),
     Function::transform(
         "protocol/src/request-submission.ts#RequestsSubmitResultSchema",
         "b56b1a2529e85e59",
@@ -244,10 +229,6 @@ fn check_ui_text(text: &Value, ctx: &mut RefineCtx) {
 /// A page is asked for from one end.
 fn has_one_end(params: &Value) -> bool {
     !has(params, "after") || !has(params, "before")
-}
-
-fn is_delegation(params: &Value) -> bool {
-    field(params, "purpose").is_none_or(|purpose| purpose == "delegation")
 }
 
 fn is_reviewed(params: &Value) -> bool {
