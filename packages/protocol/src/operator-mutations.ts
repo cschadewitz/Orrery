@@ -28,9 +28,11 @@ const guards = {
  * attaches provenance here, and the strict schemas refuse a `coordinator` key. A call this daemon's
  * coordinator makes for an approved action is recorded `verified` by the daemon itself, from the
  * guard-bound `via`, after these schemas have checked the input; caller-reported attribution is only
- * on the daemon-to-daemon `runs.admit`.
+ * on the daemon-to-daemon `runs.admit`. `oneOff` (#2444) is left out too, and so refused the same way.
  */
-export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true }).extend(guards).strict();
+export const OperatorDirectCommandSchema = RunsStartParamsSchema.omit({ idempotencyKey: true, oneOff: true })
+  .extend(guards)
+  .strict();
 export const OperatorRequestCommandSchema = SubmissionCommandSchema.omit({ coordinator: true }).extend(guards);
 const failure = z.object({ code: z.string(), recovery: z.literal("reconcile") });
 const direct = z.discriminatedUnion("state", [
