@@ -18,16 +18,32 @@ struct Daemon {
     said: Vec<String>,
 }
 
+fn program(workspace: &TempWorkspace) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"));
+    program.args(["serve", "--port", "0"]).current_dir(workspace.path());
+    program
+}
+
 impl Daemon {
     fn start(workspace: &TempWorkspace, options: &[&str]) -> Daemon {
-        let mut program = Command::new(env!("CARGO_BIN_EXE_orrery-daemon"))
-            .args(["serve", "--port", "0"])
-            .args(options)
-            .current_dir(workspace.path())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Daemon::spawn(program(workspace).args(options))
+    }
+
+    /// Started by the CLI of the checkout at `assets`.
+    fn start_from(assets: &TempWorkspace, workspace: &TempWorkspace, options: &[&str]) -> Daemon {
+        let host = json!({
+            "node": "node",
+            "nodeArgs": [],
+            "cli": "main.js",
+            "assets": assets.path(),
+            "version": "1.2.3",
+        });
+        let host = orrery_js::json::stringify(&host);
+        Daemon::spawn(program(workspace).args(options).env("ORRERY_DAEMON_HOST", host))
+    }
+
+    fn spawn(program: &mut Command) -> Daemon {
+        let mut program = program.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let mut out = BufReader::new(program.stdout.take().unwrap());
         let mut said = Vec::new();
         while !said
@@ -53,6 +69,12 @@ impl Daemon {
 
     /// The status and the body of one request.
     fn request(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (u16, Json) {
+        let (head, body) = self.exchange(method, path, token, body);
+        (head[9..12].parse().unwrap(), orrery_js::json::parse(&body).unwrap())
+    }
+
+    /// The status line with the headers, and the body, of one request.
+    fn exchange(&self, method: &str, path: &str, token: Option<&str>, body: &str) -> (String, String) {
         let mut stream = TcpStream::connect(self.address()).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         let mut head = format!(
@@ -66,7 +88,7 @@ impl Daemon {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        (head[9..12].parse().unwrap(), orrery_js::json::parse(body).unwrap())
+        (head.to_owned(), body.to_owned())
     }
 
     fn hello(&self, token: Option<&str>) -> (u16, Json) {
@@ -237,4 +259,64 @@ fn refuses_a_dashboard_it_cannot_serve() {
     );
     let error = refused(DASHBOARD, &["--unauthenticated-loopback"]);
     assert!(error.contains("so it needs token authentication"), "{error}");
+}
+
+/// The page's files come from the checkout that the CLI runs from, once it built them (#2008).
+#[test]
+fn serves_the_page_of_its_checkout_and_503_without_one() {
+    let workspace = TempWorkspace::with_config(DASHBOARD);
+    let checkout = TempWorkspace::new();
+    let serve = || Daemon::start_from(&checkout, &workspace, &["--dashboard"]);
+    let stop = |mut daemon: Daemon| {
+        daemon.program.kill().unwrap();
+        daemon.ended();
+    };
+    // A program that was compiled after the page was built carries it, and always has one.
+    if orrery_daemon::web_bundle::find_web_bundle(None).is_none() {
+        let daemon = serve();
+        let (head, body) = daemon.exchange("GET", "/dashboard/", None, "");
+        assert!(head.starts_with("HTTP/1.1 503 "), "{head}");
+        assert!(
+            body.starts_with("The dashboard's web bundle is not part of this build."),
+            "{body}"
+        );
+        assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
+        stop(daemon);
+    }
+
+    let files = json!([
+        [
+            "assets/app-3f9c2d1a.js",
+            ["text/javascript; charset=utf-8", "ab12", "MSsx"]
+        ],
+        ["index.html", ["text/html; charset=utf-8", "cd34", "PHA+"]],
+    ]);
+    let module = format!("const FILES = new Map({});\n", orrery_js::json::stringify(&files));
+    checkout.write("packages/dashboard/dist/embedded.js", &module);
+    let daemon = serve();
+    for (path, body, headers) in [
+        (
+            "/dashboard/",
+            "<p>",
+            &["content-type: text/html; charset=utf-8", "cache-control: no-store"][..],
+        ),
+        (
+            "/dashboard/assets/app-3f9c2d1a.js",
+            "1+1",
+            &[
+                "content-type: text/javascript; charset=utf-8",
+                "cache-control: public, max-age=31536000, immutable",
+                "etag: \"ab12\"",
+            ],
+        ),
+    ] {
+        let (head, answered) = daemon.exchange("GET", path, None, "");
+        assert!(head.starts_with("HTTP/1.1 200 "), "{path}: {head}");
+        assert_eq!(answered, body);
+        let head = head.to_lowercase();
+        for header in headers {
+            assert!(head.lines().any(|line| line == *header), "{path}: {header} in {head}");
+        }
+    }
+    stop(daemon);
 }
