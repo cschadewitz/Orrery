@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   OrreryError,
   parseWorkflow,
+  retryBudget,
   parseWorkflowDocument,
   toMermaid,
   validateWorkflow,
@@ -11,6 +12,7 @@ import {
   WorkflowDefinitionSchema,
 } from "@orrery/core";
 import { inlineWorkflowDefinition, workflowRevision } from "../../../packages/engine/src/orchestrator.js";
+import { mermaidIds, mermaidText, mermaidTitle } from "../../../packages/core/src/util/mermaid-text.js";
 import { edited, paths } from "./edits.mjs";
 
 const root = new URL("../../../", import.meta.url);
@@ -243,6 +245,68 @@ export default {
       yield { input: { text: "- a\n- b", source: "list.yaml" } };
       yield { input: { text: "id: a\nid: b", source: "twice.yaml" } };
     },
+  },
+  // The digest of a file whose variables JSON has no form for.
+  digest: {
+    run: (vars) =>
+      workflowRevision(parseWorkflow(`{ id: a, name: a, start: s, nodes: { s: { type: end } }, vars: { ${vars} } }`)),
+    *cases() {
+      const odd = [".nan", ".inf", "-.inf", "!!timestamp 2024-01-01", "!!set {a, b}", "!!omap [a: 1]", "!!set {}"];
+      for (const value of ["{}", "null", "[]", ...odd]) yield { input: `d: ${value}` };
+      for (const value of odd) yield { input: `d: [${value}, { e: ${value} }]` };
+    },
+  },
+  // How often a node runs that keeps failing, up to 9 times: a custom node's own `maxAttempts` is not checked.
+  attempts: {
+    run: (fields) => {
+      const text = `{ id: a, name: a, start: s, nodes: { s: { type: "custom:x", ${fields} } } }`;
+      const node = parseWorkflow(text).nodes.s;
+      let attempt = 1;
+      while (attempt < 9 && attempt < retryBudget(node)) attempt++;
+      return attempt;
+    },
+    *cases() {
+      for (const value of [
+        "3",
+        "2.5",
+        "'3'",
+        "' 2.1 '",
+        "'x'",
+        "''",
+        "0",
+        "-1",
+        "1e30",
+        "true",
+        "null",
+        ".inf",
+        ".nan",
+        "{}",
+      ])
+        yield { input: `completion: { maxAttempts: ${value} }` };
+      yield { input: "completion: { maxAttempts: 5 }, maxAttempts: 2" };
+      yield { input: "completion: { maxAttempts: 5 }, maxAttempts: null" };
+      for (const fields of ["completion: {}", "completion: null", "completion: 4", "other: 1"]) yield { input: fields };
+    },
+  },
+  // Text that people wrote, in a diagram; also text with half of a surrogate pair.
+  "mermaid-text": {
+    run: (text) => ({ label: mermaidText(text), id: mermaidIds([text])(text), title: mermaidTitle(text) }),
+    cases: [
+      ...[
+        "a",
+        "",
+        "end",
+        "a b",
+        "a-b",
+        "a--b",
+        'say "hi" #1;',
+        "a\r\nb\rc\n\nd",
+        "\u00e9t\u00e9 \u0663",
+        "a\u0000\u007f",
+      ],
+      ...["\u{1f600}", "\u{1f600}b", "\ud83d", "\ude00", "a\ud83d b", "\ude00\ud83d", "\u{20000}", "x\ud83d\n\ude00"],
+      ...["\u{10f7ff}", "\ue000", "\u088f \ua7ce"],
+    ].map((input) => ({ name: JSON.stringify(input), input })),
   },
   inputs: {
     run: ({ supplied, ...from }) => validateWorkflowInputs(declared(from), supplied),

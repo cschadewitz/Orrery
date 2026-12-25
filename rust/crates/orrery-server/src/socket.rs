@@ -62,6 +62,7 @@ use orrery_protocol::subscriptions::{
 use orrery_protocol::{
     COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, Message, parse_message,
 };
+use orrery_ui::peers_model::PeersModel;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
@@ -107,6 +108,8 @@ pub struct SocketEndpoint {
     open: RefCell<HashMap<u64, Open>>,
     /// The one socket each enrollment holds.
     devices: RefCell<HashMap<String, Weak<Connection>>>,
+    /// The daemon is closing: no upgrade is taken any more.
+    closed: Cell<bool>,
 }
 
 struct Open {
@@ -121,6 +124,7 @@ impl SocketEndpoint {
             next: Cell::new(0),
             open: RefCell::default(),
             devices: RefCell::default(),
+            closed: Cell::new(false),
         })
     }
 
@@ -128,7 +132,8 @@ impl SocketEndpoint {
     pub fn upgrade(self: &Rc<Self>, request: HttpRequest) -> Reply {
         // One path only: an upgrade anywhere else is a client's mistake, and answering it would mean
         // guessing what it wanted.
-        let Some(upgrade) = request.upgrade.filter(|_| request.head.path() == SOCKET_PATH) else {
+        let ours = !self.closed.get() && request.head.path() == SOCKET_PATH;
+        let Some(upgrade) = request.upgrade.filter(|_| ours) else {
             return Reply::Destroy;
         };
         let admitted = match self.opts.gate.admit(&request.head, AuditTransport::Socket) {
@@ -170,14 +175,19 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
-    /// Close every open connection at once.
+    /// Close every open connection at once, and take no other. An upgraded connection is not one of the
+    /// server's any more, so `DaemonHandle::close` calls this beside closing the server.
     pub async fn close(&self) {
-        let open = self.open.take();
-        open.values().for_each(|open| open.task.abort());
-        for Open { connection, task } in open.into_values() {
+        self.closed.set(true);
+        let open: Vec<_> = self.open.take().into_values().collect();
+        // All of them before the first wait: what is still being answered finds its connection closed.
+        for Open { connection, task } in &open {
+            task.abort();
+            connection.closed();
+        }
+        for Open { task, .. } in open {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
-            connection.closed();
         }
     }
 }
@@ -339,6 +349,7 @@ impl Connection {
 
     /// The connection has ended.
     fn closed(self: &Rc<Self>) {
+        self.socket.terminate();
         self.stop_all();
         if let Some(enrollment_id) = &self.enrollment_id {
             let mut devices = self.endpoint.devices.borrow_mut();
@@ -525,7 +536,9 @@ impl Connection {
                 }
             }),
             changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
-            peers: None,
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame names a
+            // root run and is gated like a run notification.
+            peers: opts.models.peers.as_ref().map(PeersModel::changes),
             live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });

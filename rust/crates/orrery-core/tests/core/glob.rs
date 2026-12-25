@@ -50,13 +50,14 @@ fn finds_what_node_finds() {
 struct Match {
     path: String,
     pattern: String,
+    times: Option<usize>,
 }
 
 #[test]
 fn matches_what_node_matches() {
     orrery_vectors::load("core/glob.match").check(|case| {
-        let Match { path, pattern } = case.input();
-        match posix_matches_glob(&path, &pattern) {
+        let Match { path, pattern, times } = case.input();
+        match posix_matches_glob(&path, &pattern.repeat(times.unwrap_or(1))) {
             Ok(matched) => Answer::json(&matched),
             Err(error) => Answer::error(None, error.message(), None),
         }
@@ -73,7 +74,7 @@ fn refuses_groups_nested_too_deeply() {
     assert!(test(&globs(2)).unwrap());
     assert!(test(&format!("{{a{},x}}", "{b,c}".repeat(12))).unwrap());
     test(&globs(100)).unwrap();
-    for pattern in [braces(20_000), globs(20_000)] {
+    for pattern in [braces(10_000), globs(10_000)] {
         assert_eq!(
             test(&pattern).unwrap_err().to_string(),
             "Maximum call stack size exceeded"

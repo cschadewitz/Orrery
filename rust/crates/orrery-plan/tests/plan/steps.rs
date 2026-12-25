@@ -16,11 +16,16 @@ use orrery_testkit::{local, local_paused};
 use pretty_assertions::assert_eq;
 use tokio::time::Instant;
 
-use crate::bench::{Bench, RunOf, succeeds};
-use crate::support::{Fixture, assert_like, assert_matches, fields, make, run_of, system};
+use crate::bench::{Bench, Outcome, RunOf, succeeds};
+use crate::support::{Fixture, TimerClock, assert_like, assert_matches, fields, make, run_of, system};
 
 async fn bench(f: &Fixture, of: RunOf<'_>, node: Value) -> Rc<Bench> {
     Bench::new(f, of, node, succeeds()).await
+}
+
+/// `custom:plan-await`, on a wall clock that moves with the timers.
+async fn wait_by(step: &Rc<Bench>, wall: &TimerClock) -> Outcome {
+    Outcome(PlanAwaitExecutor.execute_by(step.clone(), wall).await.unwrap())
 }
 
 async fn request(f: &Fixture, id: &str) {
@@ -73,7 +78,7 @@ fn plan_await_waits_for_build_phase_dependencies_and_wakes_when_the_plan_changes
             tokio::time::sleep(Duration::from_millis(50)).await;
             plan.on_run_finished(&run).await;
         });
-        let outcome = step.execute(&PlanAwaitExecutor).await;
+        let outcome = wait_by(&step, &TimerClock::new()).await;
         // woke on the journal event, not the poll
         assert_eq!(started.elapsed(), Duration::from_millis(50));
         assert_eq!(
@@ -130,7 +135,7 @@ fn plan_await_gives_up_after_its_time_and_stops_when_the_run_is_cancelled() {
         };
         let step = bench(&f, of("run_late"), node.clone()).await;
         let started = Instant::now();
-        let (code, message, _) = step.execute(&PlanAwaitExecutor).await.failed();
+        let (code, message, _) = wait_by(&step, &TimerClock::new()).await.failed();
         assert_eq!(code, "STEP_TIMEOUT");
         assert_matches(
             &message,
@@ -151,6 +156,65 @@ fn plan_await_gives_up_after_its_time_and_stops_when_the_run_is_cancelled() {
         let (code, message, _) = step.execute(&PlanAwaitExecutor).await.failed();
         assert_eq!((code.as_str(), message.as_str()), ("CANCELLED", "cancelled"));
         assert_eq!(started.elapsed(), Duration::from_millis(10));
+    });
+}
+
+/// A run whose item waits for something outside the plan that never comes.
+async fn waits_for_legal(f: &Fixture, node: Value) -> Rc<Bench> {
+    let p = f.ensure("k", None).await;
+    let input = json!({
+        "requestId": "req_1",
+        "items": [{ "slug": "down", "title": "Down", "dependsOn": ["external:legal#build"] }],
+    });
+    let items = f.register(&p, input).await.items;
+    let of = RunOf {
+        work_item_id: Some(&items[0].id),
+        ..RunOf::default()
+    };
+    bench(f, of, node).await
+}
+
+/// `setTimeout` waits 1 ms when it is told to wait longer than 2^31 - 1 ms, so such a step looks at its limit all
+/// the time instead of first in a month.
+#[test]
+fn plan_await_keeps_its_limit_when_the_poll_interval_is_longer_than_a_timer_can_wait() {
+    local_paused(async {
+        let f = make();
+        let node = json!({ "type": "custom:plan-await", "pollMs": 3_000_000_000_i64, "timeoutMs": 100 });
+        let step = waits_for_legal(&f, node).await;
+        let started = Instant::now();
+        let (code, _, _) = wait_by(&step, &TimerClock::new()).await.failed();
+        assert_eq!(code, "STEP_TIMEOUT");
+        assert_eq!(started.elapsed(), Duration::from_millis(100));
+    });
+}
+
+#[test]
+fn plan_await_counts_its_limit_by_the_wall_clock() {
+    local_paused(async {
+        let f = make();
+        let node = json!({ "type": "custom:plan-await", "pollMs": 40 });
+        let step = waits_for_legal(&f, node).await;
+        let started = Instant::now();
+        let wall = TimerClock::new();
+        let (outcome, ()) = futures_util::join!(wait_by(&step, &wall), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            // The machine slept for the half hour that the step waits by default.
+            wall.jump(1_800_000);
+        });
+        assert_eq!(outcome.failed().0, "STEP_TIMEOUT");
+        assert_eq!(started.elapsed(), Duration::from_millis(80));
+    });
+
+    // The step as the engine runs it: no timer that runs ahead brings the limit closer.
+    local_paused(async {
+        let f = make();
+        let node = json!({ "type": "custom:plan-await", "pollMs": 40, "timeoutMs": 60 });
+        let step = waits_for_legal(&f, node).await;
+        let started = std::time::Instant::now();
+        let (code, _, _) = step.execute(&PlanAwaitExecutor).await.failed();
+        assert_eq!(code, "STEP_TIMEOUT");
+        assert!(started.elapsed() >= Duration::from_millis(59));
     });
 }
 

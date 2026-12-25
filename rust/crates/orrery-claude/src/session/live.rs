@@ -336,7 +336,7 @@ impl Live {
         );
         if let Ok(sdk) = self.sdk() {
             // The process may already be gone.
-            spawn(async move { sdk.interrupt().await.is_ok() });
+            drop(Promise::start(async move { sdk.interrupt().await.is_ok() }));
         }
         let (live, stuck, reason) = (self.clone(), turn.clone(), reason.to_owned());
         let grace = Timeout::new(u64::try_from(grace_ms).unwrap_or(0), move || {

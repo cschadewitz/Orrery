@@ -8,7 +8,7 @@ use orrery_admission::capabilities::{
     agent_instructions, preflight_capabilities, preflight_secret_inputs, preflight_secret_references,
 };
 use orrery_admission::configuration_provenance::{configured_generation_secrets, launch_provenance};
-use orrery_admission::request_admission_event::correlate_request_admission;
+use orrery_admission::program::request_admission_event::correlate_request_admission;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
 use orrery_core::ids::IdPrefix;

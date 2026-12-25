@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{AsyncLocal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, finish, json};
-use orrery_core::canonical_json_unbounded;
 use orrery_core::ids::{IdPrefix, new_id_at};
+use orrery_core::{canonical_json, canonical_json_unbounded};
 use orrery_js::json::{self, to_value};
 use orrery_model::admission_retry::{
     RetryAuthority, RetryClaims, RetryContext, RetryOperation, RetryOperationKind, RetryOptions, RetryResult,
@@ -32,16 +32,25 @@ use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch};
 
 /// In-memory Request input shared by preflight and admission; constructing it writes no state.
 pub fn submission_request(command: &SubmissionCommand, clock: &dyn Clock, request_id: Option<String>) -> Request {
+    let id = request_id.unwrap_or_else(|| new_request_id(clock));
+    request_at(command, id, clock.iso_now(), clock.iso_now())
+}
+
+pub(super) fn new_request_id(clock: &dyn Clock) -> String {
+    new_id_at(IdPrefix::Request, clock.now().try_into().unwrap_or(0))
+}
+
+pub(super) fn request_at(command: &SubmissionCommand, id: String, created_at: String, updated_at: String) -> Request {
     Request {
-        id: request_id.unwrap_or_else(|| new_id_at(IdPrefix::Request, clock.now().try_into().unwrap_or(0))),
+        id,
         title: command.title.clone(),
         body: command.body.clone(),
         source: command.source.clone().unwrap_or_else(manual),
         status: RequestStatus::Decomposing,
         program_run_id: None,
         labels: command.labels.clone().unwrap_or_default(),
-        created_at: clock.iso_now(),
-        updated_at: clock.iso_now(),
+        created_at,
+        updated_at,
     }
 }
 
@@ -86,14 +95,15 @@ fn text(binding: &Option<JsonObject>, field: &str) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-/// The same command, whether or not it says that it has no vars.
-fn same_command(a: &SubmissionCommand, b: &SubmissionCommand) -> bool {
+/// The same command, whether or not it says that it has no vars. A command over the bounds of a retry command
+/// (256 KiB, depth 32) is refused rather than compared.
+fn same_command(a: &SubmissionCommand, b: &SubmissionCommand) -> Result<bool> {
     let stated = |command: &SubmissionCommand| {
         let mut command = command.clone();
         command.vars.get_or_insert_default();
-        canonical_json_unbounded(&to_value(&command))
+        canonical_json(&to_value(&command))
     };
-    stated(a) == stated(b)
+    Ok(stated(a)? == stated(b)?)
 }
 
 fn public_request(request: &Request) -> Request {
@@ -792,7 +802,7 @@ impl Submissions {
         let record = self.owned(&receipt.admission_id, &*authority).await?;
         let material = self.material(&record).await?;
         let command = SubmissionCommand::parse(command).map_err(|_| unavailable())?;
-        if !same_command(&material.command, &command)
+        if !same_command(&material.command, &command)?
             || record.state != AdmissionState::Accepted
             || record.run_id.as_ref() != Some(&receipt.run_id)
             || record.request_id != receipt.request_id
