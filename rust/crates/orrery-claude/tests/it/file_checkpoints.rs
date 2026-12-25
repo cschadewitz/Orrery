@@ -7,9 +7,7 @@ use std::rc::Rc;
 use orrery_base::{AbortSignal, Promise, json};
 use orrery_claude::file_checkpoints::*;
 use orrery_contracts::agents::{FileEditObservation, FileEditPhase};
-use orrery_js::json::parse;
 use orrery_sys::crypto::sha256_hex;
-use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
@@ -18,6 +16,9 @@ use crate::support::{TempDir, run};
 #[cfg(unix)]
 #[test]
 fn finds_the_file_an_edit_names_as_the_typescript_does() {
+    use orrery_js::json::parse;
+    use orrery_vectors::Answer;
+
     orrery_vectors::load("claude/file-checkpoints.edited").check(|case| {
         let input = parse(&case.input).unwrap();
         let file = edited_file(input["tool"].as_str().unwrap(), input.get("input"), "/work");

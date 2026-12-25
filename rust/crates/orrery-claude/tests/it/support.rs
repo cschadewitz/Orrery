@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use orrery_claude::adapter::ClaudeAdapterProgram;
+use orrery_model::{AgentDriver, AgentSpec, PermissionPolicy};
 
 pub fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,6 +48,10 @@ pub fn run<T>(test: impl Future<Output = T>) -> T {
 
 /// A new directory, by its real path.
 pub struct TempDir {
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "held so that the directory is removed at the end")
+    )]
     dir: tempfile::TempDir,
     path: String,
 }
@@ -101,8 +106,10 @@ pub fn chmod(path: &str, mode: u32) {
 }
 
 /// An agent on this route, with `extra` fields over the defaults.
-pub fn agent(extra: serde_json::Value) -> orrery_contracts::agents::AgentSpec {
-    let mut spec = serde_json::json!({ "id": "claude-sdk", "type": "acp", "driver": "claude-agent-sdk" });
+pub fn agent(extra: serde_json::Value) -> AgentSpec {
+    let mut spec = AgentSpec::new("claude-sdk".to_owned(), PermissionPolicy::default());
+    spec.driver = Some(AgentDriver::ClaudeAgentSdk);
+    let mut spec = orrery_js::json::to_value(&spec);
     spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     orrery_js::json::from_value(spec).unwrap()
 }

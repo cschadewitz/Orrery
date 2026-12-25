@@ -29,9 +29,10 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use orrery_base::child_process::{ChildOutput, ChildProcess, Signal, end_stdin};
 use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise, Result, json, node_path};
-use orrery_contracts::agents::AgentSpec;
+use orrery_contracts::agents::{AgentDriver, AgentSpec, EnvValue};
 use orrery_js::json::parse;
 use orrery_js::{number, regexp, string};
+use orrery_model::{AgentType, CLAUDE_SDK_DEFAULT_COMMAND};
 use orrery_sys::fs::{self, Access};
 use orrery_sys::os;
 use orrery_sys::spawn::ChildStream;
@@ -41,7 +42,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::attestation::VerifyInstall;
 use crate::js::text_of;
-use crate::pending::{CLAUDE_SDK_DEFAULT_COMMAND, CLAUDE_SDK_WARNING, is_secret_ref, literal_env};
+use crate::pending::{CLAUDE_SDK_WARNING, literal_env};
 use crate::process::{kill_group, spawn_in_own_group};
 
 /// Environment variables by name, in the order they were given.
@@ -49,7 +50,7 @@ pub type Env = IndexMap<String, String>;
 
 /// True for an agent Orrery drives through the Claude Agent SDK rather than ACP.
 pub fn claude_sdk_requested(agent: &AgentSpec) -> bool {
-    text_of(agent.rest.get("type")) == Some("acp") && agent.driver.as_deref() == Some("claude-agent-sdk")
+    agent.r#type == AgentType::Acp && agent.driver == Some(AgentDriver::ClaudeAgentSdk)
 }
 
 /// The experimental flag the Claude Agent SDK route sits behind.
@@ -121,7 +122,7 @@ pub fn claude_sdk_environment(
         agent
             .env
             .iter()
-            .filter(|(_, value)| is_secret_ref(value))
+            .filter(|(_, value)| matches!(value, EnvValue::SecretRef(_)))
             .map(|(name, _)| name)
     };
     let missing: Vec<&str> = references()

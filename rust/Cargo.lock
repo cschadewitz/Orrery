@@ -1083,6 +1083,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-js",
  "orrery-mcp",
+ "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",

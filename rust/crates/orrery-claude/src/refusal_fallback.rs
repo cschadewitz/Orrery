@@ -21,13 +21,13 @@
 use async_trait::async_trait;
 use orrery_base::{Result, json};
 use orrery_contracts::acp::{Notice, SessionUpdate};
-use orrery_contracts::agents::{ElicitationAnswer, ElicitationForm};
+use orrery_contracts::agents::{ElicitationAnswer, ElicitationField, ElicitationForm};
 use orrery_js::string;
+use orrery_model::{ELICITATION_LIMITS, ElicitationFieldChoice, ElicitationOption};
 use serde_json::{Map, Value};
 
 use crate::config_options::claude_label;
 use crate::js::{object_of, text_of};
-use crate::pending::elicitation_limits::{LABEL, MESSAGE};
 
 /// The settings Orrery passes so a flagged message is never re-run on another model unasked.
 pub fn claude_refusal_settings() -> Map<String, Value> {
@@ -51,7 +51,17 @@ pub struct RefusalFallbackOffer {
 }
 
 fn message(parts: &[&str]) -> String {
-    string::slice(&parts.join("\n\n"), 0, Some(MESSAGE as isize))
+    string::slice(&parts.join("\n\n"), 0, Some(ELICITATION_LIMITS.message as isize))
+}
+
+/// One required field with these picks: what each answers, how it reads, and what it does.
+fn pick_one(key: &str, options: [(&str, &str, Option<&str>); 2]) -> Vec<ElicitationField> {
+    let options = options.map(|(value, label, description)| ElicitationOption {
+        value: value.to_owned(),
+        label: label.to_owned(),
+        description: description.map(str::to_owned),
+    });
+    vec![ElicitationFieldChoice::new(key.to_owned(), true, options.into()).into()]
 }
 
 /// The form a person answers for Claude Code's offer, or why Orrery does not show it (then
@@ -64,8 +74,9 @@ pub fn refusal_fallback_form(payload: Option<&Value>) -> std::result::Result<Ref
         return Err("the offer does not name both models");
     };
     // What Claude Code says about the refusal, for a person to read; never parsed.
-    let guidance = claude_label(payload.get("guidanceText"), LABEL);
-    let served = object_of(payload.get("servedNotice")).and_then(|notice| claude_label(notice.get("text"), LABEL));
+    let guidance = claude_label(payload.get("guidanceText"), ELICITATION_LIMITS.label as usize);
+    let served = object_of(payload.get("servedNotice"))
+        .and_then(|notice| claude_label(notice.get("text"), ELICITATION_LIMITS.label as usize));
     let offer = format!(
         "Claude's model ({original}) declined this turn. Claude Code can retry the turn on {fallback}, and the session \
          then stays on {fallback}."
@@ -76,15 +87,13 @@ pub fn refusal_fallback_form(payload: Option<&Value>) -> std::result::Result<Ref
         .collect();
     let form = ElicitationForm {
         message: message(&parts),
-        fields: vec![json!({
-            "key": REFUSAL_FALLBACK_FIELD,
-            "kind": "choice",
-            "required": true,
-            "options": [
-                { "value": REFUSAL_FALLBACK_RETRY, "label": format!("Retry on {fallback}") },
-                { "value": "stop", "label": "Don't retry", "description": "The turn ends with the refusal." },
+        fields: pick_one(
+            REFUSAL_FALLBACK_FIELD,
+            [
+                (REFUSAL_FALLBACK_RETRY, &format!("Retry on {fallback}"), None),
+                ("stop", "Don't retry", Some("The turn ends with the refusal.")),
             ],
-        })],
+        ),
     };
     Ok(RefusalFallbackOffer { form, fallback })
 }
@@ -133,19 +142,17 @@ pub fn refusal_fallback_opt_in_form(agent_id: &str, fallback: &str) -> Elicitati
             "Turn retry offers on? You are asked this once; the agent's claudeCode.modelFallbackOffer setting changes \
              it later.",
         ]),
-        fields: vec![json!({
-            "key": FALLBACK_OFFER_OPT_IN_FIELD,
-            "kind": "choice",
-            "required": true,
-            "options": [
-                {
-                    "value": FALLBACK_OFFER_TURN_ON,
-                    "label": "Turn retry offers on",
-                    "description": "You are then asked about this turn.",
-                },
-                { "value": "keep_off", "label": "Keep them off", "description": "This turn ends with the refusal." },
+        fields: pick_one(
+            FALLBACK_OFFER_OPT_IN_FIELD,
+            [
+                (
+                    FALLBACK_OFFER_TURN_ON,
+                    "Turn retry offers on",
+                    Some("You are then asked about this turn."),
+                ),
+                ("keep_off", "Keep them off", Some("This turn ends with the refusal.")),
             ],
-        })],
+        ),
     }
 }
 

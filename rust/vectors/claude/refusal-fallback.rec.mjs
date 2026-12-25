@@ -1,4 +1,6 @@
 // A refused turn's offer, question and notice, from packages/agents/src/claude-sdk/refusal-fallback.ts.
+// A form is recorded as its schema reads it, which puts the keys in the schema's order.
+import { ElicitationFormSchema } from "@orrery/core";
 import {
   refusalFallbackChoice,
   refusalFallbackForm,
@@ -11,7 +13,10 @@ const both = { originalModel: "claude-a", fallbackModel: "claude-b" };
 
 export default {
   form: {
-    run: ({ payload }) => refusalFallbackForm(payload),
+    run: ({ payload }) => {
+      const { form, ...rest } = refusalFallbackForm(payload);
+      return { ...rest, ...(form ? { form: ElicitationFormSchema.parse(form) } : {}) };
+    },
     cases: [
       undefined,
       null,
@@ -28,7 +33,7 @@ export default {
     ].map((payload) => ({ input: { payload } })),
   },
   "opt-in": {
-    run: ({ agentId, fallback }) => refusalFallbackOptInForm(agentId, fallback),
+    run: ({ agentId, fallback }) => ElicitationFormSchema.parse(refusalFallbackOptInForm(agentId, fallback)),
     cases: [
       { input: { agentId: "claude", fallback: "claude-b" } },
       { input: { agentId: "\u0000", fallback: "claude-b" } },
