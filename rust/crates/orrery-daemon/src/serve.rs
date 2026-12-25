@@ -293,6 +293,8 @@ async fn serve_app(
         return Err(error);
     }
     let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
+    let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
+    let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     let feedback_triggers = match &auth_dir {
         Some(auth_dir) if !read_only => {
             let parts = TriggerParts {
@@ -308,8 +310,6 @@ async fn serve_app(
         }
         _ => None,
     };
-    let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
-    let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
     if let Some(hook_dispatch) = &hook_dispatch {
