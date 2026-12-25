@@ -23,12 +23,7 @@
     "active": {
       "source": "runs.list",
       "params": {
-        "status": [
-          "running",
-          "waiting",
-          "blocked",
-          "held"
-        ],
+        "status": ["running", "waiting", "blocked", "held"],
         "roots": true
       },
       "limit": 50
@@ -36,10 +31,7 @@
     "byWorkflow": {
       "source": "runs.countByWorkflow",
       "params": {
-        "status": [
-          "running",
-          "waiting"
-        ]
+        "status": ["running", "waiting"]
       }
     },
     "agents": {
@@ -48,9 +40,7 @@
     "failed": {
       "source": "runs.list",
       "params": {
-        "status": [
-          "failed"
-        ],
+        "status": ["failed"],
         "roots": true,
         "createdWithin": "P1D"
       },

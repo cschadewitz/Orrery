@@ -54,7 +54,9 @@ function envelope({ event, payload, mode, root, remotePaths, version }) {
       ...(source.run ? { run: { run: source.run, step: source.step, secrets: { redactSecrets: redact } } } : {}),
     },
   );
-  return result.ok ? { text: new TextDecoder().decode(result.bytes) } : { problem: result.problem, bytes: result.bytes };
+  return result.ok
+    ? { text: new TextDecoder().decode(result.bytes) }
+    : { problem: result.problem, bytes: result.bytes };
 }
 
 const text = (value) => ({ text: value, length: value.length });
@@ -80,7 +82,10 @@ for (const mode of [undefined, "summary", "full"]) {
     envelopes.push({ event, payload, mode, root: ROOTS.posix });
 }
 const question = text("\u0001".repeat(2000));
-const options = Array.from({ length: 300 }, (_, i) => ({ id: `option-${i}`, label: `Label ${i} ${"é".repeat(i % 40)}` }));
+const options = Array.from({ length: 300 }, (_, i) => ({
+  id: `option-${i}`,
+  label: `Label ${i} ${"é".repeat(i % 40)}`,
+}));
 for (const version of [undefined, 52 * 1024, 64 * 1024])
   envelopes.push({
     event: "input.opened",

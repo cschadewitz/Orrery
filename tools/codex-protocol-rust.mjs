@@ -306,7 +306,9 @@ function rustConstants(source, file) {
     const docs = docLines(doc.trim() || undefined);
     if (value.startsWith('"')) out.push(`${docs}pub const ${name}: &str = ${value};\n`);
     else if (value.startsWith("["))
-      out.push(`${docs}pub const ${name}: &[&str] = &[${[...value.matchAll(/"[^"]*"/g)].map((m) => m[0]).join(", ")}];\n`);
+      out.push(
+        `${docs}pub const ${name}: &[&str] = &[${[...value.matchAll(/"[^"]*"/g)].map((m) => m[0]).join(", ")}];\n`,
+      );
     // The digests of the experimental types are the TypeScript tool's own check.
   }
   if (!out.length) throw new Error(`${file}: no constants found`);

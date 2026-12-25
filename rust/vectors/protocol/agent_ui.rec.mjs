@@ -2,7 +2,15 @@
 // shared fixtures (packages/protocol/fixtures/agent-ui-v1), about hostile inputs, and about valid specs
 // with a few things in them changed.
 import { readFileSync } from "node:fs";
-import { UI_DATA_SOURCES, uiCatalog, uiInertText, uiNodes, uiSpecSources, uiTextProblem, validateUiSpec } from "@orrery/protocol";
+import {
+  UI_DATA_SOURCES,
+  uiCatalog,
+  uiInertText,
+  uiNodes,
+  uiSpecSources,
+  uiTextProblem,
+  validateUiSpec,
+} from "@orrery/protocol";
 import {
   HOSTILE_TEXTS,
   bannedKeyInputs,
@@ -74,7 +82,21 @@ const JUNK = [
   { id: "n", kind: "note", text: "Hi." },
   { id: "g", kind: "grid", columns: 2, children: [{ id: "h", kind: "note", text: "one\ntwo" }] },
 ];
-const KEYS = ["id", "kind", "children", "data", "limit", "params", "as", "style", "on Click", "constructor", "of", "noun", "steps"];
+const KEYS = [
+  "id",
+  "kind",
+  "children",
+  "data",
+  "limit",
+  "params",
+  "as",
+  "style",
+  "on Click",
+  "constructor",
+  "of",
+  "noun",
+  "steps",
+];
 
 function places(value) {
   const found = [];
@@ -100,7 +122,9 @@ function edit(spec, random) {
   return [path, pick(JUNK)];
 }
 
-const fixtures = ["valid", "invalid", "limits", "newer", "hostile"].flatMap((group) => manifest[group].map(({ file }) => file));
+const fixtures = ["valid", "invalid", "limits", "newer", "hostile"].flatMap((group) =>
+  manifest[group].map(({ file }) => file),
+);
 const valid = manifest.valid.map(({ file }) => file);
 /** What JSON can carry of the builders' inputs; the rest are values a caller in JavaScript makes. */
 const inputs = () =>
@@ -144,7 +168,12 @@ export default {
     run: (id) =>
       Object.entries(UI_DATA_SOURCES[id].shapes).map(([shape, { fields, keyPaths }]) => ({
         shape,
-        fields: Object.entries(fields).map(([name, { from, nameFrom, derive }]) => [name, from ?? null, nameFrom ?? null, derive ?? null]),
+        fields: Object.entries(fields).map(([name, { from, nameFrom, derive }]) => [
+          name,
+          from ?? null,
+          nameFrom ?? null,
+          derive ?? null,
+        ]),
         keyPaths: keyPaths ?? null,
       })),
     cases: Object.keys(UI_DATA_SOURCES).map((input) => ({ input })),
@@ -158,7 +187,8 @@ export default {
     ],
     *cases({ random }) {
       for (const [name, input] of Object.entries(HOSTILE_TEXTS)) yield { name, input };
-      for (const input of ["", " ", "two\nlines", "l\n".repeat(8), "x".repeat(300), "😀".repeat(101), "e\u0301"]) yield { input };
+      for (const input of ["", " ", "two\nlines", "l\n".repeat(8), "x".repeat(300), "😀".repeat(101), "e\u0301"])
+        yield { input };
       for (let i = 0; i < 300; i++) {
         let input = "";
         for (let chars = Math.floor(random() * 24); chars > 0; chars--) {
@@ -187,7 +217,10 @@ export default {
     ),
   },
   inputs: {
-    run: (input) => ({ writer: said(validateUiSpec(input)), reader: said(validateUiSpec(input, { newerMinor: "placeholder" })) }),
+    run: (input) => ({
+      writer: said(validateUiSpec(input)),
+      reader: said(validateUiSpec(input, { newerMinor: "placeholder" })),
+    }),
     *cases() {
       for (const { label, input } of inputs()) yield { name: label, input };
     },
@@ -210,5 +243,10 @@ export default {
     },
   },
   /** Asked while the test runs, with specs the test changes. */
-  live: { run: (input) => ({ writer: said(validateUiSpec(input)), reader: said(validateUiSpec(input, { newerMinor: "placeholder" })) }) },
+  live: {
+    run: (input) => ({
+      writer: said(validateUiSpec(input)),
+      reader: said(validateUiSpec(input, { newerMinor: "placeholder" })),
+    }),
+  },
 };

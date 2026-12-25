@@ -49,7 +49,22 @@ const LINES = [
 ];
 
 const WORDS = [
-  ...["", "git", "/usr/bin/git", "C:\\bin\\git.exe", "GIT.EXE", "npm.cmd", "a b", "it's", "$x", "*", "a/b/", "é", "x.ps1", "."],
+  ...[
+    "",
+    "git",
+    "/usr/bin/git",
+    "C:\\bin\\git.exe",
+    "GIT.EXE",
+    "npm.cmd",
+    "a b",
+    "it's",
+    "$x",
+    "*",
+    "a/b/",
+    "é",
+    "x.ps1",
+    ".",
+  ],
   ...["a\nb", "~", "-x", "a=b", "\\", '"', "a,b", "%x%", "a:b", "@x", "+x", "\u0130.exe", "a\u2028b"],
 ];
 

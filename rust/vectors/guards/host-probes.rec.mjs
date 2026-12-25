@@ -91,7 +91,12 @@ function* tables() {
     yield { input: { files: files({ tcp6: [tcp(local, "0A"), tcp(local, "0A")] }) } };
   yield { input: { files: {} } };
   yield { input: { files: { "/proc/net/unix": "", "/proc/net/tcp": "", "/proc/net/tcp6": "" } } };
-  for (const env of [{}, { HOME: "/tmp" }, { HOME: "relative", XDG_RUNTIME_DIR: "" }, { XDG_RUNTIME_DIR: "/run/u/1", HOME: "/h" }])
+  for (const env of [
+    {},
+    { HOME: "/tmp" },
+    { HOME: "relative", XDG_RUNTIME_DIR: "" },
+    { XDG_RUNTIME_DIR: "/run/u/1", HOME: "/h" },
+  ])
     yield { input: { files: files({}), env } };
 }
 

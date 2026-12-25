@@ -44,5 +44,10 @@ packages/app/test/windows/*.ps1 text eol=crlf
 # copy an Orrery install ships: the same bytes on every checkout.
 tools/deploy/orrery-windows-ssh.ps1 text eol=lf
 
-# The file helper the daemon sends to an SSH host (#1032): compiled in, the same bytes everywhere.
-rust/crates/orrery-hosts/src/ssh_owned_helper_script.py text eol=lf
+# The Rust daemon (#2519) compiles some files in, and its tests compare recorded answers byte for byte.
+rust/** text=auto eol=lf
+# Written by rust/schema-export, tools/codex-protocol-rust.mjs and rust/tools/vectors.mjs, and checked:
+# collapse in PR diffs.
+rust/crates/*/src/generated/** linguist-generated=true
+rust/crates/orrery-codex/src/codex_protocol/** linguist-generated=true
+rust/vectors/**/*.jsonl linguist-generated=true

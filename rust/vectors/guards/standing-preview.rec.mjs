@@ -31,7 +31,13 @@ const request = (call, over = {}) => ({
   context: call === undefined ? {} : { toolCall: call },
   ...over,
 });
-const asked = (call, over = {}) => ({ request: request(call), cwd: WORKSPACE, agent: "claude", decision: "allow", ...over });
+const asked = (call, over = {}) => ({
+  request: request(call),
+  cwd: WORKSPACE,
+  agent: "claude",
+  decision: "allow",
+  ...over,
+});
 
 export default {
   preview: {
@@ -41,7 +47,10 @@ export default {
       900,
       (d) =>
         asked(toolCall(d), {
-          request: request({ toolCallId: "t", ...toolCall(d) }, d.often(0.1) ? { id: "hi_\u00e9\"", stepRunId: "a\u2028b" } : {}),
+          request: request(
+            { toolCallId: "t", ...toolCall(d) },
+            d.often(0.1) ? { id: 'hi_\u00e9"', stepRunId: "a\u2028b" } : {},
+          ),
           agent: d.pick(["claude", "codex", "\ud83d\ude00"]),
           decision: d.pick(["allow", "deny", "deny"]),
         }),
@@ -53,7 +62,12 @@ export default {
   /** Which of a preview's rules an answer names: `ref` is the exact one, a wider one by its place, or neither. */
   chosen: {
     run: ({ asked, name }) => {
-      const preview = standingRulePreview(asked.request, { run: { workspace: { cwd: asked.cwd } } }, asked.agent, asked.decision);
+      const preview = standingRulePreview(
+        asked.request,
+        { run: { workspace: { cwd: asked.cwd } } },
+        asked.agent,
+        asked.decision,
+      );
       const refs = [preview.ref, ...(preview.broader ?? []).map((entry) => entry.ref), "sha256:0"];
       return chosenStandingRules(preview, refs.at(name)) ?? null;
     },
@@ -62,7 +76,10 @@ export default {
         asked: asked({ kind: "execute", title: "git -C repo push origin" }, { decision: "deny" }),
         name,
       })),
-      ...[0, -1].map((name) => ({ asked: asked({ kind: "read", title: "Read", locations: [{ path: "src/a.ts" }] }), name })),
+      ...[0, -1].map((name) => ({
+        asked: asked({ kind: "read", title: "Read", locations: [{ path: "src/a.ts" }] }),
+        name,
+      })),
     ]),
   },
 };

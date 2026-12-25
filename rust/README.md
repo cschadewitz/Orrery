@@ -1,0 +1,57 @@
+# The Orrery daemon in Rust
+
+`orrery-daemon` is the program behind `orrery serve`, ported from the TypeScript in `packages/`. It
+speaks the same protocol, uses the same store and takes the same flags, so the command line, the app,
+the dashboard page, the phone apps and other machines' daemons work with either one. It is off by
+default, behind the incubating flag `rust-daemon` (#2519). [ADR 0018](../docs/adr/0018-rust-daemon.md)
+says why it exists and what was decided.
+
+## Try it
+
+From a checkout that is installed and built (`pnpm install && pnpm run build`):
+
+```sh
+cd rust && cargo build --release -p orrery-daemon && cd ..
+export ORRERY_INCUBATING=rust-daemon ORRERY_DAEMON_IMPL=rust
+export ORRERY_DAEMON_BIN=$PWD/rust/target/release/orrery-daemon
+orrery serve
+```
+
+`orrery serve` starts as always and then becomes the Rust program, with the same process id. Unset
+`ORRERY_DAEMON_IMPL` to go back: both daemons read each other's stores. `rustup` installs the right Rust
+from `rust-toolchain.toml` by itself.
+
+Node is still needed for two things that exist only in JavaScript: the Claude Agent SDK and plugins.
+
+## Find your way
+
+- One TypeScript file is one Rust module of the same name: `packages/store/src/jsonl-log.ts` is
+  `crates/orrery-store/src/jsonl_log.rs`. `port-map/*.toml` has the pair for every file and test.
+- `port-map/layers.txt` lists the crates from the bottom up. `orrery-js` and `orrery-base` have what
+  JavaScript gives for free: its numbers, dates, JSON and order of work.
+- `crates/*/src/generated/` is written from the Zod schemas by [`schema-export`](schema-export/README.md).
+- [`PORTING.md`](PORTING.md) has the rules the code follows. Read it before you change anything here.
+
+## Check it
+
+| Command | What it shows |
+| --- | --- |
+| `cargo test --workspace` | Each crate does what the TypeScript's tests say. Needs Node 24 and `pnpm install`. |
+| `node rust/conformance/compare.mjs` | Both daemons give the same answers, messages and files to the same requests. |
+| `node rust/conformance/run.mjs run` | The suites that start a daemon pass with this one ([guide](conformance/README.md)). |
+| `node --import tsx rust/tools/vectors.mjs check` | The recorded answers in `vectors/` are still the TypeScript's. |
+| `node rust/schema-export/main.mjs --check` | The generated types are still the schemas'. |
+
+`.github/workflows/rust-daemon.yml` runs all of them.
+
+## When the TypeScript daemon changes
+
+The TypeScript is the default and the specification, so a change starts there. Then, here:
+
+1. `cargo xtask map drift` lists each ported file that changed, with the diff to read.
+2. `node rust/schema-export/main.mjs` writes the types again if a schema changed.
+3. Change the Rust, and its test.
+4. `node --import tsx rust/tools/vectors.mjs record <area>` records the TypeScript's new answers.
+5. Put the file's new Git blob (`git hash-object <file>`) into its entry in `port-map/`.
+
+A pull request that leaves this out only gets a warning. The nightly run fails until it is done.
