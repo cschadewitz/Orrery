@@ -223,6 +223,7 @@ const NOT_CANCELLED_WORDS: Readonly<Record<string, string>> = {
   "run-not-owned": "the trigger did not start it",
   "run-ended": "it had already ended",
   "run-leased-elsewhere": "another process is driving it",
+  "cancel-requested": "it was asked to stop and has not finished stopping",
   "cancel-failed": "the daemon could not cancel it",
   "not-answered": "the daemon did not say whether it was cancelled",
 };
@@ -240,7 +241,7 @@ export function cancelReport({
   const why = [...new Set(notCancelled.map(({ reason }) => NOT_CANCELLED_WORDS[reason] ?? reason))].join("; ");
   return {
     message: `Paused. ${done} ${counted(notCancelled.length, "run")} not cancelled: ${why}.`,
-    failed: notCancelled.some(({ reason }) => reason !== "run-ended"),
+    failed: notCancelled.some(({ reason }) => reason !== "run-ended" && reason !== "cancel-requested"),
   };
 }
 

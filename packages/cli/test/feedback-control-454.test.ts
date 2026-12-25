@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { intakeModel, triggersControl, type MethodContext } from "@orrery/daemon";
 import type { FeedbackBinding } from "@orrery/core";
+import { Orchestrator } from "@orrery/engine";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
 import { feedbackControl } from "../src/feedback-control.js";
 import { feedbackReads } from "../src/feedback-reads.js";
@@ -145,6 +146,89 @@ describe("pause, resume and cancel", () => {
         notCancelled: [{ runId, reason: "principal-revoked" }],
       });
       expect((await daemon.app.orchestrator.getSummary(runId)).status).toBe("waiting");
+    },
+    SLOW,
+  );
+
+  it.each(["revoked", "replaced"] as const)(
+    "stops a cancel already under way when the trigger's credential is %s",
+    async (how) => {
+      const { daemon, runId } = await openRunning();
+      const binding = await daemon.binding();
+      const { orchestrator } = daemon.app;
+      // The grant is good when the request begins and goes while the run's state is being read.
+      let checked = 0;
+      let gone = false;
+      const summary = orchestrator.getSummary.bind(orchestrator);
+      const reading = vi.spyOn(orchestrator, "getSummary").mockImplementation(async (id) => {
+        if (!gone) {
+          gone = true;
+          expect(checked).toBe(1);
+          if (how === "revoked") await daemon.auth.credentials.revoke(binding.principal!.credentialId);
+        }
+        return summary(id);
+      });
+      const control = feedbackControl({
+        workspaceId: WORKSPACE_ID,
+        bindings: {
+          get: async () =>
+            gone && how === "replaced"
+              ? { ...binding, principal: { ...binding.principal!, credentialId: "cred_other" } }
+              : binding,
+          update: () => Promise.reject(new Error("not used")),
+        },
+        credentials: {
+          current: (id) => {
+            checked++;
+            return daemon.auth.credentials.current(id);
+          },
+        },
+        orchestrator,
+        reads: daemon.reads,
+      });
+      expect(await control.cancelRuns!(binding, [runId])).toEqual({
+        cancelled: [],
+        notCancelled: [{ runId, reason: "principal-revoked" }],
+      });
+      expect(gone).toBe(true);
+      reading.mockRestore();
+      expect((await orchestrator.getSummary(runId)).status).toBe("waiting");
+      expect((await orchestrator.events(runId)).some((event) => event.type === "run.cancelled")).toBe(false);
+    },
+    SLOW,
+  );
+
+  it(
+    "answers cancelled only for a run its own record says the trigger cancelled",
+    async () => {
+      const { daemon, runId } = await openRunning();
+      const binding = await daemon.binding();
+      const { orchestrator } = daemon.app;
+      const control = feedbackControl({
+        workspaceId: WORKSPACE_ID,
+        bindings: daemon.bindings,
+        credentials: daemon.auth.credentials,
+        orchestrator,
+        reads: daemon.reads,
+        confirmMs: 0,
+      });
+      const cancelling = vi.spyOn(orchestrator, "cancel");
+      // Asked, and still going: requested, not cancelled.
+      cancelling.mockImplementationOnce(async () => undefined);
+      expect(await control.cancelRuns!(binding, [runId])).toEqual({
+        cancelled: [],
+        notCancelled: [{ runId, reason: "cancel-requested" }],
+      });
+      // It ended without the trigger's cancel between the read and the call, which then does nothing.
+      const cancel = Orchestrator.prototype.cancel.bind(orchestrator);
+      cancelling.mockImplementationOnce(async (id) => {
+        await cancel(id, "someone else");
+        await daemon.settleRuns();
+      });
+      expect(await control.cancelRuns!(binding, [runId])).toEqual({
+        cancelled: [],
+        notCancelled: [{ runId, reason: "run-ended" }],
+      });
     },
     SLOW,
   );

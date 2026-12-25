@@ -405,10 +405,14 @@ up to five times, then `REVISION_STALE`). Text comes from protected storage and 
 the observation's digest. `feedbackControl` (`packages/cli/src/feedback-control.ts`) answers
 `triggers.setEnabled` on the same binding store `orrery triggers` writes. Its cancel acts as the
 binding's trigger principal: the credential enrollment issued must still be good and the run must
-have been started by it, and the engine's lease check applies as it does to `runs.cancel`. A run it
-could not cancel is named with why: `principal-revoked`, `run-not-owned`, `run-ended`,
-`run-leased-elsewhere` or `cancel-failed`. The sweeps then hold a cancelled run's lane
-`run-interrupted`. Experimental, not a certified guard: each read costs what the stores hold.
+have been started by it, and the engine's lease check applies as it does to `runs.cancel`. The
+binding and its credential are read again right before each run is aborted or written, and before
+each child of a parked run, so revoking or replacing the credential stops a cancel under way. A run
+is answered as cancelled only once its own record says so. Any other is named with why:
+`principal-revoked`, `run-not-owned`, `run-ended` (it ended without this cancel),
+`run-leased-elsewhere`, `cancel-failed`, or `cancel-requested` when it was asked to stop and had not
+within 5 seconds. The sweeps then hold a cancelled run's lane `run-interrupted`. Experimental, not a
+certified guard: each read costs what the stores hold.
 
 In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists `triggers.list`
 and `triggers.get`. It shows each binding with its source, intake counts and lanes. Opening a

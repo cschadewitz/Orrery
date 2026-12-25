@@ -87,6 +87,10 @@ describe("the trigger model", () => {
       message: `Paused. Cancelled 1${NBSP}run. 1${NBSP}run not cancelled: it had already ended.`,
       failed: false,
     });
+    expect(cancelReport({ cancelled: [], notCancelled: [{ runId: "b", reason: "cancel-requested" }] })).toEqual({
+      message: `Paused. No run was cancelled. 1${NBSP}run not cancelled: it was asked to stop and has not finished stopping.`,
+      failed: false,
+    });
     expect(
       cancelReport({
         cancelled: [],

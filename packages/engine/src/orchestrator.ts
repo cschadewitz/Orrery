@@ -696,14 +696,17 @@ export interface AnswerGuard {
 /**
  * What a caller of `Orchestrator.cancel` adds (#474): a check of its current authority at the
  * mutation boundary, and the retry journal operation recorded on the run's `run.cancelled` so
- * a retried command can find its own cancellation. Applies to the named run only, never to the
- * children a cancel reaches.
+ * a retried command can find its own cancellation.
  */
 export interface CancelGuard {
+  /** Recorded on the named run only, never on the children a cancel reaches. */
   commandId?: string | undefined;
   /**
    * Runs immediately before the cancellation takes effect: under the run's lease before
    * `run.cancelled` is appended for a parked run, and before the abort of a run driven here.
+   * A parked run's children are cancelled before it, so the check runs before each of them too: a
+   * refusal stops the cancel there. Aborting a run driven here decides its whole tree at once, so
+   * what follows that abort is not checked again.
    */
   beforeCancel?: (() => Promise<void>) | undefined;
 }
@@ -1420,8 +1423,11 @@ export class Orchestrator {
     } else {
       const state = await this.getState(runId);
       if (isTerminal(state)) return;
-      // A parked run tree: cancel the children it is waiting on, then close its own open step.
-      for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await this.cancel(c, reason, actor);
+      // A parked run tree: cancel the children it is waiting on, then close its own open step. The
+      // children go first, so each is guarded as this run is.
+      const childGuard = guard?.beforeCancel ? { beforeCancel: guard.beforeCancel } : undefined;
+      for (const s of Object.values(state.steps))
+        for (const c of s.childRunIds) await this.cancel(c, reason, actor, childGuard);
       // Closing a run we are not driving is still writing to its log, so it goes through the
       // same lease: cancelling a run another process is interpreting has to be refused there,
       // not raced into the log (that process would keep appending afterwards).
