@@ -162,7 +162,12 @@ impl WebSocket {
         }
     }
 
-    #[expect(dead_code, reason = "dashboard.watch asks it")]
+    /// `terminate()`: the connection is cut without a goodbye, and reads as closed from here on. Whoever
+    /// runs its [`serve`] stops that.
+    pub fn terminate(&self) {
+        self.0.open.set(false);
+    }
+
     /// `bufferedAmount`: the bytes of messages the peer has not taken yet.
     pub fn buffered_bytes(&self) -> usize {
         self.0.buffered.get()

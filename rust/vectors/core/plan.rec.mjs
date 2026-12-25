@@ -6,6 +6,7 @@ import {
   evaluateDecisionMatrix,
   explainWorkItem,
   extractPlanSignals,
+  extractStructuredData,
   planEventSummary,
   PlanSchema,
   planToMermaid,
@@ -295,6 +296,26 @@ export default {
         const data =
           kind === "decision-matrix" && typeof matrix === "object" && !Array.isArray(matrix) ? matrix : front;
         yield { input: { kind, data: data ?? {} } };
+      }
+    },
+  },
+  // The same from front matter as it is written, with values that JSON has no form for.
+  front: {
+    run: ({ kind, front }) => {
+      const data = extractStructuredData(`---\n${front}\n---\n`);
+      const { risks, decisions, dependencies, issues } = extractPlanSignals({ kind, name: kind, data });
+      return { risks, decisions, dependencies, issues };
+    },
+    *cases() {
+      const odd = [".nan", ".inf", "-.inf", "!!timestamp 2024-01-01", "!!set {a, b}", "!!omap [a: 1]", "!!binary aGk="];
+      for (const value of odd) {
+        for (const list of ["risks", "decisions", "dependencies"]) {
+          yield { input: { kind: "spec", front: `${list}: [${value}]` } };
+          yield { input: { kind: "spec", front: `${list}: ${value}` } };
+        }
+        yield { input: { kind: "spec", front: `risks: [{title: ${value}, impact: ${value}}]` } };
+        yield { input: { kind: "spec", front: `dependencies: ${value}\ndiscoveredDependencies: [a@spec]` } };
+        for (const kind of ["risk-register", "decision-matrix", "spec"]) yield { input: { kind, front: value } };
       }
     },
   },

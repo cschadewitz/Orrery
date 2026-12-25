@@ -81,11 +81,10 @@ fn a_windows_boot_changes_on_every_start_of_the_same_installation_and_only_then(
 
 #[test]
 fn a_windows_boot_is_a_version_8_uuid_and_never_the_boot_environment_guid() {
-    // What TypeScript answers for the same start.
-    assert_eq!(
-        windows_fence_boot_id(MACHINE, 4),
-        "341f305c-610d-8cd4-8dbc-3cb4a07c86d2"
-    );
+    // What TypeScript answers for the same start, also where the fence records it.
+    let id = "341f305c-610d-8cd4-8dbc-3cb4a07c86d2";
+    assert_eq!(windows_fence_boot_id(MACHINE, 4), id);
+    assert_eq!(windows_boot(MACHINE, 4).boot_id, id);
     for count in 0..64 {
         let id = windows_fence_boot_id(MACHINE, count);
         assert!(is_uuid(&id) && id.as_bytes()[14] == b'8', "{id}");

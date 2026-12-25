@@ -31,6 +31,7 @@ use orrery_run::generation::GenerationSnapshot;
 use orrery_run::human_input::HumanInputPort;
 use orrery_run::step::NodeExecutorRegistry;
 use orrery_run::workspace::WorkspaceProvider;
+use orrery_triggers::workflow_nodes::register_feedback_nodes;
 use serde::Deserialize;
 
 use crate::config_file::LoadedConfig;
@@ -67,6 +68,7 @@ pub struct Plugins {
 pub fn built_in_executors() -> NodeExecutorRegistry {
     let executors = builtin_executors();
     orrery_plan::executors::register(&executors);
+    register_feedback_nodes(&executors);
     executors
 }
 
@@ -148,8 +150,7 @@ impl Plugins {
         }
         add_agents(host, registered.agents, &registries.agents)?;
         for extractor in 0..registered.signal_extractors {
-            let extractor = signal_extractor(host, extractor, logger.clone());
-            registries.plan.add_signal_extractor(extractor);
+            registries.plan.add_signal_extractor(signal_extractor(host, extractor));
         }
         if let Some(lifecycle) = &registries.lifecycle {
             register_lifecycle(host, lifecycle, &registered.lifecycle)?;

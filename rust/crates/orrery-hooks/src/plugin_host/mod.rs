@@ -27,6 +27,6 @@ pub use executor::PluginExecutor;
 pub use human_input::PluginHumanInput;
 pub use lifecycle::register_lifecycle;
 pub use registered::Registered;
-pub use signals::signal_extractor;
+pub use signals::{PluginSignalExtractor, signal_extractor};
 pub use step_calls::StepCalls;
 pub use workspace_provider::PluginWorkspaceProvider;

@@ -124,7 +124,7 @@ impl App {
     }
 
     async fn break_lease(&self, run_id: &str) {
-        self.engine.orchestrator.break_lease(run_id, true, false).await.unwrap();
+        self.engine.orchestrator.break_lease(run_id, true, true).await.unwrap();
     }
 
     /// The dead interpreter was inside a step that may have acted. A successor refuses to run it again,
@@ -520,12 +520,12 @@ fn break_lease_refuses_a_live_lease_without_force_and_then_finds_nothing_left_to
 
         let second = App::new(first.stores.clone(), &Gate::open());
         let orchestrator = &second.engine.orchestrator;
-        let refused = orchestrator.break_lease(&run_id, false, false).await;
+        let refused = orchestrator.break_lease(&run_id, false, true).await;
         assert_eq!(code(refused), ErrorCode::RunState);
-        let broken = orchestrator.break_lease(&run_id, true, false).await.unwrap();
+        let broken = orchestrator.break_lease(&run_id, true, true).await.unwrap();
         let broken: Vec<_> = broken.iter().map(|lease| (&*lease.run_id, lease.lapsed)).collect();
         assert_eq!(broken, [(&*run_id, false)]);
-        let refused = orchestrator.break_lease(&run_id, false, false).await;
+        let refused = orchestrator.break_lease(&run_id, false, true).await;
         assert_eq!(code(refused), ErrorCode::LeaseNotFound);
 
         gate.release.resolve(());

@@ -136,7 +136,8 @@ impl Relayed {
             Err(e) => Err(McpError {
                 code: e.code,
                 message: match (self.redact)(e.message.into()) {
-                    Value::String(message) => message,
+                    // As the MCP library's `McpError` words it.
+                    Value::String(message) => format!("MCP error {}: {message}", e.code),
                     _ => String::new(),
                 },
                 data: e.data.map(|data| (self.redact)(data)),

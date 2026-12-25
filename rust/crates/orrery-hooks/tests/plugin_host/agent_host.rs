@@ -139,7 +139,10 @@ fn a_command_gives_its_output_and_exit_code() {
             timeout_ms: Some(100),
             ..ExecOptions::default()
         };
-        let stopped = host.exec(&format!("exec {} -e \"{STAY}\"", node()), limited).await.unwrap();
+        let stopped = host
+            .exec(&format!("exec {} -e \"{STAY}\"", node()), limited)
+            .await
+            .unwrap();
         assert_eq!(stopped.code, None);
     });
 }

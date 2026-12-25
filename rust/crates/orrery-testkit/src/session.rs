@@ -1,17 +1,19 @@
 //! An agent session played by the test.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription};
 use orrery_contracts::agents::live_controls::LiveSessionControls;
 use orrery_contracts::agents::{
-    AgentSession, ConfigOptionValue, FileCheckpoints, PromptInput, PromptOptions, SessionConfigOption,
-    SessionUpdateEvent, Steering, TurnResult, UpdateListener,
+    AgentOwnMemoryRecord, AgentSession, CommandOptions, CommandResult, CommandRunner, ConfigOptionValue,
+    FileCheckpoints, PromptInput, PromptOptions, SessionConfigOption, SessionPromptCapabilities, SessionUpdateEvent,
+    Steering, TurnResult, UpdateListener,
 };
 
 type OnPrompt = Box<dyn Fn(PromptInput, PromptOptions) -> LocalBoxFuture<'static, Result<TurnResult>>>;
+type OnCommand = Box<dyn Fn(Vec<String>, CommandOptions) -> LocalBoxFuture<'static, Result<CommandResult>>>;
 
 /// A session that has only what a session must have. Set the fields a test needs before it shares
 /// the session.
@@ -27,6 +29,20 @@ pub struct FakeSession {
     pub file_checkpoints: Option<Rc<dyn FileCheckpoints>>,
     /// Answers a prompt. Without it a prompt fails.
     pub on_prompt: Option<OnPrompt>,
+    /// Runs a command. Without it the session cannot run one.
+    pub on_command: Option<OnCommand>,
+    /// Answers a close. The session is then closed only by `disconnect`.
+    pub on_close: Option<Box<dyn Fn() -> Result<()>>>,
+    /// How often it was closed.
+    pub closes: Cell<usize>,
+    /// Settles once its process is gone. `None` for a session that owns no process.
+    pub terminated: Option<Promise<Result<()>>>,
+    pub prompt_capabilities: Option<SessionPromptCapabilities>,
+    pub own_memory: Option<AgentOwnMemoryRecord>,
+    /// It can be asked for a final answer of a given shape.
+    pub structured_output: bool,
+    /// It can run the agent's own code review.
+    pub code_review: bool,
     /// The turn it says is running.
     pub active_turn: RefCell<Option<String>>,
     /// Hears what `updates.emit` sends.
@@ -45,9 +61,32 @@ impl FakeSession {
             served_local_mcp_servers: None,
             file_checkpoints: None,
             on_prompt: None,
+            on_command: None,
+            on_close: None,
+            closes: Cell::new(0),
+            terminated: None,
+            prompt_capabilities: None,
+            own_memory: None,
+            structured_output: false,
+            code_review: false,
             active_turn: RefCell::default(),
             updates: Listeners::new(),
             closed: Promise::with_resolver().1,
+        }
+    }
+
+    /// Its connection ends.
+    pub fn disconnect(&self) {
+        self.closed.resolve(());
+    }
+}
+
+#[async_trait(?Send)]
+impl CommandRunner for FakeSession {
+    async fn run_command(&self, command: &[String], options: CommandOptions) -> Result<CommandResult> {
+        match &self.on_command {
+            Some(on_command) => on_command(command.to_vec(), options).await,
+            None => Err(OrreryError::plain("this session was given a command it did not expect")),
         }
     }
 }
@@ -71,6 +110,24 @@ impl AgentSession for FakeSession {
     }
     fn closed(&self) -> Promise<()> {
         self.closed.promise()
+    }
+    fn terminated(&self) -> Option<Promise<Result<()>>> {
+        self.terminated.clone()
+    }
+    fn prompt_capabilities(&self) -> Option<SessionPromptCapabilities> {
+        self.prompt_capabilities
+    }
+    fn own_memory(&self) -> Option<&AgentOwnMemoryRecord> {
+        self.own_memory.as_ref()
+    }
+    fn structured_output(&self) -> bool {
+        self.structured_output
+    }
+    fn code_review(&self) -> bool {
+        self.code_review
+    }
+    fn command_runner(&self) -> Option<&dyn CommandRunner> {
+        self.on_command.is_some().then_some(self)
     }
     async fn prompt(&self, input: PromptInput, options: PromptOptions) -> Result<TurnResult> {
         match &self.on_prompt {
@@ -106,7 +163,11 @@ impl AgentSession for FakeSession {
         Ok(())
     }
     async fn close(&self) -> Result<()> {
-        self.closed.resolve(());
+        self.closes.set(self.closes.get() + 1);
+        if let Some(on_close) = &self.on_close {
+            return on_close();
+        }
+        self.disconnect();
         Ok(())
     }
 }

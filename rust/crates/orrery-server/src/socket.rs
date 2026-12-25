@@ -36,16 +36,24 @@ use std::time::Duration;
 use http::{HeaderName, HeaderValue, Response, StatusCode, header};
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::changes::{ChangeFeed, SubscriptionSource};
+use orrery_auth::errors::auth_required;
 use orrery_auth::guard::SubscribeScope;
+use orrery_auth::principal::PrincipalKind;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
 use orrery_base::{Json, Promise, Resolver, describe_error, json};
 use orrery_coordinator::relay::{CoordinatorRelays, RelayConnection};
+use orrery_dashboard::dashboard::invalidations::{
+    DashboardInvalidations, DashboardWatch, WATCH_CONGESTED_BYTES, WatchSubscriber,
+};
 use orrery_js::json::{stringify, to_value};
 use orrery_protocol::envelope::{NotificationMessage, RequestId, RequestMessage, ResponseMessage};
 use orrery_protocol::errors::{ProtocolOnlyErrorCode, protocol_error, wire_error};
 use orrery_protocol::generated::coordinator_relay::{
     COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA, COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA,
+};
+use orrery_protocol::generated::dashboard::{
+    DASHBOARD_INVALIDATED, DASHBOARD_WATCH_METHOD, DASHBOARD_WATCH_PARAMS_SCHEMA, DashboardInvalidatedParams,
 };
 use orrery_protocol::subscriptions::{
     SOCKET_PATH, SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, SubscribeParams, UNSUBSCRIBE_METHOD,
@@ -57,7 +65,9 @@ use orrery_protocol::{
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
+use crate::change_feeds::{Viewer, change_feeds, lapsed_inputs};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
+use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
 use crate::subscriptions::{Subscription, SubscriptionOptions};
 use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
@@ -74,10 +84,15 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
-    /// What a store-wide subscription hears about beside the run logs, when this daemon has it.
-    pub changes: Vec<ChangeFeed>,
-    /// The app relays (#1903), which a connection may offer itself as one of.
-    pub relays: Option<CoordinatorRelays>,
+    /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
+    /// (#1903), which a connection may offer itself as one of.
+    pub models: Rc<MethodSources>,
+    /// The dashboard's watchers (#2007), present only while the `daemon-dashboard` flag is on. Without
+    /// it `dashboard.watch` is not answered here, whatever the table holds.
+    pub dashboard_watches: Option<Rc<DashboardInvalidations>>,
+    /// The waiting dashboard sign-ins (#2018, 2.106), which a store-wide subscriber hears only where
+    /// `pending` is answered.
+    pub dashboard_sign_ins: Option<ChangeFeed>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -92,6 +107,8 @@ pub struct SocketEndpoint {
     open: RefCell<HashMap<u64, Open>>,
     /// The one socket each enrollment holds.
     devices: RefCell<HashMap<String, Weak<Connection>>>,
+    /// The daemon is closing: no upgrade is taken any more.
+    closed: Cell<bool>,
 }
 
 struct Open {
@@ -106,6 +123,7 @@ impl SocketEndpoint {
             next: Cell::new(0),
             open: RefCell::default(),
             devices: RefCell::default(),
+            closed: Cell::new(false),
         })
     }
 
@@ -113,7 +131,8 @@ impl SocketEndpoint {
     pub fn upgrade(self: &Rc<Self>, request: HttpRequest) -> Reply {
         // One path only: an upgrade anywhere else is a client's mistake, and answering it would mean
         // guessing what it wanted.
-        let Some(upgrade) = request.upgrade.filter(|_| request.head.path() == SOCKET_PATH) else {
+        let ours = !self.closed.get() && request.head.path() == SOCKET_PATH;
+        let Some(upgrade) = request.upgrade.filter(|_| ours) else {
             return Reply::Destroy;
         };
         let admitted = match self.opts.gate.admit(&request.head, AuditTransport::Socket) {
@@ -155,14 +174,19 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
-    /// Close every open connection at once. `DaemonHandle::close` calls it before closing the server.
+    /// Close every open connection at once, and take no other. An upgraded connection is not one of the
+    /// server's any more, so `DaemonHandle::close` calls this beside closing the server.
     pub async fn close(&self) {
-        let open = self.open.take();
-        for Open { connection, task } in open.into_values() {
+        self.closed.set(true);
+        let open: Vec<_> = self.open.take().into_values().collect();
+        // All of them before the first wait: what is still being answered finds its connection closed.
+        for Open { connection, task } in &open {
             task.abort();
+            connection.closed();
+        }
+        for Open { task, .. } in open {
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
-            connection.closed();
         }
     }
 }
@@ -206,6 +230,8 @@ struct Connection {
     principal: RefCell<Option<Principal>>,
     subscriptions: RefCell<HashMap<String, Rc<Subscription>>>,
     revalidating: RefCell<Option<JoinHandle<()>>>,
+    /// This connection's one dashboard watch (#2007).
+    watch: RefCell<Option<DashboardWatch>>,
 }
 
 impl Connection {
@@ -226,14 +252,20 @@ impl Connection {
             principal: RefCell::new(Some(admitted.principal)),
             subscriptions: RefCell::default(),
             revalidating: RefCell::default(),
+            watch: RefCell::default(),
         });
-        // An idle connection is re-checked on the interval.
+        // An idle connection is re-checked on the interval, and so are its feeds: a dashboard watch whose
+        // grants changed ends then, not at its next frame.
         let idle = Rc::downgrade(&connection);
         let timer = orrery_base::spawn(async move {
             loop {
                 tokio::time::sleep(revalidate).await;
-                if idle.upgrade().is_none_or(|connection| connection.current().is_none()) {
+                let Some(connection) = idle.upgrade() else { return };
+                if connection.current().is_none() {
                     return;
+                }
+                if let Some(watch) = connection.dashboard_watch() {
+                    watch.check();
                 }
             }
         });
@@ -276,8 +308,11 @@ impl Connection {
         for subscription in subscriptions.values() {
             subscription.stop();
         }
+        if let Some(watch) = self.watch.take() {
+            watch.close();
+        }
         // An app relay (#1903) ends with the connection, or with its credential.
-        if let Some(relays) = &self.endpoint.opts.relays {
+        if let Some(relays) = &self.endpoint.opts.models.coordinator_relays {
             relays.closed(&self.relay);
         }
         if let Some(timer) = self.revalidating.take() {
@@ -313,6 +348,7 @@ impl Connection {
 
     /// The connection has ended.
     fn closed(self: &Rc<Self>) {
+        self.socket.terminate();
         self.stop_all();
         if let Some(enrollment_id) = &self.enrollment_id {
             let mut devices = self.endpoint.devices.borrow_mut();
@@ -341,12 +377,29 @@ impl Connection {
         // The operation grant, before params are parsed - including for the two socket methods.
         let method = request.method.as_str();
         let opts = &self.endpoint.opts;
-        let answered = matches!(method, SUBSCRIBE_METHOD | UNSUBSCRIBE_METHOD) || opts.methods.contains_key(method);
+        // `dashboard.watch` is answered only by a daemon whose table holds it and that keeps watchers: with
+        // the `daemon-dashboard` flag off neither is so, and it is refused like any method the table lacks.
+        let watches = opts
+            .dashboard_watches
+            .clone()
+            .filter(|_| method == DASHBOARD_WATCH_METHOD && opts.methods.contains_key(method));
+        let answered = match method {
+            SUBSCRIBE_METHOD | UNSUBSCRIBE_METHOD => true,
+            DASHBOARD_WATCH_METHOD => watches.is_some(),
+            _ => opts.methods.contains_key(method),
+        };
         if let Err(refusal) = opts.authorizer.check_operation(&who, method, answered, &self.meta) {
             return self.respond(&fail(request.id, wire_error(&refusal)));
         }
+        if let Some(watches) = watches {
+            return self.watch_dashboard(&watches, who, request);
+        }
         // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
-        let relays = opts.relays.clone().filter(|_| opts.methods.contains_key(method));
+        let relays = opts
+            .models
+            .coordinator_relays
+            .clone()
+            .filter(|_| opts.methods.contains_key(method));
         match (method, relays) {
             (COORDINATOR_RELAY_OFFER_METHOD, Some(relays)) => {
                 orrery_base::spawn(self.clone().offer_relay(relays, who, request));
@@ -360,6 +413,46 @@ impl Connection {
                 orrery_base::spawn(self.clone().call(who, request));
             }
         }
+    }
+
+    fn dashboard_watch(&self) -> Option<DashboardWatch> {
+        self.watch.borrow().clone().filter(|watch| !watch.closed())
+    }
+
+    fn watch_dashboard(self: &Rc<Self>, watches: &DashboardInvalidations, who: Principal, request: RequestMessage) {
+        if DASHBOARD_WATCH_PARAMS_SCHEMA.safe_parse(&params_of(&request)).is_err() {
+            let message = format!("invalid params for '{DASHBOARD_WATCH_METHOD}'");
+            return self.refuse(request.id, ProtocolOnlyErrorCode::ProtocolMessage, message);
+        }
+        // The dashboard answers a credential, as its reads do: a caller that is not one has no grants to
+        // hold an invalidation to.
+        let credential_id = who.credential_id.clone().filter(|id| !id.is_empty());
+        let Some(credential_id) = credential_id.filter(|_| who.kind == PrincipalKind::Credential) else {
+            return self.respond(&fail(request.id, wire_error(&auth_required())));
+        };
+        // One watch a connection: asking again answers the same and starts no second one.
+        if self.dashboard_watch().is_none() {
+            let subscriber = Rc::new(DashboardSubscriber {
+                connection: Rc::downgrade(self),
+                credential_id,
+            });
+            match watches.watch(subscriber, Rc::new(who)) {
+                Ok(watch) => {
+                    self.watch.replace(Some(watch));
+                }
+                Err(limit) => {
+                    let details = [("retryable", json!(true)), ("limit", to_value(&limit))];
+                    let details = details.map(|(name, value)| (name.to_owned(), value));
+                    let error = protocol_error(
+                        ProtocolOnlyErrorCode::WatchLimited,
+                        "too many dashboard watches; try again shortly",
+                        Some(details.into_iter().collect()),
+                    );
+                    return self.respond(&fail(request.id, error));
+                }
+            }
+        }
+        self.respond(&succeed(request.id, to_value(&watches.describe())));
     }
 
     async fn offer_relay(self: Rc<Self>, relays: CoordinatorRelays, who: Principal, request: RequestMessage) {
@@ -427,6 +520,8 @@ impl Connection {
             ..params
         };
         let gated = self.clone().gated(silent);
+        let connection = Rc::downgrade(&self);
+        let viewer: Viewer = Rc::new(move || connection.upgrade()?.current());
         let id = format!("sub-{}", NEXT_SUBSCRIPTION_ID.fetch_add(1, Ordering::Relaxed));
         let subscription = Subscription::new(SubscriptionOptions {
             id: id.clone(),
@@ -439,9 +534,9 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: opts.changes.clone(),
+            changes: change_feeds(&opts.models, &viewer, opts.dashboard_sign_ins.as_ref()),
             peers: None,
-            live_inputs: None,
+            live_inputs: opts.models.live_inputs.clone().map(lapsed_inputs),
             batch_ms: opts.batch_ms,
         });
         // Authorization may have outlived the connection or its credential. Keep this lifecycle check
@@ -516,6 +611,37 @@ impl RelayConnection for RelayEnd {
 
     fn current(&self) -> Option<Principal> {
         self.0.upgrade()?.current()
+    }
+}
+
+/// A connection as the dashboard's watchers see it (#2007).
+struct DashboardSubscriber {
+    connection: Weak<Connection>,
+    credential_id: String,
+}
+
+impl WatchSubscriber for DashboardSubscriber {
+    fn credential_id(&self) -> &str {
+        &self.credential_id
+    }
+
+    /// Read before every frame. A credential that is no longer good closes the connection here, which
+    /// ends the watch with every subscription on it.
+    fn current(&self) -> Option<Rc<Principal>> {
+        self.connection.upgrade()?.current().map(Rc::new)
+    }
+
+    fn send(&self, params: &DashboardInvalidatedParams) {
+        let Some(connection) = self.connection.upgrade() else {
+            return;
+        };
+        connection
+            .send(|| json!({ "kind": "notification", "method": DASHBOARD_INVALIDATED, "params": to_value(params) }));
+    }
+
+    fn congested(&self) -> bool {
+        let connection = self.connection.upgrade();
+        connection.is_some_and(|connection| connection.socket.buffered_bytes() > WATCH_CONGESTED_BYTES)
     }
 }
 

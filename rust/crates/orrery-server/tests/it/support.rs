@@ -1,6 +1,7 @@
 //! A client, and daemons to point it at.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -230,11 +231,29 @@ impl SubscriptionSource for Feed {
     }
 }
 
+/// The answer to an upgrade that the daemon refuses: its status and its envelope.
+pub async fn refused_upgrade(daemon: &DaemonHandle, headers: &[(&str, &str)]) -> (u16, Json) {
+    let mut all = vec![
+        ("connection", "Upgrade"),
+        ("upgrade", "websocket"),
+        ("sec-websocket-version", "13"),
+        ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ];
+    all.extend(headers);
+    let answered = fetch(daemon, Method::GET, "/socket", &all, "").await;
+    assert_ne!(answered.status, StatusCode::SWITCHING_PROTOCOLS);
+    (answered.status.as_u16(), answered.json())
+}
+
 /// A client of the socket.
 pub struct Client {
     sink: SplitSink<WebSocketStream<TcpStream>, Message>,
     source: SplitStream<WebSocketStream<TcpStream>>,
     next: i64,
+    /// The subprotocol that the daemon selected.
+    pub protocol: Option<String>,
+    /// Every message so far, in the order they came.
+    pub frames: Vec<Json>,
     /// Every notification so far, in the order they came.
     pub notifications: Vec<Json>,
 }
@@ -247,29 +266,46 @@ pub enum Arrived {
 
 impl Client {
     pub async fn open(daemon: &DaemonHandle) -> Client {
-        Client::connect(daemon, None).await
+        Client::open_with(daemon, &[]).await
     }
 
     /// A connection of the credential `token`.
     pub async fn open_as(daemon: &DaemonHandle, token: &str) -> Client {
-        Client::connect(daemon, Some(token)).await
+        Client::open_with(daemon, &[("authorization", &format!("Bearer {token}"))]).await
     }
 
-    async fn connect(daemon: &DaemonHandle, token: Option<&str>) -> Client {
-        let mut request = daemon.socket_url.clone().unwrap().into_client_request().unwrap();
-        if let Some(token) = token {
-            let bearer = format!("Bearer {token}").parse().unwrap();
-            request.headers_mut().insert("authorization", bearer);
+    /// A connection whose upgrade has these headers too.
+    pub async fn open_with(daemon: &DaemonHandle, headers: &[(&'static str, &str)]) -> Client {
+        Client::connect(daemon.socket_url.as_deref().unwrap(), headers).await
+    }
+
+    pub async fn connect(url: &str, headers: &[(&'static str, &str)]) -> Client {
+        Client::try_connect(url, headers).await.unwrap()
+    }
+
+    /// Fails when the daemon does not take the upgrade.
+    pub async fn try_connect(
+        url: &str,
+        headers: &[(&'static str, &str)],
+    ) -> std::result::Result<Client, tokio_tungstenite::tungstenite::Error> {
+        let mut request = url.into_client_request().unwrap();
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, value.parse().unwrap());
         }
-        let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
-        let (socket, _) = tokio_tungstenite::client_async(request, stream).await.unwrap();
+        let stream = TcpStream::connect(request.uri().authority().unwrap().as_str())
+            .await
+            .unwrap();
+        let (socket, response) = tokio_tungstenite::client_async(request, stream).await?;
+        let protocol = response.headers().get("sec-websocket-protocol");
         let (sink, source) = socket.split();
-        Client {
+        Ok(Client {
             sink,
             source,
             next: 1,
+            protocol: protocol.map(|protocol| protocol.to_str().unwrap().to_owned()),
+            frames: Vec::new(),
             notifications: Vec::new(),
-        }
+        })
     }
 
     pub async fn send(&mut self, message: Message) {
@@ -281,6 +317,7 @@ impl Client {
             match self.source.next().await {
                 Some(Ok(Message::Text(text))) => {
                     let message = orrery_js::json::parse(text.as_str()).unwrap();
+                    self.frames.push(message.clone());
                     if message["kind"] == json!("response") {
                         return Arrived::Response(message);
                     }
@@ -322,6 +359,30 @@ impl Client {
         assert_eq!(answer["ok"], json!(true), "{answer:?}");
         let id = answer["result"]["subscriptionId"].as_str().unwrap().to_owned();
         (id, answer["result"]["replayed"].as_i64().unwrap())
+    }
+
+    /// Reads until there is a notification that `wanted` accepts.
+    pub async fn wait_until(&mut self, wanted: impl Fn(&Json) -> bool) {
+        while !self.notifications.iter().any(&wanted) {
+            if let Arrived::Closed(frame) = self.soon().await {
+                panic!("closed: {frame:?}");
+            }
+        }
+    }
+
+    /// Reads to the end of the connection, and gives the code it was closed with.
+    pub async fn closed(&mut self) -> Option<u16> {
+        loop {
+            if let Arrived::Closed(frame) = self.soon().await {
+                return frame.map(|(code, _)| code);
+            }
+        }
+    }
+
+    /// `next`, for a test that would otherwise hang when what it waits for never comes.
+    async fn soon(&mut self) -> Arrived {
+        let next = tokio::time::timeout(Duration::from_secs(5), self.next()).await;
+        next.expect("the daemon sent nothing for five seconds")
     }
 
     pub fn methods(&self) -> Vec<&str> {

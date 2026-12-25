@@ -203,21 +203,27 @@ pub fn receipt_member(receipts_dir: &str) -> impl Fn(&str, &str) -> Result<Optio
 pub fn delegating_session_factory(base: Rc<dyn SessionFactory>, options: DelegationOptions) -> Rc<dyn SessionFactory> {
     Rc::new(DelegatingSessions {
         base,
-        receipts: DelegationReceipts::new(&options.receipts_dir),
-        options: Rc::new(options),
-        reachable: RefCell::default(),
+        remotes: Rc::new(RemoteSessions {
+            receipts: DelegationReceipts::new(&options.receipts_dir),
+            options: Rc::new(options),
+            reachable: RefCell::default(),
+        }),
     })
 }
 
 struct DelegatingSessions {
     base: Rc<dyn SessionFactory>,
+    remotes: Rc<RemoteSessions>,
+}
+
+struct RemoteSessions {
     receipts: DelegationReceipts,
     options: Rc<DelegationOptions>,
     /// Each remote's reachability as last told, so only a change is told again.
     reachable: RefCell<HashMap<String, RemoteState>>,
 }
 
-impl DelegatingSessions {
+impl RemoteSessions {
     fn tell(&self, change: RemoteChange) {
         let Some(listener) = &self.options.on_remote_changed else {
             return;
@@ -233,26 +239,19 @@ impl DelegatingSessions {
         }
         let _ = listener(change);
     }
-}
 
-#[async_trait(?Send)]
-impl SessionFactory for DelegatingSessions {
-    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
-        if options.agent.r#type != AgentType::OrreryDaemon {
-            return self.base.open(options, origin).await;
-        }
+    /// Opens a session, and tells what that said about its remote.
+    async fn open(
+        self: Rc<Self>,
+        options: OpenSessionOptions,
+        origin: Option<SessionOrigin>,
+    ) -> Result<Rc<dyn AgentSession>> {
         let remote = match options.agent.pool {
             None => options.agent.profile.clone(),
             Some(_) => None,
         };
         let run_id = origin.as_ref().map(|origin| origin.run_id.clone());
-        let opened = finish(open_remote(
-            self.receipts.clone(),
-            self.options.clone(),
-            options,
-            origin,
-        ))
-        .await;
+        let opened = open_remote(self.receipts.clone(), self.options.clone(), options, origin).await;
         let change = remote.and_then(|remote_id| match &opened {
             Ok(_) => Some(RemoteChange {
                 remote_id,
@@ -266,6 +265,16 @@ impl SessionFactory for DelegatingSessions {
             self.tell(change);
         }
         opened
+    }
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for DelegatingSessions {
+    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        if options.agent.r#type != AgentType::OrreryDaemon {
+            return self.base.open(options, origin).await;
+        }
+        finish(self.remotes.clone().open(options, origin)).await
     }
 }
 

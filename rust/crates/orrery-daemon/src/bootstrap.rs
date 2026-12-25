@@ -48,7 +48,7 @@ use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
 use crate::launch::Launch;
 use crate::plugins::{Plugins, Registries, built_in_executors, restore_plugin_executors};
 use crate::remote_sessions::RemoteSessions;
-use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
+use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants, claude_adapter_program};
 use crate::store_opening::StoreOpening;
 use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
@@ -66,12 +66,14 @@ pub struct App {
     pub retries: Rc<RegisteredRetryClaims>,
     pub direct_admissions: Rc<DirectAdmissionService>,
     pub checkpoint_admissions: Rc<CheckpointAdmissionService>,
-    retry_claims: FileRetryClaimStore,
+    pub retry_claims: FileRetryClaimStore,
     admissions: Rc<dyn AdmissionStore>,
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
     plugins: Option<Plugins>,
+    /// This process, to the store's leases.
+    pub holder: String,
     _listening: Vec<Subscription>,
 }
 
@@ -120,14 +122,14 @@ struct Parts {
 }
 
 impl Parts {
-    fn new(loaded: &LoadedConfig, store: &StoreOpening, logger: &Rc<dyn Logger>) -> Result<Parts> {
+    fn new(loaded: &LoadedConfig, open: impl FnOnce() -> Result<Stores>, logger: &Rc<dyn Logger>) -> Result<Parts> {
         let (config, config_dir) = (&loaded.config, &loaded.config_dir);
         let agents = agent_registry(config, config_dir)?;
         let Assets { workflows, templates } = load_assets(config, config_dir)?;
         let inputs = workspace_inputs(config, config_dir);
         let task_dir = inputs.kepler_task_dir.as_deref();
         let workspace_provider = make_workspace_provider(config, config_dir, &agents, task_dir)?;
-        let stores = open_stores(&loaded.store_dir(), store, logger)?;
+        let stores = open()?;
         let plan = plan_service(config, &stores, logger)?;
         Ok(Parts {
             registries: Registries {
@@ -147,17 +149,29 @@ impl Parts {
     }
 }
 
-/// `launch` has what plugins need: the program that runs them, and the release a trusted launcher
-/// vouches for.
 pub async fn bootstrap(
     loaded: &LoadedConfig,
     launch: &Launch,
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
-    let mut parts = Parts::new(loaded, store, &logger)?;
+    let noticed = logger.clone();
+    let open = || open_stores(&loaded.store_dir(), store, &noticed);
+    bootstrap_on(open, loaded, launch, logger).await
+}
+
+/// The engine on the stores that `open` gives, once the configuration is found usable: the workspace's
+/// own, or a test's layer over them. `launch` has what plugins need: the program that runs them, and the
+/// release a trusted launcher vouches for.
+pub async fn bootstrap_on(
+    open: impl FnOnce() -> Result<Stores>,
+    loaded: &LoadedConfig,
+    launch: &Launch,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
+    let mut parts = Parts::new(loaded, open, &logger)?;
     let plugins = Plugins::load(loaded, launch, &mut parts.registries, &logger).await?;
-    let app = compose(loaded, launch.version(), parts, plugins.clone(), logger).await;
+    let app = compose(loaded, launch, parts, plugins.clone(), logger).await;
     if let (Err(_), Some(plugins)) = (&app, &plugins) {
         plugins.close().await;
     }
@@ -166,7 +180,7 @@ pub async fn bootstrap(
 
 async fn compose(
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     parts: Parts,
     plugins: Option<Plugins>,
     logger: Rc<dyn Logger>,
@@ -174,6 +188,9 @@ async fn compose(
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
+    // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked on,
+    // and so a lease in `orrery leases list` names a process to go and look at instead of an opaque id.
+    let holder = format!("orrery-serve@{}:{}", os::hostname(), process::id());
     let Parts {
         registries,
         inputs,
@@ -197,7 +214,9 @@ async fn compose(
         return Err(refused(ErrorCode::ConfigInvalid, "remote validation failed", problems));
     }
 
-    let sessions = Rc::new(OrrerySessions::new(SessionLayout::of(loaded), version, logger.clone()));
+    let claude = launch.host.as_ref().map(claude_adapter_program);
+    let sessions = OrrerySessions::new(SessionLayout::of(loaded), launch.version(), logger.clone(), claude);
+    let sessions = Rc::new(sessions);
     let remote_sessions = RemoteSessions::new(loaded);
     let session_factory = Rc::new(StandingGrants {
         agents: agents.clone(),
@@ -219,11 +238,8 @@ async fn compose(
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
         // A pool step's earlier attempt went to one member; its receipt says which (#1237).
         delegated_member: Some(remote_sessions.delegated_member()),
-        // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked
-        // on, and so a lease in `orrery leases list` names a process to go and look at instead of an
-        // opaque id.
         lease: RunLeaseOptions {
-            holder: Some(format!("orrery-serve@{}:{}", os::hostname(), process::id())),
+            holder: Some(holder.clone()),
             ..RunLeaseOptions::default()
         },
         ..OrchestratorOptions::new(stores, agents, workflows, templates, session_factory)
@@ -313,6 +329,7 @@ async fn compose(
         remote_sessions,
         lifecycle: lifecycle_bus,
         plugins,
+        holder,
         _listening: listening,
     })
 }

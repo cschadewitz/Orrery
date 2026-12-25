@@ -1,34 +1,44 @@
 //! `signal_extractor`: a plugin's signals, those that cannot be read, and an extractor that fails.
 
-use indexmap::IndexMap;
-use orrery_base::{LogLevel, json, silent_logger};
-use orrery_core::plan::{PlanSignals, SignalArtifact};
+use orrery_base::{Result, json};
+use orrery_core::plan::PlanSignals;
 use orrery_hooks::plugin_host::signal_extractor;
-use orrery_testkit::{Lines, local};
+use orrery_js::json::from_value;
+use orrery_model::Artifact;
+use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
 use crate::support::plugins;
 
+fn artifact() -> Artifact {
+    let artifact = json!({
+        "id": "artifact-1", "kind": "review", "name": "security", "mediaType": "text/markdown",
+        "contentHash": "0", "size": 1, "version": 1, "parents": [], "data": { "level": "high" },
+        "producedBy": { "runId": "run-1", "stepRunId": "step-1", "nodeId": "n", "attempt": 1 },
+        "createdAt": "2026-01-01T00:00:00.000Z",
+    });
+    from_value(artifact).unwrap()
+}
+
 /// What extractor 2, the text of a JavaScript function of the artifact, finds.
-async fn extracted(extract: &str) -> Option<PlanSignals> {
+async fn asked(extract: &str) -> Result<Option<PlanSignals>> {
     let methods = format!(
         "{{ 'signals.extract': ({{ extractor, artifact }}) => {{ if (extractor === 2) return ({extract})(artifact); }} }}"
     );
-    let extractor = signal_extractor(&plugins(&methods).await, 2, silent_logger());
-    let data = IndexMap::from([("level".to_owned(), json!("high"))]);
-    extractor(SignalArtifact {
-        kind: "review",
-        name: "security",
-        data: &data,
-    })
+    let extractor = signal_extractor(&plugins(&methods).await, 2);
+    extractor(&artifact()).await
+}
+
+async fn extracted(extract: &str) -> Option<PlanSignals> {
+    asked(extract).await.unwrap()
 }
 
 #[test]
 fn a_plugins_signals_are_read_with_the_schemas_defaults() {
     local(async {
         let found = extracted(
-            "({ kind, name, data }) => ({
-                risks: [{ key: 'leak', title: `${kind} ${name} ${data.level}` }],
+            "({ id, kind, name, data }) => ({
+                risks: [{ key: 'leak', title: `${id} ${kind} ${name} ${data.level}` }],
                 decisions: [{ key: 'db', title: 'Which?', options: [{ key: 'a', name: 'A' }] }],
                 dependencies: ['decision:db'],
                 issues: ['one more'],
@@ -38,7 +48,7 @@ fn a_plugins_signals_are_read_with_the_schemas_defaults() {
         .unwrap();
         assert_eq!(
             (&*found.risks[0].key, &*found.risks[0].title),
-            ("leak", "review security high")
+            ("leak", "artifact-1 review security high")
         );
         assert_eq!(found.risks[0].description, "");
         assert_eq!(
@@ -76,21 +86,9 @@ fn what_cannot_be_read_becomes_an_issue_and_the_rest_is_kept() {
 }
 
 #[test]
-fn an_extractor_that_throws_is_an_issue_of_the_artifact_and_is_logged() {
+fn an_extractor_that_throws_is_an_error() {
     local(async {
-        let lines = Lines::new();
-        let host = plugins("{ 'signals.extract': () => { throw new Error('no table') } }").await;
-        let extractor = signal_extractor(&host, 0, lines.clone());
-        let data = IndexMap::new();
-        let artifact = SignalArtifact {
-            kind: "review",
-            name: "security",
-            data: &data,
-        };
-        let found = extractor(artifact).unwrap();
-        assert_eq!(found.issues, ["a plugin's signal extractor failed: no table"]);
-        assert!(found.risks.is_empty());
-        assert_eq!(lines.at(LogLevel::Error), ["a plugin's signal extractor failed"]);
-        assert_eq!(lines.all()[0].fields["error"], "no table");
+        let error = asked("() => { throw new Error('no table') }").await.unwrap_err();
+        assert_eq!((error.is_orrery(), error.message()), (false, "no table"));
     });
 }

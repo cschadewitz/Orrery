@@ -2,12 +2,15 @@
 
 use std::cell::RefCell;
 use std::fmt;
-use std::future::Future;
-use std::pin::Pin;
+use std::future::{Future, poll_fn};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use slab::Slab;
+
+use crate::error::{OrreryError, Result};
 
 struct State<T> {
     value: Option<T>,
@@ -163,16 +166,36 @@ impl<T> fmt::Debug for Promise<T> {
     }
 }
 
-/// Run `work` as its own task and wait for it. If the caller is dropped, the work still finishes:
-/// this is what a plain `await` of a call means in JavaScript, and what a store write, a request
-/// handler or a cleanup needs.
+/// Run `work` and wait for it: now, up to its first wait, and the rest as its own task. If the caller
+/// is dropped, the work still finishes: this is what a plain `await` of a call means in JavaScript,
+/// and what a store write, a request handler or a cleanup needs.
 pub async fn finish<T: 'static>(work: impl Future<Output = T> + 'static) -> T {
-    match crate::async_local::spawn(work).await {
+    let mut work = Box::pin(crate::async_local::bind(work));
+    // The task polls it again at once, so what this first poll waits for cannot be missed.
+    if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        return value;
+    }
+    match tokio::task::spawn_local(work).await {
         Ok(value) => value,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // Only a runtime that is shutting down cancels a task nobody aborted.
         Err(_) => std::future::pending().await,
     }
+}
+
+/// Run `work`, and give a panic in it back as an error. A panic is a bug in Orrery; where JavaScript
+/// throws, the caller hears of the bug, and what waits for the work does not wait for ever.
+pub async fn caught<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    let mut work = pin!(work);
+    poll_fn(|cx| {
+        catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(cx))).unwrap_or_else(|panic| {
+            let said = panic.downcast_ref::<String>().map(String::as_str);
+            let said = said.or_else(|| panic.downcast_ref::<&str>().copied());
+            let message = format!("a bug in Orrery: {}", said.unwrap_or("it panicked"));
+            Poll::Ready(Err(OrreryError::plain(message)))
+        })
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -198,6 +221,19 @@ mod tests {
             assert_eq!(promise.peek(), Some(1));
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_panic_is_an_error_to_who_waits() {
+        assert_eq!(caught(async { Ok(1) }).await.unwrap(), 1);
+        let bug = caught(async {
+            tokio::task::yield_now().await;
+            if true {
+                panic!("no {}", "step");
+            }
+            Ok(())
+        });
+        assert_eq!(bug.await.unwrap_err().message(), "a bug in Orrery: no step");
     }
 
     #[tokio::test(start_paused = true)]

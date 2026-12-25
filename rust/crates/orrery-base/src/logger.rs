@@ -3,6 +3,7 @@
 use std::io::Write as _;
 use std::rc::Rc;
 
+use orrery_js::json::stringify;
 use serde_json::Value;
 
 use crate::clock::{Clock as _, SystemClock};
@@ -68,7 +69,7 @@ impl Logger for ConsoleLogger {
         let extra = if merged.is_empty() {
             String::new()
         } else {
-            format!(" {}", Value::Object(merged))
+            format!(" {}", stringify(&merged))
         };
         let name = level.as_str().to_uppercase();
         (self.sink)(&format!("{} {name:<5} {message}{extra}", SystemClock.iso_now()));
@@ -142,9 +143,17 @@ mod tests {
         logger.debug("hidden", Value::Null);
         logger.info("plain", Value::Null);
         logger.child(fields).warn("slow", json!({ "n": 2, "ms": 5 }));
+        logger.info(
+            "numbers",
+            json!({ "whole": 5.0, "large": 1e21, "small": 1e-7, "2": "\u{7f}" }),
+        );
         assert_eq!(
             *lines.borrow(),
-            ["INFO  plain", r#"WARN  slow {"runId":"r1","n":2,"ms":5}"#]
+            [
+                "INFO  plain",
+                r#"WARN  slow {"runId":"r1","n":2,"ms":5}"#,
+                "INFO  numbers {\"2\":\"\u{7f}\",\"whole\":5,\"large\":1e+21,\"small\":1e-7}",
+            ]
         );
     }
 }

@@ -1,5 +1,6 @@
 //! From packages/engine/test/live-input.test.ts and its -observation, -note-1122, -note-1174 and
-//! -question-1133 companions.
+//! -question-1133 companions, and what owned-file-read-delivery-ack.test.ts and
+//! post-approval-owned-read.test.ts say of the port itself.
 
 use std::future::Future;
 
@@ -21,6 +22,8 @@ struct Owner {
     writes: RefCell<Vec<EventDraft>>,
     /// Runs in `emit_owned`; its error is given after the event was kept.
     on_emit: RefCell<Option<Box<dyn Fn() -> Result<()>>>>,
+    /// The lease's acknowledgement, once an operation under it is done.
+    acknowledge: RefCell<Option<Box<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>>,
 }
 
 #[async_trait(?Send)]
@@ -30,7 +33,12 @@ impl LiveInputOwner for Owner {
         if self.lost.get() {
             return Err(OrreryError::new(ErrorCode::RunLeased, "run is held by new-owner"));
         }
-        operation().await
+        operation().await?;
+        let acknowledged = self.acknowledge.borrow().as_ref().map(|acknowledge| acknowledge());
+        match acknowledged {
+            Some(acknowledged) => acknowledged.await,
+            None => Ok(()),
+        }
     }
 
     async fn emit_owned(&self, event: EventDraft) -> Result<OrreryEvent> {
@@ -663,6 +671,45 @@ fn does_not_retry_an_identity_when_its_answer_append_reports_an_uncertain_failur
         assert_ne!(*accepting.borrow(), pending);
         assert_ne!(f.port.observation_revision(), *accepting.borrow());
         assert_eq!(*f.invalidated.borrow(), std::slice::from_ref(&f.target));
+    });
+}
+
+#[test]
+fn an_answer_that_was_delivered_still_fails_when_the_leases_final_acknowledgement_is_lost() {
+    local(async {
+        for lost in [false, true] {
+            let f = Fixture::new();
+            let gate = Gate::new();
+            let held = gate.clone();
+            *f.owner.acknowledge.borrow_mut() = Some(Box::new(move || {
+                let held = held.clone();
+                Box::pin(async move {
+                    held.entered.resolve(());
+                    held.resume.promise().await;
+                    if lost {
+                        return Err(OrreryError::plain("outer lease acknowledgement lost"));
+                    }
+                    Ok(())
+                })
+            }));
+            let answering = f.answering(Authority::yes());
+            gate.entered.promise().await;
+            // The asker has its answer, but who gave it is not told so before the lease says it held.
+            assert_eq!(f.result.clone().await.unwrap().as_deref(), Some("yes"));
+            settle().await;
+            assert!(!answering.is_settled());
+            gate.resume.resolve(());
+            let answered = answering.await;
+            if lost {
+                failed(answered, "outer lease acknowledgement lost");
+            } else {
+                assert_eq!(answered.unwrap(), LiveAnswered { delivered: true });
+            }
+            // Either way the answer is recorded once and the question takes no other.
+            refused(f.answer("no").await, LiveInputState::Expired);
+            assert_eq!(f.owner.answers().len(), 1);
+            assert_eq!(*f.invalidated.borrow(), []);
+        }
     });
 }
 

@@ -15,8 +15,8 @@ import { enterStoreFormat, fileStores } from "@orrery/store";
 import { at, inNewDirectory, tree } from "./written.mjs";
 
 const SECRET = "sk-synthetic-1234";
-const RUN = "run_01JEXAMP1E0000000000000000";
-const SCOPE = peerRunScopeId(RUN);
+export const RUN = "run_01JEXAMP1E0000000000000000";
+export const SCOPE = peerRunScopeId(RUN);
 
 const workflow = parseWorkflow(`
 id: flow
@@ -107,7 +107,7 @@ const agent = { kind: "agent" };
 const [A, B] = ["a", "b"].map((name) => peerParticipantId(SCOPE, name));
 
 /** Every write, in order: `[what, input]`. The test makes the same ones in Rust. */
-const writes = [
+export const writes = [
   ["workflows.put", workflow],
   [
     "execution.putInputs",
@@ -210,7 +210,7 @@ const writes = [
 ];
 
 /** How each write is made. */
-const calls = (stores, clock) => {
+export const calls = (stores, clock) => {
   const live = new Set(["mem_1"]);
   const { memory } = stores;
   return {
@@ -235,7 +235,7 @@ const calls = (stores, clock) => {
   };
 };
 
-async function readAll(stores) {
+export async function readAll(stores) {
   const { events, execution, plan, artifacts, workflows, toolTelemetry, memory, peers } = stores;
   const texts = {};
   for (const { id } of await artifacts.list()) texts[id] = Buffer.from(await artifacts.bytes(id)).toString("base64");

@@ -8,14 +8,20 @@ mod answer;
 mod artifacts;
 mod attach;
 mod cancel;
+mod capabilities;
 mod claims;
+mod continuation;
 mod definitions;
+mod fork;
 mod gates;
 mod interpret;
 mod leases;
+mod memory;
 mod peers;
 mod pool;
 mod recovery;
+mod session_callbacks;
+mod session_pool;
 mod sessions;
 mod start;
 mod state;
@@ -36,10 +42,15 @@ use orrery_base::{
 };
 use orrery_contracts::agents::{AgentSession, SecretUse};
 use orrery_core::ids::{IdPrefix, new_id_at};
+use orrery_core::memory::MemoryBrief;
 use orrery_core::template::TemplateRegistry;
 use orrery_guards::capability_use::CapabilityUseCheck;
+use orrery_hooks::hooks::tool_gate::HookToolGate;
 use orrery_hooks::lifecycle::gates::LifecycleGateRunner;
-use orrery_model::{DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary};
+use orrery_memory::{ConsolidationBudgetHold, ConsolidationBudgetRequest, MemoryBriefConfig, MemoryToolsSource};
+use orrery_model::{
+    AgentSpec, DryRun, EffectReviewDecision, HumanInputRequest, RemotePoolSpec, RunState, RunSummary, StepRun,
+};
 use orrery_peers::lifecycle::PeerStepSeam;
 use orrery_plan::{PlanService, PlanServiceOptions};
 use orrery_run::generation::{GenerationMaterial, Generations};
@@ -68,6 +79,42 @@ const TERMINAL_STATE_CACHE_SIZE: usize = 256;
 
 /// Whether a run (by its id) may use these secrets now: [`Orchestrator::secret_use`].
 pub type SecretUseCheck = Rc<dyn Fn(String, Vec<SecretUse>) -> LocalBoxFuture<'static, Result<()>>>;
+
+/// What one session's tool hooks are built from (#1939, experimental flag `hooks`).
+#[derive(Clone)]
+pub struct ToolHookSessionScope {
+    pub rc: Rc<RunContext>,
+    pub agent: Rc<AgentSpec>,
+    pub host_id: String,
+    /// `local` or `ssh`, with the session's working directory there (#1947). On an SSH host the
+    /// directory is on that host: a gate built from this scope makes the calls' paths relative to it
+    /// (`HookToolGateOptions::agent_host`), while its hooks run on the daemon's host.
+    pub host_type: &'static str,
+    pub cwd: String,
+    /// The step the session works on now: a pooled session moves from step to step.
+    pub step: Rc<dyn Fn() -> StepRun>,
+}
+
+/// The step that a project memory brief is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryBriefStep {
+    pub run_id: String,
+    pub step_run_id: String,
+    pub node_id: String,
+    /// The `memory` settings the run was admitted under, when it was admitted under a configuration.
+    pub run: Option<MemoryBriefConfig>,
+}
+
+/// See [`Orchestrator::memory_brief`].
+pub type MemoryBriefSource = Rc<dyn Fn(MemoryBriefStep) -> LocalBoxFuture<'static, Result<Option<MemoryBrief>>>>;
+
+/// See [`Orchestrator::consolidation_budget`]. It answers `None` for no cap, and fails to refuse the
+/// step outright, as for a consolidation turned off since it was admitted.
+pub type ConsolidationBudget =
+    Rc<dyn Fn(ConsolidationBudgetRequest) -> LocalBoxFuture<'static, Result<Option<ConsolidationBudgetHold>>>>;
+
+/// See [`Orchestrator::tool_hooks`].
+pub type ToolHooksFor = Rc<dyn Fn(ToolHookSessionScope) -> Result<Option<HookToolGate>>>;
 
 /// The single-writer lease of each run.
 #[derive(Clone, Debug, Default)]
@@ -223,6 +270,10 @@ pub struct Orchestrator {
     /// The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
     /// experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
     pub lifecycle_gates: Setting<Option<Rc<dyn LifecycleGateRunner>>>,
+    /// The owner's `tool.pre` and `permission.request` hooks for one session (#1939, experimental flag
+    /// `hooks`): asked at every session open, with the run, the agent and the step the session's call
+    /// is in now. `None`, or a gate with no hook (`active` false), changes nothing.
+    pub tool_hooks: Setting<Option<ToolHooksFor>>,
     pub human_input: Setting<Rc<dyn HumanInputPort>>,
     pub live_input: Setting<Option<Rc<dyn LiveExecution>>>,
     pub workspace_provider: Setting<Rc<dyn WorkspaceProvider>>,
@@ -243,6 +294,19 @@ pub struct Orchestrator {
     pub peers: Setting<Option<Rc<PeerStepSeam>>>,
     /// Told of every live delivery attempt (#1854), once it settled.
     pub peer_live_audit: Setting<Option<Rc<dyn Fn(&LiveAuditEntry)>>>,
+    /// Composes a step's project memory brief (#1396). Set by `orrery serve` with project memory on
+    /// (experimental flag `project-memory`); unset, no step is given one and prompts are as before.
+    pub memory_brief: Setting<Option<MemoryBriefSource>>,
+    /// Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
+    /// `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
+    /// offered them, and each is offered only where the source says the run may use it.
+    pub memory_tools: Setting<Option<Rc<dyn MemoryToolsSource>>>,
+    /// Asked before each agent step of a memory consolidation (#1402), or of a run below one. The step
+    /// is capped at the reservation (`limits.maxBudgetUsd`, the lower cap holding), refused before it
+    /// starts when nothing is left, and refused for an agent that cannot enforce a cap. The
+    /// reservation is released when the step lets its session go, or at once when no session opened.
+    /// Set by `orrery serve` with consolidation wired.
+    pub consolidation_budget: Setting<Option<ConsolidationBudget>>,
 
     stores: Rc<Stores>,
     pub agents: Rc<AgentRegistry>,
@@ -275,6 +339,8 @@ pub struct Orchestrator {
     lease_keepers: Cell<usize>,
     /// By step run, in the order they joined.
     peer_steps: RefCell<IndexMap<String, peers::PeerStep>>,
+    /// The sessions of per-run agents, by run and agent: `${runId}:${agentId}`.
+    sessions: RefCell<IndexMap<String, Rc<session_pool::PooledSession>>>,
     /// Sessions a person can steer while their step runs (#1144).
     live_sessions: Rc<LiveSessions>,
     /// Open agent sessions against the optional caps (#873). Unlimited unless configured. Read by the
@@ -329,6 +395,7 @@ impl Orchestrator {
                 generation_human_input: Setting::new(None),
                 generation_workspace_provider: Setting::new(None),
                 lifecycle_gates: Setting::new(None),
+                tool_hooks: Setting::new(None),
                 human_input: Setting::new(human_input),
                 live_input: Setting::new(options.live_input),
                 workspace_provider: Setting::new(workspace_provider),
@@ -338,6 +405,9 @@ impl Orchestrator {
                 capability_use: Setting::new(options.capability_use),
                 peers: Setting::new(None),
                 peer_live_audit: Setting::new(None),
+                memory_brief: Setting::new(None),
+                memory_tools: Setting::new(None),
+                consolidation_budget: Setting::new(None),
                 stores,
                 agents: options.agents,
                 workflows: options.workflows,
@@ -364,6 +434,7 @@ impl Orchestrator {
                 running: RefCell::default(),
                 lease_keepers: Cell::default(),
                 peer_steps: RefCell::default(),
+                sessions: RefCell::default(),
                 live_sessions: Rc::default(),
                 session_slots: SessionSlots::new(move || {
                     own.upgrade()
@@ -442,7 +513,8 @@ impl OrchestratorSurface for Orchestrator {
     }
 
     async fn resume(&self, run_id: &str) -> Result<RunState> {
-        self.resumed(run_id).await
+        let (own, run_id) = (self.own(), run_id.to_owned());
+        finish(async move { own.resumed(&run_id).await }).await
     }
 
     async fn cancel(
@@ -601,6 +673,7 @@ impl OrchestratorControl for Orchestrator {
     }
 
     async fn break_lease(&self, run_id: &str, force: bool, descendants: bool) -> Result<Vec<HeldRunLease>> {
-        self.break_leases(run_id, force, descendants).await
+        let (own, run_id) = (self.own(), run_id.to_owned());
+        finish(async move { own.break_leases(&run_id, force, descendants).await }).await
     }
 }

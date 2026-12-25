@@ -1,45 +1,31 @@
-//! Plan signal extractors that plugins added. The plan asks them in the middle of taking in an artifact,
-//! so the daemon's thread waits for the answer.
+//! Plan signal extractors that plugins added.
 
 use std::rc::Rc;
 
-use orrery_base::{Json, Logger, json};
-use orrery_core::plan::{PlanSignals, SignalArtifact, SignalExtractor};
+use orrery_base::{Json, LocalBoxFuture, Result, json};
+use orrery_core::plan::PlanSignals;
 use orrery_js::json::{stringify, to_value};
-use orrery_model::{DECISION_INPUT_SCHEMA, DEPENDENCY_REF_SCHEMA, RISK_INPUT_SCHEMA};
+use orrery_model::{Artifact, DECISION_INPUT_SCHEMA, DEPENDENCY_REF_SCHEMA, RISK_INPUT_SCHEMA};
 use orrery_schema::Schema;
 use serde::de::DeserializeOwned;
 
 use super::client::PluginHost;
 
-/// Extractor `extractor` of the plugin host.
-///
-/// In the TypeScript an extractor that throws fails the step whose artifact it was given. A
-/// [`SignalExtractor`] cannot fail, so the error becomes an issue of the artifact, which the run records
-/// as a rejected signal, and is logged. Nothing of it is taken into the plan.
-pub fn signal_extractor(host: &PluginHost, extractor: u64, logger: Rc<dyn Logger>) -> SignalExtractor {
+/// The plan service's `SignalExtractor`, which is a crate above this one.
+pub type PluginSignalExtractor = Rc<dyn Fn(&Artifact) -> LocalBoxFuture<'static, Result<Option<PlanSignals>>>>;
+
+/// Extractor `extractor` of the plugin host. One that throws, or whose host has ended, is an error.
+pub fn signal_extractor(host: &PluginHost, extractor: u64) -> PluginSignalExtractor {
     let host = host.clone();
     Rc::new(move |artifact| {
-        let SignalArtifact { kind, name, data } = artifact;
-        let artifact = json!({ "kind": kind, "name": name, "data": to_value(data) });
-        match host.call_sync(
-            "signals.extract",
-            json!({ "extractor": extractor, "artifact": artifact }),
-        ) {
-            Ok(None | Some(Json::Null)) => None,
-            Ok(Some(found)) => Some(read_signals(&found)),
-            Err(error) => {
-                let message = error.message();
-                logger.error(
-                    "a plugin's signal extractor failed",
-                    json!({ "kind": kind, "name": name, "error": message }),
-                );
-                Some(PlanSignals {
-                    issues: vec![format!("a plugin's signal extractor failed: {message}")],
-                    ..PlanSignals::default()
-                })
-            }
-        }
+        let params = json!({ "extractor": extractor, "artifact": to_value(artifact) });
+        let answer = host.call("signals.extract", params, None);
+        Box::pin(async move {
+            Ok(match answer.await? {
+                None | Some(Json::Null) => None,
+                Some(found) => Some(read_signals(&found)),
+            })
+        })
     })
 }
 

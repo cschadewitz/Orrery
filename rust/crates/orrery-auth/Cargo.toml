@@ -17,9 +17,15 @@ getrandom.workspace = true
 hmac.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
+orrery-contracts.workspace = true
 orrery-core.workspace = true
+orrery-guards.workspace = true
+orrery-hooks.workspace = true
+orrery-hosts.workspace = true
 orrery-js.workspace = true
+orrery-judge.workspace = true
 orrery-model.workspace = true
+orrery-peers.workspace = true
 orrery-protocol.workspace = true
 orrery-run.workspace = true
 orrery-schema.workspace = true
@@ -34,6 +40,11 @@ tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+orrery-acp.workspace = true
+orrery-contracts.workspace = true
+orrery-hosts.workspace = true
+orrery-judge.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
