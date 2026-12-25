@@ -46,7 +46,7 @@ import type {
   OrreryBridge,
   WorkspaceSnapshot,
 } from "../bridge.js";
-import type { FilesBridge } from "../files-bridge.js";
+import type { FileProgress, FilesBridge } from "../files-bridge.js";
 import type { UpdateSnapshot } from "../update-contract.js";
 import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } from "../server-update.js";
 import type { MacUpdateView } from "../mac-update-contract.js";
@@ -562,6 +562,17 @@ const bridge: OrreryBridge = {
         files: {
           open: (params) => call("orrery:files.open", params),
           release: (params) => call("orrery:files.release", params),
+          actions: {
+            run: (params) => call("orrery:files.run", params),
+            cancel: (params) => call("orrery:files.cancel", params),
+            show: (params) => call("orrery:files.show", params),
+            drag: (params) => ipcRenderer.send("orrery:files.drag", params, targetEpoch),
+            onProgress: (listener) => {
+              const forward = (_event: unknown, running: readonly FileProgress[]) => listener(running);
+              ipcRenderer.on("orrery:files.progress", forward);
+              return () => void ipcRenderer.off("orrery:files.progress", forward);
+            },
+          },
         } satisfies FilesBridge,
       }
     : {}),

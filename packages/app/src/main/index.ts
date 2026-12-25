@@ -51,7 +51,10 @@ import { RemoteProfiles } from "./remote-profiles.js";
 import { CredentialSetupRefusal } from "./remote-credentials.js";
 import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
+import { electronActions, wireFileActions } from "./files/actions-wiring.js";
 import { AppFiles } from "./files/app-files.js";
+import { FileActions } from "./files/file-actions.js";
+import { OpenedCopies } from "./files/opened-copies.js";
 import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
@@ -1291,6 +1294,8 @@ function publishAlerts(): void {
 let relayStarted = false;
 /** Files of runs (#2537), made below once everything they ask exists; only with the `remote-files` flag. */
 let appFiles: AppFiles | undefined;
+/** Opening, saving, copying and dragging them (#2542), made with it. */
+let fileActions: FileActions | undefined;
 let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
@@ -2160,6 +2165,19 @@ if (remoteFiles) {
     const parsed = FilesReleaseSchema.safeParse(params);
     if (parsed.success) files.files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
+  });
+  fileActions = new FileActions({
+    files: files.files,
+    copies: new OpenedCopies({
+      dir: join(app.getPath("userData"), "opened-files"),
+      write: (work) => appWriters.run(work),
+    }),
+    system: electronActions,
+    onError: (message, cause) => console.error(message, cause),
+  });
+  wireFileActions(ipcMain, fileActions, (channel, epoch) => {
+    assertDispatchAllowed(channel);
+    workspace.assertEpoch(epoch);
   });
 }
 /** Windows whose end is already followed: each one's listeners are added once. */
@@ -3166,6 +3184,7 @@ if (!primary) {
     if (appFiles) {
       serveFileScheme(session.defaultSession, appFiles.files);
       appFiles.start();
+      fileActions?.start();
     }
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
@@ -3252,7 +3271,7 @@ app.on("will-quit", (event) => {
   localSignIns.close();
   tailnetPresence.close();
   // Unfinished files are removed; once the writers are paused, the next start removes them instead.
-  if (appFiles) appWriters.run(() => appFiles.close()).catch(() => undefined);
+  if (appFiles) appWriters.run(() => Promise.all([fileActions?.close(), appFiles.close()])).catch(() => undefined);
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),
   );

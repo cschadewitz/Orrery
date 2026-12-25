@@ -14,7 +14,7 @@ import type { FileHandle } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
 import { Lane } from "./lane.js";
 import { answer, refusal } from "./scheme.js";
-import { TokenTable, type Grant } from "./tokens.js";
+import { TokenTable, type Grant, type LiveGrant } from "./tokens.js";
 import { FileTransfer, type FilesClient, type TransferTiming } from "./transfer.js";
 
 /** The connection as it is now. Losing and regaining the same daemon does not change it. */
@@ -90,6 +90,12 @@ export class RemoteFiles {
   /** `window.orrery.files.release`. An address that is not this window's is ignored. */
   release(window: number, url: string): void {
     this.tokens.release(url, window);
+  }
+
+  /** What an address of this window stands for, for what the app does with the file itself (`file-actions.ts`). */
+  grant(window: number, url: string): LiveGrant | undefined {
+    this.current();
+    return this.tokens.find(url, window);
   }
 
   /** What the address answers `window`. `undefined`: nobody could say which window asks. */
