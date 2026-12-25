@@ -15,6 +15,7 @@ use orrery_model::generated::model_workflow_inputs::WorkflowInputDeclaration;
 use orrery_model::{
     EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, WorkflowInputSchema,
 };
+use orrery_schema::Parse as _;
 use orrery_sys::crypto;
 
 use crate::event_store::{
@@ -23,7 +24,6 @@ use crate::event_store::{
 };
 use crate::execution_store::{ExecutionPayloadReference, ExecutionStore, Redactor, public_input_vars, unavailable};
 use crate::generated::ExecutionInputs;
-use crate::schemas::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 use crate::workflow_store::WorkflowVersionStore;
 
@@ -491,9 +491,11 @@ fn only(events: Vec<OrreryEvent>) -> Option<OrreryEvent> {
 }
 
 fn represented(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
-    let input = json!({ "runId": "projection", "type": kind.as_str(), "payload": payload });
-    js::from_value::<OrreryEventInput>(input)
-        .map(|input| input.payload)
+    let event = json!({
+        "id": "projection", "runId": "projection", "seq": 0, "at": "projection", "type": kind.as_str(), "payload": payload,
+    });
+    OrreryEvent::parse(&event)
+        .map(|event| event.payload)
         .map_err(|_| run_state("sensitive event projection could not be represented safely"))
 }
 
@@ -760,6 +762,10 @@ impl ProtectedEventStore {
 
 #[async_trait(?Send)]
 impl EventStore for ProtectedEventStore {
+    fn protects(&self) -> bool {
+        true
+    }
+
     fn observations(&self) -> Option<&dyn EventObservations> {
         Some(self)
     }
@@ -822,7 +828,7 @@ impl EventSync for ProtectedEventStore {
             .public_events
             .event_sync()
             .ok_or_else(|| not_supported("this event store has no exact event synchronization"))?;
-        let snapshot = parse::<OrreryEvent>(js::to_value(expected))?;
+        let snapshot = OrreryEvent::parse(&js::to_value(expected))?;
         let before = self.0.authenticate_event(&snapshot).await?;
         if public.synchronize_event(&snapshot).await? != snapshot {
             return Err(unavailable());
@@ -844,7 +850,7 @@ impl EventJournal for ProtectedEventStore {
             .public_events
             .journal()
             .ok_or_else(|| not_supported("this event store has no journal synchronization"))?;
-        let expected = parse::<EventJournalCorrelation>(js::to_value(correlation))?;
+        let expected = EventJournalCorrelation::parse(&js::to_value(correlation))?;
         let before = self.0.authenticate_marker(run_id, &expected).await?;
         public.synchronize_journal(run_id, &expected).await?;
         // Fail closed if either the immutable marker or current key/material changed while syncing.
@@ -878,12 +884,13 @@ pub async fn execution_events(events: Vec<OrreryEvent>, execution: &dyn Executio
         return Err(unavailable());
     }
     let mut payloads = payloads.into_iter();
-    let restore = |mut event: OrreryEvent| {
-        if payload_ref(&event).is_some() {
-            let payload = payloads.next().ok_or_else(unavailable)?;
-            event.payload = OrreryEventPayload::read(event.event_type(), payload).map_err(|_| unavailable())?;
+    let restore = |event: OrreryEvent| {
+        if payload_ref(&event).is_none() {
+            return Ok(event);
         }
-        Ok(event)
+        let mut restored = js::to_value(&event);
+        restored["payload"] = payloads.next().ok_or_else(unavailable)?;
+        OrreryEvent::parse(&restored).map_err(|_| unavailable())
     };
     events.into_iter().map(restore).collect()
 }

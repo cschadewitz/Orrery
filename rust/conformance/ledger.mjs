@@ -12,7 +12,6 @@ export const LEDGER = fileURLToPath(new URL("ledger.toml", import.meta.url));
 /** How a suite reaches its daemon. */
 export const HOW = {
   process: "starts `orrery serve` as a program",
-  bridge: "calls `startDaemon`; the bridge can serve it from a program instead",
   inside: "calls `startDaemon` with objects no other program can hold; its Rust tests stand for it",
   browser: "Playwright, with a daemon as a program",
   script: "a script outside Vitest",
@@ -33,6 +32,7 @@ const FIELDS = [
   "needs",
   "node",
   "node_skipped",
+  "stands",
   "rust",
   "rust_passed",
   "waits_for",
@@ -64,7 +64,7 @@ export function parse(text) {
 
 const HEADER = `# Every suite that starts a daemon, and whether it passes with the Rust one.
 # Written by \`node rust/conformance/run.mjs\`; see rust/conformance/README.md. Edit \`how\`, \`env\`,
-# \`needs\` and \`note\` by hand, never the results.
+# \`needs\`, \`stands\` and \`note\` by hand, never the results.
 `;
 
 const literal = (value) =>
@@ -89,6 +89,7 @@ export function problems(suite) {
   const found = [];
   if (!(suite.how in HOW)) found.push(`how = "${suite.how}" is not one of ${Object.keys(HOW).join(", ")}`);
   if (suite.how === "inside" && suite.rust) found.push("an inside suite never runs with the Rust daemon: drop `rust`");
+  if (suite.how !== "inside" && suite.stands) found.push("only an inside suite has `stands`");
   if (suite.how !== "inside" && !(suite.rust in RUST))
     found.push(`rust = "${suite.rust}" is not one of ${Object.keys(RUST).join(", ")}`);
   if (suite.how === "browser" && !suite.project) found.push("a browser suite names its Playwright project");

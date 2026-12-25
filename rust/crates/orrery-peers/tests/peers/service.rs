@@ -1021,7 +1021,7 @@ fn hands_a_principals_received_unacknowledged_messages_again_until_acked_spendin
         // Acknowledging retires it, idempotently; an id never handed over is not acknowledged.
         assert_eq!(ack(&[&first, &third]).await, (vec![first.clone()], vec![third.clone()]));
         assert_eq!(ack(&[&first]).await, (vec![first.clone()], vec![]));
-        assert_eq!(again(None).await.0, [second.clone()]);
+        assert_eq!(again(None).await.0, std::slice::from_ref(&second));
         ack(&[&second]).await;
         assert_eq!(again(None).await, (vec![], 1));
         // Another thread's participant has none of them; a step's receipt is never handed over
