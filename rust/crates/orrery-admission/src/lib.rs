@@ -5,6 +5,7 @@
 pub mod admission_retry;
 pub mod capabilities;
 pub mod continuation_admission;
+pub mod launch;
 mod pending;
 pub mod revision;
 mod strict;

@@ -1,6 +1,6 @@
 //! The standing permission an "always" answer saves.
 
-use orrery_base::{ErrorCode, OrreryError, Result, iso_from_ms, json};
+use orrery_base::{ErrorCode, Json, OrreryError, Result, iso_from_ms, json};
 use orrery_contracts::acp::ToolCallUpdate;
 use orrery_guards::permissions::{AlwaysDecision, RecordAlwaysOptions, SidecarLock};
 use orrery_guards::policy_call::policy_call_from_acp_tool_call;
@@ -8,6 +8,7 @@ use orrery_model::{HumanInputRequest, HumanInputRequestKind, RunState};
 use orrery_protocol::{AlwaysDecisionDecision, InputsAnswerParams, StandingRulePreview};
 
 use super::Inner;
+use crate::faults::recast;
 use crate::standing_preview::{chosen_standing_rules, standing_rule_preview};
 
 impl Inner {
@@ -52,7 +53,7 @@ impl Inner {
             ))
             .with_details(json!({ "requestId": id, "optionId": option })));
         }
-        let Some(tool_call) = request.context.get("toolCall").filter(|call| call.is_object() || call.is_array()) else {
+        let Some(Json::Object(tool_call)) = request.context.get("toolCall") else {
             return Err(unsupported(format!(
                 "'{id}' recorded no tool call: there is nothing to derive a rule from"
             )));
@@ -97,11 +98,15 @@ impl Inner {
             file: file.clone(),
             agent_id,
             request: policy_call_from_acp_tool_call(&ToolCallUpdate(tool_call.clone())),
-            decision: if allow { AlwaysDecision::Allow } else { AlwaysDecision::Deny },
+            decision: if allow {
+                AlwaysDecision::Allow
+            } else {
+                AlwaysDecision::Deny
+            },
             workspace_cwd: Some(state.run.workspace.cwd.clone()),
             expires_at: always.duration_ms.map(|duration| iso_from_ms(now + duration)),
             // A wider rule the person picked is written as shown; the exact one is derived again.
-            rules: saved.broader.then_some(saved.rules),
+            rules: saved.broader.then(|| recast(&saved.rules)).transpose()?,
             now: always.duration_ms.map(|_| now),
             lock: SidecarLock::default(),
         })

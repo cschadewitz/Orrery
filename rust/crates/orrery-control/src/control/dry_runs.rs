@@ -1,52 +1,36 @@
 //! Simulating a workflow draft (#183), and ending the simulations a stopped daemon left behind.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{ErrorCode, LocalBoxFuture, Promise, Result};
-use orrery_engine::dry_run::{BeforeDrive, DryRunHandle, DryRunRequest, dry_run_report, start_dry_run};
-use orrery_model::{DryRunFixtures, MutationActor, OrreryEventPayload, WorkflowDefinition};
-use orrery_protocol::WorkflowDraftDryRunResult;
+use async_trait::async_trait;
+use orrery_auth::stand_in::MutationActor;
+use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_config::workflow_drafts::{Bind, Create};
+use orrery_config::{DryRunBound, DryRunControl};
+use orrery_engine::dry_run::{DryRunHandle, DryRunRequest, dry_run_report, start_dry_run};
+use orrery_model::{OrreryEventPayload, WorkflowDefinition};
+use orrery_protocol::{WorkflowDraftDryRunParams, WorkflowDraftDryRunResult};
 use orrery_store::EventRange;
 
-use super::{AttributeRun, ControlModel, Inner, is_final};
+use super::{ControlModel, Inner, is_final};
+use crate::faults::recast;
 
 /// How long until a simulation that a stopped daemon still holds is tried again: longer than its
 /// lease.
 pub const RETRY_AFTER: Duration = Duration::from_millis(65_000);
 
-/// Makes the simulation inside the source's own critical section, the draft's lock. It is given what
-/// makes it, which takes a check to run last, right before the run is made. Only the making is
-/// inside it; the simulation is driven after.
-pub type Admit = Box<dyn FnOnce(CreateDryRun) -> LocalBoxFuture<'static, Result<DryRunHandle>>>;
-pub type CreateDryRun = Box<dyn FnOnce(Option<Box<dyn FnOnce() -> Result<()>>>) -> LocalBoxFuture<'static, Result<DryRunHandle>>>;
+/// Where the made simulation goes, since the source's critical section gives nothing back.
+type Made = Rc<RefCell<Option<DryRunHandle>>>;
 
-/// What a caller's authority adds to a dry run.
-#[derive(Default)]
-pub struct DryRunBound {
-    /// The caller's current authority, checked again right before the simulation is made.
-    pub authorize: Option<Box<dyn FnOnce() -> LocalBoxFuture<'static, Result<()>>>>,
-    /// Records who owns the root before anything drives it.
-    pub attribute: Option<AttributeRun>,
-    pub admit: Option<Admit>,
-}
-
-/// What of `workflowDrafts.dryRun`'s parameters the simulation takes.
-#[derive(Clone, Default)]
-pub struct DryRunInputs {
-    pub vars: Option<orrery_base::JsonObject>,
-    pub fixtures: Option<DryRunFixtures>,
-    pub max_steps: Option<i64>,
-}
-
-impl ControlModel {
-    /// `workflowDrafts.dryRun`: simulate one exact draft with fixtures, and answer once the whole tree
-    /// has stopped. Nothing outside Orrery is touched.
-    pub async fn dry_run(
+#[async_trait(?Send)]
+impl DryRunControl for ControlModel {
+    async fn dry_run(
         &self,
         definition: WorkflowDefinition,
         draft_revision: i64,
-        inputs: DryRunInputs,
+        params: WorkflowDraftDryRunParams,
         actor: Option<MutationActor>,
         bound: DryRunBound,
     ) -> Result<WorkflowDraftDryRunResult> {
@@ -61,42 +45,39 @@ impl ControlModel {
             .clone();
         // A list that could not be read stops no simulation.
         let _ = interrupted.await;
-        let DryRunBound {
-            authorize,
-            attribute,
-            admit,
-        } = bound;
-        let orc = own.orc.clone();
-        let create: CreateDryRun = Box::new(move |bind| {
-            Box::pin(async move {
-                if let Some(authorize) = authorize {
-                    authorize().await?;
-                }
-                if let Some(bind) = bind {
+        let made = Made::default();
+        let create: Create = {
+            let (orc, made, authorize) = (own.orc.clone(), made.clone(), bound.authorize);
+            let request = DryRunRequest {
+                vars: params.vars.map(|vars| vars.into_iter().collect()),
+                fixtures: params.fixtures,
+                draft_revision: Some(draft_revision),
+                actor: actor.as_ref().map(recast).transpose()?,
+                max_steps: params.max_steps,
+                before_drive: bound.attribute_started_run,
+                ..DryRunRequest::new(definition)
+            };
+            Box::new(move |bind: Bind| {
+                Box::pin(async move {
+                    if let Some(authorize) = authorize {
+                        authorize().await?;
+                    }
                     bind()?;
-                }
-                let before_drive: Option<BeforeDrive> = attribute;
-                start_dry_run(
-                    orc,
-                    DryRunRequest {
-                        vars: inputs.vars,
-                        fixtures: inputs.fixtures,
-                        draft_revision: Some(draft_revision),
-                        actor,
-                        max_steps: inputs.max_steps,
-                        before_drive,
-                        ..DryRunRequest::new(definition)
-                    },
-                )
-                .await
+                    let handle = start_dry_run(orc, request).await?;
+                    *made.borrow_mut() = Some(handle);
+                    Ok(())
+                })
             })
-        });
-        let handle = match admit {
-            Some(admit) => admit(create).await?,
-            None => create(None).await?,
         };
-        handle.done().await?;
-        let run_id = handle.run_id().to_owned();
+        match bound.admit {
+            Some(admit) => admit(create).await?,
+            None => create(Rc::new(|| Ok(()))).await?,
+        }
+        let Some(handle) = made.take() else {
+            return Err(OrreryError::plain("the draft's source did not make the dry run"));
+        };
+        handle.done.clone().await?;
+        let run_id = handle.run_id.clone();
         Ok(WorkflowDraftDryRunResult {
             run: own.run_view(&run_id).await?,
             report: dry_run_report(&*own.orc, &run_id).await?,
@@ -106,7 +87,9 @@ impl ControlModel {
             as_of: own.as_of(),
         })
     }
+}
 
+impl ControlModel {
     /// End the dry runs a previous daemon left unfinished. Only the process that started one can
     /// drive it, so it could never finish. Each root is cancelled with its children, and one the
     /// dead process still holds is tried again after `retry_after`.

@@ -17,15 +17,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_admission::configuration_generation::{LaunchCapture, LaunchSelection};
-use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, carry, json};
+use orrery_admission::launch::{LaunchSelection, Launches};
+use orrery_auth::method::IdCheck;
+use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, carry, json};
 use orrery_model::generated::model_run::EffectReviewDecision;
 use orrery_model::{FileRestore, MutationActor, RunState, RunStatus, WorkItemStatus};
 use orrery_protocol::{
-    ClaimOwnerView, ClaimView, ClaimsReleaseParams, ClaimsReleaseResult, ConfigDocument, DisplayStatus,
-    RunSummaryView, RunsCancelParams, RunsCancelResult, RunsRestoreFilesParams, RunsRestoreFilesResult,
-    RunsRestoreFilesResultRestore, RunsRestoreFilesResultRestoreFiles, RunsResumeParams, RunsResumeResult,
-    RunsReviewEffectParams, RunsReviewEffectResult, RunsStartParams, RunsStartResult,
+    ClaimOwnerView, ClaimView, ClaimsReleaseParams, ClaimsReleaseResult, ConfigDocument, DisplayStatus, RunSummaryView,
+    RunsCancelParams, RunsCancelResult, RunsRestoreFilesParams, RunsRestoreFilesResult, RunsRestoreFilesResultRestore,
+    RunsRestoreFilesResultRestoreFiles, RunsResumeParams, RunsResumeResult, RunsReviewEffectParams,
+    RunsReviewEffectResult, RunsStartParams, RunsStartResult,
 };
 use orrery_run::live_input::{ExecutionActivityReason, ExecutionResumeAuthority};
 use orrery_run::orchestrator::{
@@ -38,7 +39,7 @@ pub use answer::{
     AnswerAndResume, AnswerAndResumeResult, AnswerCall, OperatorDecisionKind, OperatorDecisionTarget, ResumeWith,
     answer_and_resume,
 };
-pub use dry_runs::{Admit, DryRunBound};
+pub use dry_runs::RETRY_AFTER;
 pub use sessions::refused_delivery;
 
 /// What the control model shows its results with. The daemon's read model implements it, so a client
@@ -64,7 +65,7 @@ pub struct ControlModelOptions {
     pub reads: Rc<dyn ControlReads>,
     /// The configurations a launch is captured from. Without it a run starts on the orchestrator's
     /// own.
-    pub generations: Option<Rc<dyn LaunchCapture>>,
+    pub generations: Option<Rc<dyn Launches>>,
     /// The permission sidecar an "always" answer appends to. Without it, `always` is refused.
     pub permissions_file: Option<String>,
     /// Where the write of an "always" answer is announced (#266).
@@ -76,7 +77,7 @@ pub struct ControlModelOptions {
 pub(crate) struct Inner {
     orc: Rc<dyn OrchestratorControl>,
     reads: Rc<dyn ControlReads>,
-    generations: Option<Rc<dyn LaunchCapture>>,
+    generations: Option<Rc<dyn Launches>>,
     permissions_file: Option<String>,
     config: Option<Rc<dyn ConfigAnnouncer>>,
     clock: Rc<dyn Clock>,
@@ -90,18 +91,12 @@ pub(crate) struct Inner {
 #[derive(Clone)]
 pub struct ControlModel(Rc<Inner>);
 
-/// Tells whoever attributes runs to principals that this one was made, before anything drives it.
-pub type AttributeRun = Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<()>>>;
-
 pub(crate) fn is_finished(state: &RunState) -> bool {
     is_final(state.run.status)
 }
 
 pub(crate) fn is_final(status: RunStatus) -> bool {
-    matches!(
-        status,
-        RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled
-    )
+    matches!(status, RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
 }
 
 async fn lease_of(orc: &dyn OrchestratorControl, run_id: &str) -> Result<Option<HeldRunLease>> {
@@ -304,7 +299,7 @@ impl ControlModel {
     pub async fn start_run(
         &self,
         params: RunsStartParams,
-        attribute: Option<AttributeRun>,
+        attribute: Option<IdCheck>,
         actor: Option<MutationActor>,
     ) -> Result<RunsStartResult> {
         let own = &self.0;
@@ -347,7 +342,7 @@ impl ControlModel {
         };
         // Who owns the run is on disk before it can start an agent or a child.
         if let Some(attribute) = attribute {
-            attribute(run_id.clone()).await?;
+            attribute(&run_id).await?;
         }
         leased(&run_id, own.orc.run(&run_id)).await?;
         Ok(RunsStartResult {

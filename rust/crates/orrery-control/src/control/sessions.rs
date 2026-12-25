@@ -2,19 +2,19 @@
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::{LiveSessionControl, SteerDelivery};
-use orrery_js::json::{from_value, to_value};
 use orrery_model::{MutationActor, RunStatus, StepStatus};
 use orrery_protocol::{
-    LiveSessionControlParam, LiveSessionView, RunsControlSessionParams, RunsControlSessionResult,
-    RunsLiveSessionParams, RunsLiveSessionResult, SessionAlternative, SessionDelivery, SessionDeliveryNextPrompt,
-    SessionDeliverySteered, SessionDeliveryUnknown, SessionNotDeliverable, SessionNotDeliverableReason,
+    LiveSessionView, RunsControlSessionParams, RunsControlSessionResult, RunsLiveSessionParams, RunsLiveSessionResult,
+    SessionAlternative, SessionDelivery, SessionDeliveryNextPrompt, SessionDeliverySteered, SessionDeliveryUnknown,
+    SessionNotDeliverable, SessionNotDeliverableReason,
 };
 use orrery_run::live_delivery::{LiveControlRoute, LiveRefusal};
 
 use super::{ControlModel, is_finished, lease_of};
+use crate::faults::recast;
 
 /// The longest message of a refusal, in UTF-16 units.
-const REFUSAL_LIMIT: usize = 400;
+const REFUSAL_LIMIT: isize = 400;
 
 fn absent(reason: SessionNotDeliverableReason, message: impl Into<String>) -> SessionNotDeliverable {
     SessionNotDeliverable {
@@ -32,11 +32,7 @@ pub fn refused_delivery(refused: &LiveRefusal) -> SessionNotDeliverable {
         SessionNotDeliverableReason::NotSupported
     };
     let message = format!("not delivered: {}", refused.reason);
-    absent(reason, orrery_js::string::slice(&message, 0, REFUSAL_LIMIT))
-}
-
-fn control_from_wire(control: LiveSessionControlParam) -> Result<LiveSessionControl> {
-    from_value(to_value(&control)).map_err(OrreryError::foreign)
+    absent(reason, orrery_js::string::slice(&message, 0, Some(REFUSAL_LIMIT)))
 }
 
 impl ControlModel {
@@ -46,14 +42,18 @@ impl ControlModel {
         let own = &self.0;
         // Refuses a run that does not exist, as every run read does.
         own.orc.get_state(&params.run_id).await?;
-        let view = own.orc.live_sessions().view(&params.run_id, &params.step_run_id).await?;
+        let view = own
+            .orc
+            .live_sessions()
+            .view(&params.run_id, &params.step_run_id)
+            .await?;
         let session = match view {
             Some(view) => Some(LiveSessionView {
                 step_run_id: view.step_run_id,
                 session_id: view.session_id,
                 agent_id: view.agent_id,
-                kinds: from_value(to_value(&view.kinds)).map_err(OrreryError::foreign)?,
-                diagnostics: from_value(to_value(&view.diagnostics)).map_err(OrreryError::foreign)?,
+                kinds: recast(&view.kinds)?,
+                diagnostics: recast(&view.diagnostics)?,
             }),
             None => None,
         };
@@ -73,7 +73,7 @@ impl ControlModel {
     ) -> Result<RunsControlSessionResult> {
         let own = &self.0;
         let (run_id, step_run_id) = (&params.run_id, &params.step_run_id);
-        let control = control_from_wire(params.control)?;
+        let control = recast::<_, LiveSessionControl>(&params.control)?;
         let sessions = own.orc.live_sessions();
         let applied = sessions
             .control(run_id, step_run_id, &params.session_id, control, actor, route)
@@ -140,7 +140,10 @@ impl ControlModel {
                 )
             });
         }
-        let running = state.steps.get(step_run_id).is_some_and(|step| step.status == StepStatus::Running);
+        let running = state
+            .steps
+            .get(step_run_id)
+            .is_some_and(|step| step.status == StepStatus::Running);
         Ok(absent(
             SessionNotDeliverableReason::NoLiveSession,
             if running {

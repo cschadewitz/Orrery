@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use orrery_auth::errors::auth_forbidden;
 use orrery_base::{ErrorCode, JsonObject, LocalBoxFuture, OrreryError, Result, Work, json};
-use orrery_guards::permissions::sidecar::{RecordAlwaysOptions, RecordAlwaysResult, record_always_decision};
+use orrery_guards::permissions::{RecordAlwaysOptions, RecordAlwaysResult, record_always_decision};
 use orrery_model::elicitation::elicitation_of;
 use orrery_model::{HumanInputRequest, HumanInputRequestKind, MutationActor, RunState, RunStatus};
 use orrery_protocol::{
@@ -15,8 +15,8 @@ use orrery_protocol::{
 use orrery_run::live_input::{LiveAnswer, LiveAnswerAuthority};
 use orrery_run::orchestrator::{AfterAnswer, AnswerGuard, AnswerInput, OrchestratorControl};
 
-use super::{ControlModel, Inner, lease_of, leased, refuse_if_leased_elsewhere};
-use crate::faults::fault;
+use super::{ControlModel, Inner, leased, refuse_if_leased_elsewhere};
+use crate::faults::{fault, recast};
 use crate::live_target::target_from_wire;
 
 /// How a caller of [`answer_and_resume`] drives the run on. `orrery answer` passes
@@ -206,18 +206,18 @@ async fn find_input(
     Err(OrreryError::new(ErrorCode::RunState, message).with_details(details))
 }
 
-fn permission_view(result: RecordAlwaysResult) -> PermissionRecordView {
-    PermissionRecordView {
+fn permission_view(result: RecordAlwaysResult) -> Result<PermissionRecordView> {
+    Ok(PermissionRecordView {
+        rules: recast(&result.rules)?,
+        added: recast(&result.added)?,
+        already_present: recast(&result.already_present)?,
         file: result.file,
         agent_id: result.agent_id,
-        rules: result.rules,
-        added: result.added,
-        already_present: result.already_present,
         refused: result.refused.map(|refused| PermissionRecordViewRefused {
             reason: refused.reason.as_str().to_owned(),
             detail: refused.detail,
         }),
-    }
+    })
 }
 
 /// What an "always" answer wrote, once it has.
@@ -289,7 +289,7 @@ impl Inner {
         });
         live.port().answer(answer, &*authority, after).await?;
         Ok(InputsAnswerResult {
-            permission: recorded.take().map(permission_view),
+            permission: recorded.take().map(permission_view).transpose()?,
             run: Some(self.run_view(&request.run_id).await?),
             ..InputsAnswerResult::new(request.id, request.run_id, params.option_id, self.as_of())
         })
@@ -298,7 +298,10 @@ impl Inner {
     /// The resume that follows an answer, with the authority to execute that the live inputs keep.
     async fn resume_after_answer(&self, run_id: &str, request_id: &str) -> Result<RunState> {
         self.resume(run_id, None).await.map_err(|error| {
-            let needed = error.is(ErrorCode::RunState) && error.detail("executionResumeRequired").is_some_and(truthy);
+            let needed = error.is(ErrorCode::RunState)
+                && error
+                    .detail("executionResumeRequired")
+                    .is_some_and(|value| value == true);
             if !needed {
                 return error;
             }
@@ -313,10 +316,6 @@ impl Inner {
             .with_details(details)
         })
     }
-}
-
-fn truthy(value: &orrery_base::Json) -> bool {
-    orrery_js::value::truthy(value)
 }
 
 impl ControlModel {
@@ -395,7 +394,7 @@ impl ControlModel {
         };
         let answer = request.answer.unwrap_or_else(|| params.option_id.clone());
         Ok(InputsAnswerResult {
-            permission: recorded.take().map(permission_view),
+            permission: recorded.take().map(permission_view).transpose()?,
             run,
             ..InputsAnswerResult::new(request.id, request.run_id, answer, own.as_of())
         })

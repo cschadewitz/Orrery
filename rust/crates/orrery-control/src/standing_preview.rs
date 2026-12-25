@@ -25,7 +25,11 @@ pub(crate) fn chosen_standing_rules(preview: &StandingRulePreviewRules, referenc
             broader: false,
         });
     }
-    let wider = preview.broader.iter().flatten().find(|entry| entry.r#ref == reference)?;
+    let wider = preview
+        .broader
+        .iter()
+        .flatten()
+        .find(|entry| entry.r#ref == reference)?;
     Some(ChosenRules {
         rules: wider.rules.clone(),
         broader: true,
