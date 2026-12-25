@@ -12,7 +12,7 @@
 mod common;
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::{Dir, Value, configured, json, local, read};
@@ -772,16 +772,23 @@ async fn the_probe_stops_when_the_sessions_signal_aborts_and_says_so() {
     .await;
 }
 
+/// Start `command`, and wait until it is what it will be: for a moment after `exec`, the system knows of no
+/// environment. Here it sleeps once it is.
+#[cfg(target_os = "linux")]
+async fn asleep(command: &mut Command) -> Child {
+    let child = command.spawn().expect("a process");
+    let stat = format!("/proc/{}/stat", child.id());
+    while !std::fs::read_to_string(&stat).expect("it runs").contains(") S ") {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    child
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn the_environment_codex_runs_its_hooks_in_is_the_processs_own_read_from_the_system() {
     let given = [("PATH", "/usr/bin:/bin"), ("ONLY_HERE", "a=b=c"), ("EMPTY", "")];
-    let mut child = Command::new("/bin/sleep")
-        .arg("10")
-        .env_clear()
-        .envs(given)
-        .spawn()
-        .expect("a process");
+    let mut child = asleep(Command::new("/bin/sleep").arg("10").env_clear().envs(given)).await;
     let env = codex_hook_environment(child.id()).await;
     child.kill().expect("killed");
     child.wait().expect("reaped");
@@ -811,7 +818,7 @@ async fn codexs_helper_programs_come_first_on_its_hooks_path() {
         if let Some(path) = path {
             command.env("PATH", path);
         }
-        let mut child = command.spawn().expect("a process");
+        let mut child = asleep(&mut command).await;
         let env = codex_hook_environment(child.id()).await;
         child.kill().expect("killed");
         child.wait().expect("reaped");
