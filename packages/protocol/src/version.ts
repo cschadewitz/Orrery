@@ -1188,8 +1188,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
- * (`{ idKind, id }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
- * to, sent for `run.steps` (the run) and `workflow.nodes` (the workflow), so a client can open the
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
  * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
  * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
  * reads `subject` and never gates on the minor. An addition.

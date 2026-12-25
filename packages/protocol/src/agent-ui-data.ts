@@ -56,11 +56,14 @@ export type UiRow = z.infer<typeof UiRowSchema>;
 /**
  * The one object every row of an answer belongs to (2.188): the run whose steps these are, the
  * workflow whose nodes. `idKind` is open text, as a field's type is: a reader links the kinds it
- * knows and ignores the rest.
+ * knows and ignores the rest. A run also names the workflow it ran, so a reader can tell whether
+ * its steps are steps at the nodes of the workflow it draws: node ids are unique only within one.
  */
 export const UiSubjectSchema = z.object({
   idKind: z.string().min(1).max(40),
   id: z.string().min(1).max(512),
+  /** With `idKind: "run"`: the id of the workflow the run ran, as the daemon read it. */
+  workflowId: z.string().min(1).max(512).optional(),
 });
 export type UiSubject = z.infer<typeof UiSubjectSchema>;
 

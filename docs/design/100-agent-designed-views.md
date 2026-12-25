@@ -115,7 +115,8 @@ What the rules ask of a view, and how it is met:
   control. A node of a graph opens on `Enter` and from the line under the drawing: a work item
   of a dependency graph, and in a workflow graph the step a run made at the node, or the node
   in the workflow viewer where no run is shown or the run made none. Which run or workflow that
-  is comes from the daemon's answer (`subject`), never from the spec. Nothing else in a view is
+  is comes from the daemon's answer (`subject`), never from the spec. A run of another workflow is
+  not overlaid, and the block says so. Nothing else in a view is
   a control beyond looking at a graph or a timeline.
 - **A note is the author's.** It is drawn in the note style, with a lead-in naming who wrote
   it, in no status, accent or danger tone. A URL in it is text.

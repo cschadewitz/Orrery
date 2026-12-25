@@ -182,8 +182,9 @@ export interface UiShapeDefinition {
    * nodes): what kind of object it is, and the dotted path of its id on the method's own result.
    * The answer carries it once as `rows.subject` (protocol 2.188), so a renderer can link a row
    * whose own id means something only inside that object. It is not a field: no spec can name it.
+   * `workflowFrom` is the path of the workflow a run ran, which `subject` carries beside the run.
    */
-  readonly subject?: { readonly idKind: UiIdKind; readonly from: string };
+  readonly subject?: { readonly idKind: UiIdKind; readonly from: string; readonly workflowFrom?: string };
   /** `groups`: the field a group is keyed by. */
   readonly key?: string;
   /**
@@ -365,7 +366,7 @@ export const UI_DATA_SOURCES = {
     shapes: {
       rows: {
         model: StepViewSchema,
-        subject: { idKind: "run", from: "run.id" },
+        subject: { idKind: "run", from: "run.id", workflowFrom: "run.workflowId" },
         default: UI_LIMITS.rowsDefault,
         max: UI_LIMITS.rows,
         fields: {

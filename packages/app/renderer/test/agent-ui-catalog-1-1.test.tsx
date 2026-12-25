@@ -426,6 +426,37 @@ describe("a workflow graph", () => {
     expect(within(readout()).queryByRole("button")).toBeNull();
   });
 
+  it("takes no step from a run of another workflow that has nodes of the same names (#2253)", () => {
+    const onOpen = vi.fn();
+    const wire = structuredClone(WIRE);
+    const run = wire["steps"]!.rows!.subject!;
+    const { container, rerender } = render(view(answered(wire), { onOpen }));
+    const canvas = (): HTMLElement => within(flow(container)).getByRole("listbox");
+    const readout = (): HTMLElement => flow(container).querySelector<HTMLElement>(".orrery-viewgraph__readout")!;
+    const opensDefinition = (): void => {
+      onOpen.mockClear();
+      fireEvent.click(within(canvas()).getByRole("option", { name: /Plan the change/ }));
+      expect(within(readout()).queryByRole("button", { name: "Open step" })).toBeNull();
+      fireEvent.click(within(readout()).getByRole("button", { name: "Open in workflow" }));
+      fireEvent.keyDown(canvas(), { key: "Enter" });
+      expect(onOpen.mock.calls).toEqual([[workflowNodeUrl("ai-sdlc", "plan")], [workflowNodeUrl("ai-sdlc", "plan")]]);
+    };
+    const said = /of another workflow/;
+
+    /* Known to be another's: its statuses are not this graph's either, and the block says why. */
+    wire["steps"]!.rows!.subject = { ...run, workflowId: "nightly" };
+    rerender(view(answered(wire), { onOpen }));
+    opensDefinition();
+    expect(within(canvas()).queryByRole("option", { name: /succeeded|running|not taken/ })).toBeNull();
+    expect(flow(container).textContent).toMatch(said);
+
+    /* Not said whose: the overlay stays as the view asked for it, and nothing opens a step. */
+    wire["steps"]!.rows!.subject = { idKind: "run", id: run.id };
+    rerender(view(answered(wire), { onOpen }));
+    opensDefinition();
+    expect(flow(container).textContent).not.toMatch(said);
+  });
+
   it("pans by a drag on the empty canvas, and shows its minimap and turns only when asked", () => {
     const { container } = render(view(LIVE));
     const block = flow(container);

@@ -141,8 +141,19 @@ export interface NodeOpener {
 }
 
 /**
+ * Whether `run` ran `workflow`, by the ids the daemon read for each: `undefined` when it did not
+ * say enough to tell.
+ */
+export function ranWorkflow(run: UiSubject | undefined, workflow: UiSubject | undefined): boolean | undefined {
+  if (run?.idKind !== "run" || run.workflowId === undefined || workflow?.idKind !== "workflow") return undefined;
+  return run.workflowId === workflow.id;
+}
+
+/**
  * Open what a node of a workflow graph stands for (#2253): the step `run` made at it when `step`
  * says it made one, else the node in `workflow`. Both owners are the answers' own `subject`.
+ * A step is offered only when the daemon said the run ran this very workflow: two workflows may
+ * each have a node called `build`.
  * `undefined` when neither has an address, or the view was given nothing to open with.
  */
 export function nodeOpenerOf(
@@ -153,7 +164,10 @@ export function nodeOpenerOf(
 ): NodeOpener | undefined {
   const go = context.onOpen;
   if (go === undefined) return undefined;
-  const made = step === undefined ? undefined : stepOfUrl(owners.run, nodeId, step.attempt);
+  const made =
+    step === undefined || ranWorkflow(owners.run, owners.workflow) !== true
+      ? undefined
+      : stepOfUrl(owners.run, nodeId, step.attempt);
   if (made !== undefined) return { words: "Open step", follow: () => go(made) };
   const node = workflowNodeOfUrl(owners.workflow, nodeId);
   return node === undefined ? undefined : { words: "Open in workflow", follow: () => go(node) };

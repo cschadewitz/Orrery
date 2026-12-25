@@ -15,7 +15,8 @@
  * A node opens what it stands for (#2253): the step a run made at it, where one is overlaid, and
  * otherwise the node in the workflow viewer. Both addresses are made from the run or the workflow
  * the daemon said the rows belong to (`subject`, protocol 2.188) and never from a string in the
- * spec (`links.ts`, through `cells.ts`). A daemon from before 2.188 names neither, and its nodes open nothing.
+ * spec (`links.ts`, through `cells.ts`). A run the daemon says is of another workflow is not overlaid, and
+ * where it does not say which workflow a run is of, no node opens a step. A daemon from before 2.188 names neither, and its nodes open nothing.
  */
 import type { JSX } from "react";
 import type { RunStatus } from "@orrery/design";
@@ -37,7 +38,7 @@ import {
 } from "../../ui/index.js";
 import { BoundAll, EmptyBlock, Shown } from "../bound.js";
 import { VIEW_BUDGET, drawnCap } from "../budget.js";
-import { countOf, machineOf, nodeOpenerOf, type NodeOpener } from "../cells.js";
+import { countOf, machineOf, nodeOpenerOf, ranWorkflow, type NodeOpener } from "../cells.js";
 import type { KindProps } from "../kind.js";
 
 interface Visit {
@@ -99,6 +100,8 @@ function edgesOf(rows: UiRowsData, most: number): GraphFigureEdge[] {
   return edges;
 }
 
+const OTHER_WORKFLOW = "The run this view names is of another workflow, so its steps are not shown here.";
+
 const NONE: DataCell = { as: "none" };
 
 function tableOf(
@@ -149,7 +152,10 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
     <BoundAll bindings={bindings} timeShow={view.timeShow}>
       {([nodeRows, edgeRows, stepRows]) => {
         const rows = nodeRows?.result.rows;
-        const steps = stepRows?.result.rows;
+        const sent = stepRows?.result.rows;
+        /* A run of another workflow says nothing about this one, whatever its nodes are called. */
+        const foreign = ranWorkflow(sent?.subject, rows?.subject) === false;
+        const steps = foreign ? undefined : sent;
         /*
          * The graph's rows are its nodes and its edges together, as the render budget counted
          * them: the nodes are read first, and the edges get what the nodes left.
@@ -169,6 +175,7 @@ export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>
           <>
             <GraphFigure
               label={node.label ?? "Workflow graph"}
+              {...(foreign ? { note: OTHER_WORKFLOW } : {})}
               caption={node.label}
               nodes={nodes}
               edges={edges}

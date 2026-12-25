@@ -454,7 +454,9 @@ An answer lists its fields with their types once, then values by field name, so 
 without the catalog entry still knows what each value is. Where every row belongs to one object,
 the answer names it once as `subject` (`{ idKind, id }`, protocol 2.188): the run of `run.steps`
 and the workflow of `workflow.nodes`. The daemon reads that id from the method's result, no spec
-can name it, and it is how a node of a workflow graph opens its step or its workflow. A value is a string, a number,
+can name it, and it is how a node of a workflow graph opens its step or its workflow. A run's `subject` also has
+`workflowId`, the workflow it ran: the graph overlays no run of another workflow, and offers a
+step only where the two ids match. A value is a string, a number,
 `{ id, name? }` or `null`. Every text and machine cell is made one inert line of at most 200
 characters by the daemon (`uiInertText`). Rows past a byte bound are left out from the end and
 the answer says `truncated`.

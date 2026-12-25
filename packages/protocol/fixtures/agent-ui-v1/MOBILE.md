@@ -114,15 +114,15 @@ that are text of the same kind.
 For an `id` field, "the name" means the `name` beside the id. The id itself may be sent.
 
 An answer in rows may also carry `subject` (protocol 2.188): the run or the workflow its rows
-belong to, as a kind and an id with no name. `run.steps` and `workflow.nodes` send it. Both ids
-are already in the mobile run packet, so it may be sent with the rows, under the same scope.
+belong to, as a kind and an id with no name, and for a run the id of its workflow. `run.steps` and `workflow.nodes` send it. All of
+these ids are already in the mobile run packet, so it may be sent with the rows, under the same scope.
 
 | Source | Projection | Withhold | Notes |
 | --- | --- | --- | --- |
 | `runs.list` | Redact | The name of `run` and of `workItem` | A run's name is its work item's title when it has one, else its request's title. Send the workflow id as the title, as `mobile.runs` does. `errorCode`, `agentId` and `waitingOn` are machine words with no counterpart in the mobile run packet: decide each. |
 | `runs.countByStatus` | Send | None | Counts by status. |
 | `runs.countByWorkflow` | Send | None | Counts by workflow id, which the mobile run packet already carries. |
-| `run.steps` | Send | None | Step id, node id and status are in the mobile run packet. `agentId`, `attempt`, `startedAt` and `durationMs` are not: decide each. `subject` is the run's id. |
+| `run.steps` | Send | None | Step id, node id and status are in the mobile run packet. `agentId`, `attempt`, `startedAt` and `durationMs` are not: decide each. `subject` is the run's id and its workflow's. |
 | `inputs.list` | Redact | `question`, and the name of `run` | A gate's question is never sent. The mobile contract says one fixed sentence per source instead. |
 | `agents.list` | Omit | `host`, and `agent`, `kind`, `defaultModel` | `host` is a host name. The rest is read from the agents in configuration, which a phone is not sent. `health` alone has nothing to hang on, and no generated tokens. |
 | `agents.sessionSlots` | Redact | `max` | `inUse` and `queued` are counts of what is happening. `max` is a configured cap. |

@@ -617,7 +617,7 @@
             "type": "machine"
           }
         },
-        "subject": { "idKind": "run", "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001" },
+        "subject": { "idKind": "run", "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001", "workflowId": "ai-sdlc" },
         "items": [
           {
             "step": {

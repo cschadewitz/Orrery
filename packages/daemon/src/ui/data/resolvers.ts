@@ -81,8 +81,15 @@ const countOf = (result: unknown, key: string, fallback: number): number => {
 /** The one object the rows of `result` belong to, where the catalog says a source has one. */
 function subjectOf(shape: UiShapeDefinition, result: unknown): UiSubject | undefined {
   if (shape.subject === undefined) return undefined;
-  const cell = typedCell({ type: "id" }, valueAt(result, shape.subject.from));
-  return typeof cell === "object" && cell !== null ? { idKind: shape.subject.idKind, id: cell.id } : undefined;
+  const { idKind, from, workflowFrom } = shape.subject;
+  const idAt = (path: string): string | undefined => {
+    const cell = typedCell({ type: "id" }, valueAt(result, path));
+    return typeof cell === "object" && cell !== null ? cell.id : undefined;
+  };
+  const id = idAt(from);
+  if (id === undefined) return undefined;
+  const workflowId = workflowFrom === undefined ? undefined : idAt(workflowFrom);
+  return { idKind, id, ...(workflowId === undefined ? {} : { workflowId }) };
 }
 
 /** `models` through the rows shape of `source`: at most `limit` of them, and how many there were. */
