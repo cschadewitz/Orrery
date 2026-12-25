@@ -30,11 +30,14 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   parseWorkflow,
+  sha256,
+  type Artifact,
   type RemoteDaemonSpec,
 } from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import {
   DASHBOARD_EVENTS_PATH,
+  DASHBOARD_FILES_PATH,
   DASHBOARD_INVALIDATED,
   hostResourceFixture,
   parseDashboardInvalidated,
@@ -59,6 +62,7 @@ import {
   orchestratorResolver,
   type Permission,
 } from "../src/auth/index.js";
+import { fileToken } from "../src/dashboard/files.js";
 import { HUB_WATCHED_POLL_MS, type HubClock, type HubDialer } from "../src/dashboard/hub.js";
 import { DASHBOARD_METHODS, DASHBOARD_SESSION_COLLECTIONS } from "../src/dashboard/methods.js";
 import { remoteProfile } from "../src/delegation/index.js";
@@ -339,7 +343,9 @@ function page(daemon: DaemonHandle) {
       req.on("error", reject);
       req.end();
     });
-  return { signIn, rpc, packet, stream };
+  /** One address, as a page asks for it. */
+  const get = (cookie: string, path: string) => send(path, { headers: { ...headers(), cookie } });
+  return { signIn, rpc, packet, stream, get };
 }
 
 /** An open event stream, read as it arrives: frames are parsed across reads, never per read. */
@@ -409,12 +415,16 @@ class Stream {
 
 const READS: Permission[] = ["runs.read", "agents.read", "host.telemetry.read"];
 
-/** A hub carrying the dashboard on its main listener, reading `members` over loopback links. */
-async function hubWith(members: { id: string; runs?: number }[]) {
+/**
+ * A hub carrying the dashboard on its main listener, reading `members` over loopback links.
+ * `incubating`: that flag, on the hub alone or on its members too.
+ */
+async function hubWith(members: { id: string; runs?: number }[], incubating = "", onMembers = true) {
   vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
   const configDir = tempDir();
   const clock = new ManualClock();
   const started = new Map<string, Started>();
+  vi.stubEnv("ORRERY_INCUBATING", onMembers ? incubating : "");
   const memberTokens = new Map<string, string>();
   for (const member of members) {
     const at = await daemonFor(MEMBER_WORKSPACE, { runs: member.runs ?? 0 });
@@ -425,6 +435,7 @@ async function hubWith(members: { id: string; runs?: number }[]) {
   for (const member of members) targets[member.id] = () => started.get(member.id)?.daemon.port;
   const link = loopback(targets);
   const specs = members.map((m) => remote(m.id));
+  vi.stubEnv("ORRERY_INCUBATING", incubating);
   const hub = await daemonFor(HUB_WORKSPACE, {
     dashboard: true,
     hub: { configDir, remotes: () => specs, members: members.map((m) => m.id), dial: link.dial, clock },
@@ -462,7 +473,7 @@ async function hubWith(members: { id: string; runs?: number }[]) {
 }
 
 describe("the browser allowlist after #2013", () => {
-  it("adds dashboard.fleet and the fleet collection, and nothing else", () => {
+  it("has dashboard.fleet and the fleet collection, and after it only dashboard.files (#2547)", () => {
     expect([...DASHBOARD_METHODS]).toEqual([
       "dashboard.session",
       "dashboard.overview",
@@ -471,6 +482,7 @@ describe("the browser allowlist after #2013", () => {
       "dashboard.attention",
       "dashboard.agents",
       "dashboard.fleet",
+      "dashboard.files",
     ]);
     expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview", "runs", "attention", "agents", "fleet"]);
     expect(DASHBOARD_METHODS).not.toContain("dashboard.watch");
@@ -650,6 +662,92 @@ describe("a member's rows for a browser session (daemon)", () => {
       expect([reply.json?.ok, reply.json?.error?.code], method).toEqual([false, "AUTH_FORBIDDEN"]);
     }
     expect(h.link.opened["build-box"] ?? 0).toBe(opened);
+  });
+});
+
+describe("a member's files for a browser session (#2547)", () => {
+  const hub = async (onMember = true) => {
+    const h = await hubWith([{ id: "build-box", runs: 1 }], "remote-files", onMember);
+    const issue = async (principal: string, permissions: Permission[], scope: object) =>
+      h.browser.signIn((await h.hub.credentials.issue({ principal, permissions, scope } as never)).token);
+    const everything = { workflows: "*", runs: "all" };
+    const { orchestrator } = h.started.get("build-box")!;
+    const [runId] = await orchestrator.listRuns();
+    const body = "SYNTHETIC-CANARY-FILE-b3Tn7Qw";
+    await orchestrator.stores.artifacts.put(
+      {
+        id: "art-member",
+        kind: "generic",
+        name: "notes",
+        mediaType: "text/plain",
+        contentHash: sha256(body),
+        size: body.length,
+        version: 1,
+        producedBy: { runId },
+        parents: [],
+        data: {},
+        createdAt: "2026-12-11T12:00:00.000Z",
+      } as unknown as Artifact,
+      body,
+    );
+    return {
+      ...h,
+      runId: runId!,
+      body,
+      files: await issue("files-viewer", ["runs.read", "artifacts.read"], everything),
+      runsOnly: await h.browser.signIn(h.tokens.runsOnly),
+      scoped: await issue("scoped-files", ["runs.read", "artifacts.read"], { workflows: ["gated"], runs: "owned" }),
+    };
+  };
+
+  it("lists them by name without an address, and relays no bytes", async () => {
+    const h = await hub();
+    const { packet, text } = await h.browser.packet(h.files, "files", { daemon: "build-box", runId: h.runId });
+    expect(packet.member).toMatchObject({ id: "build-box", state: "current" });
+    // The member says it is text and gives it an address; neither is passed on.
+    expect(packet.data.files).toEqual({
+      state: "ok",
+      value: {
+        items: [
+          {
+            name: "notes.txt",
+            mediaType: "text/plain",
+            size: h.body.length,
+            version: 1,
+            createdAt: "2026-12-11T12:00:00.000Z",
+          },
+        ],
+        completeness: "complete",
+      },
+    });
+    expect(text).not.toContain(h.body);
+    // The member's own address, used here, is no file of the hub's.
+    const opened = h.link.opened["build-box"];
+    const token = fileToken({ kind: "artifact", artifactId: "art-member" })!;
+    const bytes = await h.browser.get(h.files, `${DASHBOARD_FILES_PATH}${token}`);
+    expect([bytes.status, bytes.json?.error?.code]).toEqual([404, "ARTIFACT_MISSING"]);
+    expect(h.link.opened["build-box"]).toBe(opened);
+    const missing = await h.browser.rpc(h.files, "dashboard.files", { daemon: "build-box", runId: "no-such-run" });
+    expect([missing.json?.ok, missing.json?.error?.code]).toEqual([false, "RUN_NOT_FOUND"]);
+  });
+
+  it("are forbidden without artifacts.read on the hub, and to a restricted scope without asking the member", async () => {
+    const h = await hub();
+    const runsOnly = await h.browser.packet(h.runsOnly, "files", { daemon: "build-box", runId: h.runId });
+    expect(runsOnly.packet.data).toEqual({ files: { state: "forbidden" } });
+    const opened = h.link.opened["build-box"];
+    const scoped = await h.browser.packet(h.scoped, "files", { daemon: "build-box", runId: h.runId });
+    expect(scoped.packet.member).toEqual({ id: "build-box", state: "forbidden", reason: "scope-restricted" });
+    expect(scoped.packet.data).toEqual({ files: { state: "forbidden" } });
+    expect(h.link.opened["build-box"]).toBe(opened);
+    for (const { text } of [runsOnly, scoped]) expect(text).not.toContain("notes");
+  });
+
+  it("have no source on a member whose own flag is off", async () => {
+    const h = await hub(false);
+    const { packet } = await h.browser.packet(h.files, "files", { daemon: "build-box", runId: h.runId });
+    expect(packet.member).toEqual({ id: "build-box", state: "unavailable", reason: "no-dashboard" });
+    expect(packet.data).toEqual({ files: { state: "unavailable", reason: "no-source" } });
   });
 });
 

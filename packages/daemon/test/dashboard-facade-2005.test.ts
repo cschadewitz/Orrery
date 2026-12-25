@@ -206,6 +206,8 @@ function facade(start: Principal = owner(), boot: { limitKey?: DashboardFacadeSo
         asOf: at(0),
       };
     },
+    "artifacts.list": () => ({ artifacts: [], total: 0 }),
+    "files.stat": () => ({}),
     "runs.get": (params) => {
       const row = state.runs.find((candidate) => candidate.id === params.runId);
       if (!row) throw new OrreryError("RUN_NOT_FOUND", `run ${params.runId} not found: ${CANARY}`, { why: CANARY });

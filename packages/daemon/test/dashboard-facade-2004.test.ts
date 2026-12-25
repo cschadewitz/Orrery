@@ -89,6 +89,8 @@ function facade(start: Principal = owner()) {
       asOf: "2026-10-04T12:00:00.000Z",
     }),
     "runs.get": () => ({}),
+    "artifacts.list": () => ({ artifacts: [], total: 0 }),
+    "files.stat": () => ({}),
     "inputs.list": () => ({
       waiting: state.waiting,
       inputs: [{ id: "input-1", question: CANARY, options: [{ id: CANARY, label: CANARY }] }],
