@@ -217,13 +217,15 @@ rust = ["rust/crates/orrery-control/src/judge_status.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plain-rule-judge-session.ts"
-state = "todo"
+state = "ported"
 blob = "8c021b0f7565cf66777ed07842a761ea303a0aa7"
+rust = ["rust/crates/orrery-control/src/plain_rule_judge_session.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plain-rule-judge.ts"
-state = "todo"
+state = "ported"
 blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
+rust = ["rust/crates/orrery-control/src/plain_rule_judge.rs"]
 
 [[source]]
 ts = "packages/daemon/src/standing-preview.ts"
@@ -527,13 +529,15 @@ rust = ["rust/crates/orrery-model/src/permission.rs"]
 
 [[test]]
 ts = "packages/daemon/test/capability-use-authority-337.test.ts"
-state = "todo"
+state = "ported"
 blob = "9944af0da601c93c7ac1c4dbb905d945ccd33877"
+rust = ["rust/crates/orrery-auth/tests/it/capability_use_authority.rs", "rust/crates/orrery-guards/tests/capability_use.rs"]
 
 [[test]]
 ts = "packages/daemon/test/effective-judged-rules-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "fa90db01d81592fc173c212e6e44bdef2bd7e075"
+rust = ["rust/crates/orrery-config/tests/it/effective_judged_rules.rs"]
 
 [[test]]
 ts = "packages/daemon/test/inactive-owned-read-mount-guard.test.ts"
@@ -554,13 +558,15 @@ rust = ["rust/crates/orrery-control/tests/judge_budget.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-disclosure-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "fcead2d452cdf5a079509234370c84ea36677b48"
+rust = ["rust/crates/orrery-auth/tests/it/judge_disclosure.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-secret-grant-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "b282d615e8aff4b4aff9fb41e713a6ef894e222c"
+rust = ["rust/crates/orrery-auth/tests/it/judge_secret_grant.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-status-701.test.ts"
@@ -574,8 +580,9 @@ blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
 
 [[test]]
 ts = "packages/daemon/test/peers-authority-375.test.ts"
-state = "todo"
+state = "ported"
 blob = "aa80172220f57cf53b12c05b0cfe3e845349a947"
+rust = ["rust/crates/orrery-auth/tests/it/peers_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/permission-lifetime-rollback.test.ts"
@@ -585,13 +592,15 @@ rust = ["rust/crates/orrery-guards/tests/rules/permission_lifetime_rollback.rs"]
 
 [[test]]
 ts = "packages/daemon/test/plain-rule-judge-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "b80467784426d0bc28cc8b77d7670c06c2a4194f"
+rust = ["rust/crates/orrery-control/tests/plain_rule_judge.rs"]
 
 [[test]]
 ts = "packages/daemon/test/save-judged-rule-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"
+rust = ["rust/crates/orrery-config/tests/it/save_judged_rule.rs", "rust/crates/orrery-server/tests/it/save_judged_rule.rs"]
 
 [[test]]
 ts = "packages/daemon/test/scoped-permission-bridge.test.ts"

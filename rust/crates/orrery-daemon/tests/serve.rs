@@ -353,6 +353,52 @@ fn admits_nothing_under_a_key_where_nobody_signs_in() {
     daemon.ended();
 }
 
+/// The agent namespace preflight (#1862): one line at the start, on standard error when it failed.
+#[cfg(target_os = "linux")]
+#[test]
+fn says_whether_an_agents_namespaces_can_be_made_only_with_the_docker_images_flag() {
+    const PREFLIGHT: &str = "agent namespace preflight: ";
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let said = |features: &str| {
+        let options = ["--unauthenticated-loopback"];
+        let mut daemon = Daemon::spawn(program(&workspace).args(options).env("ORRERY_INCUBATING", features));
+        let said = std::mem::take(&mut daemon.said);
+        daemon.program.kill().unwrap();
+        let mut error = String::new();
+        daemon
+            .program
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut error)
+            .unwrap();
+        daemon.ended();
+        let out: Vec<String> = said.iter().filter(|line| line.contains(PREFLIGHT)).cloned().collect();
+        let error: Vec<String> = error
+            .lines()
+            .filter(|line| line.contains(PREFLIGHT))
+            .map(str::to_owned)
+            .collect();
+        (out, error)
+    };
+    assert_eq!(said(""), (vec![], vec![]));
+    // Whether this machine lets one be made decides which of the two it is.
+    match said("docker-images") {
+        (out, error) if error.is_empty() => {
+            assert_eq!(out.len(), 1, "{out:?}");
+            assert!(out[0].starts_with(&format!("{PREFLIGHT}passed via ")), "{out:?}");
+        }
+        (out, error) => {
+            assert!(out.is_empty(), "{out:?}");
+            assert_eq!(error.len(), 1, "{error:?}");
+            assert!(
+                error[0].starts_with(&format!("warning: {PREFLIGHT}failed (")),
+                "{error:?}"
+            );
+        }
+    }
+}
+
 /// Before it listens: code 1, and why on standard error.
 #[test]
 fn refuses_what_it_cannot_start_with() {

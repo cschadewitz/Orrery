@@ -8,7 +8,7 @@ pub const LEFT_OUT: &[&str] = &[
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
     "PEERS: peer collaboration",
-    "GUARDS: the agent namespace preflight",
+    "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ use orrery_base::{
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
+use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
@@ -37,6 +38,7 @@ use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
+use crate::judge::judge_sessions;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
@@ -44,7 +46,7 @@ use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
-use crate::proxy_socket::proxy_socket_request;
+use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
 use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
@@ -158,6 +160,12 @@ async fn serve_app(
     let tailnet_client = TailscaleClient::default();
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
+    // Started now so its deadline overlaps start-up.
+    let namespace_preflight =
+        start_namespace_preflight(
+            os::PLATFORM,
+            || probe_agent_sandbox(AgentSandboxProbeOptions::default()),
+        );
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     decide_uses(app, auth_dir.as_ref(), engine.clone())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
@@ -166,6 +174,10 @@ async fn serve_app(
     if let Some(memory) = &memory {
         attach_lifecycle(app, memory);
         memory.serve_steps(app);
+    }
+    // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
+    if let Some(auth_dir) = &auth_dir {
+        judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
     }
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
@@ -295,6 +307,17 @@ async fn serve_app(
     }
     let daemon_records = publish_daemon_lifecycle(app.lifecycle.as_ref(), app.generations.clone(), system_clock());
     announce_listeners(context, &daemon, tailnet_ingress.as_ref());
+    // Whether the namespaces agents' sandboxes start from can be made here, so a container whose seccomp or
+    // AppArmor profile forbids them says so at start. Advisory only: each route still checks its own sandbox
+    // when a session starts and refuses without it.
+    if let Some(preflight) = namespace_preflight {
+        let said = preflight.await;
+        if said.warning {
+            context.err(&format!("warning: {}", said.line));
+        } else {
+            context.out(&said.line);
+        }
+    }
     let served = dashboard.dashboard.as_ref();
     let announced = announce_dashboard(context, &daemon, served, auth_dir.as_ref(), &tailnet_client);
     let dashboard_status = match announced.await {
