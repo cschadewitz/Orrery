@@ -402,7 +402,10 @@ fn executes_the_original_accepted_root_with_the_same_principals_current_authorit
         f.completed().await;
         assert_eq!(f.boot.status(&f.run_id).await, RunStatus::Completed);
         assert_eq!(f.boot.dispatches.failed.get(), 0);
-        assert_eq!(f.boot.orchestrator.list_runs().await.unwrap(), [f.run_id.clone()]);
+        assert_eq!(
+            f.boot.orchestrator.list_runs().await.unwrap(),
+            std::slice::from_ref(&f.run_id)
+        );
         assert_eq!(f.boot.ownership.owner(&f.run_id).unwrap().as_deref(), Some("owner"));
         let events = to_value(&f.boot.events(&f.run_id).await);
         assert_eq!(events[0]["payload"]["actor"]["principalId"], json!("owner"));
