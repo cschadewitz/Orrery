@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::host::AgentHost;
 use super::model::{
-    AgentSelector, AgentSelectorRole, AgentSpec, CapabilitiesConfig, HostSpec, RunOverrides, RunOverridesModel, SecretsConfig,
+    AgentSelector, AgentSelectorRole, AgentSpec, CapabilitiesConfig, HostSpec, RunOverrides, RunOverridesModel,
+    SecretsConfig,
 };
 use super::usage_limits::{AgentUsageLimits, AgentUsageWindow};
 

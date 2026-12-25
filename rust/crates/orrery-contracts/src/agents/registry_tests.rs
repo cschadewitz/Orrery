@@ -8,7 +8,9 @@ use orrery_js::json::{parse, stringify};
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::agents::{AgentProcessHandle, AgentSelectorId, LocalHost, ExecOptions, ExecResult, HostFileSystem, SpawnAgentOptions};
+use crate::agents::{
+    AgentProcessHandle, AgentSelectorId, ExecOptions, ExecResult, HostFileSystem, LocalHost, SpawnAgentOptions,
+};
 
 fn transport_failure() -> OrreryError {
     OrreryError::new(ErrorCode::AgentTransport, "initialize timed out after 30000ms")
