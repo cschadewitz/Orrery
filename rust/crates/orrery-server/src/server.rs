@@ -39,7 +39,7 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, SystemClock, json, system_clock};
+use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, SystemClock, json, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::live_input_notifications::LiveInputChangeSource;
@@ -69,6 +69,7 @@ use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
+use operator_reads::operator_reads;
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -176,6 +177,9 @@ pub struct DaemonHandle {
     pub ingress_socket: Option<String>,
     /// The dashboard's local network listener (#2015), when it is open.
     pub dashboard_lan: Option<DashboardLan>,
+    /// One bounded sweep of the continuations that an earlier daemon left. Each goes on with the sealed
+    /// credential that asked for it, never with a process owner's.
+    pub recover_continuations: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
     running: Rc<Running>,
 }
 
@@ -376,17 +380,17 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
-    let (operator_reads, method_names) = operator_reads::operator_reads(
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
+    sources.operator_reads = operator_reads(
         options.operator,
         &auth,
         &authorizer,
         sources.identity.as_ref(),
         &sources.orrery_version,
+        &table,
     );
-    sources.operator_reads = operator_reads;
-    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
-    let table = LateTable::default();
-    bind_callers(&mut sources, &auth, &authorizer, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let dashboard = dashboard::dashboard_of(
         mount,
@@ -410,7 +414,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
-    operator_reads::name_methods(&method_names, &methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
@@ -531,8 +534,28 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         port,
         ingress_socket,
         dashboard_lan,
+        recover_continuations: recover_continuations(&sources),
         running: Rc::new(running),
     })
+}
+
+fn recover_continuations(sources: &Rc<MethodSources>) -> Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>> {
+    let (model, callers) = sources.continuations()?;
+    let (model, maintenance) = (model.clone(), sources.maintenance.clone());
+    Some(Rc::new(move || {
+        let (model, callers, maintenance) = (model.clone(), callers.clone(), maintenance.clone());
+        Box::pin(async move {
+            // Existing continuations may drain; the full idle fence still refuses timer entry.
+            if let Some(maintenance) = maintenance
+                && maintenance.existing_work_closed()?
+            {
+                return Ok(());
+            }
+            model
+                .recover_batch(async |entry| callers.recovering(&entry).await)
+                .await
+        })
+    }))
 }
 
 /// The dashboard's local network listener (#2015): its own TLS listener, only when the mount resolved one
