@@ -9,7 +9,7 @@ use orrery_base::OrreryError;
 use orrery_base::node_path::{is_absolute, join, resolve};
 use orrery_js::regexp;
 
-use super::minimatch::{Segment, expand_braces};
+use super::minimatch::{Segment, check_length, expand_braces};
 
 fn has_glob(text: &str) -> bool {
     text.contains(['*', '?', '[', '{'])
@@ -56,6 +56,7 @@ const PLATFORM_IGNORES_CASE: bool = cfg!(any(windows, target_os = "macos"));
 /// The segments of a pattern, made cheaper to walk: braces expanded, `.` and `a/..` taken out, and
 /// patterns another one covers dropped.
 fn pattern_parts(pattern: &str, windows: bool) -> Result<Vec<Vec<String>>, OrreryError> {
+    check_length(pattern)?;
     // `windowsPathsNoEscape`: a backslash is a separator on every platform.
     let parts = expand_braces(&pattern.replace('\\', "/"))?
         .iter()
@@ -588,6 +589,8 @@ fn matches_glob_on(path: &str, pattern: &str, windows: bool) -> Result<bool, Orr
     } else {
         path.to_owned()
     };
+    // Every alternative is read before the first is tried: one that is no pattern refuses them all.
+    let mut alternatives = Vec::new();
     for parts in pattern_parts(pattern, windows)? {
         let mut segments = Vec::with_capacity(parts.len());
         for (index, part) in parts.iter().enumerate() {
@@ -598,6 +601,9 @@ fn matches_glob_on(path: &str, pattern: &str, windows: bool) -> Result<bool, Orr
                 Segment::parse(part, PLATFORM_IGNORES_CASE)?
             });
         }
+        alternatives.push(segments);
+    }
+    for mut segments in alternatives {
         let mut file = slash_split(&path, windows);
         while drop_empty_parts(&mut file) | drop_file_parents(&mut file, windows) {}
         if let (Some(own), Some(Segment::Name(drive))) = (file.first(), segments.first_mut())
@@ -682,38 +688,59 @@ fn matches_parts(file: &[String], segments: &[Segment]) -> bool {
             return false;
         }
     }
-    let file = &file[..file.len() - taken];
+    let length = file.len() - taken;
     if first == last {
-        return (taken > 0 || !file.is_empty()) && !file.iter().any(|part| hidden(part));
+        return (taken > 0 || length > 0) && !file[..length].iter().any(|part| hidden(part));
     }
     let bodies: Vec<&[Segment]> = segments[first + 1..last].split(is_globstar).collect();
-    matches_bodies(file, &bodies, taken > 0, 0).unwrap_or(false)
+    let rooms: Vec<usize> = bodies
+        .iter()
+        .scan(0, |before, body| {
+            let room = *before;
+            *before += body.len();
+            Some(room)
+        })
+        .collect();
+    // Node leaves room after a body for the parts of as many bodies from the front as follow it, not for
+    // those that follow it. With bodies of different lengths it looks in too few places, or in too many.
+    let bodies: Vec<Body> = bodies
+        .into_iter()
+        .zip(rooms.into_iter().rev())
+        .map(|(segments, room)| Body {
+            segments,
+            last: length.checked_sub(room + segments.len()),
+        })
+        .collect();
+    matches_bodies(file, 0, &bodies, taken > 0, 0).unwrap_or(false)
+}
+
+/// The segments between two `**`, and the last part of a path where they may begin.
+struct Body<'a> {
+    segments: &'a [Segment],
+    last: Option<usize>,
 }
 
 const MAX_GLOBSTAR_DEPTH: usize = 200;
 
-/// The parts between two `**`. `None`: no match, and none further on either.
-fn matches_bodies(file: &[String], bodies: &[&[Segment]], saw_tail: bool, depth: usize) -> Option<bool> {
-    let Some((body, rest)) = bodies.split_first() else {
-        if file.iter().any(|part| hidden(part)) {
-            return Some(false);
-        }
-        return Some(saw_tail || !file.is_empty());
+/// Whether `bodies` match in turn from the part `from`. `None`: no match, and none further on either.
+fn matches_bodies(file: &[String], from: usize, bodies: &[Body], saw_tail: bool, depth: usize) -> Option<bool> {
+    let Some((Body { segments, last }, rest)) = bodies.split_first() else {
+        // What the segments after the last `**` took is looked at here too.
+        let left = &file[from..];
+        return Some(!left.iter().any(|part| hidden(part)) && (saw_tail || !left.is_empty()));
     };
-    let needed: usize = bodies.iter().map(|body| body.len()).sum();
-    let mut at = 0;
-    while at + needed <= file.len() {
-        let window = &file[at..at + body.len()];
-        if matches_plain(window, body)
+    for at in from..=(*last)? {
+        let next = at + segments.len();
+        let window = file.get(at..next);
+        if window.is_some_and(|window| matches_plain(window, segments))
             && depth < MAX_GLOBSTAR_DEPTH
-            && let found @ (Some(true) | None) = matches_bodies(&file[at + body.len()..], rest, saw_tail, depth + 1)
+            && let found @ (Some(true) | None) = matches_bodies(file, next, rest, saw_tail, depth + 1)
         {
             return found;
         }
         if file.get(at).is_some_and(|part| hidden(part)) {
             return Some(false);
         }
-        at += 1;
     }
     None
 }

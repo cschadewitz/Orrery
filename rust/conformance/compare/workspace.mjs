@@ -153,7 +153,21 @@ function withQuestionsLast(lines) {
 function content(file, text) {
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
   if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
-  return { lines: lines(text) };
+  return document(text) ?? { lines: lines(text) };
+}
+
+/** A whole file that is one indented JSON value: its value, and how it is laid out. */
+function document(text) {
+  if (!/^[[{]\n/.test(text)) return undefined;
+  try {
+    const json = JSON.parse(text);
+    const indented = JSON.stringify(json, null, 2);
+    if (text === indented) return { json, end: "" };
+    if (text === `${indented}\n`) return { json, end: "newline" };
+  } catch {
+    // Not JSON after all: compared line by line.
+  }
+  return undefined;
 }
 
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */

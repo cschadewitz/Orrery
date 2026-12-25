@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use orrery_admission::continuation_admission::ContinuationEntry;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::resources::RunAccessKind;
@@ -150,6 +151,53 @@ impl WorkspaceCallers {
             authorizer: self.callers.authorizer.clone(),
             execution_authority: call.execution_resume_authority.clone(),
         })
+    }
+}
+
+impl WorkspaceCallers {
+    /// The access that a continuation goes on with after a restart: the sealed credential's own, as it
+    /// stands now, and never the process owner's. `None` leaves the continuation where it is.
+    pub async fn recovering(&self, entry: &ContinuationEntry) -> Result<Option<ContinuationAccess>> {
+        let credential_id = entry.actor.as_ref().and_then(|actor| actor.credential_id.clone());
+        let Some(credential_id) = credential_id.filter(|id| !id.is_empty() && entry.workspace_id == self.workspace_id)
+        else {
+            return Ok(None);
+        };
+        let Ok(principal) = self.callers.current(&credential_id) else {
+            return Ok(None);
+        };
+        if principal.id != entry.principal_id
+            || !holds(&principal, Permission::RunsControl)
+            || (entry.command.decision.is_some() && !holds(&principal, Permission::InputsAnswer))
+        {
+            return Ok(None);
+        }
+        let authorizer = &self.callers.authorizer;
+        let runs = &authorizer.runs;
+        if !runs
+            .allows(&principal, &entry.receipt.run_id, RunAccessKind::Act)
+            .await?
+        {
+            return Ok(None);
+        }
+        let (live, principal_id) = (self.callers.live(&credential_id), entry.principal_id.clone());
+        Ok(Some(ContinuationAccess {
+            current: Rc::new(move || {
+                let (current, principal_id) = (live(), principal_id.clone());
+                Box::pin(async move { current.await.and_then(|now| same_principal(now, &principal_id)) })
+            }),
+            workspace_id: self.workspace_id.clone(),
+            execution_authority: Some(authorizer.execution_resume_authority(&principal)),
+            authorizer: authorizer.clone(),
+        }))
+    }
+}
+
+fn same_principal(principal: Principal, id: &str) -> Result<Principal> {
+    if principal.id == id {
+        Ok(principal)
+    } else {
+        Err(auth_invalid())
     }
 }
 

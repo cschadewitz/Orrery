@@ -9,12 +9,17 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_auth::method::{DraftInstance, params_of};
 use orrery_base::{FakeClock, Json, LocalBoxFuture, OrreryError, Result, Work, json};
+use orrery_config::template_authoring::TemplateAuthoringOptions;
 use orrery_config::workflow_drafts::{DraftRevision, DryRunSource, WorkflowDraftOptions};
-use orrery_config::{Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, WorkflowDraftService};
+use orrery_config::{
+    Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, TemplateAuthoringService, WorkflowDraftService,
+};
 use orrery_core::workflow::ValidationContext;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_js::string::len;
+use orrery_js::{date, regexp};
 use orrery_model::AgentSelector;
+use orrery_protocol::generated::templates::{Identity, TEMPLATE_METHOD_CONTRACTS};
 use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{ConfigApplyParams, ConfigApplyResult, ConfigGetResult, ProtocolFault};
 use orrery_sys::crypto::sha256_hex;
@@ -44,6 +49,7 @@ pub struct Stage {
     model: Rc<ConfigModel>,
     host: RefCell<Json>,
     drafts: OnceCell<WorkflowDraftService>,
+    templates: OnceCell<TemplateAuthoringService>,
     log: RefCell<Vec<Json>>,
     counts: RefCell<HashMap<String, usize>>,
     seen: RefCell<Tree>,
@@ -56,7 +62,12 @@ async fn play(script: Json) -> Json {
     if script.get("outside").is_some() {
         out["outside"] = tree(&stage.beside).into_iter().collect();
     }
-    stage.shown(&out)
+    if script["numbered"] == true {
+        let numbers = Numbers::of(&out);
+        let shown = shown(&out, &|text| numbers.replaced(&stage.unnamed(text)));
+        return once(&shown, &mut Vec::new());
+    }
+    shown(&out, &|text| stage.unnamed(text))
 }
 
 /// The folders of a script and the services over them, before its first step.
@@ -81,6 +92,7 @@ pub async fn set_up(script: &Json) -> (TempWorkspace, Rc<Stage>) {
         clock,
         host: RefCell::new(script.get("host").cloned().unwrap_or_else(|| json!({}))),
         drafts: OnceCell::new(),
+        templates: OnceCell::new(),
         log: RefCell::default(),
         counts: RefCell::default(),
         seen: RefCell::default(),
@@ -92,6 +104,11 @@ pub async fn set_up(script: &Json) -> (TempWorkspace, Rc<Stage>) {
         clock: stage.clock.clone(),
     });
     assert!(stage.drafts.set(drafts).is_ok());
+    let templates = TemplateAuthoringService::new(TemplateAuthoringOptions {
+        base_dir: stage.dir.clone(),
+        host: Rc::new(Host(stage.clone())),
+    });
+    assert!(stage.templates.set(templates).is_ok());
     stage.put(&stage.beside, script.get("outside"));
     stage.put(&stage.dir, script.get("files"));
     *stage.seen.borrow_mut() = tree(&stage.dir);
@@ -100,6 +117,36 @@ pub async fn set_up(script: &Json) -> (TempWorkspace, Rc<Stage>) {
 
 fn list(steps: &Json) -> Vec<Json> {
     steps.as_array().cloned().unwrap_or_default()
+}
+
+/// A step that is played many times, as so many steps: all but the last are played `again`.
+fn often(mut step: Json) -> Vec<Json> {
+    let Some(times) = step.as_object_mut().expect("a step").remove("times") else {
+        return vec![step];
+    };
+    let text = stringify(&step);
+    let times = times.as_u64().expect("a count");
+    let played = (0..times).map(|at| {
+        let mut step = orrery_js::json::parse(&text.replace("<count>", &at.to_string())).expect("a step");
+        step["again"] = (at + 1 < times).into();
+        step
+    });
+    played.collect()
+}
+
+/// A text that is written as it is, as `{ repeat, times }`, or as `{ join }` of parts; `None` for no text.
+fn text_of(value: &Json, told: &impl Fn(&str) -> String) -> Option<String> {
+    if let Json::String(text) = value {
+        return Some(told(text));
+    }
+    if let Some(times) = value.get("times") {
+        let times = times.as_u64().expect("a count");
+        return Some(value["repeat"].as_str().expect("a text").repeat(times as usize));
+    }
+    list(value.get("join")?)
+        .iter()
+        .map(|part| text_of(part, told))
+        .collect()
 }
 
 impl Stage {
@@ -119,8 +166,11 @@ impl Stage {
                 continue;
             }
             fs::create_dir_all(at.parent().expect("a folder")).expect("folders");
+            if let Some(text) = text_of(content, &|text| self.named(text)) {
+                fs::write(&at, text).expect("a file");
+                continue;
+            }
             match content {
-                Json::String(text) => fs::write(&at, self.named(text)).expect("a file"),
                 folder if folder.get("folder").is_some() => fs::create_dir_all(&at).expect("a folder"),
                 link => link_to(&self.named(link["link"].as_str().expect("a target")), &at),
             }
@@ -184,18 +234,18 @@ impl Stage {
         match value {
             Json::String(text) => match text.strip_prefix('<').and_then(|text| text.strip_suffix('>')) {
                 Some(reference) if reference.contains('.') => {
-                    let (call, field) = reference.split_once('.').expect("a reference");
+                    let (call, path) = reference.split_once('.').expect("a reference");
                     let last = self.last.borrow();
                     last.get(call)
-                        .and_then(|last| last.get(field))
+                        .and_then(|last| referred(last, path))
                         .cloned()
                         .unwrap_or_default()
                 }
                 _ => self.named(text).into(),
             },
             Json::Array(items) => items.iter().map(|item| self.resolved(item)).collect(),
-            Json::Object(map) => match map.get("times").and_then(Json::as_u64) {
-                Some(times) => map["repeat"].as_str().expect("a text").repeat(times as usize).into(),
+            Json::Object(map) => match text_of(value, &|text| read(&self.resolved(&text.into()))) {
+                Some(text) => text.into(),
                 None => map
                     .iter()
                     .map(|(key, value)| (key.clone(), self.resolved(value)))
@@ -211,7 +261,7 @@ impl Stage {
     pub fn played(self: Rc<Self>, steps: Vec<Json>, inside: bool) -> LocalBoxFuture<'static, Vec<Json>> {
         Box::pin(async move {
             let mut out = Vec::new();
-            for step in steps {
+            for step in steps.into_iter().flat_map(often) {
                 self.clock.advance(1000);
                 if step.get("files").is_some() {
                     self.put(&self.dir, step.get("files"));
@@ -228,7 +278,9 @@ impl Stage {
                 let mut entry = json!({ "call": name });
                 match self.clone().call(name, &step).await {
                     Ok(result) => {
-                        self.last.borrow_mut().insert(name.to_owned(), result.clone());
+                        let method = name.strip_prefix("templates.").unwrap_or(name);
+                        let kept = step.get("keep").and_then(Json::as_str).unwrap_or(method);
+                        self.last.borrow_mut().insert(kept.to_owned(), result.clone());
                         entry["result"] = result;
                     }
                     Err(error) => entry["error"] = failure(&error),
@@ -239,7 +291,7 @@ impl Stage {
                 // A step inside a call is told of where it happened.
                 if inside {
                     self.note(entry);
-                } else {
+                } else if step["again"] != true {
                     out.push(entry);
                 }
             }
@@ -251,6 +303,10 @@ impl Stage {
     pub async fn call(self: Rc<Self>, name: &str, step: &Json) -> Result<Json> {
         let on = step.get("on");
         let mut params = self.resolved(step.get("params").unwrap_or(&json!({})));
+        if name.starts_with("templates.") {
+            params = params_of(&TEMPLATE_METHOD_CONTRACTS, name).parse(&params)?;
+            return self.call_templates(name, &params, on).await;
+        }
         if name != "dryRun" {
             params = params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, &format!("workflowDrafts.{name}")).parse(&params)?;
         }
@@ -307,6 +363,31 @@ impl Stage {
         }
     }
 
+    async fn call_templates(self: Rc<Self>, name: &str, params: &Json, on: Option<&On>) -> Result<Json> {
+        let templates = self.templates.get().expect("the service");
+        let check = self.check("authorize", on);
+        match name {
+            "templates.get" => told(templates.read(target(), check).await),
+            "templates.validate" => told(templates.validate(read(params), check).await),
+            "templates.preview" => told(templates.preview(read(params), check).await),
+            "templates.variant" => told(templates.variant(read(params), check).await),
+            "templates.create" => told(templates.create(read(params), check).await),
+            "templates.save" => {
+                let (candidate, revision) = (read(&params["candidate"]), read(&params["candidateRevision"]));
+                told(templates.save(candidate, revision, check).await)
+            }
+            "templates.delete" => told(templates.remove(read(params), check).await),
+            "templates.rename" => told(templates.rename(read(params), check).await),
+            "templates.publish" => told(templates.publish(read(params), check).await),
+            "templates.assign" => told(templates.assign(read(params), check).await),
+            "templates.history" => {
+                let (key, target) = (read(&params["key"]), read(&params["target"]));
+                told(templates.history(key, target, check).await)
+            }
+            other => panic!("no call {other}"),
+        }
+    }
+
     /// A dry run's first half, for casey.
     pub async fn dry_run_source(self: &Rc<Self>, workflow_id: &str, expected_revision: i64) -> Result<DryRunSource> {
         let caller = DraftCaller {
@@ -342,25 +423,113 @@ impl Stage {
         })
     }
 
-    /// As it is recorded, with the folders' names for their paths and hashes for long texts.
-    fn shown(&self, value: &Json) -> Json {
-        let unnamed = |text: &str| text.replace(&self.dir, "<dir>").replace(&self.beside, "<outside>");
+    /// A text with the folders' names for their paths.
+    fn unnamed(&self, text: &str) -> String {
+        text.replace(&self.dir, "<dir>").replace(&self.beside, "<outside>")
+    }
+}
+
+/// The workspace and daemon that templates are asked for.
+pub fn target() -> Identity {
+    Identity {
+        workspace_id: "workspace".to_owned(),
+        instance_id: "instance".to_owned(),
+    }
+}
+
+/// What a reference names in an answer: `field.list:id.field`, by the item's id or nodeId.
+fn referred<'a>(answer: &'a Json, path: &str) -> Option<&'a Json> {
+    path.split('.').try_fold(answer, |at, part| {
+        let Some((list, id)) = part.split_once(':') else {
+            return at.get(part);
+        };
+        let named = |item: &&Json| {
+            item.get("id")
+                .or_else(|| item.get("nodeId"))
+                .is_some_and(|named| named == id)
+        };
+        at.get(list)?.as_array()?.iter().find(named)
+    })
+}
+
+/// As it is recorded, with hashes for long texts.
+fn shown(value: &Json, told: &impl Fn(&str) -> String) -> Json {
+    match value {
+        Json::String(text) => {
+            let text = told(text);
+            if len(&text) > LONG {
+                format!("sha256:{}", sha256_hex(&text)).into()
+            } else {
+                text.into()
+            }
+        }
+        Json::Array(items) => items.iter().map(|item| shown(item, told)).collect(),
+        Json::Object(map) => map.iter().map(|(key, value)| (told(key), shown(value, told))).collect(),
+        other => other.clone(),
+    }
+}
+
+/// A template catalog that was already written down is only counted: `catalog 1` is the first one.
+fn once(value: &Json, catalogs: &mut Vec<Json>) -> Json {
+    match value {
+        Json::Array(items) => items.iter().map(|item| once(item, catalogs)).collect(),
+        Json::Object(map) => {
+            if map.contains_key("catalogRevision") && map.contains_key("assets") {
+                if let Some(at) = catalogs.iter().position(|catalog| catalog == value) {
+                    return format!("catalog {}", at + 1).into();
+                }
+                catalogs.push(value.clone());
+            }
+            map.iter()
+                .map(|(key, value)| (key.clone(), once(value, catalogs)))
+                .collect()
+        }
+        other => other.clone(),
+    }
+}
+
+/// Digests by their number in the order they are found, with an object's fields sorted.
+#[derive(Default)]
+struct Numbers(HashMap<String, usize>);
+
+impl Numbers {
+    fn of(value: &Json) -> Self {
+        let mut numbers = Self::default();
+        numbers.find(value);
+        numbers
+    }
+
+    fn find(&mut self, value: &Json) {
         match value {
-            Json::String(text) => {
-                let text = unnamed(text);
-                if len(&text) > LONG {
-                    format!("sha256:{}", sha256_hex(&text)).into()
-                } else {
-                    text.into()
+            Json::String(text) => self.find_in(text),
+            Json::Array(items) => items.iter().for_each(|item| self.find(item)),
+            Json::Object(map) => {
+                let fields: BTreeMap<_, _> = map.iter().collect();
+                for (key, value) in fields {
+                    self.find_in(key);
+                    self.find(value);
                 }
             }
-            Json::Array(items) => items.iter().map(|item| self.shown(item)).collect(),
-            Json::Object(map) => map
-                .iter()
-                .map(|(key, value)| (unnamed(key), self.shown(value)))
-                .collect(),
-            other => other.clone(),
+            _ => {}
         }
+    }
+
+    fn find_in(&mut self, text: &str) {
+        for digest in regexp!(r"\b[0-9a-f]{64}\b", "g").match_all(text) {
+            let next = self.0.len() + 1;
+            self.0.entry(digest.text().to_owned()).or_insert(next);
+        }
+    }
+
+    /// With numbers for the digests, and `<now>` for a time of now.
+    fn replaced(&self, text: &str) -> String {
+        const HOUR: f64 = 3_600_000.0;
+        let text = regexp!(r"\b[0-9a-f]{64}\b", "g").replace_with(text, |digest| format!("#{}", self.0[digest.text()]));
+        regexp!(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", "g").replace_with(&text, |time| {
+            let time = time.text();
+            let recent = date::parse(time).is_some_and(|at| (date::now() as f64 - at as f64).abs() < HOUR);
+            if recent { "<now>".to_owned() } else { time.to_owned() }
+        })
     }
 }
 
@@ -516,7 +685,7 @@ impl ConfigHost for Host {
             view.generation = Some(read(&json!({
                 "savedRevision": view.config.revision,
                 "activeRevision": view.config.revision,
-                "activeGeneration": GENERATION,
+                "activeGeneration": self.says("generation").unwrap_or_else(|| GENERATION.into()),
                 "state": "active",
                 "restartRequired": [],
             })));

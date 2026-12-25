@@ -1,0 +1,20 @@
+{"case":"1","input":"completion: { maxAttempts: 3 }","output":3}
+{"case":"2","input":"completion: { maxAttempts: 2.5 }","output":3}
+{"case":"3","input":"completion: { maxAttempts: '3' }","output":3}
+{"case":"4","input":"completion: { maxAttempts: ' 2.1 ' }","output":3}
+{"case":"5","input":"completion: { maxAttempts: 'x' }","output":1}
+{"case":"6","input":"completion: { maxAttempts: '' }","output":1}
+{"case":"7","input":"completion: { maxAttempts: 0 }","output":1}
+{"case":"8","input":"completion: { maxAttempts: -1 }","output":1}
+{"case":"9","input":"completion: { maxAttempts: 1e30 }","output":9}
+{"case":"10","input":"completion: { maxAttempts: true }","output":1}
+{"case":"11","input":"completion: { maxAttempts: null }","output":1}
+{"case":"12","input":"completion: { maxAttempts: .inf }","output":9}
+{"case":"13","input":"completion: { maxAttempts: .nan }","output":1}
+{"case":"14","input":"completion: { maxAttempts: {} }","output":1}
+{"case":"15","input":"completion: { maxAttempts: 5 }, maxAttempts: 2","output":2}
+{"case":"16","input":"completion: { maxAttempts: 5 }, maxAttempts: null","error":{"name":"OrreryError","code":"WORKFLOW_INVALID","message":"<inline> does not match the workflow schema","details":{"issues":[{"path":"nodes.s","message":"Invalid input"}]}}}
+{"case":"17","input":"completion: {}","output":1}
+{"case":"18","input":"completion: null","output":1}
+{"case":"19","input":"completion: 4","output":1}
+{"case":"20","input":"other: 1","output":1}

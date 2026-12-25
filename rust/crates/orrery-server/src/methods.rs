@@ -11,6 +11,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod input_revisions;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -19,6 +20,7 @@ mod reads;
 mod remotes;
 mod row;
 mod secrets;
+mod triggers;
 mod ui;
 
 use std::rc::Rc;
@@ -33,6 +35,7 @@ use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::Maintenance;
 use orrery_control::operator_commands::OperatorCommandModel;
 use orrery_control::operator_mutations::OperatorMutationComposition;
+use orrery_control::plan_control::PlanControlModel;
 use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
@@ -40,6 +43,7 @@ use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
+use orrery_protocol::generated::operator_reads::OPERATOR_METHODS;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
@@ -56,17 +60,26 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_store::PlanJournal;
+use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::triggers_control::TriggersControl;
+use orrery_triggers::triggers_model::TriggersModel;
 use orrery_ui::data::UiDataMethodsOptions;
 use orrery_ui::memory_methods::memory_methods;
 use orrery_ui::memory_model::MemoryModel;
+use orrery_ui::peers_methods::{PeerSteer, PeersMethodSources, peers_methods};
+use orrery_ui::peers_model::PeersModel;
+use orrery_ui::peers_principal::PrincipalPeersModel;
 use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use input_revisions::InputRevisions;
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
+pub use triggers::TriggerSources;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -92,8 +105,15 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// What `inputs.list` says of revision actions, and to whom. The server makes it, only for a daemon
+    /// with token authentication.
+    pub input_revisions: Option<Rc<InputRevisions>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
+    /// The plan's writes (`plan.write`). Absent on a read-only daemon, as `control` is.
+    pub plan_control: Option<Rc<PlanControlModel>>,
+    /// The plan journal, whose entries become `plan.changed`: `planSource` in the TypeScript.
+    pub plan_changes: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
@@ -144,12 +164,26 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// Peer collaboration's operator reads (#377), present only while the experimental `peer-collaboration`
+    /// flag is on and the daemon has a peer service. The cancel also needs `control`.
+    pub peers: Option<PeersModel>,
+    /// `peers.steer` (#1854), an operator's guidance into a step's running turn. Beside `peers` only.
+    pub peer_steer: Option<PeerSteer>,
+    /// A coordinator thread as a principal participant (#1890). Beside `peers` only, with both flags on.
+    pub principal_peers: Option<PrincipalPeersModel>,
     /// A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on and the
     /// daemon stores views. The server makes it from `DaemonOptions::ui_views`.
     pub ui: Option<UiViewService>,
     /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
     /// per-principal rate limit, and the guarded table each binding is read through as the caller.
     pub ui_data: Option<Rc<UiDataMethodsOptions>>,
+    /// Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired:
+    /// [`TriggerSources::mount`] fills this in, and the two below.
+    pub triggers: Option<Rc<TriggersModel>>,
+    /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
+    pub intake: Option<Rc<IntakeModel>>,
+    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    pub triggers_control: Option<Rc<TriggersControl>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -177,7 +211,10 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            input_revisions: None,
             plans: None,
+            plan_control: None,
+            plan_changes: None,
             secrets: None,
             remotes: None,
             control: None,
@@ -197,8 +234,14 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            peers: None,
+            peer_steer: None,
+            principal_peers: None,
             ui: None,
             ui_data: None,
+            triggers: None,
+            intake: None,
+            triggers_control: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
@@ -208,7 +251,7 @@ impl MethodSources {
     }
 
     /// The callers of the models that admit work. `None` without token authentication or a workspace.
-    fn submitting(&self) -> Option<WorkspaceCallers> {
+    pub(crate) fn submitting(&self) -> Option<WorkspaceCallers> {
         Some(WorkspaceCallers {
             callers: self.callers.clone()?,
             workspace_id: self.submission_workspace_id.clone().filter(|id| !id.is_empty())?,
@@ -219,7 +262,7 @@ impl MethodSources {
         self.admission_retries.as_ref().zip(self.submitting())
     }
 
-    fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
+    pub(crate) fn continuations(&self) -> Option<(&Rc<ContinuationAdmissionModel>, WorkspaceCallers)> {
         self.continuation_admissions.as_ref().zip(self.submitting())
     }
 
@@ -246,6 +289,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         remotes::add(&mut table, model);
     }
     ui::add(&mut table, sources);
+    if let Some(model) = &sources.memory {
+        table.extend(memory_methods(model, sources.control.is_some()));
+    }
+    if let Some(model) = &sources.peers {
+        table.extend(peers_methods(PeersMethodSources {
+            peers: model.clone(),
+            control: sources.control.is_some(),
+            steer: sources.peer_steer.clone(),
+            principals: sources.principal_peers.clone(),
+        }));
+    }
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {
@@ -253,9 +307,6 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(dashboard) = &sources.dashboard {
         table.extend(dashboard.clone());
-    }
-    if let Some(memory) = &sources.memory {
-        table.extend(memory_methods(memory, sources.control.is_some()));
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
@@ -271,6 +322,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
+    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }
@@ -307,6 +359,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
             inputs.validate_inputs(params).await
         });
     }
+    if let Some(model) = &sources.plan_control {
+        plan::add_control(&mut table, model);
+    }
     if let Some(model) = &sources.agents {
         agents::add(&mut table, model);
     }
@@ -314,6 +369,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         config::add(&mut table, model, sources);
     }
     table.extend(operator::mutations(sources));
+    table.extend(operator::sessions(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -428,14 +484,13 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
             )
     };
     let control = sources.control.is_some();
-    let named = |names: Vec<String>| names.into_iter().filter_map(|name| capability(&name));
-    let operator = named(operator::mutations(sources).into_keys().collect()).chain(named(
-        sources
-            .operator_reads
-            .iter()
-            .flat_map(|reads| reads.methods.iter().map(|name| (*name).to_owned()))
-            .collect(),
-    ));
+    let mounted = |name: &&str| {
+        let reads = sources.operator_reads.as_ref();
+        reads.is_some_and(|reads| reads.methods.contains(name))
+    };
+    let commands = operator::mutations(sources);
+    let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
+    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
     let admits = control && sources.admissions().is_some();
     let continues = sources.continuations().is_some();
     let live = (sources.control.as_ref()).is_some_and(|control| control.supports_live_inputs());

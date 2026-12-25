@@ -363,6 +363,9 @@ impl Protected {
             // The shared permission API accepts free-form metadata, even though the current scoped
             // producer uses fixed text. Neither strings nor UUID-shaped caller refs are disclosure
             // authority. Keep their original values in the encrypted payload.
+            //
+            // Where hiding a secret leaves an event its schema refuses, nothing is written. TypeScript
+            // writes it, and no reader can read that run again.
             if scoped.is_some() {
                 let redactor = Redactor::new(&inputs.secrets);
                 let public = redactor.value(&js::to_value(&metadata.payload), false);

@@ -35,8 +35,9 @@ blob = "ef7ddd67a6bb8e2b5cc1114f70d1908b1ff22637"
 
 [[source]]
 ts = "packages/testing/src/bare-remote.ts"
-state = "todo"
+state = "ported"
 blob = "f56c0aafb2e1ade0a41e4d89ad30f62f5e5fe353"
+rust = ["rust/crates/orrery-testkit/src/bare_remote.rs"]
 
 [[source]]
 ts = "packages/testing/src/child-bundle.ts"
@@ -50,8 +51,9 @@ blob = "b63fcd5dc2bc3b302c6ce6830b2a64e31a4a3dea"
 
 [[source]]
 ts = "packages/testing/src/fake-github.ts"
-state = "todo"
+state = "ported"
 blob = "f49f20aab9bda1eef2ce6c28fde3d37d52982d3d"
+rust = ["rust/crates/orrery-testkit/src/fake_github.rs", "rust/crates/orrery-testkit/src/fake_github/answers.rs", "rust/crates/orrery-testkit/src/fake_github/serve.rs"]
 
 [[source]]
 ts = "packages/testing/src/five-agents.ts"
@@ -273,8 +275,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/config.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-driver-1154.test.ts"
-state = "todo"
+state = "ported"
 blob = "8d4473e0be81f1c3aec8175a44184d674c7f2471"
+rust = ["rust/crates/orrery-codex/src/codex_app_server/tests.rs", "rust/crates/orrery-daemon/src/session_factory/tests.rs", "rust/crates/orrery-model/tests/codex_app_server_driver_1154.rs", "rust/crates/orrery-acp/tests/it/codex_app_server_driver_1154.rs", "rust/crates/orrery-delegation/tests/it/codex_app_server_driver_1154.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts"
@@ -285,9 +288,9 @@ note = "Runs against the TypeScript gate: no run reaches codex-exec-gate.ts, so 
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-1154.test.ts"
-state = "todo"
+state = "ported"
 blob = "302d5e6928b887b431d50ccdaa891ff7d3f1e144"
-note = "Ported but for the case with the orchestrator's own options, in rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs."
+rust = ["rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-real-1154.test.ts"
@@ -316,8 +319,9 @@ rust = ["rust/crates/orrery-daemon/tests/codex/image.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-installed-evidence-1165.test.ts"
-state = "todo"
+state = "ported"
 blob = "ea3e5c91706f1a74cbd2b9c82b6f8e4be5b1f8e6"
+rust = ["rust/crates/orrery-daemon/tests/codex/installed_evidence.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-mcp-real-1163.test.ts"
@@ -376,13 +380,15 @@ note = "CodexThreadPolicy has no value for untrusted, so the case that refuses s
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-wire-1165.test.ts"
-state = "todo"
+state = "ported"
 blob = "71737233e8f17590eae6b2eb9ca827b7346e06ad"
+rust = ["rust/crates/orrery-daemon/tests/codex/wire.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-wire.ts"
-state = "todo"
+state = "ported"
 blob = "c2da44b02d389443d1df757011d867ca9659b6cf"
+rust = ["rust/crates/orrery-daemon/tests/codex/support/wire.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-exec-gate-acceptance-1026.test.ts"
@@ -1070,8 +1076,9 @@ blob = "a58cd8afb1cdd1f2e74ab63c8f9efa2be6aeec19"
 
 [[test]]
 ts = "packages/cli/test/proxy-socket-request-1863.test.ts"
-state = "todo"
+state = "ported"
 blob = "8f04e43299d92bb7d8306a85a49bdbdba32c1e9e"
+rust = ["rust/crates/orrery-daemon/src/proxy_socket.rs"]
 
 [[test]]
 ts = "packages/cli/test/recovery-files-restore-1139.test.ts"
@@ -1267,8 +1274,9 @@ blob = "c7f90843609c3b07b47c05ef2cf7ec7cf277cef8"
 
 [[test]]
 ts = "packages/testing/test/bare-remote.test.ts"
-state = "todo"
+state = "ported"
 blob = "ebadda41d63fbe6a943f95692ab62cac02c46b6e"
+rust = ["rust/crates/orrery-testkit/tests/bare_remote.rs"]
 
 [[test]]
 ts = "packages/testing/test/coordinator-injection-1896.test.ts"
@@ -1277,8 +1285,9 @@ blob = "3b94c078d7248f3cb9d3902546feeb04a7fda48c"
 
 [[test]]
 ts = "packages/testing/test/fake-github.test.ts"
-state = "todo"
+state = "ported"
 blob = "517bd5286f41f2af144d6b49338b16e5fedbc949"
+rust = ["rust/crates/orrery-testkit/tests/fake_github.rs"]
 
 [[test]]
 ts = "packages/testing/test/fake-peer-service.test.ts"

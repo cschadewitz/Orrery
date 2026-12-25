@@ -44,13 +44,14 @@
 //! while a command runs; a caller digests it again afterwards, which shows a lasting change only.
 //! Linux with bubblewrap only. Experimental, not a certified guard.
 
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
-use orrery_base::{AbortReason, AbortSignal, ErrorCode, ExecFile, OrreryError, Result, node_path};
+use orrery_base::{AbortReason, AbortSignal, ErrorCode, ExecFile, NodeResult, OrreryError, Result, node_path};
 use orrery_guards::codex_exec_isolation::system_bubblewrap;
 use orrery_js::{buffer, regexp, string};
 use orrery_model::generated::{FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS};
@@ -60,7 +61,7 @@ use orrery_sys::spawn::{ChildStream, SpawnOptions, spawn};
 use serde_json::json;
 use sha2::Digest;
 
-use crate::publish::git_publisher::read_prefix;
+use crate::publish::git_publisher::{own_path, read_prefix};
 
 #[cfg(test)]
 mod tests;
@@ -253,6 +254,9 @@ fn walk(dir: &str) -> Result<IndexMap<String, Walked>> {
         } else {
             node_path::join(&[dir, &rel])
         })? {
+            let name = name
+                .into_string()
+                .map_err(|_| refuse("the work directory holds a name that is not UTF-8"))?;
             let path = if rel.is_empty() { name } else { format!("{rel}/{name}") };
             let full = node_path::join(&[dir, &path]);
             let info = fs::sync::lstat(&full).map_err(OrreryError::foreign)?;
@@ -274,7 +278,7 @@ fn walk(dir: &str) -> Result<IndexMap<String, Walked>> {
                     size: info.size,
                 }
             } else if info.is_symbolic_link() {
-                let target = std::fs::read_link(&full).map_err(OrreryError::foreign)?;
+                let target = std::fs::read_link(&full).node("readlink", &full)?;
                 let target = target.into_os_string().into_encoded_bytes();
                 Walked {
                     r#type: EntryType::Link,
@@ -293,14 +297,10 @@ fn walk(dir: &str) -> Result<IndexMap<String, Walked>> {
 }
 
 /// The names in a directory, in the order Node lists them.
-fn names_in(dir: &str) -> Result<Vec<String>> {
+fn names_in(dir: &str) -> Result<Vec<OsString>> {
     let mut names = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(OrreryError::foreign)? {
-        let name = entry.map_err(OrreryError::foreign)?.file_name();
-        names.push(
-            name.into_string()
-                .map_err(|_| refuse("the work directory holds a name that is not UTF-8"))?,
-        );
+    for entry in std::fs::read_dir(dir).node("scandir", dir)? {
+        names.push(entry.node("scandir", dir)?.file_name());
     }
     names.sort_unstable();
     Ok(names)
@@ -318,10 +318,10 @@ fn hash_of<D: Digest>(entry: &Walked, header: &str) -> Result<String> {
             hash.update(target);
         }
         Content::File(path) => {
-            let mut file = File::open(path).map_err(OrreryError::foreign)?;
+            let mut file = File::open(path).node("open", path)?;
             let mut chunk = vec![0; 64 * 1024];
             loop {
-                let read = file.read(&mut chunk).map_err(OrreryError::foreign)?;
+                let read = file.read(&mut chunk).node_call("read")?;
                 if read == 0 {
                     break;
                 }
@@ -414,12 +414,9 @@ pub async fn digest_feedback_work(dir: &str) -> Result<String> {
 
 /// The environment a verify command runs with, and nothing else of the daemon's.
 pub fn feedback_isolated_env() -> Vec<(String, String)> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    let path = if path.is_empty() {
-        "/usr/local/bin:/usr/bin:/bin".to_owned()
-    } else {
-        path
-    };
+    let path = own_path()
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".to_owned());
     vec![
         ("PATH".to_owned(), path),
         ("HOME".to_owned(), SCRATCH_HOME.to_owned()),

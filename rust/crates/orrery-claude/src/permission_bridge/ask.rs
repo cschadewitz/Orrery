@@ -97,7 +97,9 @@ impl ClaudeSdkPermissionBridge {
             Ok(answer) => answer,
             Err(error) => {
                 let message = "Orrery could not answer a Claude permission ask; denying it";
-                self.o.logger.warn(message, json!({ "error": error.code().as_str() }));
+                self.o
+                    .logger
+                    .warn(message, json!({ "error": error.name().unwrap_or("unknown") }));
                 denied(text_of(context.get("toolUseID")).unwrap_or_default(), denials::FAILED)
             }
         }

@@ -19,7 +19,9 @@ use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, Subscription, Work, carry, json, spawn};
 use orrery_js::json::{from_value, to_value};
 use orrery_model::MutationActor;
-use orrery_model::admission_retry::{RetryAuthority, RetryLookup, RetryOperationKind, RetryOptions, RetryResult};
+use orrery_model::admission_retry::{
+    RetryAuthority, RetryLookup, RetryOperationKind, RetryOptions, RetryResult, serialize_in_journal_order,
+};
 use orrery_model::submission::{
     DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult, RunAdmissionVerifier, SubmissionAuthority,
 };
@@ -235,7 +237,14 @@ impl RetryAuthority for SubmissionCaller {
     }
 
     async fn authorize(&self, command: &Json) -> Result<()> {
-        let command = from_value(command.clone()).map_err(OrreryError::foreign)?;
+        let mut command = command.clone();
+        // A compacted claim (#399) keeps only the fields that grants are about, not the Request's text.
+        if let Some(fields) = command.as_object_mut() {
+            for text in ["title", "body"] {
+                fields.entry(text).or_insert_with(|| "".into());
+            }
+        }
+        let command = from_value(command).map_err(OrreryError::foreign)?;
         self.0.authorize(&command).await
     }
 }
@@ -257,7 +266,7 @@ pub struct AdmissionRetryOptions {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Admitted {
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "serialize_in_journal_order")]
     pub result: DirectAdmissionResult,
     pub operation_id: String,
 }

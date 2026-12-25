@@ -143,23 +143,27 @@ rust = ["rust/crates/orrery-triggers/src/kepler.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-retry-multiprocess/compiled-worker.ts"
-state = "todo"
+state = "ported"
 blob = "d5ea3f46f062d176c9bb7e68f19cd1880c54a4f7"
+rust = ["rust/crates/orrery-admission/tests/submission/retry_processes.rs", "rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-retry-multiprocess/fixture.ts"
-state = "todo"
+state = "ported"
 blob = "a170fdb244dcd8c322bef6955b39dc6abe231e3a"
+rust = ["rust/crates/orrery-admission/tests/submission/retry_processes.rs", "rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-retry-multiprocess/harness.ts"
-state = "todo"
+state = "ported"
 blob = "e5f8c87c9043ee0c3fadb57eefcc2ca931a63714"
+rust = ["rust/crates/orrery-admission/tests/submission/retry_processes.rs", "rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/admission-retry-multiprocess/worker.ts"
-state = "todo"
+state = "ported"
 blob = "94ba0c0afe002f39c91a0f45572c0fc18012fca8"
+rust = ["rust/crates/orrery-admission/tests/submission/retry_processes.rs", "rust/crates/orrery-admission/tests/it/admission_retry_multiprocess.rs"]
 
 [[test]]
 ts = "packages/engine/test/agent-health.e2e.test.ts"
@@ -175,8 +179,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/agent_question.rs"]
 
 [[test]]
 ts = "packages/engine/test/agent-reports-1182.test.ts"
-state = "todo"
+state = "ported"
 blob = "676fe94d36bfe6cc52bfba652cf89dd48642809d"
+rust = ["rust/crates/orrery-engine/tests/engine/agent_reports.rs", "rust/crates/orrery-hooks/tests/telemetry/agent_reports.rs"]
 
 [[test]]
 ts = "packages/engine/test/agent-vars.e2e.test.ts"
@@ -222,13 +227,15 @@ rust = ["rust/crates/orrery-engine/tests/engine/cancel_guard_474.rs"]
 
 [[test]]
 ts = "packages/engine/test/child-command.ts"
-state = "todo"
+state = "not-needed"
 blob = "77666a3fcb91bc652af5c4082c013ef39e5f684c"
+note = "how a TypeScript test starts another TypeScript file: a Rust test starts its own program again"
 
 [[test]]
 ts = "packages/engine/test/claude-audit-trail-1145.test.ts"
-state = "todo"
+state = "ported"
 blob = "2ae7b3ee0906b8ec21c834d11979a4910400f57b"
+rust = ["rust/crates/orrery-engine/tests/engine/claude_audit_trail.rs", "rust/crates/orrery-hooks/tests/telemetry/agent_reports.rs"]
 
 [[test]]
 ts = "packages/engine/test/claude-sdk-fork-1140.test.ts"
@@ -567,14 +574,15 @@ rust = ["rust/crates/orrery-engine/tests/engine/protected_execution_boundaries.r
 
 [[test]]
 ts = "packages/engine/test/protected-execution-inputs.test.ts"
-state = "todo"
+state = "ported"
 blob = "c7a77ca6949c4b4c86bfc307569df75166f80c3b"
+rust = ["rust/crates/orrery-engine/tests/engine/protected_execution_inputs.rs", "rust/crates/orrery-server/tests/it/protected_inputs.rs"]
 
 [[test]]
 ts = "packages/engine/test/recovery-preview.test.ts"
 state = "ported"
 blob = "31e4fb0fab50c93fb93f4f08835711d7826bcca6"
-rust = ["rust/crates/orrery-admission/tests/recovery_preview.rs"]
+rust = ["rust/crates/orrery-admission/tests/it/recovery_preview.rs"]
 
 [[test]]
 ts = "packages/engine/test/released-work-item.test.ts"
@@ -584,8 +592,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/released_work_item.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission-correlation-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "b01c24595f2942ec99675e1e1554cb8c5555e735"
+rust = ["rust/crates/orrery-control/tests/admission_retry/request_correlation.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission-fixture.ts"

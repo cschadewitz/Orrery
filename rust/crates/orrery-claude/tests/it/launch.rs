@@ -4,13 +4,21 @@
 //!
 //! Every `claude` here is a small shell script standing in for the CLI, so no account is needed.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use orrery_acp::open_acp_session;
 use orrery_base::{AbortController, ErrorCode, OrreryError, json};
 use orrery_claude::launch::*;
+use orrery_contracts::agents::{AgentSpec, OpenSessionOptions};
+use orrery_hosts::LocalHost;
+use orrery_js::string::from_units;
+use orrery_model::AGENT_SPEC_SCHEMA;
 use orrery_testkit::until;
 use pretty_assertions::assert_eq;
+use serde_json::Value;
 
+use crate::stand::failure;
 use crate::support::{TempDir, agent, alive, chmod, env, run};
 
 const LOGGED_IN: &str = r#"echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0"#;
@@ -41,7 +49,7 @@ struct Preflight {
 impl Default for Preflight {
     fn default() -> Self {
         Preflight {
-            base_env: env([("PATH", "/usr/bin:/bin")]),
+            base_env: Env::new(),
             orrery_env: Env::new(),
             timeout_ms: 5_000,
             signal: None,
@@ -68,6 +76,49 @@ fn says(error: &OrreryError, text: &str) {
         "{:?} does not say {text:?}",
         error.message()
     );
+}
+
+#[test]
+fn takes_the_sdk_driver_without_a_command_and_leaves_the_acp_route_as_it_was() {
+    let read = |spec| {
+        let parsed = AGENT_SPEC_SCHEMA.safe_parse(&spec).unwrap();
+        orrery_js::json::from_value::<AgentSpec>(parsed).unwrap()
+    };
+    let sdk = read(json!({ "id": "claude-sdk", "driver": "claude-agent-sdk" }));
+    assert_eq!(sdk.command, "");
+    assert!(claude_sdk_requested(&sdk));
+    let acp = read(json!({ "id": "x", "command": "claude-agent-acp" }));
+    assert_eq!(acp.driver, None);
+    assert!(!claude_sdk_requested(&acp));
+    assert!(!AGENT_SPEC_SCHEMA.accepts(&json!({ "id": "x" })));
+}
+
+/// `nativeToolHook` since #1123.
+#[test]
+fn refuses_args_the_codex_gate_and_orrery_daemon_with_the_sdk_driver_and_takes_native_tool_hook() {
+    let issues = |extra: Value| -> Vec<String> {
+        let mut spec = json!({ "id": "c", "driver": "claude-agent-sdk" });
+        spec.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let refused = AGENT_SPEC_SCHEMA.safe_parse(&spec).err();
+        let issues = refused.map(|refused| refused.issues).unwrap_or_default();
+        let at = |path: Vec<_>| path.iter().map(ToString::to_string).collect::<Vec<_>>().join(".");
+        issues.into_iter().map(|issue| at(issue.path)).collect()
+    };
+    for (extra, at) in [
+        (json!({ "args": ["--dangerously-skip-permissions"] }), "args"),
+        (json!({ "codexExecGate": "experimental" }), "codexExecGate"),
+        (
+            json!({ "type": "orrery-daemon", "profile": "p", "workflow": "w" }),
+            "driver",
+        ),
+    ] {
+        let found = issues(extra);
+        assert!(found.iter().any(|path| path == at), "{at}: {found:?}");
+    }
+    // `on` is refused when the session opens.
+    for hook in ["off", "experimental", "on"] {
+        assert_eq!(issues(json!({ "nativeToolHook": hook })), [""; 0]);
+    }
 }
 
 #[test]
@@ -389,7 +440,8 @@ fn settles_a_killed_probe_in_bounded_time_even_when_a_descendant_holds_its_outpu
             assert!(started.elapsed() < Duration::from_secs(5));
             // The probe's own process group was killed, the descendant with it.
             let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-            until(|| !alive(pid)).await;
+            let gone = tokio::time::timeout(Duration::from_secs(3), until(|| !alive(pid)));
+            assert!(gone.await.is_ok(), "the descendant outlived the probe");
         }
     });
 }
@@ -461,11 +513,16 @@ fn keeps_none_of_the_clis_own_text_in_an_error_or_the_result() {
             &dir,
             "odd",
             &format!(r#"echo '{{"loggedIn":true,"authMethod":"{SENTINEL} x","apiProvider":"firstParty"}}'; exit 0"#),
-            "",
+            &format!("if [ \"$1\" = \"--version\" ]; then echo \"2.1.357 (Claude Code) {SENTINEL}\"; exit 0; fi"),
         );
         let ok = preflight(&dir, &odd, Preflight::default()).await.unwrap();
-        assert_eq!(ok.probe.auth_method, "unknown");
-        assert_eq!(ok.probe.api_provider, "firstParty");
+        let probe = ClaudeProbe {
+            version: "2.1.357".to_owned(),
+            auth_method: "unknown".to_owned(),
+            api_provider: "firstParty".to_owned(),
+        };
+        assert_eq!(ok.probe, probe);
+        assert!(!format!("{ok:?}").contains(SENTINEL));
 
         let no_version = fake_claude(
             &dir,
@@ -481,10 +538,24 @@ fn keeps_none_of_the_clis_own_text_in_an_error_or_the_result() {
 
 #[test]
 fn reads_only_a_json_object_with_a_boolean_logged_in() {
-    assert!(parse_auth_status(" {\"loggedIn\":true}\n").is_some());
+    for text in ["{\"loggedIn\":true}", " {\"loggedIn\":true}\n"] {
+        let answer = parse_auth_status(text).map(Value::Object);
+        assert_eq!(answer, Some(json!({ "loggedIn": true })), "{text:?}");
+    }
     for text in ["{\"loggedIn\":\"yes\"}", "[true]", "", "{nope", "true"] {
         assert!(parse_auth_status(text).is_none(), "{text}");
     }
+}
+
+#[test]
+fn never_opens_an_agent_on_this_route_over_acp() {
+    run(async {
+        let dir = TempDir::new();
+        let agent = agent(json!({ "command": "/bin/true" }));
+        let host = LocalHost::new(orrery_model::LocalHost::new("local".to_owned()));
+        let opened = open_acp_session(OpenSessionOptions::new(Rc::new(host), agent, dir.path())).await;
+        says(&failure(opened), "not ACP");
+    });
 }
 
 #[test]
@@ -504,5 +575,20 @@ fn writes_a_programs_input_and_closes_it() {
         .await;
         assert!(result.completed());
         assert_eq!(result.stdout, "héllo");
+    });
+}
+
+#[test]
+fn gives_a_program_half_a_pair_as_node_writes_it() {
+    run(async {
+        let half = from_units(&[0xD800]);
+        let options = RunBounded {
+            cwd: "/".to_owned(),
+            env: env([("HALF", &half)]),
+            timeout_ms: 5_000,
+            ..RunBounded::default()
+        };
+        let result = run_bounded("/bin/sh", &["-c", r#"printf '%s' "$1|$HALF""#, "sh", &half], options).await;
+        assert_eq!(result.stdout, "\u{FFFD}|\u{FFFD}");
     });
 }
