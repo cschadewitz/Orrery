@@ -154,6 +154,17 @@ fn asks_nobody_to_sign_in_when_the_owner_said_so() {
     let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
     let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
     assert_eq!(daemon.hello(None).1["ok"], json!(true));
+    let begins = [
+        "orrery daemon ",
+        "serving ",
+        "serving the plan: plans.list, plan.get, ",
+        "driving runs: ",
+        AUTHENTICATION,
+    ];
+    assert_eq!(daemon.said.len(), begins.len(), "{:?}", daemon.said);
+    for (line, begin) in daemon.said.iter().zip(begins) {
+        assert!(line.starts_with(begin), "{line}");
+    }
     assert!(!workspace.join("auth").exists());
     daemon.program.kill().unwrap();
     daemon.ended();
@@ -800,7 +811,8 @@ fn keeps_the_lock_it_was_given_as_standard_input_to_itself_until_it_ends() {
 
     let pid = rustix::process::Pid::from_child(&daemon.program);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
-    assert!(daemon.ended().success());
+    let ended = daemon.ended();
+    assert!(ended.success(), "{ended}");
     assert!(take().is_ok());
 }
 

@@ -106,7 +106,7 @@ pub(crate) fn stand_in_command() -> String {
 
 pub(crate) fn images(sha256: &str) -> IndexMap<String, IndexMap<String, String>> {
     let target = IndexMap::from([(target().to_owned(), sha256.to_owned())]);
-    IndexMap::from([("0.171.0".to_owned(), target)])
+    IndexMap::from([("0.180.0".to_owned(), target)])
 }
 
 impl RemoteMachine {
@@ -127,7 +127,7 @@ impl RemoteMachine {
         let files = IndexMap::from([("codex-package.json".to_owned(), sha(package))]);
         let pins = CodexSshPins {
             images: images(&sha(&codex_bin)),
-            package_files: IndexMap::from([("0.171.0".to_owned(), IndexMap::from([(target().to_owned(), files)]))]),
+            package_files: IndexMap::from([("0.180.0".to_owned(), IndexMap::from([(target().to_owned(), files)]))]),
         };
         let machine = RemoteMachine {
             ws: text(dir.join("remote-ws")),

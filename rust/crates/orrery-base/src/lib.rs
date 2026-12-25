@@ -36,7 +36,7 @@ pub use exec_file::{ExecFailure, ExecFile, ExecFileError, ExecOutput};
 pub use in_flight::InFlight;
 pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
-pub use node_error::{NodeError, NodeResult};
+pub use node_error::{NodeError, NodeResult, ThrownCode};
 pub use promise::{Promise, Resolver, caught, finish};
 pub use string_decoder::StringDecoder;
 pub use timeout::{Timeout, timer_delay};

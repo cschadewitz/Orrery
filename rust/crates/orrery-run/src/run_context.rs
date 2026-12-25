@@ -111,6 +111,8 @@ pub struct RunContext {
     pub generation: RefCell<Option<Rc<GenerationMaterial>>>,
     deps: RunContextDeps,
     public_projection: RefCell<RunState>,
+    /// See `hide_vars`: each name with its place among the vars that were there.
+    hidden_vars: RefCell<Vec<(usize, String)>>,
     protected: Rc<Protected>,
     /// Sensitivity promotions from parallel children run one after another.
     sensitivity_update: tokio::sync::Mutex<()>,
@@ -161,6 +163,7 @@ impl RunContext {
             generation: RefCell::default(),
             deps,
             public_projection: RefCell::new(public_projection),
+            hidden_vars: RefCell::default(),
             protected: Rc::new(Protected {
                 inputs: RefCell::new(inputs),
                 runtime: RefCell::default(),
@@ -367,9 +370,27 @@ impl RunContext {
     /// Vars that a step set to `undefined`. An event cannot say so, and a later process sees the earlier value
     /// again; the steps and readers of this one do not, as in the TypeScript.
     pub fn hide_vars(&self, names: &[String]) {
-        for state in [&self.state, &self.public_projection] {
-            state.borrow_mut().run.vars.retain(|name, _| !names.contains(name));
+        let mut hidden = self.hidden_vars.borrow_mut();
+        for name in names {
+            if hidden.iter().any(|(_, known)| known == name) {
+                continue;
+            }
+            let vars = &mut self.state.borrow_mut().run.vars;
+            let at = vars.shift_remove_full(name).map_or(vars.len(), |(at, ..)| at);
+            self.public_projection.borrow_mut().run.vars.shift_remove(name);
+            hidden.push((at, name.clone()));
         }
+    }
+
+    /// The run's vars with those that are `undefined` now, which hold `null` here, and the names of these. A child
+    /// run gets them so, and they hide its workflow's own.
+    pub fn vars_with_hidden(&self) -> (IndexMap<String, Json>, Vec<String>) {
+        let mut vars = self.state.borrow().run.vars.clone();
+        let hidden = self.hidden_vars.borrow();
+        for (at, name) in hidden.iter().rev() {
+            vars.shift_insert((*at).min(vars.len()), name.clone(), Json::Null);
+        }
+        (vars, hidden.iter().map(|(_, name)| name.clone()).collect())
     }
 
     async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
@@ -390,6 +411,11 @@ impl RunContext {
         };
         apply_event(&mut self.state.borrow_mut(), &private)?;
         apply_event(&mut self.public_projection.borrow_mut(), &event)?;
+        if let OrreryEventPayload::VarsSet(set) = &private.payload {
+            self.hidden_vars
+                .borrow_mut()
+                .retain(|(_, name)| !set.vars.contains_key(name));
+        }
         // A turn record is the evidence that a prompt may have been sent, and the prompt goes out
         // right after it: it must survive a crash or power loss first, or a lost record would let a
         // step that acted look as if it never had (#357). A store that cannot sync an exact event

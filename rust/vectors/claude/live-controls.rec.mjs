@@ -103,7 +103,10 @@ export default {
           changed(),
         ],
       },
-      { name: "too many", input: [changed(...Array.from({ length: 70 }, (_, i) => task(`t${i}`)), task("t1", { task_type: "x" }))] },
+      {
+        name: "too many",
+        input: [changed(...Array.from({ length: 70 }, (_, i) => task(`t${i}`)), task("t1", { task_type: "x" }))],
+      },
     ],
   },
 };

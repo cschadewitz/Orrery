@@ -1,0 +1,84 @@
+/** What the scenarios with whole agents share: their agents and workflows, and a person at their runs. */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { inOrder } from "./workspace.mjs";
+
+export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A workflow whose steps run one after another. */
+export function workflowOf(id, nodes) {
+  const ids = ["start", ...Object.keys(nodes), "end"];
+  return {
+    id,
+    name: id.replaceAll("-", " "),
+    version: "1",
+    start: "start",
+    nodes: { start: { type: "start" }, ...nodes, end: { type: "end", outcome: "success" } },
+    edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+  };
+}
+
+/** A step of this agent, which gets one attempt. */
+export const step = (agent, more = {}) => ({
+  type: "agent",
+  agent,
+  prompt: "Go on.",
+  completion: { maxFollowUps: 0, maxAttempts: 1 },
+  ...more,
+});
+
+/** Adds them to the workspace, whose runs then ask a person and work in worktrees of its own checkout. */
+export function configure(workspace, agents, workflows) {
+  const files = workflows.map((definition) => {
+    const file = join(workspace, `${definition.id}.yaml`);
+    writeFileSync(file, JSON.stringify(definition, undefined, 2));
+    return `  - ${file}\n`;
+  });
+  const config = join(workspace, "orrery.config.yaml");
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8")
+      .replace(/^version: 1$/m, "version: 2")
+      .replace(/^agents:\n/m, `agents:\n${agents.map((one) => `  - ${JSON.stringify(one)}\n`).join("")}`)
+      .replace(/^workflows:\n/m, `workflows:\n${files.join("")}`)
+      .replace(/^humanInput:\n {2}mode: auto\n {2}option: approve\n/m, "humanInput:\n  mode: pause\n")
+      .replace(/^ {2}provider: local\n {2}root: /m, "  provider: git-worktree\n  repo: "),
+  );
+}
+
+const settled = ({ run }) => ["completed", "succeeded", "failed", "cancelled"].includes(run.status);
+
+/** Runs of `daemon()`, which may be another one after a restart. `admission` gives what a run is admitted with. */
+export function runs({ daemon, record, admission }) {
+  let count = 0;
+  const begin = async (...what) => {
+    const params = { ...admission(...what), idempotencyKey: `run-${++count}` };
+    return (await daemon().call("runs.admit", params)).result?.runId;
+  };
+  /** What a run did, once it has ended. */
+  const story = async (runId) => {
+    await daemon().until("runs.get", { runId }, settled);
+    const answer = await daemon().call("runs.events", { runId }, { quiet: true });
+    record("runs.events", inOrder(answer.result.events));
+  };
+  const asked = async (runId) => {
+    const { result } = await daemon().until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
+    return result.inputs[0];
+  };
+  const answer = async ({ id: requestId, live }, option) =>
+    daemon().call("inputs.answer", { requestId, ...(live && { live: live.target }), ...option });
+  /** A run to its end; whatever it asks on the way is allowed. */
+  const play = async (...what) => {
+    const runId = await begin(...what);
+    const answered = new Set();
+    for (let ended = false; !ended; await wait(100)) {
+      const { result } = await daemon().call("inputs.list", { runId }, { quiet: true });
+      const input = result.inputs.find(({ id }) => !answered.has(id));
+      if (input) await answer(input, { optionId: input.options[0].id });
+      if (input) answered.add(input.id);
+      ended = settled((await daemon().call("runs.get", { runId }, { quiet: true })).result);
+    }
+    await story(runId);
+  };
+  return { begin, story, asked, answer, play };
+}

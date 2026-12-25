@@ -63,7 +63,10 @@ async function play(steps) {
   const input = new ReadableStream({ start: (controller) => void (agent = controller) });
   const connection = acp
     .client({ name: "test" })
-    .onNotification(acp.methods.client.session.update, (ctx) => void heard.push(["update", ctx.params.update.content.text]))
+    .onNotification(
+      acp.methods.client.session.update,
+      (ctx) => void heard.push(["update", ctx.params.update.content.text]),
+    )
     .onRequest(acp.methods.client.fs.readTextFile, async (ctx) => {
       heard.push(["read", ctx.params.path]);
       return reads[ctx.params.path](ctx.signal);

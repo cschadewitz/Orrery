@@ -543,8 +543,12 @@ async fn for_each_branches(
             key if key.is_nullish() || key.as_str() == Some("") => Vec::new(),
             key => vec![key.to_js_string().to_string()],
         };
-        let work_item_id = text_of(ctx, for_each.work_item_id.as_ref(), &scope).await?;
-        let workflow = text_of(ctx, for_each.workflow.as_ref(), &scope).await?;
+        // A value whose text is empty, such as `[]`, names neither of the two. It is a key, though.
+        let named = |text: &String| !text.is_empty();
+        let work_item_id = text_of(ctx, for_each.work_item_id.as_ref(), &scope)
+            .await?
+            .filter(named);
+        let workflow = text_of(ctx, for_each.workflow.as_ref(), &scope).await?.filter(named);
         // `body` may be omitted when `workflow` names the target for every item (see program.yaml).
         let target = match (workflow, &for_each.body) {
             (Some(workflow), _) => ChildTarget::Workflow(workflow),

@@ -759,7 +759,7 @@ impl CoordinatorService {
 
     /// `coordinator.stop`: end every active watch of `who`'s threads (#1895), each under its thread's lock.
     pub(super) async fn end_watches(&self, who: &MutationActor) {
-        // Ending the mandates, just before this, has said why the threads cannot be listed.
+        // An unreadable list is not logged here: ending the mandates, just before, has logged it.
         for thread_id in self.journal().list().await.unwrap_or_default() {
             let end = async {
                 let thread = self.open_thread(&thread_id).await?;
