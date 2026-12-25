@@ -407,8 +407,10 @@ orrery remote enroll build-box --dashboard --host-key SHA256:...
 
 Restart the hub's daemon (`dashboard.members` is read when it starts), with `--dashboard` so its
 own page is served. Until it restarts, `orrery dashboard status` ends with a `restart needed` line
-naming the members the configuration lists and the ones the running daemon reads, and
-`orrery remote enroll --dashboard` reminds you of the same. After the restart, `orrery dashboard
+naming the members the configuration lists and the ones the running daemon reads, the **Fleet**
+screen says that a restart is pending and which members it adds or removes, and
+`orrery remote enroll --dashboard` reminds you of the same. A daemon that started with no members
+is not a hub yet and has no Fleet screen, so there only the first and the last say so. After the restart, `orrery dashboard
 status` on the hub says `role: hub` and lists each member's state:
 
 | State | Meaning |
@@ -424,6 +426,12 @@ status` on the hub says `role: hub` and lists each member's state:
 A state other than `current` comes with a fixed reason word, such as `unreachable`,
 `timed-out`, `expired` or `no-dashboard`, never the error's text, a host name or an address. A
 hub never adds members' numbers together.
+
+An `unsupported` member shows its release only when it proved which workspace it is and then signed
+the hub in. With the flag off, or on a release before the dashboard, a daemon does not answer that
+proof (`POST /link/proof`), so the hub never sends it the credential, and a daemon tells its release
+only to a signed-in caller. The hub then says `no-dashboard` and no release: run
+`orrery --version` on that machine to see it.
 
 How often the hub reads: each member every 5 seconds while someone is watching the fleet and
 every 60 seconds otherwise, at most four members at once, backing off after a failure. A

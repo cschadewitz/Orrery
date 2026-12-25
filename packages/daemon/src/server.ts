@@ -1817,6 +1817,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         ? {
             fleet: {
               fleet: () => hub.fleet(),
+              configured: () => hub.configured(),
               has: (id) => hub.has(id),
               relay: (id, kind, params) => hub.relay(id, kind, params),
               // A bearer caller on `/rpc` or `/socket`, or a browser session through the

@@ -1197,6 +1197,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.187 (#2331, the daemon dashboard; experimental flag `daemon-dashboard`) adds optional
+ * `configuredMembers` to a hub's `dashboard.fleet` packet (dashboard schema minor 4): the member ids
+ * its saved configuration lists, only while they are not the ones the running daemon reads, so a
+ * page can say that a restart is pending. It landed after 2.200, so a daemon at
+ * 2.200 does not by that alone have it: look for the field. An addition.
+ */
+/**
  * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
  * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
  * what a file is (its name, media type, size and the hash of the version it would be sent as), or

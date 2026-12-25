@@ -231,6 +231,8 @@ export interface DashboardFacadeSource {
 /** What a hub gives the facade (`hub.ts`): every member as it stands, for no caller in particular. */
 export interface DashboardFleetSource {
   fleet(): DashboardFleetMember[];
+  /** The saved configuration's member ids, only while they are not the ones read (#2331). */
+  configured?(): Promise<readonly string[] | undefined>;
   /** Whether `id` is a member this hub reads. */
   has(id: string): boolean;
   /** One read of member `id` now, by the fixed method `kind` names (`DashboardHub.relay`). */
@@ -1315,6 +1317,9 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   const fleet = async (invocation: MethodContext): Promise<DashboardFleetPacket> => {
     const principal = admitted(invocation);
     const reader = source.fleet!;
+    // Before the members are taken, so nothing is awaited between them and the reply. A caller that
+    // may see no member is not told which ones a restart would add.
+    const configured = isUnrestricted(principal.scope) ? await reader.configured?.() : undefined;
     const context = contextOf(principal);
     // A member's host part is held as this build reads it. The dashboard's own page is sent that; any
     // other caller has no way to say it reads the later sources, so it is sent the earlier shape (#1819).
@@ -1323,6 +1328,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
       members: reader
         .fleet()
         .map((member) => memberFor(principal, context, page ? member : memberForEarlierReader(member))),
+      ...(configured ? { configuredMembers: [...configured] } : {}),
     };
     // Each member's state, why, its release, its overview's revision as this caller sees it (never
     // the member's own) and the state of each part: the discrete things this reader would see
@@ -1342,7 +1348,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
         kind: "fleet",
         context,
         asOf: now().toISOString(),
-        revision: revisionOf("fleet", context, counted),
+        revision: revisionOf("fleet", context, configured ? [counted, configured] : counted),
         data,
       },
       DashboardFleetPacketSchema,

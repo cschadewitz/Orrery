@@ -1790,6 +1790,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             remotes: () => app.generations.current.snapshot.config.remotes,
             members: app.generations.current.snapshot.config.dashboard.members,
+            // The file as it is now, only to say that a restart is pending (#2331).
+            configured: async () => (await loadConfig(ctx.cwd, ctx.configPath)).config.dashboard?.members ?? [],
           },
         }
       : {}),

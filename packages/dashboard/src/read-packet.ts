@@ -163,6 +163,8 @@ export interface FleetMember {
 }
 export interface FleetData {
   members: FleetMember[];
+  /** The ids the hub's saved configuration lists, only while a restart would change `members` (2.187). */
+  configuredMembers?: string[];
 }
 /** The member a hub relayed a row read to (`DashboardRelayedMember`, 2.97). */
 export interface RelayedMember {
@@ -576,10 +578,18 @@ const fleetMember = refined(
   [(m) => (m.state === "current" || m.state === "stale") === (m.overview !== undefined), "overview"],
   [(m) => (m.state === "current" || m.state === "stale") === (m.lastHeardAt !== undefined), "lastHeardAt"],
 );
-const fleetData: R<FleetData> = refined(shape({ members: list(fleetMember, FLEET_MAX_MEMBERS) }), [
-  (d) => new Set(d.members.map((m) => m.id)).size === d.members.length,
-  "members",
-]);
+const fleetData: R<FleetData> = refined(
+  shape({
+    members: list(fleetMember, FLEET_MAX_MEMBERS),
+    configuredMembers: optional(list(str(), FLEET_MAX_MEMBERS)),
+  }) as R<FleetData>,
+  [(d) => new Set(d.members.map((m) => m.id)).size === d.members.length, "members"],
+  [
+    ({ members, configuredMembers: ids }) =>
+      !ids || ids.length !== members.length || ids.some((id, i) => id !== members[i]!.id),
+    "configuredMembers",
+  ],
+);
 
 const relayedMember = refined(
   shape({

@@ -156,6 +156,9 @@ const SYSTEM_CLOCK: HubClock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/** How long one read of the saved member list answers for, so an open page costs one read at most. */
+export const HUB_CONFIGURED_FOR_MS = 5_000;
+
 /** What one read of a member came to. */
 export type MemberReadOutcome =
   | { kind: "overview"; overview: DashboardMemberOverview; release: string }
@@ -179,6 +182,11 @@ export interface DashboardHubOptions {
   remotes: () => readonly RemoteDaemonSpec[];
   /** The ids of the members, in the configuration's order. At most {@link DASHBOARD_FLEET_MAX_MEMBERS}. */
   members: readonly string[];
+  /**
+   * The member ids the saved configuration lists now, so the fleet can say a restart is pending
+   * (#2331). Never what is read: that is `members`. Left out, or failing, nothing is said.
+   */
+  configured?: () => Promise<readonly string[]>;
   /** Test seam: how a link's streams are opened. Default: its pinned ssh tunnel. */
   dial?: HubDialer;
   /** Test seam: how a member's link is found. Default: its `dashboard` enrollment on file. */
@@ -359,6 +367,8 @@ export class DashboardHub {
   /** Open watches that can hear the fleet. */
   private watchers = 0;
   private readonly listeners = new Set<(id: string) => void>();
+  /** The last read of the saved member list, and when it began. */
+  private saved: { at: number; ids: Promise<readonly string[] | undefined> } | undefined;
   private closed = false;
   private started = false;
   /** Reads begun, for tests that count them. */
@@ -556,6 +566,29 @@ export class DashboardHub {
         ...(notHeard === "unsupported" && member.release ? { release: member.release } : {}),
       };
     });
+  }
+
+  /**
+   * The saved configuration's member ids, each once, when they are not the ones this hub reads
+   * (the same ids in the same order), else `undefined`. Read at most once every
+   * {@link HUB_CONFIGURED_FOR_MS}; a configuration that cannot be read now says nothing.
+   */
+  async configured(): Promise<readonly string[] | undefined> {
+    const { configured } = this.options;
+    if (!configured) return undefined;
+    const now = this.clock.monotonic();
+    if (!this.saved || now - this.saved.at >= HUB_CONFIGURED_FOR_MS)
+      this.saved = {
+        at: now,
+        ids: Promise.resolve()
+          .then(configured)
+          .catch(() => undefined),
+      };
+    const ids = await this.saved.ids;
+    if (!ids) return undefined;
+    const listed = [...new Set(ids)];
+    const same = listed.length === this.members.length && this.members.every((member, i) => member.id === listed[i]);
+    return same ? undefined : listed;
   }
 
   /** Stop reading, drop every reply still in flight, and close every link. */
