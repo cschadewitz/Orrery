@@ -1,13 +1,22 @@
 //! Private authoritative execution inputs, sensitivity overlays and payloads, separate from the
 //! public event log.
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 
+use aho_corasick::{AhoCorasick, MatchKind};
 use async_trait::async_trait;
-use orrery_base::{Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work};
+use indexmap::{IndexMap, IndexSet};
+use orrery_base::{AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work};
+use orrery_js::{json as js, number, string};
 use orrery_model::OrreryEventInput;
+use orrery_sys::crypto;
+use sha2::{Digest as _, Sha256};
 
+use crate::generated::execution_store::Overlay;
 use crate::generated::{ExecutionInputs, ExecutionSensitivity};
+use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[async_trait(?Send)]
 pub trait ExecutionStore {
@@ -107,24 +116,480 @@ pub struct ExecutionPayloadReference {
     pub r#type: String,
 }
 
+/// `/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/`: a retry record snapshot's ref is
+/// a lowercase UUID, never a path or another generation's id.
+fn is_retry_snapshot_ref(text: &str) -> bool {
+    let groups: Vec<_> = text.split('-').collect();
+    let hex = |group: &&str| group.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12]) && groups.iter().all(hex)
+}
+
+pub fn unavailable() -> OrreryError {
+    OrreryError::new(ErrorCode::RunState, "protected execution record is missing or invalid")
+}
+
+fn observation_limit() -> OrreryError {
+    OrreryError::new(
+        ErrorCode::RunState,
+        "protected execution observation exceeds record limit",
+    )
+}
+
+fn merge_sensitivity(mut inputs: ExecutionInputs, entries: Vec<Overlay>) -> ExecutionInputs {
+    if entries.is_empty() {
+        return inputs;
+    }
+    let mut names = IndexSet::<String>::from_iter(inputs.sensitive_names);
+    let mut refs = Vec::with_capacity(entries.len());
+    for entry in entries {
+        names.extend(entry.sensitive_names);
+        inputs.secrets.extend(entry.secrets);
+        refs.push(entry.r#ref);
+    }
+    refs.sort_by(|a, b| string::compare(a, b));
+    inputs.sensitive_names = names.into_iter().collect();
+    inputs.sensitivity_refs = Some(refs);
+    inputs
+}
+
+/// What an observed read saw, and how to read it again.
+struct ObservedRead {
+    digest: [u8; 32],
+    read: Rc<dyn Fn() -> Json>,
+}
+
+/// One `observe` in progress.
+struct MemoryObservation {
+    reads: RefCell<IndexMap<String, ObservedRead>>,
+    count: Cell<i64>,
+    max_records: i64,
+    active: Cell<bool>,
+    failure: RefCell<Option<OrreryError>>,
+}
+
+impl MemoryObservation {
+    /// The observation is void from here on, whatever its work makes of this error.
+    fn fail(&self, error: OrreryError) -> OrreryError {
+        self.failure.replace(Some(error.clone()));
+        error
+    }
+}
+
+fn digest(value: &Json) -> [u8; 32] {
+    Sha256::digest(js::stringify(value)).into()
+}
+
+struct MemoryPayload {
+    input: OrreryEventInput,
+    sensitivity_refs: Vec<String>,
+}
+
+#[derive(Default)]
+struct MemoryExecutions {
+    generations: RefCell<IndexMap<String, Json>>,
+    inputs: RefCell<IndexMap<String, ExecutionInputs>>,
+    sensitivity: RefCell<IndexMap<String, Overlay>>,
+    payloads: RefCell<IndexMap<String, MemoryPayload>>,
+}
+
+impl MemoryExecutions {
+    fn overlays(&self, run_id: &str) -> Vec<Overlay> {
+        let all = self.sensitivity.borrow();
+        all.values().filter(|own| own.run_id == run_id).cloned().collect()
+    }
+
+    /// What `getInputs` observes of the public side: `undefined` is no element.
+    fn inputs_seen(&self, run_id: &str) -> Json {
+        self.inputs.borrow().get(run_id).into_iter().map(js::to_value).collect()
+    }
+
+    fn payload_seen(&self, r#ref: &str) -> Json {
+        let payloads = self.payloads.borrow();
+        let seen = |own: &MemoryPayload| [js::to_value(&own.input), js::to_value(&own.sensitivity_refs)];
+        payloads.get(r#ref).into_iter().flat_map(seen).collect()
+    }
+}
+
+#[derive(Clone)]
+pub struct InMemoryExecutionStore {
+    kept: Rc<MemoryExecutions>,
+    observation: Rc<AsyncLocal<MemoryObservation>>,
+}
+
+impl Default for InMemoryExecutionStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InMemoryExecutionStore {
+    pub fn new() -> Self {
+        InMemoryExecutionStore {
+            kept: Rc::default(),
+            observation: Rc::new(AsyncLocal::new()),
+        }
+    }
+
+    fn observe_read(&self, id: String, count: i64, read: impl Fn(&MemoryExecutions) -> Json + 'static) -> Result<()> {
+        let Some(scope) = self.observation.get() else {
+            return Ok(());
+        };
+        if let Some(failure) = scope.failure.borrow().clone() {
+            return Err(failure);
+        }
+        if !scope.active.get() {
+            return Err(unavailable());
+        }
+        let mut reads = scope.reads.borrow_mut();
+        let previous = reads.get(&id).map(|previous| previous.digest);
+        if previous.is_none() && count > scope.max_records - scope.count.get() {
+            return Err(scope.fail(observation_limit()));
+        }
+        let kept = self.kept.clone();
+        let read: Rc<dyn Fn() -> Json> = Rc::new(move || read(&kept));
+        let digest = digest(&read());
+        match previous {
+            Some(previous) if previous != digest => return Err(scope.fail(unavailable())),
+            Some(_) => {}
+            None => {
+                scope.count.set(scope.count.get() + count);
+                reads.insert(id, ObservedRead { digest, read });
+            }
+        }
+        Ok(())
+    }
+
+    fn assert_writable(&self) -> Result<()> {
+        match self.observation.get() {
+            Some(scope) => Err(scope.fail(unavailable())),
+            None => Ok(()),
+        }
+    }
+
+    fn inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        let base = self.kept.inputs.borrow().get(run_id).cloned();
+        let overlays = self.kept.overlays(run_id);
+        let run = run_id.to_owned();
+        self.observe_read(format!("inputs:{run_id}"), 1, move |kept| kept.inputs_seen(&run))?;
+        let run = run_id.to_owned();
+        self.observe_read(
+            format!("sensitivity:{run_id}"),
+            1 + overlays.len() as i64,
+            move |kept| js::to_value(&kept.overlays(&run)),
+        )?;
+        match base {
+            Some(base) => Ok(Some(merge_sensitivity(base, overlays))),
+            None if overlays.is_empty() => Ok(None),
+            None => Err(unavailable()),
+        }
+    }
+
+    fn payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<Json> {
+        let own = r#ref.to_owned();
+        self.observe_read(format!("payload:{}", r#ref), 1, move |kept| kept.payload_seen(&own))?;
+        if self.observation.get().is_some() {
+            self.inputs(run_id)?;
+        }
+        let payloads = self.kept.payloads.borrow();
+        let found = payloads
+            .get(r#ref)
+            .filter(|own| own.input.run_id == run_id && own.input.event_type().as_str() == r#type)
+            .filter(|_| self.kept.inputs.borrow().contains_key(run_id))
+            .ok_or_else(unavailable)?;
+        let sensitivity = self.kept.sensitivity.borrow();
+        let belongs = |expected: &String| sensitivity.get(expected).is_some_and(|own| own.run_id == run_id);
+        if !found.sensitivity_refs.iter().all(belongs) {
+            return Err(unavailable());
+        }
+        Ok(js::to_value(&found.input.payload))
+    }
+}
+
+#[async_trait(?Send)]
+impl ExecutionStore for InMemoryExecutionStore {
+    fn observer(&self) -> Option<&dyn ExecutionObserver> {
+        Some(self)
+    }
+
+    fn retry_snapshots(&self) -> Option<&dyn RetrySnapshots> {
+        Some(self)
+    }
+
+    async fn get_generation(&self, id: &str) -> Result<Option<Json>> {
+        let own = id.to_owned();
+        self.observe_read(format!("generation:{id}"), 1, move |kept| {
+            kept.generations.borrow().get(&own).into_iter().cloned().collect()
+        })?;
+        Ok(self.kept.generations.borrow().get(id).cloned())
+    }
+
+    async fn put_generation(&self, id: &str, snapshot: Json) -> Result<()> {
+        self.assert_writable()?;
+        put_once(&self.kept.generations, id, snapshot)
+    }
+
+    async fn get_inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        self.inputs(run_id)
+    }
+
+    async fn put_inputs(&self, inputs: ExecutionInputs) -> Result<()> {
+        self.assert_writable()?;
+        put_once(&self.kept.inputs, &inputs.run_id.clone(), inputs)
+    }
+
+    async fn add_sensitivity(&self, run_id: &str, sensitivity: ExecutionSensitivity) -> Result<()> {
+        self.assert_writable()?;
+        if !self.kept.inputs.borrow().contains_key(run_id) {
+            return Err(unavailable());
+        }
+        let r#ref = crypto::random_uuid();
+        let overlay = Overlay {
+            sensitive_names: sensitivity.sensitive_names,
+            secrets: sensitivity.secrets,
+            run_id: run_id.to_owned(),
+            r#ref: r#ref.clone(),
+        };
+        self.kept.sensitivity.borrow_mut().insert(r#ref, overlay);
+        Ok(())
+    }
+
+    async fn get_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<Json> {
+        self.payload(run_id, r#ref, r#type)
+    }
+
+    async fn get_payloads(&self, references: Vec<ExecutionPayloadReference>) -> Result<Vec<Json>> {
+        let read = |own: &ExecutionPayloadReference| self.payload(&own.run_id, &own.r#ref, &own.r#type);
+        references.iter().map(read).collect()
+    }
+
+    async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()> {
+        self.assert_writable()?;
+        if self.kept.payloads.borrow().contains_key(r#ref) {
+            return Err(unavailable());
+        }
+        let inputs = self.inputs(&input.run_id)?.ok_or_else(unavailable)?;
+        let payload = MemoryPayload {
+            input,
+            sensitivity_refs: inputs.sensitivity_refs.unwrap_or_default(),
+        };
+        put_once(&self.kept.payloads, r#ref, payload)
+    }
+}
+
+fn put_once<T>(records: &RefCell<IndexMap<String, T>>, id: &str, record: T) -> Result<()> {
+    let mut records = records.borrow_mut();
+    if records.contains_key(id) {
+        return Err(unavailable());
+    }
+    records.insert(id.to_owned(), record);
+    Ok(())
+}
+
+#[async_trait(?Send)]
+impl RetrySnapshots for InMemoryExecutionStore {
+    async fn remove_retry_snapshot(&self, r#ref: &str) -> Result<bool> {
+        self.assert_writable()?;
+        if !is_retry_snapshot_ref(r#ref) {
+            return Err(unavailable());
+        }
+        let mut generations = self.kept.generations.borrow_mut();
+        Ok(generations
+            .shift_remove(&format!("admission-retry-{}", r#ref))
+            .is_some())
+    }
+}
+
+#[async_trait(?Send)]
+impl ExecutionObserver for InMemoryExecutionStore {
+    async fn observe(&self, work: Work<'_>, limits: ExecutionObserveLimits) -> Result<ExecutionObservation> {
+        if self.observation.get().is_some() {
+            return Err(unavailable());
+        }
+        if !(0..=MAX_SAFE_INTEGER).contains(&limits.max_records) {
+            return Err(observation_limit());
+        }
+        let scope = Rc::new(MemoryObservation {
+            reads: RefCell::default(),
+            count: Cell::new(0),
+            max_records: limits.max_records,
+            active: Cell::new(true),
+            failure: RefCell::default(),
+        });
+        let result = self.observation.run(scope.clone(), async { work().await }).await;
+        scope.active.set(false);
+        result?;
+        if let Some(failure) = scope.failure.borrow().clone() {
+            return Err(failure);
+        }
+        let reads = Rc::new(scope.reads.take());
+        let assert: Rc<dyn Fn() -> Result<()>> = Rc::new(move || {
+            let same = |own: &ObservedRead| digest(&(own.read)()) == own.digest;
+            if reads.values().all(same) {
+                Ok(())
+            } else {
+                Err(unavailable())
+            }
+        });
+        let verify = assert.clone();
+        Ok(ExecutionObservation::new(
+            move || {
+                let result = verify();
+                Box::pin(async move { result })
+            },
+            Some(assert),
+        ))
+    }
+}
+
+// ----------------------------------------------------------------- redaction
+
+const REDACTED: &str = "[REDACTED]";
+
 /// The run's variables as anyone may see them. Whole fields are hidden when any nested declaration
 /// is sensitive; siblings are not a secret-value oracle.
 pub fn public_input_vars(inputs: &ExecutionInputs) -> JsonObject {
-    let _ = inputs;
-    todo!("STORE: public_input_vars")
+    let redactor = Redactor::new(&inputs.secrets);
+    let shown = inputs.vars.iter().map(|(name, value)| {
+        if inputs.sensitive_names.contains(name) {
+            (name.clone(), REDACTED.into())
+        } else {
+            (redactor.text(name), redactor.value(value, true))
+        }
+    });
+    shown.collect()
 }
 
 /// Every text redaction would replace for these protected values (#363): string leaves, the string
 /// form of numbers and booleans, and object keys, longest first.
 pub fn protected_needles(secrets: &[Json]) -> Vec<String> {
-    let _ = secrets;
-    todo!("STORE: protected_needles")
+    fn gather(item: &Json, found: &mut IndexSet<String>) {
+        match item {
+            Json::Null => {}
+            Json::Bool(own) => _ = found.insert(own.to_string()),
+            Json::Number(own) => _ = found.insert(number::to_string(own.as_f64().unwrap_or(f64::NAN))),
+            Json::String(own) if own.is_empty() => {}
+            Json::String(own) => _ = found.insert(own.clone()),
+            Json::Array(own) => own.iter().for_each(|nested| gather(nested, found)),
+            Json::Object(own) => {
+                for (key, nested) in own {
+                    found.insert(key.clone());
+                    gather(nested, found);
+                }
+            }
+        }
+    }
+    let mut found = IndexSet::new();
+    secrets.iter().for_each(|secret| gather(secret, &mut found));
+    let mut needles: Vec<_> = found.into_iter().collect();
+    needles.sort_by_key(|needle| std::cmp::Reverse(string::len(needle)));
+    needles
 }
 
 /// Defense in depth for known literals copied into messages, agent updates and nested diagnostics.
 /// This is not general taint tracking: encoding, transformations and fragments are not detected.
 /// `redact_keys` also redacts the names of an object's fields.
 pub fn redact_execution_value(value: &Json, secrets: &[Json], redact_keys: bool) -> Json {
-    let _ = (value, secrets, redact_keys);
-    todo!("STORE: redact_execution_value")
+    Redactor::new(secrets).value(value, redact_keys)
+}
+
+enum Needles {
+    None,
+    /// At each place, the first needle that matches: the longest, since they are sorted.
+    Some(AhoCorasick),
+    /// More than can be looked for, so no text is shown at all.
+    TooMany,
+}
+
+/// [`redact_execution_value`] for several values with the same secrets.
+pub struct Redactor {
+    needles: Needles,
+    /// An object among the secrets has a field without a name. Every place matches that.
+    everywhere: bool,
+    numbers: HashSet<u64>,
+    booleans: [bool; 2],
+}
+
+impl Redactor {
+    pub fn new(secrets: &[Json]) -> Self {
+        let mut needles = protected_needles(secrets);
+        let everywhere = needles.last().is_some_and(String::is_empty);
+        needles.retain(|needle| !needle.is_empty());
+        let mut redactor = Redactor {
+            needles: Needles::None,
+            everywhere,
+            numbers: HashSet::new(),
+            booleans: [false; 2],
+        };
+        secrets.iter().for_each(|secret| redactor.gather(secret));
+        if !needles.is_empty() {
+            let automaton = AhoCorasick::builder()
+                .match_kind(MatchKind::LeftmostFirst)
+                .build(&needles);
+            redactor.needles = automaton.map_or(Needles::TooMany, Needles::Some);
+        }
+        redactor
+    }
+
+    fn gather(&mut self, item: &Json) {
+        match item {
+            Json::Bool(own) => self.booleans[usize::from(*own)] = true,
+            Json::Number(own) => _ = self.numbers.insert(bits(own)),
+            Json::Array(own) => own.iter().for_each(|nested| self.gather(nested)),
+            Json::Object(own) => own.values().for_each(|nested| self.gather(nested)),
+            Json::Null | Json::String(_) => {}
+        }
+    }
+
+    pub fn text(&self, input: &str) -> String {
+        let needles = match &self.needles {
+            Needles::None => None,
+            Needles::Some(needles) => Some(needles),
+            Needles::TooMany => return REDACTED.to_owned(),
+        };
+        let mut out = String::with_capacity(input.len());
+        let mut end = 0;
+        for found in needles.into_iter().flat_map(|needles| needles.find_iter(input)) {
+            self.pass(&input[end..found.start()], &mut out);
+            out.push_str(REDACTED);
+            end = found.end();
+        }
+        self.pass(&input[end..], &mut out);
+        if self.everywhere {
+            out.push_str(REDACTED);
+        }
+        out
+    }
+
+    /// Text without a needle in it.
+    fn pass(&self, text: &str, out: &mut String) {
+        if !self.everywhere {
+            return out.push_str(text);
+        }
+        for unit in string::units(text) {
+            out.push_str(REDACTED);
+            out.push_str(&string::from_units(&[unit]));
+        }
+    }
+
+    pub fn value(&self, input: &Json, redact_keys: bool) -> Json {
+        match input {
+            Json::String(own) => self.text(own).into(),
+            Json::Number(own) if self.numbers.contains(&bits(own)) => REDACTED.into(),
+            Json::Bool(own) if self.booleans[usize::from(*own)] => REDACTED.into(),
+            Json::Array(own) => own.iter().map(|nested| self.value(nested, redact_keys)).collect(),
+            Json::Object(own) => {
+                let shown = own.iter().map(|(key, nested)| {
+                    let key = if redact_keys { self.text(key) } else { key.clone() };
+                    (key, self.value(nested, redact_keys))
+                });
+                Json::Object(shown.collect())
+            }
+            _ => input.clone(),
+        }
+    }
+}
+
+/// A number as a set compares it: `0` and `-0` are the same.
+fn bits(number: &serde_json::Number) -> u64 {
+    (number.as_f64().unwrap_or(f64::NAN) + 0.0).to_bits()
 }

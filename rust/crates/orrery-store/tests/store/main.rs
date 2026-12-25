@@ -15,5 +15,7 @@ mod event_range;
 mod jsonl_log;
 mod lease_store;
 mod plan_store;
+mod private_observation;
+mod redaction;
 mod stores;
 mod support;

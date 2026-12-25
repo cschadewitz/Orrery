@@ -1467,6 +1467,7 @@ version = "0.0.0"
 name = "orrery-store"
 version = "0.0.0"
 dependencies = [
+ "aho-corasick",
  "async-trait",
  "futures-util",
  "getrandom 0.4.4",
@@ -1480,6 +1481,7 @@ dependencies = [
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
