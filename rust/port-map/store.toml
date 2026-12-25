@@ -106,8 +106,9 @@ rust = ["crates/orrery-store/src/intake_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/intake-payloads.ts"
-state = "todo"
+state = "ported"
 blob = "869a69483f9007348e800ce5f390635687418274"
+rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
@@ -392,13 +393,15 @@ blob = "d5c05da124327b1c429afa97c50b0a7fb7cb683f"
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan-writer.ts"
-state = "todo"
+state = "ported"
 blob = "841e14f23d17284994f380356c972b94315b2e49"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan.ts"
-state = "todo"
+state = "ported"
 blob = "8846ad0e599bca90e20fdc554c9850aa48376ed6"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-crasher.ts"
@@ -442,8 +445,9 @@ blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
 
 [[test]]
 ts = "packages/store/test/intake-payloads.test.ts"
-state = "todo"
+state = "ported"
 blob = "ccb1d609dcab44c901f4fc057993e1eb392d5480"
+rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/jsonl-log.test.ts"
