@@ -4,9 +4,9 @@
  * `prepareExperiment` checks everything that can be checked for free and pins what the trials run:
  * the configuration, each variant's workflow revision and the commit each case starts from. It
  * writes nothing, and says which agents its judges are, for a person to see before they agree.
- * `createExperiment` records exactly that, and starts nothing. `runEvalExperiment` takes an experiment as
- * far as it goes from what its journal holds, so the same call starts it and continues it after a restart. One process at a time runs an
- * experiment, under a lease.
+ * `createExperiment` records exactly that, and starts nothing. `runEvalExperiment` takes an experiment
+ * as far as it goes from what its journal holds, so the same call starts it and continues it after a
+ * restart. One process at a time runs an experiment, under a lease.
  */
 import {
   evalPromptWorkflow,

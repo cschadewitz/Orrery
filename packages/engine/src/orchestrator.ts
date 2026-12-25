@@ -971,16 +971,18 @@ export class Orchestrator {
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
       : (opts.unrecorded ??
         (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
-    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id.
+    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new
+    // kind is refused everywhere until its own start is let through here.
+    const unlisted = unlistedWorkflowKind(def.id);
     if (
-      unlistedWorkflowKind(def.id) === "eval-prompt" &&
-      !opts.evalTrial &&
+      unlisted &&
+      !(unlisted === "eval-prompt" && opts.evalTrial) &&
       !opts.unrecorded &&
       !(generation?.workflows ?? this.generations?.current.workflows ?? this.workflows).has(def.id)
     )
       throw new OrreryError(
         "NOT_SUPPORTED",
-        `workflow '${def.id}' was made for an eval's trials and starts no other way`,
+        `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
       );
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
