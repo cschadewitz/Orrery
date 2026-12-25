@@ -385,7 +385,7 @@ describe("protected guided intent recovery", () => {
       await f.controller.submit(f.review);
       f.settled.mockResolvedValue(true);
       const { reviewId: _id, reviewedAt: _at, ...unidentified } = next(f.review);
-      await expect(f.controller.submit(unidentified as LaunchReview)).rejects.toThrow("retained command changed");
+      await expect(f.controller.submit(unidentified)).rejects.toThrow("retained command changed");
       expect(f.settled).not.toHaveBeenCalled();
       // With nothing retained, it is still refused rather than sent as new work.
       const {
@@ -397,7 +397,7 @@ describe("protected guided intent recovery", () => {
         workflowId: "other",
         command: { ...f.review.command, params: { ...f.review.command.params, workflowId: "other" } },
       } as LaunchReview;
-      await expect(f.controller.submit(other as LaunchReview)).rejects.toThrow("cannot tell whether");
+      await expect(f.controller.submit(other)).rejects.toThrow("cannot tell whether");
       expect(f.send).toHaveBeenCalledTimes(1);
       // Half an identity is not one.
       const { reviewedAt: _half, ...half } = next(f.review);

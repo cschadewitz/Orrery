@@ -38,7 +38,7 @@ describe("permissionDetail", () => {
     ["an image", { toolCall: { content: [{ type: "content", content: { type: "image", data: "x" } }] } }],
     ["blank text", { toolCall: { content: [text("  ")] } }],
   ])("shows nothing for %s", (_name, context) => {
-    expect(permissionDetail(context as Record<string, unknown>)).toBeUndefined();
+    expect(permissionDetail(context)).toBeUndefined();
   });
 
   it("cuts a long text, says so, and marks it cut", () => {
