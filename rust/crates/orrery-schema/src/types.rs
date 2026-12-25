@@ -169,14 +169,51 @@ pub fn again<T: DeserializeOwned + serde::Serialize>(value: Value) -> Result<Val
     Ok(json::to_value(&json::from_value::<T>(value)?))
 }
 
+/// The values for a crate's schemas: from the folder that `variable` names, or from `rust/vectors/<folder>`.
+fn vectors(graph: &Graph, variable: &str, folder: &str) -> Option<String> {
+    let folder = std::env::var_os(variable).map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors").join(folder),
+        PathBuf::from,
+    );
+    std::fs::read_to_string(folder.join(format!("{}.jsonl", graph.name()))).ok()
+}
+
+fn report(graph: &Graph, mut wrong: Vec<String>) {
+    wrong.sort_by_key(String::len);
+    wrong.dedup();
+    let shown = wrong.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
+    assert!(wrong.is_empty(), "{}: {} values\n{shown}", graph.name(), wrong.len());
+}
+
+/// Repeats what Zod made of the values in `rust/vectors/schema-functions`, with the crate's own functions.
+/// Panics if a schema answers anything else.
+pub fn answers(graph: &'static Graph) {
+    let Some(text) = vectors(graph, "ORRERY_SCHEMA_FUNCTION_VECTORS", "schema-functions") else {
+        return;
+    };
+    let mut wrong = Vec::new();
+    for line in text.lines().filter_map(|line| json::parse(line).ok()) {
+        let id = line[0].as_u64().unwrap_or_default() as u32;
+        let result = Schema::at(graph, id).safe_parse(&line[1]);
+        let text = match &result {
+            Ok(value) => json::stringify(value),
+            Err(error) => error.to_string(),
+        };
+        if line[2] != result.is_ok() || line[3] != text {
+            wrong.push(format!(
+                "line {id} of the graph\n  input {}\n  Zod   {}\n  Rust  {text}",
+                json::stringify(&line[1]),
+                line[3].as_str().unwrap_or_default(),
+            ));
+        }
+    }
+    report(graph, wrong);
+}
+
 /// Puts the values in `rust/vectors/schema` through each type of a crate, and panics if one comes out as
 /// anything but what the schema made of it.
 pub fn check(graph: &'static Graph, types: &[(&str, u32, Again)]) {
-    let folder = std::env::var_os("ORRERY_SCHEMA_VECTORS").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors/schema"),
-        PathBuf::from,
-    );
-    let Ok(text) = std::fs::read_to_string(folder.join(format!("{}.jsonl", graph.name()))) else {
+    let Some(text) = vectors(graph, "ORRERY_SCHEMA_VECTORS", "schema") else {
         return;
     };
     let types: HashMap<_, _> = types
@@ -203,8 +240,5 @@ pub fn check(graph: &'static Graph, types: &[(&str, u32, Again)]) {
             wrong.push(format!("{name}\n  schema {before}\n  type   {after}"));
         }
     }
-    wrong.sort_by_key(String::len);
-    wrong.dedup();
-    let shown = wrong.iter().take(8).cloned().collect::<Vec<_>>().join("\n");
-    assert!(wrong.is_empty(), "{}: {} values\n{shown}", graph.name(), wrong.len());
+    report(graph, wrong);
 }

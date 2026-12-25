@@ -4,6 +4,7 @@
 
 pub mod dry_run;
 pub mod executors;
+pub mod file_restore;
 #[allow(dead_code, reason = "the half that drives runs is still being ported")]
 pub mod orchestrator;
 mod pending;

@@ -91,8 +91,8 @@ impl Manifest {
 }
 
 /// `SlotIdentitySchema`
-pub static SLOT_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+pub static SLOT_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);
 /// `ManifestSchema`
-pub static MANIFEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+pub static MANIFEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
 orrery_schema::parsed!(SlotIdentity, SLOT_IDENTITY_SCHEMA);
 orrery_schema::parsed!(Manifest, MANIFEST_SCHEMA);

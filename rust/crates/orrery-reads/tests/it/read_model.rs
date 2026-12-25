@@ -4,23 +4,25 @@ use std::rc::Rc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use orrery_base::{FakeClock, Json, Result, json};
+use orrery_auth::method::{SearchRuns, SearchScope};
+use orrery_base::{FakeClock, Json, OrreryError, Result, json};
 use orrery_model::{Artifact, HostSpec, OrreryEvent, Request, WorkItem, WorkflowDefinition};
+use orrery_protocol::SearchParams;
 use orrery_reads::{ListScope, ReadModel};
 use orrery_run::live_sessions::LiveSessions;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::HeldRunLease;
-use orrery_store::{ExecutionInputs, Lease, WorkItemClaim};
+use orrery_store::{ExecutionInputs, Lease, Stores, WorkItemClaim};
 use orrery_testkit::local;
 use orrery_vectors::{Answer, load};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::support::{Events, Hidden, Host, ReadOnly, memory_stores};
+use crate::support::{Artifacts, Hidden, Host, ReadOnly, Recorded, Watched, stores_over};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Recorded {
+pub struct RecordedStore {
     now: i64,
     events: Vec<Vec<OrreryEvent>>,
     requests: Vec<Request>,
@@ -48,13 +50,21 @@ struct RecordedLease {
     lease: Lease,
 }
 
-async fn open(recorded: Recorded) -> ReadModel {
+/// A read model, and what it reads from.
+pub struct Opened {
+    pub reads: ReadModel,
+    pub events: Rc<Watched>,
+    pub artifacts: Rc<Artifacts>,
+}
+
+async fn open(recorded: RecordedStore) -> Opened {
     let clock = FakeClock::at(recorded.now);
-    let events = Rc::new(Events::default());
-    for event in recorded.events.into_iter().flatten() {
-        events.add(event);
-    }
-    let stores = memory_stores(events, &clock);
+    let events = Watched::new(Rc::new(Recorded::new(recorded.events.into_iter().flatten())));
+    let artifacts = Rc::new(Artifacts::default());
+    let stores = Stores {
+        artifacts: artifacts.clone(),
+        ..stores_over(events.clone(), &clock)
+    };
     for request in recorded.requests {
         stores.requests.put(request).await.unwrap();
     }
@@ -102,7 +112,18 @@ async fn open(recorded: Recorded) -> ReadModel {
         leases,
         live_sessions: Rc::new(LiveSessions::default()),
     };
-    ReadModel::new(Rc::new(orchestrator), None)
+    Opened {
+        reads: ReadModel::new(Rc::new(orchestrator), None),
+        events,
+        artifacts,
+    }
+}
+
+/// One of the recorded stores.
+pub fn recorded(name: &str) -> Opened {
+    let stores = load("reads/read-model.stores");
+    let case = stores.cases().iter().find(|case| case.input::<String>() == name);
+    local(open(case.expect("a recorded store").answer.output()))
 }
 
 #[derive(Deserialize)]
@@ -144,15 +165,28 @@ async fn call(reads: &ReadModel, method: &str, given: &Json, scope: Option<&List
     }
 }
 
+/// The recorded stores by name, each with its read model.
+fn stores() -> HashMap<String, ReadModel> {
+    let stores = load("reads/read-model.stores");
+    let opened = stores
+        .cases()
+        .iter()
+        .map(|case| (case.input(), local(open(case.answer.output())).reads));
+    opened.collect()
+}
+
+fn error_of(error: &OrreryError) -> Answer {
+    let details = error
+        .details()
+        .map(|details| orrery_js::json::stringify(&Json::Object(details.clone())));
+    Answer::error(Some(error.code().as_str()), error.message(), details.as_deref())
+}
+
 /// Every read, over the stores of packages/daemon/test/fixture.ts and one with the rest of what a log
 /// can hold, answers what TypeScript does: rust/vectors/reads/read-model.rec.mjs.
 #[test]
 fn answers_as_typescript_does() {
-    let mut stores: HashMap<String, ReadModel> = HashMap::new();
-    for case in load("reads/read-model.stores").cases() {
-        let recorded: Recorded = case.answer.output();
-        stores.insert(case.input(), local(open(recorded)));
-    }
+    let stores = stores();
     load("reads/read-model.calls").check_values(|case| {
         let Call {
             store,
@@ -175,12 +209,41 @@ fn answers_as_typescript_does() {
                 }
                 Answer::Output(orrery_js::json::stringify(&out))
             }
-            Err(e) => {
-                let details = e
-                    .details()
-                    .map(|details| orrery_js::json::stringify(&Json::Object(details.clone())));
-                Answer::error(Some(e.code().as_str()), e.message(), details.as_deref())
-            }
+            Err(e) => error_of(&e),
+        }
+    });
+}
+
+#[derive(Deserialize)]
+struct Search {
+    store: String,
+    params: SearchParams,
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize)]
+struct Scope {
+    runs: String,
+    artifacts: bool,
+}
+
+/// `search` finds the same places, with the same excerpts.
+#[test]
+fn searches_as_typescript_does() {
+    let stores = stores();
+    load("reads/read-model.searches").check(|case| {
+        let Search { store, params, scope } = case.input();
+        let scope = scope.map(|scope| SearchScope {
+            runs: if scope.runs == "all" {
+                SearchRuns::All
+            } else {
+                SearchRuns::Named
+            },
+            artifacts: scope.artifacts,
+        });
+        match local(stores[&store].search(&params, scope)) {
+            Ok(found) => Answer::json(&found),
+            Err(e) => error_of(&e),
         }
     });
 }

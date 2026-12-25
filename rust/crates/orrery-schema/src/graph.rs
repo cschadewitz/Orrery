@@ -211,6 +211,14 @@ impl Schema {
         }
     }
 
+    /// The same for the same schema.
+    pub(crate) fn key(&self) -> (usize, u32) {
+        match &self.0 {
+            At::Graph(graph, id) => (std::ptr::from_ref(*graph) as usize, *id),
+            At::Built(node) => (Arc::as_ptr(node) as usize, u32::MAX),
+        }
+    }
+
     /// `schema.safeParse(value)`: the value with the schema's defaults and without the keys it does not have.
     pub fn safe_parse(&self, value: &Value) -> Result<Value, ZodError> {
         crate::run::parse(self, Some(value))

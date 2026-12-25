@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { panicLog, panics, unported } from "./program.mjs";
-import { startDaemon } from "./compare/daemon.mjs";
+import { openSession } from "./compare/daemon.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
 
@@ -42,6 +42,13 @@ for (const name of chosen)
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
 if (other !== "node" && !existsSync(other)) throw new Error(`${other} is missing: cargo build -p orrery-daemon`);
 
+let session;
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.once(signal, () => {
+    session?.close();
+    process.exit(1);
+  });
+
 const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(tmpdir(), "orrery-compare-"));
 let store;
 
@@ -52,7 +59,7 @@ let store;
 async function play(scenario, impl) {
   store.restore();
   const { workspace, home } = store;
-  scenario.prepare?.(workspace);
+  scenario.prepare?.(workspace, home);
   const panicDir = join(work, "panics");
   rmSync(panicDir, { recursive: true, force: true });
   mkdirSync(panicDir);
@@ -62,28 +69,32 @@ async function play(scenario, impl) {
     ...(flags.flags && { ORRERY_INCUBATING: flags.flags, ORRERY_EXPERIMENTAL: flags.flags }),
   };
   const result = { since, transcript: [], files: [], troubles: [] };
-  const trouble = (error) => {
-    if (impl === "node") throw error;
-    result.troubles.push(error.message);
-  };
+  session = openSession({ impl, workspace, home, panicLog: panicLog(panicDir), env });
+  result.transcript = session.transcript;
   try {
-    const daemon = await startDaemon({ impl, workspace, home, panicLog: panicLog(panicDir), env, args: scenario.args });
-    result.transcript = daemon.transcript;
-    try {
-      await scenario.run(daemon);
-    } catch (error) {
-      trouble(new Error(`the scenario could not go on after "${daemon.transcript.at(-1)?.step}": ${error.message}`));
-    } finally {
-      await daemon.stop();
+    if (scenario.session) await scenario.session(session);
+    else {
+      const daemon = await session.start({ args: scenario.args });
+      try {
+        await scenario.run(daemon);
+      } finally {
+        await daemon.stop();
+      }
     }
   } catch (error) {
-    trouble(error);
+    const last = session.transcript.at(-1);
+    const trouble = `it could not go on after "${last?.step ?? "nothing"}": ${error.message}`;
+    if (impl === "node") throw new Error(`${trouble}\n${JSON.stringify(last?.value)}`, { cause: error });
+    result.troubles.push(trouble);
+  } finally {
+    session.close();
   }
   for (const { message, place } of panics(panicDir)) {
     const waits = unported(message);
     result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);
   }
-  result.files = contents(workspace);
+  result.until = Date.now() + 1_000;
+  result.files = [...contents(workspace), ...contents(home, "home")];
   return result;
 }
 

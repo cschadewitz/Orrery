@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/agents/src/agent-sandbox-probe.ts"
-state = "todo"
+state = "ported"
 blob = "e42f5646fae7ff34f191714b7ad465b938d88356"
+rust = ["rust/crates/orrery-guards/src/agent_sandbox_probe.rs"]
 
 [[source]]
 ts = "packages/agents/src/bin/claude-pre-tool-hook.ts"
@@ -35,19 +36,15 @@ blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
-ts = "packages/agents/src/codex-app-server-exec-gate.ts"
-state = "todo"
-blob = "612092f91ccba0d34152295706eb245c1ccf6574"
-
-[[source]]
 ts = "packages/agents/src/codex-exec-gate-policy.ts"
 state = "todo"
 blob = "1079fbb70d8e94047ac995323b98702a0e07ddaf"
 
 [[source]]
 ts = "packages/agents/src/codex-exec-gate-session.ts"
-state = "todo"
+state = "ported"
 blob = "0d8a04639e3f8d28e7ea77156d395b78a73014cf"
+rust = ["rust/crates/orrery-guards/src/codex_exec_gate_session.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-exec-gate.ts"
@@ -56,8 +53,10 @@ blob = "f3b5e2f2ebc6a6fa93a675ba1a955bd43f05ffa6"
 
 [[source]]
 ts = "packages/agents/src/codex-exec-isolation.ts"
-state = "todo"
+state = "ported"
 blob = "e1bcdf58de66b373f23a3759ca4f987c8a447566"
+rust = ["rust/crates/orrery-guards/src/codex_exec_isolation/mod.rs", "rust/crates/orrery-guards/src/codex_exec_isolation/system.rs"]
+note = "Only what the daemon reaches: the facts the gate's refusal states, the mount table and the process check. The isolated executor itself is in unreached.txt."
 
 [[source]]
 ts = "packages/agents/src/hook-telemetry.ts"
@@ -67,13 +66,15 @@ rust = ["rust/crates/orrery-guards/src/hook_telemetry.rs"]
 
 [[source]]
 ts = "packages/agents/src/host-ipc-inventory.ts"
-state = "todo"
+state = "ported"
 blob = "c392d3b4f82da94365c12833ae1c620fb8cc0af8"
+rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 
 [[source]]
 ts = "packages/agents/src/index.ts"
-state = "todo"
+state = "not-needed"
 blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
+note = "Only re-exports."
 
 [[source]]
 ts = "packages/agents/src/judged-lane.ts"
@@ -143,8 +144,9 @@ rust = ["rust/crates/orrery-guards/src/process_cleanup.rs"]
 
 [[source]]
 ts = "packages/agents/src/scoped-permission-capture.ts"
-state = "todo"
+state = "not-needed"
 blob = "555917753e4ab26b5e47d139509af434002f0113"
+note = "Only types, and only code in unreached.txt uses them."
 
 [[source]]
 ts = "packages/agents/src/strict-permission-source.ts"
@@ -186,8 +188,9 @@ rust = ["rust/crates/orrery-model/src/command_words.rs"]
 
 [[source]]
 ts = "packages/core/src/model/strict-permission.ts"
-state = "todo"
+state = "not-needed"
 blob = "f5d653d9b4614bb4814f66ac14d37e8353eee649"
+note = "Only types, and only code in unreached.txt uses them."
 
 [[source]]
 ts = "packages/core/src/strict-permission.ts"
@@ -205,39 +208,10 @@ state = "todo"
 blob = "c29564f73562c9b8f44a507769b7c44b82ed1512"
 
 [[test]]
-ts = "packages/agents/test/agent-health.test.ts"
-state = "todo"
-blob = "b8ba293f603ca53d54ffd08951a99c04b67c57dc"
-
-[[test]]
 ts = "packages/agents/test/agent-sandbox-probe-1862.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd0d19456807a0e09d6c29e597595a2f93763480"
-
-[[test]]
-ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
-state = "todo"
-blob = "9bb94352d657fe2212149e89951f6d358a5ef298"
-
-[[test]]
-ts = "packages/agents/test/ask-agent-session-evidence.test.ts"
-state = "todo"
-blob = "ed0a75b2e102c37c41b608bbfc841640c42b93c3"
-
-[[test]]
-ts = "packages/agents/test/ask-agent.test.ts"
-state = "todo"
-blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
-
-[[test]]
-ts = "packages/agents/test/claude-code-options-1134.test.ts"
-state = "todo"
-blob = "8fb92d360831a4cec4871762b1c4829e7232eafe"
-
-[[test]]
-ts = "packages/agents/test/claude-mode-pin.test.ts"
-state = "todo"
-blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
+rust = ["rust/crates/orrery-guards/tests/agent_sandbox_probe.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-pre-tool-hook-704.test.ts"
@@ -247,18 +221,22 @@ rust = ["rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/
 
 [[test]]
 ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "5e582be7b2d17d91deb799113457f15c450301f1"
+note = "Tests the Codex exec gate, which is in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/codex-exec-isolation-1026.test.ts"
-state = "todo"
+state = "ported"
 blob = "5fd63849561100e9543fbf27c7d287d08582b1a7"
+rust = ["rust/crates/orrery-guards/src/codex_exec_isolation/system.rs"]
+note = "Only the mount table, the system program and the process check; the rest tests the isolated executor in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/command-evidence-v1-594.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f8983483a4ff032be7d23a93934e258511408c12"
+note = "Tests only its own fixture, a reference model with no production code."
 
 [[test]]
 ts = "packages/agents/test/command-rules.test.ts"
@@ -266,44 +244,10 @@ state = "todo"
 blob = "01e3ec97442781b535a938fffeff7a5aeeaca88b"
 
 [[test]]
-ts = "packages/agents/test/context-recovery-357.test.ts"
-state = "todo"
-blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
-
-[[test]]
-ts = "packages/agents/test/copilot-cli-acceptance-709.test.ts"
-state = "todo"
-blob = "dff572c83520fcac3f2188ddf1abb46b6e356978"
-
-[[test]]
-ts = "packages/agents/test/copilot-cli-guard-709.test.ts"
-state = "todo"
-blob = "e638f6465f77411ff2b683c895f8b025991e946a"
-
-[[test]]
-ts = "packages/agents/test/fixtures/cline-acp.ts"
-state = "todo"
-blob = "54a7ad7c9d52208d99ed8e9487dba40b783abd14"
-
-[[test]]
-ts = "packages/agents/test/fixtures/cline-stand-in-model.ts"
-state = "todo"
-blob = "a7207694533b6ef1b0a8a203911b560aea0758eb"
-
-[[test]]
 ts = "packages/agents/test/fixtures/command-evidence-v1.ts"
-state = "todo"
+state = "not-needed"
 blob = "d7a00e365a6501b0415ba05d7f6b3a8e746fb986"
-
-[[test]]
-ts = "packages/agents/test/fixtures/copilot-cli-acp.ts"
-state = "todo"
-blob = "4be90becdd1edc8fb6832f6fbf9456f8cbee5c41"
-
-[[test]]
-ts = "packages/agents/test/fixtures/fake-sftp-server.ts"
-state = "todo"
-blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
+note = "The reference model that only its own test uses."
 
 [[test]]
 ts = "packages/agents/test/fixtures/hook-output-guard/answers.ts"
@@ -341,11 +285,6 @@ state = "todo"
 blob = "62cfbef9e3a92ef4917881f75762371c9b1fd45d"
 
 [[test]]
-ts = "packages/agents/test/handshake.test.ts"
-state = "todo"
-blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
-
-[[test]]
 ts = "packages/agents/test/hook-telemetry-1000.test.ts"
 state = "ported"
 blob = "ccbd3523c049c2ce61b5a4f599afa26afd5ad139"
@@ -359,19 +298,10 @@ rust = ["rust/crates/orrery-guards/tests/hook_telemetry_writer.rs", "rust/crates
 note = "A line's builder cannot throw in Rust, so there is no case for that."
 
 [[test]]
-ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
-state = "todo"
-blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
-
-[[test]]
 ts = "packages/agents/test/host-ipc-inventory-1026.test.ts"
-state = "todo"
+state = "ported"
 blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
-
-[[test]]
-ts = "packages/agents/test/live-input-session.test.ts"
-state = "todo"
-blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
+rust = ["rust/crates/orrery-guards/tests/host_ipc_inventory.rs"]
 
 [[test]]
 ts = "packages/agents/test/mcp-title-1021.test.ts"
@@ -382,21 +312,6 @@ blob = "a63581e483a8313d694748222d08a271d4b87602"
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
 state = "todo"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
-
-[[test]]
-ts = "packages/agents/test/opencode-acceptance-710.test.ts"
-state = "todo"
-blob = "6d70fac9faad13e9a8917fdaee578e2ce9874e51"
-
-[[test]]
-ts = "packages/agents/test/opencode-guard-710.test.ts"
-state = "todo"
-blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
-
-[[test]]
-ts = "packages/agents/test/own-memory-1399.test.ts"
-state = "todo"
-blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
@@ -427,11 +342,6 @@ state = "todo"
 blob = "b04f3c70f595249011b1812bcd8a37bde7750205"
 
 [[test]]
-ts = "packages/agents/test/permission-sidecar-session.test.ts"
-state = "todo"
-blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
-
-[[test]]
 ts = "packages/agents/test/permission-writer-compatibility.test.ts"
 state = "todo"
 blob = "6de5d7deb45abc09d16114dcefee49111974de00"
@@ -446,39 +356,6 @@ rust = ["rust/crates/orrery-guards/tests/permissions.rs"]
 ts = "packages/agents/test/pi-profile-705.test.ts"
 state = "todo"
 blob = "9350b7a1b1d293c8facc8b893ef78c5407fc3994"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-agent-701.test.ts"
-state = "ported"
-blob = "968d20642915267e24c3d64af6daad602106e80b"
-rust = ["rust/crates/orrery-judge/tests/it/agent.rs"]
-
-[[test]]
-ts = "packages/agents/test/plain-rule-connection-701.test.ts"
-state = "ported"
-blob = "c1a36eecf6a2636cc36a1a020913eb2a8ede3edb"
-rust = ["rust/crates/orrery-judge/tests/it/connection.rs", "rust/crates/orrery-judge/tests/it/vectors.rs"]
-
-[[test]]
-ts = "packages/agents/test/plain-rule-eval-701.test.ts"
-state = "todo"
-blob = "43cda02c7ef3ceaf921ee6838dec01e5d4c3a36b"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-eval-live-701.test.ts"
-state = "todo"
-blob = "fd3930c012a152480788df348959eca18baca64f"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
-state = "todo"
-blob = "08065ef5a69e4630425183149e8ee89955996c5d"
-
-[[test]]
-ts = "packages/agents/test/plain-rule-providers-701.test.ts"
-state = "ported"
-blob = "e5f15d8d857e6f3176396ff928ef0d27919dd564"
-rust = ["rust/crates/orrery-judge/tests/it/vectors.rs", "rust/crates/orrery-judge/tests/it/connection.rs"]
 
 [[test]]
 ts = "packages/agents/test/policy-call-1119.test.ts"
@@ -501,24 +378,9 @@ state = "todo"
 blob = "df7b0dede5bc3b390b4a724fb08db67fe365c27d"
 
 [[test]]
-ts = "packages/agents/test/protected-paths-session.test.ts"
-state = "todo"
-blob = "c0b2ab56c8409f362c399c9e00fec3354e45de3d"
-
-[[test]]
 ts = "packages/agents/test/provider-qualification-704-705.test.ts"
 state = "todo"
 blob = "beabe4ef6c3149d2451e0541a7c370962636a4dc"
-
-[[test]]
-ts = "packages/agents/test/session-admission-704.test.ts"
-state = "todo"
-blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
-
-[[test]]
-ts = "packages/agents/test/session.test.ts"
-state = "todo"
-blob = "885b8b4627b3d12453c8030141e9c43748aa13a2"
 
 [[test]]
 ts = "packages/agents/test/sidecar-lock-child.ts"
@@ -532,18 +394,21 @@ blob = "213ffcc78a270f389dc3041f835822af432b6607"
 
 [[test]]
 ts = "packages/agents/test/strict-permission-fixtures.ts"
-state = "todo"
+state = "not-needed"
 blob = "b9b8854217f032b757ab6c0fe0e061edcfc94869"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/strict-permission-source.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "f63dca20be25a746f4eb79bd05eaa43811885758"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/strict-permission.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "4da1b15c6b699c7132a170b506a00dd8a9231ab1"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/strict-resource.test.ts"
@@ -561,11 +426,6 @@ state = "todo"
 blob = "e698fa68b46db4d6f33e808a49bcdedf38a0e6f4"
 
 [[test]]
-ts = "packages/agents/test/tool-only-1881.test.ts"
-state = "todo"
-blob = "dacfd31c72c6780b38c41a35c1ac40eac1293865"
-
-[[test]]
 ts = "packages/agents/test/tool-telemetry-windows-1000.test.ts"
 state = "todo"
 blob = "f0b4363f5bf161b0b5d1c46350afe8e7e8eaf992"
@@ -577,13 +437,15 @@ blob = "da2659cdfd4a2dfc0055707b422ae760b3620a02"
 
 [[test]]
 ts = "packages/agents/test/typed-sidecar-lock-child.ts"
-state = "todo"
+state = "not-needed"
 blob = "89317b5dfb955fc697ec76ecc89f54185a59e080"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/typed-sidecar.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "88a63347deb0fba33a61f9f6295c08fa0849f4dc"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/verified-targets-701.test.ts"
@@ -602,8 +464,9 @@ blob = "9944af0da601c93c7ac1c4dbb905d945ccd33877"
 
 [[test]]
 ts = "packages/daemon/test/inactive-owned-read-mount-guard.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "1f3f621b82024aa6f6c5c3ab1c7a4bd6f43e3a3e"
+note = "Checks which TypeScript files import the unreached owned read mount; none of that is ported."
 
 [[test]]
 ts = "packages/daemon/test/owned-root-attachment.test.ts"
@@ -617,8 +480,9 @@ blob = "8066f233536072bfb62b7952cde70a9e355c1a7b"
 
 [[test]]
 ts = "packages/daemon/test/scoped-permission-bridge.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "1fd59a62ceff377c8bee3877ab847cacd501307a"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/daemon/test/standing-preview-1021.test.ts"
@@ -627,10 +491,12 @@ blob = "d6855aebda6533d59550612384233b36d60cf734"
 
 [[test]]
 ts = "packages/daemon/test/typed-sidecar-authority.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "58b18e5652956873a79d2dddffe1e1da3048a6fc"
+note = "Tests the scoped grant authority, which only code in unreached.txt uses."
 
 [[test]]
 ts = "packages/daemon/test/typed-sidecar-live-input.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "78652430a436f94f87d881c8e52535e869dfaac1"
+note = "Tests only code in unreached.txt."
