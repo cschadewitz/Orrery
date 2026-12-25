@@ -204,17 +204,17 @@ impl LifecycleBus {
                 let (Some(bus), Some(state)) = (Self::up(&bus), state.upgrade()) else {
                     return;
                 };
-                if state.scanning.get() {
-                    state.again.set(true);
-                    return;
+                if bus.begin_scan(&state) {
+                    orrery_base::spawn(async move { bus.scan_memory(state, false).await });
                 }
-                orrery_base::spawn(async move { bus.scan_memory(state, false).await });
             })
         };
         *state.stop.borrow_mut() = source.on_change(changed);
         // Its own task: the first fold goes on when whoever attached memory stops waiting for it.
         let bus = self.clone();
-        orrery_base::finish(async move { bus.scan_memory(state, true).await }).await;
+        if bus.begin_scan(&state) {
+            orrery_base::finish(async move { bus.scan_memory(state, true).await }).await;
+        }
         Ok(())
     }
 
@@ -513,15 +513,19 @@ impl LifecycleBus {
         }
     }
 
-    /// Read every memory journal past its fold; `initial` folds without delivering. One scan at a
-    /// time.
-    async fn scan_memory(&self, state: Rc<MemoryState>, initial: bool) {
+    /// Whether a scan starts now. One at a time: a change while one is under way has it look again.
+    fn begin_scan(&self, state: &MemoryState) -> bool {
         if state.scanning.replace(true) {
             state.again.set(true);
-            return;
+            return false;
         }
+        self.0.pending.set(self.0.pending.get() + 1);
+        true
+    }
+
+    /// Read every memory journal past its fold; `initial` folds without delivering.
+    async fn scan_memory(&self, state: Rc<MemoryState>, initial: bool) {
         let own = &self.0;
-        own.pending.set(own.pending.get() + 1);
         if let Err(cause) = self.scan_journals(&state, initial).await {
             self.problem(LifecycleProblem {
                 message: "memory journals could not be listed".to_owned(),

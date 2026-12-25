@@ -110,6 +110,11 @@ impl LifecycleSubscription {
         self.0.lost_count.get()
     }
 
+    /// Deliveries held for the consumer now; never more than its capacity.
+    pub fn queued(&self) -> usize {
+        self.0.queue.borrow().len()
+    }
+
     /// Whether nothing is queued, being delivered or still to be read back.
     pub fn idle(&self) -> bool {
         let own = &self.0;
