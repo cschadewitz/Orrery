@@ -322,7 +322,7 @@ test("shows both over an SSH profile, and the direct connection's address stops 
   const direct = await open(picture);
   expect(readFileSync(ssh.log, "utf8")).toBe("");
   const profile = await page.evaluate(async (remotePort) => {
-    const { profiles } = (window as unknown as OrreryWindow).orrery.daemonConnection!;
+    const profiles = (window as unknown as OrreryWindow).orrery.daemonConnection!.profiles!;
     const saved = await profiles.save({ name: "Build server", destination: "tester@build.invalid", remotePort });
     if (!saved.ok) throw new Error(saved.message);
     const imported = await profiles.importCredential(saved.value.id);
