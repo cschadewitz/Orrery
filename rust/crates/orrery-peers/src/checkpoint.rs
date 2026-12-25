@@ -36,10 +36,9 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result};
 use orrery_core::peers::{PeerCaller, PeerClaimOptions, PeerHandedMessage, PeerReleaseOptions, PeerService};
+use orrery_guards::peer_tools::PEER_MESSAGE_NOTICE;
 use orrery_js::{date, regexp, string};
 use orrery_model::{PeerCloseReason, PeerDeliveredVia, PeerParticipantState};
-
-use crate::pending::PEER_MESSAGE_NOTICE;
 
 /// A step's participant for checkpoint delivery, as the engine binds it.
 #[derive(Clone)]

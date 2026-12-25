@@ -27,11 +27,11 @@ use super::CoordinatorGateway;
 use super::helpers::{error_code, is_denial};
 use super::linked::{no_linked_daemon, routable, unreachable};
 use super::types::*;
-use crate::delegation::{RemoteFault, RemoteUnreachable};
 use crate::generated::coordinator_gateway;
 use crate::linked_daemons::{BeforeSend, LinkedDaemonProblem, LinkedDaemonSession, LinkedSessionFailure};
 use crate::schemas;
 use crate::watches::{LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, LinkedWatchEvent};
+use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 
 /// The coordinator's read a watch on a linked daemon polls (#1900): a run's public events.
 const LINKED_WATCH_TOOL: &str = "get_events";

@@ -25,6 +25,7 @@ async-trait.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+hmac.workspace = true
 indexmap.workspace = true
 memchr.workspace = true
 orrery-base.workspace = true

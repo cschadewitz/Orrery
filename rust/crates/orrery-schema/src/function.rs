@@ -78,6 +78,17 @@ impl Call {
         Self { name, given, function }
     }
 
+    pub(crate) fn to(function: &'static Function, given: &[(&str, Value)]) -> Self {
+        let given = given
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), GivenValue::Value(value.clone())));
+        Self {
+            name: function.name.to_owned(),
+            given: Given(given.collect()),
+            function: Some(function),
+        }
+    }
+
     pub(crate) fn body(&self) -> Option<Body> {
         self.function.map(|function| function.body)
     }
