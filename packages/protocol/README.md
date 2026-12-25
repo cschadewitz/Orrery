@@ -86,6 +86,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.187 | the daemon dashboard, behind the `daemon-dashboard` flag: optional `configuredMembers` in a hub's `dashboard.fleet` packet (dashboard schema minor 4), the member ids its saved configuration lists while they are not the ones the running daemon reads, so a restart is pending (#2331). 2.184-2.186 are assigned to other changes. It landed after 2.200, so ask for the field, never the minor |
+| 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
@@ -3068,6 +3069,11 @@ included). It is the only way a binding becomes values.
   64 KiB a binding, 256 KiB a result. Rows left out are said: `truncated: true`, and `total`
   is how many matched. A time window (`createdWithin: "P1D"`) is resolved against the
   daemon's clock, once a call (`asOf`).
+- **`rows.subject`** (2.188, optional) is the one object every row belongs to, as
+  `{ idKind, id }`: the run of `run.steps`, the workflow of `workflow.nodes`. A run also carries
+  `workflowId`, the workflow it ran: node ids are unique only within one, so a client joins steps
+  to nodes only where the two match. The daemon reads each id from the method's own result, never from the spec. No spec can name it, and a client that does
+  not know its `idKind` ignores it.
 - **`refreshOn`** names the notifications after which a client should ask again. There is no
   push of data and no cache between calls.
 - **Rate limit**: 60 calls a minute a principal. Past it the error is `UI_RATE_LIMITED` with
