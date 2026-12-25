@@ -50,14 +50,25 @@ export interface ExperimentJournalOptions {
   features?: FeatureContext;
 }
 
+/** What an append came to: the state after it, and whether this call recorded the event. */
+export interface ExperimentAppend {
+  state: ExperimentState;
+  /**
+   * False when the journal already held the event: nothing was written, it was synced. Only a fresh
+   * `trial.started` is leave to launch the trial's run. After one that is not, the run may exist
+   * already, so its writer looks for the run with that id and goes on from what it finds.
+   */
+  fresh: boolean;
+}
+
 export interface ExperimentJournal {
   /**
-   * Check `input` against the experiment, append it, and answer the state after it once it is on
-   * disk. An event that does not apply is refused with `EXPERIMENT_INVALID` (`experimentRefusal`
-   * says why) and nothing is written. An event the journal already holds is not written again: the
-   * call syncs it and answers the state, so an append that failed in doubt can be repeated.
+   * Check `input` against the experiment, append it, and answer once it is on disk. An event that
+   * does not apply is refused with `EXPERIMENT_INVALID` (`experimentRefusal` says why) and nothing
+   * is written. An event the journal already holds is not written again (`fresh: false`), so an
+   * append that failed in doubt can be repeated.
    */
-  append(experimentId: string, input: EvalEventInput): Promise<ExperimentState>;
+  append(experimentId: string, input: EvalEventInput): Promise<ExperimentAppend>;
   /** Every event in order; `[]` for an experiment never created. */
   read(experimentId: string): Promise<EvalEvent[]>;
   /** The journal folded; `undefined` for an experiment never created. */
@@ -88,7 +99,7 @@ export class JsonlExperimentJournal implements ExperimentJournal {
     this.features = options.features ?? {};
   }
 
-  async append(experimentId: string, input: EvalEventInput): Promise<ExperimentState> {
+  async append(experimentId: string, input: EvalEventInput): Promise<ExperimentAppend> {
     this.check(experimentId);
     // A detached copy, and the same JSON the log will hold: what is checked is what is stored.
     let body: Record<string, unknown>;
@@ -109,14 +120,15 @@ export class JsonlExperimentJournal implements ExperimentJournal {
     return this.logs.withLockedLog(experimentId, async (log) => {
       const { events, fold, end } = replay(experimentId, log.bytes);
       const event = eventAt(fold.nextSeq);
-      if (!events.some((stored) => isDeepStrictEqual({ ...stored, seq: event.seq, at: event.at }, event))) {
+      const fresh = !events.some((stored) => isDeepStrictEqual({ ...stored, seq: event.seq, at: event.at }, event));
+      if (fresh) {
         fold.apply(event); // throws EXPERIMENT_INVALID: nothing is written
         await log.stillHeld();
         if (end < log.bytes.length) await log.truncate(end);
         await log.append(JSON.stringify(event) + "\n");
       }
       await log.sync();
-      return fold.state!;
+      return { state: fold.state!, fresh };
     });
   }
 

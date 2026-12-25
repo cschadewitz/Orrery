@@ -221,6 +221,8 @@ describe("an experiment folded from its journal", () => {
     expect(refusal(created, started("three.baseline.1", "run_1"))).toBe("event");
     const [first] = created.trials;
     expect(refusal({ ...created, trials: [first!, first!] })).toBe("event");
+    expect(refusal({ ...created, trials: [first!] })).toBe("event"); // The other case's trial is left out.
+    expect(refusal({ ...created, trials: created.trials.toReversed() })).toBeUndefined();
     expect(refusal({ ...created, trials: [{ ...first!, trialId: TWO }] })).toBe("event");
     expect(refusal({ ...created, trials: [{ ...first!, trialId: "one.baseline.2", repeat: 2 }] })).toBe("event");
     expect(refusal({ ...created, trials: [{ ...first!, trialId: "six.baseline.1", caseId: "six" }] })).toBe("event");
