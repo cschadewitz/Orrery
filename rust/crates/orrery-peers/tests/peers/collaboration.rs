@@ -3,6 +3,7 @@
 //! generations are orrery-admission's.
 
 use orrery_core::features::only_features;
+use orrery_core::workflow::CollaborationCheck;
 use orrery_model::{PeerCollaborationConfig, WorkflowGraph};
 use orrery_peers::{
     check_node_collaboration, collaboration_provenance, collaboration_selections, workflow_collaboration,
@@ -131,9 +132,18 @@ fn refuses_an_unresolved_node_with_config_invalid_naming_each_field() {
     let errors = error.detail("errors").unwrap().as_array().unwrap();
     assert_eq!(errors.iter().map(named).collect::<Vec<_>>(), paths);
     let selection = &collaboration_selections(&graph)[0];
-    let issues = check_node_collaboration(Some(&config), &selection.path, selection.collaboration);
+    let check = CollaborationCheck {
+        node_id: selection.node_id,
+        collaboration: selection.collaboration,
+        path: &selection.path,
+    };
+    let issues = check_node_collaboration(Some(&config), &check);
     assert_eq!(
-        issues.iter().map(|issue| issue.path.as_str()).collect::<Vec<_>>(),
+        issues
+            .errors
+            .iter()
+            .map(|issue| issue.path.as_str())
+            .collect::<Vec<_>>(),
         paths
     );
 }

@@ -10,7 +10,7 @@ use orrery_base::{ErrorCode, OrreryError, Promise, Result, json};
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{AgentSession, PromptInput, PromptOptions, TurnResult};
 use orrery_core::peers::PeerCaller;
-use orrery_model::{PeerDeliveryMode, PeerDeliveryState};
+use orrery_model::{PeerCloseReason, PeerDeliveryMode, PeerDeliveryState};
 use orrery_peers::*;
 use orrery_testkit::{FakeSession, local, settle};
 use pretty_assertions::assert_eq;
@@ -272,6 +272,9 @@ fn a_participant_revoked_mid_step_has_nothing_more_to_be_delivered() {
             assert!(claim_checkpoint(&delivery).await.unwrap().is_none());
         }
         // Any other refusal still fails the step.
+        peers.close(&tx, PeerCloseReason::StepFailed).await.unwrap();
+        let closed = delivery_of(delivery.service.clone(), &tx, &peers.clock);
+        assert_eq!(code(claim_checkpoint(&closed).await), "PEER_CLOSED");
         let stale = PeerCaller { generation: 7, ..tx };
         let delivery = delivery_of(delivery.service, &stale, &peers.clock);
         assert!(claim_checkpoint(&delivery).await.is_err());

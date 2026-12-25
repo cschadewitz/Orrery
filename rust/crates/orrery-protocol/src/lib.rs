@@ -23,6 +23,7 @@ pub mod host_resources;
 pub mod linked_daemons;
 pub mod mobile;
 pub mod mobile_push;
+pub mod operator_reads;
 pub mod operator_tools;
 pub mod read_projections;
 pub mod remote_access;
@@ -89,6 +90,7 @@ pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_erro
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;
+pub use operator_reads::discovered_operations;
 pub use operator_tools::*;
 pub use runs::{
     RunsListPlace, compare_runs_list_order, is_after_runs_list_cursor, parse_runs_list_cursor, runs_list_cursor,

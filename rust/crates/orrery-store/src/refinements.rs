@@ -8,24 +8,25 @@ use orrery_model::hooks::is_hook_gate_event;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[HOOK_JOURNAL, USER_MEMORY_HOME];
+pub static FUNCTIONS: &[&[Function]] = &[OWN];
 
-const HOOK_JOURNAL: &[Function] = &[Function::is(
-    "store/src/hook-journal.ts#ObserveEventSchema",
-    "b297f59733b95e83",
-    |name| {
-        !name
-            .as_str()
-            .and_then(HookEventName::parse)
-            .is_some_and(is_hook_gate_event)
-    },
-)];
-
-const USER_MEMORY_HOME: &[Function] = &[Function::is(
-    "store/src/user-memory-home.ts#UserMemoryHomeBackupSchema",
-    "9e1fac06aed93072",
-    |owner| owner.as_str().is_some_and(|owner| !owner.contains('\n')),
-)];
+static OWN: &[Function] = &[
+    Function::is(
+        "store/src/hook-journal.ts#ObserveEventSchema",
+        "b297f59733b95e83",
+        |name| {
+            !name
+                .as_str()
+                .and_then(HookEventName::parse)
+                .is_some_and(is_hook_gate_event)
+        },
+    ),
+    Function::is(
+        "store/src/user-memory-home.ts#UserMemoryHomeBackupSchema",
+        "9e1fac06aed93072",
+        |owner| !owner.as_str().unwrap_or_default().contains('\n'),
+    ),
+];
 
 #[cfg(test)]
 mod tests {

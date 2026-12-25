@@ -1,0 +1,6 @@
+{"case":"1","input":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","output":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":"2","input":" SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=\n","output":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":"3","input":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa==","output":{"code":"CONFIG_INVALID","message":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa== is not a host key fingerprint; give it as ssh-keygen -l prints it, SHA256:…"}}
+{"case":"4","input":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","output":{"code":"CONFIG_INVALID","message":"SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not a host key fingerprint; give it as ssh-keygen -l prints it, SHA256:…"}}
+{"case":"5","input":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","output":{"code":"CONFIG_INVALID","message":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not a host key fingerprint; give it as ssh-keygen -l prints it, SHA256:…"}}
+{"case":"6","input":"","output":{"code":"CONFIG_INVALID","message":" is not a host key fingerprint; give it as ssh-keygen -l prints it, SHA256:…"}}

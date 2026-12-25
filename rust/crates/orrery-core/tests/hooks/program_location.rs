@@ -287,3 +287,40 @@ async fn on_windows_a_path_names_its_drive() {
     let found = on_windows("/Work/hooks/deny.cmd").await;
     assert!(found[0].contains("drive or share"));
 }
+
+#[test]
+fn a_root_holds_what_is_in_it_by_whole_path_component() {
+    let posix = hook_path_rules("linux");
+    for (root, child, inside) in [
+        ("/a", "/a", true),
+        ("/a", "/a/b", true),
+        ("/a/", "/a/b/c", true),
+        ("/a", "/ab", false),
+        ("/a", "/", false),
+        ("/a/b", "/a", false),
+        ("/a", "/a/..b", true),
+        ("/A", "/a/b", false),
+    ] {
+        assert_eq!(hook_path_contains(root, child, posix), inside, "{root} {child}");
+    }
+    let windows = hook_path_rules("win32");
+    for (root, child, inside) in [
+        ("C:\\Work", "c:\\work\\hooks\\x.cmd", true),
+        ("C:\\Work", "C:\\Workshop\\x.cmd", false),
+        ("C:\\Work", "D:\\Work\\x.cmd", false),
+        ("\\\\server\\share\\repo", "\\\\SERVER\\share\\repo\\x.ps1", true),
+    ] {
+        assert_eq!(hook_path_contains(root, child, windows), inside, "{root} {child}");
+    }
+    let mac = hook_path_rules("darwin");
+    assert!(mac.case_insensitive && !posix.case_insensitive);
+    assert!(hook_path_contains("/Users/me/Repo", "/users/me/repo/x", mac));
+}
+
+#[test]
+fn the_hooks_directory_is_written_as_its_system_writes_paths() {
+    let directory = |config_dir: &str, flavour| hook_command_variables(config_dir, flavour).hooks_dir;
+    assert_eq!(directory("D:\\Config", PathFlavour::Win32), "D:\\Config\\hooks");
+    assert_eq!(directory("D:\\", PathFlavour::Win32), "D:\\hooks");
+    assert_eq!(directory("/", PathFlavour::Posix), "/hooks");
+}
