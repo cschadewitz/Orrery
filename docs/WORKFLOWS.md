@@ -358,7 +358,7 @@ decides against the same three layers, read fresh each time:
    Nothing it is told to look at is executed. For Claude, a session-start hook records its parent
    before `session/new` returns; for Codex, Orrery finds the Codex `app-server` among the agent's
    processes. Verified pairs today: **adapter 0.109.1 with Claude Code 2.1.330 (linux-x64)** and
-   **codex-acp 2.9.0 with Codex 0.171.0 (linux-x64)**.
+   **codex-acp 2.18.0 with Codex 0.180.0 (linux-x64)**.
 3. The agent runs on the daemon's machine, on Linux x64.
 4. For Codex, Orrery also checks at startup that Codex lists Orrery's hook as trusted and enabled,
    and runs the hook once as Codex will on a call it must block. It must block with a receipt
@@ -491,14 +491,14 @@ ACP agent.
 The driver claims no support tier and is not a guard.
 
 The driver is to run only with a Codex version whose app-server protocol Orrery has pinned
-(today 0.171.0): Orrery checks in the types that Codex generates
+(today 0.180.0): Orrery checks in the types that Codex generates
 (`packages/agents/src/codex-protocol/<version>/`, written by `tools/codex-protocol.mjs`) and
 refuses a session whose Codex reports another version, or whose protocol lacks a method the
 session needs. The **Codex app-server protocol** workflow regenerates the types from the pinned
 Codex and fails on any drift.
 
 Orrery checks the Codex it starts against the builds it verified (#1162). Each verified version
-has a SHA-256 per platform for Codex's native binary (today 0.171.0 on `linux-x64`; the ACP
+has a SHA-256 per platform for Codex's native binary (today 0.180.0 on `linux-x64`; the ACP
 route's verified pairs read the same digests). Before every start, including a restart, Orrery
 resolves `command` to the file itself and hashes it through one open descriptor that must stay
 unchanged while it is read (bounded in time); a file that is not a verified build for this
@@ -520,7 +520,7 @@ that then starts the binary, and is refused (with npm, the binary is
 `node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` under the
 `@openai/codex` install).
 
-Orrery sets the thread's approval policy (`on-request`: Codex 0.171.0 refuses `untrusted` at
+Orrery sets the thread's approval policy (`on-request`: Codex 0.180.0 refuses `untrusted` at
 startup, so Orrery refuses a session asked for it before starting Codex), the reviewer `user` and
 the sandbox (`read-only` or `workspace-write`; never full access) as session flags
 (`codex -c approval_policy=… app-server`) and as thread parameters, then reads back what Codex
@@ -656,7 +656,7 @@ read before a step's first turn it names the context the step began with. `rewin
 takes the session's thread back to such a point with `thread/revert`, dropping every later turn
 from what the model sees next, and counts only when Codex then answers for this thread and its
 history, read back, ends right before the dropped turn; anything else stops the session. **It does
-not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+not restore files**: Codex 0.180.0 keeps whatever the dropped turns wrote (tested), so a rewind is
 a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
 prompt starts while it runs, and words held for the next prompt are dropped with the turns.
 

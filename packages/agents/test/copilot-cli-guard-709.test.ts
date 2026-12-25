@@ -401,7 +401,7 @@ describe("session guard", () => {
   });
   it("refuses a session that opens with allow-all on, and closes it", () => {
     const inner = fakeSession([option("allow_all", "on")]);
-    expect(() => guardCopilotSession(inner as unknown as AgentSession)).toThrow(/allow_all/);
+    expect(() => guardCopilotSession(inner)).toThrow(/allow_all/);
     expect(inner.close).toHaveBeenCalled();
   });
   it("ends a session that reports autopilot turned on, and fails the next prompt", async () => {

@@ -29,7 +29,7 @@ import {
 
 const CWD = process.cwd();
 const INIT = {
-  userAgent: "orrery/0.171.0 (test)",
+  userAgent: "orrery/0.180.0 (test)",
   codexHome: "/h/.codex",
   platformFamily: "unix",
   platformOs: "linux",

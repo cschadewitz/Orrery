@@ -73,7 +73,15 @@ export interface TrialRuns {
   ): Promise<TrialEnd | TrialHeld>;
 }
 
-export type GradeTrial = (trial: EvalTrialState, cancel: AbortSignal) => Promise<EvalGrade[]>;
+/**
+ * Grades a finished trial. Aborting `cancel` still answers a grade for every grader, with what its
+ * judge had cost. Aborting `stop` answers nothing unless grading was already done: whoever continues
+ * the experiment grades the trial.
+ */
+export type GradeTrial = (
+  trial: EvalTrialState,
+  signals: { cancel: AbortSignal; stop?: AbortSignal },
+) => Promise<EvalGrade[] | undefined>;
 
 export interface ExperimentRunnerOptions {
   journal: TrialJournal;
@@ -85,7 +93,10 @@ export interface ExperimentRunnerOptions {
    * nothing.
    */
   cancel: AbortSignal;
-  /** Orrery is stopping: start nothing more, and leave the journal so that `runExperiment` continues it. */
+  /**
+   * Orrery is stopping, or another process runs the experiment now: start and ask nothing more, and
+   * leave the journal so that `runExperiment` continues it.
+   */
   stop?: AbortSignal;
 }
 
@@ -160,7 +171,8 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
   const grade = async (trialId: string): Promise<void> => {
     const trial = current(trialId);
     if (trial.status !== "finished" || trial.round > 0) return;
-    const grades = await options.grade(trial, cancel);
+    const grades = await options.grade(trial, { cancel, ...(stop ? { stop } : {}) });
+    if (!grades) return;
     await append({ type: "trial.graded", trialId, attempt: trial.attempt, round: 1, grades });
   };
 
@@ -214,6 +226,8 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
   await Promise.all(Array.from({ length: concurrency }, worker));
   if (failure) throw failure.error;
 
+  // Stopped before its judges had answered: graded at the next start.
+  if (state.trials.some((t) => t.status === "finished" && t.round === 0)) return state;
   const open = state.trials.some(
     (t) => t.status === undefined || (t.status === "not-run" && t.attempt < EVAL_LIMITS.attempts),
   );
@@ -238,20 +252,23 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
 /**
  * Grade a finished trial again, keeping its earlier grades in the journal. Runs nothing. Cancelled
  * part way, the earlier grades stand: a round is added only when judges had cost something by then.
+ * Stopped part way, nothing is recorded.
  */
 export async function regradeTrial(
   journal: TrialJournal,
   trialId: string,
   grade: GradeTrial,
-  cancel: AbortSignal,
+  signals: { cancel: AbortSignal; stop?: AbortSignal },
 ): Promise<ExperimentState> {
   const state = await journal.state();
   const trial = state.trials.find((t) => t.plan.trialId === trialId);
   if (trial?.status !== "finished") return state;
-  let grades = await grade(trial, cancel);
-  if (cancel.aborted && trial.round > 0) {
+  let grades = await grade(trial, signals);
+  if (!grades) return state;
+  if (signals.cancel.aborted && trial.round > 0) {
     if (!grades.some((g) => g.judge?.usage)) return state;
-    grades = trial.grades.map((earlier) => sameGrade(earlier, grades));
+    const stopped = grades;
+    grades = trial.grades.map((earlier) => sameGrade(earlier, stopped));
   }
   const round = trial.round + 1;
   return (await journal.append({ type: "trial.graded", trialId, attempt: trial.attempt, round, grades })).state;
