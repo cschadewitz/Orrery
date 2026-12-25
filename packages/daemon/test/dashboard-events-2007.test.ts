@@ -9,7 +9,7 @@
  * dashboard-event-streams-2007.test.ts.
  */
 import { request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
@@ -578,7 +578,9 @@ describe("how a stream ends", () => {
     const stored = JSON.parse(await readFile(file, "utf8")) as { credentials: { id: string; permissions: string[] }[] };
     const record = stored.credentials.find((entry) => entry.id === issued.credential.id)!;
     record.permissions = record.permissions.filter((permission) => permission !== "runs.read");
-    await writeFile(file, JSON.stringify(stored));
+    // Replaced whole, as the store does it: a stream re-reads this file, and an empty one ends it with no event.
+    await writeFile(`${file}.tmp`, JSON.stringify(stored));
+    await rename(`${file}.tmp`, file);
     await opened.ended;
     expect(opened.events()).toEqual([{ collection: "session", reason: "grant-changed" }]);
     // The session lives on under the narrower grant, and a new stream is held to it.

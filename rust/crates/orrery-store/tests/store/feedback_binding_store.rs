@@ -2,7 +2,7 @@
 //! repository per workspace, revisioned, durable, failing closed on a damaged file.
 
 use futures_util::future::join;
-use orrery_base::{ErrorCode, json};
+use orrery_base::{ErrorCode, OrreryError, json};
 use orrery_js::json as js;
 use orrery_model::{FeedbackBinding, FeedbackBindingReviewers, FeedbackBindingState, FeedbackLimits, FeedbackProvider};
 use orrery_store::{FEEDBACK_BINDINGS_FILE, FileFeedbackBindingStore};
@@ -120,6 +120,18 @@ async fn updates_by_compare_and_swap_on_the_revision() {
     let details = json!({ "bindingId": ID, "revision": 2 });
     assert_refused(refused, ErrorCode::RevisionStale, details);
     assert_eq!(store.get(ID).await.unwrap(), Some(expected));
+}
+
+#[tokio::test(flavor = "local")]
+async fn writes_nothing_when_the_change_refuses_the_binding() {
+    let (store, _dir) = opened().await;
+    let written = std::fs::read(store.file()).unwrap();
+    let refused = |current: FeedbackBinding| Err(OrreryError::plain(format!("not at {}", current.revision)));
+    let error = store.try_update(ID, 1, refused).await.unwrap_err();
+    assert_eq!(error.message(), "not at 1");
+    assert_eq!(std::fs::read(store.file()).unwrap(), written);
+    let revised = store.update(ID, 1, |current| current).await.unwrap();
+    assert_eq!(revised.revision, 2);
 }
 
 #[tokio::test(flavor = "local")]

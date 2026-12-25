@@ -10,9 +10,10 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::process::ExitStatus;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 use orrery_js::string;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -258,6 +259,103 @@ fn required_beside<'a>(
 pub type ChildStdin = Box<dyn AsyncWrite + Unpin>;
 pub type ChildOutput = Box<dyn AsyncRead + Unpin>;
 
+/// A write to the standard input of a child that has exited. Its text is Node's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StdinDestroyed;
+
+impl StdinDestroyed {
+    /// Whether a write failed because of this.
+    pub fn is(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|inner| inner.is::<StdinDestroyed>())
+    }
+}
+
+impl fmt::Display for StdinDestroyed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Cannot call write after a stream was destroyed")
+    }
+}
+
+impl StdError for StdinDestroyed {}
+
+/// The pipe to a child's standard input, which is closed when the child exits, whoever holds it.
+///
+/// Node destroys `child.stdin` just before the `exit` event. A child may have left a process behind
+/// that inherited its input, as `bash` does with a server it runs and does not `exec`: that one
+/// reads the end of its input then and stops. Held open, the pipe would keep it, and the secrets in
+/// its environment, for as long as the session has its other end.
+#[derive(Clone)]
+pub struct StdinPipe(Rc<OpenStdin>);
+
+struct OpenStdin {
+    /// `None` once closed.
+    stream: RefCell<Option<ChildStdin>>,
+    /// Whoever waits for room in the pipe.
+    writer: RefCell<Option<Waker>>,
+}
+
+impl StdinPipe {
+    /// `stream` as the child's standard input, and what closes it at the child's exit.
+    pub fn new(stream: impl AsyncWrite + Unpin + 'static) -> (ChildStdin, StdinPipe) {
+        let pipe = StdinPipe(Rc::new(OpenStdin {
+            stream: RefCell::new(Some(Box::new(stream))),
+            writer: RefCell::default(),
+        }));
+        (Box::new(PipedStdin(pipe.clone())), pipe)
+    }
+
+    /// `child.stdin.destroy()`: a write that waits for room fails, and so does every later one.
+    pub fn close(&self) {
+        self.0.stream.take();
+        if let Some(writer) = self.0.writer.take() {
+            writer.wake();
+        }
+    }
+
+    /// `None` when it is closed.
+    fn poll<T>(
+        &self,
+        cx: &mut Context<'_>,
+        poll: impl FnOnce(Pin<&mut ChildStdin>, &mut Context<'_>) -> Poll<io::Result<T>>,
+    ) -> Option<Poll<io::Result<T>>> {
+        let mut stream = self.0.stream.borrow_mut();
+        let polled = poll(Pin::new(stream.as_mut()?), cx);
+        if polled.is_pending() {
+            *self.0.writer.borrow_mut() = Some(cx.waker().clone());
+        }
+        Some(polled)
+    }
+}
+
+struct PipedStdin(StdinPipe);
+
+impl AsyncWrite for PipedStdin {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_write(cx, data))
+            .unwrap_or_else(|| Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, StdinDestroyed))))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_flush(cx))
+            .unwrap_or(Poll::Ready(Ok(())))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_shutdown(cx))
+            .unwrap_or(Poll::Ready(Ok(())))
+    }
+}
+
+/// Dropped by whoever took it: the child reads the end of its input.
+impl Drop for PipedStdin {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 /// A child in parts: what [`ChildProcess::from_parts`] puts together.
 pub struct ChildParts {
     pub pid: Option<u32>,
@@ -349,7 +447,7 @@ impl ChildProcess {
         }
         let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
         let pid = child.id();
-        let stdin = child.stdin.take().map(|stream| Box::new(stream) as ChildStdin);
+        let (stdin, input) = child.stdin.take().map(StdinPipe::new).unzip();
         let stdout = child.stdout.take().map(|stream| Box::new(stream) as ChildOutput);
         let stderr = child.stderr.take().map(|stream| Box::new(stream) as ChildOutput);
         let running = Rc::new(Running {
@@ -357,7 +455,16 @@ impl ChildProcess {
             #[cfg(windows)]
             killed: std::cell::Cell::new(None),
         });
-        let exited = Promise::spawn(running.clone().wait());
+        let exited = Promise::spawn({
+            let running = running.clone();
+            async move {
+                let exit = running.wait().await;
+                if let Some(input) = input {
+                    input.close();
+                }
+                exit
+            }
+        });
         Ok(Self::from_parts(ChildParts {
             pid,
             stdin,
@@ -732,6 +839,42 @@ mod tests {
                 stdin.destroy();
                 stdin.write("dropped");
                 assert_eq!(output_of(&child).await, "");
+            })
+            .await;
+        }
+
+        /// `child.stdin` is destroyed at the exit in Node.
+        #[tokio::test]
+        async fn closes_the_input_of_a_child_that_left_another_reading_it() {
+            local(async {
+                // The one left behind says so once it has read the end of its input. A shell gives a
+                // background command an empty input unless it is told otherwise.
+                let script = "exec 3<&0; (cat <&3 >/dev/null; echo ended) & exit 4";
+                let child = ChildProcess::spawn_shell(script, &SpawnOptions::default()).unwrap();
+                let mut stdin = child.take_stdin().unwrap();
+                assert_eq!(output_of(&child).await, "ended\n");
+                assert_eq!(child.exited().await, ProcessExit::code(4));
+                let error = stdin.write_all(b"late").await.unwrap_err();
+                assert!(StdinDestroyed::is(&error));
+                assert_eq!(error.to_string(), "Cannot call write after a stream was destroyed");
+                stdin.shutdown().await.unwrap();
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn a_write_that_waits_for_room_fails_at_the_exit() {
+            local(async {
+                let script = "exec 3<&0; sleep 5 <&3 >/dev/null & echo $!; sleep 0.1";
+                let child = ChildProcess::spawn_shell(script, &SpawnOptions::default()).unwrap();
+                let mut stdin = child.take_stdin().unwrap();
+                let error = stdin.write_all(&vec![0; 1 << 20]).await.unwrap_err();
+                assert!(StdinDestroyed::is(&error));
+                assert!(!child.is_running());
+                let mut left = [0; 16];
+                let n = child.take_stdout().unwrap().read(&mut left).await.unwrap();
+                let pid = std::str::from_utf8(&left[..n]).unwrap().trim();
+                ChildProcess::spawn("kill", &[pid], &SpawnOptions::default()).unwrap();
             })
             .await;
         }
