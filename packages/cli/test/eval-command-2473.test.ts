@@ -156,6 +156,29 @@ describe("orrery eval", () => {
     expect(value.trials).toHaveLength(8);
   });
 
+  it("names each judge's agent and what it is sent, and says what a shared workspace costs", async () => {
+    const quiet = (await run(["plan", "finds-bugs"])).text;
+    expect(quiet).not.toMatch(/judge|counts and rates/);
+    const judge = (id: string, agent: string) =>
+      `{ id: ${id}, type: judge, agent: ${agent}, rubric: Good?, artifacts: [review] }`;
+    await put(
+      "evals/finds-bugs.yaml",
+      SUITE.replace("{ id: two }", `{ id: two, graders: [${judge("deep", "{ role: reviewer }")}] }`)
+        .replace("type: outcome }]", `type: outcome }, ${judge("quality", "{ id: first }")}]`)
+        .replace("concurrency: 2", "concurrency: 1")
+        .concat("workspace: shared\n"),
+    );
+    const { code, text } = await run(["plan", "finds-bugs"]);
+    expect(code).toBe(0);
+    expect(text).toContain("judge      quality: agent first is sent each trial's review\n");
+    expect(text).toContain("judge      deep (case two): agent role reviewer is sent each trial's review\n");
+    expect(text).toContain("results will be counts and rates only");
+    expect((await json("plan", "finds-bugs")).value.judges).toEqual([
+      { graderId: "quality", agent: { id: "first" }, artifacts: ["review"] },
+      { graderId: "deep", caseId: "two", agent: { role: "reviewer" }, artifacts: ["review"] },
+    ]);
+  });
+
   it("shows no plan for an invalid suite, and a warning beside a valid one's", async () => {
     await put("workflow.yaml", workflow("1", "  ok: { type: gate, question: Go? }\n"));
     const warned = await run(["plan", "finds-bugs"]);

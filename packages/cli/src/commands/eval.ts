@@ -30,6 +30,8 @@ import {
   OrreryError,
   planEvalTrials,
   validateEvalSuite,
+  type AgentSelector,
+  type EvalGrader,
   type EvalSuite,
   type EvalSuiteFile,
   type EvalTarget,
@@ -57,6 +59,7 @@ A suite is a file in evals/ beside the configuration file. Name it by its id or 
 validate checks the suites you name, or all of them, against this workspace's workflows,
 templates and agents. It cannot tell whether an agent accepts a model's name.
 plan prints every trial in the order an experiment would start them, and starts none.
+It also names each judge's agent and the artifacts that agent's model would be sent.
 No command here launches a trial or an agent, or needs a daemon, and Orrery itself changes no file.
 validate and plan do run code: they load the plugins your configuration names, as orrery validate
 does, because a plugin may add the workflows, templates or agents a suite uses. Use them only in a
@@ -202,6 +205,28 @@ function durationText(ms: number): string {
     .join(" ");
 }
 
+/** A judge of this suite, and what it will be sent. `caseId` when only that case's trials meet it. */
+interface PlannedJudge {
+  graderId: string;
+  caseId?: string;
+  agent: AgentSelector;
+  artifacts: string[];
+}
+
+/** Every judge grader. Starting the experiment is what allows its artifacts to go to that agent's model. */
+function judgesOf(suite: EvalSuite): PlannedJudge[] {
+  const judges = (graders: readonly EvalGrader[], caseId?: string): PlannedJudge[] =>
+    graders.flatMap((g) =>
+      g.type === "judge"
+        ? [{ graderId: g.id, ...(caseId === undefined ? {} : { caseId }), agent: g.agent, artifacts: g.artifacts }]
+        : [],
+    );
+  return [...judges(suite.graders), ...suite.cases.flatMap((c) => judges(c.graders, c.id))];
+}
+
+const agentText = (agent: AgentSelector): string =>
+  inertLine(typeof agent === "string" ? agent : "id" in agent ? agent.id : `role ${agent.role}`, 80);
+
 function list(ctx: CommandContext, configDir: string, found: readonly EvalSuiteFile[]): void {
   if (ctx.flags.json === true) {
     const suites = found.map((f) => {
@@ -247,6 +272,14 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, warnings: ValidationIs
   ctx.out(
     `  limits     ${limits.concurrency} at once, ${durationText(limits.trialTimeoutMs)} a trial, ${limits.maxCostUsd === undefined ? "no cost limit" : `no new trial once $${limits.maxCostUsd} is reported`}`,
   );
+  for (const j of judgesOf(suite))
+    ctx.out(
+      `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j.agent)} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
+    );
+  if (suite.workspace === "shared" && suite.variants.length > 1)
+    ctx.out(
+      "  note       results will be counts and rates only: in a shared workspace no variant is called better or worse",
+    );
   printIssues(ctx, { errors: [], warnings });
   ctx.out("");
   const trials = planEvalTrials(suite);
@@ -334,6 +367,7 @@ export async function evalCommand(ctx: CommandContext): Promise<number> {
         baseline: suite.variants[0]!.id,
         workspace: suite.workspace,
         limits: suite.limits,
+        judges: judgesOf(suite),
         warnings,
         trials: planEvalTrials(suite),
       }),
