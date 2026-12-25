@@ -13,11 +13,12 @@ use std::pin::pin;
 use std::process::ExitStatus;
 use std::rc::Rc;
 
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::promise::Promise;
 use crate::error::OrreryError;
 use crate::node_error::code_of;
+use crate::promise::Promise;
+use crate::string_decoder::StringDecoder;
 
 /// `NodeJS.Signals`: a signal by its name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -352,6 +353,16 @@ impl ChildProcess {
         self.0.stderr.borrow_mut().take()
     }
 
+    /// Give a stream back, for whoever takes it next: `stdout.unshift(rest)` is a reader that starts
+    /// with `rest`.
+    pub fn put_stdin(&self, stdin: ChildStdin) {
+        *self.0.stdin.borrow_mut() = Some(stdin);
+    }
+
+    pub fn put_stdout(&self, stdout: ChildOutput) {
+        *self.0.stdout.borrow_mut() = Some(stdout);
+    }
+
     /// The `exit` event. Output may still be on its way: `close` is this and the end of both
     /// output streams.
     pub fn exited(&self) -> Promise<ProcessExit> {
@@ -386,7 +397,53 @@ impl fmt::Debug for ChildProcess {
     }
 }
 
-/// On Windows names differ only by case are one variable, and Node keeps the first in order.
+/// `output.on("data", on_chunk)`: hand over what the child writes, as it comes. The promise settles
+/// at the end of the stream, or when reading it fails: a child that is gone needs no other word.
+pub fn read_chunks(output: Option<ChildOutput>, mut on_chunk: impl FnMut(&[u8]) + 'static) -> Promise<()> {
+    let Some(mut output) = output else {
+        return Promise::resolved(());
+    };
+    Promise::spawn(async move {
+        let mut buffer = vec![0; 64 * 1024];
+        while let Ok(n @ 1..) = output.read(&mut buffer).await {
+            on_chunk(&buffer[..n]);
+        }
+    })
+}
+
+/// [`read_chunks`] after `setEncoding("utf8")`: each chunk as text, a character never cut in two.
+pub fn read_text(output: Option<ChildOutput>, on_text: impl FnMut(&str) + 'static) -> Promise<()> {
+    let on_text = Rc::new(RefCell::new(on_text));
+    let decoder = Rc::new(RefCell::new(StringDecoder::default()));
+    let ended = read_chunks(output, {
+        let (on_text, decoder) = (on_text.clone(), decoder.clone());
+        move |chunk| {
+            let text = decoder.borrow_mut().write(chunk);
+            if !text.is_empty() {
+                on_text.borrow_mut()(&text);
+            }
+        }
+    });
+    Promise::spawn(async move {
+        ended.await;
+        let rest = decoder.borrow_mut().end();
+        if !rest.is_empty() {
+            on_text.borrow_mut()(&rest);
+        }
+    })
+}
+
+/// `stdin.end(data)`, where a child that never reads it, or is gone, is not an error.
+pub fn end_stdin(stdin: Option<ChildStdin>, data: Vec<u8>) {
+    let Some(mut stdin) = stdin else { return };
+    crate::async_local::spawn(async move {
+        if stdin.write_all(&data).await.is_ok() {
+            let _ = stdin.shutdown().await;
+        }
+    });
+}
+
+/// On Windows names that differ only by case are one variable, and Node keeps the first in order.
 #[cfg(windows)]
 fn child_env(env: &[(String, String)]) -> Vec<(String, String)> {
     let mut last: Vec<(String, String)> = Vec::with_capacity(env.len());
@@ -482,7 +539,6 @@ impl Running {
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn local<T>(work: impl Future<Output = T>) -> T {
         tokio::task::LocalSet::new().run_until(work).await

@@ -14,6 +14,7 @@ pub mod logger;
 pub mod node_error;
 pub mod node_path;
 pub mod promise;
+pub mod string_decoder;
 pub mod work;
 
 pub use abort::{AbortController, AbortListener, AbortReason, AbortSignal};
@@ -29,6 +30,7 @@ pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
 pub use node_error::{NodeError, NodeResult};
 pub use promise::{Promise, Resolver, finish};
+pub use string_decoder::StringDecoder;
 pub use work::{LocalBoxFuture, Work, carry};
 
 /// The JSON value everything passes around. Read and write its text with `orrery_js::json`.

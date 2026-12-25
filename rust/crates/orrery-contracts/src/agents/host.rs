@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 pub use orrery_base::{ProcessExit, Signal};
 use orrery_base::{OrreryError, Promise, Result};
+pub use orrery_base::{ProcessExit, Signal};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::model::{AgentSpec, HostSpec, SecretSource};
@@ -51,7 +52,7 @@ pub trait AgentProcessHandle {
     fn stderr_tail(&self) -> String;
 
     /// Send `signal`, unless the process has already exited.
-    fn kill(&self, signal: Signal);
+    fn kill(&self, signal: Signal) -> Result<()>;
 
     /// Each delivered secret's value by id, as the host read it to start this process (#336).
     fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
@@ -299,8 +300,8 @@ pub trait ProcessLayer {
     fn stdio(&self) -> Option<Result<AgentStdio>> {
         self.inner().stdio()
     }
-    fn kill(&self, signal: Signal) {
-        self.inner().kill(signal);
+    fn kill(&self, signal: Signal) -> Result<()> {
+        self.inner().kill(signal)
     }
 }
 
@@ -320,8 +321,8 @@ impl<T: ProcessLayer> AgentProcessHandle for T {
     fn stderr_tail(&self) -> String {
         self.inner().stderr_tail()
     }
-    fn kill(&self, signal: Signal) {
-        ProcessLayer::kill(self, signal);
+    fn kill(&self, signal: Signal) -> Result<()> {
+        ProcessLayer::kill(self, signal)
     }
     fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
         self.inner().secret_values()

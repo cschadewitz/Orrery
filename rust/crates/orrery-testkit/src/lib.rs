@@ -3,6 +3,7 @@
 //!
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
+pub mod claims;
 mod logger;
 mod workspace;
 
