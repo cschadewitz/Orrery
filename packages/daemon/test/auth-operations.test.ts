@@ -16,6 +16,7 @@ import {
   AGENT_METHODS,
   DEVICE_METHODS,
   FILE_METHODS,
+  FILES_LIST_METHOD,
   MOBILE_FILE_METHODS,
   MOBILE_METHODS,
   MOBILE_PUSH_METHODS,
@@ -188,6 +189,16 @@ describe("the operation inventory", () => {
         refPermissions: { artifact: [permission], media: [permission], workspace: ["runs.read", "files.read"] },
         resource: "file",
       });
+  });
+
+  it("lists a run's files as a read of the run (#2544)", () => {
+    expect(everyAnsweredMethod()).toContain(FILES_LIST_METHOD);
+    // Not `audit`: a hub takes a member's method with one for more than a read (`delegation/purposes.ts`).
+    expect(OPERATIONS[FILES_LIST_METHOD]).toEqual({
+      permission: "artifacts.read",
+      resource: "run",
+      auditListing: true,
+    });
   });
 
   it("keeps workspace grants from restricted presets, and refuses to issue them", async () => {

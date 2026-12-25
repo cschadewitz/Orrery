@@ -87,7 +87,13 @@ import {
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
-import { CAPABILITY_PERMISSIONS, MOBILE_OPERATIONS, OPERATIONS, type OperationSpec } from "./operations.js";
+import {
+  CAPABILITY_PERMISSIONS,
+  FILE_REF_PERMISSIONS,
+  MOBILE_OPERATIONS,
+  OPERATIONS,
+  type OperationSpec,
+} from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
 import {
   PERMISSIONS,
@@ -203,6 +209,8 @@ const RUN_NOTIFICATIONS = new Set<string>([
 const PAGE = 500;
 /** How many workspace reads are remembered as written to the audit log. */
 const MAX_READS_SEEN = 4096;
+/** How long after a listing (`auditListing`) another by the same caller of the same run is not recorded. */
+const LISTING_AUDIT_MS = 60_000;
 /** Reads taken through the list scope before a moving ownership fails the list closed. */
 const SCOPED_ATTEMPTS = 3;
 
@@ -260,6 +268,8 @@ export class Authorizer {
   private readonly currentPrincipal: AuthorizerOptions["currentPrincipal"];
   /** The workspace reads already in the audit log (`workspaceRead`), oldest first. */
   private readonly readsSeen = new Set<string>();
+  /** When a listing was last written to the audit log (`listed`), by caller and run, oldest first. */
+  private readonly listingsSeen = new Map<string, number>();
 
   constructor(opts: AuthorizerOptions) {
     this.runs = new RunAccess(opts.resolver, opts.ownership);
@@ -471,6 +481,8 @@ export class Authorizer {
               ...(spec.resource === "file"
                 ? { recordWorkspaceRead: (read: WorkspaceRead) => this.workspaceRead(principal, meta, name, read) }
                 : {}),
+              // The files of a run's workspace are listed for a caller who may ask for them (#2544).
+              ...(spec.auditListing ? { listsWorkspaceFiles: readsWorkspaces(principal, meta) } : {}),
               // A plan read that would look inside an item's run asks first (#366).
               ...(seesEveryRun(principal) ? {} : { planRunVisible: (runId: string) => this.seesRun(principal, runId) }),
               // `plans.list` builds views only for plans in scope (#366); the guard filters again.
@@ -559,6 +571,7 @@ export class Authorizer {
           try {
             const result = await this.authorized(name, spec, principal, params, original, table, ctx, listScope, gate);
             if (spec.audit) this.operation(principal, meta, name, params, "succeeded", undefined, result);
+            if (spec.auditListing) this.listed(principal, meta, name, params as { runId: string });
             return result;
           } catch (e) {
             if (e instanceof Denied) {
@@ -748,9 +761,8 @@ export class Authorizer {
         if (!needed || !Object.hasOwn(needed, ref.kind)) throw new Denied(authForbidden(), "file-kind-not-inventoried");
         const lacking = needed[ref.kind].find((permission) => !grants(principal, spec, permission));
         if (lacking) throw new Denied(authForbidden(), `missing-permission:${lacking}`);
-        // A workspace is read by a client over its own connection, never for a page, a hook or a coordinator.
-        const transport = principalOf(ctx)?.meta.transport;
-        if (ref.kind === "workspace" && transport !== "http" && transport !== "socket")
+        const meta = principalOf(ctx)?.meta;
+        if (ref.kind === "workspace" && !(meta && readsWorkspaces(principal, meta)))
           throw new Denied(authForbidden(), "workspace-file-transport");
         if (!restricted) return original(params);
         const { runId, missing } = await this.fileOwner(ref);
@@ -1271,6 +1283,25 @@ export class Authorizer {
     });
   }
 
+  /**
+   * A listing of a run's files (#2544): the caller and the run, never a name on it. It is asked for a
+   * page at a time and again while a run goes on, so for a caller and a run it is written at most once
+   * in `LISTING_AUDIT_MS`.
+   */
+  private listed(principal: Principal, meta: RequestMeta, operation: string, { runId }: { runId: string }): void {
+    const key = JSON.stringify([principal.id, principal.credentialId, runId]);
+    const now = this.now().getTime();
+    const last = this.listingsSeen.get(key);
+    if (last !== undefined && now - last < LISTING_AUDIT_MS) return;
+    this.listingsSeen.delete(key);
+    this.listingsSeen.set(key, now);
+    for (const oldest of this.listingsSeen.keys()) {
+      if (this.listingsSeen.size <= MAX_READS_SEEN) break;
+      this.listingsSeen.delete(oldest);
+    }
+    this.operation(principal, meta, operation, { runId }, "succeeded");
+  }
+
   /** An authentication refusal at the transport: no principal, and the reason is internal. */
   denyAuthentication(meta: RequestMeta, code: string, reason: string, credentialId?: string): void {
     this.record({
@@ -1507,6 +1538,18 @@ function missingGrant(principal: Principal, spec: OperationSpec): Permission | u
   const kinds = Object.values(spec.refPermissions ?? {});
   if (kinds.some((needed) => lacking(needed) === undefined)) return undefined;
   return lacking([spec.permission, ...(spec.additionalPermissions ?? [])]);
+}
+
+/**
+ * Whether files of a run's workspace are the caller's to have (#2539), for a run it may see: it holds
+ * what a `workspace` ref needs, and is a client on its own connection. A workspace is never read for a
+ * page, a hook or a coordinator.
+ */
+function readsWorkspaces(principal: Principal, { transport }: RequestMeta): boolean {
+  return (
+    (transport === "http" || transport === "socket") &&
+    FILE_REF_PERMISSIONS.workspace.every((permission) => holds(principal, permission))
+  );
 }
 
 /** Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope. */

@@ -9,6 +9,9 @@
  * the same pane, because an empty detail pane beside a selected run is a dead end and the
  * three things a run has that its steps do not are worth exactly that much room.
  *
+ * Both have a Files section (`files/list/`, #2544) where the daemon lists files: under a run's
+ * summary, open, and between a step's facts and its output, closed until it is asked for.
+ *
  * Two things the header deliberately does not say:
  *
  * - **No cost, and no token count.** ACP does not necessarily carry it and the Orrery model
@@ -28,6 +31,7 @@ import type { ArtifactView, RunsGetResult, StepView } from "@orrery/protocol";
 import { StepAsks } from "../attention/inline-asks.js";
 import { useArtifactPanel } from "../artifacts/panel-context.js";
 import { useArtifactsList } from "../artifacts/use-artifacts.js";
+import { FilesSection } from "../files/list/index.js";
 import { Duration, KeyValueList, ObjectId, StateView, StatusChip, Text, textClass } from "../ui/index.js";
 import { OutputPane, outputLabel, type OutputPaneHandle } from "./output-pane.js";
 import { LiveSession } from "./live-session.js";
@@ -50,10 +54,30 @@ export interface StepDetailProps {
 
 export function StepDetail({ detail, stepRunId, connection, onOpenRun }: StepDetailProps): JSX.Element {
   const step = stepRunId === undefined ? undefined : detail.steps.find((s) => s.id === stepRunId);
-  if (step === undefined) return <RunSummary detail={detail} connection={connection} onOpenRun={onOpenRun} />;
+  /* Held here, so it stays as a person left it from one step to the next. A step's output is what
+     its pane is for, so its files are asked for; a run's own pane has the room. */
+  const [stepFiles, setStepFiles] = useState(false);
+  const [runFiles, setRunFiles] = useState(true);
+  if (step === undefined)
+    return (
+      <RunSummary
+        detail={detail}
+        connection={connection}
+        onOpenRun={onOpenRun}
+        files={<FilesSection runId={detail.run.id} open={runFiles} onOpenChange={setRunFiles} />}
+      />
+    );
   // Keyed on the step so the log hook's buffer, the selection and the search field all
   // start again rather than being carried across to a different step's output.
-  return <Step key={step.id} detail={detail} step={step} connection={connection} />;
+  return (
+    <Step
+      key={step.id}
+      detail={detail}
+      step={step}
+      connection={connection}
+      files={<FilesSection runId={detail.run.id} stepRunId={step.id} open={stepFiles} onOpenChange={setStepFiles} />}
+    />
+  );
 }
 
 /* ---------- a step ---------- */
@@ -62,10 +86,12 @@ function Step({
   detail,
   step,
   connection,
+  files,
 }: {
   detail: RunsGetResult;
   step: StepView;
   connection: ConnectionState;
+  files: JSX.Element;
 }): JSX.Element {
   const pane = useRef<OutputPaneHandle>(null);
   const onPrepend = useCallback((rows: number) => pane.current?.shiftBy(rows), []);
@@ -162,6 +188,8 @@ function Step({
       <PeerStrip runId={detail.run.id} nodeId={step.nodeId} stepRunId={step.id} />
 
       <StepArtifacts runId={detail.run.id} stepRunId={step.id} />
+
+      {files}
 
       {calls.length > 0 && (
         <div className="orrery-step__tools">
@@ -293,10 +321,12 @@ function RunSummary({
   detail,
   connection,
   onOpenRun,
+  files,
 }: {
   detail: RunsGetResult;
   connection: ConnectionState;
   onOpenRun?: ((runId: string) => void) | undefined;
+  files: JSX.Element;
 }): JSX.Element {
   const [showVars, setShowVars] = useState(true);
   const count = Object.keys(detail.vars).length;
@@ -356,6 +386,8 @@ function RunSummary({
           </Text>
         )}
       </div>
+
+      {files}
     </div>
   );
 }

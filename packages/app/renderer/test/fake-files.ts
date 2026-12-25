@@ -14,6 +14,8 @@ import {
   type ArtifactsListResult,
   type ArtifactView,
   type FileRef,
+  type FilesListParams,
+  type FilesListResult,
 } from "@orrery/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import type {
@@ -24,6 +26,7 @@ import type {
   FileProgress,
   FilesBridge,
   FileTarget,
+  SaveAllResult,
 } from "../../src/files-bridge.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 
@@ -37,7 +40,13 @@ export interface FakeFiles {
   answer: (artifactId: string, answer: FileAnswer) => void;
   /** Leave every `open` unanswered until the returned function is called. */
   hold: () => () => void;
-  /** The artifact ids asked for, in order. */
+  /** What `list` answers from now on (#2544). By default there are no files. */
+  lists: (answer: (params: FilesListParams) => FilesListResult | "unreachable") => void;
+  /** Leave every `list` unanswered until the returned function is called. */
+  holdLists: () => () => void;
+  /** What was listed, in order. */
+  listed: FilesListParams[];
+  /** The ids asked for, in order: an artifact's, or the path of a workspace file. */
   opened: string[];
   /** The addresses given out and not released yet. */
   out: Set<string>;
@@ -52,8 +61,19 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
   const out = new Set<string>();
   const strayReleases: string[] = [];
   let gate: Promise<void> | undefined;
+  const listed: FilesListParams[] = [];
+  let lists: (params: FilesListParams) => FilesListResult | "unreachable" = () => ({ entries: [] });
+  let listGate: Promise<void> | undefined;
 
   const bridge: FilesBridge = {
+    async list(params): Promise<BridgeResult<FilesListResult>> {
+      listed.push(params);
+      await listGate;
+      const answer = lists(params);
+      return answer === "unreachable"
+        ? { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } }
+        : { ok: true, result: answer };
+    },
     async open({ ref }): Promise<BridgeResult<FileHandle>> {
       const id = idOf(ref);
       const n = opened.push(id);
@@ -83,22 +103,36 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
         release();
       };
     },
+    lists: (answer) => void (lists = answer),
+    holdLists: () => {
+      let release = (): void => {};
+      listGate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        listGate = undefined;
+        release();
+      };
+    },
+    listed,
     opened,
     out,
     strayReleases,
   };
 }
 
-/** Only artifacts are asked about here. */
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
+/** What a ref is known by here. A picture of a tool call has no name of its own and is not asked about. */
+const idOf = (ref: FileRef): string =>
+  ref.kind === "artifact" ? ref.artifactId : ref.kind === "workspace" ? ref.path : "";
 
 export interface FakeActions {
   bridge: FileActionsBridge;
   /** What an action answers from now on. By default it was cancelled. */
   answer: (action: FileAction, result: FileActionResult | "unreachable") => void;
+  /** What saving every file answers from now on (#2544). By default it was cancelled. */
+  answerAll: (result: SaveAllResult | "unreachable") => void;
   /** Leave every action unanswered until the returned function is called. */
   hold: () => () => void;
   ran: { action: FileAction; file: FileTarget }[];
+  savedAll: { runId: string; stepRunId?: string }[];
   /** The ids given to `cancel`, `show` and `drag`. */
   cancelled: string[];
   shown: string[];
@@ -112,6 +146,7 @@ export interface FakeActions {
 /** A fake `window.orrery.files.actions` (#2542). */
 export function fakeActions(): FakeActions {
   const answers = new Map<FileAction, FileActionResult | "unreachable">();
+  let all: SaveAllResult | "unreachable" = { state: "cancelled" };
   const listeners = new Set<(running: readonly FileProgress[]) => void>();
   let gate: Promise<void> | undefined;
   const fake: FakeActions = {
@@ -122,6 +157,13 @@ export function fakeActions(): FakeActions {
         const result = answers.get(params.action) ?? { state: "cancelled" };
         if (result === "unreachable") return { ok: false, error: { code: "AGENT_TRANSPORT", message: "no answer" } };
         return { ok: true, result };
+      },
+      async saveAll(params) {
+        fake.savedAll.push(params);
+        await gate;
+        return all === "unreachable"
+          ? { ok: false, error: { code: "AGENT_TRANSPORT", message: "no answer" } }
+          : { ok: true, result: all };
       },
       cancel: ({ id }) => {
         fake.cancelled.push(id);
@@ -138,6 +180,7 @@ export function fakeActions(): FakeActions {
       },
     },
     answer: (action, result) => void answers.set(action, result),
+    answerAll: (result) => void (all = result),
     hold: () => {
       let release = (): void => {};
       gate = new Promise<void>((resolve) => (release = resolve));
@@ -147,6 +190,7 @@ export function fakeActions(): FakeActions {
       };
     },
     ran: [],
+    savedAll: [],
     cancelled: [],
     shown: [],
     dragged: [],

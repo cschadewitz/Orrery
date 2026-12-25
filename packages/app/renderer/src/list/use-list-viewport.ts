@@ -28,6 +28,7 @@ import {
   hasContentBeneath,
   isAtBottom,
   isMeasured,
+  isNearEnd,
   listWindow,
   revealAnchor,
   revealScrollTop,
@@ -51,6 +52,8 @@ export interface ListViewport {
   scrolled: boolean;
   /** Whether the list is at its end — the pixel half of "is this stream following?". */
   atBottom: boolean;
+  /** Whether less than one more viewport of rows is left below: the time to ask for more. */
+  nearEnd: boolean;
   /** Put row `index` on screen, moving nothing when it already is. */
   reveal: (index: number) => void;
   /**
@@ -64,9 +67,11 @@ export interface ListViewport {
 interface Geometry {
   rowHeight: number;
   viewportHeight: number;
+  /** The height of what scrolls above the rows (`lead`), zero without one. */
+  leadHeight: number;
 }
 
-const UNMEASURED: Geometry = { rowHeight: 0, viewportHeight: 0 };
+const UNMEASURED: Geometry = { rowHeight: 0, viewportHeight: 0, leadHeight: 0 };
 
 /**
  * `count` is the whole list's length and `rowSpan` how many `--row-h` one row occupies —
@@ -78,9 +83,20 @@ const UNMEASURED: Geometry = { rowHeight: 0, viewportHeight: 0 };
  * that offset being computed and it being committed there is a render in which the list is
  * *not* at the bottom and is about to be. A check over render state fires there, on the
  * frame a person did nothing — so the check is over the scroll that actually happened.
+ *
+ * `lead` is content that scrolls above the rows, in the same scroller. Offsets everywhere else are
+ * of the rows, so one is negative while the lead is on screen; only the scroller's own offset
+ * counts the lead in. When the lead changes height above what a person is reading, the scroller
+ * moves with it and the rows on screen stay where they are.
  */
-export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () => void): ListViewport {
+export function useListViewport(
+  count: number,
+  rowSpan = 1,
+  onLeaveBottom?: () => void,
+  lead: HTMLElement | null = null,
+): ListViewport {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const leadHeight = useRef(0);
   const [geometry, setGeometry] = useState<Geometry>(UNMEASURED);
   const [scrollTop, setScrollTop] = useState(0);
   const [anchor, setAnchor] = useState(0);
@@ -90,14 +106,25 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
     const next: Geometry = {
       rowHeight: measureRowHeight(scroller) * rowSpan,
       viewportHeight: scroller.clientHeight,
+      leadHeight: lead?.offsetHeight ?? 0,
     };
+    const grown = next.leadHeight - leadHeight.current;
+    if (grown !== 0) {
+      if (scroller.scrollTop > 0 && scroller.scrollTop >= leadHeight.current) scroller.scrollTop += grown;
+      leadHeight.current = next.leadHeight;
+      setScrollTop(scroller.scrollTop - next.leadHeight);
+    }
     // Same numbers, same object: a `ResizeObserver` that fires on every frame of a window
     // drag should not re-render a list of fifty thousand rows on the frames that changed
     // nothing.
     setGeometry((prev) =>
-      prev.rowHeight === next.rowHeight && prev.viewportHeight === next.viewportHeight ? prev : next,
+      prev.rowHeight === next.rowHeight &&
+      prev.viewportHeight === next.viewportHeight &&
+      prev.leadHeight === next.leadHeight
+        ? prev
+        : next,
     );
-  }, [scroller, rowSpan]);
+  }, [scroller, rowSpan, lead]);
 
   useEffect(() => {
     if (!scroller) return;
@@ -109,6 +136,7 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
     const resize =
       view && typeof view.ResizeObserver === "function" ? new view.ResizeObserver(() => measure()) : undefined;
     resize?.observe(scroller);
+    if (lead) resize?.observe(lead);
 
     /* Density is an attribute on the surface root, and it is *removed* rather than set to
        "comfortable" — so the element to watch is the surface, not an element carrying the
@@ -123,7 +151,7 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
       resize?.disconnect();
       mutation?.disconnect();
     };
-  }, [scroller, measure]);
+  }, [scroller, lead, measure]);
 
   const metrics = useMemo<ListMetrics>(
     () => ({ count, rowHeight: geometry.rowHeight, viewportHeight: geometry.viewportHeight, scrollTop, anchor }),
@@ -151,7 +179,7 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
   const offsetTo = useCallback((next: number, current: ListMetrics) => {
     if (next === current.scrollTop) return;
     bottomRef.current = isAtBottom({ ...current, scrollTop: next });
-    if (scrollerRef.current) scrollerRef.current.scrollTop = next;
+    if (scrollerRef.current) scrollerRef.current.scrollTop = next + leadHeight.current;
     setScrollTop(next);
   }, []);
 
@@ -185,7 +213,7 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
   const onScroll = useCallback(() => {
     const element = scrollerRef.current;
     if (!element) return;
-    const top = element.scrollTop;
+    const top = element.scrollTop - leadHeight.current;
     setScrollTop(top);
 
     const bottom = isAtBottom({ ...metricsRef.current, scrollTop: top });
@@ -203,8 +231,9 @@ export function useListViewport(count: number, rowSpan = 1, onLeaveBottom?: () =
     metrics,
     metricsRef,
     window: useMemo(() => listWindow(metrics), [metrics]),
-    scrolled: hasContentBeneath(scrollTop),
+    scrolled: hasContentBeneath(scrollTop + geometry.leadHeight),
     atBottom: isAtBottom(metrics),
+    nearEnd: isNearEnd(metrics),
     reveal,
     shiftBy,
   };

@@ -1216,6 +1216,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * by that alone have them. An addition.
  */
 /**
+ * 2.196 (#2544, remote files; incubating flag `remote-files`) adds `files.list`: the files of a run
+ * or of one of its steps, a page at a time (`file-list.ts`). It needs `artifacts.read` and the run;
+ * files in the folder the run worked in need what a `workspace` ref needs (2.195) and are otherwise
+ * left out with `withheld: true`. `incomplete` says in sentences why files may be missing. A paired
+ * phone and the web dashboard do not have it. 2.180-2.195 are assigned to other changes, so a daemon
+ * at 2.196 does not by that alone have them: ask `hello.methods`. An addition.
+ */
+/**
  * 2.197 (#2547, remote files; both the `daemon-dashboard` and the incubating `remote-files` flag)
  * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 4): a run's
  * deliverables and the pictures and audio its agents returned, each with its name, type, size and

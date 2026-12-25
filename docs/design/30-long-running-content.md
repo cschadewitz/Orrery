@@ -125,6 +125,26 @@ an artifact's text: **Open**, **Save** (to Downloads), **Save as…**, **Copy** 
   are here out of all of them, and **Cancel**, and no percentage (rule 12). A failure is told in the
   row, or in the status bar when its file is not on screen any more.
 
+**The files of a run** (#2544) are a section of the run's page, open, and of each step's, closed. It
+lists what the steps delivered, what agents returned, what the run's file tools wrote and what git calls
+new or changed since the run began. It is not a view of the folder.
+
+- **Pictures are tiles of one size** (`--file-tile`), every other file is a row of `--row-h` under them, in
+  one scroller. A tile fetches its picture while it is on screen, whole, because there are no small
+  versions; one over 10 MiB says its size instead, and one that may move says so under reduced motion.
+- **It says what it does not have**: that files in the run's folder are withheld from this app, or the
+  daemon's sentence for why some may be missing. Both stand over the list and in the empty state, whose
+  title is then "No files listed" and not "No files".
+- **The filter**, by name or folder and by kind, is over the files read so far, and the count says so:
+  "3 of the first 200 files". The next page is read as the end of the list comes near.
+- **It follows a live run** with one listing at a time and a pause between two, and not while it is
+  closed, scrolled away or in a window that is not shown.
+- **Save all** takes every file, not only the filtered ones, into a folder chosen in the system's dialog,
+  each in the folder it was in. A taken name becomes `plot (1).png`; nothing is replaced. More than 500
+  files or 1 GiB is asked about first. The status bar counts ("Saving 12 of 340 files") with **Cancel**,
+  and the section then says how many were saved and how many were not, and names up to 100 of those with
+  the reason.
+
 A file that opened from this computer because its daemon could not be asked (#2546) has one line
 under its name: **Kept on this computer · last checked 14:02:31**, an absolute time, because the app
 is not connected. Once the daemon has been asked, the line goes and the picture stays; if it is no

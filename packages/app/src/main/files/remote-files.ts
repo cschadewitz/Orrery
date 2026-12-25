@@ -15,11 +15,14 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   FILE_MAX_BYTES,
+  FILES_LIST_METHOD,
   FILES_READ_METHOD,
   FILES_STAT_METHOD,
   FilesStatParamsSchema,
   type FileOmitted,
   type FileRef,
+  type FilesListParams,
+  type FilesListResult,
   type FileView,
 } from "@orrery/protocol";
 import { authenticationCode } from "../../client/auth.js";
@@ -96,8 +99,8 @@ const changed = () =>
 
 export class RemoteFiles {
   private link: Link | undefined;
-  /** The page each window shows. Another object is another page. */
-  private readonly pages = new Map<number, object>();
+  /** The page each window shows, aborted when it is left. Another object is another page. */
+  private readonly pages = new Map<number, AbortController>();
   private readonly tokens = new TokenTable((grant) => {
     this.unasked.delete(grant.url);
     this.unuse(grant);
@@ -202,6 +205,26 @@ export class RemoteFiles {
     );
   }
 
+  /**
+   * The connection as it is now, for an action on every file of a run (`save-all.ts`): the list of
+   * them, and `ended` for when the connection changes or the page is left. `undefined`: there is no
+   * daemon, or it does not list files.
+   */
+  connected(
+    window: number,
+  ): { ended: AbortSignal; list: (params: FilesListParams) => Promise<FilesListResult> } | undefined {
+    const link = this.current();
+    if (!link || !this.options.connection()?.methods?.includes(FILES_LIST_METHOD)) return undefined;
+    const ended = AbortSignal.any([link.ended.signal, this.page(window).signal]);
+    return {
+      ended,
+      list: (params) =>
+        link.lane.run("interactive", () =>
+          link.client.filesList(params, AbortSignal.any([ended, AbortSignal.timeout(STAT_TIMEOUT_MS)])),
+        ),
+    };
+  }
+
   /** `window.orrery.files.release`. An address that is not this window's is ignored. */
   release(window: number, url: string): void {
     this.tokens.release(url, window);
@@ -222,6 +245,7 @@ export class RemoteFiles {
 
   /** The window closed, or left the page it showed. */
   windowGone(window: number): void {
+    this.pages.get(window)?.abort();
     this.pages.delete(window);
     this.tokens.endWindow(window);
   }
@@ -245,8 +269,8 @@ export class RemoteFiles {
     });
   }
 
-  private page(window: number): object {
-    const page = this.pages.get(window) ?? {};
+  private page(window: number): AbortController {
+    const page = this.pages.get(window) ?? new AbortController();
     this.pages.set(window, page);
     return page;
   }

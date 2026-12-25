@@ -140,7 +140,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
 | `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, what a run recorded as bytes (`files.stat`, `files.read` of an artifact or a recording, #2534). |
-| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. The desktop app does that for the credential it issued itself for a saved SSH profile ([#2540](daemon-connection.md#signing-in-again-for-workspace-files-2540)). A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
+| `files.read`         | With `runs.read`: any file in the workspace of a run the principal may see (`files.stat`, `files.read` of a workspace ref, #2539; their names in `files.list`, #2544; incubating flag `remote-files`), far more than the artifacts a run chose to record. Not workspace-wide: a restricted principal may hold it for its own runs. Given with the owner, operator and client presets only while the flag is on, or by `--permission files.read`, which is refused with it off. Never in the viewer, dashboard or coordinator preset, and never a device's. A credential issued before does not gain it, by turning the flag on or by `rotate`: issue a new one. The desktop app does that for the credential it issued itself for a saved SSH profile ([#2540](daemon-connection.md#signing-in-again-for-workspace-files-2540)). A stored grant counts only while the flag is on. Kept in the record's separate `filePermissions`, so a release from before it reads the file and grants none. |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -1079,6 +1079,7 @@ that the two match. A method that is missing from the table is refused with
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
 | `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534). A ref to a file in a run's workspace needs `runs.read` and `files.read` instead, and that run (#2539) | workspace refs: one record for each caller, file and version, and every refusal |
 | `files.read` | `artifacts.read` | as `files.stat`, a workspace ref included, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | as `files.stat` |
+| `files.list` | `artifacts.read` | only with the incubating `remote-files` flag on; the run. Names, sizes and times, never contents. Files in the run's workspace are listed for a caller who also holds what a workspace ref needs, and are otherwise left out with `withheld` (#2544) | one record a minute for each caller and run, without the names |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1403,8 +1404,8 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
 
 A workspace ref (#2539, protocol 2.195, incubating flag `remote-files`) names a run and a path in the
 folder it works in, or a step and a path in the folder that step's agent worked in. The caller picks
-the path, so this is held tighter than a file a run recorded. It only reads: nothing lists, writes or
-uploads.
+the path, so this is held tighter than a file a run recorded. It only reads: nothing writes or
+uploads. What may be listed is [below](#the-files-of-a-run-as-a-list).
 
 **Who.** `runs.read` and `files.read`, and the run, asked again on every piece. Only over `/rpc` and
 `/socket`: a dashboard page, a hook and the coordinator are refused whatever they hold. A daemon run
@@ -1498,6 +1499,40 @@ there may have changed. Each time a file is described this daemon signs in to th
 file that changed is copied again whole. An attempt from before the flag was on is found by its
 delegation receipt, and not at all once that delegation started a second remote run. Nothing removes
 the records.
+
+### The files of a run, as a list
+
+`files.list` (#2544, protocol 2.196, incubating flag `remote-files`) names the files of a run or of one
+of its steps. It opens none: a file is judged again, on the file that is opened, when it is asked for.
+
+**Who.** `artifacts.read` and the run. That lists what the run recorded: artifacts and what agents
+returned. Files in the run's workspace are added for a caller who could also read them there
+(`runs.read` and `files.read`, over `/rpc` or `/socket`). Anybody else gets `withheld: true`, whether or
+not there are any, and the workspace is not looked at. A paired phone and a dashboard page do not have
+the method.
+
+**Which files of the workspace.** Never a listing of the folder. A file is on the list because an
+agent's own file tool reported that it wrote it, or because git calls it changed or untracked, and not
+ignored, since the commit that was recorded when the run began. Such a commit is recorded only for a
+run in a checkout of its own (`workspace.isolateRoots`); for any other the first source is the only
+one, and the answer says so. Each path must then pass the rules of a workspace ref on the host: inside
+the workspace with links followed, an ordinary file this account may read, and none of Orrery's own.
+One that does not is left out silently. A name that holds one of the run's protected values, or cannot
+be sent as a path, is left out too, and the answer says that some names were.
+
+**git and a repository nobody vouches for.** An agent can write `.git/config`, and git runs programs a
+configuration names. So git is never given the repository's configuration. It runs on the run's host,
+in a new and empty environment, with a `GIT_DIR` made for the call that holds a configuration of
+Orrery's, and it reads the repository's index and objects through that. No hook, filter, diff or
+textconv driver, file system monitor, credential helper or pager is then known to it, and system and
+personal configuration are off as well, but for the person's own ignore file. It takes no lock and
+writes nothing in the repository. Submodules, and repositories inside the folder, are not looked into,
+since git would read their configuration; the answer says that there are some. git is stopped after 20
+seconds or 64 MiB of names. What is left open: git itself still parses the index and the objects,
+which an agent can write.
+
+**The cursor** may hold the name of a file that was left out, so it is encrypted with a key of the
+running daemon, and bound to the run and step it was given for. No other is accepted.
 
 ### Files the desktop app keeps
 

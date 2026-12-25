@@ -103,6 +103,11 @@ the meantime stays where they put it.
 | Panel | `[` / `]` | Previous / next artifact version |
 | Peer messages | `J` / `K`, `↑` / `↓` | Move selection |
 | Peer messages | `Enter` | Open the selected message |
+| Files of a run | `J` / `K`, `↑` / `↓` | Move selection |
+| Files of a run | `Enter` | Open the selected file |
+| Pictures of a run | `J` / `K`, `↑` / `↓` | Move the selection to the next / previous line of pictures |
+| Pictures of a run | `→` / `←` | Next / previous picture |
+| Pictures of a run | `Enter` | Open the selected picture |
 | Settings | `⌘S` | Save the configuration draft |
 | Anywhere | `Esc` | Close the topmost transient layer, never lose an unsent draft |
 
@@ -118,7 +123,9 @@ schedule table, so they take `list` when the schedule is not mounted. The workfl
 that change a draft, and the viewer must not have them. Every pointer gesture in the editor
 (dragging a palette item, a node or a connection) has one of these keys or a palette or
 inspector control as its keyboard path. The Messages tab in the docked panel on Runs (#377) is a
-list beside the Runs surface's own, so it has its own scope, `peer-messages`.
+list beside the Runs surface's own, so it has its own scope, `peer-messages`. The Files section of a
+run or a step (#2544) is another list in the detail pane, `run-files`, and the grid of pictures over it
+is `run-pictures`, because its arrows also go sideways. They are two tab stops in one scroller.
 
 Every action in this map is also in the command palette, with its key shown beside it. The
 converse does not hold, and deliberately: a command may register with **no key at all** and be

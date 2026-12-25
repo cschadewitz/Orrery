@@ -17,6 +17,8 @@
  */
 import {
   FILE_PIECE_MAX_BYTES,
+  type FilesListParams,
+  type FilesListResult,
   type FilesReadParams,
   type FilesReadResult,
   type FilesStatParams,
@@ -33,6 +35,7 @@ import { mostUrgent, type Lane, type LaneJob, type Priority } from "./lane.js";
 export interface FilesClient {
   filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult>;
   filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult>;
+  filesList(params: FilesListParams, signal?: AbortSignal): Promise<FilesListResult>;
 }
 
 export interface TransferStore {

@@ -27,6 +27,8 @@ import {
 } from "../host.js";
 import { readBound, writeBound, writeCompatibility } from "../owned-fs-io.js";
 import { untilAborted } from "./until-aborted.js";
+import { workspaceChanges } from "../workspace-changes.js";
+import { lookAtWorkspaceFiles } from "../workspace-look.js";
 import { copyWorkspaceFile } from "../workspace-read.js";
 
 const exists = (p: string): Promise<boolean> =>
@@ -118,7 +120,11 @@ export const localFileSystem: HostFileSystem = {
     await mkdir(p, { recursive: true });
   },
   bound: { read: readBound, write: writeBound, writeCompatibility },
-  workspace: { copy: (request, write) => copyWorkspaceFile(request, write) },
+  workspace: {
+    copy: (request, write) => copyWorkspaceFile(request, write),
+    look: (request) => lookAtWorkspaceFiles(request),
+    changes: (request, name) => workspaceChanges(request, name),
+  },
 };
 
 /** Runs agents as child processes on this machine. */

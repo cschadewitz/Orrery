@@ -29,10 +29,14 @@ import {
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
 import {
+  FILES_LIST_METHOD,
   FILES_READ_METHOD,
   FILES_STAT_METHOD,
+  FilesListResultSchema,
   FilesReadResultSchema,
   FilesStatResultSchema,
+  type FilesListParams,
+  type FilesListResult,
   type FilesReadParams,
   type FilesReadResult,
   type FilesStatParams,
@@ -848,6 +852,11 @@ export class DaemonClient {
   /** What a file of a run is, or why it is not sent (#2533). Ask `hello.methods` first. */
   filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult> {
     return this.call(FILES_STAT_METHOD, params, FilesStatResultSchema, true, signal);
+  }
+
+  /** One page of the files of a run or a step (#2544). Ask `hello.methods` first. */
+  filesList(params: FilesListParams, signal?: AbortSignal): Promise<FilesListResult> {
+    return this.call(FILES_LIST_METHOD, params, FilesListResultSchema, true, signal);
   }
 
   /** One piece of exactly the version `files.stat` described. */
