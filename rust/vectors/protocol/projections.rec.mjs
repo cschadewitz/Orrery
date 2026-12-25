@@ -7,6 +7,8 @@ import * as protocol from "@orrery/protocol";
 import { sha256 } from "@orrery/core";
 
 const {
+  advanceResourceSnapshot,
+  composeResourceSnapshot,
   hostResourceFixture,
   mobileCommandSigningMessage,
   mobileConsequenceText,
@@ -190,7 +192,8 @@ const JUNK = [
 function* places(value, path = []) {
   yield [path, value];
   if (typeof value === "object" && value !== null)
-    for (const key of Object.keys(value)) yield* places(value[key], [...path, Array.isArray(value) ? Number(key) : key]);
+    for (const key of Object.keys(value))
+      yield* places(value[key], [...path, Array.isArray(value) ? Number(key) : key]);
 }
 
 /** A few edits: a place gets junk or what another place like it holds, is removed, or is listed twice. */
@@ -221,6 +224,18 @@ function* changes(value, count, random) {
   }
 }
 
+const snapshot = ({ base, edits = [] }) => edited(BASES[base][1], edits);
+const HOST = "10000000-0000-4000-8000-000000000004";
+const OTHER_BOOT = [[["bootId", "value"], HOST]];
+const STALE_BOOT = [...OTHER_BOOT, [["bootId", "status"], "stale"], [["bootId", "reason"], "source-failed"]];
+const NO_BOOT = [[["bootId"], { status: "unavailable", source: "linux-boot-id", reason: "source-failed" }]];
+const at = (sequence, edits = [], generations = [1, 1], instance) => ({
+  base: "host healthy",
+  edits: [[["sequence"], sequence], ...edits],
+  generations,
+  ...(instance && { instance }),
+});
+
 const said = (result) => {
   if (result.success) return { value: sha256(JSON.stringify(result.data)) };
   return { issues: result.error.issues.map((issue) => [issue.path, issue.message]) };
@@ -240,7 +255,8 @@ export default {
         yield { name: entry.id, input: { base: entry.base, edits: editsOf(BASES[entry.base][1], entry.changes) } };
       for (const [name, [, value]] of Object.entries(BASES)) {
         yield { name, input: { base: name, edits: [] } };
-        for (const edits of changes(value, name === "endpoint" ? 25 : name.includes("host") ? 50 : 16, random)) yield { input: { base: name, edits } };
+        for (const edits of changes(value, name === "endpoint" ? 25 : name.includes("host") ? 50 : 16, random))
+          yield { input: { base: name, edits } };
       }
     },
   },
@@ -287,6 +303,64 @@ export default {
     run: ({ base, edits }) => decoded(parseMobileInvalidated(edited(BASES[base][1], edits))),
     *cases({ random }) {
       for (const edits of changes(BASES.changed[1], 40, random)) yield { input: { base: "changed", edits } };
+    },
+  },
+  advance: {
+    // What a client keeps after each snapshot it is sent, or null when it refuses one and keeps what it had.
+    run: (steps) => {
+      let cursor;
+      return steps.map((step) => {
+        const [requestGeneration, currentGeneration] = step.generations;
+        const next = snapshot(step);
+        const expectedDaemonInstanceId = step.instance ?? next.daemonInstanceId;
+        const connection = { expectedDaemonInstanceId, requestGeneration, currentGeneration };
+        const kept = advanceResourceSnapshot(step.fresh ? undefined : cursor, next, connection);
+        cursor = kept ?? cursor;
+        return kept ?? null;
+      });
+    },
+    cases: [
+      { name: "in order, then late", input: [at(1), at(2), at(1), at(2)] },
+      { name: "an older generation", input: [at(1, [], [1, 2])] },
+      { name: "another daemon", input: [at(1, [], [1, 1], "new-instance")] },
+      { name: "another boot", input: [at(1), at(2, OTHER_BOOT), { ...at(2, OTHER_BOOT, [2, 2]), fresh: true }] },
+      { name: "a stale other boot", input: [at(1), at(2, NO_BOOT), at(3, STALE_BOOT), at(3)] },
+      { name: "a boot that is not known", input: [at(1), at(2, NO_BOOT), at(3, OTHER_BOOT), at(3)] },
+      { name: "never a boot", input: [at(1, NO_BOOT), at(2, OTHER_BOOT), at(3, STALE_BOOT), at(4)] },
+      { name: "the same one, older", input: [at(1), at(1, [[["ageMs"], 1000]]), at(1), at(1, [[["ageMs"], 1000]])] },
+      { name: "another host", input: [at(1), at(2, [[["hostId"], HOST]])] },
+    ],
+  },
+  compose: {
+    run: ({ host, summary, completion }) => composeResourceSnapshot(snapshot(host), snapshot(summary), completion),
+    *cases() {
+      const completion = { collectedAt: "2026-10-04T12:00:00.010Z", hostElapsedMs: 10, summaryElapsedMs: 9 };
+      const later = [[["observedAt"], "2026-10-04T12:00:00.001Z"]];
+      const summary = { base: "workstreams active", edits: later };
+      for (const base of Object.keys(BASES).filter((name) => name.startsWith("host ")))
+        yield { name: base, input: { host: { base }, summary, completion } };
+      for (const kind of ["empty", "partial", "denied"])
+        yield {
+          name: `with ${kind} workstreams`,
+          input: { host: { base: "host healthy" }, summary: { base: `workstreams ${kind}` }, completion },
+        };
+      yield {
+        name: "both expire",
+        input: {
+          host: { base: "host pressure", edits: [[["cpu", "ageMs"], 14_999]] },
+          summary: { base: "workstreams active", edits: [[["ageMs"], 14_999]] },
+          completion: { collectedAt: "2026-10-04T12:00:00.002Z", hostElapsedMs: 2, summaryElapsedMs: 1 },
+        },
+      };
+      for (const clocks of [
+        { collectedAt: "invalid" },
+        { collectedAt: "2026-10-04T11:59:59.999Z", hostElapsedMs: 1, summaryElapsedMs: 0 },
+        { hostElapsedMs: -1 },
+        { summaryElapsedMs: -1 },
+        { summaryElapsedMs: 11 },
+        { collectedAt: "2026-10-04T12:00:00.000Z" },
+      ])
+        yield { input: { host: { base: "host healthy" }, summary, completion: { ...completion, ...clocks } } };
     },
   },
   signing: {

@@ -6,6 +6,10 @@ use std::collections::HashMap;
 use indexmap::IndexMap;
 use orrery_js::json::{self, Value};
 use orrery_protocol::generated::GRAPH;
+use orrery_protocol::host_resources::{
+    HostResourceSnapshot, ResourceCompletion, ResourceSnapshotConnection, ResourceSnapshotProvenance,
+    advance_resource_snapshot, compose_resource_snapshot, parse_workstream_summary, resource_warnings,
+};
 use orrery_protocol::{
     DashboardPacketKind, MobileConsequence, MobilePacketKind, MobileSignedCommand, ProjectionDecodeResult,
     mobile_command_signing_message, parse_dashboard_packet, parse_mobile_invalidated, parse_mobile_packet,
@@ -122,6 +126,99 @@ fn the_packets_decode_as_typescript_decodes_them() {
             &bases[&input.base].value,
             &input.edits,
         )))
+    });
+}
+
+#[derive(Deserialize)]
+struct Step {
+    base: String,
+    #[serde(default)]
+    edits: Vec<Vec<Value>>,
+    #[serde(default)]
+    generations: Vec<i64>,
+    instance: Option<String>,
+    #[serde(default)]
+    fresh: bool,
+}
+
+impl Step {
+    fn value(&self, bases: &HashMap<String, Base>) -> Value {
+        edited(&bases[&self.base].value, &self.edits)
+    }
+}
+
+fn kept(cursor: &ResourceSnapshotProvenance) -> Value {
+    json!({
+        "daemonInstanceId": cursor.daemon_instance_id,
+        "hostId": cursor.host_id,
+        "bootId": cursor.boot_id,
+        "sequence": cursor.sequence,
+        "ageMs": cursor.age_ms,
+    })
+}
+
+#[test]
+fn a_client_keeps_and_refuses_snapshots_as_typescript_does() {
+    let bases = bases();
+    load("protocol/projections.advance").check_values(|case| {
+        let mut cursor: Option<ResourceSnapshotProvenance> = None;
+        let mut said = Vec::new();
+        for step in case.input::<Vec<Step>>() {
+            let next: HostResourceSnapshot = json::from_value(step.value(&bases)).unwrap();
+            let connection = ResourceSnapshotConnection {
+                expected_daemon_instance_id: step.instance.as_ref().unwrap_or(&next.daemon_instance_id),
+                request_generation: step.generations[0],
+                current_generation: step.generations[1],
+            };
+            let previous = cursor.as_ref().filter(|_| !step.fresh);
+            let next = advance_resource_snapshot(previous, &next, &connection);
+            said.push(next.as_ref().map_or(Value::Null, kept));
+            cursor = next.or(cursor);
+        }
+        answer(&said.into())
+    });
+}
+
+#[derive(Deserialize)]
+struct Composed {
+    host: Step,
+    summary: Step,
+    completion: Completion,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Completion {
+    collected_at: String,
+    host_elapsed_ms: f64,
+    summary_elapsed_ms: f64,
+}
+
+#[test]
+fn a_snapshot_is_composed_as_typescript_does() {
+    let bases = bases();
+    load("protocol/projections.compose").check(|case| {
+        let Composed {
+            host,
+            summary,
+            completion,
+        } = case.input();
+        let completion = ResourceCompletion {
+            collected_at: completion.collected_at,
+            host_elapsed_ms: completion.host_elapsed_ms,
+            summary_elapsed_ms: completion.summary_elapsed_ms,
+        };
+        let host = HostResourceSnapshot::parse(&host.value(&bases)).unwrap();
+        let summary = parse_workstream_summary(&summary.value(&bases)).unwrap();
+        match compose_resource_snapshot(&host, &summary, &completion) {
+            Ok(snapshot) => {
+                assert_eq!(resource_warnings(&snapshot), snapshot.warnings);
+                Answer::Output(json::stringify(&snapshot))
+            }
+            // Its callers answer the same for every failure.
+            Err(_) if matches!(case.answer, Answer::Error(_)) => case.answer.clone(),
+            Err(error) => panic!("{}: {error}", case.name),
+        }
     });
 }
 

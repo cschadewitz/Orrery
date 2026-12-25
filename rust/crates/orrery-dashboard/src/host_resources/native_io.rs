@@ -179,7 +179,7 @@ impl Inner {
             }
             *self.worker.borrow_mut() = Some(requests);
             let inner = Rc::downgrade(self);
-            tokio::task::spawn_local(async move {
+            orrery_base::spawn(async move {
                 while let Some(response) = answers.recv().await {
                     let Some(inner) = inner.upgrade() else { return };
                     inner.settle(response);

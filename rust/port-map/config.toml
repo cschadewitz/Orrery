@@ -65,8 +65,9 @@ blob = "abe9fca79890220b85ae621d6d5e9692dd40c9a6"
 
 [[source]]
 ts = "packages/daemon/src/read-projections.ts"
-state = "todo"
+state = "ported"
 blob = "7d331d2d916cff5db5026283ef0d5c17f1115452"
+rust = ["rust/crates/orrery-reads/src/read_projections.rs"]
 
 [[source]]
 ts = "packages/daemon/src/run-usage.ts"
@@ -130,8 +131,9 @@ blob = "aa4c535aee12dfa002b580abfc14b6cad4cc9001"
 
 [[source]]
 ts = "packages/protocol/src/read-projections.ts"
-state = "todo"
+state = "ported"
 blob = "7cf6cd34d3ea328ca27d4c1315bdefa95c22a353"
+rust = ["rust/crates/orrery-protocol/src/read_projections.rs"]
 
 [[source]]
 ts = "packages/protocol/src/runs.ts"

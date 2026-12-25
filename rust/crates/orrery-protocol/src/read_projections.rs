@@ -5,7 +5,6 @@ use orrery_js::json::{Exotic, Value};
 use orrery_js::number::MAX_SAFE_INTEGER;
 use orrery_schema::{Function, Segment, ZodError};
 
-
 pub use crate::generated::read_projections::*;
 
 orrery_schema::string_enum! {
