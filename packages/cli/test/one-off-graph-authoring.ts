@@ -1,16 +1,16 @@
 /**
  * Asks a session to write a one-off graph for each task, and records what it wrote (#2441). The
- * session has one tool, a stand-in for the coordinator's future `check_one_off_workflow` (#2442),
- * which takes the whole graph and answers with its problems. A task gets two tries. Nothing is
+ * session has one tool, `check_one_off_workflow` (#2442), here over the check alone, with no daemon: it
+ * takes the whole graph and answers with its problems. A task gets two tries. Nothing is
  * stored or started.
  */
 import type { AgentSession, LocalMcpServer } from "@orrery/agents";
-import type { ValidationIssue } from "@orrery/core";
+import { CHECK_ONE_OFF_WORKFLOW_TOOL, type ValidationIssue } from "@orrery/core";
 import { checkOneOffGraph, ONE_OFF_GRAPH_FORMAT } from "./one-off-graph-check.js";
 import { ONE_OFF_TASKS, TASK_CONTEXT, TASK_CONTEXT_TEXT, type OneOffTask } from "./one-off-graph-tasks.js";
 
 export const CHECK_SERVER = "orrery-coordinator";
-export const CHECK_TOOL = "check_one_off_workflow";
+export const CHECK_TOOL = CHECK_ONE_OFF_WORKFLOW_TOOL;
 export const MAX_TRIES = 2;
 /** At least this many of the six must pass by the second try, or the format is changed (#2441). */
 export const KEEP_AT = 5;
@@ -84,9 +84,9 @@ export function checkServer(task: OneOffTask, tries: GraphTry[]): LocalMcpServer
     async call(_tool, args) {
       if (tries.at(-1)?.problems.length === 0) return say({ error: "this graph already passed; stop here" }, true);
       if (tries.length >= MAX_TRIES) return say({ error: "both tries are used; stop here" }, true);
-      const graph = (args as { graph?: unknown } | undefined)?.graph;
-      const { problems, warnings, workflow } = checkOneOffGraph(graph, TASK_CONTEXT);
-      tries.push({ graph, problems, warnings, shaped: workflow !== undefined && task.shaped(workflow) });
+      const sent = (args as { graph?: unknown } | undefined)?.graph;
+      const { problems, warnings, graph } = checkOneOffGraph(sent, TASK_CONTEXT);
+      tries.push({ graph: sent, problems, warnings, shaped: graph !== undefined && task.shaped(graph) });
       return say({
         valid: problems.length === 0,
         problems,

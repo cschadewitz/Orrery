@@ -2,14 +2,41 @@
  * The six tasks a model writes a one-off graph for (#2441), and a graph written by hand for each:
  * what the scripted stand-ins answer with, and the proof that the format can express the task.
  */
-import { outgoing, reachable, type WorkflowDefinition } from "@orrery/core";
-import { bodiesOf, graphsIn, type OneOffGraphContext } from "./one-off-graph-check.js";
+import {
+  outgoing,
+  reachable,
+  WorkflowDefinitionSchema,
+  type OneOffCheckContext,
+  type WorkflowGraph,
+} from "@orrery/core";
+import { bodiesOf, graphsIn } from "./one-off-graph-check.js";
+
+const AGENTS = ["claude-build", "claude-review", "claude-write"];
+const ROLES = ["builder", "reviewer", "writer"];
+/** The one published workflow. Its steps do not matter here, only that a graph may run it. */
+const RELEASE_NOTES = WorkflowDefinitionSchema.parse({
+  id: "release-notes",
+  name: "Release notes",
+  start: "start",
+  nodes: {
+    start: { type: "start" },
+    write: { type: "agent", agent: { role: "writer" }, prompt: "Write the notes for the next release." },
+    done: { type: "end" },
+  },
+  edges: [
+    { from: "start", to: "write" },
+    { from: "write", to: "done" },
+  ],
+});
 
 /** What the tasks may name. */
-export const TASK_CONTEXT: OneOffGraphContext = {
-  agents: ["claude-build", "claude-review", "claude-write"],
-  roles: ["builder", "reviewer", "writer"],
-  workflows: ["release-notes"],
+export const TASK_CONTEXT: OneOffCheckContext = {
+  hasTemplate: () => false,
+  hasAgent: (selector) => {
+    if (typeof selector === "string") return AGENTS.includes(selector) || ROLES.includes(selector);
+    return "id" in selector ? AGENTS.includes(selector.id) : ROLES.includes(selector.role);
+  },
+  workflow: (id) => (id === RELEASE_NOTES.id ? RELEASE_NOTES : undefined),
 };
 
 export const TASK_CONTEXT_TEXT = `Agents: claude-build (role builder), claude-review (role reviewer), claude-write (role writer).
@@ -23,26 +50,26 @@ export interface OneOffTask {
    * Whether the graph has the core structure the task asks for, in steps the run can reach. A valid
    * graph without it does not count as a pass. Whether it is otherwise a good plan is not judged.
    */
-  shaped: (workflow: WorkflowDefinition) => boolean;
+  shaped: (graph: WorkflowGraph) => boolean;
   /** A valid graph for it, as a model would send it. */
   example: Record<string, unknown>;
 }
 
 /** Every step a run can reach, nested graphs' own included, with the edges out of it. */
-const steps = (w: WorkflowDefinition) =>
+const steps = (w: WorkflowGraph) =>
   graphsIn(w).flatMap(({ graph }) =>
     [...reachable(graph)].flatMap((id) => {
       const node = graph.nodes[id];
       return node ? [{ node, edges: outgoing(graph, id) }] : [];
     }),
   );
-const nodes = (w: WorkflowDefinition) => steps(w).map((s) => s.node);
+const nodes = (w: WorkflowGraph) => steps(w).map((s) => s.node);
 /** Whether the edges out of a step lead to different steps depending on a condition. */
 const branches = (edges: { to: string; when?: string }[]) =>
   edges.some((e) => e.when !== undefined) && new Set(edges.map((e) => e.to)).size > 1;
 
 /** Whether an edge leads back to a step that leads to it. */
-function hasCycle(w: WorkflowDefinition): boolean {
+function hasCycle(w: WorkflowGraph): boolean {
   return graphsIn(w).some(({ graph }) =>
     [...reachable(graph)].some((id) => {
       const seen = new Set<string>();

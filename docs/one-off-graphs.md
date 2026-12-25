@@ -12,22 +12,16 @@ works if the model can write a valid graph in one piece, so this is measured fir
 - **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/cli/test/one-off-graph-check.ts`): about 3,250
   characters, limited to the steps a one-off graph may use. The model reads it
   as the description of the tool's `graph` argument.
-- **One tool**, a stand-in for the future `check_one_off_workflow` (#2442). It takes a complete
-  graph and returns every problem with its place. Each task gets a fresh session and two tries.
+- **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph
+  (`checkOneOffWorkflow`, #2442) with no daemon behind it. It takes a complete graph and returns
+  every problem with its place. Each task gets a fresh session and two tries.
 - **The route** is the coordinator's own: the Claude Agent SDK, opened with no tools but this one.
 
 Nothing is stored or started.
 
-A graph is valid when `WorkflowDefinitionSchema` and `validateWorkflow` take it, and:
-
-- every agent, role and published workflow it names exists;
-- it holds no plugin, command or code review step, hook or secret, and no workflow picked while the
-  run goes;
-- it has no field the schema would ignore. An edge with `condition` instead of `when`, for example,
-  passes the schema and is read as an edge with no condition.
-
-A model may name the graph or give it an id or version. Orrery sets those, so they are ignored and
-are not a problem.
+A graph is valid when that check takes it, so what is measured is what a coordinator's graph would
+meet: the workflow schema and validator, plus the limits of a one-off graph
+(`packages/core/src/workflow/one-off.ts`).
 
 ## The bar
 
@@ -44,16 +38,10 @@ good plan.
 
 Not run with a real model yet.
 
-## What building it showed
-
-The schema's own message is no help to a model that gets a step wrong. For a mistake anywhere in a
-step, such as an agent step without `agent`, it answers that `type` must match `custom:...`. The
-check here reads the step against its own type and names the field. #2442 needs the same.
-
 ## Run it
 
 - `pnpm vitest run packages/cli/test/one-off-graph-authoring-2441.test.ts` checks the format, the
-  check and the counting with a scripted session. It runs in ordinary CI.
+  hand-written graphs and the counting with a scripted session. It runs in ordinary CI.
 - With `ORRERY_CLAUDE_SDK_CLAUDE` naming a Claude Code, it also runs all six tasks through it with a
   scripted local model. The `stand-in` job of `memory-live-acceptance.yml` does this. No key, no spend.
 - The real run is that workflow's `one-off-graphs` live case, dispatched by hand on `main` with

@@ -5,7 +5,7 @@
  *
  * Three ways, over the same code (`one-off-graph-authoring.ts`):
  *
- * - **Always**: the check itself, the hand-written graphs, and the six tasks with a scripted
+ * - **Always**: the check over the hand-written graphs and the six tasks with a scripted
  *   session. No Claude Code, key or network.
  * - **Stand-in**, with `ORRERY_CLAUDE_SDK_CLAUDE` naming a Claude Code: the coordinator's real
  *   route (the Claude Agent SDK opened tool-only, #1904) and the capped proxy, before a scripted
@@ -57,9 +57,9 @@ function brokenGate() {
 
 describe("the one-off graph check (#2441)", () => {
   it.each(ONE_OFF_TASKS.map((t) => [t.id, t] as const))("takes the hand-written graph for %s", (_, task) => {
-    const { workflow, ...rest } = checkOneOffGraph(task.example, TASK_CONTEXT);
+    const { graph, ...rest } = checkOneOffGraph(task.example, TASK_CONTEXT);
     expect(rest).toEqual({ problems: [], warnings: [] });
-    expect(task.shaped(workflow!)).toBe(true);
+    expect(task.shaped(graph!)).toBe(true);
   });
 
   it("lets a model name the workflow, which Orrery does itself", () => {
@@ -79,15 +79,18 @@ describe("the one-off graph check (#2441)", () => {
     delete graph.nodes.rounds.body.graph.nodes.build!.agent;
     graph.nodes.rounds.body.graph.nodes.check!.type = "task";
     expect(problems(graph)).toEqual([
-      { path: "nodes.rounds.body.graph.nodes.build.agent", message: expect.stringMatching(/./) },
-      { path: "nodes.rounds.body.graph.nodes.check.type", message: expect.stringContaining("agent, decision, gate") },
+      { path: "graph.nodes.rounds.body.graph.nodes.build.agent", message: expect.stringMatching(/./) },
+      {
+        path: "graph.nodes.rounds.body.graph.nodes.check.type",
+        message: expect.stringContaining("agent, decision, gate"),
+      },
     ]);
   });
 
   it("refuses a field that would be ignored, rather than run something else", () => {
     expect(problems(brokenGate())).toContainEqual({
-      path: "edges[2].condition",
-      message: "'condition' is not a field here; it would be ignored",
+      path: "graph.edges[2].condition",
+      message: "is not a field Orrery reads here",
     });
   });
 
@@ -95,33 +98,37 @@ describe("the one-off graph check (#2441)", () => {
     const graph = example("published");
     graph.nodes.typos!.agent = { role: "typist" };
     graph.nodes.notes!.workflow = "notes";
-    expect(problems(graph).map((p) => p.path)).toEqual(["nodes.typos.agent", "nodes.notes.workflow"]);
+    expect(problems(graph).map((p) => p.path)).toEqual(["graph.nodes.typos.agent", "graph.nodes.notes.workflow"]);
   });
 
   it.each([
-    ["a plugin step", { type: "custom:plan-register" }, "nodes.typos.type"],
-    ["a command step", { type: "agent", agent: { role: "builder" }, command: { run: ["ls"] } }, "nodes.typos.command"],
+    ["a plugin step", { type: "custom:plan-register" }, "graph.nodes.typos.type"],
+    [
+      "a command step",
+      { type: "agent", agent: { role: "builder" }, command: { run: ["ls"] } },
+      "graph.nodes.typos.command",
+    ],
     [
       "a code review step",
       { type: "agent", agent: { role: "builder" }, review: { target: "uncommitted-changes" } },
-      "nodes.typos.review",
+      "graph.nodes.typos.review",
     ],
     [
       "a secret",
       { type: "agent", agent: { role: "builder" }, prompt: "x", secretEnv: { TOKEN: "token" } },
-      "nodes.typos.secretEnv",
+      "graph.nodes.typos.secretEnv",
     ],
     [
       "a workflow picked while the run goes",
       { type: "parallel", forEach: { items: "vars.list", workflow: "item.workflow" } },
-      "nodes.typos.forEach.workflow",
+      "graph.nodes.typos.forEach.workflow",
     ],
   ])("refuses %s", (_, node, path) => {
     const graph = example("published");
     graph.nodes.typos = node;
     expect(problems(graph)).toContainEqual({
       path,
-      message: expect.stringContaining("not allowed in a one-off workflow"),
+      message: expect.stringContaining("a one-off workflow cannot"),
     });
   });
 
@@ -177,9 +184,9 @@ describe("six tasks with a scripted session (#2441)", () => {
 
   it("does not count a step the run cannot reach, or a gate whose answer changes nothing", () => {
     const shaped = (id: string, graph: unknown) => {
-      const { problems: found, workflow } = checkOneOffGraph(graph, TASK_CONTEXT);
+      const { problems: found, graph: read } = checkOneOffGraph(graph, TASK_CONTEXT);
       expect(found).toEqual([]);
-      return ONE_OFF_TASKS.find((t) => t.id === id)!.shaped(workflow!);
+      return ONE_OFF_TASKS.find((t) => t.id === id)!.shaped(read!);
     };
     const unreachable = example("gate");
     unreachable.edges = unreachable.edges.map((e) => (e.from === "plan" ? { from: "plan", to: "rename" } : e));
