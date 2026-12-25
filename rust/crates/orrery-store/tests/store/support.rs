@@ -3,7 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, Json, LogLevel, Logger, OrreryError, Result, console_logger_to, node_path};
+use orrery_base::{ErrorCode, Json, LogLevel, Logger, OrreryError, Result, console_logger_to, json, node_path};
+use orrery_store::OrreryEventInput;
 use serde::de::DeserializeOwned;
 
 /// A temporary directory, removed with everything in it.
@@ -64,4 +65,46 @@ pub fn assert_code<T>(result: Result<T>, code: ErrorCode) -> OrreryError {
             error
         }
     }
+}
+
+/// A typed value from what TypeScript writes as an object literal.
+#[track_caller]
+pub fn typed<T: DeserializeOwned>(raw: Json) -> T {
+    parse(raw).unwrap()
+}
+
+pub fn run_created(run_id: &str) -> OrreryEventInput {
+    typed(json!({
+        "type": "run.created",
+        "runId": run_id,
+        "payload": {
+            "workflowId": "w", "workflowVersion": "1", "workspace": { "hostId": "local", "cwd": "/" }, "vars": {},
+        },
+    }))
+}
+
+pub fn run_started(run_id: &str) -> OrreryEventInput {
+    typed(json!({ "type": "run.started", "runId": run_id, "payload": {} }))
+}
+
+/// Which file it is, what it holds and when it was last written.
+pub fn snapshot(file: &str) -> impl PartialEq + std::fmt::Debug {
+    let stat = orrery_sys::fs::sync::stat(file).unwrap();
+    let bytes = std::fs::read(file).unwrap();
+    (bytes, stat.dev, stat.ino, stat.size, stat.mode, stat.mtime_ns)
+}
+
+/// This test program again, running only the test `name` with `ROLE` set: another process.
+pub fn child(name: &str, role: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", name, "--nocapture"])
+        .env("ORRERY_TEST_ROLE", role)
+        .kill_on_drop(true);
+    command
+}
+
+/// What [`child`] was given, in the child; `None` in the test run itself.
+pub fn child_role() -> Option<String> {
+    std::env::var("ORRERY_TEST_ROLE").ok()
 }
