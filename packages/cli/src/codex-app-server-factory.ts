@@ -11,6 +11,7 @@ import {
   codexAgentUsageLimits,
   codexLimitBucket,
   ENV_SECRET_DELIVERY,
+  inProcessMemoryServer,
   ORRERY_PEERS_SERVER,
   type CodexRateLimits,
   type OpenCodexAppServerSessionOptions,
@@ -34,6 +35,8 @@ export function codexAppServerSessionOptions(
   const peers = featureEnabled(PEER_COLLABORATION_FLAG)
     ? options.localMcpServers?.find((server) => server.name === ORRERY_PEERS_SERVER)
     : undefined;
+  // The project memory tools (#1815) the owner opted in to, when the engine offers the run any.
+  const memory = inProcessMemoryServer(options.localMcpServers, agent.mcpServers);
   const refuse = (what: string, issue?: string) =>
     new OrreryError(
       "NOT_SUPPORTED",
@@ -114,11 +117,11 @@ export function codexAppServerSessionOptions(
     // deliverables. Not Orrery's read, which is admitted explicitly only (#1638 review). A code
     // review's session gets none (#1176).
     // The peer tools (#376; experimental `peer-collaboration`) join them in the `orrery` namespace when
-    // the step's participant was offered them.
+    // the step's participant was offered them, and so do the project memory tools (#1815).
     ...(options.readOnly
       ? {}
       : {
-          orreryTools: peers ? { peers } : {},
+          orreryTools: { ...(peers ? { peers } : {}), ...(memory ? { memory } : {}) },
         }),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),

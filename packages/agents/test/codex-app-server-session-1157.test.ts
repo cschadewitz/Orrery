@@ -6204,8 +6204,8 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
     tools: [{ name: "peers_list", description: "peers", inputSchema: { type: "object" } }],
     call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
   });
-  /** A turn during which Codex calls `orrery/peers_list`; resolves with Orrery's answer. */
-  const callingTurn = () => {
+  /** A turn during which Codex calls `orrery/<tool>`; resolves with Orrery's answer. */
+  const callingTurn = (tool = "peers_list") => {
     let answered!: (r: unknown) => void;
     const answer = new Promise<unknown>((r) => (answered = r));
     const table: Record<string, Responder> = {
@@ -6222,7 +6222,7 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
               turnId: "turn_1",
               callId: "call_1",
               namespace: "orrery",
-              tool: "peers_list",
+              tool,
               arguments: {},
             },
           });
@@ -6265,5 +6265,38 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
     expect(await t.answer).toMatchObject({ success: false });
     expect(JSON.stringify(await t.answer)).not.toContain("answered");
     await session.close();
+  });
+
+  it("answers a memory tool a resumed thread kept only while this session is offered it (#1815)", async () => {
+    const memory: LocalMcpServer = {
+      name: "orrery-memory",
+      serverInfo: { name: "orrery-memory", version: "1" },
+      tools: [{ name: "memory_search", description: "memory", inputSchema: { type: "object" } }],
+      call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
+    };
+    const started = callingTurn("memory_search");
+    const first = scriptedHost(started.table);
+    const fresh = await open(first.host, { orreryTools: { memory } });
+    expect(fresh.servedLocalMcpServers).toEqual(["orrery-memory"]);
+    const declared = first.peer.received.find((m) => m.method === "thread/start")!.params;
+    expect(JSON.stringify(declared)).toContain('"memory_search"');
+    await fresh.prompt("go");
+    expect(await started.answer).toMatchObject({ success: true, contentItems: [{ text: "answered memory_search" }] });
+    await fresh.close();
+
+    for (const offered of [true, false]) {
+      const t = callingTurn("memory_search");
+      const s = scriptedHost(t.table);
+      const session = await open(s.host, { resumeThreadId: "thr_1", orreryTools: offered ? { memory } : {} });
+      // Orrery cannot tell which tools the thread kept, so it does not say this one is served.
+      expect(session.servedLocalMcpServers).toEqual([]);
+      await session.prompt("go");
+      expect(await t.answer).toMatchObject(
+        offered
+          ? { success: true, contentItems: [{ text: "answered memory_search" }] }
+          : { success: false, contentItems: [{ text: expect.stringContaining("memory tools are not on") }] },
+      );
+      await session.close();
+    }
   });
 });
