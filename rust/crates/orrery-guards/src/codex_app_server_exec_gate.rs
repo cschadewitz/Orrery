@@ -246,6 +246,7 @@ mod tests {
     use super::*;
 
     const TOKEN: &str = "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT";
+    #[cfg(unix)]
     const CWD: &str = "/work/space";
 
     fn executor() -> CodexAppServerExecutor {
@@ -400,6 +401,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn environment(over: Value) -> Value {
         let mut own = json!({ "environmentId": CODEX_GATE_ENVIRONMENT, "cwd": CWD, "runtimeWorkspaceRoots": [CWD] });
         for (key, value) in over.as_object().unwrap() {
@@ -408,6 +410,8 @@ mod tests {
         own
     }
 
+    // The gate is for Linux only, and compares paths with `/`.
+    #[cfg(unix)]
     #[test]
     fn a_thread_on_anything_but_the_gate_alone_is_refused() {
         let roots = [CWD.to_owned()];

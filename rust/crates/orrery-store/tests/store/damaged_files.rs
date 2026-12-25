@@ -345,7 +345,8 @@ fn left(dir: &str, made_now: &RegExp) -> Json {
     let mut directories = vec![String::new()];
     while let Some(directory) = directories.pop() {
         for name in names_in(&node_path::join(&[dir, &directory])) {
-            let path = node_path::join(&[&directory, &name]);
+            // As the recorder names it, on every system.
+            let path = node_path::join(&[&directory, &name]).replace('\\', "/");
             match std::fs::read(node_path::join(&[dir, &path])) {
                 Ok(bytes) => files.push((path, bytes)),
                 Err(_) => directories.push(path),
@@ -444,6 +445,10 @@ async fn a_damaged_file_is_read_and_written_as_typescript_does_it() {
     for case in orrery_vectors::load("store/damaged-files.use").cases() {
         // Windows keeps no tool telemetry: its files could not be made private there.
         if cfg!(windows) && case.name == "telemetry" {
+            continue;
+        }
+        // Read as on Linux, by the mode of its folder, and Windows has none.
+        if cfg!(windows) && case.name.starts_with("trust") {
             continue;
         }
         let damage: Damage = case.input();

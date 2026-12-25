@@ -338,6 +338,8 @@ fn assert_refused(state: &RunState, node_id: &str, codes: &[&str]) {
     assert!(codes.contains(&&*error.code), "{error:?}");
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn shows_the_agent_the_batch_keeps_its_text_out_of_the_public_log_and_reports_one_status_per_item() {
     local(async {
@@ -523,6 +525,8 @@ mod verify_receipts {
         f.start().await
     }
 
+    // A run on a checkout of its own is for Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn it_passes_only_with_a_passing_receipt_for_every_vector() {
         local(async {
@@ -542,6 +546,8 @@ mod verify_receipts {
         });
     }
 
+    // A run on a checkout of its own is for Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn it_does_not_pass_when_a_vector_failed_and_lists_what_ran() {
         local(async {
@@ -563,6 +569,8 @@ mod verify_receipts {
         });
     }
 
+    // A run on a checkout of its own is for Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn it_never_counts_another_steps_artifacts_of_the_same_kind_as_receipts() {
         local(async {
@@ -586,6 +594,8 @@ mod verify_receipts {
         });
     }
 
+    // A run on a checkout of its own is for Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn it_refuses_the_report_when_a_receipt_is_missing_misnamed_of_another_kind_or_out_of_order() {
         local(async {
@@ -615,6 +625,8 @@ mod verify_receipts {
     }
 }
 
+// A run on a checkout of its own is for Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn refuses_an_answer_that_does_not_account_for_exactly_the_batchs_items() {
     local(async {

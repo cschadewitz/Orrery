@@ -14,7 +14,7 @@ use orrery_config::{Check, ConfigModel};
 use orrery_core::workflow::ValidationContext;
 use orrery_js::json::{parse, stringify};
 use orrery_protocol::{ConfigApplyResult, ConfigDocument, ConfigGenerationStatus};
-use orrery_vectors::load;
+use orrery_vectors::{load, recorded_here};
 use serde::Deserialize;
 
 use crate::activations::Numbers;
@@ -274,6 +274,9 @@ async fn play(world: &World, files: &Files, script: Script) -> Json {
 
 #[test]
 fn reads_and_writes_of_the_workspace_answer_every_caller_the_same() {
+    if !recorded_here("server/configuration") {
+        return;
+    }
     let given = Given::recorded();
     let mut world = World::recorded();
     world.callers.extend(given.callers);

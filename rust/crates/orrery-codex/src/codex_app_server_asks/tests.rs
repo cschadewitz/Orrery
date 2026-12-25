@@ -246,12 +246,8 @@ impl Scene {
         dir.write("ws/src/a.ts", "x\n");
         dir.write("ws/orrery.permissions.json", "{}\n");
         std::fs::create_dir_all(dir.join("ws/.orrery")).expect("a directory");
-        let ws = dir.join("ws");
-        let ws = std::fs::canonicalize(ws)
-            .expect("a path")
-            .to_str()
-            .expect("text")
-            .to_owned();
+        let ws = orrery_testkit::real_path(dir.join("ws"));
+        let ws = ws.to_str().expect("text").to_owned();
         let scope = PermissionEvalContext {
             workspace_cwd: Some(ws.clone()),
             protected_paths: Some(ProtectedPaths {
