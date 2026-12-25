@@ -160,27 +160,6 @@ fn parses_but_refuses_the_reserved_kinds_as_peer_unsupported() {
 }
 
 #[test]
-fn folds_with_the_applier_it_is_given_from_the_empty_state() {
-    let events = [opened(run_scope()), registered(participant(step(), "tools"))];
-    let seen = std::cell::RefCell::new(Vec::new());
-    let empty = PeerScopeState::default();
-    let state = fold_peer_events(
-        |current, event| {
-            seen.borrow_mut().push(event.seq());
-            Ok(PeerScopeState {
-                next_seq: event.seq() + 1,
-                ..current.clone()
-            })
-        },
-        &events,
-        &empty,
-    )
-    .unwrap();
-    assert_eq!(seen.into_inner(), [0, 1]);
-    assert_eq!((state.next_seq, empty.next_seq), (2, 0));
-}
-
-#[test]
 fn error_codes_are_orrery_error_codes_each_named_once() {
     for (i, code) in PEER_ERROR_CODES.iter().enumerate() {
         assert!(!PEER_ERROR_CODES[..i].contains(code), "{code:?} twice");

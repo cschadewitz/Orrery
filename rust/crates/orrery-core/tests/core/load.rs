@@ -83,6 +83,6 @@ fn keeps_literal_patterns_and_resolves_absolute_ones() {
     dir.write("one.yaml", workflow("one"));
     let one = dir.join("one.yaml");
     let expand = |pattern: &str, base: &str| expand_patterns(&[pattern.to_owned()], base).unwrap();
-    assert_eq!(expand("one.yaml", dir.as_str()), [one.clone()]);
+    assert_eq!(expand("one.yaml", dir.as_str()), [one.as_str()]);
     assert_eq!(expand(&dir.join("*.yaml"), "/nowhere"), [one]);
 }
