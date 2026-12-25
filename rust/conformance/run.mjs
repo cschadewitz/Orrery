@@ -5,6 +5,8 @@
  *   node rust/conformance/run.mjs check                      the ledger names every such suite
  *   node rust/conformance/run.mjs list [filters]             suites, their owners and their state
  *   node rust/conformance/run.mjs summary                    the state of the port, by piece
+ *   node rust/conformance/run.mjs inside                     the suites no program can serve, and what stands
+ *                                                            for each, as a Markdown table
  *   node rust/conformance/run.mjs run [filters] [file...]    run suites with the Rust daemon
  *
  * Filters: `--piece SERVER`, `--how process`, `--state failing`. For `run`: `--impl node` runs the
@@ -18,7 +20,7 @@ import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
-import { portState } from "./port-map.mjs";
+import { portState, standIn } from "./port-map.mjs";
 import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
 import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
@@ -37,7 +39,7 @@ const { values: flags, positionals } = parseArgs({
 const [command, ...named] = positionals;
 
 /** Where a suite stands: its own result, or for one that no program can serve, its Rust tests. */
-const stateOf = (suite) => (suite.how === "inside" ? portState(suite.file) : suite.rust);
+const stateOf = (suite) => (suite.how === "inside" ? (suite.stands ? "ported" : portState(suite.file)) : suite.rust);
 
 function chosen() {
   const files = named.map((file) => relative(ROOT, join(process.cwd(), file)).split(sep).join("/"));
@@ -98,6 +100,26 @@ function summary() {
   console.log("\nWhat the stopped suites reached, most suites first:");
   for (const [wait, files] of [...waits].sort((a, b) => b[1].length - a[1].length))
     console.log(`${String(files.length).padStart(5)}  ${wait}`);
+}
+
+/** The list of what was not run with the Rust daemon, for a person to read. */
+function inside() {
+  const suites = load().filter((suite) => suite.how === "inside");
+  const rows = suites.map((suite) => [suite, suite.stands ?? standIn(suite.file)]);
+  const tests = (own) => own.reduce((sum, [{ node }]) => sum + (node ?? 0), 0);
+  const open = rows.filter(([, stand]) => !stand);
+  console.log(`# Suites that are not run with the Rust daemon
+
+These ${rows.length} suites (${tests(rows)} tests) call \`startDaemon\` or \`serve\` as a function and hand it objects of their own: fakes,
+clocks, stores. Another program cannot be given those. What stands for each is named here, and the scenarios
+of \`compare.mjs\` ask the same methods of both daemons over the wire. ${open.length} suites (${tests(open)} tests) have nothing yet.
+
+| Suite | Tests | Piece | What stands for it |
+| --- | --: | --- | --- |`);
+  for (const [{ file, node = 0 }, stand] of rows)
+    console.log(
+      `| \`${file}\` | ${node} | ${ownerOf(file)} | ${(stand ?? "**nothing yet**").replaceAll("|", "\\|")} |`,
+    );
 }
 
 /** Run a command, its output shown as it comes. Resolves with its exit code. */
@@ -285,7 +307,7 @@ async function run() {
   if (bad > 0) process.exitCode = 1;
 }
 
-const commands = { check, list, summary, run };
+const commands = { check, list, summary, inside, run };
 if (!(command in commands)) {
   console.error(
     `Usage: run.mjs ${Object.keys(commands).join("|")} [--piece P] [--how ${Object.keys(HOW).join("|")}] [--state S] [file...]`,

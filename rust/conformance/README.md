@@ -39,6 +39,14 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
   and fails the suite they belong to. (Linux only.)
 
+## Suites that no program can serve
+
+A suite that calls `startDaemon` or `serve` as a function hands it objects of its own: fakes, clocks,
+stores. Nothing can bridge that to another program, so the ledger calls it `inside` and it is never counted
+as passing with the Rust daemon. Its Rust port stands for it, and the scenarios below ask the same methods
+over the wire. `node rust/conformance/run.mjs inside` prints the list, with what stands for each suite, from
+`rust/port-map/` or from `stands` in the ledger.
+
 ## Adding a suite
 
 `node rust/conformance/run.mjs check` finds test files that start a daemon and are missing from the
