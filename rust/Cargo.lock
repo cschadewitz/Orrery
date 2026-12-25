@@ -1454,6 +1454,7 @@ dependencies = [
  "orrery-hooks",
  "orrery-hosts",
  "orrery-js",
+ "orrery-mcp",
  "orrery-model",
  "orrery-plan",
  "orrery-protocol",

@@ -1,6 +1,8 @@
 //! Opens an agent's session with the driver its configuration names, after the refusals that hold
 //! before anything starts. From `makeSessionFactory` in packages/cli/src/bootstrap.ts.
 
+mod pre_tool_hook;
+
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -31,8 +33,11 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::to_value;
 use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use tokio::sync::OnceCell;
 
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
+
+pub use pre_tool_hook::{HookInstall, IpcInventory, NATIVE_TOOL_HOOK_EXPERIMENTAL};
 
 /// The experimental flag the Claude Agent SDK route sits behind.
 const CLAUDE_SDK_FLAG: &str = "claude-agent-sdk";
@@ -70,6 +75,9 @@ pub struct OrrerySessions {
     /// Opens an ACP agent's session, with its provider's launch checks and session guards (#709, #710,
     /// #711).
     guarded: OpenSession,
+    hook: HookInstall,
+    /// Settled once the telemetry spools of stopped processes are gone.
+    swept: OnceCell<()>,
 }
 
 impl OrrerySessions {
@@ -87,6 +95,8 @@ impl OrrerySessions {
     ) -> Self {
         OrrerySessions {
             guarded: with_provider_guards(open),
+            hook: HookInstall::default(),
+            swept: OnceCell::new(),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
                 &layout.config_dir,
@@ -98,6 +108,11 @@ impl OrrerySessions {
             logger,
             generations: RefCell::default(),
         }
+    }
+
+    /// This factory, with the pre-tool hook installed as `hook` says.
+    pub fn installing(self, hook: HookInstall) -> Self {
+        OrrerySessions { hook, ..self }
     }
 
     /// Experimental opt-ins are read from the active configuration at each open, once there is one.
@@ -289,7 +304,7 @@ impl OrrerySessions {
     async fn open_here(
         &self,
         options: OpenSessionOptions,
-        _origin: Option<SessionOrigin>,
+        origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
         if let Some(refused) = self.refusal(&options) {
             return Err(refused);
@@ -352,7 +367,8 @@ impl OrrerySessions {
         ) {
             return Err(refused);
         }
-        todo!("GUARDS: native_tool_hook_session");
+        self.open_hooked(options, memory, origin.and_then(|origin| origin.signal))
+            .await
     }
 }
 
