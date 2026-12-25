@@ -3,6 +3,7 @@
  *
  *   store format                 print the store's recorded format and what this Orrery would do
  *   store carry-forward          convert an older-format store, with every other Orrery stopped
+ *   store restore <backup.zip> <new folder>  restore a Windows format backup as a new store (#1797)
  *   store sqlite convert         convert the store into a SQLite store of its own beside it, and use that (#339)
  *   store sqlite switch          switch the store to SQLite in place: always refused (#339)
  *   store sqlite import          mirror the file-backed metadata into <store>/metadata.sqlite (#339)
@@ -44,6 +45,7 @@ import {
   holdStoreWriter,
   importFileMetadata,
   readStoreFormat,
+  restoreFormatBackup,
   restoreSqliteMetadata,
   STORE_FORMAT_EPOCH,
   StoreFormatError,
@@ -58,6 +60,8 @@ import type { CommandContext } from "./index.js";
 
 export async function storeCommand(ctx: CommandContext): Promise<number> {
   const [sub = "format"] = ctx.positionals;
+  // Before the config is read: it needs none, and a store that cannot be opened must not stop it.
+  if (sub === "restore") return restoreCommand(ctx);
   const { config, configDir, configFile } = await loadConfig(ctx.cwd, ctx.configPath);
   const storeDir = resolve(configDir, config.storeDir);
   switch (sub) {
@@ -139,9 +143,40 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
     default:
       throw new OrreryError(
         "CONFIG_INVALID",
-        `unknown store subcommand '${sub}' (format | carry-forward | retries | sqlite)`,
+        `unknown store subcommand '${sub}' (format | carry-forward | restore | retries | sqlite)`,
       );
   }
+}
+
+/**
+ * `store restore <backup.zip> <new folder>` (#1797): a Windows format backup, restored as a new
+ * store whose every entry is verified private before it is there to open. It changes no existing
+ * store and no config; the person points the older Orrery at the new folder.
+ */
+async function restoreCommand(ctx: CommandContext): Promise<number> {
+  const [, archive, destination, ...extra] = ctx.positionals;
+  if (!archive || !destination || extra.length)
+    throw new OrreryError("CONFIG_INVALID", "store restore expects <backup.zip> <new folder>");
+  const privacy = storePrivacy();
+  if (!privacy)
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      "store restore restores a Windows backup, on Windows. On Linux and macOS a backup is a folder in format-backups/: stop Orrery and copy it into the store's place. Nothing was restored.",
+    );
+  const restored = await restoreFormatBackup(resolve(ctx.cwd, archive), resolve(ctx.cwd, destination), {
+    appVersion: readOrreryVersion(),
+    privacy,
+  });
+  ctx.out(
+    `restored ${restored.files} files into ${restored.storeDir}; the backup and its store were left as they were`,
+  );
+  ctx.out(
+    `the restored store is as it was on ${restored.createdAt}, ${
+      restored.from === "unmarked" ? "from before stores recorded their format" : `in store format ${restored.from}`
+    }`,
+  );
+  ctx.out("open it with the Orrery version you are going back to, and keep the backup until that works");
+  return 0;
 }
 
 /**
