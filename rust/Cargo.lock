@@ -259,6 +259,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc32fast"
+version = "1.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
 name = "crypto-bigint"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -421,6 +430,18 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fastrand"
@@ -597,6 +618,18 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
+]
 
 [[package]]
 name = "hex"
@@ -981,6 +1014,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libsqlite3-sys"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "sqlite-wasm-rs",
+ "vcpkg",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1107,6 +1152,7 @@ dependencies = [
  "orrery-guards",
  "orrery-js",
  "orrery-mcp",
+ "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1217,7 +1263,10 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
+ "orrery-model",
+ "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
@@ -1339,7 +1388,9 @@ dependencies = [
 name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
@@ -1347,9 +1398,14 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-schema",
+ "orrery-server",
+ "orrery-store",
+ "orrery-store-format",
  "orrery-sys",
  "orrery-testkit",
  "orrery-yaml",
+ "pretty_assertions",
  "rustix",
  "serde",
  "tempfile",
@@ -1555,6 +1611,27 @@ dependencies = [
 [[package]]
 name = "orrery-judge"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "indexmap",
+ "orrery-acp",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-fetch",
+ "orrery-guards",
+ "orrery-hosts",
+ "orrery-js",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-mcp"
@@ -1630,6 +1707,7 @@ dependencies = [
  "orrery-sys",
  "orrery-vectors",
  "pretty_assertions",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -1640,14 +1718,29 @@ dependencies = [
 name = "orrery-reads"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "base64",
+ "futures-util",
+ "hex",
  "indexmap",
  "orrery-auth",
+ "orrery-base",
+ "orrery-config",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]
@@ -1703,6 +1796,7 @@ dependencies = [
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-vectors",
  "pretty_assertions",
@@ -1747,11 +1841,27 @@ dependencies = [
 name = "orrery-store-format"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "crc32fast",
+ "futures-util",
+ "indexmap",
+ "jiff",
+ "orrery-base",
+ "orrery-core",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-store",
+ "orrery-sys",
+ "orrery-testkit",
+ "pretty_assertions",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1893,6 +2003,12 @@ dependencies = [
  "der",
  "spki",
 ]
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "polyval"
@@ -2100,6 +2216,29 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.44.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
+dependencies = [
+ "bitflags",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
 ]
 
 [[package]]
@@ -2370,6 +2509,16 @@ checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -2749,6 +2898,12 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "want"

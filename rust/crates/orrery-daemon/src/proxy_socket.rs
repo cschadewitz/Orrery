@@ -19,10 +19,9 @@
 
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_core::features::feature_enabled;
+use orrery_protocol::DOCKER_IMAGES_FLAG;
 
 use crate::args::Flags;
-
-const DOCKER_IMAGES_FLAG: &str = "docker-images";
 
 /// The path of the socket to listen on, or `None` when none was asked for.
 pub fn proxy_socket_request(flags: &Flags) -> Result<Option<&str>> {

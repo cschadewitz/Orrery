@@ -2,6 +2,7 @@
 //! field under both names, and a reader takes either. The old names go with the next protocol major.
 
 use orrery_js::json::Value;
+use orrery_schema::Function;
 
 pub use crate::generated::legacy_wire::*;
 
@@ -16,3 +17,9 @@ pub fn reading_legacy_version(raw: Value) -> Value {
     }
     Value::Object(record)
 }
+
+pub static FUNCTIONS: &[Function] = &[Function::transform(
+    "protocol/src/legacy-wire.ts#readingLegacyVersion",
+    "3cba6a53d55edca8",
+    |raw, _| reading_legacy_version(raw),
+)];

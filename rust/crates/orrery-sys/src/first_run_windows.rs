@@ -153,6 +153,11 @@ pub struct WindowsStart {
     pub machine: String,
 }
 
+/// Windows' boot counter alone, or `None` where it cannot be read: also on every other system.
+pub fn windows_boot_count() -> Option<u64> {
+    native::boot_count().ok().map(u64::from)
+}
+
 /// Windows' boot counter (`BootId`, increased on every start) and this installation's `MachineGuid`, both read
 /// with the registry API: no child process, no search path. Fails when either cannot be read. File locks use
 /// it to tell a holder from an earlier start of this machine (#947).
