@@ -4,6 +4,7 @@ mod coordinator;
 mod delegation;
 mod ingress;
 mod link_proof;
+mod memory;
 mod server;
 mod session_rpc;
 mod socket;

@@ -36,6 +36,7 @@ orrery-reads.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
 orrery-sys.workspace = true
+orrery-ui.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -44,7 +45,11 @@ tokio-tungstenite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-contracts.workspace = true
+orrery-engine.workspace = true
+orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
+orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true

@@ -61,7 +61,7 @@ impl Service {
     fn source(self, scratch: &TempWorkspace) -> CoordinatorSource {
         let host = CoordinatorHostOptions {
             session_factory: Rc::new(Factory(self.script)),
-            agents: Rc::new(agents),
+            agents: Rc::new(|| Rc::new(agents())),
             slots: self.slots,
             scratch_root: scratch.path().to_str().unwrap().to_owned(),
             transport: in_process_tool_transport(),

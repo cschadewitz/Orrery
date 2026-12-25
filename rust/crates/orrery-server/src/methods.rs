@@ -46,6 +46,8 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_ui::memory_methods::memory_methods;
+use orrery_ui::memory_model::MemoryModel;
 
 pub use peer_bridge::LoggedRuns;
 use row::row;
@@ -95,6 +97,9 @@ pub struct MethodSources {
     /// started over a config directory, `--read-only` or not: `config.get` is a read, and a read-only
     /// daemon answers it. The writes also need `control`.
     pub config: Option<Rc<ConfigModel>>,
+    /// Project memory (#1397), present only while the `project-memory` flag is on: its reads always, its
+    /// writes only where this daemon has `control`.
+    pub memory: Option<MemoryModel>,
     /// The coordinator (#1880), present only while the `coordinator` flag is on: its reads always, its
     /// writes only where this daemon has `control`.
     pub coordinator: Option<Rc<dyn CoordinatorModel>>,
@@ -133,6 +138,7 @@ impl MethodSources {
             workflow_inputs: None,
             agents: None,
             config: None,
+            memory: None,
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
@@ -161,6 +167,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         && sources.control.is_some()
     {
         peer_bridge::add(&mut table, model);
+    }
+    if let Some(memory) = &sources.memory {
+        table.extend(memory_methods(memory, sources.control.is_some()));
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);

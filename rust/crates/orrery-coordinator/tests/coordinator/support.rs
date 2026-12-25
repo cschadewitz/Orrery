@@ -273,7 +273,7 @@ pub fn scripted_host(
                 .unwrap();
             let agent = AgentSpec::parse(&json!({ "id": AGENT, "command": "scripted-coordinator" })).unwrap();
             agents.add_agent(agent).unwrap();
-            agents
+            Rc::new(agents)
         }),
         slots,
         scratch_root: scratch_root.to_str().unwrap().to_owned(),
