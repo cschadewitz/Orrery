@@ -1,39 +1,38 @@
-use crate::ending::Connect;
-use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
+use std::sync::Arc;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use bytes::Bytes;
 use http::{HeaderName, HeaderValue, Method, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
-use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::{TokioExecutor, TokioTimer};
+use hyper_util::client::legacy::connect::capture_connection;
 use orrery_base::{AbortSignal, Result};
 use rustls::RootCertStore;
-use std::sync::Arc;
-use std::time::Duration;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
 
-type Connections = Client<Connect<HttpsConnector<HttpConnector>>, Full<Bytes>>;
+use crate::connect::{CONNECT_TIMEOUT, Connections, SILENCE, connections, keep_no_longer_than};
+use crate::decoding::{ACCEPTED, decoded};
+use crate::proxies::Proxies;
+use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
 
-/// How long Node keeps an idle connection, unless the server says otherwise.
-const KEEP_ALIVE: Duration = Duration::from_secs(4);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long Node waits for an answer to begin, and then for each next part of its body: undici's
-/// `headersTimeout` and `bodyTimeout`, which its `fetch` leaves as they are.
-const SILENCE: Duration = Duration::from_secs(300);
 const MAX_REDIRECTS: usize = 20;
+/// The names and values of one answer's headers, in bytes.
+const MAX_HEADERS_SIZE: usize = 16 * 1024;
 
 /// `fetch` over HTTP/1.1, which is all Node's own speaks by default.
-///
-/// It asks for no compression, where Node's asks for some: every body then arrives as the server
-/// wrote it.
-#[derive(Default)]
 pub struct HttpFetch {
+    proxies: Arc<Proxies>,
+    roots: fn() -> Arc<RootCertStore>,
     connections: OnceCell<Connections>,
+}
+
+impl Default for HttpFetch {
+    fn default() -> Self {
+        Self::with(Proxies::asked(|name| std::env::var(name).ok()), trusted_roots)
+    }
 }
 
 impl HttpFetch {
@@ -41,108 +40,134 @@ impl HttpFetch {
         Self::default()
     }
 
-    async fn connections(&self) -> Result<&Connections> {
-        self.connections
-            .get_or_try_init(|| async {
-                let roots = tokio::task::spawn_blocking(trusted_roots)
-                    .await
-                    .map_err(FetchError::failed)?;
-                connections(roots)
-            })
-            .await
+    fn with(proxies: Proxies, roots: fn() -> Arc<RootCertStore>) -> Self {
+        HttpFetch {
+            proxies: Arc::new(proxies),
+            roots,
+            connections: OnceCell::new(),
+        }
     }
 
-    async fn send(
+    /// `limit` is for how long making a connection may take.
+    async fn connect(&self, proxies: Arc<Proxies>, limit: Duration) -> Result<Connections> {
+        // The first time, they are read from disk.
+        let roots = tokio::task::spawn_blocking(self.roots).await;
+        Ok(connections(proxies, roots.map_err(FetchError::failed)?, limit).map_err(FetchError::failed)?)
+    }
+
+    /// One request over the connections that are kept, and what becomes of its answer on the way to the caller.
+    async fn ask(
         &self,
         url: &Url,
         method: &Method,
         headers: &Headers,
-        defaults: &[(HeaderName, &'static str)],
         body: Option<&Bytes>,
         signal: &AbortSignal,
     ) -> Result<Response> {
-        let mut request = http::Request::new(Full::new(body.cloned().unwrap_or_default()));
-        *request.method_mut() = method.clone();
-        *request.uri_mut() = target(url)?;
-        for (name, value) in headers.iter() {
-            let name = HeaderName::from_bytes(name.as_bytes()).map_err(FetchError::failed)?;
-            // A header value is a byte string: each character is one byte.
-            let value: Option<Vec<u8>> = value.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect();
-            let value = value.ok_or_else(|| FetchError::new("a header value is not a byte string"))?;
-            let value = HeaderValue::from_bytes(&value).map_err(FetchError::failed)?;
-            request.headers_mut().append(name, value);
+        if url.port().is_some_and(|port| BAD_PORTS.contains(&port)) {
+            return Err(FetchError::failed("bad port").into());
         }
-        for (name, value) in defaults {
-            if !request.headers().contains_key(name) {
-                request.headers_mut().insert(name, HeaderValue::from_static(value));
+        let mut headers = headers.clone();
+        let encoding = if headers.has("range") { "identity" } else { ACCEPTED };
+        // A server may send a body where HEAD allows none, so that connection is not used again.
+        let connection = if *method == Method::HEAD { "close" } else { "keep-alive" };
+        for (name, value) in [
+            ("connection", connection),
+            ("accept", "*/*"),
+            ("accept-language", "*"),
+            ("sec-fetch-mode", "cors"),
+            ("user-agent", "node"),
+            ("accept-encoding", encoding),
+        ] {
+            if !headers.has(name) {
+                headers.set(name, value);
             }
         }
-        let connections = self.connections().await?;
-        let answer = signal
-            .race(timeout(SILENCE, connections.request(request)))
-            .await
-            .map_err(|reason| reason.to_error())?
-            .map_err(|_| FetchError::failed("Headers Timeout Error"))?
-            .map_err(FetchError::failed)?;
-        let (head, body) = answer.into_parts();
-        let headers = head
-            .headers
-            .iter()
-            .map(|(name, value)| {
-                (
-                    name.as_str(),
-                    value.as_bytes().iter().copied().map(char::from).collect::<String>(),
-                )
-            })
-            .collect();
-        Ok(Response {
-            status: head.status.as_u16(),
-            headers,
-            url: Some(url.clone()),
-            body: Body::stream(Received {
-                body,
-                signal: signal.clone(),
-            }),
-        })
+        if body.is_none() && matches!(*method, Method::POST | Method::PUT | Method::PATCH) {
+            headers.set("content-length", "0");
+        }
+        let connections = self
+            .connections
+            .get_or_try_init(|| self.connect(self.proxies.clone(), CONNECT_TIMEOUT))
+            .await?;
+        let mut answer = send(connections, url, method, &headers, body, signal).await?;
+        if answer.status == 421 {
+            // It says that the connection is the wrong one for this host.
+            let another = self.connect(self.proxies.clone(), CONNECT_TIMEOUT).await?;
+            answer = send(&another, url, method, &headers, body, signal).await?;
+        }
+        if answer.status == 407 {
+            return Err(FetchError::failed("proxy authentication required").into());
+        }
+        if *method == Method::HEAD || matches!(answer.status, 204 | 205 | 304) {
+            answer.body = Body::empty();
+        } else if let Some(encoding) = answer.headers.get("content-encoding") {
+            answer.body = decoded(&encoding, answer.body, signal)?;
+        }
+        Ok(answer)
     }
 }
 
-fn connections(roots: Arc<RootCertStore>) -> Result<Connections> {
-    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(FetchError::failed)?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let mut tcp = HttpConnector::new();
-    tcp.enforce_http(false);
-    tcp.set_nodelay(true);
-    tcp.set_connect_timeout(Some(CONNECT_TIMEOUT));
-    let connector = HttpsConnectorBuilder::new()
-        .with_tls_config(tls)
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(tcp);
-    Ok(Client::builder(TokioExecutor::new())
-        .pool_idle_timeout(KEEP_ALIVE)
-        .pool_timer(TokioTimer::new())
-        .build(Connect(connector)))
+async fn send(
+    connections: &Connections,
+    url: &Url,
+    method: &Method,
+    headers: &Headers,
+    body: Option<&Bytes>,
+    signal: &AbortSignal,
+) -> Result<Response> {
+    let mut request = http::Request::new(Full::new(body.cloned().unwrap_or_default()));
+    *request.method_mut() = method.clone();
+    *request.uri_mut() = Uri::try_from(url.as_str()).map_err(FetchError::failed)?;
+    for (name, value) in headers.iter() {
+        let name = HeaderName::from_bytes(name.as_bytes()).map_err(FetchError::failed)?;
+        // A header value is a byte string: each character is one byte.
+        let value: Option<Vec<u8>> = value.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect();
+        let value = value.ok_or_else(|| FetchError::new("a header value is not a byte string"))?;
+        let value = HeaderValue::from_bytes(&value).map_err(FetchError::failed)?;
+        request.headers_mut().append(name, value);
+    }
+    let connection = capture_connection(&mut request);
+    let answer = signal
+        .race(timeout(SILENCE, connections.request(request)))
+        .await
+        .map_err(|reason| reason.to_error())?
+        .map_err(|_| FetchError::failed("Headers Timeout Error"))?
+        .map_err(FetchError::failed)?;
+    let (head, body) = answer.into_parts();
+    if head.status.as_u16() == 101 {
+        return Err(FetchError::failed("bad upgrade").into());
+    }
+    let size = |(name, value): (&HeaderName, &HeaderValue)| name.as_str().len() + value.len();
+    if head.headers.iter().map(size).sum::<usize>() >= MAX_HEADERS_SIZE {
+        return Err(FetchError::failed("Headers Overflow Error").into());
+    }
+    let text = |value: &HeaderValue| value.as_bytes().iter().copied().map(char::from).collect::<String>();
+    if let Some(said) = head.headers.get(HeaderName::from_static("keep-alive")) {
+        keep_no_longer_than(&text(said), connection);
+    }
+    Ok(Response {
+        status: head.status.as_u16(),
+        headers: head
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), text(value)))
+            .collect(),
+        url: Some(url.clone()),
+        body: Body::stream(Received {
+            body,
+            signal: signal.clone(),
+        }),
+    })
 }
 
-/// What Node's `fetch` sends when the caller says nothing.
-const DEFAULTS: [(HeaderName, &str); 4] = [
-    (http::header::ACCEPT, "*/*"),
-    (http::header::ACCEPT_LANGUAGE, "*"),
-    (http::header::ACCEPT_ENCODING, "identity"),
-    (http::header::USER_AGENT, "node"),
+/// Ports of other protocols, which `fetch` never asks (https://fetch.spec.whatwg.org/#port-blocking).
+const BAD_PORTS: [u16; 82] = [
+    1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110,
+    111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+    540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061,
+    6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
 ];
-
-fn target(url: &Url) -> Result<Uri> {
-    let mut url = url.clone();
-    url.set_fragment(None);
-    Ok(Uri::try_from(url.as_str()).map_err(FetchError::failed)?)
-}
 
 struct Received {
     body: Incoming,
@@ -191,35 +216,37 @@ impl Fetch for HttpFetch {
             return Err(FetchError::new("Request cannot be constructed from a URL that includes credentials").into());
         }
         let mut method = Method::from_bytes(method.as_bytes()).map_err(FetchError::failed)?;
-        let defaults = if exact_headers { &[][..] } else { &DEFAULTS };
+        // It is not sent, and no answer's `url` has it.
+        url.set_fragment(None);
+        if exact_headers {
+            // `node:https` waits for a connection as long as its caller does.
+            let own = self.connect(Arc::default(), SILENCE).await?;
+            return send(&own, &url, &method, &headers, body.as_ref(), &signal).await;
+        }
         for redirects in 0.. {
             if !matches!(url.scheme(), "http" | "https") {
                 return Err(FetchError::failed("unknown scheme").into());
             }
-            let answer = self
-                .send(&url, &method, &headers, defaults, body.as_ref(), &signal)
-                .await?;
-            if !matches!(answer.status, 301 | 302 | 303 | 307 | 308) {
+            let answer = self.ask(&url, &method, &headers, body.as_ref(), &signal).await?;
+            if !matches!(answer.status, 301 | 302 | 303 | 307 | 308) || redirect == Redirect::Manual {
                 return Ok(answer);
             }
-            match redirect {
-                Redirect::Manual => return Ok(answer),
-                // Whether or not it says where to.
-                Redirect::Error => return Err(FetchError::failed("unexpected redirect").into()),
-                Redirect::Follow => {}
+            if redirect == Redirect::Error {
+                return Err(FetchError::failed("unexpected redirect").into());
             }
             let Some(location) = answer.headers.get("location") else {
                 return Ok(answer);
             };
-            let mut next = url.join(&location).map_err(FetchError::failed)?;
-            if next.fragment().is_none() {
-                next.set_fragment(url.fragment());
-            }
+            // Some servers send it as UTF-8, and a header's characters are bytes.
+            let location: Vec<u8> = location.chars().map(|char| char as u8).collect();
+            let mut next = url
+                .join(&String::from_utf8_lossy(&location))
+                .map_err(FetchError::failed)?;
+            next.set_fragment(None);
             if redirects >= MAX_REDIRECTS {
                 return Err(FetchError::failed("redirect count exceeded").into());
             }
-            let same_origin = next.origin() == url.origin();
-            if !same_origin && (!next.username().is_empty() || next.password().is_some()) {
+            if !next.username().is_empty() || next.password().is_some() {
                 return Err(FetchError::failed("cross origin not allowed for request mode \"cors\"").into());
             }
             let read = method == Method::GET || method == Method::HEAD;
@@ -237,7 +264,7 @@ impl Fetch for HttpFetch {
                 }
             }
             // Credentials do not follow a redirect to another origin.
-            if !same_origin {
+            if next.origin() != url.origin() {
                 for name in ["authorization", "proxy-authorization", "cookie", "host"] {
                     headers.delete(name);
                 }

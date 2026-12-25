@@ -6,6 +6,8 @@ use rustls::RootCertStore;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 
+use crate::node_options::{Env, switched_on};
+
 /// Which of its lists Node starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Lists {
@@ -18,11 +20,9 @@ struct Lists {
 impl Lists {
     /// As the environment asks for them. The machine's list is not trusted unless it says so: a company's
     /// proxy that reads the traffic, for one, is on that list.
-    fn asked(env: impl Fn(&str) -> Option<String>) -> Self {
-        let options = env("NODE_OPTIONS").unwrap_or_default();
-        let option = |name: &str| options.split_whitespace().any(|option| option == name);
-        let only_system = option("--use-openssl-ca");
-        let also_system = option("--use-system-ca") || env("NODE_USE_SYSTEM_CA").as_deref() == Some("1");
+    fn asked(env: impl Env) -> Self {
+        let only_system = switched_on(&env, "use-openssl-ca", None);
+        let also_system = switched_on(&env, "use-system-ca", Some("NODE_USE_SYSTEM_CA"));
         Lists {
             bundled: !only_system,
             system: only_system || also_system,
@@ -81,6 +81,8 @@ mod tests {
             (true, true)
         );
         assert_eq!(asked(&[("NODE_OPTIONS", "--use-openssl-ca")]), (false, true));
+        let refused = [("NODE_USE_SYSTEM_CA", "1"), ("NODE_OPTIONS", "--no-use-system-ca")];
+        assert_eq!(asked(&refused), (true, false));
     }
 
     #[test]
