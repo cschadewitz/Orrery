@@ -419,4 +419,3 @@ ts = "packages/protocol/test/workflow-inputs.test.ts"
 state = "ported"
 blob = "e55321933643497f2b36aaa4bbc50f163c7934f7"
 rust = ["rust/crates/orrery-protocol/tests/workflow_inputs.rs"]
-
