@@ -20,8 +20,10 @@ use orrery_store::{
     INTAKE_PAYLOAD_DIR, INTAKE_PAYLOAD_MAX_BYTES, InMemoryDurableInbox, InMemoryIntakePayloadStore, InboxIntakeJournal,
     IntakeCheckpoint, IntakeCheckpointPrs, IntakeEntry, IntakeJournal, IntakeObservation, IntakePayloadStore,
     IntakeQuery, IntakeScan, IntakeWriteOptions, JsonlDurableInboxOptions, ProtectedIntakePayloadStore,
-    StoredIntakePayload, feedback_content_digest, intake_record_schema, jsonl_intake_journal, observe_with_payload,
+    StoredIntakePayload, document_version, feedback_content_digest, intake_record_schema, jsonl_intake_journal,
+    observe_with_payload,
 };
+use orrery_sys::protected_file::write_private_json;
 use pretty_assertions::assert_eq;
 
 use crate::refusal::assert_refused;
@@ -350,6 +352,33 @@ async fn keeps_no_reviewer_text_in_plain_sight_and_refuses_a_payload_that_does_n
     let other = store.put(REPO, &review(502, "something else")).await.unwrap();
     write(&file, read(&format!("{source}/{}.json", &other.content_digest[7..])));
     assert!(store.get(&owner_of(&payload, &stored)).await.is_err());
+}
+
+/// As a later version could write: authentic, named by its digest, and not what this one knows.
+#[tokio::test]
+async fn refuses_a_stored_payload_with_a_field_the_schema_does_not_know() {
+    let dir = TempDir::new();
+    let store = ProtectedIntakePayloadStore::new(dir.path());
+    let payload = review(501, "please fix");
+    let stored = store.put(REPO, &payload).await.unwrap();
+    let mut later = js::to_value(&payload);
+    later["emphasis"] = json!("strong");
+    let digest = document_version(&later);
+    let source = dir.join(&format!("{INTAKE_PAYLOAD_DIR}/github-{REPO}"));
+    write_private_json(&source, &format!("{digest}.json"), &later)
+        .await
+        .unwrap();
+    let event = FeedbackEvent {
+        content_digest: format!("sha256:{digest}"),
+        payload_ref: Some(format!("github-{REPO}/{digest}")),
+        ..owner_of(&payload, &stored)
+    };
+    let refused = store.get(&event).await;
+    assert_refused(
+        refused,
+        ErrorCode::InboxInvalid,
+        json!({ "reason": "payload-mismatch" }),
+    );
 }
 
 // ------------------------------------------------------------- kill points (fixtures/intake-scan-writer.ts)

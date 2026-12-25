@@ -319,10 +319,10 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
+    triggers::add(&mut table, sources);
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
-    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }
