@@ -6,14 +6,18 @@ use std::rc::Rc;
 
 use orrery_auth::EngineSource;
 use orrery_auth::bootstrap::AuthDirectory;
-use orrery_base::{Json, JsonObject};
-use orrery_control::judge_budget::{QualifiedJudgeBudgetOptions, existing_judge_budget};
+use orrery_base::{Json, JsonObject, LocalBoxFuture, Result};
+use orrery_control::judge_budget::{QualifiedJudgeBudget, QualifiedJudgeBudgetOptions, existing_judge_budget};
 use orrery_control::plain_rule_judge::{
     PlainRuleJudgeSourceOptions, PlainRuleJudgeUnavailableInfo, PlainRuleJudgeUnavailableListener,
     plain_rule_judge_source, with_plain_rule_judge,
 };
+use orrery_fetch::Fetch;
 
 use crate::bootstrap::App;
+
+/// Looks up the budget that a session's judge may spend, once for each session.
+pub type JudgeBudgetLookup = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<QualifiedJudgeBudget>>>;
 
 /// Every session the engine opens from now on is given a judge where it can have one. For token mode only:
 /// a loopback daemon keeps no grants, so a session there never gets a judge.
@@ -24,27 +28,40 @@ pub fn judge_sessions(
     store_dir: &str,
     workspace_id: &str,
 ) {
-    let generations = app.generations.clone();
     let (store_dir, workspace_id) = (store_dir.to_owned(), workspace_id.to_owned());
+    // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
+    let budget: JudgeBudgetLookup = Rc::new(move || {
+        let options = QualifiedJudgeBudgetOptions {
+            store_dir: store_dir.clone(),
+            workspace_id: workspace_id.clone(),
+            ..QualifiedJudgeBudgetOptions::default()
+        };
+        Box::pin(async move { Ok(existing_judge_budget(&options).await) })
+    });
+    judge_sessions_with(app, auth_dir, engine, budget, None);
+}
+
+/// [`judge_sessions`] with this budget. `fetch` is for tests only: a stand-in for the network, which the
+/// judge's sender asks its provider through.
+pub fn judge_sessions_with(
+    app: &App,
+    auth_dir: &AuthDirectory,
+    engine: Rc<EngineSource>,
+    budget: JudgeBudgetLookup,
+    fetch: Option<Rc<dyn Fetch>>,
+) {
+    let generations = app.generations.clone();
     let source = plain_rule_judge_source(PlainRuleJudgeSourceOptions {
         // The active generation's, which each run's pinned judge settings must still match.
         config: Rc::new(move || (&generations.current().snapshot.config).into()),
         // A judge on one of the person's own agents is refused until there is one to ask (`LEFT_OUT`).
         agents: None,
-        // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
-        budget: Rc::new(move || {
-            let options = QualifiedJudgeBudgetOptions {
-                store_dir: store_dir.clone(),
-                workspace_id: workspace_id.clone(),
-                ..QualifiedJudgeBudgetOptions::default()
-            };
-            Box::pin(async move { Ok(existing_judge_budget(&options).await) })
-        }),
+        budget,
         resolver: engine,
         ownership: auth_dir.ownership.clone(),
         credentials: auth_dir.credentials.clone(),
         audit: Some(auth_dir.audit.clone()),
-        fetch: None,
+        fetch,
     });
     let factory = &app.orchestrator.session_factory;
     factory.set(with_plain_rule_judge(factory.get(), source, Some(log_unjudged(app))));
