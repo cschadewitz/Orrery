@@ -134,6 +134,7 @@ import { mediaFiles } from "./files/media.js";
 import { workspaceFiles, type WorkspaceFileOptions } from "./files/workspace.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
+import { fileList, type FileList } from "./files/list/model.js";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
@@ -653,6 +654,8 @@ export class ReadModel {
   readonly plans: PlanModel | undefined;
   /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
   readonly files: FilesModel;
+  /** `files.list` (#2544), asked under the same flag. */
+  readonly fileList: FileList;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
@@ -670,6 +673,13 @@ export class ReadModel {
       : undefined;
     // One for every kind, so the memory it may hold is one amount.
     const prepared = new PreparedBodies();
+    const workspaces = {
+      stores: () => this.orc.stores,
+      state: (runId: string) => this.orc.getState(runId),
+      hosts: () => this.orc.generations?.current.agents ?? this.orc.agents,
+      options: opts.workspaceFiles,
+    };
+    this.fileList = fileList(workspaces);
     this.files = new FilesModel({
       artifact: artifactFiles({
         stores: () => this.orc.stores,
@@ -681,13 +691,7 @@ export class ReadModel {
         requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
         prepared,
       }),
-      workspace: workspaceFiles({
-        stores: () => this.orc.stores,
-        state: (runId) => this.orc.getState(runId),
-        hosts: () => this.orc.generations?.current.agents ?? this.orc.agents,
-        prepared,
-        options: opts.workspaceFiles,
-      }),
+      workspace: workspaceFiles({ ...workspaces, prepared }),
     });
   }
 

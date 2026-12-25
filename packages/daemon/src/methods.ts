@@ -51,6 +51,8 @@ import {
 } from "@orrery/protocol";
 import {
   CONFIG_APPLY_METHOD,
+  FILE_FIELDS,
+  FILES_STAT_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
   type ConfigApplyResult,
@@ -506,6 +508,11 @@ export interface MethodContext {
    */
   recordWorkspaceRead?: ((read: WorkspaceRead) => void) | undefined;
   /**
+   * Set by the guard for `files.list` (#2544): this caller could read files of a run's workspace, so
+   * they are listed for it. Without it they are withheld.
+   */
+  listsWorkspaceFiles?: boolean | undefined;
+  /**
    * Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
    * show, installed by the guard for a restricted caller (#367). The read model filters
    * through it before it reads a run's log, so the list costs what the caller can see.
@@ -940,6 +947,7 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
       methods,
+      ...(methods.includes(FILES_STAT_METHOD) ? { fileFields: [...FILE_FIELDS] } : {}),
       ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
@@ -1555,7 +1563,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     };
   }
   // A run's files as bytes (#2534, 2.193): with the incubating flag only.
-  if (ctx.reads && featureEnabled("remote-files")) Object.assign(table, fileMethods(ctx.reads.files));
+  if (ctx.reads && featureEnabled("remote-files"))
+    Object.assign(table, fileMethods(ctx.reads.files, ctx.reads.fileList));
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());

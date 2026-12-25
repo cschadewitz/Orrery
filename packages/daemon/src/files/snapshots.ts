@@ -11,7 +11,8 @@
  * beside the ref (`workspace.ts`), and a hash alone gets a caller nothing.
  *
  * At most `maxBytes` are on the disk, those being written included, the least recently used going
- * first, and each goes `idleMs` after its last use. Whatever changes what is counted takes its turn
+ * first, and each goes `idleMs` after its last use, or `oldIdleMs` once there is a newer version of its
+ * file (`old`, #2545). Whatever changes what is counted takes its turn
  * (`inTurn`): room is looked for and taken as one step, before a byte is written, and what is removed
  * counts until it is off the disk. The folder outlives a daemon that was killed, so the
  * next one empties it before it uses it. Only files this module names (a hash, or a staging name) are
@@ -29,6 +30,11 @@ import { replaceFile } from "@orrery/store";
 const MAX_BYTES = 1_073_741_824;
 /** How long a copy is kept after it was last used. */
 const IDLE_MS = 30 * 60_000;
+/**
+ * How long one that is not the newest version any more is kept after it was last used: a piece on a
+ * slow line and the waits before it is asked for again fit in it.
+ */
+const OLD_IDLE_MS = 2 * 60_000;
 /** How many are kept, whatever their size. */
 const MAX_COPIES = 4096;
 
@@ -51,11 +57,14 @@ export function workspaceCopiesDir(
 export interface SnapshotOptions {
   maxBytes?: number;
   idleMs?: number;
+  oldIdleMs?: number;
 }
 
 interface Held {
   size: number;
   usedAt: number;
+  /** There is a newer version of the file it is of. */
+  old?: boolean;
 }
 
 /** Whether nothing is at `path` any more. */
@@ -85,6 +94,7 @@ export class Snapshots {
   private timer: NodeJS.Timeout | undefined;
   private readonly maxBytes: number;
   private readonly idleMs: number;
+  private readonly oldIdleMs: number;
 
   constructor(
     readonly dir: string,
@@ -92,6 +102,7 @@ export class Snapshots {
   ) {
     this.maxBytes = options.maxBytes ?? MAX_BYTES;
     this.idleMs = options.idleMs ?? IDLE_MS;
+    this.oldIdleMs = Math.min(this.idleMs, options.oldIdleMs ?? OLD_IDLE_MS);
   }
 
   get heldBytes(): number {
@@ -108,10 +119,24 @@ export class Snapshots {
     // Looks again when the same bytes were kept anew meanwhile: that is another entry.
     for (let entry = this.live(hash); entry; entry = this.live(hash)) {
       const looked = entry;
-      if (!(await this.isWhole(hash, looked))) await this.inTurn(() => this.drop(hash, looked));
+      if (!(await this.isWhole(hash, looked))) await this.inTurn(() => this.release(hash, looked));
       else if (this.used(hash, looked)) return true;
     }
     return false;
+  }
+
+  /** There is a newer version of the file it is of, so it goes sooner. Kept anew, it is not old. */
+  old(hash: string): void {
+    const entry = this.held.get(hash);
+    if (!entry) return;
+    entry.old = true;
+    this.wait();
+  }
+
+  /** Nobody can ask for it any more. */
+  drop(hash: string): Promise<void> {
+    const entry = this.held.get(hash);
+    return this.inTurn(() => this.release(hash, entry));
   }
 
   /** Removes what an earlier daemon left. Once; every other call here waits for it. */
@@ -174,12 +199,14 @@ export class Snapshots {
             const before = this.held.get(name);
             // The same bytes are there. Windows does not replace a file that somebody has open.
             if (before && (await this.isWhole(name, before)) && this.used(name, before)) {
+              before.old = false;
+              this.wait();
               if (await removed(path)) this.bytes -= size;
               return;
             }
-            for (const oldest of this.held.keys()) {
+            for (const [oldest, entry] of this.held) {
               if (this.held.size < MAX_COPIES) break;
-              await this.drop(oldest);
+              await this.release(oldest, entry);
             }
             await replaceFile(path, join(this.dir, name));
             // What was held under the name was not whole any more.
@@ -209,7 +236,7 @@ export class Snapshots {
     this.used(hash, entry);
     const bytes = await readFile(join(this.dir, hash)).catch(() => undefined);
     if (bytes && sha256(bytes) === hash) return bytes;
-    await this.inTurn(() => this.drop(hash, entry));
+    await this.inTurn(() => this.release(hash, entry));
     return undefined;
   }
 
@@ -235,7 +262,11 @@ export class Snapshots {
 
   private live(hash: string): Held | undefined {
     const entry = this.held.get(hash);
-    return entry && Date.now() - entry.usedAt < this.idleMs ? entry : undefined;
+    return entry && Date.now() < this.until(entry) ? entry : undefined;
+  }
+
+  private until({ usedAt, old }: Held): number {
+    return usedAt + (old ? this.oldIdleMs : this.idleMs);
   }
 
   /** Marks a use of `entry`; false when it was let go meanwhile. */
@@ -255,8 +286,8 @@ export class Snapshots {
     return result;
   }
 
-  /** Removes the copy of `hash`, or only `entry` when that is given. In a turn. */
-  private async drop(hash: string, entry = this.held.get(hash)): Promise<void> {
+  /** Removes `entry`, the copy of `hash`, unless it was let go or kept anew meanwhile. In a turn. */
+  private async release(hash: string, entry: Held | undefined): Promise<void> {
     if (!entry || this.held.get(hash) !== entry) return;
     this.held.delete(hash);
     if (await removed(join(this.dir, hash))) this.bytes -= entry.size;
@@ -264,27 +295,28 @@ export class Snapshots {
 
   /** Lets the least recently used go until `size` more bytes fit. In a turn, which also takes them. */
   private async makeRoom(size: number): Promise<void> {
-    for (const oldest of this.held.keys()) {
+    for (const [oldest, entry] of this.held) {
       if (this.bytes + size <= this.maxBytes) return;
-      await this.drop(oldest);
+      await this.release(oldest, entry);
     }
     if (this.bytes + size > this.maxBytes)
       throw new OrreryError("RUN_STATE", "too many workspace files are being copied at once; try again");
   }
 
-  /** Wakes when the least recently used copy has been left alone for long enough. */
+  /** Wakes when the first copy has been left alone for long enough. */
   private wait(): void {
     clearTimeout(this.timer);
-    const [oldest] = this.held.values();
-    if (!oldest) return;
+    if (this.held.size === 0) return;
+    let first = Infinity;
+    for (const entry of this.held.values()) first = Math.min(first, this.until(entry));
     this.timer = setTimeout(
       () => {
         void this.inTurn(async () => {
           // One that is used again while it waits its turn, or while another is removed, stays.
-          for (const hash of [...this.held.keys()]) if (!this.live(hash)) await this.drop(hash);
+          for (const [hash, entry] of [...this.held]) if (!this.live(hash)) await this.release(hash, entry);
         }).then(() => this.wait());
       },
-      Math.max(1, oldest.usedAt + this.idleMs - Date.now()),
+      Math.max(1, first - Date.now()),
     );
     this.timer.unref();
   }

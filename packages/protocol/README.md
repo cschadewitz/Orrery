@@ -88,6 +88,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
 | 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
+| 2.196 | remote files, behind the `remote-files` flag: `files.list`, the files of a run or of one of its steps, a page at a time: what it delivered, what its agents returned, and the files in the folder it worked in that its file tools wrote or git calls changed (#2544). Names and refs, never contents. `artifacts.read` and the run; without what a `workspace` ref needs the last kind is left out with `withheld: true`. 2.180-2.195 are assigned to other changes: ask `hello.methods` |
+| 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
@@ -374,6 +376,7 @@ The conditions use these words:
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
 | `files.stat`, `files.read` | `artifacts.read`; for a `workspace` ref `runs.read` and `files.read` | store, or the run's workspace; flag `remote-files` |
+| `files.list` | `artifacts.read`; files of the run's workspace only with `runs.read` and `files.read` | store, and the run's workspace; flag `remote-files` |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
 | `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
@@ -501,8 +504,8 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; hostReadingMethods?: string[];
-          store? }
+          sessionSlots?; deployment?; admitFields?: string[]; fileFields?: string[];
+          hostReadingMethods?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -511,6 +514,8 @@ the agent methods; `deployment` (2.2, #879) names the managed server updater tha
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
 #339) is the store's metadata backend and whether the app may switch it;
+`fileFields` (2.199, #2545) lists the optional `files.stat` parameters the daemon takes, present when
+it serves that method;
 `hostReadingMethods` (2.200, #1819) lists which of `operator.hostResources` and
 `dashboard.overview` take the optional `protocol`, for a caller that may call them.
 
@@ -857,8 +862,9 @@ FileRef = { kind: "artifact"; artifactId }
         | { kind: "media"; runId; mediaId }                     // 2.194
         | { kind: "workspace"; runId; stepRunId?; path }        // 2.195
 
-"files.stat"  params: { ref }
+"files.stat"  params: { ref; knownHash? }                      // knownHash: 2.199
               result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
+                    | { unchanged: true; contentHash }          // only to a call with knownHash
                     | { omitted: { reason: "tooLarge" | "protected" | "gone"; detail } }
 "files.read"  params: { ref; contentHash; offset; length }      // length: 1 to 1,048,576
               result: { contentHash; offset; data; size }       // data: base64
@@ -886,6 +892,11 @@ go on at the next offset.
   longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
   `details.contentHash` is the version there is now, and is absent when the file is not sent at all
   any more. Describe it again and start over; never join pieces of two versions.
+- **Asking again** (2.199, #2545). A caller that has a version sends its hash as `knownHash`. While the
+  daemon would send that very version, protected values as they are now, the answer is `unchanged` and
+  repeats the hash; in any other case it is what it would have been without `knownHash`. For a file in a
+  run's workspace that takes no copy while its identity, size and times are what they were. Only a daemon that lists `knownHash`
+  in `hello.fileFields` takes it: another refuses the call as invalid.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
   artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is
   `ARTIFACT_MISSING`, as one that does not exist.
@@ -906,6 +917,39 @@ go on at the next offset.
 
 The daemon keeps the files it is sending in memory between two pieces, at most 256 MiB together and
 for a minute after the last call, so that it does not read and hash one again for each piece.
+
+### `files.list` — which files a run has
+
+Protocol 2.196 (#2544), only with the incubating flag `remote-files` on.
+
+```ts
+"files.list"  params: { runId; stepRunId?; cursor?; limit? }    // limit: 1 to 200, default 100
+              result: { entries: { ref: FileRef; name; dir?; mediaType; size?; stepRunId?;
+                                   source: "artifact" | "media" | "written" | "changed"; at? }[];
+                        nextCursor?; incomplete?; withheld? }
+```
+
+Names, never contents: `ref` goes to `files.stat` and `files.read`, which decide again whether the file
+is sent. First what the run recorded, newest first: artifacts, each in its latest version, and what
+agents returned. Then files in the folder it worked in, by path.
+
+- **`written`** is a file that a file tool of the run reported it wrote. **`changed`** is one that git
+  calls changed or untracked, and not ignored, since the commit the run began at; nothing says which
+  step did it, so it has no `stepRunId`. A file whose size or time changed counts as changed, without
+  a look at what is in it. There is no other source: this does not list the folder.
+- **One entry for each file.** One that a step delivered is listed as that and not from its folder.
+- **With `stepRunId`**: what that step delivered, returned and wrote, and in a folder it shared with
+  the run also what is `changed` there, without the files another step wrote or delivered. An id the run does
+  not have answers an empty list.
+- **`incomplete`** says in sentences why files may be missing, for all pages so far: no recorded start
+  commit (every run that is not in a checkout of its own, `workspace.isolateRoots`), submodules, a
+  host that did not answer, or a folder that could not be read. **`withheld`** says that files of the workspace are left out because the
+  caller may not read them.
+- **Pages.** `nextCursor` is opaque and good for the same run and step until the daemon restarts; any
+  other is `PROTOCOL_MESSAGE`, and the client starts again. A file that did not change is on exactly one
+  page, whatever came or went meanwhile. A page may have fewer entries than asked for, or none, and not
+  be the last: only a missing `nextCursor` says that.
+- `name`, `dir` and `incomplete` are text to show. `mediaType` is by the name or the producer's word.
 
 ### `config.get` — the workspace's configuration, as two documents
 
