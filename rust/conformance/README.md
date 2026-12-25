@@ -105,3 +105,26 @@ node --import tsx rust/conformance/shared-store.mjs --only node    # TypeScript 
 
 `torn` may clear a lock by hand. A process killed after it made a lock and before it wrote its name leaves one
 that neither language takes, on purpose: nothing says that its owner is gone.
+
+# One language goes on where the other died
+
+Feedback triggers write a payload, a journal, a batch, a claim, a run, a push and a comment, and a daemon may
+die between any two. `feedback-takeover.mjs` kills a daemon of one language at each of the points of
+`packages/cli/test/feedback-failure-matrix-1852.test.ts` and lets one of the other language go on over the
+same store, in both directions. The lane, the pushes, the comments and the outbox must then be what that test
+expects, both languages must read the same, and every file, record and commit must be what two TypeScript
+daemons leave at the same point. `rounds` has no crash: the languages take turns with one pull request.
+
+```sh
+node --import tsx rust/conformance/feedback-takeover.mjs                         # everything, about 6 minutes
+node --import tsx rust/conformance/feedback-takeover.mjs after-push rounds       # some
+node --import tsx rust/conformance/feedback-takeover.mjs --first node            # only a TypeScript daemon dies
+node --import tsx rust/conformance/feedback-takeover.mjs --first node --second node  # TypeScript alone: must pass
+```
+
+It needs Linux with bubblewrap, because a push needs bound verify inputs. The Rust daemon is the test program
+of `orrery-daemon`'s `feedback` suite, which cargo builds first; `--bin` takes a built one. A world that failed
+is kept, and its place is printed.
+
+The fields of a type may be in another order in a file that Rust wrote; `--orders` lists them. The entries of
+a map may not, and every document must be written as `JSON.stringify` writes it.
