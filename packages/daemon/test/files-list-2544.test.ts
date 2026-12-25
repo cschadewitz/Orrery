@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostSpecSchema, OrreryError, sha256, type Artifact } from "@orrery/core";
@@ -351,6 +351,19 @@ describe("the files of a run in a plain folder", () => {
     ]);
     expect(entries[1]!.ref).toEqual({ kind: "artifact", artifactId: plan });
     expect(entries[2]!.ref).toEqual({ kind: "media", runId: h.runs.alice, mediaId: "media-shot.png" });
+  });
+
+  it("are where a step was told to put them, and not in the folder of its attempt", async () => {
+    // As `planDeliverables` places what a step hands in: under the run and the step, by the file.
+    const attempt = (stepRunId: string) => p("ws", "out", ".orrery-attempts", h.runs.alice, stepRunId, "plan.md");
+    for (const stepRunId of [STEP, OTHER]) {
+      await mkdir(dirname(attempt(stepRunId)), { recursive: true });
+      await writeFile(attempt(stepRunId), "p");
+      await tool([attempt(stepRunId)], { stepRunId });
+      await deliver("plan", attempt(stepRunId), stepRunId);
+    }
+    // The version before it was handed in as well: it is no other file of the folder.
+    expect((await list()).entries.map(short)).toEqual([`artifact out/plan.md by ${OTHER}`]);
   });
 
   it("have a file once that was reached by its own path and through a link", async () => {
