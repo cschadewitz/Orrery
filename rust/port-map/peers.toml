@@ -330,7 +330,7 @@ rust = ["rust/crates/orrery-ui/src/view_service.rs"]
 [[source]]
 ts = "packages/engine/src/memory/consolidation-run.ts"
 state = "ported"
-blob = "4abefb26abc5a5f7236c95d6f50d8d381cb41894"
+blob = "ce66ec73460c33b943e7c6b8e7891c7dc4e5c4bb"
 rust = ["rust/crates/orrery-memory/src/consolidation_run.rs", "rust/crates/orrery-memory/src/consolidation_run/consolidator.rs", "rust/crates/orrery-memory/src/consolidation_run/nodes.rs", "rust/crates/orrery-memory/src/consolidation_run/settings.rs", "rust/crates/orrery-memory/src/consolidation_run/spend.rs"]
 
 [[source]]

@@ -14,6 +14,9 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
+- A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
+  answers with an internal error.
+- A quote from the record that cuts an emoji in half does not support a consolidated note.
 
 ## Refusals
 
