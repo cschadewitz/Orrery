@@ -7,11 +7,12 @@ use orrery_model::{
     COORDINATOR_MANDATE_REQUEST_SCHEMA, COORDINATOR_MANDATE_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL,
     CoordinatorActionEffect, CoordinatorMandateRequest, MutationActor,
 };
+use orrery_protocol::linked_daemons::linked_daemons_of;
 use orrery_protocol::{
-    COORDINATOR_LIST_DAEMONS_DESCRIPTION, CoordinatorDaemonView, CoordinatorDaemonsListResult, CoordinatorToolEffect,
-    CoordinatorToolView, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorToolAudience,
-    OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect, UI_OWNER_ONLY_METHODS, UI_VIEWS_SAVE_METHOD,
-    discovered_operations, ui_proposal_offered,
+    COORDINATOR_LIST_DAEMONS_DESCRIPTION, CoordinatorDaemonView, CoordinatorDaemonViewProtocol,
+    CoordinatorDaemonsListResult, CoordinatorToolEffect, CoordinatorToolView, LinkedDaemonView, OPERATOR_TOOLS,
+    OperatorDiscovery, OperatorOperation, OperatorToolAudience, OperatorToolDefinition, OperatorToolDraftApproval,
+    OperatorToolEffect, UI_OWNER_ONLY_METHODS, UI_VIEWS_SAVE_METHOD, discovered_operations, ui_proposal_offered,
 };
 use orrery_schema::Parse;
 
@@ -24,10 +25,32 @@ use super::routing::{is_first_use, routed_daemon_of};
 use super::types::*;
 use super::{CoordinatorGateway, MAX_ARGS_BYTES};
 use crate::memory::{CoordinatorMemoryPolicy, CoordinatorMemoryTool};
-use crate::pending::daemon_here;
 use crate::schemas;
 use crate::views::proposes_view;
 use crate::watches::watch_tool_views;
+
+/// This daemon's own row, as the coordinator lists it.
+fn daemon_here(discovery: &OperatorDiscovery, tools: Vec<String>) -> Vec<CoordinatorDaemonView> {
+    let rows = linked_daemons_of(discovery).daemons.into_iter();
+    let row = |row: LinkedDaemonView| CoordinatorDaemonView {
+        id: row.id,
+        name: "This daemon".to_owned(),
+        link: row.link,
+        reachable: row.reachable,
+        last_heard_at: row.last_heard_at,
+        checked_at: Some(discovery.as_of.clone()),
+        target: Some(row.target),
+        protocol: Some(CoordinatorDaemonViewProtocol {
+            major: row.protocol.major,
+            minor: row.protocol.minor,
+        }),
+        orrery_version: Some(row.orrery_version),
+        credential_expires_at: None,
+        tools: tools.clone(),
+        problem: None,
+    };
+    rows.map(row).collect()
+}
 
 /// The effect of a tool as the coordinator's tool list has it.
 fn view_effect(effect: OperatorToolEffect) -> CoordinatorToolEffect {
@@ -361,10 +384,7 @@ impl CoordinatorGateway {
         let offered = self.offered(Some(discovery), actor, scoped.as_ref());
         let mut tools: Vec<String> = offered.into_iter().map(|tool| tool.name.to_owned()).collect();
         tools.extend(self.memory_tools(actor).into_iter().map(|tool| tool.name));
-        let mut daemons = vec![CoordinatorDaemonView {
-            tools,
-            ..daemon_here(discovery)
-        }];
+        let mut daemons = daemon_here(discovery, tools);
         if let Some(linked) = &self.options.linked_daemons {
             daemons.extend(linked(actor.clone()).await?);
         }
