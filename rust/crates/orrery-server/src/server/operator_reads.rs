@@ -12,7 +12,13 @@ use orrery_core::features::feature_enabled;
 use orrery_protocol::generated::config::ConfigGenerationStatus;
 use orrery_protocol::generated::operator_reads::{OperatorDiscoveryProtocol, OperatorTarget};
 use orrery_protocol::{HelloResultIdentity, PROTOCOL_VERSION};
-use orrery_reads::operator_read_model::{ArtifactReads, OperatorCollections, OperatorReadModel, OperatorReadOptions};
+use orrery_reads::operator_read_model::{
+    AllowsRun, ArtifactReads, OperatorCollections, OperatorReadModel, OperatorReadOptions,
+};
+use orrery_reads::operator_workspace_collections::{
+    list_agents, operator_agent_collections, operator_plan_collections,
+};
+use orrery_reads::{AgentModel, PlanModel};
 use orrery_sys::crypto::random_bytes;
 
 use super::operator::LateTable;
@@ -23,6 +29,9 @@ use crate::methods::OperatorReads;
 #[derive(Default)]
 pub struct OperatorSources {
     pub collections: OperatorCollections,
+    /// The workspace reads a coordinator needs (2.84, #1882): paged only with the `coordinator` flag on.
+    pub agents: Option<Rc<AgentModel>>,
+    pub plans: Option<Rc<PlanModel>>,
     pub generations: Option<Rc<ConfigurationGenerations>>,
     /// `operator.config`
     pub config_status: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<ConfigGenerationStatus>>>>,
@@ -55,6 +64,20 @@ pub(super) fn operator_reads(
 
     let credentials = token.credentials.clone();
     let allowed = authorizer.clone();
+    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
+        let (authorizer, principal, run_id) = (allowed.clone(), principal.clone(), run_id.to_owned());
+        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+    });
+    let coordinator_reads = feature_enabled("coordinator");
+    let mut collections = sources.collections;
+    if coordinator_reads {
+        if let Some(agents) = sources.agents {
+            collections.extend(operator_agent_collections(list_agents(agents)));
+        }
+        if let Some(plans) = sources.plans {
+            collections.extend(operator_plan_collections(plans, allows_run.clone()));
+        }
+    }
     let operations = {
         let (authorizer, table) = (authorizer.clone(), table.clone());
         move |principal: &Principal| {
@@ -64,12 +87,12 @@ pub(super) fn operator_reads(
         }
     };
     let options = OperatorReadOptions {
-        collections: sources.collections,
+        collections,
         generations: sources.generations,
         config_status: sources.config_status,
         artifacts: sources.artifacts,
         cursor_key: Some(random_bytes::<32>().to_vec()),
-        coordinator_reads: feature_enabled("coordinator"),
+        coordinator_reads,
         ..OperatorReadOptions::new(
             OperatorTarget {
                 workspace_id: identity.workspace_id.clone(),
@@ -82,10 +105,7 @@ pub(super) fn operator_reads(
             },
             // Each call replaces this with its own caller.
             Rc::new(|| Box::pin(async { Err(auth_required()) })),
-            Rc::new(move |principal, run_id| {
-                let (authorizer, principal, run_id) = (allowed.clone(), principal.clone(), run_id.to_owned());
-                Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-            }),
+            allows_run,
             Rc::new(operations),
         )
     };

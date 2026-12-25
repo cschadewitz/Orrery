@@ -9,6 +9,7 @@ mod ingress;
 mod intake_methods;
 mod link_proof;
 mod memory;
+mod operator_sessions;
 mod peer_bridge;
 mod plan_scope;
 mod protocol_window;
@@ -26,3 +27,8 @@ mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+
+/// The scripted agent of the coordinator's own tests.
+#[allow(dead_code)]
+#[path = "../../../orrery-coordinator/tests/coordinator/scripted.rs"]
+mod scripted;
