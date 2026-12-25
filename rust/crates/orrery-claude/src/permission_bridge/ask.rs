@@ -11,8 +11,8 @@ use orrery_guards::permissions::{PermissionContext, ResolvedPermission, permissi
 use orrery_guards::policy_call::{PolicyCall, PolicyCaller};
 use orrery_guards::tool_hooks::ToolPreGated;
 use orrery_js::string::len;
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionExplanation, PermissionPolicy};
-use orrery_model::permission_types::PermissionDecision;
 use serde_json::{Map, Value};
 
 use super::advice::{Ask, plan_of};

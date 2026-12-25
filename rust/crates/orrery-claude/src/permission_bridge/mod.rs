@@ -59,8 +59,9 @@ use orrery_guards::permissions::{
 use orrery_guards::policy_call::PolicyCall;
 use orrery_guards::tool_hooks::ToolPreGated;
 use orrery_model::HookTelemetryLine;
+use orrery_model::permission::ConfiguredPermissionPolicy;
 use orrery_model::permission::{JudgedDecision, PermissionExplanation, PermissionPolicy};
-use orrery_model::permission_types::{ConfiguredPermissionPolicy, PermissionDecision, PermissionRule};
+use orrery_model::{PermissionDecision, PermissionRule};
 use orrery_sys::crypto::random_uuid;
 use serde_json::{Map, Value};
 
