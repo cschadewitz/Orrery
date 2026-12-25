@@ -9,6 +9,7 @@ const SENTENCES = {
   names: "Some files are not listed because of what is in their names.",
   many: "The run names more files than a list holds, so some are not listed.",
   gone: "The folder the run worked in is not there any more, so its files are not listed.",
+  unreadable: "A folder the run worked in could not be read, so the files there are not listed.",
   host: "The host the run worked on did not answer, so the files in its folder are not listed.",
   unsupported: "This daemon cannot look into the folder the run worked in, so the files there are not listed.",
 } as const;

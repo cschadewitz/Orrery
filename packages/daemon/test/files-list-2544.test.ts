@@ -620,6 +620,36 @@ describe("the host of a run", () => {
     expect(incomplete).toMatch(/cannot look into the folder the run worked in/);
   });
 
+  it("that cannot open a folder takes only the files there off the list, and names no path", async () => {
+    await start(localHost());
+    await deliver("report");
+    const long = p("n".repeat(300));
+    await steps(STEP, OTHER);
+    await tool([p("ws", "src", "main.ts")]);
+    await session(OTHER, long);
+    await tool([join(long, "a.txt")], { stepRunId: OTHER });
+    const { entries, incomplete } = await list();
+    expect(entries.map(short)).toEqual([`artifact report.md by ${STEP}`, `written src/main.ts by ${STEP}`]);
+    expect(incomplete).toMatch(/A folder the run worked in could not be read/);
+    expect(incomplete).not.toContain(dir);
+  });
+
+  it("that gives a time no date has lists the file without one", async () => {
+    await start(localHost());
+    await tool([p("ws", "src", "main.ts"), p("ws", "was-there.txt")]);
+    const { look } = reads;
+    vi.mocked(look!).mockImplementation(async (request) => {
+      const answer = await localFileSystem.workspace!.look!(request);
+      if (answer.outcome === "looked" && answer.files[0]) answer.files[0] = { ...answer.files[0], changedAt: 9e15 };
+      return answer;
+    });
+    const { entries } = await list();
+    expect(entries.map(({ name, at }) => [name, at === undefined])).toEqual([
+      ["main.ts", true],
+      ["was-there.txt", false],
+    ]);
+  });
+
   it("that does not answer takes only its own files off the list", async () => {
     await start(localHost());
     await deliver("report");
