@@ -45,6 +45,9 @@ for SIGTERM, SIGINT and SIGHUP. For SIGKILL it ends the command line itself.
 
 ## Left out on Windows
 
+`proxy-socket` and `tailnet-ingress` play on Linux alone, macOS included in what is left out: no daemon opens
+that listener elsewhere (`needsLinux`).
+
 A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
 prints `left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and
 the others still play. A new scenario that needs one of these says it too:

@@ -7,3 +7,8 @@ export class Left extends Error {}
 export function needsPosix(why) {
   if (process.platform === "win32") throw new Left(why);
 }
+
+/** Say that the scenario is about something that Orrery has on Linux alone. */
+export function needsLinux(why) {
+  if (process.platform !== "linux") throw new Left(why);
+}

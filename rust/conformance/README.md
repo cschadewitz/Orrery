@@ -143,6 +143,15 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
   node rust/conformance/compare.mjs dashboard-lan
 ```
 
+`tailnet-ingress` needs `compare/tailscale/tailscale` at `/usr/bin/tailscale`, where the daemon asks Tailscale what it
+is. It says what the scenario wants it to say, and with a real Tailscale there the scenario is not played. In a mount
+namespace of its own the stand-in is there for this command alone (Linux, as root):
+
+```sh
+unshare -m sh -c 'mount -t overlay overlay -o lowerdir="$PWD/rust/conformance/compare/tailscale:/usr/bin" /usr/bin &&
+  exec "$@"' sh node rust/conformance/compare.mjs tailnet-ingress
+```
+
 `ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
 the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
 not played where one is missing. `claude-code` and `codex-code` run the real Claude Code and the real

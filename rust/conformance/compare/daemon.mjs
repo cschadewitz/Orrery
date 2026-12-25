@@ -300,7 +300,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
 
   /**
    * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
-   * of the daemon, and `tls` how to connect to one that wants TLS.
+   * of the daemon, a URL or the path of a socket, and `tls` how to connect to one that wants TLS.
    */
   const exchange = ({
     method = "POST",
@@ -313,7 +313,8 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
   }) =>
     new Promise((resolve, reject) => {
       const send = at.protocol === "https:" ? requestTls : request;
-      const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
+      const listener = typeof at === "string" ? { socketPath: at } : { ...tls, host: at.hostname, port: at.port };
+      const to = { ...listener, method, path, headers, agent: false };
       const sent = send(to, (answer) => {
         const chunks = [];
         answer.on("data", (chunk) => chunks.push(chunk));
@@ -353,12 +354,14 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       return answer;
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false, patienceMs } = {}) {
+    async call(method, params, { as, quiet = false, patienceMs, at, headers: more } = {}) {
       const headers = {
+        ...more,
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
       const answer = await exchange({
+        at,
         headers,
         patienceMs,
         // How often a client polled must not show in the ids of what it asked next.
@@ -410,10 +413,11 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
     },
   };
 
-  /** Open a WebSocket. Every message it gets is kept in order and recorded by `drain`. */
-  function openSocket(step, { headers = authorization, protocols = [], path = "/socket" } = {}) {
+  /** Open a WebSocket. Every message it gets is kept in order and recorded by `drain`. `at` is as for `exchange`. */
+  function openSocket(step, { headers = authorization, protocols = [], path = "/socket", at = url } = {}) {
     return new Promise((resolve) => {
-      const socket = new WebSocket(`ws://${url.host}${path}`, protocols, { headers });
+      const listener = typeof at === "string" ? `ws+unix://${at}:` : `ws://${at.host}`;
+      const socket = new WebSocket(`${listener}${path}`, protocols, { headers });
       const messages = [];
       let wake = () => {};
       const arrived = (message) => {
