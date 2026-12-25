@@ -11,6 +11,7 @@
  * the panel asks (`use-file.ts`).
  */
 import type { FileRef } from "@orrery/protocol";
+import { plainName } from "./plain-name.js";
 import { parseId } from "../ui/object-id-model.js";
 import { rememberFocus, type FocusPoint } from "../ui/return-focus.js";
 
@@ -44,7 +45,7 @@ export function onOpenFile(listener: (request: OpenFileRequest) => void): () => 
 
 /** What to call the file until the daemon has: the caller's name, the last part of its path, or of its id. */
 export function fileTargetName({ ref, name }: Pick<OpenFileTarget, "ref" | "name">): string {
-  if (name !== undefined && name !== "") return name;
+  if (name !== undefined && plainName(name) !== "") return plainName(name);
   if (ref.kind === "workspace") return ref.path.split(/[\\/]/).pop() || ref.path;
   return parseId(ref.kind === "artifact" ? ref.artifactId : ref.mediaId).tail();
 }

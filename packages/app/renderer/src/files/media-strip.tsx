@@ -16,6 +16,7 @@ import { bytesInWords, textClass } from "../ui/index.js";
 import { fileKind, mayMove, type FileKind } from "./file-kind.js";
 import { FileMenu } from "./file-menu.js";
 import { openFile } from "./open-file.js";
+import { plainName } from "./plain-name.js";
 import { useFile } from "./use-file.js";
 import { useSettledOnScreen } from "./use-settled-on-screen.js";
 
@@ -38,7 +39,7 @@ const NAMELESS: Readonly<Record<FileKind, string>> = {
   other: "File",
 };
 
-const nameOf = ({ name, mediaType }: StripFile): string => name || NAMELESS[fileKind(mediaType)];
+const nameOf = ({ name, mediaType }: StripFile): string => plainName(name ?? "") || NAMELESS[fileKind(mediaType)];
 
 export interface MediaStripProps {
   files: readonly StripFile[];

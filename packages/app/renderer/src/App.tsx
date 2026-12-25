@@ -17,6 +17,7 @@ import { DockedPanel } from "./chrome/docked-panel.js";
 import { useDock } from "./chrome/use-dock.js";
 import { fileLinkName, resolveFileLink } from "./files/file-link.js";
 import { followFileLink } from "./files/follow-file-link.js";
+import { PaletteFiles } from "./files/palette-files.js";
 import { useConnection } from "./chrome/use-connection.js";
 import { ConnectionBanner, MismatchDialog } from "./chrome/connection-banner.js";
 import { ReopenNotice } from "./first-run/reopen-notice.js";
@@ -683,6 +684,7 @@ export function App(): JSX.Element {
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
       <PaletteNewPrompt onOpen={navigate} />
+      <PaletteFiles />
       <PaletteCoordinator onOpen={navigate} onNewThread={newCoordinatorThread} />
       {/* A person's pinned views (#1971), only while this daemon offers views. */}
       {surfaces.some((surface) => surface.id === "views") && <PaletteViews onOpen={navigate} />}
