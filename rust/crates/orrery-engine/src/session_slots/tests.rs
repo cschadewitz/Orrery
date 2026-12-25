@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 
 use orrery_base::AbortController;
+use orrery_testkit::local_paused;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -60,15 +61,6 @@ async fn settled() {
     tokio::time::sleep(Duration::from_millis(1)).await;
 }
 
-fn run(test: impl Future<Output = ()>) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .start_paused(true)
-        .build()
-        .unwrap();
-    runtime.block_on(tokio::task::LocalSet::new().run_until(test));
-}
-
 /// Whether the wait ended with a slot, and on which remote.
 fn granted(waiting: &Promise<Result<SessionSlot>>) -> Option<Option<String>> {
     waiting
@@ -106,7 +98,7 @@ fn is_unlimited_when_no_cap_is_set_and_still_counts_what_is_open() {
 
 #[test]
 fn queues_at_a_full_cap_says_which_and_grants_on_release() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let at_host = || request("a", "box-b", caps(None, None, Some(2)));
         let first = slots.try_acquire(&at_host()).unwrap();
@@ -132,7 +124,7 @@ fn queues_at_a_full_cap_says_which_and_grants_on_release() {
 
 #[test]
 fn applies_every_cap_a_request_is_subject_to_and_names_the_one_that_is_full() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let capped = caps(Some(3), Some(1), Some(2));
         let free = caps(Some(3), None, Some(2));
@@ -159,7 +151,7 @@ fn applies_every_cap_a_request_is_subject_to_and_names_the_one_that_is_full() {
 
 #[test]
 fn does_not_let_a_newcomer_overtake_a_queued_step_for_the_same_cap_but_lets_unrelated_caps_go() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let one = |agent: &str, host: &str| request(agent, host, caps(None, None, Some(1)));
         let held = slots.try_acquire(&one("a", "h1")).unwrap();
@@ -177,7 +169,7 @@ fn does_not_let_a_newcomer_overtake_a_queued_step_for_the_same_cap_but_lets_unre
 
 #[test]
 fn orders_plan_steps_by_priority_and_everything_else_by_age_merged_by_age() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let one = || request("x", "local", caps(Some(1), None, None));
         let held = slots.try_acquire(&one()).unwrap();
@@ -207,7 +199,7 @@ fn orders_plan_steps_by_priority_and_everything_else_by_age_merged_by_age() {
 
 #[test]
 fn releases_a_waiter_on_abort_without_ever_holding_a_slot() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let one = || request("a", "local", caps(Some(1), None, None));
         let held = slots.try_acquire(&one()).unwrap();
@@ -234,7 +226,7 @@ fn releases_a_waiter_on_abort_without_ever_holding_a_slot() {
 
 #[test]
 fn ends_a_wait_at_its_deadline_naming_the_last_reason_and_lets_the_next_waiter_go() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let _held = slots
             .try_acquire(&request("a", "h1", caps(None, None, Some(1))))
@@ -260,7 +252,7 @@ fn ends_a_wait_at_its_deadline_naming_the_last_reason_and_lets_the_next_waiter_g
 
 #[test]
 fn counts_sessions_per_remote_daemon_against_that_remotes_cap_apart_from_other_remotes() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let held = slots.try_acquire(&to_remote("r", "box-a", 2)).unwrap();
         assert!(slots.try_acquire(&to_remote("r", "box-a", 2)).is_some());
@@ -290,7 +282,7 @@ fn counts_sessions_per_remote_daemon_against_that_remotes_cap_apart_from_other_r
 
 #[test]
 fn re_reads_caps_so_a_cap_raised_while_steps_wait_lets_them_go_on_the_next_pump() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let cap = Rc::new(Cell::new(1));
         let one = || {
@@ -310,7 +302,7 @@ fn re_reads_caps_so_a_cap_raised_while_steps_wait_lets_them_go_on_the_next_pump(
 
 #[test]
 fn hands_the_slot_over_only_after_the_last_reason_has_landed() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let one = |limit| request("a", "local", caps(Some(limit), None, None));
         let held = slots.try_acquire(&one(1)).unwrap();
@@ -388,7 +380,7 @@ fn grants_on_the_least_used_member_with_room_the_first_listed_on_a_tie_and_names
 
 #[test]
 fn waits_when_every_member_is_full_saying_so_and_takes_the_first_member_that_frees() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let step = || pooled(&["a", "b"], &[("a", 1), ("b", 1)]);
         slots.try_acquire(&step()).unwrap();
@@ -413,7 +405,7 @@ fn waits_when_every_member_is_full_saying_so_and_takes_the_first_member_that_fre
 
 #[test]
 fn does_not_let_a_later_step_for_one_member_overtake_a_pool_step_waiting_on_it() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let held = slots.try_acquire(&pooled(&["a"], &[("a", 1)])).unwrap();
         let pool = slots.acquire(pooled(&["a"], &[("a", 1)]));
@@ -430,7 +422,7 @@ fn does_not_let_a_later_step_for_one_member_overtake_a_pool_step_waiting_on_it()
 
 #[test]
 fn fails_a_pool_wait_as_impossible_only_when_every_member_is_full_of_this_runs_own_per_run_sessions() {
-    run(async {
+    local_paused(async {
         let of_run = |request: SessionSlotRequest, run: &str| SessionSlotRequest {
             runs: vec![run.to_owned()],
             ..request
@@ -477,7 +469,7 @@ fn fails_a_pool_wait_as_impossible_only_when_every_member_is_full_of_this_runs_o
 
 #[test]
 fn says_a_wait_may_never_end_only_while_the_runs_that_pin_the_slots_wait_themselves() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let of = |agent: &str, runs: &[&str], pinned_to: Option<&str>| SessionSlotRequest {
             runs: runs.iter().map(ToString::to_string).collect(),
@@ -533,7 +525,7 @@ fn gives_a_draining_member_no_new_pool_step_and_counts_each_remotes_slots_in_the
 
 #[test]
 fn re_reads_draining_while_a_step_waits_and_never_blocks_a_bound_step_on_the_draining_member() {
-    run(async {
+    local_paused(async {
         let slots = SessionSlots::default();
         let drain = Draining::default();
         let step = || draining(&["a", "b"], &[("a", 1), ("b", 1)], &drain);
@@ -574,7 +566,7 @@ fn refuses_a_pool_step_at_once_when_every_member_is_draining_and_a_waiting_one_o
             Some(json!({ "reason": "pool-draining", "profile": "builders" }))
         );
     };
-    run(async move {
+    local_paused(async move {
         let slots = SessionSlots::default();
         let all = Draining::new(vec!["b", "a"].into());
         assert!(slots.try_acquire(&draining(&["a", "b"], &[], &all)).is_none());

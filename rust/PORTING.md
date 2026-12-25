@@ -191,10 +191,15 @@ git blob it was ported from. Update it with the command, never by hand:
 cargo xtask map set ported packages/store/src/jsonl-log.ts rust/crates/orrery-store/src/jsonl_log.rs
 cargo xtask map set covered packages/store/test/x.test.ts --note "covered by jsonl_log::tests::torn_line"
 cargo xtask map check     # progress, and entries that do not hold
+cargo xtask map left STORE # what a piece still has to do
 cargo xtask map drift     # TypeScript that changed since it was ported
 ```
 
 `stub` means the surface exists and the body does not. `ported` means finished and tested.
+
+`port-map/unreached.txt` lists the code that `orrery serve` never reaches, because only the command
+line, the app or tests use it. Look there before you port a file, and leave out what it lists. A
+file that is listed whole counts as settled without an entry of yours.
 
 `main` keeps moving. The lead merges it in regularly. After each merge, run `map drift`, bring your
 changed files up to date and set them again.
