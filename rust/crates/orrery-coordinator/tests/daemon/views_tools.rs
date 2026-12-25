@@ -29,7 +29,6 @@ use orrery_protocol::{
 use orrery_reads::operator_read_model::ArtifactReads;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Parse;
-use orrery_server::OperatorSources;
 use orrery_store::{ArtifactStore, InMemoryUiViewJournal, UiViewJournalOptions};
 use orrery_testkit::local;
 use orrery_ui::view_service::UiViewServiceOptions;
@@ -157,10 +156,8 @@ impl Agents {
         parts.with = Some(Box::new(move |options| {
             let reads = options.sources.reads.clone().expect("the daemon reads its store");
             // What `orrery serve` mounts: authenticated discovery, which is how a tool gets offered at all.
-            options.operator = Some(OperatorSources {
-                artifacts: Some(Rc::new(Artifacts { stored, reads })),
-                ..OperatorSources::default()
-            });
+            let operator = options.operator.as_mut().expect("the operator reads");
+            operator.artifacts = Some(Rc::new(Artifacts { stored, reads }));
             let journal = InMemoryUiViewJournal::new(UiViewJournalOptions::default());
             options.ui_views = Some(UiViewServiceOptions::new(Rc::new(journal)));
         }));

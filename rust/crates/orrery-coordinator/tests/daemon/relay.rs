@@ -18,7 +18,7 @@ use pretty_assertions::assert_eq;
 use crate::daemon::{Daemon, Parts, Socket, refused};
 use crate::fixture::Fixture;
 use crate::linked_daemons::{Coordinator, own_row, rows, workspace};
-use crate::preset::{PRINCIPAL, reads_for_operators, remote_on};
+use crate::preset::{PRINCIPAL, remote_on};
 
 /// The app's side of `socket`: it forwards each relayed call to `bundled` with its coordinator credential,
 /// until the socket is dropped. Answers the methods it was asked for, as they come.
@@ -59,11 +59,7 @@ fn is_offered_on_the_socket_listed_to_its_owner_and_gone_when_the_connection_clo
         let _on = remote_on();
         let none = Rc::new(LinkedDaemonsConfig::default);
         let d = Coordinator::linking(LinkedDaemonsOptions::new("/nonexistent", none, workspace())).await;
-        let bundled = Daemon::start(Parts {
-            with: Some(Box::new(reads_for_operators)),
-            ..Parts::over(Fixture::empty())
-        })
-        .await;
+        let bundled = Daemon::start(Parts::over(Fixture::empty())).await;
         let token = bundled.issue(PRINCIPAL, PresetName::Coordinator).await.token;
         let target = bundled.target.clone();
         let methods = d.daemon().methods(&d.owner).await;

@@ -420,8 +420,10 @@ note = "tests the TypeScript operator MCP server and its HTTP backend over fakes
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
-state = "todo"
+state = "covered"
 blob = "4cdd481d21702e3e18dc6c84ecdb0bef784a024f"
+rust = ["rust/conformance/ledger.toml"]
+note = "a process suite: it passes against the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.ts"
@@ -470,8 +472,10 @@ note = "helper of the TypeScript process suites"
 
 [[test]]
 ts = "packages/integrations/test/mcp-root-worktree.test.ts"
-state = "todo"
+state = "covered"
 blob = "74d23461b2bc1552408829faeb65b80644210d01"
+rust = ["rust/conformance/ledger.toml"]
+note = "a process suite: it passes against the Rust daemon"
 
 [[test]]
 ts = "packages/integrations/test/mcp-session-toolset-1855.test.ts"

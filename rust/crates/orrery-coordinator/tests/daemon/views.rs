@@ -34,7 +34,6 @@ use orrery_protocol::agent_ui_example::UI_EXAMPLE_SPEC;
 use orrery_protocol::generated::coordinator::{CoordinatorActionDetailView, CoordinatorActionsListResult};
 use orrery_protocol::{COORDINATOR_PROPOSED_VIEW_KEY, CoordinatorProposedView};
 use orrery_schema::Parse;
-use orrery_server::OperatorSources;
 use orrery_store::{
     CoordinatorJournal, CoordinatorJournalOptions, InMemoryCoordinatorJournal, InMemoryUiViewJournal,
     UiViewAppendOptions, UiViewJournal, UiViewJournalOptions, UiViewPurgeResult,
@@ -182,7 +181,6 @@ impl Views {
         let (script, journal, views) = (service.script.clone(), service.journal.clone(), given.views);
         let parts = Parts {
             with: Some(Box::new(move |options| {
-                options.operator = Some(OperatorSources::default());
                 options.ui_views = Some(UiViewServiceOptions::new(views));
             })),
             ..Parts::over(Fixture::runs().await)

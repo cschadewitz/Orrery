@@ -37,7 +37,7 @@ use orrery_reads::read_model::ReadModel;
 use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_schema::Parse;
-use orrery_server::{CoordinatorSection, DaemonOptions, OperatorSources};
+use orrery_server::{CoordinatorSection, DaemonOptions};
 use orrery_store::{CoordinatorJournal, EventFilter, EventListener, EventStore, memory_stores};
 use orrery_testkit::{TempWorkspace, local, until};
 use pretty_assertions::{assert_eq, assert_ne};
@@ -95,17 +95,6 @@ impl Talk {
                 source.config = Rc::new(move || Some(in_force.borrow().clone()));
             })),
             ..service
-        };
-        let with = parts.with;
-        let parts = Parts {
-            with: Some(Box::new(move |options| {
-                // The coordinator offers what `operator.discover` lists.
-                options.operator = Some(OperatorSources::default());
-                if let Some(with) = with {
-                    with(options);
-                }
-            })),
-            ..parts
         };
         let on = Coordinated::over(parts, service).await;
         Talk {

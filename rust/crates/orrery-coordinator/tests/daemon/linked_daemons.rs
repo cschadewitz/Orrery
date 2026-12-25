@@ -19,7 +19,7 @@ use pretty_assertions::assert_eq;
 use crate::coordinated::{Coordinated, Service};
 use crate::daemon::{Answer, Daemon, Parts, hello};
 use crate::fixture::Fixture;
-use crate::preset::{Here, OWNER, Remote, WORKSPACE, here, reads_for_operators, remote_on};
+use crate::preset::{Here, OWNER, Remote, WORKSPACE, here, remote_on};
 use crate::support::service_config;
 
 /// The coordinator's daemon: the coordinator service without an agent, the daemons `linked` names, the
@@ -34,7 +34,6 @@ impl Coordinator {
     pub async fn linking(linked: LinkedDaemonsOptions) -> Self {
         let parts = Parts {
             with: Some(Box::new(|options| {
-                reads_for_operators(options);
                 options.sources.capabilities = Vec::new();
                 options.workspace_id = Some(WORKSPACE.to_owned());
                 let identity = options.sources.identity.as_mut().unwrap();

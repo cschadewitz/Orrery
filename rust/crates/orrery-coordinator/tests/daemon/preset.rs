@@ -37,7 +37,6 @@ use orrery_protocol::generated::operator_reads::OperatorDiscovery;
 use orrery_protocol::operator_reads::discovered_operations;
 use orrery_protocol::remote_access::{Connection, RemoteResult, RemoteTunnel, TunnelState};
 use orrery_schema::Parse;
-use orrery_server::{DaemonOptions, OperatorSources};
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::{assert_eq, assert_ne};
 use tokio::io::duplex;
@@ -67,11 +66,6 @@ pub fn remote_on() -> OnlyFeatures {
     only_features(&["coordinator", "coordinator-remote"])
 }
 
-/// The operator reads beside what the rig serves.
-pub fn reads_for_operators(options: &mut DaemonOptions) {
-    options.operator = Some(OperatorSources::default());
-}
-
 /// How the remote's `auth issue --preset coordinator` answers.
 pub enum IssueAs {
     /// As `orrery auth issue` there would, with `--permission` naming exactly what to hold.
@@ -98,12 +92,8 @@ pub struct Remote {
 
 impl Remote {
     pub async fn start() -> Rc<Self> {
-        let parts = Parts {
-            with: Some(Box::new(reads_for_operators)),
-            ..Parts::over(Fixture::empty())
-        };
         Rc::new(Remote {
-            daemon: Daemon::start(parts).await,
+            daemon: Daemon::start(Parts::over(Fixture::empty())).await,
             issue_as: RefCell::new(IssueAs::Coordinator),
             opened: Cell::new(0),
             commands: RefCell::default(),

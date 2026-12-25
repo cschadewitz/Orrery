@@ -28,7 +28,7 @@ use orrery_protocol::generated::ResponseMessage;
 use orrery_protocol::handshake::HelloResultIdentity;
 use orrery_protocol::{DaemonCapability, OperatorTarget, PROTOCOL_VERSION, ProtocolError};
 use orrery_reads::read_model::ReadModel;
-use orrery_server::{CoordinatorSource, DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_server::{CoordinatorSource, DaemonHandle, DaemonOptions, MethodSources, OperatorSources, start_daemon};
 use orrery_sys::crypto::random_uuid;
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -114,6 +114,7 @@ impl Daemon {
         };
         let mut options = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
         options.workspace_id = Some(target.workspace_id.clone());
+        options.operator = Some(OperatorSources::new(fixture.stores.events.clone()));
         options.coordinator = parts.coordinator;
         if let Some(with) = parts.with {
             with(&mut options);

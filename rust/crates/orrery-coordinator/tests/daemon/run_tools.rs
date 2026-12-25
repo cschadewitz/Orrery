@@ -47,7 +47,7 @@ use orrery_run::live_input::LiveExecution as _;
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
 use orrery_run::orchestrator::Orchestrator as RunOrchestrator;
 use orrery_schema::Parse;
-use orrery_server::{DaemonOptions, OperatorSources};
+use orrery_server::DaemonOptions;
 use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions};
 use orrery_store::{EventRange, Stores, file_stores};
 use orrery_sys::crypto::random_uuid;
@@ -239,10 +239,8 @@ impl Admitting {
             check_resume_authority: None,
             execution_failed: Rc::new(|_| ()),
         })));
-        options.operator = Some(OperatorSources {
-            generations: Some(self.generations.clone()),
-            ..OperatorSources::default()
-        });
+        let operator = options.operator.as_mut().expect("the operator reads");
+        operator.generations = Some(self.generations.clone());
     }
 }
 
