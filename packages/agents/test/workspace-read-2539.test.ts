@@ -521,9 +521,10 @@ describe.skipIf(process.platform === "win32")("what is left open over SFTP", () 
 describe("an SSH host", () => {
   it("that has neither python3 nor SFTP says so, the same for every path", async () => {
     const host = sshHost({
-      openOwnedHelper: () => spawn("sh", ["-c", "exit 127"], { stdio: ["pipe", "pipe", "pipe"] }),
+      // Each reads what it is first sent before it ends, as the `ssh` it stands for does.
+      openOwnedHelper: () => spawn("sh", ["-c", "head -c 9 >/dev/null; exit 127"], { stdio: ["pipe", "pipe", "pipe"] }),
       openSftpChannel: () =>
-        spawn("sh", ["-c", "echo 'subsystem request failed on channel 0' >&2; exit 1"], {
+        spawn("sh", ["-c", "head -c 9 >/dev/null; echo 'subsystem request failed on channel 0' >&2; exit 1"], {
           stdio: ["pipe", "pipe", "pipe"],
         }),
     });
@@ -549,7 +550,7 @@ describe("an SSH host", () => {
 
   it("that does not answer fails without the path", async () => {
     const host = sshHost({
-      openOwnedHelper: () => spawn("sh", ["-c", "exit 255"], { stdio: ["pipe", "pipe", "pipe"] }),
+      openOwnedHelper: () => spawn("sh", ["-c", "head -c 9 >/dev/null; exit 255"], { stdio: ["pipe", "pipe", "pipe"] }),
     });
     const error = await copied(host.fs.workspace!.copy, request("src/b.txt")).catch((e: unknown) => e as Error);
     expect(error).toMatchObject({ code: "AGENT_TRANSPORT", details: { hostId: "remote" } });
