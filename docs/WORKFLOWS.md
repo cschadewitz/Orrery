@@ -87,6 +87,18 @@ workflow takes `description`, `inputs` (informational) and `meta`.
 `fieldValues`, `minBodyLength`). **`inputs[]`** entries take `kind`/`name`, `fromNode` and `as`
 (the alias under `inputs.<as>` in the prompt context).
 
+**Binary deliverables.** A deliverable whose `mediaType` is not text (`image/png`,
+`application/pdf`) is stored byte for byte. With no `mediaType`, common image, audio, video, PDF
+and archive extensions say so (`chart.png`); any other file, `.svg` included, is text.
+
+- It may be at most 256 MiB. A larger file is a problem the agent is asked to fix.
+- It has no front matter, so its `data` is empty, and a `validate` rule on it always fails:
+  `requiredFields`, `fieldValues` and `minBodyLength` are for text.
+- A secret value the run was given cannot be redacted in it, so a file that holds one is refused.
+  Only the plain value is found, not one the file holds compressed or encoded.
+- In a prompt, `inputs.<as>.content` and `artifacts.<name>.content` give its name, type, size and
+  path. The path is on the host of the step that made it.
+
 **Field paths.** A `field` in a decision source or a validation rule reads an exact top-level
 front-matter key first, then a dotted path: `answers.conflict.choice` reaches the nested value
 when no key has that exact name.

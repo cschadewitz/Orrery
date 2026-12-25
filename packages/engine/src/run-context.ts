@@ -6,6 +6,7 @@
  */
 import {
   applyEvent,
+  isBinaryMediaType,
   isOrreryError,
   latestStepForNode,
   OrreryError,
@@ -32,6 +33,7 @@ import {
   type Lease,
   type Stores,
 } from "@orrery/store";
+import { describeBinaryArtifact } from "./binary-artifact.js";
 import { executionLogger } from "./execution-inputs.js";
 import type { ResolvedArtifact } from "./executors/types.js";
 import { projectWorkItems, type ProjectedWorkItem } from "./program/work-items.js";
@@ -153,6 +155,17 @@ export class RunContext {
    */
   redactRuntimeSecrets<T>(value: T, redactKeys = false): T {
     return this.runtimeSecrets.size ? redactExecutionValue(value, [...this.runtimeSecrets], redactKeys) : value;
+  }
+
+  /**
+   * Whether `bytes` hold a runtime secret value (#2535), for a binary body, which cannot have one
+   * taken out. Each value `redactRuntimeSecrets` knows is looked for as its raw UTF-8 bytes. Only
+   * that is found: a value the file holds encoded (compressed as in most PDF and PNG streams,
+   * base64, UTF-16) or in pieces is not.
+   */
+  holdsRuntimeSecret(bytes: Uint8Array): boolean {
+    const body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return [...this.runtimeSecrets].some((value) => body.includes(Buffer.from(value, "utf8")));
   }
 
   /**
@@ -383,8 +396,12 @@ export class RunContext {
    * `undefined`, and the run would "succeed" against nothing. Only successes are cached -
    * the blob may come back (a restored store, a remounted disk), so the next render tries
    * again instead of inheriting one bad read for the lifetime of the context.
+   *
+   * A binary artifact is described, not read (#2535): its bytes are no text for a prompt or a
+   * condition, and may be hundreds of megabytes.
    */
   private content(a: Artifact): Promise<string> {
+    if (isBinaryMediaType(a.mediaType)) return Promise.resolve(describeBinaryArtifact(a));
     let body = this.contentByHash.get(a.contentHash);
     if (!body) {
       const read: Promise<string> = this.deps.stores.artifacts.content(a.id).catch((cause: unknown) => {
