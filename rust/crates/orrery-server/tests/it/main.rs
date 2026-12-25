@@ -19,6 +19,7 @@ mod harness;
 mod ingress;
 mod input_revision_restriction;
 mod intake_methods;
+mod judge_status;
 mod legacy;
 mod link_proof;
 mod mcp_operator_boundary_projection;

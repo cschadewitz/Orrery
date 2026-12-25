@@ -37,9 +37,9 @@ use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
-use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
+use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
-use crate::judge::judge_sessions;
+use crate::judge::{judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
@@ -186,7 +186,10 @@ async fn serve_app(
     // and only where this daemon drives runs (never --read-only).
     let hook_dispatch = match &hook_trust {
         Some(trust) if !read_only => {
-            let options = ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version());
+            let options = ServeHookDispatchOptions {
+                authorize: Some(owner_secret_use(app, auth_dir.as_ref())),
+                ..ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version())
+            };
             serve_hook_dispatch(app, options).await?
         }
         _ => None,
@@ -267,6 +270,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
         operator: Some(operator_sources(
             app,
             &models,
