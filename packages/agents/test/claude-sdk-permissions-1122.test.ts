@@ -498,11 +498,7 @@ describe("Orrery answers Claude's permission asks (#1122)", () => {
         ),
       ).toMatchObject(failedHook);
       expect(
-        await b.canUseTool(
-          "Read",
-          poisoned as never,
-          { signal: new AbortController().signal, toolUseID: "t1" } as never,
-        ),
+        await b.canUseTool("Read", poisoned, { signal: new AbortController().signal, toolUseID: "t1" } as never),
       ).toMatchObject(failedAsk);
     });
   });
