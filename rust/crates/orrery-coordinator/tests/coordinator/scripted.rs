@@ -10,6 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{AbortController, Json, Listeners, Promise, Resolver, Result, Subscription, json};
@@ -85,6 +86,8 @@ pub struct ScriptedCoordinator {
     pub keeps_own_tools: bool,
     /// Report a session as loaded when `resume_session_id` names one this factory opened.
     pub loads: bool,
+    /// How long the agent of a closed session takes to be gone.
+    pub takes_to_end: Cell<Duration>,
     pub records: RefCell<Vec<Rc<Record>>>,
     known: RefCell<HashSet<String>>,
 }
@@ -278,9 +281,10 @@ impl AgentSession for Scripted {
         self.closed.promise()
     }
     fn terminated(&self) -> Option<Promise<Result<()>>> {
-        let closed = self.closed.promise();
+        let (closed, takes) = (self.closed.promise(), self.script.takes_to_end.get());
         Some(Promise::spawn(async move {
             closed.await;
+            tokio::time::sleep(takes).await;
             Ok(())
         }))
     }

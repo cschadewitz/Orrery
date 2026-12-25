@@ -5327,7 +5327,7 @@ rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"
 state = "ported"
-blob = "c6c5f78ff6c66a338cc0c80a80b3af3203c8b18e"
+blob = "9227179721efa5de3ca5771d5184148095ab5ef6"
 rust = ["rust/crates/orrery-guards/tests/secrets.rs", "rust/crates/orrery-hosts/tests/it/secret_delivery.rs", "rust/crates/orrery-acp/tests/it/secrets_336.rs"]
 
 [[test]]
@@ -5335,4 +5335,3 @@ ts = "packages/agents/test/secrets-ssh-native-336.test.ts"
 state = "ported"
 blob = "1fbbe19d8cd15c17ed4d5536850e0b248ff4d7f0"
 rust = ["rust/crates/orrery-daemon/tests/codex/secrets_ssh.rs", "rust/crates/orrery-daemon/tests/codex/sshd.rs"]
-

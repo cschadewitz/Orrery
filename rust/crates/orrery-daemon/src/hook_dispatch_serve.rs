@@ -191,6 +191,8 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
     let plugins = app.orchestrator.lifecycle_gates.get();
     let chained = chain_gate_runners([plugins, Some(admission_gates.clone())]);
     app.orchestrator.lifecycle_gates.set(chained);
+    // The gates are asked from here on, so a run with gate hooks may be driven (#2600).
+    app.orchestrator.refuse_run.set(None);
     app.orchestrator.tool_hooks.set({
         let (contexts, setup) = (contexts.clone(), setup.clone());
         Some(Rc::new(move |session| tool_gate(&contexts, &setup, session).map(Some)))

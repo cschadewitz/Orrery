@@ -388,6 +388,18 @@ mod resolving_bindings {
             let cut = query(data, &steps).await;
             let cut = ok(&cut["steps"]).rows.as_ref().unwrap();
             assert_eq!((cut.total, cut.truncated, cut.items.len()), (180, true, 20));
+            // The run the rows belong to is the one the result names (#2253), never the one the spec asked for.
+            assert_eq!(cut.subject, None);
+            let named = answering(|_, _| {
+                let run = json!({ "id": "run_as_read", "workflowId": "as-read", "name": "not sent" });
+                Ok(json!({ "run": run, "steps": [], "asOf": NOW }))
+            });
+            let data = json!({ "steps": { "source": "run.steps", "params": { "runId": "run_1" } } });
+            let named = query(data, &named).await;
+            assert_eq!(
+                to_value(&ok(&named["steps"]).rows)["subject"],
+                json!({ "idKind": "run", "id": "run_as_read", "workflowId": "as-read" })
+            );
         });
     }
 

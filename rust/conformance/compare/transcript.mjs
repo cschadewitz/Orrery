@@ -34,7 +34,7 @@ const NEW = new RegExp(
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // Where a spare Claude Code waits for a session.
-    String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    String.raw`(?<=[\\/]spares[\\/]+spare-)(?<spare>[A-Za-z0-9]{6})\b`,
     // A file that a full disk left half written, before it got its name.
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
@@ -52,7 +52,7 @@ const NEW = new RegExp(
     String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard, those of a
     // command of Gemini CLI's, and one that an adapter names.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |\binterpreted by pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
     // What a run took, or how long an adapter ran, in JSON that somebody was told as text.
     String.raw`(?<=\b(?:durationMs|uptimeMs)\\*":)(?<measured>\d+)`,
   ].join("|"),

@@ -874,7 +874,7 @@ export function ViewActions({
     <div className="orrery-views__actions" ref={root}>
       <span data-view-action="revisions" className="orrery-views__action">
         <Menu
-          label="Revisions"
+          label={`Revision ${shown}, choose a revision`}
           items={revisions}
           onChoose={(item) => {
             const number = Number(item.id);

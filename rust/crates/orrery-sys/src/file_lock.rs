@@ -7,6 +7,7 @@
 use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use orrery_base::error_code::ErrorCode;
@@ -17,9 +18,13 @@ use serde_json::{Map, Value};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::error::{NodeError, SysResult};
-use crate::fs::{self, OpenFlags, WriteOptions};
+use crate::fs::{self, OpenFlags};
 use crate::identity::{Place, boot_of};
 use crate::{crypto, path, process};
+
+mod claim;
+
+use claim::{Contender, Hold};
 
 pub use crate::identity::{liveness_domain, machine_tag};
 pub use crate::process::alive as process_alive;
@@ -183,43 +188,7 @@ fn domain_of(place: &Place, domain: Option<&Value>) -> Domain {
     }
 }
 
-/// Why a claim did not succeed.
-enum ClaimError {
-    /// The directory could not be made: somebody has the lock, or it cannot be there at all.
-    Directory(NodeError),
-    Token(NodeError),
-}
-
-impl From<NodeError> for ClaimError {
-    fn from(error: NodeError) -> Self {
-        // The runtime is going away and the call never ran.
-        Self::Token(error)
-    }
-}
-
-/// Makes the directory and then the token in it, as one step that always runs to its end: a directory without
-/// a token is never cleared by anybody.
-async fn claim(lock: &str, token: &str, contents: String) -> std::result::Result<(), ClaimError> {
-    let (lock, token) = (lock.to_owned(), path::join(&[lock, token]));
-    fs::blocking(move || {
-        fs::sync::mkdir(&lock).map_err(ClaimError::Directory)?;
-        let options = WriteOptions {
-            flags: OpenFlags::WX,
-            ..WriteOptions::default()
-        };
-        fs::sync::write_file_with(token, contents, options).map_err(ClaimError::Token)
-    })
-    .await
-}
-
-/// `removeToken`. One step, like the claim: a token removed without its directory would leave a lock that
-/// nobody clears.
-async fn remove_token(lock: &str, token: &str) -> SysResult<bool> {
-    let (lock, token) = (lock.to_owned(), token.to_owned());
-    fs::blocking(move || remove_token_now(&lock, &token)).await
-}
-
-fn remove_token_now(lock: &str, token: &str) -> SysResult<bool> {
+fn remove_token(lock: &str, token: &str) -> SysResult<bool> {
     match fs::sync::unlink(path::join(&[lock, token])) {
         Err(error) if error.is("ENOENT") => return Ok(false),
         result => result?,
@@ -261,7 +230,8 @@ impl HeldLock {
 /// commits, so a holder whose lock was recovered by another process fails closed rather than overwriting what
 /// that process wrote.
 ///
-/// Legacy files, empty directories and unknown owners fail closed until explicitly recovered.
+/// Legacy files, empty directories an older release may have made, and unknown owners fail closed until
+/// explicitly recovered.
 ///
 /// In TypeScript nothing can stop the work half way. Here a caller can drop it, and what `work` had not done
 /// by then does not happen, so a writer whose steps belong together runs under [`orrery_base::finish`]. The
@@ -272,26 +242,6 @@ pub async fn with_file_lock<T>(
     work: impl AsyncFnOnce(&HeldLock) -> Result<T>,
 ) -> Result<T> {
     lock_at(&Place::here(), path.as_ref(), options, work).await
-}
-
-/// Gives up a lock whose holder was dropped before it could.
-struct Release {
-    lock: String,
-    token: String,
-    held: bool,
-}
-
-impl Drop for Release {
-    fn drop(&mut self) {
-        if !self.held {
-            return;
-        }
-        let (lock, token) = (std::mem::take(&mut self.lock), std::mem::take(&mut self.token));
-        fs::after_open_calls(move || {
-            // There is nobody to tell. A token that stays is this process's, and is cleared once it ended.
-            let _ = remove_token_now(&lock, &token);
-        });
-    }
 }
 
 async fn lock_at<T>(
@@ -307,37 +257,37 @@ async fn lock_at<T>(
         (Some(boot), Some(machine)) => format!("{boot}-{machine}-"),
         _ => String::new(),
     };
-    let token = format!("owner.{}.{origin}{}.json", process::pid(), crypto::random_uuid());
-    let mut release = Release {
+    let contender = Arc::new(Contender {
+        place: place.clone(),
         lock: lock.to_owned(),
-        token: token.clone(),
-        held: true,
-    };
-    let acquired = acquire(place, lock, &token, options).await;
-    if let Err(error) = acquired {
-        release.held = false;
+        token: format!("owner.{}.{origin}{}.json", process::pid(), crypto::random_uuid()),
+        recovery: options.recovery,
+    });
+    let mut hold = Hold::new(contender.clone());
+    if let Err(error) = acquire(&contender, &mut hold, options).await {
+        hold.lock = false;
         return Err(error);
     }
-    let token_path = path::join(&[lock, &token]);
+    let token_path = contender.token_path();
     let held = HeldLock {
         lock: lock.into(),
         token: token_path.as_str().into(),
     };
     let result = beating(&token_path, work(&held)).await;
-    let removed = remove_token(lock, &token).await;
-    release.held = false;
-    removed?;
+    hold.release().await?;
     result
 }
 
-async fn acquire(place: &Place, lock: &str, token: &str, options: &FileLockOptions) -> Result<()> {
+async fn acquire(contender: &Arc<Contender>, hold: &mut Hold, options: &FileLockOptions) -> Result<()> {
+    let (place, lock) = (&contender.place, contender.lock.as_str());
     let timeout_ms = options.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);
     let deadline = date::now() + timeout_ms;
     let mut backoff = 1.0;
+    // One more try is made after the deadline, for a lock that is free by then.
+    let mut retried = false;
     let mut watch = HolderWatch::new();
+    contender.sweep().await?;
     loop {
-        // No callback runs before publication. A crash here leaves an empty directory, which is
-        // deliberately not automatically removed by another contender.
         let mut holder = json!({ "pid": process::pid(), "at": date::now(), "host": place.hostname });
         if let Some(domain) = &place.domain {
             holder["domain"] = json!(domain);
@@ -346,21 +296,36 @@ async fn acquire(place: &Place, lock: &str, token: &str, options: &FileLockOptio
             holder["machine"] = json!(machine);
         }
         holder["beat"] = json!(LOCK_HEARTBEAT_MS);
-        match claim(lock, token, js_json::stringify(&holder)).await {
-            Ok(()) => return Ok(()),
-            Err(ClaimError::Directory(error)) if error.is("EEXIST") || sharing(place.windows, &error) => {}
-            Err(ClaimError::Directory(error) | ClaimError::Token(error)) => return Err(error.into()),
+        // No callback runs before the token is published.
+        if hold.take(js_json::stringify(&holder), deadline).await? {
+            return Ok(());
         }
-        if remove_dead_owner(place, lock, options).await? {
+        let taking = date::now() < deadline;
+        if remove_dead_owner(contender, options).await? && (taking || !retried) {
+            retried |= !taking;
             continue;
         }
         watch.look(lock).await;
         if date::now() >= deadline {
+            let mut message = format!("lock {lock} still held after {timeout_ms}ms");
+            match fs::readdir(lock).await.map_or(1, |names| names.len()) {
+                0 => message.push_str(
+                    ". It is an empty directory, which names no holder: a process may have been ended while taking \
+                     it. Stop every Orrery process that uses it, then remove that empty directory and try again",
+                ),
+                1 => {}
+                entries => message.push_str(&format!(
+                    ". It holds {entries} entries instead of one owner record, so its holder cannot be told and it is \
+                     never cleared: a power loss may have interrupted several processes taking it. Do not remove any \
+                     of them while a process they name may be running. Stop every Orrery process that uses this \
+                     store, on every machine, then remove that whole lock directory and try again \
+                     (docs/storage/file-locks.md, \"Recovering a lock by hand\")"
+                )),
+            }
             let mut details = Map::new();
             details.insert("path".to_owned(), json!(lock));
             details.insert("timeoutMs".to_owned(), json!(timeout_ms));
             details.insert("holder".to_owned(), watch.evidence(place, lock).await);
-            let message = format!("lock {lock} still held after {timeout_ms}ms");
             return Err(OrreryError::new(ErrorCode::StoreLockTimeout, message).with_details(Value::Object(details)));
         }
         tokio::time::sleep(Duration::from_secs_f64((backoff + crypto::random() * backoff) / 1000.0)).await;
@@ -420,68 +385,93 @@ fn pid_in(value: Option<&Value>) -> Option<i64> {
     Some(value as i64)
 }
 
-async fn remove_dead_owner(place: &Place, lock: &str, options: &FileLockOptions) -> Result<bool> {
-    match judge_owner(place, lock, options).await {
-        Ok(removed) => Ok(removed),
-        Err(error) if error.is("ENOENT") => Ok(true),
-        Err(error) if error.is("ENOTDIR") || error.is("EISDIR") || sharing(place.windows, &error) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
-}
-
-async fn judge_owner(place: &Place, lock: &str, options: &FileLockOptions) -> SysResult<bool> {
-    let provable = options.recovery == Recovery::Provable;
-    let Some(token) = only_token(lock).await? else {
-        return Ok(false);
-    };
-    let text = fs::read_text(path::join(&[lock, &token])).await?;
-    let raw = match js_json::parse(&text) {
-        Ok(Value::Object(raw)) => raw,
-        // A record that is not a plain object names no holder: fail closed, never throw.
-        Ok(_) => return Ok(false),
-        // A token torn by a power loss (often zero bytes: its data never reached the disk) names no holder.
-        // Only one whose name records an earlier boot is provably dead; an empty directory, or a torn token
-        // with no boot in its name, stays closed.
-        Err(SyntaxError { .. }) => {
-            if provable || !from_earlier_boot(place, &token, None) {
-                return Ok(false);
-            }
-            return remove_token(lock, &token).await;
-        }
-    };
-    let domain = raw.get("domain");
-    if provable {
-        let ours = place.domain.as_deref();
-        if ours.is_none() || domain.and_then(Value::as_str) != ours {
-            return Ok(false);
-        }
-    }
-    if raw.get("host").and_then(Value::as_str) != Some(&place.hostname) {
-        return Ok(false);
-    }
-    let Some(pid) = pid_in(raw.get("pid")).filter(|pid| *pid > 0) else {
-        return Ok(false);
-    };
-    let Some(at) = raw.get("at").and_then(Value::as_f64).filter(|at| at.is_finite()) else {
-        return Ok(false);
-    };
-    // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
-    let recorded = Recorded {
-        domain,
-        machine: raw.get("machine"),
-    };
-    let earlier = !provable && from_earlier_boot(place, &token, Some(&recorded));
-    // A pid from another pid namespace, or from another machine that shares this host name, cannot be probed
-    // from here either, and its holder may well be alive (#103): it is left for a person, like a holder on
-    // another host.
-    if !earlier && (domain_of(place, domain) != Domain::Same || process::alive(pid)) {
-        return Ok(false);
-    }
-    let removed = remove_token(lock, &token).await?;
-    if removed && let Some(on_broken) = &options.on_broken {
-        on_broken(LockHolder { pid, at });
+/// Clears a lock whose holder is gone; true when the caller should try to take it at once.
+async fn remove_dead_owner(contender: &Arc<Contender>, options: &FileLockOptions) -> Result<bool> {
+    let contender = contender.clone();
+    let (removed, holder) = fs::blocking(move || contender.remove_dead_owner()).await?;
+    if let (Some(holder), Some(on_broken)) = (holder, &options.on_broken) {
+        on_broken(holder);
     }
     Ok(removed)
+}
+
+/// What a lock directory, or a claim, says about its holder.
+#[derive(Debug, PartialEq)]
+enum Judged {
+    /// It holds nothing or is not there.
+    Empty,
+    /// The contents of its token do not parse, and the name proves nothing.
+    Torn,
+    /// It may be alive, or cannot be judged.
+    Live,
+    /// Only on proof.
+    Gone { token: String, holder: Option<LockHolder> },
+}
+
+impl Contender {
+    fn judge(&self, dir: &str) -> SysResult<Judged> {
+        let (place, provable) = (&self.place, self.recovery == Recovery::Provable);
+        let mut names = match fs::sync::readdir(dir) {
+            Err(error) if error.is("ENOENT") => return Ok(Judged::Empty),
+            Err(error) if error.is("ENOTDIR") || sharing(place.windows, &error) => return Ok(Judged::Live),
+            names => names?,
+        };
+        let Some(token) = names.pop() else {
+            return Ok(Judged::Empty);
+        };
+        if !names.is_empty() || !is_token(&token) {
+            return Ok(Judged::Live);
+        }
+        let text = match fs::sync::read_text(path::join(&[dir, &token])) {
+            Err(error) if error.is("ENOENT") => return Ok(Judged::Empty),
+            Err(error) if error.is("EISDIR") || sharing(place.windows, &error) => return Ok(Judged::Live),
+            text => text?,
+        };
+        let raw = match js_json::parse(&text) {
+            Ok(Value::Object(raw)) => raw,
+            // A record that is not a plain object names no holder: fail closed, never throw.
+            Ok(_) => return Ok(Judged::Live),
+            // A token torn by a power loss (often zero bytes: its data never reached the disk) names no holder.
+            // Only one whose name records an earlier boot is provably dead; an empty directory, or a torn token
+            // with no boot in its name, stays closed.
+            Err(SyntaxError { .. }) => {
+                if provable || !from_earlier_boot(place, &token, None) {
+                    return Ok(Judged::Torn);
+                }
+                return Ok(Judged::Gone { token, holder: None });
+            }
+        };
+        let domain = raw.get("domain");
+        if provable {
+            let ours = place.domain.as_deref();
+            if ours.is_none() || domain.and_then(Value::as_str) != ours {
+                return Ok(Judged::Live);
+            }
+        }
+        if raw.get("host").and_then(Value::as_str) != Some(&place.hostname) {
+            return Ok(Judged::Live);
+        }
+        let Some(pid) = pid_in(raw.get("pid")).filter(|pid| *pid > 0) else {
+            return Ok(Judged::Live);
+        };
+        let Some(at) = raw.get("at").and_then(Value::as_f64).filter(|at| at.is_finite()) else {
+            return Ok(Judged::Live);
+        };
+        // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
+        let recorded = Recorded {
+            domain,
+            machine: raw.get("machine"),
+        };
+        let earlier = !provable && from_earlier_boot(place, &token, Some(&recorded));
+        // A pid from another pid namespace, or from another machine that shares this host name, cannot be
+        // probed from here either, and its holder may well be alive (#103): it is left for a person, like a
+        // holder on another host.
+        if !earlier && (domain_of(place, domain) != Domain::Same || process::alive(pid)) {
+            return Ok(Judged::Live);
+        }
+        let holder = Some(LockHolder { pid, at });
+        Ok(Judged::Gone { token, holder })
+    }
 }
 
 /// Watches one lock's owner token between attempts, with this process's monotonic clock.

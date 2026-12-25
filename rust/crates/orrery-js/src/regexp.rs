@@ -177,7 +177,11 @@ impl RegExp {
 
     /// `regexp.test(text)`.
     pub fn test(&self, text: &str) -> bool {
-        self.exec(text).is_some()
+        if self.sticky || self.halves || !text.is_ascii() {
+            return self.exec(text).is_some();
+        }
+        // Without the copies of what was found: schemas ask this of every id they read.
+        self.engine_for(text).in_text(text, 0).next().is_some()
     }
 
     /// `regexp.exec(text)`, `text.match(regexp)` without `g`.

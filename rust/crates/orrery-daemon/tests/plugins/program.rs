@@ -308,11 +308,12 @@ fn a_plugin_finishes_what_it_began_when_the_daemon_is_told_to_stop() {
     });
 }
 
-/// As Node ends once nothing is in flight, and is ended two seconds after `serve` has returned.
+/// As Node ends once nothing is in flight, and is ended two seconds after `serve` has returned. The log stays
+/// as it was when the daemon was told, however the step ends (#2597).
 #[test]
 fn a_running_step_has_two_seconds_to_end_once_the_daemon_is_told_to_stop() {
     with_plugins(&[], async || {
-        for (takes, ends) in [(700, true), (60_000, false)] {
+        for (takes, limits) in [(700, 400..2_000), (60_000, 2_000..3_000)] {
             let plugin = format!(
                 r#"{TELL}
                 export default {{ name: "test", register(api) {{
@@ -339,14 +340,13 @@ fn a_running_step_has_two_seconds_to_end_once_the_daemon_is_told_to_stop() {
             let told = Instant::now();
             serving.stop();
             let took = told.elapsed().as_millis();
-            let limits = if ends { 400..2_000 } else { 2_000..3_000 };
             assert!(limits.contains(&took), "{takes}: {took} ms");
             let events = files
                 .files
                 .read(&format!(".orrery/runs/{}.jsonl", run.as_str().unwrap()));
-            assert_eq!(events.contains(r#""run.completed""#), ends, "{events}");
-            // The step that was cut short is for the next daemon.
-            assert!(!events.contains("failed"), "{events}");
+            // The step is for the next daemon.
+            let last = events.lines().last().unwrap();
+            assert!(last.contains(r#""step.started""#), "{events}");
         }
     });
 }

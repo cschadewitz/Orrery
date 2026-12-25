@@ -158,11 +158,11 @@ orrery_schema::string_enum! {
 }
 
 /// `RestartedSchema`
-pub static RESTARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2560);
+pub static RESTARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2563);
 /// `StepSchema`
-pub static STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2564);
+pub static STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2567);
 /// `DoneSchema`
-pub static DONE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2568);
+pub static DONE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2571);
 orrery_schema::parsed!(Restarted, RESTARTED_SCHEMA);
 orrery_schema::parsed!(SetupStep, STEP_SCHEMA);
 orrery_schema::parsed!(Done, DONE_SCHEMA);

@@ -6,6 +6,17 @@ import { inOrder } from "./workspace.mjs";
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Whether this process runs. One that has ended and that nobody has waited for does not. */
+export function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    if (process.platform === "win32") return true;
+    return !execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).startsWith("Z");
+  } catch {
+    return false;
+  }
+}
+
 /** A workflow whose steps run one after another. */
 export function workflowOf(id, nodes) {
   const ids = ["start", ...Object.keys(nodes), "end"];

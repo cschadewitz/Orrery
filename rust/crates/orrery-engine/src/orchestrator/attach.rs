@@ -12,7 +12,9 @@ use orrery_core::is_terminal_status;
 use orrery_core::workflow::workflow_revision;
 use orrery_model::recovery::{effect_abandoned, needs_effect_review};
 use orrery_model::{DryRun, RunState};
+use orrery_run::generation::GenerationMaterial;
 use orrery_run::live_input::ExecutionActivityReason;
+use orrery_run::model::WorkflowDefinition;
 use orrery_run::orchestrator::{CancelGuard, run_lease_resource};
 use orrery_run::run_context::{RunContext, RunContextDeps};
 use orrery_store::{
@@ -21,6 +23,7 @@ use orrery_store::{
 
 use super::Orchestrator;
 use super::definitions::root_id;
+use super::halt::Awaited;
 use super::state::run_not_found;
 
 /// The run an interpreter is attached to, once its context is loaded.
@@ -42,12 +45,13 @@ impl Orchestrator {
             return inflight.clone();
         }
         let (own, id) = (self.own(), run_id.to_owned());
-        self.reserve(run_id, async move { own.drive(&id, recovery).await })
-            .unwrap_or_else(|refused| Promise::resolved(Err(refused)))
+        let drive = async move { own.drive(&id, recovery).await };
+        let reserved = self.assert_not_halted().and_then(|()| self.reserve(run_id, drive));
+        reserved.unwrap_or_else(|refused| Promise::resolved(Err(refused)))
     }
 
     /// Have `drive` drive the run as its own task. The run is reserved in `running` before this
-    /// returns, and until `drive` is done.
+    /// returns, and until `drive` is done. Who waits for it is refused before that if it halts.
     pub(super) fn reserve(
         &self,
         run_id: &str,
@@ -60,14 +64,20 @@ impl Orchestrator {
         let (driven, resolver) = Promise::with_resolver();
         self.running.borrow_mut().insert(run_id.to_owned(), driven.clone());
         let (own, run_id) = (self.own(), run_id.to_owned());
-        let in_flight = InFlight::new();
+        let awaited = Awaited {
+            waiting: resolver,
+            _activity: activity,
+            _in_flight: InFlight::new(),
+        };
+        self.awaited.borrow_mut().insert(run_id.clone(), awaited);
         spawn(async move {
             let state = caught(drive).await;
             own.running.borrow_mut().remove(&run_id);
             own.live.borrow_mut().shift_remove(&run_id);
-            drop(activity);
-            resolver.resolve(state);
-            drop(in_flight);
+            let awaited = own.awaited.borrow_mut().shift_remove(&run_id);
+            if let Some(Awaited { waiting, .. }) = awaited {
+                waiting.resolve(state);
+            }
         });
         Ok(driven)
     }
@@ -88,6 +98,16 @@ impl Orchestrator {
             self.terminal_states.keep(run_id, projected.clone());
         }
         Ok(projected)
+    }
+
+    /// Refuse what [`refuse_run`](Self::refuse_run) refuses.
+    pub(super) fn assert_not_refused(
+        &self,
+        definition: &WorkflowDefinition,
+        generation: Option<&GenerationMaterial>,
+    ) -> Result<()> {
+        let refused = self.refuse_run.get().and_then(|refuse| refuse(definition, generation));
+        refused.map_or(Ok(()), Err)
     }
 
     /// Refuse a run this orchestrator must not drive (#183), before anything else is touched.
@@ -204,6 +224,7 @@ impl Orchestrator {
             }
             rc.generation.replace(Some(generation));
         }
+        rc.halted.set(self.halted.get().is_some());
         self.live.borrow_mut().insert(run_id.to_owned(), rc.clone());
         Ok(rc)
     }
@@ -262,6 +283,7 @@ impl Orchestrator {
         // An interrupted step that may have acted is never attempted again on its own (#357). Refused
         // before anything is written, so the run stays as it was for an operator.
         assert_last_step_reviewed(&rc.state.borrow())?;
+        self.assert_not_refused(&rc.definition, rc.generation.borrow().as_deref())?;
         rc.with_ownership(async || {
             if let Some(live) = self.live_input.get() {
                 live.prepare_execution(run_id).await?;

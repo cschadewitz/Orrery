@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeProgram } from "../stand-in-program.mjs";
+import { needsPosix } from "../systems.mjs";
 import { bench, prepare as judged } from "./judge.mjs";
 import { rule } from "./permissions.mjs";
 
@@ -17,7 +18,7 @@ const KINDS = ["edits", "mcp-calls", "commands", "network-hosts", "outside-paths
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** An MCP server with a tool that finds something, and one that has a form filled in first. */
-const NOTES = `
+export const NOTES = `
 const lines = require("node:readline").createInterface({ input: process.stdin });
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 const text = (said) => ({ content: [{ type: "text", text: JSON.stringify(said) }] });
@@ -188,7 +189,8 @@ const plays = (inside, waits) => {
       bash("curl https://play-covered.example.com/"),
       { use: "WebFetch", input: { url: url("covered") } },
     ],
-    rests: [host("covered"), pause, bash("npm test")],
+    // Whether a run whose authority has ended still writes that its agent began this tool is not left to chance.
+    rests: [host("covered"), pause, bash("npm test", { later: 300 })],
     asked: [host("unsure"), pause, bash("npm test")],
     // The rule changes in the middle of a turn, and the next thing that happens is a tool, or another host.
     tool: [host("covered"), { write: inside("orrery.permissions.json"), content: denied }, bash("npm test"), pause],
@@ -242,6 +244,7 @@ const WORKFLOWS = [
 ];
 
 export function prepare(workspace, home) {
+  needsPosix("no judge is asked on Windows, where its budget is not kept yet (#947)");
   // Not below `home`, whose files are compared by their names.
   const dir = join(home, "../claudes");
   mkdirSync(join(dir, "bin"), { recursive: true });

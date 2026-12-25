@@ -14,6 +14,7 @@ mod continuation;
 mod definitions;
 mod fork;
 mod gates;
+mod halt;
 mod interpret;
 mod leases;
 mod memory;
@@ -28,7 +29,7 @@ mod state;
 mod step_context;
 mod turn_limits;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -38,8 +39,8 @@ use indexmap::IndexMap;
 use orrery_admission::admission_execution::AdmissionExecutionRuntime;
 use orrery_admission::revision::seam::RevisionStepRuntime;
 use orrery_base::{
-    Clock, JsonObject, Listeners, LocalBoxFuture, Logger, Promise, Result, Subscription, finish, json, silent_logger,
-    system_clock,
+    Clock, JsonObject, Listeners, LocalBoxFuture, Logger, OrreryError, Promise, Result, Subscription, finish, json,
+    silent_logger, system_clock,
 };
 use orrery_contracts::agents::{AgentSession, SecretUse};
 use orrery_core::ids::{IdPrefix, new_id_at};
@@ -113,6 +114,9 @@ pub type MemoryBriefSource = Rc<dyn Fn(MemoryBriefStep) -> LocalBoxFuture<'stati
 /// step outright, as for a consolidation turned off since it was admitted.
 pub type ConsolidationBudget =
     Rc<dyn Fn(ConsolidationBudgetRequest) -> LocalBoxFuture<'static, Result<Option<ConsolidationBudgetHold>>>>;
+
+/// See [`Orchestrator::refuse_run`].
+pub type RefuseRun = Rc<dyn Fn(&WorkflowDefinition, Option<&GenerationMaterial>) -> Option<OrreryError>>;
 
 /// See [`Orchestrator::tool_hooks`].
 pub type ToolHooksFor = Rc<dyn Fn(ToolHookSessionScope) -> Result<Option<HookToolGate>>>;
@@ -271,6 +275,10 @@ pub struct Orchestrator {
     /// The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
     /// experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
     pub lifecycle_gates: Setting<Option<Rc<dyn LifecycleGateRunner>>>,
+    /// Refuses to drive a run on this workflow, asked before anything of a launch is written and before
+    /// an existing run goes on (#2600). Set by bootstrap with the experimental flag `hooks` on, and
+    /// cleared once `orrery serve` asks the owner's gate hooks itself.
+    pub refuse_run: Setting<Option<RefuseRun>>,
     /// The owner's `tool.pre` and `permission.request` hooks for one session (#1939, experimental flag
     /// `hooks`): asked at every session open, with the run, the agent and the step the session's call
     /// is in now. `None`, or a gate with no hook (`active` false), changes nothing.
@@ -339,6 +347,10 @@ pub struct Orchestrator {
     /// Launches whose `run.admit` gate is being asked now (#1950): nothing of the run is written yet.
     admitting: RefCell<IndexMap<String, HookAdmittingRun>>,
     running: RefCell<HashMap<String, Promise<Result<RunState>>>>,
+    /// Whoever waits for a run that is driven here, to be refused when it halts.
+    awaited: RefCell<IndexMap<String, halt::Awaited>>,
+    /// Set once `halt` was called: what every later attempt to drive a run is refused with.
+    halted: OnceCell<OrreryError>,
     lease_keepers: Cell<usize>,
     /// By step run, in the order they joined.
     peer_steps: RefCell<IndexMap<String, peers::PeerStep>>,
@@ -398,6 +410,7 @@ impl Orchestrator {
                 generation_human_input: Setting::new(None),
                 generation_workspace_provider: Setting::new(None),
                 lifecycle_gates: Setting::new(None),
+                refuse_run: Setting::new(None),
                 tool_hooks: Setting::new(None),
                 human_input: Setting::new(human_input),
                 live_input: Setting::new(options.live_input),
@@ -435,6 +448,8 @@ impl Orchestrator {
                 live: RefCell::default(),
                 admitting: RefCell::default(),
                 running: RefCell::default(),
+                awaited: RefCell::default(),
+                halted: OnceCell::new(),
                 lease_keepers: Cell::default(),
                 peer_steps: RefCell::default(),
                 sessions: RefCell::default(),
@@ -584,6 +599,10 @@ impl OrchestratorSurface for Orchestrator {
 
 #[async_trait(?Send)]
 impl OrchestratorControl for Orchestrator {
+    fn halt(&self) {
+        self.stop_driving();
+    }
+
     fn lease_holder(&self) -> &str {
         &self.lease_holder
     }

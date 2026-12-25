@@ -324,6 +324,7 @@ export async function session(session) {
   // The digest of the execution profile is the command line's here, and the daemon must find the same.
   await cli(["triggers", "enroll", "--update", "fb-profile"]);
   await cli(["triggers", "enable", "fb-disabled"]);
+  write("due", workspace);
   const fourth = await serve(session);
   await fourth.call("triggers.get", { bindingId: "fb-disabled" });
   await fourth.call("triggers.get", { bindingId: "fb-profile" });

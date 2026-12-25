@@ -88,6 +88,22 @@ function logged(line) {
 const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
+/** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
+const STOPPED_TOGETHER = /^\S+ (ERROR agent\.update append failed|WARN {2}run stopped without writing to its log)/;
+
+/** `lines` with such lines, where they follow each other, in the order in which the log first names their runs. */
+function stoppedInOrder(lines) {
+  const runs = [...new Set(lines.map(({ fields }) => fields?.runId))];
+  const kind = ({ line }) => STOPPED_TOGETHER.exec(line ?? "")?.[1];
+  const groups = [];
+  for (const line of lines) {
+    const last = groups.at(-1);
+    if (last && kind(line) && kind(line) === kind(last[0])) last.push(line);
+    else groups.push([line]);
+  }
+  return groups.flatMap((group) => group.sort((a, b) => runs.indexOf(a.fields?.runId) - runs.indexOf(b.fields?.runId)));
+}
+
 /**
  * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
  * the daemon was writing that line, which is a matter of speed.
@@ -227,7 +243,7 @@ export function openSession(options) {
     const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
     beside.sort((a, b) => said(a).localeCompare(said(b)));
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
-    const rest = stderr.filter((line) => !isBeside(line)).map(logged);
+    const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
   /** When which hook was no longer to be trusted, by a daemon's client or by the command line. */
@@ -438,10 +454,13 @@ function connect(options) {
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
-          // The number of a run's last event is read before its state: the answer that first says it has ended
-          // may be one short.
+          // The number of a run's last event is read before its state and before its events: the answer that first
+          // says it has ended, or that first has the event waited for, may be one short.
           const ended = !over && ENDED.has(answer.result.run?.status);
-          const last = ended ? await daemon.call(method, params, { quiet: true }) : answer;
+          const { lastSeq, events } = answer.result ?? {};
+          const short =
+            !over && Number.isInteger(lastSeq) && Array.isArray(events) && events.some(({ seq }) => seq > lastSeq);
+          const last = ended || short ? await daemon.call(method, params, { quiet: true }) : answer;
           record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : last);
           return last;
         }

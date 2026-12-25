@@ -280,7 +280,7 @@ async function conversation(daemon, agents, seed) {
   /** What `name` is told next: its prompt, whose ids and texts are the daemon's. */
   async function prompted(name) {
     const told = await agents.prompt(name);
-    notes[name] ??= new RegExp(`/\\S+/${name}\\.md`).exec(told.prompt.join("\n"))[0];
+    notes[name] ??= /^- \*\*note\*\* at `(.+)`$/m.exec(told.prompt.join("\n"))[1];
     say(name, "is told", told);
   }
   /** End the turn of `name`. It is then told of what waits for it, or its step is over. */
@@ -329,9 +329,7 @@ async function conversation(daemon, agents, seed) {
   }
   for (const name of NAMES) while (working.has(name)) await finish(name);
   for (const name of Object.keys(answers)) say(name, "was let go on", await answers[name]);
-  // The branches that waited for a person were paused, and so their parent is until someone resumes it.
-  await until("runs.get", { runId }, ({ run }) => run.status === "waiting", 20_000);
-  await must("runs.resume", { runId });
+  // The branches that waited for a person have gone on, and their parent does so by itself (#2599).
   await until("runs.get", { runId }, ({ run }) => run.status === "succeeded", 20_000);
   await steps();
   await call("peers.messages.list", { runId, limit: 200 });

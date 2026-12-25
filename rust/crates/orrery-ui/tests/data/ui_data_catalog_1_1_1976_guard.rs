@@ -145,6 +145,10 @@ fn reads_one_workflow_once_for_its_nodes_and_its_edges_and_answers_the_top_level
         let answered = f.query(owner, data).await;
         assert_eq!(answered.calls, [("workflows.get".to_owned(), json!({ "id": "gated" }))]);
         let results = to_value(&answered.results);
+        // Whose nodes these are (#2253), once and from the workflow read; an edge needs no address.
+        let subject = json!({ "idKind": "workflow", "id": "gated" });
+        assert_eq!(results["nodes"]["rows"]["subject"], subject);
+        assert_eq!(results["edges"]["rows"].get("subject"), None);
         let nodes = json!([
             { "node": "s", "type": "start" },
             { "node": "gate", "type": "gate", "name": "Ship it" },

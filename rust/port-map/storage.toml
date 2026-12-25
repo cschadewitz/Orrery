@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/protocol/src/first-run-fence.ts"
 state = "ported"
-blob = "cccb0d81f52c1dc2820ebf720954fe3565653894"
+blob = "c364c66b28a43209bdb241e14f4e4f05378f188b"
 rust = ["rust/crates/orrery-protocol/src/first_run_fence.rs"]
 
 [[source]]
@@ -26,8 +26,8 @@ rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 [[source]]
 ts = "packages/store/src/file-lock.ts"
 state = "ported"
-blob = "75a39d83bc4ee7bf0ba2cad302291e7eaaf4c829"
-rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/identity.rs"]
+blob = "76caaa403373e69bdba9cc9556138fc8732e0d4c"
+rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/file_lock/claim.rs", "rust/crates/orrery-sys/src/identity.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
@@ -155,7 +155,7 @@ rust = ["rust/crates/orrery-store-format/src/store_format_lock.rs"]
 [[source]]
 ts = "packages/store/src/store-format.ts"
 state = "ported"
-blob = "1d3c374cafe34c4fb8eed11640dbf1bdf4488856"
+blob = "cb00f4845b0df43eb8f9f3d0e24d0f20c5135dbf"
 rust = ["rust/crates/orrery-store-format/src/store_format.rs", "rust/crates/orrery-store-format/src/store_format_switch.rs"]
 
 [[source]]
@@ -174,7 +174,7 @@ note = "The backup's restore is only for the command line."
 [[source]]
 ts = "packages/store/src/workspace-identity.ts"
 state = "ported"
-blob = "18349fb9b55b9b99ac60b8a7ece3e034df1e07fa"
+blob = "c4e0b09714529e5875586bc96921851690fc7ba9"
 rust = ["rust/crates/orrery-store/src/workspace_identity.rs"]
 
 [[test]]
@@ -188,6 +188,12 @@ ts = "packages/protocol/test/fence-ports.test.ts"
 state = "not-needed"
 blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
 note = "tests the TypeScript tests' own port fixture; first_run_fence_tests picks quiet ports itself"
+
+[[test]]
+ts = "packages/protocol/test/first-run-fence-device.test.ts"
+state = "ported"
+blob = "e3a286de399fb24b0b1282431ef6a0e570984f42"
+rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
 
 [[test]]
 ts = "packages/protocol/test/first-run-fence-volume.test.ts"
@@ -228,13 +234,13 @@ rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 [[test]]
 ts = "packages/store/test/file-lock-recovery.test.ts"
 state = "ported"
-blob = "afacb803b1c85f71a7d1bf62b64a9598a8ac7503"
+blob = "2ad91f4c9ff51d57093e61b339daf755f5f346b8"
 rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-sharing.test.ts"
 state = "ported"
-blob = "724e8cc29266e10bca87c014d7bb28237b87719b"
+blob = "f4ede0cb21d8e4e2d0aa051389c52a99fa6b42ab"
 rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]

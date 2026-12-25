@@ -22,12 +22,13 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, OrreryError, Result};
 use orrery_js::{date, number, string};
-use orrery_protocol::agent_ui_catalog::{UiDataShape, UiShapeDefinition};
+use orrery_protocol::agent_ui_catalog::{UiDataShape, UiFieldType, UiShapeDefinition};
 use orrery_protocol::agent_ui_limits::{UiTimeWindow, UiWindow};
 use orrery_protocol::{
     AGENTS_LIST_METHOD, CLAIMS_LIST_METHOD, DEPENDENCIES_LIST_METHOD, DISPLAY_STATUSES, INPUTS_LIST_METHOD,
     ITEMS_LIST_METHOD, PLANS_LIST_METHOD, RUNS_GET_METHOD, RUNS_LIST_METHOD, SCHEDULE_GET_METHOD, UiCellValue,
-    UiGroupsData, UiRecordData, UiRow, UiRowsData, WORKFLOWS_GET_METHOD, WORKFLOWS_LIST_METHOD, ui_data_source,
+    UiGroupsData, UiRecordData, UiRow, UiRowsData, UiSubject, WORKFLOWS_GET_METHOD, WORKFLOWS_LIST_METHOD,
+    ui_data_source,
 };
 
 use super::project::{project_row, result_fields, typed_cell, value_at};
@@ -67,6 +68,19 @@ fn count_of(result: &Json, key: &str, fallback: usize) -> i64 {
         .map_or(fallback as i64, |count| count as i64)
 }
 
+/// The one object the rows of `result` belong to, where the catalog says a source has one.
+fn subject_of(shape: &UiShapeDefinition, result: &Json) -> Option<UiSubject> {
+    let id_at = |path| match typed_cell(UiFieldType::Id, value_at(result, path), None)? {
+        UiCellValue::Id(cell) => Some(cell.id),
+        _ => None,
+    };
+    let subject = shape.subject?;
+    Some(UiSubject {
+        workflow_id: subject.workflow_from.and_then(id_at),
+        ..UiSubject::new(subject.id_kind.as_str().to_owned(), id_at(subject.from)?)
+    })
+}
+
 /// `models` through the rows shape of `source`: at most `limit` of them, and how many there were.
 fn rows_of(source: &str, models: &[Json], limit: i64, total: i64) -> Result<UiRowsData> {
     let shape = shape_of(source, UiDataShape::Rows)?;
@@ -78,6 +92,7 @@ fn rows_of(source: &str, models: &[Json], limit: i64, total: i64) -> Result<UiRo
         .collect();
     Ok(UiRowsData {
         fields: result_fields(shape),
+        subject: None,
         total,
         truncated: total > items.len() as i64,
         items,
@@ -107,8 +122,10 @@ impl UiDataResolver for ListResolver {
             Some(key) => count_of(&result, key, models.len()),
             None => models.len() as i64,
         };
+        let mut rows = rows_of(self.source, models, limit, total)?;
+        rows.subject = subject_of(shape_of(self.source, UiDataShape::Rows)?, &result);
         Ok(UiDataAnswer {
-            rows: Some(rows_of(self.source, models, limit, total)?),
+            rows: Some(rows),
             record: None,
             groups: None,
             as_of: as_of_of(&result, env),
@@ -475,6 +492,7 @@ impl UiDataResolver for RunsCountByTime {
         Ok(UiDataAnswer {
             rows: Some(UiRowsData {
                 fields: result_fields(shape),
+                subject: None,
                 total: answered,
                 truncated: !scanned.whole || (items.len() as i64) < answered,
                 items,

@@ -266,6 +266,9 @@ export async function session({ start: serve, workspace, home, record }) {
   await daemon.stop();
   logsOf(home).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines)));
   rmSync(join(home, "claude-logs"), { recursive: true });
+  // The Agent SDK removes the folder in which a spare Claude Code waited. On Windows it cannot while a program stands in
+  // it, and does not come back, so whether one stays is a matter of speed.
+  if (process.platform === "win32") rmSync(join(home, ".claude", "spares"), { recursive: true, force: true });
   // Git notes the second in which it made each branch.
   rmSync(join(workspace, ".git"), { recursive: true });
 }

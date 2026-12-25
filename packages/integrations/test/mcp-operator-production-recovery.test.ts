@@ -249,9 +249,9 @@ describe.each(transports)("compiled production recovery via %s", (transport) => 
     await refused(peer, "continue_run", params, "AGENT_TRANSPORT");
     expect(proxy.count()).toBe(1);
     const first = resolved(OperatorMutationContracts["operator.continueRun"].result.parse(proxy.dropped()));
-    // Random SIGKILL can leave an empty journal mutex, which production correctly
-    // refuses to break. Select the supported dead-owner boundary without waiting
-    // for workflow settlement or changing any journal/recovery implementation.
+    // Kill the daemon while it certainly holds the journal's lock, so the restart has a dead
+    // owner to recover from, without waiting for workflow settlement or changing any
+    // journal/recovery implementation.
     await crash.arm(join(f.dir, "state/runs", `${runId}.jsonl.lock`));
     const observation = f
       .rpc("operator.continuation", { target: originalPeer.target, continuationId: first.result.continuationId })

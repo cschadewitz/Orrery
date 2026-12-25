@@ -204,6 +204,8 @@ const AGENTS = {
 };
 
 export const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
+/** A run that stands where it stopped, because whoever began it may no longer go on with it (#2597). */
+export const stopped = ({ run }) => run.status === "stale";
 
 const askFor = (calls) => calls.map((ask) => ({ ask }));
 
@@ -298,8 +300,8 @@ export function player(daemon, called = "permissions") {
     return (await must("runs.admit", { workflowId: "asks", vars: { by, play }, idempotencyKey }, { as })).runId;
   };
   /** Wait for the end of the run, and record what became of it. */
-  const finish = async (runId, name) => {
-    await until("runs.get", { runId }, settled);
+  const finish = async (runId, name, over = settled) => {
+    await until("runs.get", { runId }, over);
     // Not `runs.events`: where the notes of what was allowed fall is not fixed, and the file is compared without it.
     const did = existsSync(answers(name)) ? JSON.parse(readFileSync(answers(name), "utf8")) : "nothing";
     record(`what ${name} was answered`, did);

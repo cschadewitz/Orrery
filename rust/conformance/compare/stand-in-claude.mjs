@@ -108,6 +108,7 @@ export const told = (lines) => {
       for (const name of KNOWN) delete entry.env[name];
       entry.env.ORRERY_INCUBATING = entry.env.ORRERY_INCUBATING?.replace(/,?rust-daemon/, "");
     }
+    if (entry.sigterm) entry.sigterm = "its process id";
     const id = entry.in?.type === "control_request" && entry.in.request_id;
     if (id) ids.set(id, `request ${ids.size + 1}`);
     if (id) entry.in.request_id = ids.get(id);
