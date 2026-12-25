@@ -11,6 +11,7 @@ use orrery_model::{
     DecisionResolved, DecisionSource, DecisionSourceAgent, DecisionSourceArtifact, EndNode, GateNode, GateOption,
     NodeDef, RunOutcome, StepResult, StepStatus, VarsSet,
 };
+use orrery_plan::resolve_matrix_choice;
 use orrery_run::human_input::{AskHumanInput, HumanInputKind, ask_human_input};
 use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 
@@ -18,7 +19,6 @@ use super::agent_step::{AgentTurnOutcome, AgentTurnSpec, run_agent_turn};
 use super::artifact_field::artifact_field_get;
 use super::seams::StepSeams;
 use super::{node_vars, wrong_node};
-use crate::pending::resolve_matrix_choice;
 
 pub struct StartExecutor;
 
@@ -174,8 +174,8 @@ async fn resolve_choice(ctx: &Rc<dyn StepContext>, node: &DecisionNode) -> Resul
         DecisionSource::Matrix(source) => {
             let chosen = resolve_matrix_choice(&**ctx, &source.artifact, source.decision.as_deref()).await?;
             Ok(Produced {
+                source: chosen.source(),
                 raw: JsValue::string(chosen.choice),
-                source: format!("matrix:{}:{}", chosen.key, chosen.decided_by),
             })
         }
     }
