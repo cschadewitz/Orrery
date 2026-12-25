@@ -15,7 +15,7 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
-mod dispatch;
+pub(crate) mod dispatch;
 mod routes;
 
 use std::cell::RefCell;
@@ -28,10 +28,11 @@ use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{security_error, validate_deployment};
 use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
-use orrery_protocol::HelloResultIdentity;
+use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
 use crate::methods::{MethodSources, methods_for};
+use crate::socket::{SocketEndpoint, SocketOptions};
 
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
@@ -124,6 +125,7 @@ pub struct DashboardLan {
 /// What `close` has to stop.
 struct Running {
     server: HttpServer,
+    sockets: Vec<Rc<SocketEndpoint>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -147,6 +149,10 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
+    // An open socket is not one of the server's connections any more.
+    for socket in &running.sockets {
+        socket.close().await;
+    }
     running.server.close().await;
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
@@ -245,24 +251,39 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
 
+    let ctx = MethodContext::default();
+    let endpoint = |gate: &Rc<TransportGate>| {
+        let source = sources.source.clone()?;
+        Some(SocketEndpoint::new(SocketOptions {
+            methods: methods.clone(),
+            ctx: ctx.clone(),
+            source,
+            gate: gate.clone(),
+            authorizer: authorizer.clone(),
+            batch_ms: options.batch_ms,
+        }))
+    };
     let routes = Rc::new(Routes {
-        methods,
-        ctx: MethodContext::default(),
-        authorizer,
+        methods: methods.clone(),
+        ctx: ctx.clone(),
+        authorizer: authorizer.clone(),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
-    let server = HttpServer::serve(acceptor, routes.handler(gate, Listener::Main));
+    let url = format!("http://{host}:{port}");
+    let socket = endpoint(&gate);
+    let server = HttpServer::serve(acceptor, routes.handler(gate, Listener::Main, socket.clone()));
 
     Ok(DaemonHandle {
-        url: format!("http://{host}:{port}"),
+        socket_url: socket.is_some().then(|| socket_url_for(&url)),
+        url,
         host,
         port,
-        socket_url: None,
         ingress_socket: None,
         dashboard_lan: None,
         running: Rc::new(Running {
             server,
+            sockets: socket.into_iter().collect(),
             pending,
             closed: RefCell::new(None),
         }),

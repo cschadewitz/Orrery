@@ -1,8 +1,5 @@
 //! Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the fixed bounds of the hook contract.
 
-/// The most characters of one tool body in the run log (`TOOL_BODY_MAX_CHARS`).
-const TOOL_BODY_MAX_CHARS: usize = 2_000;
-
 #[derive(Debug, Clone, Copy)]
 pub struct HookLimits {
     /// The most characters of one text field in an envelope; the run log's bound for a tool body.
@@ -31,20 +28,21 @@ pub struct HookLimits {
     pub id_chars: usize,
 }
 
+/// The generated bounds, as sizes.
 pub const HOOK_LIMITS: HookLimits = HookLimits {
-    text_chars: TOOL_BODY_MAX_CHARS,
-    envelope_bytes: 64 * 1024,
-    envelope_full_bytes: 1024 * 1024,
-    stdout_bytes: 64 * 1024,
-    response_bytes: 64 * 1024,
-    stderr_chars: 2_000,
-    reason_chars: 2_000,
-    context_bytes: 4 * 1024,
-    note_chars: 500,
-    hooks_per_gate: 8,
-    match_pattern_chars: 256,
-    match_list_entries: 64,
-    id_chars: 64,
+    text_chars: crate::HOOK_LIMITS.text_chars as usize,
+    envelope_bytes: crate::HOOK_LIMITS.envelope_bytes as usize,
+    envelope_full_bytes: crate::HOOK_LIMITS.envelope_full_bytes as usize,
+    stdout_bytes: crate::HOOK_LIMITS.stdout_bytes as usize,
+    response_bytes: crate::HOOK_LIMITS.response_bytes as usize,
+    stderr_chars: crate::HOOK_LIMITS.stderr_chars as usize,
+    reason_chars: crate::HOOK_LIMITS.reason_chars as usize,
+    context_bytes: crate::HOOK_LIMITS.context_bytes as usize,
+    note_chars: crate::HOOK_LIMITS.note_chars as usize,
+    hooks_per_gate: crate::HOOK_LIMITS.hooks_per_gate as usize,
+    match_pattern_chars: crate::HOOK_LIMITS.match_pattern_chars as usize,
+    match_list_entries: crate::HOOK_LIMITS.match_list_entries as usize,
+    id_chars: crate::HOOK_LIMITS.id_chars as usize,
 };
 
 /// A timeout's default and most, in whole seconds.

@@ -2,6 +2,7 @@
 //! schemas, and where the socket is.
 
 use orrery_js::json::Value;
+use orrery_schema::Function;
 
 use crate::url_text::without_trailing_slashes;
 
@@ -21,4 +22,20 @@ pub fn since_has_a_run(params: &Value) -> bool {
     params.get("since").is_none() || params.get("runId").is_some()
 }
 
-pub const SINCE_NEEDS_A_RUN: &str = "'since' needs a 'runId': a cursor is a sequence number within one run";
+/// Refines `InputInvalidatedParamsSchema`.
+fn invalidates_its_own_run(params: &Value) -> bool {
+    params.get("runId") == params.get("target").and_then(|target| target.get("runId"))
+}
+
+pub static FUNCTIONS: &[Function] = &[
+    Function::is(
+        "protocol/src/subscriptions.ts#InputInvalidatedParamsSchema",
+        "b61a1678b36b3c00",
+        invalidates_its_own_run,
+    ),
+    Function::is(
+        "protocol/src/subscriptions.ts#SubscribeParamsSchema",
+        "b0964336a464948a",
+        since_has_a_run,
+    ),
+];

@@ -21,11 +21,12 @@ orrery-base.workspace = true
 orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-protocol.workspace = true
 orrery-schema.workspace = true
-orrery-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+orrery-sys.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

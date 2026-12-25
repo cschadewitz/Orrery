@@ -34,6 +34,12 @@ pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_erro
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;
+pub mod admission_retry;
+pub mod inputs;
+pub mod maintenance;
+pub mod refinements;
+pub mod request_submission;
+pub mod revision_input;
 pub use operator_tools::*;
 pub use session_tools::*;
 pub use status::{RunDisplayContext, WaitKind, display_status_for_run, display_status_for_step, wait_kind};

@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1111,3 +1112,66 @@ pub struct UiReadSpecSpec {
     pub major: i64,
     pub minor: i64,
 }
+
+/// `StackOwn`
+pub static STACK_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1419);
+/// `GridOwn`
+pub static GRID_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1421);
+/// `SectionOwn`
+pub static SECTION_OWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1423);
+/// `NoteNodeSchema`
+pub static NOTE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1425);
+/// `StatNodeSchema`
+pub static STAT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1427);
+/// `StatusCountsNodeSchema`
+pub static STATUS_COUNTS_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1429);
+/// `BarListNodeSchema`
+pub static BAR_LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1431);
+/// `TableNodeSchema`
+pub static TABLE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1433);
+/// `ListNodeSchema`
+pub static LIST_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1435);
+/// `KeyValueNodeSchema`
+pub static KEY_VALUE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1437);
+/// `TimelineNodeSchema`
+pub static TIMELINE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1439);
+/// `WorkflowGraphNodeSchema`
+pub static WORKFLOW_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1441);
+/// `DependencyGraphNodeSchema`
+pub static DEPENDENCY_GRAPH_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1443);
+/// `PlaceholderNodeSchema`
+pub static PLACEHOLDER_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1446);
+/// `UiNodeSchema`
+pub static UI_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1447);
+/// `UiReadNodeSchema`
+pub static UI_READ_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1448);
+/// `UiBindingSchema`
+pub static UI_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1451);
+/// `UiViewSpecSchema`
+pub static UI_VIEW_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1456);
+/// `UiReadSpecSchema`
+pub static UI_READ_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1457);
+/// `UiSpecIssueCodeSchema`
+pub static UI_SPEC_ISSUE_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1458);
+/// `UiSpecIssueSchema`
+pub static UI_SPEC_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1461);
+orrery_schema::parsed!(StackOwn, STACK_OWN_SCHEMA);
+orrery_schema::parsed!(GridOwn, GRID_OWN_SCHEMA);
+orrery_schema::parsed!(SectionOwn, SECTION_OWN_SCHEMA);
+orrery_schema::parsed!(UiNoteNode, NOTE_NODE_SCHEMA);
+orrery_schema::parsed!(UiStatNode, STAT_NODE_SCHEMA);
+orrery_schema::parsed!(UiStatusCountsNode, STATUS_COUNTS_NODE_SCHEMA);
+orrery_schema::parsed!(UiBarListNode, BAR_LIST_NODE_SCHEMA);
+orrery_schema::parsed!(UiTableNode, TABLE_NODE_SCHEMA);
+orrery_schema::parsed!(UiListNode, LIST_NODE_SCHEMA);
+orrery_schema::parsed!(UiKeyValueNode, KEY_VALUE_NODE_SCHEMA);
+orrery_schema::parsed!(UiTimelineNode, TIMELINE_NODE_SCHEMA);
+orrery_schema::parsed!(UiWorkflowGraphNode, WORKFLOW_GRAPH_NODE_SCHEMA);
+orrery_schema::parsed!(UiDependencyGraphNode, DEPENDENCY_GRAPH_NODE_SCHEMA);
+orrery_schema::parsed!(UiPlaceholderNode, PLACEHOLDER_NODE_SCHEMA);
+orrery_schema::parsed!(UiNode, UI_NODE_SCHEMA);
+orrery_schema::parsed!(UiReadNode, UI_READ_NODE_SCHEMA);
+orrery_schema::parsed!(UiBinding, UI_BINDING_SCHEMA);
+orrery_schema::parsed!(UiViewSpec, UI_VIEW_SPEC_SCHEMA);
+orrery_schema::parsed!(UiReadSpec, UI_READ_SPEC_SCHEMA);
+orrery_schema::parsed!(UiSpecIssueRead, UI_SPEC_ISSUE_SCHEMA);

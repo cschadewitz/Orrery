@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/update-window.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -108,3 +109,17 @@ orrery_schema::string_enum! {
         Validated = "validated",
     }
 }
+
+/// `uuid`
+pub static UUID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2530);
+/// `digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2531);
+/// `AnchorSchema`
+pub static ANCHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2532);
+/// `UpdateWindowStateSchema`
+pub static UPDATE_WINDOW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2537);
+/// `EnrollmentSchema`
+pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2538);
+orrery_schema::parsed!(Anchor, ANCHOR_SCHEMA);
+orrery_schema::parsed!(UpdateWindowState, UPDATE_WINDOW_STATE_SCHEMA);
+orrery_schema::parsed!(Enrollment, ENROLLMENT_SCHEMA);

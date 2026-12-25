@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 /// A compiled pattern. There is no `lastIndex`: `test` and `exec` always start where they are told.
+#[derive(Clone)]
 pub struct RegExp {
     source: String,
     flags: String,

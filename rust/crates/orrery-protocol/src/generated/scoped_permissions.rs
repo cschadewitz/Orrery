@@ -1,5 +1,7 @@
 //! Generated from packages/protocol/src/scoped-permissions.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -444,3 +446,32 @@ orrery_schema::string_enum! {
         Deny = "deny",
     }
 }
+
+/// `ref`
+pub static REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2453);
+/// `observation`
+pub static OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2456);
+/// `GuardDecisionViewSchema`
+pub static GUARD_DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2476);
+/// `ScopedPermissionScopeSchema`
+pub static SCOPED_PERMISSION_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2477);
+/// `handle`
+pub static HANDLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2478);
+/// `outcome`
+pub static OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2479);
+/// `SCOPED_PERMISSION_CONTRACTS`
+pub static SCOPED_PERMISSION_CONTRACTS: SchemaTable = SchemaTable::new(&[
+    ("scopedPermissions.review/params", &super::GRAPH, 2480),
+    ("scopedPermissions.review/result", &super::GRAPH, 2486),
+    ("scopedPermissions.choose/params", &super::GRAPH, 2488),
+    ("scopedPermissions.choose/result", &super::GRAPH, 2489),
+    ("scopedPermissions.inspect/params", &super::GRAPH, 2478),
+    ("scopedPermissions.inspect/result", &super::GRAPH, 2490),
+    ("scopedPermissions.cancel/params", &super::GRAPH, 2478),
+    ("scopedPermissions.cancel/result", &super::GRAPH, 2492),
+]);
+orrery_schema::parsed!(Ref, REF_SCHEMA);
+orrery_schema::parsed!(Observation, OBSERVATION_SCHEMA);
+orrery_schema::parsed!(GuardDecisionView, GUARD_DECISION_VIEW_SCHEMA);
+orrery_schema::parsed!(ScopedPermissionScope, SCOPED_PERMISSION_SCOPE_SCHEMA);
+orrery_schema::parsed!(Handle, HANDLE_SCHEMA);

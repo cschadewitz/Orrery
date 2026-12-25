@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/workflow.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1550,3 +1551,71 @@ orrery_schema::string_enum! {
         Any = "any",
     }
 }
+
+/// `ConditionSchema`
+pub static CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1638);
+/// `hookListField`
+pub static HOOK_LIST_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1640);
+/// `NodeBaseSchema`
+pub static NODE_BASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1641);
+/// `StartNodeSchema`
+pub static START_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1643);
+/// `EndNodeSchema`
+pub static END_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1645);
+/// `CompletionPolicySchema`
+pub static COMPLETION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1650);
+/// `StepLimitsSchema`
+pub static STEP_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1651);
+/// `AgentNodeSchema`
+pub static AGENT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1672);
+/// `DecisionSourceSchema`
+pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1684);
+/// `DecisionNodeSchema`
+pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1687);
+/// `GateNodeSchema`
+pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1691);
+/// `SetNodeSchema`
+pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1693);
+/// `EdgeSchema`
+pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1694);
+/// `SubworkflowRefSchema`
+pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1695);
+/// `LoopNodeSchema`
+pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1696);
+/// `ParallelNodeSchema`
+pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
+/// `SubworkflowNodeSchema`
+pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1699);
+/// `CustomNodeSchema`
+pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1702);
+/// `NodeDefSchema`
+pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1703);
+/// `WorkflowGraphSchema`
+pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1704);
+/// `WorkflowCapabilityScopeSchema`
+pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
+/// `WorkflowUsageLimitsSchema`
+pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1706);
+/// `WorkflowDefinitionSchema`
+pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1707);
+orrery_schema::parsed!(NodeBase, NODE_BASE_SCHEMA);
+orrery_schema::parsed!(StartNode, START_NODE_SCHEMA);
+orrery_schema::parsed!(EndNode, END_NODE_SCHEMA);
+orrery_schema::parsed!(CompletionPolicy, COMPLETION_POLICY_SCHEMA);
+orrery_schema::parsed!(StepLimits, STEP_LIMITS_SCHEMA);
+orrery_schema::parsed!(AgentNode, AGENT_NODE_SCHEMA);
+orrery_schema::parsed!(DecisionSource, DECISION_SOURCE_SCHEMA);
+orrery_schema::parsed!(DecisionNode, DECISION_NODE_SCHEMA);
+orrery_schema::parsed!(GateNode, GATE_NODE_SCHEMA);
+orrery_schema::parsed!(SetNode, SET_NODE_SCHEMA);
+orrery_schema::parsed!(Edge, EDGE_SCHEMA);
+orrery_schema::parsed!(SubworkflowRef, SUBWORKFLOW_REF_SCHEMA);
+orrery_schema::parsed!(LoopNode, LOOP_NODE_SCHEMA);
+orrery_schema::parsed!(ParallelNode, PARALLEL_NODE_SCHEMA);
+orrery_schema::parsed!(SubworkflowNode, SUBWORKFLOW_NODE_SCHEMA);
+orrery_schema::parsed!(CustomNode, CUSTOM_NODE_SCHEMA);
+orrery_schema::parsed!(NodeDef, NODE_DEF_SCHEMA);
+orrery_schema::parsed!(WorkflowGraph, WORKFLOW_GRAPH_SCHEMA);
+orrery_schema::parsed!(WorkflowCapabilityScope, WORKFLOW_CAPABILITY_SCOPE_SCHEMA);
+orrery_schema::parsed!(WorkflowUsageLimits, WORKFLOW_USAGE_LIMITS_SCHEMA);
+orrery_schema::parsed!(WorkflowDefinition, WORKFLOW_DEFINITION_SCHEMA);

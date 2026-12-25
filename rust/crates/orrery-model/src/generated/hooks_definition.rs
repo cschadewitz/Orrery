@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/hooks/definition.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -189,3 +190,19 @@ orrery_schema::string_enum! {
         Required = "required",
     }
 }
+
+/// `word`
+pub static WORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1217);
+/// `HookShellSchema`
+pub static HOOK_SHELL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1218);
+/// `HookCommandHandlerSchema`
+pub static HOOK_COMMAND_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1225);
+/// `HookHttpHandlerSchema`
+pub static HOOK_HTTP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1233);
+/// `HookIdSchema`
+pub static HOOK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1234);
+/// `HookDefinitionSchema`
+pub static HOOK_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1246);
+orrery_schema::parsed!(HookCommandHandler, HOOK_COMMAND_HANDLER_SCHEMA);
+orrery_schema::parsed!(HookHttpHandler, HOOK_HTTP_HANDLER_SCHEMA);
+orrery_schema::parsed!(HookDefinition, HOOK_DEFINITION_SCHEMA);

@@ -1,0 +1,14 @@
+{"names":{},"functions":{}}
+{"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":500}]}
+{"k":"number","checks":[{"c":"int"},{"c":"gte","n":1},{"c":"lte","n":20}]}
+{"k":"optional","of":2,"oi":"optional","oo":1}
+{"k":"object","shape":[["query",1],["limit",3]],"strict":1}
+{"k":"string","checks":[{"c":"trim"},{"c":"min","n":1},{"c":"max","n":80}]}
+{"k":"string","checks":[{"c":"max","n":300}]}
+{"k":"optional","of":6,"oi":"optional","oo":1}
+{"k":"object","shape":[["label",5],["line",7]],"strict":1}
+{"k":"string","checks":[{"c":"trim"},{"c":"min","n":1},{"c":"max","n":1000}]}
+{"k":"string","checks":[{"c":"max","n":500}]}
+{"k":"optional","of":10,"oi":"optional","oo":1}
+{"k":"optional","of":[0,2109],"oi":"optional","oo":1}
+{"k":"object","shape":[["kind",[0,2088]],["text",9],["why",11],["topic",12]],"strict":1}

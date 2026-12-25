@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/config.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1081,3 +1082,18 @@ impl Default for OrreryConfigCoordinatorMandates {
         }
     }
 }
+
+/// `ExperimentalOptInsSchema`
+pub static EXPERIMENTAL_OPT_INS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1382);
+/// `WorkspaceProviderConfigSchema`
+pub static WORKSPACE_PROVIDER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1393);
+/// `MobilePushConfigSchema`
+pub static MOBILE_PUSH_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1403);
+/// `HumanInputConfigSchema`
+pub static HUMAN_INPUT_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1410);
+/// `OrreryConfigSchema`
+pub static ORRERY_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1520);
+orrery_schema::parsed!(WorkspaceProviderConfig, WORKSPACE_PROVIDER_CONFIG_SCHEMA);
+orrery_schema::parsed!(MobilePushConfig, MOBILE_PUSH_CONFIG_SCHEMA);
+orrery_schema::parsed!(HumanInputConfig, HUMAN_INPUT_CONFIG_SCHEMA);
+orrery_schema::parsed!(OrreryConfig, ORRERY_CONFIG_SCHEMA);

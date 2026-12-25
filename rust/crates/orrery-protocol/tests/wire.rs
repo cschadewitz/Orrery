@@ -4,8 +4,8 @@ use orrery_js::json::{self, Value};
 use orrery_model::{RunOutcome, RunStatus, StepStatus};
 use orrery_protocol::version::ProtocolVersion;
 use orrery_protocol::{
-    CLIENT_PROTOCOL, CLIENT_PROTOCOL_WINDOW, DaemonCapability, Deployment, PREVIOUS_PROTOCOL, PROTOCOL_VERSION,
-    PROTOCOL_WINDOW, ProtocolFault, ProtocolOnlyErrorCode, ProtocolWindow, RunDisplayContext, WaitKind,
+    CLIENT_PROTOCOL, CLIENT_PROTOCOL_WINDOW, DaemonCapability, Deployment, HELLO_PARAMS_SCHEMA, HELLO_RESULT_SCHEMA, PREVIOUS_PROTOCOL, PROTOCOL_VERSION,
+    PROTOCOL_WINDOW, ProtocolFault, ProtocolOnlyErrorCode, ProtocolWindow, RunDisplayContext, SUBSCRIBE_PARAMS_SCHEMA, WaitKind,
     announced_capabilities, daemon_relation, deployment_for_reader, describe_protocol_refusal, display_status_for_run,
     display_status_for_step, event_type_readable, hello_offer, is_compatible, negotiate_protocol, parse_message,
     protocol_error, socket_url_for, wait_kind, window_of, without_trailing_slashes,
@@ -201,18 +201,17 @@ fn makes_service_urls() {
 }
 
 #[test]
-fn preprocesses_a_hello_result() {
-    use orrery_protocol::handshake::known_capabilities;
-    use orrery_protocol::legacy_wire::reading_legacy_version;
-    for case in load("protocol/wire.hello-result").cases() {
-        let answer: Value = case.answer.output();
-        let Some(expected) = answer.get("data") else { continue };
-        let mut read = reading_legacy_version(case.input());
-        read["capabilities"] = known_capabilities(read["capabilities"].take());
-        for key in ["orreryVersion", "orcaVersion", "capabilities"] {
-            assert_eq!(read.get(key), expected.get(key), "{}: {key}", case.name);
-        }
+fn parses_the_handshake_and_a_subscription() {
+    for (vectors, schema) in [
+        ("protocol/wire.hello-params", &HELLO_PARAMS_SCHEMA),
+        ("protocol/wire.subscribe-params", &SUBSCRIBE_PARAMS_SCHEMA),
+        ("protocol/wire.hello-result", &HELLO_RESULT_SCHEMA),
+    ] {
+        load(vectors).check(|case| {
+            Answer::json(&match schema.safe_parse(&case.input()) {
+                Ok(data) => json!({ "data": data }),
+                Err(error) => json!({ "issues": error.issues }),
+            })
+        });
     }
-    let kept = known_capabilities(json!([1, "nope", "runs.read"]));
-    assert_eq!(json::stringify(&kept), r#"[1,"runs.read"]"#);
 }
