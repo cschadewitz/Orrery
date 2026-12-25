@@ -47,7 +47,7 @@ const faces = [
     "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688",
     "Orrery Proof Supplement",
     "400",
-    [0x23f8, 0x2442, 0x25ce, 0x2709],
+    [0x23f8, 0x2442, 0x25ce, 0x2709, 0x2761],
   ],
 ];
 const supplementOnly = faces.find((face) => face[4])[4];

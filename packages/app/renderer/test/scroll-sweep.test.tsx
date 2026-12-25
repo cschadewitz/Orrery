@@ -29,6 +29,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SURFACES } from "../src/chrome/surfaces.js";
 import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
+import { installMemory } from "./fixtures-memory.js";
 import { installViews } from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
@@ -53,6 +54,8 @@ beforeEach(() => {
   /* A daemon that keeps views (#1971), so the rail has every surface in `SURFACES` and the
      Views surface has a view open: its frame's body is the region that has to scroll. */
   installViews(fake);
+  /* And that keeps memory (#1407), with a note open beside the list of them. */
+  installMemory(fake);
   h = harness();
   teardown.push(h.dispose);
 });

@@ -123,6 +123,7 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
+import { memoryBindingHandlers, type MemoryClient } from "../../src/main/memory-binding.js";
 import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
@@ -204,6 +205,11 @@ export type MethodName =
   | "risks.update"
   | "claims.release"
   | "memory.digest"
+  | "memory.list"
+  | "memory.add"
+  | "memory.supersede"
+  | "memory.unpin"
+  | "memory.forget"
   | "memory.accept"
   | "memory.reject"
   | "memory.undo"
@@ -305,6 +311,13 @@ export interface Handlers {
   "risks.update": (params: RisksUpdateParams) => Answer<RisksUpdateResult>;
   "claims.release": (params: Params<ClaimsReleaseParams> & { workItemId: string }) => Answer<ClaimsReleaseResult>;
   "memory.digest": (params: MemoryDigestParams) => Answer<MemoryDigestResult>;
+  "memory.list": (
+    params: import("@orrery/protocol").MemoryListParams,
+  ) => Answer<import("@orrery/protocol").MemoryListResult>;
+  "memory.add": (params: import("@orrery/protocol").MemoryAddParams) => Answer<MemoryEntryResult>;
+  "memory.supersede": (params: import("@orrery/protocol").MemorySupersedeParams) => Answer<MemoryEntryResult>;
+  "memory.unpin": (params: import("@orrery/protocol").MemoryUnpinParams) => Answer<MemoryEntryResult>;
+  "memory.forget": (params: import("@orrery/protocol").MemoryForgetParams) => Answer<MemoryForgetResult>;
   "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
   "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
@@ -1010,6 +1023,11 @@ const defaults: Handlers = {
   // Project memory (#1403, incubating): an empty digest and no notes to answer. Not in
   // `HELLO.methods`, so Attention shows no memory section unless a test lists the methods.
   "memory.digest": () => ok({ since: AS_OF, until: AS_OF, admitted: [], waiting: [], asOf: AS_OF }),
+  "memory.list": () => ok({ entries: [], asOf: AS_OF }),
+  "memory.add": () => err("MEMORY_INVALID", "this fake keeps no memory"),
+  "memory.supersede": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.unpin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.forget": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.accept": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.reject": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
@@ -1198,7 +1216,20 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
     coordinatorSend: daemonAct("coordinator.send"),
   } as unknown as UiClient;
-  const uiBound = uiBindingHandlers({
+  const memoryClient = {
+    memoryDigest: daemonRead("memory.digest"),
+    memoryList: daemonRead("memory.list"),
+    memoryAccept: daemonAct("memory.accept"),
+    memoryReject: daemonAct("memory.reject"),
+    memoryUndo: daemonAct("memory.undo"),
+    memoryPin: daemonAct("memory.pin"),
+    memoryDeclinePin: daemonAct("memory.declinePin"),
+    memoryAdd: daemonAct("memory.add"),
+    memorySupersede: daemonAct("memory.supersede"),
+    memoryUnpin: daemonAct("memory.unpin"),
+    memoryForget: daemonAct("memory.forget"),
+  } as unknown as MemoryClient;
+  const boundTo = {
     connection: () => {
       const target = bridge.daemonConnection?.read();
       return {
@@ -1208,8 +1239,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         ...uiMoved,
       };
     },
-    client: () => uiClient,
-  });
+  };
+  const uiBound = uiBindingHandlers({ ...boundTo, client: () => uiClient });
+  /* Project memory behind the same fence, the real module too (`main/memory-binding.ts`). */
+  const memoryBound = memoryBindingHandlers({ ...boundTo, client: () => memoryClient });
   /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
   const uiAnswer = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
     try {
@@ -1311,13 +1344,17 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     memory: {
-      digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,
-      accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
-      reject: (params) => call("memory.reject", params) as Promise<BridgeResult<MemoryForgetResult>>,
-      undo: (params) => call("memory.undo", params) as Promise<BridgeResult<MemoryForgetResult>>,
-      pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
-      declinePin: (params) =>
-        call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+      digest: (params) => uiAnswer(() => memoryBound.digest(params)),
+      accept: (params) => uiAct("memory.accept", params, memoryBound.accept),
+      reject: (params) => uiAct("memory.reject", params, memoryBound.reject),
+      undo: (params) => uiAct("memory.undo", params, memoryBound.undo),
+      pin: (params) => uiAct("memory.pin", params, memoryBound.pin),
+      declinePin: (params) => uiAct("memory.declinePin", params, memoryBound.declinePin),
+      list: (params) => uiAnswer(() => memoryBound.list(params)),
+      add: (params) => uiAct("memory.add", params, memoryBound.add),
+      supersede: (params) => uiAct("memory.supersede", params, memoryBound.supersede),
+      unpin: (params) => uiAct("memory.unpin", params, memoryBound.unpin),
+      forget: (params) => uiAct("memory.forget", params, memoryBound.forget),
     },
     peers: {
       participants: (params) =>

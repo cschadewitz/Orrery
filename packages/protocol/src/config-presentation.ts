@@ -33,6 +33,7 @@ export type ConfigPresentationGroup =
   | "planning"
   | "roles"
   | "rule-review"
+  | "memory"
   | "internals";
 
 export interface ConfigFieldPresentation {
@@ -66,6 +67,7 @@ export const CONFIG_PRESENTATION_GROUPS: Readonly<Record<ConfigPresentationGroup
   planning: { label: "Planning policy" },
   roles: { label: "Role overrides" },
   "rule-review": { label: "Rule review" },
+  memory: { label: "Project memory" },
   internals: { label: "Internals" },
 };
 
@@ -231,7 +233,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].diagnostics.retainDays": hidden("Days kept", "agent-extras"),
   "agents[].cancelGraceMs": hidden("Cancel grace", "agent-extras"),
   // Behind experimental flags (#1237 `tailnet-hosts`, #1399 `project-memory`): kept off the form
-  // until each feature graduates, like the other flag-gated keys.
+  // until each feature graduates. The workspace's own `memory.*` keys are on it (#1407).
   "agents[].pool": hidden("Remote pool", "agent-extras"),
   "agents[].ownMemory": hidden("Agent's own memory", "agent-extras"),
   "agents[].mcpServers": hidden(
@@ -307,27 +309,72 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "dashboard.members": hidden("Dashboard hub members", "remotes"),
   // The mobile companion (#475): incubating `mobile-companion`, not on the form yet.
   mobile: hidden("Mobile companion"),
-  // Project memory (#1387): experimental `project-memory`, not on the form yet.
-  memory: hidden("Project memory"),
-  "memory.privateEntries": hidden("Private entries"),
-  "memory.repo": hidden("Repository memory"),
-  "memory.briefTokens": hidden("Brief size"),
-  "memory.search": hidden("Memory search"),
-  "memory.marks": hidden("Memory marks"),
-  "memory.learningPaused": hidden("Learning paused"),
-  "memory.admission": hidden("Memory admission"),
-  "memory.consolidate": hidden("Consolidation"),
-  "memory.consolidate.enabled": hidden("Consolidation on"),
-  "memory.consolidate.workflow": hidden("Consolidation workflow"),
-  "memory.consolidate.agent": hidden("Consolidation agent"),
-  "memory.consolidate.model": hidden("Consolidation model"),
-  "memory.consolidate.evidenceChars": hidden("Evidence size"),
-  "memory.consolidate.maxBudgetUsd": hidden("Spend cap per request"),
-  "memory.promotion": hidden("Promotion"),
-  "memory.promotion.pinKinds": hidden("Kinds pinned"),
-  "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
-  "memory.promotion.pinReads": hidden("Reads to pin"),
-  "memory.promotion.fadeDays": hidden("Days to fade"),
+  // Project memory (#1387, #1407): experimental `project-memory`. Shown, in a group of its own that
+  // starts closed like every advanced one, because the Memory surface sends a person here.
+  memory: advanced(
+    "memory",
+    "Project memory",
+    "Experimental. Used only while the project-memory feature is on in this daemon.",
+  ),
+  "memory.privateEntries": advanced(
+    "memory",
+    "Private notes in sessions",
+    "Agent sessions here may be told notes marked private. Off, they are told shareable notes only.",
+  ),
+  "memory.repo": advanced(
+    "memory",
+    "Repository",
+    "The remote that names this repository, for notes that apply to it. Without one, no note is kept for a repository here.",
+  ),
+  "memory.briefTokens": advanced(
+    "memory",
+    "Brief size",
+    "The most a step is told from memory, in tokens, pinned notes included.",
+  ),
+  "memory.search": advanced("memory", "Search during a step", "Agents may search memory while they work."),
+  "memory.marks": advanced("memory", "Marks and proposals", "Agents may mark what matters and propose notes."),
+  "memory.learningPaused": advanced(
+    "memory",
+    "Pause learning",
+    "Nothing new is learned or made active on its own. What memory holds is still used.",
+  ),
+  "memory.admission": advanced(
+    "memory",
+    "Learned notes",
+    "ask: a person accepts each one. auto: a note its owner said word for word in two different actions becomes active on its own, and can be undone.",
+  ),
+  "memory.consolidate": advanced("memory", "Learning from finished requests"),
+  "memory.consolidate.enabled": advanced(
+    "memory",
+    "Learn from finished requests",
+    "After a request ends, an agent reads its record and proposes notes. It spends an agent turn per request.",
+  ),
+  "memory.consolidate.workflow": advanced("memory", "Learning workflow"),
+  "memory.consolidate.agent": advanced("memory", "Learning agent", "The configured reviewer when not set."),
+  "memory.consolidate.model": advanced("memory", "Learning model"),
+  "memory.consolidate.evidenceChars": advanced(
+    "memory",
+    "Record size",
+    "The most of a request's record the agent is shown, in characters. It does not limit what the turn costs.",
+  ),
+  "memory.consolidate.maxBudgetUsd": advanced(
+    "memory",
+    "Spend cap per request",
+    "In US dollars. Needs an agent on the Claude Agent SDK; any other agent is refused. No cap when not set.",
+  ),
+  "memory.promotion": advanced("memory", "Pinning and fading"),
+  "memory.promotion.pinKinds": advanced(
+    "memory",
+    "Kinds pinned without asking",
+    "Empty: Orrery only suggests a pin and a person decides.",
+  ),
+  "memory.promotion.pinConfirmations": advanced("memory", "Confirmations before a pin"),
+  "memory.promotion.pinReads": advanced("memory", "Reads before a pin"),
+  "memory.promotion.fadeDays": advanced(
+    "memory",
+    "Days before a note fades",
+    "A learned note nobody confirmed and nothing read for this many days is marked stale.",
+  ),
   // Feedback triggers (#1852): experimental `feedback-triggers`, not on the form yet.
   feedbackTriggers: hidden("Feedback triggers"),
   "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),

@@ -21,12 +21,12 @@ new comparison can pass. No screenshot tolerance is increased.
 
 DejaVu Sans 2.37 comes from Debian `fonts-dejavu-core` 2.37-8, and DejaVu Sans Mono
 from the `fonts-dejavu-mono` 2.37-8 package it depends on. Their regular
-and bold faces provide text, box drawing and twenty-two of the twenty-six
-declared glyphs. The four remaining glyphs, U+23F8, U+2442, U+25CE and U+2709, come from the
+and bold faces provide text, box drawing and twenty-two of the twenty-seven
+declared glyphs. The five remaining glyphs, U+23F8, U+2442, U+25CE, U+2709 and U+2761, come from the
 independently pinned Noto Sans Symbols2 2.003 file in Debian `fonts-noto-core`
-20201225-2. This supplement contains only those four glyphs, and the build keeps
-them out of the DejaVu subsets. U+25CE and U+2709 (peer participant and peer
-message kinds) went to the supplement so the DejaVu outputs stay byte-identical.
+20201225-2. This supplement contains only those five glyphs, and the build keeps
+them out of the DejaVu subsets. U+25CE, U+2709 and U+2761 (peer participant,
+peer message and memory note kinds) went to the supplement so the DejaVu outputs stay byte-identical.
 It is not the product's subset, and no product file is referenced or copied by the control. The manifest records source
 and output SHA-256 values; the upstream license notices are included beside it.
 

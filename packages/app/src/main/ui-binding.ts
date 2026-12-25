@@ -105,7 +105,11 @@ function stale(): DaemonClientError {
   });
 }
 
-export function uiBindingHandlers(deps: UiBindingDeps) {
+/**
+ * The fence itself, for any set of daemon calls: `ui.*` here, project memory's in
+ * `./memory-binding.ts`. One copy, so what "bound" means cannot differ between them.
+ */
+export function boundCalls<C>(deps: { connection: () => UiConnectionFacts; client: () => C }) {
   /** Opaque to the renderer: compared for equality, never parsed. Undefined without a grant. */
   const current = (): string | undefined => {
     const { epoch, authority, identity } = deps.connection();
@@ -113,26 +117,41 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
   };
 
   /**
+   * Runs a call sent under `binding`, and lets neither its answer nor its error through when the
+   * connection has moved by the time it settles: `moved` is thrown in place of either.
+   */
+  const settledOn = async <R>(binding: string, moved: () => DaemonClientError, run: () => Promise<R>): Promise<R> => {
+    let result: R;
+    try {
+      result = await run();
+    } catch (e) {
+      if (current() !== binding) throw moved();
+      throw e;
+    }
+    if (current() !== binding) throw moved();
+    return result;
+  };
+
+  /**
    * A read for the view that asked: refused before a client is selected unless `expected` is
    * the connection of the moment, answered with the binding it ran under, and refused when the
-   * connection moved while the daemon was asked. `expected` is stripped before the daemon sees
+   * connection moved while the daemon was asked, whether the daemon answered or refused: what a
+   * refusal says is the last connection's too. `expected` is stripped before the daemon sees
    * the params.
    */
   const read =
-    <P extends object, R extends object>(run: (client: UiClient, params: P) => Promise<R>) =>
+    <P extends object, R extends object>(run: (client: C, params: P) => Promise<R>) =>
     async (params: UiRead<P>): Promise<UiBound<R>> => {
       const { expected, ...rest } = params ?? ({} as UiRead<P>);
       const binding = current();
       // The view that asked is drawn for another daemon or grant, or named none: not read at all.
       if (binding === undefined || typeof expected !== "string" || expected !== binding) throw stale();
-      const result = await run(deps.client(), rest as unknown as P);
-      // Answered across a switch or a new grant: not this connection's to show.
-      if (current() !== binding) throw stale();
+      const result = await settledOn(binding, stale, () => run(deps.client(), rest as unknown as P));
       return { ...result, binding };
     };
 
   /** Check the expected binding, then take the client in the same turn: nothing can switch between. */
-  const checked = (expected: unknown): UiClient => {
+  const checked = (expected: unknown): C => {
     const now = current();
     if (typeof expected !== "string" || now === undefined || expected !== now) throw stale();
     return deps.client();
@@ -143,11 +162,17 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
    * is stripped before the daemon sees the params: its strict schema knows nothing of it.
    */
   const act =
-    <P extends object, R>(run: (client: UiClient, params: P) => Promise<R>) =>
+    <P extends object, R>(run: (client: C, params: P) => Promise<R>) =>
     async (params: UiAct<P>): Promise<R> => {
       const { binding, ...rest } = params ?? ({} as UiAct<P>);
       return run(checked(binding), rest as unknown as P);
     };
+
+  return { read, act, checked, settledOn, current };
+}
+
+export function uiBindingHandlers(deps: UiBindingDeps) {
+  const { current, read, act } = boundCalls<UiClient>(deps);
 
   return {
     current,

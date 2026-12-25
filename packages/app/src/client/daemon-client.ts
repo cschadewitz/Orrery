@@ -114,7 +114,17 @@ import {
   MEMORY_UNDO_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryListResultSchema,
   MemoryDeclinePinResultSchema,
+  type MemoryAddParams,
+  type MemoryForgetParams,
+  type MemoryListParams,
+  type MemorySupersedeParams,
   type MemoryDeclinePinParams,
   type MemoryLevelParams,
   MemoryDigestResultSchema,
@@ -692,6 +702,22 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+  /** The Memory surface (#1407): the notes the caller may see, and a person's changes to them. */
+  memoryList(params: MemoryListParams = {}) {
+    return this.call(MEMORY_LIST_METHOD, params, MemoryListResultSchema);
+  }
+  memoryAdd(params: MemoryAddParams) {
+    return this.call(MEMORY_ADD_METHOD, params, MemoryEntryResultSchema);
+  }
+  memorySupersede(params: MemorySupersedeParams) {
+    return this.call(MEMORY_SUPERSEDE_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryUnpin(params: MemoryLevelParams) {
+    return this.call(MEMORY_UNPIN_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryForget(params: MemoryForgetParams) {
+    return this.call(MEMORY_FORGET_METHOD, params, MemoryForgetResultSchema);
   }
 
   /**

@@ -36,6 +36,7 @@ export const PANE_IDS = [
   "plan-risk",
   "plan-decision",
   "views-list",
+  "memory-list",
 ] as const;
 export type PaneId = (typeof PANE_IDS)[number];
 
@@ -151,6 +152,17 @@ export const PANE_BOUNDARIES: Readonly<Record<PaneId, PaneBoundary>> = {
     property: "--pane-views-list",
     label: "Views list",
     token: "views-list-width",
+    size: "length",
+    orientation: "vertical",
+    edge: "leading",
+    min: PANE_GEOMETRY["pane-min-side"],
+    max: PANE_GEOMETRY["pane-max-side"],
+  },
+  /* The notes beside the one that is open (#1407): its own default, a side pane's bounds. */
+  "memory-list": {
+    property: "--pane-memory-list",
+    label: "Notes list",
+    token: "memory-list-width",
     size: "length",
     orientation: "vertical",
     edge: "leading",

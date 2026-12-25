@@ -208,6 +208,11 @@
       "word": "Views",
       "glyph": "◰",
       "note": "A frame with one tile set in it: a view is Orrery's frame around blocks somebody asked for (#1971, incubating `agent-ui`). Last in the rail so no existing shortcut moves, and in the rail only while the focused daemon lists `ui.views.list`: the app decides that, the vocabulary does not. Not ▦ or ▣-like fills, which read as the blocked status at chip scale."
+    },
+    "memory": {
+      "word": "Memory",
+      "glyph": "❡",
+      "note": "A paragraph sign with a curved stem: a passage somebody marked to keep, which is what a note is (#1407, experimental `project-memory`). Last in the rail so no existing shortcut moves, and in the rail only while the focused daemon lists `memory.list`. Not a pin, which is one state a note can be in, and not ❝, the request's."
     }
   },
   "objectKind": {
@@ -270,6 +275,12 @@
       "word": "view",
       "glyph": "◰",
       "note": "The Views rail glyph, on purpose, for the same reason as run's: an id token points at the thing that surface lists (#1971)."
+    },
+    "memory": {
+      "prefix": "mem",
+      "word": "note",
+      "glyph": "❡",
+      "note": "The Memory rail glyph, on purpose, for the same reason as run's: a project memory entry, which every screen calls a note (#1407)."
     }
   },
   "chrome": {
