@@ -11,9 +11,14 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[dev-dependencies]
+orrery-js.workspace = true
+
 [dependencies]
 orrery-js.workspace = true
+async-trait.workspace = true
 indexmap.workspace = true
+orrery-base.workspace = true
 regex.workspace = true
 regress.workspace = true
 serde.workspace = true

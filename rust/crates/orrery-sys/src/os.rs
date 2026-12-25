@@ -1,0 +1,195 @@
+//! Node's `os` module, and `process.platform` and `process.arch`.
+
+use crate::error::{NodeError, SysResult};
+
+#[cfg(windows)]
+use crate::windows::os as platform;
+
+/// `process.platform`.
+pub const PLATFORM: &str = if cfg!(windows) {
+    "win32"
+} else if cfg!(target_vendor = "apple") {
+    "darwin"
+} else {
+    "linux"
+};
+
+/// `process.arch`.
+pub const ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "arm64"
+} else if cfg!(target_arch = "x86") {
+    "ia32"
+} else {
+    "x64"
+};
+
+/// What `os.userInfo()` answers. `uid` and `gid` are -1 and `shell` is `None` on Windows, as there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserInfo {
+    pub username: String,
+    pub uid: i64,
+    pub gid: i64,
+    pub homedir: String,
+    pub shell: Option<String>,
+}
+
+/// `os.hostname()`.
+pub fn hostname() -> String {
+    #[cfg(unix)]
+    return rustix::system::uname().nodename().to_string_lossy().into_owned();
+    #[cfg(windows)]
+    return platform::hostname();
+}
+
+/// `os.release()`.
+pub fn release() -> String {
+    #[cfg(unix)]
+    return rustix::system::uname().release().to_string_lossy().into_owned();
+    #[cfg(windows)]
+    return platform::release();
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+}
+
+/// `os.homedir()`. The variable wins, even when it is empty, except on Windows, where too short a value is
+/// an error.
+pub fn homedir() -> SysResult<String> {
+    #[cfg(unix)]
+    {
+        if let Some(home) = env("HOME") {
+            return Ok(home);
+        }
+        user_info().map(|user| user.homedir)
+    }
+    #[cfg(windows)]
+    {
+        match env("USERPROFILE") {
+            Some(home) if home.len() < 3 => Err(NodeError::with_message(
+                "ERR_SYSTEM_ERROR",
+                "uv_os_homedir",
+                HOMEDIR_MESSAGE,
+            )),
+            Some(home) => Ok(home),
+            None => user_info().map(|user| user.homedir),
+        }
+    }
+}
+
+#[cfg(windows)]
+const HOMEDIR_MESSAGE: &str = "A system error occurred: uv_os_homedir returned ENOENT (no such file or directory)";
+
+/// `os.tmpdir()`.
+pub fn tmpdir() -> String {
+    #[cfg(unix)]
+    {
+        let set = ["TMPDIR", "TMP", "TEMP"]
+            .into_iter()
+            .find_map(|name| env(name).filter(|dir| !dir.is_empty()));
+        let Some(mut dir) = set else { return "/tmp".to_owned() };
+        if dir.len() > 1 && dir.ends_with('/') {
+            dir.pop();
+        }
+        dir
+    }
+    #[cfg(windows)]
+    {
+        let not_empty = |name: &str| env(name).filter(|value| !value.is_empty());
+        let mut path = not_empty("TEMP").or_else(|| not_empty("TMP")).unwrap_or_else(|| {
+            let root = not_empty("SystemRoot")
+                .or_else(|| env("windir"))
+                .unwrap_or_else(|| "undefined".to_owned());
+            format!("{root}\\temp")
+        });
+        if path.len() > 1 && path.ends_with('\\') && !path[..path.len() - 1].ends_with(':') {
+            path.pop();
+        }
+        path
+    }
+}
+
+/// `os.userInfo()`.
+#[cfg(unix)]
+pub fn user_info() -> SysResult<UserInfo> {
+    let uid = rustix::process::geteuid().as_raw();
+    let failed = |code: &'static str| {
+        NodeError::with_message(
+            "ERR_SYSTEM_ERROR",
+            "uv_os_get_passwd",
+            format!(
+                "A system error occurred: uv_os_get_passwd returned {code} ({})",
+                crate::error::message_of(code)
+            ),
+        )
+    };
+    let mut buffer = vec![0 as libc::c_char; 2000];
+    loop {
+        let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: every pointer is to a live local of the type the call wants, and the length is the
+        // buffer's own.
+        let status =
+            unsafe { libc::getpwuid_r(uid, entry.as_mut_ptr(), buffer.as_mut_ptr(), buffer.len(), &mut found) };
+        if status == libc::ERANGE {
+            buffer.resize(buffer.len() * 2, 0);
+            continue;
+        }
+        if status == libc::EINTR {
+            continue;
+        }
+        if status != 0 {
+            return Err(failed(crate::error::system_code(status)));
+        }
+        if found.is_null() {
+            return Err(failed("ENOENT"));
+        }
+        // SAFETY: the call succeeded and found an entry, so it filled `entry` in.
+        let entry = unsafe { entry.assume_init() };
+        let text = |pointer: *mut libc::c_char| {
+            if pointer.is_null() {
+                return String::new();
+            }
+            // SAFETY: the call left a NUL-terminated string here, inside `buffer`, which is still alive.
+            unsafe { std::ffi::CStr::from_ptr(pointer) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        return Ok(UserInfo {
+            username: text(entry.pw_name),
+            uid: i64::from(entry.pw_uid),
+            gid: i64::from(entry.pw_gid),
+            homedir: text(entry.pw_dir),
+            shell: Some(text(entry.pw_shell)),
+        });
+    }
+}
+
+/// `os.userInfo()`.
+#[cfg(windows)]
+pub fn user_info() -> SysResult<UserInfo> {
+    platform::user_info().map_err(|code| {
+        NodeError::with_message(
+            "ERR_SYSTEM_ERROR",
+            "uv_os_get_passwd",
+            format!(
+                "A system error occurred: uv_os_get_passwd returned {code} ({})",
+                crate::error::message_of(code)
+            ),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_user_is_known() {
+        let user = user_info().unwrap();
+        assert!(!user.username.is_empty());
+        assert!(!user.homedir.is_empty());
+        assert!(!hostname().is_empty());
+        assert!(!release().is_empty());
+    }
+}

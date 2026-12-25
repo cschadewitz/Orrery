@@ -1,0 +1,183 @@
+use super::*;
+use orrery_base::{AbortController, OrreryError};
+use pretty_assertions::assert_eq;
+use serde_json::json;
+use std::cell::RefCell;
+use std::rc::Rc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+/// A server that answers each request, in order, with one of these, and keeps what it was sent.
+struct Server {
+    url: Url,
+    requests: Rc<RefCell<Vec<String>>>,
+}
+
+async fn read_request(socket: &mut TcpStream) -> Option<String> {
+    let mut bytes = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        if let Some(end) = text.find("\r\n\r\n") {
+            let length = text
+                .to_ascii_lowercase()
+                .split("content-length: ")
+                .nth(1)
+                .and_then(|rest| rest.split("\r\n").next()?.parse().ok())
+                .unwrap_or(0);
+            if bytes.len() >= end + 4 + length {
+                return Some(text);
+            }
+        }
+        if socket.read_buf(&mut bytes).await.ok()? == 0 {
+            return None;
+        }
+    }
+}
+
+async fn serve(answers: Vec<String>) -> Server {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let seen = requests.clone();
+    tokio::task::spawn_local(async move {
+        let mut answers = answers.into_iter();
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            while let Some(request) = read_request(&mut socket).await {
+                seen.borrow_mut().push(request);
+                let Some(answer) = answers.next() else { return };
+                socket.write_all(answer.as_bytes()).await.unwrap();
+                if answer.contains("connection: close") {
+                    break;
+                }
+            }
+        }
+    });
+    Server { url, requests }
+}
+
+async fn local<T>(work: impl Future<Output = T>) -> T {
+    tokio::task::LocalSet::new().run_until(work).await
+}
+
+fn answer(status: u16, headers: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status} X\r\n{headers}content-length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn fetch_error(error: &OrreryError) -> &FetchError {
+    error.downcast_ref().expect("a FetchError")
+}
+
+#[tokio::test]
+async fn sends_a_request_and_reads_the_answer() {
+    local(async {
+        let server = serve(vec![answer(201, "x-one: 1\r\nX-One: 2\r\n", r#"{"a":1}"#)]).await;
+        let request = Request::new("POST", server.url.join("/path?q=1#frag").unwrap())
+            .header("content-type", "application/json")
+            .body(r#"{"b":2}"#);
+        let answer = HttpFetch::new().fetch(request).await.unwrap();
+        assert_eq!((answer.status, answer.ok()), (201, true));
+        assert_eq!(answer.headers.get("X-ONE").as_deref(), Some("1, 2"));
+        assert_eq!(answer.json().await.unwrap(), json!({"a": 1}));
+        let sent = server.requests.borrow()[0].clone();
+        assert!(sent.starts_with("POST /path?q=1 HTTP/1.1\r\n"), "{sent}");
+        assert!(
+            sent.contains("user-agent: node\r\n") && sent.contains("accept: */*\r\n"),
+            "{sent}"
+        );
+        assert!(sent.ends_with("\r\n\r\n{\"b\":2}"), "{sent}");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn follows_redirects_as_the_standard_says_or_hands_them_over() {
+    local(async {
+        let other = serve(vec![answer(200, "", "there")]).await;
+        let away = format!("location: {}\r\nconnection: close\r\n", other.url.join("/end").unwrap());
+        let first = serve(vec![
+            answer(302, "location: /next\r\n", ""),
+            answer(307, &away, ""),
+            answer(301, "location: /not-followed\r\n", ""),
+        ])
+        .await;
+        let fetch = HttpFetch::new();
+        let post = || {
+            Request::new("POST", first.url.clone())
+                .header("authorization", "Bearer t")
+                .body("data")
+        };
+        let answer = fetch.fetch(post()).await.unwrap();
+        assert_eq!(answer.url.as_ref().unwrap().path(), "/end");
+        assert_eq!(answer.text().await.unwrap(), "there");
+        let sent = first.requests.borrow().clone();
+        assert!(sent[0].starts_with("POST / ") && sent[0].contains("authorization: Bearer t"));
+        assert!(sent[1].starts_with("GET /next ") && sent[1].contains("authorization: Bearer t"));
+        assert!(!sent[1].contains("data"));
+        assert!(!other.requests.borrow()[0].contains("authorization"));
+        let answer = fetch.fetch(post().redirect(Redirect::Manual)).await.unwrap();
+        assert_eq!(
+            (answer.status, answer.headers.get("location").as_deref()),
+            (301, Some("/not-followed"))
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn fails_when_no_answer_comes_or_the_body_is_cut_off() {
+    local(async {
+        let gone = {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap()
+        };
+        let fetch = HttpFetch::new();
+        let error = fetch.fetch(Request::get(gone)).await.unwrap_err();
+        assert_eq!(fetch_error(&error).to_string(), "fetch failed");
+        let cut = serve(vec![
+            "HTTP/1.1 200 OK\r\ncontent-length: 10\r\nconnection: close\r\n\r\nabc".to_owned(),
+        ])
+        .await;
+        let answer = fetch.fetch(Request::get(cut.url)).await.unwrap();
+        fetch_error(&answer.text().await.unwrap_err());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_abort_ends_the_wait_and_the_reading() {
+    local(async {
+        let server = serve(vec!["HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc".to_owned()]).await;
+        let controller = AbortController::new();
+        let fetch = HttpFetch::new();
+        let mut answer = fetch
+            .fetch(Request::get(server.url.clone()).signal(controller.signal()))
+            .await
+            .unwrap();
+        assert_eq!(answer.body.read().await.unwrap().unwrap(), "abc");
+        let stop = async { controller.abort(OrreryError::plain("stop")) };
+        let (read, ()) = tokio::join!(answer.body.read(), stop);
+        assert_eq!(read.unwrap_err().message(), "stop");
+        let error = fetch
+            .fetch(Request::get(server.url).signal(controller.signal()))
+            .await
+            .unwrap_err();
+        assert_eq!(error.message(), "stop");
+        assert_eq!(server.requests.borrow().len(), 1);
+    })
+    .await;
+}
+
+#[test]
+fn headers_join_replace_and_trim() {
+    let mut headers = Headers::from([("Link", " <a> "), ("link", "<b>"), ("ETag", "\"1\"")]);
+    assert_eq!(headers.get("LINK").as_deref(), Some("<a>, <b>"));
+    headers.set("link", "<c>");
+    assert_eq!(headers.get("link").as_deref(), Some("<c>"));
+    headers.delete("etag");
+    assert!(!headers.has("etag"));
+    assert_eq!(headers.get("etag"), None);
+}

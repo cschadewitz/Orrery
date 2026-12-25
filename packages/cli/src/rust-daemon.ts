@@ -1,0 +1,179 @@
+/**
+ * `orrery serve` on the Rust daemon (incubating flag `rust-daemon`, #2519, rust/PORTING.md).
+ *
+ * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the program that
+ * `ORRERY_DAEMON_BIN` names once the command line has parsed, before any fence, lock or store is
+ * touched. That program does everything `serveDaemon` does, given the same arguments. Asking for
+ * it without the flag, or without a program, is refused: a TypeScript daemon that answers in its
+ * place would make a test of the Rust one worthless.
+ */
+import { spawn } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { constants as os } from "node:os";
+import { dirname, resolve } from "node:path";
+import type { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
+import { loaderFlags } from "./cli-command.js";
+import { STOP_WITH_LAUNCHER_ENV, takeLauncher, watchLauncher } from "./launcher-watch.js";
+import { startEnv } from "./start-env.js";
+import { readOrreryVersion } from "./version.js";
+
+declare const __ORRERY_VERSION__: string | undefined;
+
+/** Which daemon `serve` runs: `node` (the default) or `rust`. */
+export const DAEMON_IMPL_ENV = "ORRERY_DAEMON_IMPL";
+/** The Rust daemon's program. */
+export const DAEMON_BIN_ENV = "ORRERY_DAEMON_BIN";
+/** What the Rust daemon is told about the CLI it came from: a `DaemonHost` as JSON. */
+export const DAEMON_HOST_ENV = "ORRERY_DAEMON_HOST";
+
+/** What a daemon that is not JavaScript cannot find out itself. */
+export interface DaemonHost {
+  /** The Node that runs this CLI, for the parts that stay JavaScript. */
+  node: string;
+  /** Module loader flags this process was started with: a source checkout runs through `tsx`. */
+  nodeArgs: string[];
+  /** The CLI's entry file: `node …nodeArgs cli mcp --toolset peers` is the peer tools' shim. */
+  cli: string;
+  /** Where the CLI's own files are: the repository, or the directory of the one-file bundle. */
+  assets: string;
+  /** What `orrery --version` prints, for `hello` and the log. */
+  version: string;
+}
+
+/** The Rust daemon's program, or `undefined` for this process to serve itself. */
+export function rustDaemonBinary(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const impl = env[DAEMON_IMPL_ENV];
+  if (!impl || impl === "node") return undefined;
+  if (impl !== "rust")
+    throw new OrreryError("CONFIG_INVALID", `${DAEMON_IMPL_ENV} must be 'node' or 'rust', got '${impl}'`);
+  if (!featureEnabled("rust-daemon", { env }))
+    throw new OrreryError("CONFIG_INVALID", `${DAEMON_IMPL_ENV}=rust needs ${featureTurnOn("rust-daemon")}`);
+  const named = env[DAEMON_BIN_ENV];
+  if (!named)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `${DAEMON_IMPL_ENV}=rust needs ${DAEMON_BIN_ENV}, the Rust daemon's program`,
+    );
+  const binary = resolve(named);
+  try {
+    // Asked now, because a failed `execve` ends this process with no error of ours.
+    accessSync(binary, constants.X_OK);
+  } catch (error) {
+    throw new OrreryError("CONFIG_INVALID", `${DAEMON_BIN_ENV}: cannot run ${binary}: ${describeError(error).message}`);
+  }
+  return binary;
+}
+
+function daemonHost(): DaemonHost {
+  const here = dirname(fileURLToPath(import.meta.url));
+  return {
+    node: process.execPath,
+    nodeArgs: loaderFlags(),
+    cli: process.argv[1] ? resolve(process.argv[1]) : "",
+    // In a checkout this file is packages/cli/(src|dist)/rust-daemon; the bundler defines the version.
+    assets: typeof __ORRERY_VERSION__ === "string" ? here : resolve(here, "../../.."),
+    version: readOrreryVersion(),
+  };
+}
+
+/** A program's environment: `env`, what the CLI tells the daemon, and nothing undefined. */
+function handoverEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const defined = Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined);
+  return { ...Object.fromEntries(defined), [DAEMON_HOST_ENV]: JSON.stringify(daemonHost()) };
+}
+
+/**
+ * Put the Rust daemon in this process's place, for a process that is `orrery serve` and nothing
+ * else: same process id, standard streams, arguments and signals, so a supervisor, a launcher and a
+ * test see one process throughout. Windows cannot replace a process: there the daemon is a child
+ * that shares the console and ends when this process does. Returns only there, with its exit code.
+ */
+export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
+  const env = handoverEnv(startEnv ?? process.env);
+  if (process.platform !== "win32" && process.execve) process.execve(binary, [binary, ...argv], env);
+  // This process may itself have a launcher to end with; the daemon then follows it.
+  const launcher = takeLauncher();
+  const watch = launcher === undefined ? undefined : watchLauncher(launcher);
+  const child = spawn(binary, argv, { stdio: "inherit", env: { ...env, [STOP_WITH_LAUNCHER_ENV]: "1" } });
+  watch?.serving(() => process.exit(1));
+  // Ctrl+C reaches every process of the console: the daemon decides when it has stopped.
+  const wait = () => {};
+  process.on("SIGINT", wait);
+  try {
+    return await exitCodeOf(child, binary);
+  } finally {
+    process.off("SIGINT", wait);
+  }
+}
+
+export interface RustDaemonContext {
+  cwd: string;
+  configPath?: string | undefined;
+  flags: Readonly<Record<string, string | boolean | string[] | undefined>>;
+  positionals: readonly string[];
+  out: (line: string) => void;
+  err: (line: string) => void;
+}
+
+/**
+ * Run the Rust daemon as a child of a process that goes on doing other things: one that called the
+ * `serve` command as a function. It is asked to stop as that function would be, by SIGINT or
+ * SIGTERM to this process, and ends when this process does.
+ */
+export async function runRustDaemon(binary: string, ctx: RustDaemonContext): Promise<number> {
+  const env = { ...handoverEnv(process.env), [STOP_WITH_LAUNCHER_ENV]: "1" };
+  const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  const ended = Promise.all([eachLine(child.stdout, ctx.out), eachLine(child.stderr, ctx.err)]);
+  const stop = (signal: NodeJS.Signals) => void child.kill(signal);
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    const code = await exitCodeOf(child, binary);
+    await ended;
+    return code;
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+}
+
+/** Hand each line of `stream` to `sink`, until it ends. */
+function eachLine(stream: Readable, sink: (line: string) => void): Promise<void> {
+  let rest = "";
+  stream.setEncoding("utf8").on("data", (text: string) => {
+    const lines = (rest + text).split("\n");
+    rest = lines.pop()!;
+    lines.forEach(sink);
+  });
+  return new Promise((done) =>
+    stream.once("close", () => {
+      if (rest) sink(rest);
+      done();
+    }),
+  );
+}
+
+/** `ctx` as the command line it was parsed from. */
+export function serveArguments(ctx: Pick<RustDaemonContext, "cwd" | "configPath" | "flags" | "positionals">): string[] {
+  const argv = ["--cwd", ctx.cwd, ...(ctx.configPath ? ["--config", ctx.configPath] : []), "serve", ...ctx.positionals];
+  for (const [name, value] of Object.entries(ctx.flags)) {
+    if (name === "cwd" || name === "config" || value === undefined || value === false) continue;
+    if (value === true) argv.push(`--${name}`);
+    // One word each, so a value that starts with `-` is not read as a flag.
+    else for (const one of Array.isArray(value) ? value : [value]) argv.push(`--${name}=${one}`);
+  }
+  return argv;
+}
+
+function exitCodeOf(child: ReturnType<typeof spawn>, binary: string): Promise<number> {
+  return new Promise((done, fail) => {
+    child.once("error", (error) =>
+      fail(
+        new OrreryError("CONFIG_INVALID", `cannot start the Rust daemon ${binary}: ${describeError(error).message}`),
+      ),
+    );
+    child.once("exit", (code, signal) => done(code ?? 128 + (signal ? os.signals[signal] : 0)));
+  });
+}
