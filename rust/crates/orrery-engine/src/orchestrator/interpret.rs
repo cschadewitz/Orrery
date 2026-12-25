@@ -80,7 +80,9 @@ impl Orchestrator {
         // A run resumed after a crash may have left stale work item documents behind; the log is the
         // truth, so recompute them before doing anything else (no-op for runs without work items).
         rc.sync_work_items().await?;
-        let walked = match caught(self.walk(rc)).await {
+        // On the heap, as every large future between a run's task and its steps: each function that polls one held by
+        // value has it on its stack, in a debug build several times.
+        let walked = match caught(Box::pin(self.walk(rc))).await {
             Ok(()) => Ok(()),
             Err(error) => self.end_with(rc, &error).await,
         };

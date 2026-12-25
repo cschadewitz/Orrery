@@ -118,6 +118,21 @@ impl Agents {
         })
     }
 
+    /// What another process has to know to go on with the same agents.
+    pub fn state(&self) -> Json {
+        let files = self.files.0.borrow();
+        json!({ "asked": self.asked, "opened": self.opened, "wanted": self.wanted, "files": *files })
+    }
+
+    /// Go on where another process left them.
+    pub fn go_on(&self, state: &Json) {
+        let count = |name: &str| usize::try_from(state[name].as_u64().unwrap()).unwrap();
+        self.asked.set(count("asked"));
+        self.opened.set(count("opened"));
+        self.wanted.set(count("wanted"));
+        self.files.0.replace(from_value(state["files"].clone()).unwrap());
+    }
+
     pub fn registry(&self, clock: Rc<dyn Clock>) -> AgentRegistry {
         let agents = AgentRegistry::new(clock);
         let host = match self.given {
