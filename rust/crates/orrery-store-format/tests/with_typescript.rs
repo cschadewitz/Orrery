@@ -582,10 +582,10 @@ async fn comparable(dir: &str) -> Files {
     files.into_iter().map(|(path, file)| (same(&path), file)).collect()
 }
 
-/// OPEN DIFFERENCE, not settled: TypeScript writes a run's event, and the sealed original of its payload, with
-/// the fields in the order in which the caller named them, and Rust in the order of the schema. `fields_of_lines`
-/// of `whole_store.rs` says more. So for these records alone, the order of a record's own fields is left out of
-/// the comparison; every value, and the order within it, still has to be the same.
+/// A run's event, and the sealed original of its payload, have their fields in the order in which the caller
+/// named them in TypeScript, and in the order of the schema in Rust, as rust/PORTING.md lets a typed object
+/// have. For these records alone the order of their own fields is left out of the comparison; every value, and
+/// the order within it, still has to be the same.
 fn without_order_of_event_fields(mut files: Files) -> Files {
     let sort = |record: &mut String| {
         let fields: JsonObject = typed(js::parse(record).unwrap());
