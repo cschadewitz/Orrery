@@ -17,6 +17,7 @@ pub mod first_run_recovery;
 pub mod hook_daemon_records;
 pub mod hook_dispatch_serve;
 pub mod hook_trust_serve;
+pub mod judge;
 pub mod launch;
 pub mod launcher_watch;
 pub mod managed_deployment;

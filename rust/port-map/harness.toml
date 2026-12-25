@@ -1065,8 +1065,9 @@ blob = "a58cd8afb1cdd1f2e74ab63c8f9efa2be6aeec19"
 
 [[test]]
 ts = "packages/cli/test/proxy-socket-request-1863.test.ts"
-state = "todo"
+state = "ported"
 blob = "8f04e43299d92bb7d8306a85a49bdbdba32c1e9e"
+rust = ["rust/crates/orrery-daemon/src/proxy_socket.rs"]
 
 [[test]]
 ts = "packages/cli/test/recovery-files-restore-1139.test.ts"

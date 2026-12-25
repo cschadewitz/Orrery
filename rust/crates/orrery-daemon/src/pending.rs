@@ -11,7 +11,7 @@ pub const LEFT_OUT: &[&str] = &[
     "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",
-    "GUARDS: the agent namespace preflight",
+    "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
 ];
 
 #[cfg(test)]
