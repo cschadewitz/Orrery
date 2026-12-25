@@ -25,7 +25,7 @@ use windows_sys::Win32::System::SystemServices::{
 };
 
 use super::sync::Code;
-use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, S_IFDIR, S_IFLNK, S_IFREG, Stat};
+use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, S_IFDIR, S_IFLNK, S_IFREG, Stat, StatFs};
 use crate::error::system_code;
 use crate::path::{to_namespaced_path, win32};
 use crate::windows::{Win32Error, create_file, last_error, namespaced, raw, wide};
@@ -328,6 +328,37 @@ pub fn stat(path: &Path, follow: bool) -> Result<Stat, Code> {
 
 pub fn fstat(file: &File) -> Result<Stat, Code> {
     stat_handle(raw(file), false).map_err(code)
+}
+
+/// `fs__statfs`.
+pub fn statfs(path: &Path) -> Result<StatFs, Code> {
+    let (mut sectors, mut bytes, mut free, mut total) = (0, 0, 0, 0);
+    let mut path = namespaced(path);
+    let mut read = |path: &[u16]| {
+        // SAFETY: `path` is a live NUL-terminated string, and the answers go into live locals.
+        done(unsafe { GetDiskFreeSpaceW(path.as_ptr(), &mut sectors, &mut bytes, &mut free, &mut total) })
+    };
+    let mut answer = read(&path);
+    if answer == Err(ERROR_DIRECTORY) {
+        // A file. Ask about the directory it is in.
+        let slash = path
+            .iter()
+            .rposition(|unit| *unit == u16::from(b'\\'))
+            .ok_or("ENOENT")?;
+        path.truncate(slash + 1);
+        path.push(0);
+        answer = read(&path);
+    }
+    answer.map_err(code)?;
+    Ok(StatFs {
+        kind: 0,
+        block_size: u64::from(bytes) * u64::from(sectors),
+        blocks: u64::from(total),
+        free_blocks: u64::from(free),
+        available_blocks: u64::from(free),
+        files: 0,
+        free_files: 0,
+    })
 }
 
 /// The file's position, and how to put it back: a call with a position moves it, and Node's does not.
