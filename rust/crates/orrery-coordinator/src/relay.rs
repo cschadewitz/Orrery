@@ -58,12 +58,12 @@ use orrery_protocol::{
 use orrery_sys::crypto::random_uuid;
 use tokio::task::AbortHandle;
 
-use crate::delegation::{RemoteFault, RemoteUnreachable};
 use crate::linked_daemons::{
     BeforeSend, ExpectedDaemon, Handshake, InSession, LinkedDaemonProblem, LinkedDaemonSession, LinkedSessionCalls,
     LinkedSessionFailure, LinkedStart, LinkedStarts, Refused, WorkspaceId, clip, coordinator_handshake, link_failure,
     linked_daemon_tools, problem,
 };
+use orrery_delegation::remote_client::{RemoteFault, RemoteUnreachable};
 
 /// The connection a relay was offered on, as the socket gives it.
 pub trait RelayConnection {

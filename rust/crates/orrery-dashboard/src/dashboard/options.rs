@@ -27,8 +27,7 @@ use super::lan::{DashboardLanMount, DashboardLanOptions, resolve_lan};
 use orrery_auth::transport::{is_loopback_address, security_error};
 use orrery_protocol::DASHBOARD_MAX_SESSIONS;
 
-/// The experimental flag everything about the dashboard is behind (packages/core/src/features.ts).
-pub const DASHBOARD_FLAG: &str = "daemon-dashboard";
+pub use orrery_auth::DASHBOARD_FLAG;
 
 /// One static file of the dashboard's web bundle.
 #[derive(Clone, Debug, PartialEq, Eq)]

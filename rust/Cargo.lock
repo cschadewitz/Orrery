@@ -1464,6 +1464,7 @@ dependencies = [
  "orrery-auth",
  "orrery-base",
  "orrery-core",
+ "orrery-delegation",
  "orrery-fetch",
  "orrery-js",
  "orrery-model",
@@ -1493,13 +1494,31 @@ dependencies = [
 name = "orrery-delegation"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-codex",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
