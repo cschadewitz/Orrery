@@ -372,7 +372,7 @@ rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
 state = "ported"
-blob = "9f5e7d622d76db4c839b885c873ae01ba2b11daa"
+blob = "24359995a1f8df3bde9a0b0fc82d633c0b4a6f29"
 rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
@@ -395,8 +395,9 @@ rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/unlisted.ts"
-state = "todo"
+state = "ported"
 blob = "9163d1f2dc21dcf3b2a25e7c03d63f3c74b3b138"
+rust = ["rust/crates/orrery-core/src/workflow/unlisted.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/validate.ts"

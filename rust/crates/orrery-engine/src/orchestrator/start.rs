@@ -10,16 +10,20 @@ use orrery_admission::capabilities::{
 use orrery_admission::configuration_provenance::{configured_generation_secrets, launch_provenance};
 use orrery_admission::program::request_admission_event::correlate_request_admission;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
-use orrery_core::features::{feature_enabled, feature_turn_on};
+use orrery_core::features::{FeatureContext, feature_enabled, feature_turn_on};
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
 use orrery_core::ids::IdPrefix;
-use orrery_core::workflow::{inline_definition, workflow_revision};
+use orrery_core::workflow::{
+    OneOffGraph, UnlistedWorkflowKind, inline_definition, one_off_revision, one_off_workflow_id,
+    unlisted_workflow_kind, workflow_revision,
+};
 use orrery_hooks::lifecycle::event::{LifecycleEventIds, gate_event};
 use orrery_hooks::lifecycle::gate_outcomes::{GateRefusalWords, gate_refusal};
 use orrery_js::json::to_value;
 use orrery_js::regexp;
+use orrery_model::one_off::one_off_workflows_enabled;
 use orrery_model::workflow_inputs::validate_workflow_inputs;
-use orrery_model::{EvalTrial, OrreryEventPayload, RunCreated, WorkflowDefinition, Workspace};
+use orrery_model::{EvalTrial, OrreryEventPayload, RunCreated, RunOneOff, WorkflowDefinition, Workspace};
 use orrery_run::execution_inputs::{AlsoProtect, protect_execution_inputs};
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::model::EventDraft;
@@ -159,11 +163,20 @@ impl Orchestrator {
             None => {
                 let id = options.workflow_id.as_deref().unwrap_or("undefined");
                 let workflows = generation.as_ref().map(|generation| generation.workflows.clone());
-                self.select_definition(id, options.workflow_version.as_deref(), workflows)
-                    .await?
+                match &options.unrecorded {
+                    Some(unrecorded) => unrecorded.clone(),
+                    None => {
+                        self.select_definition(id, options.workflow_version.as_deref(), workflows)
+                            .await?
+                    }
+                }
             }
         };
         let id = &definition.id;
+        self.assert_listed(options, &definition, generation.as_ref())?;
+        if let Some(one_off) = &options.one_off {
+            self.assert_one_off_launch(options, one_off, &definition)?;
+        }
         if (options.expected_workflow_revision.as_ref())
             .is_some_and(|expected| *expected != workflow_revision(&definition))
         {
@@ -219,6 +232,34 @@ impl Orchestrator {
         })
     }
 
+    /// One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new kind
+    /// is refused everywhere until its own start is let through here. A person's workflow under such an id
+    /// is let through only as the very definition that is registered: another one recorded under the same id
+    /// may be Orrery's.
+    fn assert_listed(
+        &self,
+        options: &StartRunOptions,
+        definition: &WorkflowDefinition,
+        generation: Option<&Rc<GenerationMaterial>>,
+    ) -> Result<()> {
+        let Some(unlisted) = unlisted_workflow_kind(&definition.id) else {
+            return Ok(());
+        };
+        if (unlisted == UnlistedWorkflowKind::OneOff && options.one_off.is_some()) || options.unrecorded.is_some() {
+            return Ok(());
+        }
+        let registry = generation.map_or_else(|| self.current_workflows(), |generation| generation.workflows.clone());
+        let registered = registry.get(&definition.id).ok();
+        if registered.is_some_and(|registered| workflow_revision(registered) == workflow_revision(definition)) {
+            return Ok(());
+        }
+        let message = format!(
+            "workflow '{}' was made by Orrery for one use and starts no other way",
+            definition.id
+        );
+        Err(OrreryError::new(ErrorCode::NotSupported, message))
+    }
+
     /// The object that the run's `git_ref` names now; `None` for a launch without one.
     async fn checked_git_ref(
         &self,
@@ -271,6 +312,9 @@ impl Orchestrator {
         options: StartRunOptions,
         supplied: Option<Rc<GenerationMaterial>>,
     ) -> Result<String> {
+        if options.unrecorded.is_some() {
+            return Err(refused("a workflow that is not recorded can only be checked"));
+        }
         self.assert_associations(&options).await?;
         // A dry run (#183) is bound to no Request or work item and checks out nothing: it must not
         // show up in their projections, nor touch a workspace.
@@ -386,6 +430,8 @@ impl Orchestrator {
             collaboration: options.collaboration.clone(),
             dry_run: self.dry_run.clone(),
             eval_trial,
+            one_off: options.one_off.clone(),
+            turn_limit: options.turn_limit.clone(),
             direct_admission_id: match given(&options.request_admission_id) {
                 Some(_) => None,
                 None => given(&options.direct_admission_id).map(str::to_owned),
@@ -422,6 +468,54 @@ impl Orchestrator {
         }
         if EvalTrial::parse(&to_value(trial)).is_err() {
             return Err(refused("the eval trial is malformed"));
+        }
+        Ok(())
+    }
+
+    /// Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for this
+    /// coordinator action, as a run of its own.
+    fn assert_one_off_launch(
+        &self,
+        options: &StartRunOptions,
+        one_off: &RunOneOff,
+        definition: &WorkflowDefinition,
+    ) -> Result<()> {
+        let unsupported = |message: String| Err(OrreryError::new(ErrorCode::NotSupported, message));
+        // An attempt recovering a one-off run is that run again, whatever the flag says by now.
+        if options.checkpoint.is_none() && !one_off_workflows_enabled(&FeatureContext::default()) {
+            return unsupported(format!(
+                "one-off workflows need {} and {}",
+                feature_turn_on("one-off-workflows"),
+                feature_turn_on("coordinator")
+            ));
+        }
+        if self.dry_run.is_some() {
+            return unsupported("a dry run is not a one-off workflow".to_owned());
+        }
+        if options.inline.is_some()
+            || given(&options.parent_run_id).is_some()
+            || given(&options.request_id).is_some()
+            || given(&options.work_item_id).is_some()
+            || options.origin.is_some()
+            || options.eval_trial.is_some()
+        {
+            return unsupported("a one-off workflow runs only as a run of its own".to_owned());
+        }
+        let graph = OneOffGraph {
+            start: definition.start.clone(),
+            nodes: definition.nodes.clone(),
+            edges: definition.edges.clone(),
+            vars: definition.vars.clone(),
+            input_schema: definition.input_schema.clone(),
+        };
+        let revision = one_off_revision(&graph);
+        let own_id = match (&options.checkpoint, &options.coordinator) {
+            (Some(_), _) => true,
+            (None, Some(coordinator)) => one_off_workflow_id(&coordinator.action_id, &revision) == definition.id,
+            (None, None) => false,
+        };
+        if RunOneOff::parse(&to_value(one_off)).is_err() || one_off.graph_revision != revision || !own_id {
+            return Err(refused("this is not the one-off workflow that was approved"));
         }
         Ok(())
     }
