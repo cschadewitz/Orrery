@@ -3,11 +3,13 @@
 //! packages/cli/test/bootstrap.test.ts, tool-only-factory-1881.test.ts and
 //! codex-exec-gate-route-1026.test.ts that open nothing.
 
+mod pre_tool_hook;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Result, SystemClock, json};
+use orrery_base::{AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, SystemClock, json};
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_contracts::agents::{
     AgentHost, AgentSession, ConfigOptionValue, OpenSession, OpenSessionOptions, SessionConfigOption, SessionLayer,
@@ -15,7 +17,8 @@ use orrery_contracts::agents::{
 };
 use orrery_core::features::only_features;
 use orrery_daemon::config_file::{LoadedConfig, orrery_protected_paths, parse_config};
-use orrery_daemon::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
+use orrery_daemon::session_factory::{HookInstall, OrrerySessions, SessionLayout, StandingGrants};
+use orrery_guards::claude_pre_tool_hook::run_claude_runtime_attestation;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_hosts::local_host::LocalHost;
 use orrery_hosts::ssh_host::{SshHost, SshHostOptions};
@@ -71,6 +74,60 @@ struct Seen {
     meta: Option<Json>,
 }
 
+const AGENT_PID: u32 = 4242;
+
+/// Answers one of the agent's ACP extension methods, by what the agent was opened with.
+type Ext = Rc<dyn Fn(&Seen, String, JsonObject) -> LocalBoxFuture<'static, Result<Json>>>;
+
+/// The agent the test plays, as it starts.
+struct Agent {
+    /// Who it says it is at `initialize`.
+    info: Option<Json>,
+    ext: Ext,
+    /// Fires when it goes before its session is open.
+    ended: AbortSignal,
+    /// The Claude Code process that runs the session-start hook, when the agent is given one.
+    runtime: Option<u32>,
+}
+
+impl Agent {
+    fn that_says(info: Option<Json>) -> Self {
+        Agent {
+            info,
+            ext: Rc::new(|_, method, _| Box::pin(async move { Err(OrreryError::plain(format!("no {method}"))) })),
+            ended: AbortSignal::never(),
+            runtime: None,
+        }
+    }
+
+    async fn starts(self: Rc<Self>, seen: Rc<RefCell<Seen>>, options: OpenSessionOptions) -> Result<()> {
+        let meta = options.session_meta.clone();
+        seen.borrow_mut().options = Some(options);
+        let Some(meta) = meta else {
+            return Ok(());
+        };
+        let (agent, asked) = (self.clone(), seen.clone());
+        let context = SessionMetaContext {
+            agent_info: self.info.clone().map(|info| from_value(info).unwrap()),
+            ext: Rc::new(move |method, params| (agent.ext)(&asked.borrow(), method, params)),
+            agent_pid: Some(AGENT_PID),
+            signal: self.ended.clone(),
+        };
+        let meta = meta(context).await?.map(Json::Object);
+        seen.borrow_mut().meta = meta.clone();
+        // Claude Code runs the session-start attestation before `session/new` returns.
+        let args = "/claudeCode/options/settings/hooks/SessionStart/0/hooks/0/args";
+        let start = meta.and_then(|meta| meta.pointer(args).cloned());
+        if let (Some(args), Some(runtime)) = (start, self.runtime) {
+            let args: Vec<String> = from_value(args).unwrap();
+            let attested =
+                run_claude_runtime_attestation(&args[1..], r#"{"hook_event_name":"SessionStart"}"#, runtime).await;
+            assert_eq!(attested.exit_code, 0, "{attested:?}");
+        }
+        Ok(())
+    }
+}
+
 /// A factory in its own workspace whose ACP client is this test.
 struct Factory {
     workspace: TempWorkspace,
@@ -83,10 +140,10 @@ struct Factory {
 impl Factory {
     /// The agent says at `initialize` that it is `agent_info`.
     fn of(agent_info: Option<Json>) -> Self {
-        Self::configured(agent_info, json!({}))
+        Self::playing(Agent::that_says(agent_info), json!({}), HookInstall::default())
     }
 
-    fn configured(agent_info: Option<Json>, config: Json) -> Self {
+    fn playing(agent: Agent, config: Json, hook: HookInstall) -> Self {
         let workspace = TempWorkspace::new();
         let agents = Rc::new(AgentRegistry::new(Rc::new(SystemClock)));
         let session = Rc::new(InMode {
@@ -95,25 +152,12 @@ impl Factory {
             closed: Cell::default(),
         });
         let seen: Rc<RefCell<Seen>> = Rc::default();
+        let agent = Rc::new(agent);
         let open: OpenSession = {
             let (seen, session) = (seen.clone(), session.clone());
             Rc::new(move |options| {
-                let (seen, session, agent_info) = (seen.clone(), session.clone(), agent_info.clone());
-                Box::pin(async move {
-                    let meta = options.session_meta.clone();
-                    seen.borrow_mut().options = Some(options);
-                    if let Some(meta) = meta {
-                        let context = SessionMetaContext {
-                            agent_info: agent_info.map(|info| from_value(info).unwrap()),
-                            ext: Rc::new(|_, _| Box::pin(async { Ok(Json::Null) })),
-                            agent_pid: Some(4242),
-                            signal: AbortSignal::never(),
-                        };
-                        let meta = meta(context).await?;
-                        seen.borrow_mut().meta = meta.map(Json::Object);
-                    }
-                    Ok(session as Rc<dyn AgentSession>)
-                })
+                let (starting, session) = (agent.clone().starts(seen.clone(), options), session.clone());
+                Box::pin(async move { starting.await.map(|()| session as Rc<dyn AgentSession>) })
             })
         };
         let loaded = LoadedConfig {
@@ -123,12 +167,9 @@ impl Factory {
         };
         let sessions = StandingGrants {
             agents: agents.clone(),
-            sessions: Rc::new(OrrerySessions::opening_with(
-                SessionLayout::of(&loaded),
-                "0.0.0",
-                Lines::new(),
-                open,
-            )),
+            sessions: Rc::new(
+                OrrerySessions::opening_with(SessionLayout::of(&loaded), "0.0.0", Lines::new(), open).installing(hook),
+            ),
         };
         Factory {
             workspace,
@@ -442,7 +483,7 @@ fn a_tool_only_session_is_refused_before_anything_opens() {
                 "codex-app-server",
             ),
         ] {
-            let factory = Factory::configured(None, config.clone());
+            let factory = Factory::playing(Agent::that_says(None), config.clone(), HookInstall::default());
             let mut options = factory.options(agent);
             options.own_tools_none = true;
             let refused = factory.refused(options, ErrorCode::NotSupported).await;

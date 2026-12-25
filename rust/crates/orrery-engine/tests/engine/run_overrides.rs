@@ -93,7 +93,7 @@ fn setup() -> (Harness, Rc<Noting>) {
     let agents = &harness.orchestrator.agents;
     for id in ["claude", "codex"] {
         let agent = ScriptedAgent {
-            id: id.to_owned(),
+            id: Some(id.to_owned()),
             state_file: Some(harness.workspace.join(&format!(".orrery-test/{id}.json"))),
             ..ScriptedAgent::new(playbook())
         };
@@ -147,7 +147,7 @@ fn sends_the_build_step_to_the_overriding_agent_in_the_run_and_in_its_subworkflo
         changed.add_host(Rc::new(here)).unwrap();
         for id in ["claude", "codex", "gemini"] {
             let agent = ScriptedAgent {
-                id: id.to_owned(),
+                id: Some(id.to_owned()),
                 ..ScriptedAgent::default()
             };
             changed.add_agent(agent.spec()).unwrap();

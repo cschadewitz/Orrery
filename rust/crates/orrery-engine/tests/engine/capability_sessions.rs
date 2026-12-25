@@ -847,8 +847,10 @@ mod delivering_skills {
             made.app.agent.embedded_context.set(false);
             let run_id = made.assert_sends_nothing().await;
             // `plan` selects no skill; `build` does, so its open carries the requirement.
-            let opened = made.app.agent.opened.borrow();
-            let required: Vec<bool> = opened.iter().map(|session| session.needs_embedded_context).collect();
+            let required = {
+                let opened = made.app.agent.opened.borrow();
+                Vec::from_iter(opened.iter().map(|session| session.needs_embedded_context))
+            };
             assert_eq!(required, [false, true]);
             // Both pooled sessions were closed: plan's when build needed other capabilities, and
             // build's own when it could not take the skill, rather than kept in the pool.

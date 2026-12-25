@@ -128,7 +128,7 @@ impl Setup {
         });
         let setup = Setup { harness, factory };
         let agent = ScriptedAgent {
-            config_options: claude.config_options,
+            config_options: claude.config_options.map(|options| from_value(options).unwrap()),
             session_mode: claude.session_mode,
             ..ScriptedAgent::new(playbook.clone())
         };
@@ -142,7 +142,7 @@ impl Setup {
     fn add(&self, id: &str, agent: ScriptedAgent, models: Option<Json>, default_model: Option<&str>) {
         let workspace = &self.harness.workspace;
         let agent = ScriptedAgent {
-            id: id.to_owned(),
+            id: Some(id.to_owned()),
             state_file: Some(workspace.join(&format!(".orrery-test/{id}.json"))),
             prompt_log: Some(workspace.join(".orrery-test/prompts.jsonl")),
             ..agent
@@ -255,7 +255,7 @@ fn uses_each_configured_agents_default_without_changing_the_other_agent() {
         };
         let setup = Setup::new(&json!({}), claude);
         let reviewer = ScriptedAgent {
-            config_options: Some(model()),
+            config_options: Some(from_value(model()).unwrap()),
             ..ScriptedAgent::new(json!({}))
         };
         setup.add("reviewer", reviewer, Some(json!([sonnet, opus])), Some("sonnet"));

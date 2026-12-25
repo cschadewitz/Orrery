@@ -75,23 +75,28 @@ blob = "14b4f19db9f254df7213b8bad39ace860402f1dd"
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/agent.ts"
-state = "todo"
+state = "ported"
 blob = "1c6feae24f21c4225a48a30e80d5bc2fae588f07"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs", "rust/crates/orrery-testkit/src/scripted_agent/calls.rs", "rust/crates/orrery-testkit/src/scripted_agent/rpc.rs"]
+note = "Played inside the test over ScriptedHost; the state file's lock is a directory of its own."
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/main.ts"
-state = "todo"
+state = "ported"
 blob = "82c1d35ffafc2f10e5b89edc75fc26f2fe557936"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/playbook.ts"
-state = "todo"
+state = "ported"
 blob = "f9ac9f2d2d926e43c3d8784f231399fa14a6b2a2"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/playbook.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-agent/stdio-mcp.ts"
-state = "todo"
+state = "ported"
 blob = "eac820bb82b0a808735ae0051f6f796b8c1b171d"
+rust = ["rust/crates/orrery-testkit/src/scripted_agent/stdio_mcp.rs"]
 
 [[source]]
 ts = "packages/testing/src/scripted-coordinator.ts"
@@ -185,8 +190,9 @@ blob = "2102faa85d7336ff88a3b3ffb2c3954f50b9daf8"
 
 [[test]]
 ts = "packages/cli/test/claude-hook-wiring-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "4c752a20bf3fefde2338323d28373d163b7b8cb3"
+rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
@@ -754,8 +760,9 @@ blob = "bc0c7f0a6b9651775eb7597538fdf41661b5d977"
 
 [[test]]
 ts = "packages/cli/test/hook-telemetry-wiring-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "952516152b42d4eb96db091b82a756ad3d511c72"
+rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/cli/test/hooks-acceptance-e2e.test.ts"
@@ -937,7 +944,7 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
 state = "ported"
 blob = "28e4d843bc38c5c9b2f06ceca4ca176189bf4284"
-rust = ["rust/crates/orrery-daemon/tests/session_factory.rs"]
+rust = ["rust/crates/orrery-daemon/tests/session_factory/main.rs"]
 
 [[test]]
 ts = "packages/cli/test/owned-read-live-integration.test.ts"
@@ -1282,13 +1289,15 @@ blob = "57a260e866049c6af009b6c50b4c539e07a0c34c"
 
 [[test]]
 ts = "packages/testing/test/scripted-agent-mcp.test.ts"
-state = "todo"
+state = "ported"
 blob = "52634feea28a1e6cb387e8c6f64fe75f9076b848"
+rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/mcp.rs"]
 
 [[test]]
 ts = "packages/testing/test/scripted-agent-state.test.ts"
-state = "todo"
+state = "ported"
 blob = "22d20073bdedea72e5cc35678ead733ad9f231f7"
+rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 
 [[test]]
 ts = "packages/testing/test/two-daemons.test.ts"

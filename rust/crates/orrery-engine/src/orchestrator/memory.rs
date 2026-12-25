@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result, describe_error, json};
+use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::LocalMcpServer;
 use orrery_js::string;
 use orrery_memory::{

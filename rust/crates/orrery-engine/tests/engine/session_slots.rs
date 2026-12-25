@@ -643,6 +643,8 @@ fn cancelling_a_waiting_step_releases_it_without_leaking_a_slot() {
             ..Setup::capped(json!([{ "id": "a" }]), 1)
         });
         let first = fake.start("one-a");
+        // Which of two runs asks for the slot first is the scheduler's choice here.
+        until(|| fake.view().in_use.total == 1).await;
         let second_id = fake.engine.open("one-a").await;
         let second = fake.drive(&second_id);
         until(|| fake.view().queued == 1).await;
