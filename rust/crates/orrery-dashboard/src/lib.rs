@@ -5,6 +5,7 @@
 pub mod dashboard;
 pub mod host_resources;
 pub mod http_client;
+pub mod mobile_commands;
 pub mod mobile_facade;
 pub mod operator_host_resources;
 pub mod push;
@@ -12,6 +13,8 @@ mod timers;
 
 #[cfg(test)]
 mod host_resource_fixtures;
+#[cfg(test)]
+mod mobile_commands_testing;
 #[cfg(test)]
 mod testing;
 
