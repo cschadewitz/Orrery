@@ -271,11 +271,11 @@ async fn writes_the_files_that_typescript_writes() {
     }
 }
 
-/// OPEN DIFFERENCE, not settled: TypeScript writes a run's event, and the sealed original of its
-/// payload, with the fields in the order in which the caller named them (`type, payload, runId` from
-/// a step, `type, runId, payload` from the orchestrator, then `id, seq, at`). Rust writes the order of
-/// the schema. So for these files alone, the order of a record's own fields is left out of the
-/// comparison; every value, and the order within it, still has to be the same.
+/// The one accepted difference (rust/PORTING.md): TypeScript writes a run's event, and the sealed
+/// original of its payload, with the fields in the order in which the caller named them (`type,
+/// payload, runId` from a step, `type, runId, payload` from the orchestrator, then `id, seq, at`).
+/// Rust writes the order of the schema. So for these files alone, the order of a record's own fields
+/// is left out of the comparison; every value, and the order within it, still has to be the same.
 fn fields_of_lines(text: &str) -> Vec<BTreeMap<String, String>> {
     let fields = |line: &str| {
         let record: JsonObject = typed(js::parse(line).unwrap());
