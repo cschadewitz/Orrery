@@ -16,6 +16,7 @@ use orrery_admission::configuration_generation::{
 use orrery_admission::configuration_provenance::launch_provenance;
 use orrery_admission::launch::LaunchCheck;
 use orrery_auth::MethodContext;
+use orrery_auth::principal::PresetName;
 use orrery_base::{FakeClock, Json, JsonObject, Result, json};
 use orrery_config::config_model::ConfigChange;
 use orrery_config::{ConfigModel, ConfigModelOptions};
@@ -31,7 +32,7 @@ use orrery_reads::ReadModel;
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::orchestrator::StartRunOptions;
 use orrery_schema::Parse as _;
-use orrery_server::{MethodSources, dispatch, methods_for};
+use orrery_server::{DaemonOptions, MethodSources, dispatch, methods_for, start_daemon};
 use orrery_store::{InMemoryWorkflowVersionStore, memory_stores};
 use orrery_sys::crypto::sha256_hex;
 use orrery_vectors::load;
@@ -40,7 +41,7 @@ use tempfile::TempDir;
 
 use crate::configuration::tree;
 use crate::reads::{difference, report, shorten};
-use crate::support::{request, run};
+use crate::support::{Client, Feed, TokenAuth, hello, request, rpc_as, run};
 use crate::world::bare_engine;
 
 const CONFIG: &str = "orrery.config.yaml";
@@ -82,8 +83,8 @@ struct Workspace {
     kept: Rc<Kept>,
     generations: Rc<ConfigurationGenerations>,
     model: Rc<ConfigModel>,
-    /// The digests of the answers in the order they were found, when they are numbered.
-    digests: Option<RefCell<IndexSet<String>>>,
+    /// The digests of the answers, when they are numbered.
+    numbers: Option<RefCell<Numbers>>,
 }
 
 /// How a daemon is started over a folder.
@@ -113,21 +114,7 @@ impl Workspace {
         };
         let revision = if started { revision(dir.path()) } else { String::new() };
         let kept = Rc::new(Kept::default());
-        let options = GenerationOptions {
-            store: kept.clone(),
-            workflows: Rc::new(InMemoryWorkflowVersionStore::default()),
-            load_assets: {
-                let root = root.clone();
-                Rc::new(move |config: OrreryConfig| {
-                    let assets = assets(&config, &root);
-                    Box::pin(async move { assets })
-                })
-            },
-            admission: kept.clone(),
-            validate_custom_node: None,
-            node_types: None,
-            restore_plugin_executors: None,
-        };
+        let options = options(&kept, &root);
         let config = OrreryConfig::parse(&raw).unwrap();
         let generations = ConfigurationGenerations::boot(options, &config, &revision, None).await;
         let generations = Rc::new(generations.unwrap());
@@ -145,7 +132,7 @@ impl Workspace {
             kept,
             generations,
             model,
-            digests: numbered.then(RefCell::default),
+            numbers: numbered.then(RefCell::default),
         }
     }
 
@@ -191,13 +178,8 @@ impl Workspace {
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(&format!("<generation {}>", index + 1), id);
         }
-        for (index, digest) in self
-            .digests
-            .iter()
-            .flat_map(|digests| digests.borrow().clone())
-            .enumerate()
-        {
-            text = text.replace(&format!("<digest {}>", index + 1), &digest);
+        if let Some(numbers) = &self.numbers {
+            text = numbers.borrow().resolved(&text);
         }
         parse(&text).unwrap()
     }
@@ -209,16 +191,10 @@ impl Workspace {
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(id, &format!("<generation {}>", index + 1));
         }
-        if let Some(digests) = &self.digests {
-            let mut digests = digests.borrow_mut();
-            number(value, &mut digests);
-            for (index, digest) in digests.iter().enumerate() {
-                text = text.replace(digest, &format!("<digest {}>", index + 1));
-            }
-            text = regexp!(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", "g").replace_with(&text, |time| {
-                let recent = date::parse(time.text()).is_some_and(|at| (date::now() - at).abs() < HOUR);
-                if recent { "<now>" } else { time.text() }.to_owned()
-            });
+        if let Some(numbers) = &self.numbers {
+            let mut numbers = numbers.borrow_mut();
+            numbers.add(value);
+            text = numbers.named(&text);
         }
         parse(&text).unwrap()
     }
@@ -232,22 +208,67 @@ impl Workspace {
     }
 }
 
-/// Numbers the digests that a value has and no answer had before, its fields read in order of their names.
-fn number(value: &Json, digests: &mut IndexSet<String>) {
-    match value {
-        Json::String(text) => {
-            for digest in regexp!(r"\b[0-9a-f]{64}\b", "g").match_all(text) {
-                digests.insert(digest.text().to_owned());
+fn options(kept: &Rc<Kept>, root: &str) -> GenerationOptions {
+    let root = root.to_owned();
+    GenerationOptions {
+        store: kept.clone(),
+        workflows: Rc::new(InMemoryWorkflowVersionStore::default()),
+        load_assets: Rc::new(move |config: OrreryConfig| {
+            let assets = assets(&config, &root);
+            Box::pin(async move { assets })
+        }),
+        admission: kept.clone(),
+        validate_custom_node: None,
+        node_types: None,
+        restore_plugin_executors: None,
+    }
+}
+
+/// Numbers for the digests of recorded answers: `rust/vectors/config/numbers.mjs` says why.
+#[derive(Default)]
+pub struct Numbers(IndexSet<String>);
+
+impl Numbers {
+    /// Numbers the digests that a value has and none had before, its fields read in order of their names.
+    pub fn add(&mut self, value: &Json) {
+        match value {
+            Json::String(text) => self.add_text(text),
+            Json::Array(items) => items.iter().for_each(|item| self.add(item)),
+            Json::Object(map) => {
+                for (key, value) in map.iter().collect::<BTreeMap<_, _>>() {
+                    self.add_text(key);
+                    self.add(value);
+                }
             }
+            _ => {}
         }
-        Json::Array(items) => items.iter().for_each(|item| number(item, digests)),
-        Json::Object(map) => {
-            for (key, value) in map.iter().collect::<BTreeMap<_, _>>() {
-                number(&key.as_str().into(), digests);
-                number(value, digests);
-            }
+    }
+
+    fn add_text(&mut self, text: &str) {
+        for digest in regexp!(r"\b[0-9a-f]{64}\b", "g").match_all(text) {
+            self.0.insert(digest.text().to_owned());
         }
-        _ => {}
+    }
+
+    /// A text with the numbers for the digests that have one, and `<now>` for a time of now.
+    pub fn named(&self, text: &str) -> String {
+        const HOUR: i64 = 3_600_000;
+        let text = regexp!(r"\b[0-9a-f]{64}\b", "g").replace_with(text, |digest| {
+            let number = self.0.get_index_of(digest.text());
+            number.map_or_else(|| digest.text().to_owned(), |at| format!("<digest {}>", at + 1))
+        });
+        regexp!(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", "g").replace_with(&text, |time| {
+            let recent = date::parse(time.text()).is_some_and(|at| (date::now() - at).abs() < HOUR);
+            if recent { "<now>" } else { time.text() }.to_owned()
+        })
+    }
+
+    /// The other way round.
+    fn resolved(&self, text: &str) -> String {
+        let numbered = self.0.iter().enumerate();
+        numbered.fold(text.to_owned(), |text, (index, digest)| {
+            text.replace(&format!("<digest {}>", index + 1), digest)
+        })
     }
 }
 
@@ -423,4 +444,71 @@ fn what_is_saved_becomes_active_as_it_does_in_the_typescript() {
 #[test]
 fn what_the_apps_template_editor_asks_is_answered_as_the_typescript_answers_it() {
     replay("config/authoring.stories");
+}
+
+/// packages/daemon/test/config-generation-security.test.ts.
+#[test]
+fn only_a_daemon_that_writes_offers_config_apply_and_only_to_who_may_write() {
+    for read_only in [false, true] {
+        run(async {
+            let workspace = Workspace::open(Given::default()).await;
+            let auth = TokenAuth::new();
+            let owner = auth.token("owner", PresetName::Owner).await;
+            let viewer = auth.token("viewer", PresetName::Viewer).await;
+            let mut sources = workspace.sources(read_only);
+            sources.source = Some(Feed::new());
+            let options = DaemonOptions::new(sources, auth.options());
+            let daemon = start_daemon(options).await.unwrap();
+            let mut socket = Client::open_as(&daemon, &viewer).await;
+
+            let offered = rpc_as(&daemon, &owner, &hello(1)).await;
+            let methods = offered["result"]["methods"].as_array().unwrap();
+            assert_eq!(methods.contains(&json!("config.apply")), !read_only);
+            assert!(methods.contains(&json!("config.get")));
+
+            // What is wrong with the params is not told to who may not ask.
+            let canary = json!({ "secret": "canary" });
+            let over_http = rpc_as(&daemon, &viewer, &request(1, "config.apply", canary.clone())).await;
+            for answer in [over_http, socket.call("config.apply", canary.clone()).await] {
+                assert_eq!(
+                    answer["error"],
+                    json!({ "code": "AUTH_FORBIDDEN", "message": "not permitted" })
+                );
+            }
+            let told = rpc_as(&daemon, &owner, &request(1, "config.apply", canary)).await;
+            let code = if read_only {
+                "PROTOCOL_METHOD"
+            } else {
+                "PROTOCOL_MESSAGE"
+            };
+            assert_eq!(told["error"]["code"], code);
+
+            let active = workspace.active();
+            let check = json!({ "expectedRevision": "", "expectedGeneration": active, "validateOnly": true });
+            let checked = rpc_as(&daemon, &owner, &request(1, "config.apply", check)).await;
+            let outcome = if read_only { Json::Null } else { json!("validated") };
+            assert_eq!(checked["result"]["outcome"], outcome);
+            assert_eq!(workspace.active(), active);
+            assert_eq!(workspace.kept.0.borrow().len(), 1);
+            daemon.close().await.unwrap();
+        });
+    }
+}
+
+/// The step types of the runtime's own executors, in the workflow editor (#1376).
+#[test]
+fn a_generation_without_executors_of_its_own_offers_the_runtimes_custom_types() {
+    run(async {
+        let kept = Rc::new(Kept::default());
+        let config = OrreryConfig::parse(&json!({ "workflows": [], "templates": [] })).unwrap();
+        let types = ["agent", "custom:plan-await", "end", "custom:deploy"];
+        let known = GenerationOptions {
+            node_types: Some(Rc::new(move || types.map(str::to_owned).to_vec())),
+            ..options(&kept, "")
+        };
+        let known = ConfigurationGenerations::boot(known, &config, "", None).await.unwrap();
+        assert_eq!(known.custom_node_types(), ["custom:deploy", "custom:plan-await"]);
+        let unknown = ConfigurationGenerations::boot(options(&kept, ""), &config, "", None).await;
+        assert_eq!(unknown.unwrap().custom_node_types(), [""; 0]);
+    });
 }

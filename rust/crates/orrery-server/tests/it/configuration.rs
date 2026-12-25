@@ -12,10 +12,12 @@ use orrery_base::{Json, Result, Subscription, json};
 use orrery_config::config_model::{ChangedWorkflow, ConfigGenerationProvider};
 use orrery_config::{Check, ConfigModel};
 use orrery_core::workflow::ValidationContext;
+use orrery_js::json::{parse, stringify};
 use orrery_protocol::{ConfigApplyResult, ConfigDocument, ConfigGenerationStatus};
 use orrery_vectors::load;
 use serde::Deserialize;
 
+use crate::activations::Numbers;
 use crate::moves::{Happening, Waiting, arrange, happen};
 use crate::reads::{difference, report, shorten};
 use crate::support::{loopback, run};
@@ -172,6 +174,12 @@ struct Script {
     /// Without authentication.
     #[serde(default)]
     loopback: bool,
+    /// What the folder has beside the files that every script's has.
+    #[serde(default)]
+    files: Files,
+    /// Its answers have numbers for their digests.
+    #[serde(default)]
+    numbered: bool,
     steps: Vec<Step>,
 }
 
@@ -210,9 +218,11 @@ fn resolved(value: &Json, last: &HashMap<String, Json>) -> Json {
 }
 
 async fn play(world: &World, files: &Files, script: Script) -> Json {
+    let mut files = files.clone();
+    files.extend(script.files);
     let opening = Opening {
         control: !script.read_only,
-        workspace: Some(files.clone()),
+        workspace: Some(files),
         auth: script.loopback.then(|| Box::new(|_| loopback()) as Box<_>),
         ..Opening::default()
     };
@@ -253,7 +263,13 @@ async fn play(world: &World, files: &Files, script: Script) -> Json {
     let mut files = tree(opened.config_dir.path());
     opened.settle(&mut files, "");
     Rc::into_inner(opened).unwrap().close().await;
-    json!({ "told": told, "files": files })
+    let left = json!({ "told": told, "files": files });
+    if !script.numbered {
+        return left;
+    }
+    let mut numbers = Numbers::default();
+    numbers.add(&left);
+    parse(&numbers.named(&stringify(&left))).unwrap()
 }
 
 #[test]
@@ -279,7 +295,7 @@ fn reads_and_writes_of_the_workspace_answer_every_caller_the_same() {
             .zip(told["told"].as_array().unwrap());
         for (call, (recorded, told)) in calls.iter().zip(steps) {
             if recorded != told {
-                let step = orrery_js::json::stringify(call);
+                let step = stringify(call);
                 differences.push(format!("{}: {step}\n{}", case.name, difference(recorded, told)));
             }
         }
