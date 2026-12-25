@@ -16,43 +16,105 @@ const ANSWER_MS = 30_000;
 const UNSTABLE_HEADERS = new Set(["date"]);
 
 /**
- * Start `orrery serve` on `workspace` as `impl` ("node", or the path of a Rust daemon).
- * Resolves with an object whose calls are recorded in `transcript`. `panicLog`: where a debug build of
- * the Rust daemon notes its panics.
+ * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
+ * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
+ *
+ * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
  */
-export async function startDaemon({ impl, workspace, home, panicLog, env = {}, args = [] }) {
+export function openSession({ impl, workspace, home, panicLog, env = {} }) {
   const transcript = [];
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
-  const incubating = [env.ORRERY_INCUBATING, impl === "node" ? undefined : "rust-daemon"].filter(Boolean).join(",");
-  const child = spawn(process.execPath, [CLI, "serve", "--port", "0", "--cwd", workspace, ...args], {
-    cwd: workspace,
-    env: {
-      PATH: process.env.PATH,
-      LANG: "C.UTF-8",
-      HOME: home,
-      ...env,
-      ...(incubating && { ORRERY_INCUBATING: incubating }),
-      ...(impl !== "node" && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: impl, ORRERY_PANIC_LOG: panicLog }),
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const output = { stdout: "", stderr: "" };
-  child.stdout.setEncoding("utf8").on("data", (text) => (output.stdout += text));
-  child.stderr.setEncoding("utf8").on("data", (text) => (output.stderr += text));
-  const exited = new Promise((resolve) => child.once("close", (code, signal) => resolve({ code, signal })));
-  const started = Date.now();
-  while (!(/listening on \S+/.test(output.stdout) && /local token file: .+/.test(output.stdout))) {
-    if (child.exitCode !== null || child.signalCode !== null || Date.now() - started > READY_MS) {
-      child.kill("SIGKILL");
-      await exited;
-      throw new Error(
-        `the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${output.stdout}${output.stderr}`,
-      );
+
+  const running = new Set();
+  const run = (args, more = {}, daemon = true) => {
+    const own = { ...env, ...more };
+    const rust = daemon && impl !== "node";
+    const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
+    const child = spawn(process.execPath, [CLI, ...args], {
+      cwd: workspace,
+      env: {
+        PATH: process.env.PATH,
+        LANG: "C.UTF-8",
+        HOME: home,
+        ...own,
+        ...(incubating && { ORRERY_INCUBATING: incubating }),
+        ...(rust && { ORRERY_DAEMON_IMPL: "rust", ORRERY_DAEMON_BIN: impl, ORRERY_PANIC_LOG: panicLog }),
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const output = { stdout: "", stderr: "" };
+    child.stdout.setEncoding("utf8").on("data", (text) => (output.stdout += text));
+    child.stderr.setEncoding("utf8").on("data", (text) => (output.stderr += text));
+    running.add(child);
+    const exited = new Promise((resolve) =>
+      child.once("close", (code, signal) => {
+        running.delete(child);
+        resolve({ code, signal });
+      }),
+    );
+    return { child, output, exited };
+  };
+  const serving = ({ stdout }) => /listening on \S+/.test(stdout) && /authentication: /.test(stdout);
+  /** Resolves with whether `process` serves; it may also end, or say nothing for too long. */
+  const settles = async ({ child, output }) => {
+    const started = Date.now();
+    while (!serving(output)) {
+      if (child.exitCode !== null || child.signalCode !== null || Date.now() - started > READY_MS) return false;
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+    return true;
+  };
+  const recordEnd = (step, end, output) =>
+    record(step, { ...end, stdout: output.stdout.split("\n"), stderr: output.stderr.split("\n") });
+
+  return {
+    impl,
+    workspace,
+    home,
+    transcript,
+    record,
+    /** Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. */
+    async start({ args = [], env: more } = {}) {
+      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more);
+      if (!(await settles(process))) {
+        process.child.kill("SIGKILL");
+        await process.exited;
+        const { stdout, stderr } = process.output;
+        throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
+      }
+      return connect({ ...process, impl, workspace, transcript, record, recordEnd });
+    },
+    /** Run `serve` with `args` to its end, which it should reach by itself, and record how it ended. */
+    async attempt(step, args, more) {
+      const process = run(["serve", ...args], more);
+      const served = await settles(process);
+      if (served) process.child.kill("SIGTERM");
+      const timer = setTimeout(() => process.child.kill("SIGKILL"), ANSWER_MS);
+      const end = await process.exited;
+      clearTimeout(timer);
+      recordEnd(step, { served, ...end }, process.output);
+    },
+    /** Run another command of the TypeScript command line and record what it printed. */
+    async cli(args, more) {
+      const process = run([...args, "--cwd", workspace], more, false);
+      const end = await process.exited;
+      const { stdout, stderr } = process.output;
+      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(stdout), stderr: stderr.split("\n") });
+      return process.output.stdout;
+    },
+    /** End whatever a scenario that failed, or was interrupted, left running. */
+    close() {
+      for (const child of running) child.kill("SIGKILL");
+    },
+  };
+}
+
+/** A daemon that serves, as an object whose calls are recorded. */
+function connect({ child, output, exited, impl, workspace, transcript, record, recordEnd }) {
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
-  const token = readFileSync(/local token file: (.+)/.exec(output.stdout)[1].trim(), "utf8").trim();
+  const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
+  const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
+  record("the local owner's token", token);
 
   /** One HTTP request, answered with its status, headers and body. Not recorded. */
   const exchange = ({ method = "POST", path = "/rpc", headers = {}, body }) =>
@@ -133,9 +195,7 @@ export async function startDaemon({ impl, workspace, home, panicLog, env = {}, a
       const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
       const end = await exited;
       clearTimeout(timer);
-      record("exit", end);
-      record("stdout", output.stdout.split("\n"));
-      record("stderr", output.stderr.split("\n"));
+      recordEnd(`stopped by ${signal}`, end, output);
     },
   };
 
@@ -205,7 +265,8 @@ function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.
-    return typeof value === "object" && value !== null && JSON.stringify(value) === text ? value : { text };
+    const plain = [JSON.stringify(value), `${JSON.stringify(value, undefined, 2)}\n`].includes(text);
+    return typeof value === "object" && value !== null && plain ? value : { text };
   } catch {
     return { text };
   }

@@ -63,6 +63,13 @@ daemons stay there as JSON. A `todo!` the Rust daemon reached is named, with its
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
 
-A scenario is a file in `compare/scenarios/`: `run(daemon)` with `daemon.call`, `http`, `socket` and `until`,
-and an optional `prepare(workspace)`. Add one for whatever you port. It must first be the same with
-`--against node`; if it is not, it does something that depends on speed.
+A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It exports one of these:
+
+- `run(daemon)`: the daemon serves, and you ask it with `daemon.call`, `http`, `socket` and `until`.
+  `args` and `env` are for `orrery serve`.
+- `session(session)`: you start daemons yourself. `session.start({ args, env })` gives a daemon as above,
+  `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
+  `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
+
+`prepare(workspace)` can change the store and the configuration before either. A scenario must first be the
+same with `--against node`; if it is not, it does something that depends on speed.

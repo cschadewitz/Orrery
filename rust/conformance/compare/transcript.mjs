@@ -10,6 +10,8 @@
 /** Text that may be new on each run. Anything else in a string must be equal. */
 const NEW = new RegExp(
   [
+    // A credential's token holds its id: see `#pair`.
+    String.raw`(?<token>orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}(?![0-9A-Za-z_-]))`,
     String.raw`(?<time>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)`,
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
@@ -34,14 +36,19 @@ function pieces(text) {
 }
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
-const MEASURED = /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency)Ms)$/;
+const MEASURED = /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip)Ms)$/;
 
-/** Ids too short to know by their looks, by key. */
+/** Ids too short to know by their looks, by key. Once paired, they are known in any text. */
 const IDS = /^credentialId$/;
+
+/** The credential id in a token. */
+const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
 
 class Comparison {
   #left = new Map();
   #right = new Map();
+  /** The paired ids that only a key or a token showed to be ids. */
+  #short = new Map();
   differences = [];
 
   /** `since`: when each daemon's run began. An older time was in the store and must be equal. */
@@ -64,7 +71,8 @@ class Comparison {
     if (known === undefined && back === undefined) {
       this.#left.set(token.value, other.value);
       this.#right.set(other.value, token.value);
-      return true;
+      if (token.kind === "id" && token.value !== other.value) this.#short.set(token.value, other.value);
+      return token.kind !== "token" || this.#twins(idOf(token.value), idOf(other.value));
     }
     return known === other.value && back === token.value;
   }
@@ -81,12 +89,15 @@ class Comparison {
     const trial = new Comparison(this.since);
     trial.#left = new Map(this.#left);
     trial.#right = new Map(this.#right);
+    trial.#short = new Map(this.#short);
     if (!trial.text(a.step, b.step)) return false;
     trial.values(a.step, a.value, b.value);
     return trial.differences.length === 0;
   }
 
-  text(left, right) {
+  text(from, right) {
+    let left = from;
+    for (const [id, twin] of this.#short) left = left.replaceAll(id, twin);
     if (left === right && !NEW.test(left)) return true;
     NEW.lastIndex = 0;
     const a = pieces(left);
