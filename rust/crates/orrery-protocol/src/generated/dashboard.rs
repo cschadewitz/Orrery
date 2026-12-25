@@ -353,7 +353,6 @@ pub struct DashboardRunCounts {
 /// The daemon's one count of what waits on a person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DashboardAttentionSummary {
-    /// The daemon's one count of what waits on a person. Never tallied from `items`.
     pub waiting: i64,
 }
 
@@ -383,8 +382,6 @@ impl DashboardSessionSlots {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DashboardAgentHealth {
     pub health: DashboardAgentHealthHealth,
-    /// The eight added up, so the numbers on one packet always agree with each other. It is their
-    /// sum as read, so it carries the same run twice or not at all when a count does.
     pub total: i64,
 }
 
@@ -467,7 +464,6 @@ orrery_schema::string_enum! {
 pub struct DashboardRunStep {
     pub step_run_id: String,
     pub node_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     pub updated_at: String,
     /// The node's type in the workflow (`agent`, `gate`, `loop`, ...). `other` for a word this daemon cannot send.
@@ -533,7 +529,6 @@ impl DashboardRunStep {
 pub struct DashboardRun {
     pub run_id: String,
     pub workflow_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// The public projection of the run's title, never a launch variable or a prompt.
     pub title: String,
@@ -756,7 +751,6 @@ impl From<ProjectionGenericAttentionItem> for DashboardAttentionRow {
 #[serde(rename_all = "camelCase")]
 pub struct DashboardAttentionPage {
     pub items: Vec<DashboardAttentionRow>,
-    /// The daemon's one count of what waits on a person. Never tallied from `items`.
     pub waiting: i64,
     pub next_cursor: Option<String>,
     pub truncated: bool,
@@ -932,7 +926,6 @@ orrery_schema::string_enum! {
 #[serde(rename_all = "camelCase")]
 pub struct DashboardMemberOverview {
     pub as_of: String,
-    /// Opaque: compared for equality only.
     pub revision: String,
     pub data: DashboardOverviewData,
 }
@@ -1014,7 +1007,7 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardRelayedMember {
-    /// The member's id in the hub's `remotes:`.
+    /// The member's id in the hub's `remotes:`, as the read named it.
     pub id: String,
     pub state: DashboardRelayState,
     /// Why it is not `current`. Absent exactly when it is.
@@ -1072,7 +1065,6 @@ pub struct DashboardOverviewFullPacket {
     pub schema: DashboardOverviewFullPacketSchema,
     pub context: DashboardContext,
     pub as_of: String,
-    /// Opaque: compared for equality only.
     pub revision: String,
     pub data: DashboardOverviewData,
 }
@@ -1858,7 +1850,6 @@ pub struct DashboardSessionDataSections {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DashboardRunCountsCounts {
     pub running: i64,
-    /// The daemon's one count of what waits on a person. Never tallied from `items`.
     pub waiting: i64,
     pub succeeded: i64,
     pub failed: i64,

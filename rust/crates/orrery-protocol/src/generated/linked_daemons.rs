@@ -73,10 +73,9 @@ pub const COORDINATOR_LIST_DAEMONS_DESCRIPTION: &str = "List the daemons this co
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedDaemonView {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub link: LinkedDaemonViewLink,
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
+    /// The store it serves, which an operator call names as its `target`.
     pub target: OperatorTarget,
     pub reachable: bool,
     /// When it last answered.

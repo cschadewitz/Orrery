@@ -77,7 +77,6 @@ pub struct MemoryListResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryGetParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
 }
 
@@ -130,7 +129,6 @@ impl MemoryAddParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemorySupersedeParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     pub kind: MemoryKind,
     pub text: String,
@@ -164,7 +162,6 @@ impl MemorySupersedeParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryLevelParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     /// Why, for the journal. Redacted like an entry's text.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,7 +246,6 @@ impl MemoryDigestResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryAcceptParams {
-    /// The entry the new one replaces; it keeps its owner and place kind.
     pub id: String,
     /// The person's own wording: the accepted note is then replaced by it (trust `stated`).
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -12,7 +12,6 @@ use orrery_protocol::generated::workflow_drafts::{DraftLayout, DraftLayoutGraphs
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub text: String,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
 }
 
@@ -26,7 +25,6 @@ pub struct DraftRecord {
     pub revision: i64,
     pub base: DraftRecordBase,
     pub text: String,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
     pub past: Vec<Snapshot>,
     pub future: Vec<Snapshot>,
@@ -123,7 +121,6 @@ pub struct DraftRecordBase {
     pub version: String,
     pub revision: String,
     pub text: String,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
 }
 

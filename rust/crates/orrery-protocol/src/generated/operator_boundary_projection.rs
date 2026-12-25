@@ -21,7 +21,6 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorBoundaryRow {
-    /// `here`, or the `remotes\[]` id.
     pub id: String,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -217,7 +216,6 @@ impl OperatorBoundaryProjection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorBoundaryPageResult {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub items: Vec<OperatorBoundaryRow>,
     pub as_of: String,

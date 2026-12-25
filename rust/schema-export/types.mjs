@@ -374,10 +374,22 @@ export class Types {
     }
   }
 
-  /** One field: its type, and whether it can be left out. */
-  field(key, schema, hint) {
-    const docs = this.docs.get(schema);
-    const doc = docs instanceof Map ? docs.get(key) : undefined;
+  /** What is written above a field. Shapes share fields (`id: IdSchema`), so of the shapes that write this one,
+   *  the one that has most in common with `shape` tells. */
+  #fieldDoc(key, schema, shape) {
+    let best;
+    for (const written of this.docs.get(schema) ?? []) {
+      if (written.key !== key) continue;
+      const fields = Object.entries(written.shape);
+      const share = fields.filter(([name, field]) => shape[name] === field).length / fields.length;
+      if (best === undefined || share > best.share) best = { doc: written.doc ?? undefined, share };
+    }
+    return best?.doc;
+  }
+
+  /** One field of `shape`: its type, and whether it can be left out. */
+  field(key, schema, hint, shape) {
+    const doc = this.#fieldDoc(key, schema, shape);
     const name = field(key);
     const snake = name.replace(/^r#/, "");
     const out = { key, name, snake, camel: serdeCamel(snake) === key, doc, optional: false };
@@ -427,7 +439,7 @@ export class Types {
     for (const part of parts) {
       const { shape, catchall } = def(part);
       for (const [key, schema] of Object.entries(shape)) {
-        const made = this.field(key, schema, hint);
+        const made = this.field(key, schema, hint, shape);
         if (made && !(fields.has(key) && fields.get(key).type)) fields.set(key, made);
       }
       if (catchall && def(catchall).type !== "never")
@@ -620,10 +632,11 @@ export class Types {
       decl.kind = "family";
       decl.tag = shape.key;
       decl.payload = payload;
-      decl.fields = Object.entries(def(inners[0]).shape).map(([key, schema]) => {
+      const common = def(inners[0]).shape;
+      decl.fields = Object.entries(common).map(([key, schema]) => {
         if (key === shape.key) return { key, name: field(key), tag: true };
         if (key === payload) return { key, name: field(key), payload: true };
-        return this.field(key, schema, hint);
+        return this.field(key, schema, hint, common);
       });
       decl.variants = variants;
       return;
