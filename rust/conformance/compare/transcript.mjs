@@ -19,6 +19,8 @@ const NEW = new RegExp(
     String.raw`(?<uuid>(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z]))`,
     String.raw`(?<ulid>(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z]))`,
     String.raw`(?<hex>(?<![0-9A-Za-z])[0-9a-f]{12,128}(?![0-9A-Za-z]))`,
+    // The receipt an agent is given with its messages: one in a few hundred looks like a word.
+    String.raw`(?<=receipt\\*":\\*")(?<receipt>[A-Za-z0-9_-]{24})(?![0-9A-Za-z_-])`,
     // Two capitals side by side stand for the digit that one random text in fifty does without.
     String.raw`(?<secret>(?<![0-9A-Za-z_-])(?=[A-Za-z0-9_-]*(?:\d|[A-Z]{2}))(?=[A-Za-z0-9_-]*[A-Z])[A-Za-z0-9_-]{22,}(?![0-9A-Za-z_-]))`,
     // What a browser shows for a person to approve its sign-in.
@@ -88,6 +90,10 @@ const IDS = {
  * other's, so they are compared last, when the files named by these ids have shown which are twins.
  */
 const SORTED = /^sensitivityRefs$/;
+
+/** The same for what a message's receivers did with it, sorted by the random id of each. */
+const ofReceivers = (key, list) => key === "deliveries" && list.every((one) => typeof one?.recipient === "string");
+const inOrder = (list) => list.every(({ recipient }, i) => i === 0 || list[i - 1].recipient < recipient);
 
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
@@ -188,6 +194,11 @@ class Comparison {
     } else if (Array.isArray(left) && Array.isArray(right)) {
       if (left.length !== right.length) return this.#differ(`${path}.length`, left, right);
       if (SORTED.test(key ?? "")) this.#sorted.push({ path, left, right });
+      else if (ofReceivers(key, left) && ofReceivers(key, right) && inOrder(left) && inOrder(right))
+        left.forEach((item, i) => {
+          const twin = right.find(({ recipient }) => recipient === this.twinOf(item.recipient));
+          this.values(`${path}[${i}]`, item, twin ?? right[i]);
+        });
       else left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
     } else if (
       left &&
