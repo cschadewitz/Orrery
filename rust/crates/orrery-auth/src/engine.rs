@@ -83,9 +83,10 @@ impl SubscriptionSource for EngineSource {
         self.0.stores().events.subscribe(listener, filter)
     }
 
-    async fn events_range(&self, run_id: &str, after: Option<i64>) -> Result<Vec<OrreryEvent>> {
+    async fn events_range(&self, run_id: &str, after: Option<i64>, limit: Option<i64>) -> Result<Vec<OrreryEvent>> {
         let range = EventRange {
             after,
+            limit,
             ..EventRange::default()
         };
         self.0.stores().events.read_range(run_id, range).await
