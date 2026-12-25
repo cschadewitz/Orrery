@@ -1,0 +1,227 @@
+//! A thread's agent session: opened when a turn needs it, closed when idle, evicted or stopped.
+
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Promise, Result, Timeout, finish};
+use orrery_contracts::agents::SessionContinuityMode;
+use orrery_core::ids::IdPrefix;
+use orrery_model::MutationActor;
+use orrery_model::coordinator::CoordinatorThread;
+use orrery_protocol::{CoordinatorToolView, CoordinatorToolsCallResult};
+
+use super::turns::is_no_slot;
+use super::{CoordinatorService, CoordinatorServiceConfig, Live, SessionBinding};
+use crate::host::{CoordinatorHost, HostedSession};
+use crate::transport::GatewaySessionBinding;
+
+impl Live {
+    /// Whether `hosted` is the thread's session.
+    pub(super) fn runs(&self, hosted: &HostedSession) -> bool {
+        self.hosted.borrow().as_ref().is_some_and(|live| live.same_as(hosted))
+    }
+}
+
+/// The gateway pair for one session of one thread.
+struct SessionTools {
+    service: CoordinatorService,
+    live: Rc<Live>,
+    binding: Rc<SessionBinding>,
+}
+
+#[async_trait(?Send)]
+impl GatewaySessionBinding for SessionTools {
+    fn thread_id(&self) -> &str {
+        &self.live.thread_id
+    }
+
+    async fn list(&self) -> Result<Vec<CoordinatorToolView>> {
+        if self.binding.revoked.get() {
+            return Ok(Vec::new());
+        }
+        let actor = match self.live.turn() {
+            Some(turn) => turn.actor.clone(),
+            None => MutationActor::new(self.live.owner.clone()),
+        };
+        let tools = self.service.gateway().list(&actor).await?;
+        Ok(match self.binding.revoked.get() {
+            true => Vec::new(),
+            false => tools,
+        })
+    }
+
+    async fn call(&self, tool: &str, args: Json, _signal: AbortSignal) -> Result<CoordinatorToolsCallResult> {
+        let (service, live, binding) = (self.service.clone(), self.live.clone(), self.binding.clone());
+        let ended = |message| Ok(service.refused("RUN_STATE", message));
+        if binding.revoked.get() {
+            return ended("the coordinator session has ended");
+        }
+        let Some(turn) = live.turn().filter(|turn| !turn.over()) else {
+            return ended("a tool is called only inside a turn");
+        };
+        // A session writes only into a turn started for it, never into a later session's turn.
+        if turn.session_id != binding.session_key {
+            return ended("this session does not run the current turn");
+        }
+        let tool = tool.to_owned();
+        // An agent that stops waiting for its call does not stop the call.
+        finish(async move { service.tool_call(&live, &turn, &binding, &tool, args).await }).await
+    }
+}
+
+impl CoordinatorService {
+    pub(super) fn live_for(&self, thread: &CoordinatorThread) -> Rc<Live> {
+        let mut threads = self.0.live.borrow_mut();
+        let live = threads.entry(thread.id.clone()).or_insert_with(|| {
+            Rc::new(Live {
+                thread_id: thread.id.clone(),
+                owner: thread.owner.clone(),
+                hosted: Default::default(),
+                opening: Default::default(),
+                binding: Default::default(),
+                session_key: self.new_id(IdPrefix::AgentSession).into(),
+                resume_id: Default::default(),
+                idle: Default::default(),
+                last_used: self.now().into(),
+                turn: Default::default(),
+                lock: Default::default(),
+            })
+        });
+        live.clone()
+    }
+
+    /// The thread's session, opened (or resumed) when it is not live, and whether it starts afresh.
+    pub(super) async fn session_for(
+        &self,
+        live: &Rc<Live>,
+        config: &CoordinatorServiceConfig,
+    ) -> Result<(HostedSession, bool)> {
+        if let Some(hosted) = live.hosted() {
+            return Ok((hosted, false));
+        }
+        let Some(host) = self.options().host.clone() else {
+            return Err(OrreryError::new(ErrorCode::NotSupported, "no coordinator host"));
+        };
+        let open = || {
+            let (me, live, config) = (self.clone(), live.clone(), config.clone());
+            Promise::spawn(async move {
+                let opened = me.open_session(&host, &live, &config).await;
+                live.opening.take();
+                opened
+            })
+        };
+        let opening = live.opening.borrow_mut().get_or_insert_with(open).clone();
+        let hosted = opening.await?;
+        let fresh = hosted.continuity() != SessionContinuityMode::Loaded;
+        Ok((hosted, fresh))
+    }
+
+    async fn open_session(
+        &self,
+        host: &CoordinatorHost,
+        live: &Rc<Live>,
+        config: &CoordinatorServiceConfig,
+    ) -> Result<HostedSession> {
+        let binding = Rc::new(SessionBinding {
+            revoked: false.into(),
+            session_key: live.session_key.borrow().clone(),
+        });
+        let open = async || {
+            let tools = Rc::new(SessionTools {
+                service: self.clone(),
+                live: live.clone(),
+                binding: binding.clone(),
+            });
+            let resume_id = live.resume_id.borrow().clone();
+            host.open(&live.thread_id, &config.host, tools, resume_id).await
+        };
+        let hosted = match open().await {
+            Err(error) if is_no_slot(&error) && self.evict_idle(live).await => open().await?,
+            opened => opened?,
+        };
+        *live.binding.borrow_mut() = Some(binding.clone());
+        *live.hosted.borrow_mut() = Some(hosted.clone());
+        *live.resume_id.borrow_mut() = Some(hosted.session().acp_session_id().to_owned());
+        // An agent that goes away on its own leaves the thread without a session, not with a dead one.
+        let (me, live, session) = (self.clone(), live.clone(), hosted.clone());
+        orrery_base::spawn(async move {
+            session.session().closed().await;
+            if live.runs(&session) {
+                me.release(&live);
+                session.close().await;
+            }
+        });
+        Ok(hosted)
+    }
+
+    /// Close the session once it has had no turn for `idle_close_minutes`.
+    pub(super) fn schedule_idle(&self, live: &Rc<Live>, config: &CoordinatorServiceConfig) {
+        live.idle.take();
+        if live.hosted.borrow().is_none() || self.closed() {
+            return;
+        }
+        let (me, idle) = (self.weak(), Rc::downgrade(live));
+        let after = u64::try_from(config.host.idle_close_minutes * 60_000).unwrap_or_default();
+        let timer = Timeout::new(after, move || {
+            if let (Some(me), Some(live)) = (me.get(), idle.upgrade())
+                && live.turn.borrow().is_none()
+            {
+                orrery_base::spawn(async move { me.close_session(&live).await });
+            }
+        });
+        *live.idle.borrow_mut() = Some(timer);
+    }
+
+    /// Close the least recently used idle session of another thread, to free a slot.
+    async fn evict_idle(&self, except: &Rc<Live>) -> bool {
+        let idle = {
+            let threads = self.0.live.borrow();
+            let idle = threads.values().filter(|live| {
+                !Rc::ptr_eq(live, except)
+                    && live.hosted.borrow().is_some()
+                    && live.turn.borrow().is_none()
+                    && live.opening.borrow().is_none()
+            });
+            idle.min_by_key(|live| live.last_used.get()).cloned()
+        };
+        let Some(idle) = idle else { return false };
+        self.close_session(&idle).await;
+        true
+    }
+
+    /// Drop `live`'s session: its binding is revoked, and the next session gets a new key.
+    fn release(&self, live: &Live) {
+        if let Some(binding) = live.binding.take() {
+            binding.revoked.set(true);
+        }
+        live.hosted.take();
+        *live.session_key.borrow_mut() = self.new_id(IdPrefix::AgentSession);
+    }
+
+    pub(super) async fn close_session(&self, live: &Live) -> bool {
+        live.idle.take();
+        let Some(hosted) = live.hosted() else { return false };
+        self.release(live);
+        hosted.close().await;
+        true
+    }
+
+    /// End the turns and close the sessions of `owner`'s threads, or of every thread when no owner is
+    /// named. How many sessions closed and turns ended.
+    pub(super) async fn close_all(&self, why: &str, owner: Option<&str>) -> (i64, i64) {
+        let threads: Vec<_> = self.0.live.borrow().values().cloned().collect();
+        let (mut sessions, mut turns) = (0, 0);
+        for live in threads {
+            if owner.is_some_and(|owner| live.owner != owner) {
+                continue;
+            }
+            let opening = live.opening.borrow().clone();
+            if let Some(opening) = opening {
+                drop(opening.await);
+            }
+            turns += i64::from(self.end_turn(&live, why).await);
+            sessions += i64::from(self.close_session(&live).await);
+        }
+        (sessions, turns)
+    }
+}

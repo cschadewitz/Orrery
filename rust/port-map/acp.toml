@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/agents/src/acp-session.ts"
-state = "todo"
+state = "ported"
 blob = "f7bcd9b9c71a19f782c925c960d9603075465baa"
+rust = ["rust/crates/orrery-acp/src/acp_session.rs", "rust/crates/orrery-acp/src/acp_session/asks.rs", "rust/crates/orrery-acp/src/acp_session/files.rs", "rust/crates/orrery-acp/src/acp_session/mcp.rs", "rust/crates/orrery-acp/src/acp_session/session.rs", "rust/crates/orrery-acp/src/acp_session/start.rs", "rust/crates/orrery-acp/src/acp_session/state.rs"]
 
 [[source]]
 ts = "packages/agents/src/agent-profiles/gemini-cli.ts"
@@ -109,8 +110,9 @@ rust = ["rust/crates/orrery-contracts/src/agents/session.rs", "rust/crates/orrer
 
 [[source]]
 ts = "packages/agents/src/tool-only.ts"
-state = "todo"
+state = "ported"
 blob = "e623515340f211f70760f510573f3caf399247aa"
+rust = ["rust/crates/orrery-acp/src/tool_only.rs"]
 
 [[source]]
 ts = "packages/core/src/model/agent.ts"
@@ -182,23 +184,27 @@ blob = "3f43f753620fbce5ddbbbb78693aa14d1086ccaf"
 
 [[test]]
 ts = "packages/agents/test/acp-permission-lifetime.test.ts"
-state = "todo"
+state = "ported"
 blob = "1974db31b18a0250a5f5d94f5aefab7e45e36c09"
+rust = ["rust/crates/orrery-acp/tests/it/permission_lifetime.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-session.test.ts"
-state = "todo"
+state = "ported"
 blob = "0d8c9f92e07413d73f86638f5d6eeebc093d13a7"
+rust = ["rust/crates/orrery-acp/tests/it/session.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-stable-boundary.test.ts"
-state = "todo"
+state = "ported"
 blob = "beca0bdc2894fe24a609d32ba74dd6b8691d4d6b"
+rust = ["rust/crates/orrery-acp/tests/it/stable_boundary.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-stdio-fallback-1855.test.ts"
-state = "todo"
+state = "ported"
 blob = "e223ae1cd2b317ef4600b9c83e71eb7a4ed82770"
+rust = ["rust/crates/orrery-acp/tests/it/stdio_fallback.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-mode-pin.test.ts"
@@ -262,13 +268,15 @@ blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
 
 [[test]]
 ts = "packages/agents/test/mcp-relay-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "d5079c5015ba364741efe0704b8fa2ed488cdfd4"
+rust = ["rust/crates/orrery-acp/tests/it/mcp_relay/mod.rs", "rust/crates/orrery-acp/tests/it/mcp_relay/line.rs", "rust/crates/orrery-acp/tests/it/mcp_relay/judged.rs", "rust/crates/orrery-acp/tests/it/mcp_relay/setup.rs"]
 
 [[test]]
 ts = "packages/agents/test/mcp-relay-local-1398.test.ts"
-state = "todo"
+state = "ported"
 blob = "d877d55263e31b1382e28ee0c340cbff8cf3111c"
+rust = ["rust/crates/orrery-acp/tests/it/local_servers.rs"]
 
 [[test]]
 ts = "packages/agents/test/opencode-acceptance-710.test.ts"
