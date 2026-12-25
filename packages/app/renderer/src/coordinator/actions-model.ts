@@ -306,12 +306,7 @@ const isProposalBody = (path: string): boolean =>
     (key) => path === key || path.startsWith(`${key}.`) || path.startsWith(`${key}[`),
   );
 
-/** A whole number of bytes in words: "812 bytes", "3.4 KB". */
-export function bytesInWords(bytes: number): string {
-  if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
-  const kb = bytes / 1000;
-  return kb < 1000 ? `${kb.toFixed(1)} KB` : `${(kb / 1000).toFixed(1)} MB`;
-}
+export { bytesInWords } from "../ui/count.js";
 
 /** One argument as a card shows it. */
 export interface ArgRow {

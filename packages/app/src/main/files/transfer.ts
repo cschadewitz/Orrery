@@ -1,0 +1,315 @@
+/**
+ * One version of one file on its way here (#2537): which pieces are wanted, which have arrived,
+ * and what to do when one does not.
+ *
+ * - **Pieces.** A file is read in `FILE_PIECE_MAX_BYTES` pieces, and only the ones something asked
+ *   for: a jump to the end of a video fetches the end and nothing between.
+ * - **Resume.** A piece that arrived is on disk and is never asked for again. When the connection
+ *   drops, only the pieces that were under way are asked for again, waiting longer each time.
+ * - **One version.** Every request names the hash `files.stat` gave, and every answer has to name
+ *   it too. A file that changed on the daemon (`FILE_CHANGED`) ends the transfer: pieces of two
+ *   versions are never joined.
+ * - **Checked at the end.** `piece` and `read` give bytes as they arrive, and those are not yet
+ *   checked against the hash: that is what showing a file before all of it is here means, and it
+ *   cannot be checked in part. `whole` gives only checked bytes, and only checked bytes are kept
+ *   in the cache (`cache.ts`). When the last piece arrives and the hash is wrong, the transfer
+ *   fails, and whatever still reads it gets an error.
+ */
+import {
+  FILE_PIECE_MAX_BYTES,
+  type FilesReadParams,
+  type FilesReadResult,
+  type FilesStatParams,
+  type FilesStatResult,
+  type FileView,
+} from "@orrery/protocol";
+import { ZodError } from "zod";
+import { DaemonClientError } from "../../client/daemon-client.js";
+import type { OpenFile, StagedFile } from "./cache.js";
+import { FileFailure } from "./failure.js";
+import type { Lane, LaneJob, Priority } from "./lane.js";
+
+/** The two calls, as `DaemonClient` makes them. */
+export interface FilesClient {
+  filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult>;
+  filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult>;
+}
+
+export interface TransferStore {
+  open(hash: string, size: number, holder: string): Promise<OpenFile | undefined>;
+  stage(hash: string, size: number, holder: string): Promise<StagedFile>;
+}
+
+export interface TransferOptions {
+  view: FileView;
+  client: FilesClient;
+  lane: Lane;
+  store: TransferStore;
+  /** The connection, as the cache remembers it. */
+  holder: string;
+  timing?: Partial<TransferTiming>;
+}
+
+export interface TransferTiming {
+  /** The waits before a piece is asked for again. After the last, whatever waits for it fails. */
+  retryDelaysMs: readonly number[];
+  /** How long one piece may take: 1 MiB in two minutes is about 9 KiB a second. */
+  pieceTimeoutMs: number;
+}
+
+/** About a minute in all: longer than the app takes to call a daemon disconnected. */
+const TIMING: TransferTiming = {
+  retryDelaysMs: [250, 500, 1_000, 2_000, 4_000, ...Array<number>(10).fill(5_000)],
+  pieceTimeoutMs: 120_000,
+};
+
+interface Want {
+  priority: Priority;
+  resolve(): void;
+  reject(failure: FileFailure): void;
+}
+
+/** A piece something asked for that is not here yet. */
+interface Piece {
+  index: number;
+  wants: Set<Want>;
+  job: LaneJob;
+  /** Waiting in the lane, being fetched, or waiting to be asked for again. */
+  state: "waiting" | "fetching" | "retrying";
+  failures: number;
+  timer?: NodeJS.Timeout;
+}
+
+export class FileTransfer {
+  /** How many pieces the file has. An empty file has none. */
+  readonly count: number;
+  private readonly timing: TransferTiming;
+  private readonly here = new Set<number>();
+  private readonly pieces = new Map<number, Piece>();
+  private readonly ended = new AbortController();
+  private opening: Promise<void> | undefined;
+  private file: OpenFile | undefined;
+  private staged: StagedFile | undefined;
+  private checking: Promise<void> | undefined;
+  private failed: FileFailure | undefined;
+
+  constructor(private readonly options: TransferOptions) {
+    this.timing = { ...TIMING, ...options.timing };
+    this.count = Math.ceil(options.view.size / FILE_PIECE_MAX_BYTES);
+  }
+
+  get size(): number {
+    return this.options.view.size;
+  }
+
+  /** Why it failed for good. A transfer that did is not used again. */
+  get failure(): FileFailure | undefined {
+    return this.failed;
+  }
+
+  /** Every piece is here, so `checked` settles. */
+  get complete(): boolean {
+    return this.checking !== undefined;
+  }
+
+  /** Resolves when this piece is here to `read`. Aborting `signal` stops wanting it. */
+  async piece(index: number, priority: Priority, signal: AbortSignal): Promise<void> {
+    await this.open();
+    signal.throwIfAborted();
+    if (this.failed) throw this.failed;
+    if (this.complete || this.here.has(index)) return;
+    await new Promise<void>((resolve, reject) => {
+      const piece = this.pieces.get(index) ?? this.start(index, priority);
+      const settle = (done: () => void) => () => {
+        signal.removeEventListener("abort", stop);
+        done();
+      };
+      const want: Want = {
+        priority,
+        resolve: settle(resolve),
+        reject: (failure) => settle(() => reject(failure))(),
+      };
+      const stop = () => {
+        piece.wants.delete(want);
+        this.unwanted(piece);
+        reject(signal.reason as Error);
+      };
+      signal.addEventListener("abort", stop, { once: true });
+      piece.wants.add(want);
+      piece.job.priority = urgency(piece);
+    });
+  }
+
+  /** Bytes of pieces that are here. */
+  async read(offset: number, length: number): Promise<Buffer> {
+    if (this.failed) throw this.failed;
+    if (!this.file) throw new FileFailure("closed");
+    return this.file.read(offset, length);
+  }
+
+  /** Once every piece is here: resolves if the whole file is the one the daemon described. */
+  checked(): Promise<void> {
+    return this.checking ?? Promise.reject(new Error("The file is not all here"));
+  }
+
+  /** Resolves when the whole file is here and is the one the daemon described. */
+  async whole(signal: AbortSignal): Promise<void> {
+    await this.open();
+    if (!this.complete) {
+      // One piece that cannot be had ends the wait for the others.
+      const stop = new AbortController();
+      const both = AbortSignal.any([signal, stop.signal]);
+      try {
+        await Promise.all(Array.from({ length: this.count }, (_, index) => this.piece(index, "interactive", both)));
+      } finally {
+        stop.abort();
+      }
+    }
+    await this.checked();
+  }
+
+  /** Nobody wants the file: what is under way stops, and an unfinished file is removed. */
+  async close(): Promise<void> {
+    this.fail(new FileFailure("closed"));
+    await this.opening?.catch(() => undefined);
+    await this.file?.close();
+  }
+
+  private open(): Promise<void> {
+    return (this.opening ??= (async () => {
+      const { view, store, holder } = this.options;
+      try {
+        this.file = await store.open(view.contentHash, view.size, holder);
+        if (this.file) {
+          this.checking = Promise.resolve();
+          return;
+        }
+        if (this.failed) throw this.failed;
+        this.file = this.staged = await store.stage(view.contentHash, view.size, holder);
+      } catch (error) {
+        throw this.fail(new FileFailure("storage", error));
+      }
+      if (this.count === 0) this.check();
+    })());
+  }
+
+  private start(index: number, priority: Priority): Piece {
+    const piece: Piece = {
+      index,
+      wants: new Set(),
+      state: "waiting",
+      failures: 0,
+      job: { priority, start: () => this.fetch(piece) },
+    };
+    this.pieces.set(index, piece);
+    // After the caller has added its want: the lane may start the job at once.
+    queueMicrotask(() => {
+      if (this.pieces.get(index) === piece) this.options.lane.add(piece.job);
+    });
+    return piece;
+  }
+
+  /** Forgets a piece nobody wants, unless it is on its way: then it is kept when it arrives. */
+  private unwanted(piece: Piece): void {
+    if (piece.wants.size > 0) {
+      piece.job.priority = urgency(piece);
+      return;
+    }
+    if (piece.state === "fetching") return;
+    clearTimeout(piece.timer);
+    this.options.lane.remove(piece.job);
+    this.pieces.delete(piece.index);
+  }
+
+  private async fetch(piece: Piece): Promise<void> {
+    piece.state = "fetching";
+    const { ref, contentHash, size } = this.options.view;
+    const offset = piece.index * FILE_PIECE_MAX_BYTES;
+    const length = Math.min(FILE_PIECE_MAX_BYTES, size - offset);
+    try {
+      const answer = await this.options.client.filesRead(
+        { ref, contentHash, offset, length },
+        AbortSignal.any([this.ended.signal, AbortSignal.timeout(this.timing.pieceTimeoutMs)]),
+      );
+      const bytes = Buffer.from(answer.data, "base64");
+      if (
+        answer.contentHash !== contentHash ||
+        answer.offset !== offset ||
+        answer.size !== size ||
+        bytes.length !== length
+      )
+        throw new FileFailure("damaged");
+      await this.staged!.write(offset, bytes).catch((error: unknown) => {
+        throw new FileFailure("storage", error);
+      });
+    } catch (error) {
+      if (this.failed) return;
+      const failure = failureOf(error);
+      if (failure.kind === "unavailable") this.retry(piece, failure);
+      else this.fail(failure);
+      return;
+    }
+    if (this.failed) return;
+    this.here.add(piece.index);
+    this.pieces.delete(piece.index);
+    if (this.here.size === this.count) this.check();
+    for (const want of piece.wants) want.resolve();
+  }
+
+  private retry(piece: Piece, failure: FileFailure): void {
+    const wait = this.timing.retryDelaysMs[piece.failures];
+    piece.failures += 1;
+    if (piece.wants.size === 0 || wait === undefined) {
+      this.pieces.delete(piece.index);
+      for (const want of piece.wants) want.reject(failure);
+      return;
+    }
+    piece.state = "retrying";
+    // Its place in the lane is free meanwhile. What has arrived stays.
+    piece.timer = setTimeout(() => {
+      piece.state = "waiting";
+      this.options.lane.add(piece.job);
+    }, wait);
+  }
+
+  private check(): void {
+    this.checking = this.staged!.finish().then(
+      (right) => {
+        if (!right) throw this.fail(new FileFailure("damaged"));
+      },
+      (error: unknown) => {
+        throw this.fail(new FileFailure("storage", error));
+      },
+    );
+    // Whoever reads the end waits for it (`scheme.ts`); with nobody there it is still settled.
+    this.checking.catch(() => undefined);
+  }
+
+  /** Ends it for good. The first reason stands. */
+  private fail(failure: FileFailure): FileFailure {
+    if (this.failed) return this.failed;
+    this.failed = failure;
+    this.ended.abort();
+    for (const piece of this.pieces.values()) {
+      clearTimeout(piece.timer);
+      this.options.lane.remove(piece.job);
+      for (const want of piece.wants) want.reject(failure);
+    }
+    this.pieces.clear();
+    return failure;
+  }
+}
+
+function urgency(piece: Piece): Priority {
+  return [...piece.wants].some((want) => want.priority === "interactive") ? "interactive" : "background";
+}
+
+/** A refusal is the daemon's answer. Anything that is not an answer may be there next time. */
+function failureOf(error: unknown): FileFailure {
+  if (error instanceof FileFailure) return error;
+  if (error instanceof ZodError) return new FileFailure("damaged", error);
+  // `PROTOCOL_MESSAGE` is what an answer cut off halfway, or a proxy's own page, reads as.
+  if (error instanceof DaemonClientError && error.error.code !== "PROTOCOL_MESSAGE")
+    return new FileFailure(error.error.code === "FILE_CHANGED" ? "changed" : "refused", error);
+  return new FileFailure("unavailable", error);
+}

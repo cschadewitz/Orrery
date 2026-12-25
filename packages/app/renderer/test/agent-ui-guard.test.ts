@@ -317,6 +317,8 @@ describe("the app's content security policy", () => {
   it("is what it was: the renderer for views needed nothing opened", () => {
     const html = readFileSync(join(here, "..", "index.html"), "utf8");
     const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(html)?.[1];
-    expect(policy).toBe("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:");
+    expect(policy).toBe(
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:",
+    );
   });
 });

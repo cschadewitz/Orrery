@@ -113,6 +113,7 @@
   --risk-high: #f8e4d4;
   --risk-severe: #f8dad6;
   --scan-ground: #ffffff;
+  --picture-ground: #ffffff;
   --scan-module: #1e1b16;
   --data-bar: #857e6f;
   --data-track: #1e1b1614;
@@ -314,6 +315,7 @@
   --view-col-min: 240px;
   --view-timeline-height: 128px;
   --view-graph-height: 352px;
+  --file-frame-height: 320px;
   --views-list-width: 320px;
   --palette-offset-top: 96px;
   --editor-min-height: 360px;

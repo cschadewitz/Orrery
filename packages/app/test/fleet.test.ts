@@ -692,6 +692,19 @@ describe("what a machine showed", () => {
     expect(t.lastAlerts().items).toEqual([]);
   });
 
+  it("says whose credential was refused, so its cached files can go (#2537)", async () => {
+    const onRefused = vi.fn();
+    const t = setup({ onRefused });
+    t.fleet.setTargets([profile("alpha", "Alpha")]);
+    await settle(0);
+    const daemon = t.daemons.get("alpha")!;
+    daemon.live(ID_A);
+    await settle(0);
+    expect(onRefused).not.toHaveBeenCalled();
+    daemon.stream.onState("auth-failed", { consecutive: 1, atCap: 0 });
+    expect(onRefused).toHaveBeenCalledWith(profile("alpha", "Alpha"));
+  });
+
   it("drops what it showed when the profile changes under the same name and destination", async () => {
     const { t, daemon } = await watchedWithWork();
     t.fleet.setTargets([{ ...profile("alpha", "Alpha"), revision: 1 }]);
