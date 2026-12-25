@@ -297,7 +297,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/containers.rs"]
 [[test]]
 ts = "packages/engine/test/context-caching.test.ts"
 state = "ported"
-blob = "ba56f87d19a2b169b616bdc1a0dd6d39dfc21379"
+blob = "d751f9c4492249832d4c09c1e175eb0cf3cee9f5"
 rust = ["rust/crates/orrery-engine/tests/engine/context_caching.rs"]
 
 [[test]]

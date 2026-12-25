@@ -108,7 +108,7 @@ fn leaves_trials_out_of_runs_list_and_its_total_unless_asked_for_or_named() {
             let all = t.ask(token, "runs.list", json!({ "evalTrials": "include" })).await;
             assert_eq!(all["total"], json!(total + 2));
             let named = t.ask(token, "runs.list", json!({ "runIds": [trial] })).await;
-            assert_eq!(each(&named, "runs", "id"), [trial.clone()]);
+            assert_eq!(each(&named, "runs", "id"), [trial.as_str()]);
             let got = t.ask(token, "runs.get", json!({ "runId": trial })).await;
             assert_eq!(got["run"]["evalTrial"], mark());
         }
@@ -137,7 +137,7 @@ fn neither_lists_nor_counts_what_a_trial_asks() {
             let params = json!({ "runId": trial, "evalTrials": "exclude" });
             assert_eq!(t.ask(token, "inputs.list", params).await["waiting"], json!(0));
             let only = t.ask(token, "inputs.list", json!({ "evalTrials": "only" })).await;
-            assert_eq!(each(&only, "inputs", "runId"), [trial.clone()]);
+            assert_eq!(each(&only, "inputs", "runId"), [trial.as_str()]);
         }
         t.h.close().await;
     });
@@ -149,7 +149,7 @@ fn keeps_trials_out_of_store_wide_search_and_artifacts_and_answers_for_a_named_o
         let t = Trials::new().await;
         let (owner, trial) = (&t.h.tokens.owner, &t.trial);
         let found = t.ask(owner, "search", json!({ "query": "needle" })).await;
-        assert_eq!(each(&found, "hits", "runId"), [t.h.runs.alice.clone()]);
+        assert_eq!(each(&found, "hits", "runId"), [t.h.runs.alice.as_str()]);
         let broke = t.ask(owner, "search", json!({ "query": "trial broke" })).await;
         assert_eq!(broke["hits"], json!([]));
         let named = json!({ "query": "needle", "runId": trial });

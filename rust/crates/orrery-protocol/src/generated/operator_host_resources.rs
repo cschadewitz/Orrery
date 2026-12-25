@@ -31,7 +31,7 @@ impl OperatorHostResourcesParams {
 pub type OperatorHostResourcesResult = HostResourceSnapshot;
 
 /// `OperatorHostResourcesParamsSchema`
-pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
+pub static OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2265);
 /// `OperatorHostResourcesResultSchema`
-pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+pub static OPERATOR_HOST_RESOURCES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
 orrery_schema::parsed!(OperatorHostResourcesParams, OPERATOR_HOST_RESOURCES_PARAMS_SCHEMA);

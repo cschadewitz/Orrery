@@ -27,6 +27,9 @@ pub enum ResourceKind {
     WorkflowList,
     Artifact,
     ArtifactList,
+    /// `params.ref` (a `FileRef`, #2534) names a record of a run the caller must be able to see;
+    /// what the ref's kind says decides which run that is.
+    File,
     /// A gate decision - the exact pending request and the run it belongs to.
     Input,
     InputList,
@@ -56,6 +59,7 @@ impl ResourceKind {
             ResourceKind::WorkflowList => "workflow-list",
             ResourceKind::Artifact => "artifact",
             ResourceKind::ArtifactList => "artifact-list",
+            ResourceKind::File => "file",
             ResourceKind::Input => "input",
             ResourceKind::InputList => "input-list",
             ResourceKind::Claim => "claim",
@@ -275,6 +279,10 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("claims.list", needs(P::RunsRead, R::ClaimList)),
     ("artifacts.list", needs(P::ArtifactsRead, R::ArtifactList)),
     ("artifacts.get", needs(P::ArtifactsRead, R::Artifact)),
+    // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
+    // Every piece is a call of its own, so each is authorized as it is asked for.
+    ("files.stat", needs(P::ArtifactsRead, R::File)),
+    ("files.read", needs(P::ArtifactsRead, R::File)),
     ("workflows.list", needs(P::WorkflowsRead, R::WorkflowList)),
     ("workflows.get", needs(P::WorkflowsRead, R::Workflow).param("id")),
     (WORKFLOWS_VALIDATE_INPUTS_OPERATION, needs(P::RunsStart, R::Workflow).param("workflowId").reserved()),

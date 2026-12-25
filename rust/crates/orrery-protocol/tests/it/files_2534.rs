@@ -1,0 +1,114 @@
+//! The wire shapes of a file's bytes (#2534, protocol 2.193): what a ref names, what `files.stat`
+//! answers and what one `files.read` may ask for. What the daemon does with them is tested in
+//! crates/orrery-server/tests/it/files.rs. From packages/protocol/test/files-2534.test.ts.
+
+use orrery_protocol::operator_reads::legacy_operations;
+use orrery_protocol::{
+    FILE_METHODS, FILE_OMITTED_REASONS, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILES_READ_PARAMS_SCHEMA,
+    FILES_READ_RESULT_SCHEMA, FILES_STAT_PARAMS_SCHEMA, FILES_STAT_RESULT_SCHEMA, PROTOCOL_VERSION, READ_METHODS,
+};
+use pretty_assertions::assert_eq;
+use serde_json::{Value, json};
+
+fn content_hash() -> String {
+    "ab".repeat(32)
+}
+
+fn artifact() -> Value {
+    json!({ "kind": "artifact", "artifactId": "art-1" })
+}
+
+fn file() -> Value {
+    json!({ "ref": artifact(), "name": "shot.png", "mediaType": "image/png", "size": 10, "contentHash": content_hash() })
+}
+
+/// `value` with one field changed, or taken away when it is `Null`.
+fn with(mut value: Value, field: &str, changed: Value) -> Value {
+    let fields = value.as_object_mut().unwrap();
+    if changed.is_null() {
+        fields.remove(field);
+    } else {
+        fields.insert(field.to_owned(), changed);
+    }
+    value
+}
+
+#[test]
+fn are_two_found_by_name_in_no_list_a_daemon_without_the_flag_answers_nor_one_for_earlier_clients() {
+    assert_eq!(FILE_METHODS, ["files.stat", "files.read"]);
+    for method in FILE_METHODS {
+        assert!(!READ_METHODS.contains(method));
+    }
+    assert_eq!(
+        legacy_operations(&["runs.list", "files.stat", "files.read"]),
+        ["runs.list"]
+    );
+    assert_eq!(PROTOCOL_VERSION.major, 2);
+    const { assert!(PROTOCOL_VERSION.minor >= 193) };
+}
+
+#[test]
+fn a_file_ref_names_an_artifact_by_id_and_nothing_else() {
+    assert_eq!(FILE_REF_SCHEMA.parse(&artifact()).unwrap(), artifact());
+    for refused in [
+        json!("art-1"),
+        json!({ "artifactId": "art-1" }),
+        json!({ "kind": "artifact" }),
+        json!({ "kind": "artifact", "artifactId": "" }),
+        with(artifact(), "path", json!("/etc/passwd")),
+        json!({ "kind": "path", "path": "/etc/passwd" }),
+    ] {
+        assert!(FILE_REF_SCHEMA.parse(&refused).is_err(), "{refused}");
+        let params = json!({ "ref": refused });
+        assert!(FILES_STAT_PARAMS_SCHEMA.parse(&params).is_err(), "{refused}");
+    }
+}
+
+#[test]
+fn files_stat_answers_a_file_or_why_it_is_not_sent_never_both_and_never_neither() {
+    let accepts = |value: Value| FILES_STAT_RESULT_SCHEMA.parse(&value).is_ok();
+    assert!(accepts(json!({ "file": file() })));
+    assert!(accepts(json!({ "file": with(file(), "redacted", json!(true)) })));
+    assert!(!accepts(json!({ "file": with(file(), "redacted", json!(false)) })));
+    for reason in FILE_OMITTED_REASONS {
+        assert!(accepts(json!({ "omitted": { "reason": reason, "detail": "why" } })));
+    }
+    assert!(!accepts(json!({})));
+    assert!(!accepts(
+        json!({ "file": file(), "omitted": { "reason": "gone", "detail": "why" } })
+    ));
+}
+
+#[test]
+fn files_read_asks_for_1_byte_to_1_mib_of_one_version_from_an_offset() {
+    let params =
+        json!({ "ref": artifact(), "contentHash": content_hash(), "offset": 0, "length": FILE_PIECE_MAX_BYTES });
+    let accepts = |value: &Value| FILES_READ_PARAMS_SCHEMA.parse(value).is_ok();
+    assert!(accepts(&params));
+    for (field, wrong) in [
+        ("length", json!(FILE_PIECE_MAX_BYTES + 1)),
+        ("length", json!(0)),
+        ("length", json!(1.5)),
+        ("offset", json!(-1)),
+        ("contentHash", Value::Null),
+        ("contentHash", json!(content_hash().to_uppercase())),
+        ("contentHash", json!(format!("sha256:{}", content_hash()))),
+        ("path", json!("shot.png")),
+    ] {
+        assert!(
+            !accepts(&with(params.clone(), field, wrong.clone())),
+            "{field}: {wrong}"
+        );
+    }
+}
+
+#[test]
+fn files_read_answers_base64_with_the_whole_files_size_also_for_an_empty_piece() {
+    let accepts = |offset: i64, data: &str| {
+        let result = json!({ "contentHash": content_hash(), "offset": offset, "size": 10, "data": data });
+        FILES_READ_RESULT_SCHEMA.parse(&result).is_ok()
+    };
+    assert!(accepts(10, ""));
+    assert!(accepts(0, "AAAAAAAAAAAAAA=="));
+    assert!(!accepts(10, "not base64!"));
+}

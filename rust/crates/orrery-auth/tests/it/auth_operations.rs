@@ -13,7 +13,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::credentials::{CredentialError, CredentialStore, IssueOptions};
-use orrery_auth::operations::{OPERATIONS, WORKFLOWS_VALIDATE_INPUTS_OPERATION, operation};
+use orrery_auth::operations::{OPERATIONS, ResourceKind, WORKFLOWS_VALIDATE_INPUTS_OPERATION, operation};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{
     Grant, MobilePermission, Permission, PresetName, Principal, PrincipalKind, ResourceScope, RunScope, unrestricted,
@@ -95,8 +95,9 @@ fn answered_by_models() -> Vec<&'static str> {
         protocol::triggers::TRIGGERS_SET_ENABLED_METHOD,
         protocol::hooks::HOOKS_DELIVERIES_LIST_METHOD,
     ];
-    let lists: [&[&str]; 13] = [
+    let lists: [&[&str]; 14] = [
         &singles,
+        protocol::files::FILE_METHODS,
         protocol::memory::MEMORY_METHODS,
         protocol::revision_input::REVISION_METHODS,
         protocol::peers::PEER_READ_METHODS,
@@ -159,6 +160,17 @@ fn is_the_permission_matrix_docs_daemon_security_md_documents() {
     assert_eq!(documented, table);
     for method in protocol::subscriptions::NOTIFICATION_METHODS {
         assert!(doc.contains(&format!("`{method}`")), "{method}");
+    }
+}
+
+/// That a daemon with the flag on answers them is `files::on_lists_both_methods_to_a_caller_who_may_use_them`
+/// in orrery-server.
+#[test]
+fn reads_a_runs_files_under_the_grant_and_the_run_check_of_an_artifact() {
+    for method in protocol::files::FILE_METHODS {
+        let spec = operation(method).unwrap();
+        assert_eq!(spec.permission, operation("artifacts.get").unwrap().permission);
+        assert_eq!(spec.resource, ResourceKind::File, "{method}");
     }
 }
 

@@ -144,7 +144,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "c6d437b74a037455a4483a7931fda9113df9d4d3"
+blob = "3f79b273f4abf9075cca5513c2015ae23d461c90"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
