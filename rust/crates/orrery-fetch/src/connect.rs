@@ -15,8 +15,8 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::proxy::{SocksV5, Tunnel};
 use hyper_util::client::legacy::connect::{CaptureConnection, HttpConnector};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use rustls::pki_types::ServerName;
 use rustls::ClientConfig;
+use rustls::pki_types::ServerName;
 use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
@@ -43,11 +43,7 @@ pub const SILENCE: Duration = Duration::from_secs(300);
 const MAX_HEADERS: usize = 2_000;
 
 /// A client of its own: no other request comes on its connections.
-pub fn connections(
-    proxies: Arc<Proxies>,
-    trusted: &Trusted,
-    limit: Duration,
-) -> Result<Connections, rustls::Error> {
+pub fn connections(proxies: Arc<Proxies>, trusted: &Trusted, limit: Duration) -> Result<Connections, rustls::Error> {
     let tls = client_config(trusted)?;
     let mut tcp = HttpConnector::new();
     tcp.enforce_http(false);

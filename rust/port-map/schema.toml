@@ -266,4 +266,3 @@ ts = "packages/protocol/test/runtime-foundation-contract.test.ts"
 state = "ported"
 blob = "2750bc6aa907e0646a23d9d008b79a4dd756f2f7"
 rust = ["rust/crates/orrery-protocol/tests/it/runtime_foundation_contract.rs"]
-

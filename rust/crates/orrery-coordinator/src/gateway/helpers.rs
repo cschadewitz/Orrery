@@ -189,7 +189,10 @@ mod tests {
     fn names_an_error_by_the_code_it_carries() {
         let full = OrreryError::plain("database or disk is full").attach(SqliteErrcode(13));
         assert_eq!(error_code(&full), "ERR_SQLITE_ERROR");
-        assert_eq!(error_code(&NodeError::of("ENOENT", "open").into()), "ENOENT");
+        assert_eq!(
+            error_code(&orrery_base::NodeError::of("ENOENT", "open").into()),
+            "ENOENT"
+        );
         assert_eq!(error_code(&OrreryError::new(ErrorCode::RunState, "no")), "RUN_STATE");
         assert_eq!(error_code(&OrreryError::plain("no")), "INTERNAL");
     }

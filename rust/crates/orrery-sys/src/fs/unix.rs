@@ -134,24 +134,6 @@ pub fn read(file: &File, buffer: &mut [u8], position: Option<u64>) -> Result<usi
     })
 }
 
-pub fn read_descriptor(fd: i32) -> Result<Vec<u8>, Code> {
-    let mut held = Vec::new();
-    let mut buffer = [0; 8 * 1024];
-    loop {
-        // SAFETY: `buffer` is writable for the length given. A number that is no open descriptor is an error.
-        let count = retry_io(
-            || match unsafe { libc::read(fd, buffer.as_mut_ptr().cast(), buffer.len()) } {
-                count if count < 0 => Err(std::io::Error::last_os_error()),
-                count => Ok(count.unsigned_abs()),
-            },
-        )?;
-        match buffer.get(..count) {
-            None | Some([]) => return Ok(held),
-            Some(read) => held.extend_from_slice(read),
-        }
-    }
-}
-
 pub fn write(file: &File, data: &[u8], position: Option<u64>) -> Result<usize, Code> {
     retry_io(|| match position {
         Some(position) => file.write_at(data, position),
