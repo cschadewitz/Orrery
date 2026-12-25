@@ -1,6 +1,7 @@
 //! Generated from packages/daemon/src/push/addresses.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -171,3 +172,16 @@ impl AddressFile {
         }
     }
 }
+
+/// `ApnsRecordSchema`
+pub static APNS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+/// `FcmRecordSchema`
+pub static FCM_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 48);
+/// `PushAddressRecordSchema`
+pub static PUSH_ADDRESS_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+/// `FileSchema`
+pub static FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 54);
+orrery_schema::parsed!(ApnsRecord, APNS_RECORD_SCHEMA);
+orrery_schema::parsed!(FcmRecord, FCM_RECORD_SCHEMA);
+orrery_schema::parsed!(PushAddressRecord, PUSH_ADDRESS_RECORD_SCHEMA);
+orrery_schema::parsed!(AddressFile, FILE_SCHEMA);

@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/hooks/config.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -54,3 +55,11 @@ pub struct HooksConfigHttp {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_urls: Option<Vec<String>>,
 }
+
+/// `HookSourceSchema`
+pub static HOOK_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1247);
+/// `HookUrlPatternSchema`
+pub static HOOK_URL_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1248);
+/// `HooksConfigSchema`
+pub static HOOKS_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1259);
+orrery_schema::parsed!(HooksConfig, HOOKS_CONFIG_SCHEMA);

@@ -55,18 +55,21 @@ blob = "5ba068ad489910ee42ff186b66170f6b278a6eee"
 
 [[source]]
 ts = "packages/agents/src/config-options.ts"
-state = "todo"
+state = "ported"
 blob = "6601d9952faf47050d7954503ab8117b2f41db6a"
+rust = ["rust/crates/orrery-contracts/src/agents/config_options.rs"]
 
 [[source]]
 ts = "packages/agents/src/live-controls.ts"
-state = "todo"
+state = "ported"
 blob = "38d64fc959b6ecceaafb1dc67bb1e3c2c1659b5e"
+rust = ["rust/crates/orrery-contracts/src/agents/live_controls.rs"]
 
 [[source]]
 ts = "packages/agents/src/mcp-relay.ts"
-state = "todo"
+state = "ported"
 blob = "42e91b8d1019a33076a451e0291ad849dc63de12"
+rust = ["rust/crates/orrery-mcp/src/mcp_relay.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/cline.ts"
@@ -100,8 +103,9 @@ blob = "49fafa78810a4442882195c4b5320808a1a19ab8"
 
 [[source]]
 ts = "packages/agents/src/session.ts"
-state = "todo"
+state = "ported"
 blob = "05e06b9328fd525b3513a85767769cd62098b507"
+rust = ["rust/crates/orrery-contracts/src/agents/session.rs", "rust/crates/orrery-contracts/src/agents/open_session.rs", "rust/crates/orrery-contracts/src/agents/permission.rs", "rust/crates/orrery-contracts/src/agents/owned_fs.rs", "rust/crates/orrery-contracts/src/agents/local_mcp.rs"]
 
 [[source]]
 ts = "packages/agents/src/tool-only.ts"
@@ -126,38 +130,45 @@ blob = "da3b008822319261312058434eaef205c46d0a12"
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-catalog.ts"
-state = "todo"
+state = "ported"
 blob = "97e56560cb2193a0b9ed3164f8fe047ab2ebf6df"
+rust = ["rust/crates/orrery-protocol/src/agent_ui_catalog.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-data.ts"
-state = "todo"
+state = "ported"
 blob = "ef50703410771d5354ef4280d5352fb3bdb9e553"
+rust = ["rust/crates/orrery-protocol/src/agent_ui_catalog.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-example.ts"
-state = "todo"
+state = "ported"
 blob = "9e62e398920c2c526c9b548fe656cbebb7a2751b"
+rust = ["rust/crates/orrery-protocol/src/agent_ui_example.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-limits.ts"
-state = "todo"
+state = "ported"
 blob = "775407520fd58f11e4b4475151306a397beb2769"
+rust = ["rust/crates/orrery-protocol/src/agent_ui_limits.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-spec.ts"
-state = "todo"
+state = "ported"
 blob = "cbfbd794befc1e7182f53208eea28987910cb6b4"
+rust = ["rust/crates/orrery-protocol/src/agent_ui_spec.rs", "rust/crates/orrery-protocol/src/agent_ui_spec/read.rs", "rust/crates/orrery-protocol/src/agent_ui_spec/checks.rs", "rust/crates/orrery-protocol/src/agent_ui_spec/warnings.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui.ts"
-state = "todo"
+state = "ported"
 blob = "6e7c02739eb8a9badbc16f8da2f6546def0d78a7"
+rust = ["rust/crates/orrery-protocol/src/agent_ui.rs"]
 
 [[source]]
 ts = "packages/protocol/src/live-sessions.ts"
-state = "todo"
+state = "ported"
 blob = "44d857d4051778c779aa4dbdff03790801bde64e"
+rust = ["rust/crates/orrery-protocol/src/live_sessions.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-command-conformance-506.test.ts"
@@ -252,13 +263,15 @@ blob = "f45b80eb9f9d23b010c25376290549ff58de421d"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-catalog.test.ts"
-state = "todo"
+state = "covered"
 blob = "17014ddfd4cf268c451701381d4d13b8152f5101"
+note = "covered by agent_ui::tests, byte for byte against vectors recorded from TypeScript"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-docs.test.ts"
-state = "todo"
+state = "covered"
 blob = "5da53d6100ca8f9a91a8e652d585da3956c49d7a"
+note = "checks the documentation against the TypeScript registries, which agent_ui::tests compares with these byte for byte"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-feedback.test.ts"
@@ -267,13 +280,15 @@ blob = "58200dc71f8e39f34e1535e83e4a8b1b1391d3f3"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-hostile-1975.test.ts"
-state = "todo"
+state = "covered"
 blob = "89e69cefd97dd339a0ed4ee5eda83c633a4de3f1"
+note = "covered by agent_ui_spec::tests::answers_hostile_inputs_as_typescript_does and answers_very_deep_input_with_one_issue"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-spec.test.ts"
-state = "todo"
+state = "covered"
 blob = "4affd569c5e49a20d76e7b72edd84e2eb931169f"
+note = "covered by agent_ui_spec::tests, with vectors recorded from TypeScript and a live comparison"
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-views.test.ts"

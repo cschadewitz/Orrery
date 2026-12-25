@@ -24,6 +24,7 @@ orrery-base.workspace = true
 orrery-fetch.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-protocol.workspace = true
 orrery-schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true

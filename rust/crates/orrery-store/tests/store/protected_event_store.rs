@@ -43,7 +43,9 @@ async fn append(given: Append) -> Result<String> {
 
 #[test]
 fn keeps_what_typescript_keeps_and_restores_the_original() {
-    let runtime = tokio::runtime::Builder::new_current_thread().build_local(Default::default()).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build_local(Default::default())
+        .unwrap();
     orrery_vectors::load("store/protected-event-store.append").check(|case| {
         match runtime.block_on(append(case.input())) {
             Ok(kept) => Answer::Output(kept),

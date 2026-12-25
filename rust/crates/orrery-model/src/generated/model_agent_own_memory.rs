@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/model/agent-own-memory.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -87,3 +88,11 @@ pub struct AgentOwnMemoryRecordAgentInfo {
     pub name: String,
     pub version: String,
 }
+
+/// `AgentOwnMemoryModeSchema`
+pub static AGENT_OWN_MEMORY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 112);
+/// `AgentOwnMemorySwitchSchema`
+pub static AGENT_OWN_MEMORY_SWITCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+/// `AgentOwnMemoryRecordSchema`
+pub static AGENT_OWN_MEMORY_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
+orrery_schema::parsed!(AgentOwnMemoryRecord, AGENT_OWN_MEMORY_RECORD_SCHEMA);

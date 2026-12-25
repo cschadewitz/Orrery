@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/inputs.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -389,3 +390,29 @@ orrery_schema::string_enum! {
         BoundaryUnavailable = "boundary-unavailable",
     }
 }
+
+/// `InputKindSchema`
+pub static INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 277);
+/// `InputAgentSchema`
+pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 278);
+/// `StandingRulePreviewSchema`
+pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
+/// `OpenInputViewSchema`
+pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 291);
+/// `PendingRevisionSummarySchema`
+pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 292);
+/// `revisionItems`
+pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 293);
+/// `PendingRevisionsDiscoverySchema`
+pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 298);
+/// `InputsListParamsSchema`
+pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 304);
+/// `InputsListResultSchema`
+pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 307);
+orrery_schema::parsed!(InputAgent, INPUT_AGENT_SCHEMA);
+orrery_schema::parsed!(StandingRulePreview, STANDING_RULE_PREVIEW_SCHEMA);
+orrery_schema::parsed!(OpenInputView, OPEN_INPUT_VIEW_SCHEMA);
+orrery_schema::parsed!(PendingRevisionSummary, PENDING_REVISION_SUMMARY_SCHEMA);
+orrery_schema::parsed!(PendingRevisionsDiscovery, PENDING_REVISIONS_DISCOVERY_SCHEMA);
+orrery_schema::parsed!(InputsListParams, INPUTS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(InputsListResult, INPUTS_LIST_RESULT_SCHEMA);

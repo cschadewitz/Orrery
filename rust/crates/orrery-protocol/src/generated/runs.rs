@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/runs.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -1020,3 +1021,52 @@ orrery_schema::string_enum! {
 pub struct RunsGetResultContinuation {
     pub expected_boundary: String,
 }
+
+/// `UnavailableFacetSchema`
+pub static UNAVAILABLE_FACET_SCHEMA: Schema = Schema::at(&super::GRAPH, 17);
+/// `RunProgressViewSchema`
+pub static RUN_PROGRESS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 18);
+/// `RunUsageViewSchema`
+pub static RUN_USAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+/// `RunOperationsViewSchema`
+pub static RUN_OPERATIONS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
+/// `RunSummaryViewSchema`
+pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+/// `RunsListParamsSchema`
+pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+/// `RunsListResultSchema`
+pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
+/// `ChildRunViewSchema`
+pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 71);
+/// `SkippedBranchViewSchema`
+pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+/// `StepViewSchema`
+pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+/// `RunTraversalViewSchema`
+pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+/// `RunsGetParamsSchema`
+pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
+/// `AdmissionExecutionViewSchema`
+pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 96);
+/// `RunsGetResultSchema`
+pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 108);
+/// `RunsEventsParamsSchema`
+pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+/// `RunsEventsResultSchema`
+pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
+orrery_schema::parsed!(UnavailableFacet, UNAVAILABLE_FACET_SCHEMA);
+orrery_schema::parsed!(RunProgressView, RUN_PROGRESS_VIEW_SCHEMA);
+orrery_schema::parsed!(RunUsageView, RUN_USAGE_VIEW_SCHEMA);
+orrery_schema::parsed!(RunOperationsView, RUN_OPERATIONS_VIEW_SCHEMA);
+orrery_schema::parsed!(RunSummaryView, RUN_SUMMARY_VIEW_SCHEMA);
+orrery_schema::parsed!(RunsListParams, RUNS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsListResult, RUNS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(ChildRunView, CHILD_RUN_VIEW_SCHEMA);
+orrery_schema::parsed!(SkippedBranchView, SKIPPED_BRANCH_VIEW_SCHEMA);
+orrery_schema::parsed!(StepView, STEP_VIEW_SCHEMA);
+orrery_schema::parsed!(RunTraversalView, RUN_TRAVERSAL_VIEW_SCHEMA);
+orrery_schema::parsed!(RunsGetParams, RUNS_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(AdmissionExecutionView, ADMISSION_EXECUTION_VIEW_SCHEMA);
+orrery_schema::parsed!(RunsGetResult, RUNS_GET_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsEventsParams, RUNS_EVENTS_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsEventsResult, RUNS_EVENTS_RESULT_SCHEMA);

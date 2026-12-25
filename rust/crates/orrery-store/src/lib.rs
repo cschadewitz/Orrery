@@ -78,3 +78,5 @@ pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffec
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+
+pub mod refinements;

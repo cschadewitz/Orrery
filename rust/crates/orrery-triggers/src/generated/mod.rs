@@ -4,18 +4,40 @@ pub mod github_read_client;
 pub mod github_write_client;
 pub mod jev_node;
 pub mod jev_restoration;
+pub mod mcp_contracts;
 pub mod triggers_address_feedback;
 pub mod triggers_address_feedback_candidate;
 pub mod triggers_publish_evidence;
+#[cfg(test)]
+mod typed;
 
 pub use jev_node::{
-    JevEvalNode, JevEvalNodeOnError, JevEvalNodeProduces, JevEvalNodeRubric, JevEvalNodeRubricVersion, JevQuestion,
-    JevQuestionChoice, JevQuestionChoiceCriteria, JevQuestionNoul, JevQuestionNoulCriteria, JevQuestionScore,
+    JEV_EVAL_NODE_SCHEMA, JEV_QUESTION_SCHEMA, JevEvalNode, JevEvalNodeOnError, JevEvalNodeProduces, JevEvalNodeRubric,
+    JevEvalNodeRubricVersion, JevQuestion, JevQuestionChoice, JevQuestionChoiceCriteria, JevQuestionNoul,
+    JevQuestionNoulCriteria, JevQuestionScore,
 };
 pub use jev_restoration::{JevCredentialBinding, JevRestorationDescriptor, JevRestorationDescriptorDefaults};
+pub use mcp_contracts::MCP_OPERATIONS;
 pub use triggers_address_feedback::{
-    AddressFeedbackItem, AddressFeedbackLaunch, AddressFeedbackPayload, AddressFeedbackPayloadIssueComment,
-    AddressFeedbackPayloadReview, AddressFeedbackPayloadReviewComment, FeedbackOutcome, FeedbackOutcomeItems,
+    ADDRESS_FEEDBACK_ITEM_SCHEMA, ADDRESS_FEEDBACK_LAUNCH_SCHEMA, ADDRESS_FEEDBACK_PAYLOAD_SCHEMA, AddressFeedbackItem,
+    AddressFeedbackLaunch, AddressFeedbackPayload, AddressFeedbackPayloadIssueComment, AddressFeedbackPayloadReview,
+    AddressFeedbackPayloadReviewComment, FEEDBACK_OUTCOME_SCHEMA, FeedbackOutcome, FeedbackOutcomeItems,
     FeedbackOutcomeItemsStatus,
 };
-pub use triggers_address_feedback_candidate::{FeedbackSnapshot, FeedbackVerifyInputs};
+pub use triggers_address_feedback_candidate::{
+    FEEDBACK_SNAPSHOT_SCHEMA, FEEDBACK_VERIFY_INPUTS_SCHEMA, FeedbackSnapshot, FeedbackVerifyInputs,
+};
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-triggers",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

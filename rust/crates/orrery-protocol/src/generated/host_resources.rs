@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/host-resources.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1628,3 +1629,44 @@ orrery_schema::string_enum! {
         PermissionDenied = "permission-denied",
     }
 }
+
+/// `count`
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 809);
+/// `number`
+pub static NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 810);
+/// `timestamp`
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 811);
+/// `ResourceSourceSchema`
+pub static RESOURCE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 812);
+/// `ResourceReasonSchema`
+pub static RESOURCE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 813);
+/// `cpu`
+pub static CPU_SCHEMA: Schema = Schema::at(&super::GRAPH, 817);
+/// `cpuLimit`
+pub static CPU_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 820);
+/// `memory`
+pub static MEMORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 821);
+/// `memoryLimit`
+pub static MEMORY_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 823);
+/// `swap`
+pub static SWAP_SCHEMA: Schema = Schema::at(&super::GRAPH, 824);
+/// `swapActivity`
+pub static SWAP_ACTIVITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 825);
+/// `storage`
+pub static STORAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 839);
+/// `WorkstreamSummarySchema`
+pub static WORKSTREAM_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 845);
+/// `ResourceWarningSchema`
+pub static RESOURCE_WARNING_SCHEMA: Schema = Schema::at(&super::GRAPH, 851);
+/// `HostResourceSnapshotSchema`
+pub static HOST_RESOURCE_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 883);
+orrery_schema::parsed!(Cpu, CPU_SCHEMA);
+orrery_schema::parsed!(CpuLimit, CPU_LIMIT_SCHEMA);
+orrery_schema::parsed!(Memory, MEMORY_SCHEMA);
+orrery_schema::parsed!(MemoryLimit, MEMORY_LIMIT_SCHEMA);
+orrery_schema::parsed!(Swap, SWAP_SCHEMA);
+orrery_schema::parsed!(SwapActivity, SWAP_ACTIVITY_SCHEMA);
+orrery_schema::parsed!(Storage, STORAGE_SCHEMA);
+orrery_schema::parsed!(WorkstreamSummary, WORKSTREAM_SUMMARY_SCHEMA);
+orrery_schema::parsed!(ResourceWarning, RESOURCE_WARNING_SCHEMA);
+orrery_schema::parsed!(HostResourceSnapshot, HOST_RESOURCE_SNAPSHOT_SCHEMA);

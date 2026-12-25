@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/scope.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -122,3 +123,11 @@ impl Serialize for PeerScopeWorkspace {
 impl PeerScopeWorkspace {
     pub const KIND: &'static str = "workspace";
 }
+
+/// `PeerScopeKindSchema`
+pub static PEER_SCOPE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1289);
+/// `PeerScopeSchema`
+pub static PEER_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
+/// `PeerActionSchema`
+pub static PEER_ACTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1295);
+orrery_schema::parsed!(PeerScope, PEER_SCOPE_SCHEMA);

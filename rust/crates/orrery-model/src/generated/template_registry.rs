@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/template/registry.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -35,3 +36,7 @@ impl PromptTemplate {
         }
     }
 }
+
+/// `PromptTemplateSchema`
+pub static PROMPT_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2351);
+orrery_schema::parsed!(PromptTemplate, PROMPT_TEMPLATE_SCHEMA);

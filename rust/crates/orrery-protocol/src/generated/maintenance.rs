@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/maintenance.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -205,3 +206,30 @@ orrery_schema::string_enum! {
         Paused = "paused",
     }
 }
+
+/// `MaintenanceParamsSchema`
+pub static MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2182);
+/// `MaintenanceResultSchema`
+pub static MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
+/// `RuntimeActivityReasonSchema`
+pub static RUNTIME_ACTIVITY_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
+/// `RuntimeMaintenanceTargetSchema`
+pub static RUNTIME_MAINTENANCE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
+/// `RuntimeMaintenanceParamsSchema`
+pub static RUNTIME_MAINTENANCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
+/// `RuntimeMaintenanceResultSchema`
+pub static RUNTIME_MAINTENANCE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2190);
+/// `RuntimeDrainParamsSchema`
+pub static RUNTIME_DRAIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2192);
+/// `RuntimeMaintenanceRequestSchema`
+pub static RUNTIME_MAINTENANCE_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2193);
+/// `RuntimeDrainResultSchema`
+pub static RUNTIME_DRAIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2200);
+orrery_schema::parsed!(MaintenanceParams, MAINTENANCE_PARAMS_SCHEMA);
+orrery_schema::parsed!(MaintenanceResult, MAINTENANCE_RESULT_SCHEMA);
+orrery_schema::parsed!(RuntimeMaintenanceTarget, RUNTIME_MAINTENANCE_TARGET_SCHEMA);
+orrery_schema::parsed!(RuntimeMaintenanceParams, RUNTIME_MAINTENANCE_PARAMS_SCHEMA);
+orrery_schema::parsed!(RuntimeMaintenanceResult, RUNTIME_MAINTENANCE_RESULT_SCHEMA);
+orrery_schema::parsed!(RuntimeDrainParams, RUNTIME_DRAIN_PARAMS_SCHEMA);
+orrery_schema::parsed!(RuntimeMaintenanceRequest, RUNTIME_MAINTENANCE_REQUEST_SCHEMA);
+orrery_schema::parsed!(RuntimeDrainResult, RUNTIME_DRAIN_RESULT_SCHEMA);

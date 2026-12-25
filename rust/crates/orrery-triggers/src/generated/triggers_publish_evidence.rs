@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/triggers/publish/evidence.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -277,3 +278,15 @@ orrery_schema::string_enum! {
         InputBound = "input-bound",
     }
 }
+
+/// `ObjectId`
+pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 37);
+/// `ReportSchema`
+pub static REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+/// `VerifyCheckSchema`
+pub static VERIFY_CHECK_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+/// `CandidateSchema`
+pub static CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+orrery_schema::parsed!(Report, REPORT_SCHEMA);
+orrery_schema::parsed!(VerifyCheck, VERIFY_CHECK_SCHEMA);
+orrery_schema::parsed!(Candidate, CANDIDATE_SCHEMA);

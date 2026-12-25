@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/effect-outbox.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -239,3 +240,13 @@ impl Serialize for HookMcpEffectRecordOutcome {
 impl HookMcpEffectRecordOutcome {
     pub const TYPE: &'static str = "outcome";
 }
+
+/// `FeedbackEffectRecordSchema`
+pub static FEEDBACK_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+/// `HookHttpEffectRecordSchema`
+pub static HOOK_HTTP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
+/// `HookMcpEffectRecordSchema`
+pub static HOOK_MCP_EFFECT_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 79);
+orrery_schema::parsed!(FeedbackEffectRecord, FEEDBACK_EFFECT_RECORD_SCHEMA);
+orrery_schema::parsed!(HookHttpEffectRecord, HOOK_HTTP_EFFECT_RECORD_SCHEMA);
+orrery_schema::parsed!(HookMcpEffectRecord, HOOK_MCP_EFFECT_RECORD_SCHEMA);

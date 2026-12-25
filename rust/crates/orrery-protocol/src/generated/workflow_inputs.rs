@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/workflow-inputs.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -174,3 +175,22 @@ impl<'de> Deserialize<'de> for WorkflowInputDeclarationViewEnum {
         Err(types::no_variant("WorkflowInputDeclarationViewEnum"))
     }
 }
+
+/// `ValidationIssueSchema`
+pub static VALIDATION_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 615);
+/// `ValidationResultSchema`
+pub static VALIDATION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 617);
+/// `WorkflowInputDeclarationViewSchema`
+pub static WORKFLOW_INPUT_DECLARATION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 618);
+/// `WorkflowInputSchemaViewSchema`
+pub static WORKFLOW_INPUT_SCHEMA_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 620);
+/// `WorkflowsValidateInputsParamsSchema`
+pub static WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 621);
+/// `WorkflowsValidateInputsResultSchema`
+pub static WORKFLOWS_VALIDATE_INPUTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 622);
+orrery_schema::parsed!(ValidationIssueView, VALIDATION_ISSUE_SCHEMA);
+orrery_schema::parsed!(ValidationResultView, VALIDATION_RESULT_SCHEMA);
+orrery_schema::parsed!(WorkflowInputDeclarationView, WORKFLOW_INPUT_DECLARATION_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowInputSchemaView, WORKFLOW_INPUT_SCHEMA_VIEW_SCHEMA);
+orrery_schema::parsed!(WorkflowsValidateInputsParams, WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA);
+orrery_schema::parsed!(WorkflowsValidateInputsResult, WORKFLOWS_VALIDATE_INPUTS_RESULT_SCHEMA);

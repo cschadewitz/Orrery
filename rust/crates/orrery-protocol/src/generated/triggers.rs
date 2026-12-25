@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/triggers.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -631,3 +632,55 @@ pub struct TriggersSetEnabledResultNotCancelled {
     pub run_id: String,
     pub reason: String,
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2112);
+/// `ProviderId`
+pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2113);
+/// `ObjectId`
+pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2114);
+/// `Digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2115);
+/// `Count`
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2116);
+/// `Reason`
+pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2117);
+/// `TriggerSourceHealthViewSchema`
+pub static TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2120);
+/// `TriggerEventCountsViewSchema`
+pub static TRIGGER_EVENT_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2121);
+/// `TriggerSummaryViewSchema`
+pub static TRIGGER_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2125);
+/// `TriggerEffectViewSchema`
+pub static TRIGGER_EFFECT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2131);
+/// `TriggerBatchViewSchema`
+pub static TRIGGER_BATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2138);
+/// `TriggerLaneViewSchema`
+pub static TRIGGER_LANE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2141);
+/// `TriggerDetailViewSchema`
+pub static TRIGGER_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
+/// `TriggersListParamsSchema`
+pub static TRIGGERS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2147);
+/// `TriggersListResultSchema`
+pub static TRIGGERS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2149);
+/// `TriggersGetParamsSchema`
+pub static TRIGGERS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2152);
+/// `TriggersGetResultSchema`
+pub static TRIGGERS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2153);
+/// `TriggersSetEnabledParamsSchema`
+pub static TRIGGERS_SET_ENABLED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2154);
+/// `TriggersSetEnabledResultSchema`
+pub static TRIGGERS_SET_ENABLED_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2158);
+orrery_schema::parsed!(TriggerSourceHealthView, TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerEventCountsView, TRIGGER_EVENT_COUNTS_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerSummaryView, TRIGGER_SUMMARY_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerEffectView, TRIGGER_EFFECT_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerBatchView, TRIGGER_BATCH_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerLaneView, TRIGGER_LANE_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggerDetailView, TRIGGER_DETAIL_VIEW_SCHEMA);
+orrery_schema::parsed!(TriggersListParams, TRIGGERS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(TriggersListResult, TRIGGERS_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(TriggersGetParams, TRIGGERS_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(TriggersGetResult, TRIGGERS_GET_RESULT_SCHEMA);
+orrery_schema::parsed!(TriggersSetEnabledParams, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA);
+orrery_schema::parsed!(TriggersSetEnabledResult, TRIGGERS_SET_ENABLED_RESULT_SCHEMA);
