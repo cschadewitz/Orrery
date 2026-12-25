@@ -42,16 +42,16 @@ fn with_secret(id: &str, event: &str, url: &str) -> DeclaredHook {
     hook(id, json!({ "event": event, "http": http }))
 }
 
-fn anywhere_here() -> Option<Vec<String>> {
+pub fn anywhere_here() -> Option<Vec<String>> {
     Some(vec!["http://127.0.0.1:*/*".to_owned()])
 }
 
-fn http_outbox(fixture: &Fixture) -> HookHttpEffectOutbox {
+pub fn http_outbox(fixture: &Fixture) -> HookHttpEffectOutbox {
     outbox(fixture, HOOK_EFFECT_OUTBOX_DIR, hook_http_effect_record_schema)
 }
 
 /// Each effect's attempt, state and reason.
-async fn effect_ends(fixture: &Fixture) -> Vec<(i64, EffectState, Option<&'static str>)> {
+pub async fn effect_ends(fixture: &Fixture) -> Vec<(i64, EffectState, Option<&'static str>)> {
     let end = |view: &HookHttpEffectView| {
         let ended = view.outcome.as_ref().or(view.uncertain.as_ref());
         let reason = ended.and_then(|ended| ended.reason).map(|reason| reason.as_str());
@@ -135,7 +135,7 @@ impl<'a> Observed<'a> {
 }
 
 /// The delivery id header of each request, and whether its envelope says it is a redelivery.
-fn sent(sink: &Sink) -> Vec<(String, bool)> {
+pub fn sent(sink: &Sink) -> Vec<(String, bool)> {
     let received = sink.received.borrow();
     let shown = received.iter().map(|request| {
         let envelope = parse_slice(&request.body).unwrap();
@@ -147,7 +147,7 @@ fn sent(sink: &Sink) -> Vec<(String, bool)> {
 }
 
 /// Answer 503 to the first request, or nothing at all, then as `then` does.
-fn first_then(first: Option<u16>, then: u16) -> Answer {
+pub fn first_then(first: Option<u16>, then: u16) -> Answer {
     let asked = Cell::new(false);
     Rc::new(move || match asked.replace(true) {
         true => answer(then, "")(),
@@ -327,8 +327,12 @@ mod observe_deliveries_go_through_the_effect_outbox {
             daemon.dispatcher.settled().await;
             // Sent, every attempt, and each send's use was decided, by ids.
             assert_eq!(sink.count(), 5);
-            let received = sink.received.borrow();
-            assert!(received.iter().all(|request| request.headers["x-token"] == CANARY));
+            assert!(
+                sink.received
+                    .borrow()
+                    .iter()
+                    .all(|request| request.headers["x-token"] == CANARY)
+            );
             let used: Vec<HookSecretUse> = asked.borrow().clone();
             let id = &daemon.journaled().await[0].delivery_id;
             assert_eq!(used.len(), 10);

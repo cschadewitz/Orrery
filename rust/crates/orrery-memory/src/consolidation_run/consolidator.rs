@@ -86,6 +86,19 @@ pub struct ConsolidationBudgetHold {
 }
 
 impl ConsolidationBudgetHold {
+    pub fn new(max_budget_usd: f64, release: impl Fn() + 'static) -> Self {
+        let released = Cell::new(false);
+        let release = Box::new(move || {
+            if !released.replace(true) {
+                release();
+            }
+        });
+        ConsolidationBudgetHold {
+            max_budget_usd,
+            release,
+        }
+    }
+
     /// Let go of the reservation. A second call does nothing.
     pub fn release(&self) {
         (self.release)();
@@ -247,22 +260,16 @@ impl MemoryConsolidator {
         let key = (request_id.to_owned(), step_run_id.to_owned());
         let mut reserved = self.0.reserved.borrow_mut();
         reserved.entry(key.0.clone()).or_default().insert(key.1.clone(), left);
-        let (inner, released) = (self.0.clone(), Cell::new(false));
-        Ok(Some(ConsolidationBudgetHold {
-            max_budget_usd: left,
-            release: Box::new(move || {
-                if released.replace(true) {
-                    return;
+        let inner = self.0.clone();
+        Ok(Some(ConsolidationBudgetHold::new(left, move || {
+            let mut reserved = inner.reserved.borrow_mut();
+            if let Some(held) = reserved.get_mut(&key.0) {
+                held.shift_remove(&key.1);
+                if held.is_empty() {
+                    reserved.remove(&key.0);
                 }
-                let mut reserved = inner.reserved.borrow_mut();
-                if let Some(held) = reserved.get_mut(&key.0) {
-                    held.shift_remove(&key.1);
-                    if held.is_empty() {
-                        reserved.remove(&key.0);
-                    }
-                }
-            }),
-        }))
+            }
+        })))
     }
 
     /// What `request_id`'s consolidations may still spend beside the steps running now.
