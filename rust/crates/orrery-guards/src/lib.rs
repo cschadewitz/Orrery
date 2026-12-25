@@ -11,6 +11,7 @@ pub mod file_stat;
 pub mod hook_telemetry;
 pub mod judged_lane;
 pub mod memory_tool_names;
+pub mod native_tool_hook_session;
 pub mod owned_fs_gate;
 pub mod owned_fs_io;
 pub mod peer_tools;
