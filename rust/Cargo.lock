@@ -627,6 +627,12 @@ version = "0.0.0"
 [[package]]
 name = "orrery-hosts"
 version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "orrery-base",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-js"
