@@ -15,6 +15,7 @@ use super::live_input::LiveInputView;
 use super::revision_input::{
     PendingRevisionTarget, PendingRevisionViewUnavailableReason, RevisionBoundaryView, RevisionState,
 };
+use super::runs::EvalTrialsFilter;
 use super::views::{ArtifactView, WorkItemView};
 use orrery_model::generated::model_agent::PermissionRule;
 use orrery_model::generated::model_run::GateOption;
@@ -264,6 +265,10 @@ pub struct InputsListParams {
     pub run_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<Vec<InputKind>>,
+    /// Protocol 2.173 (#2465): whether what eval trials ask is listed and counted. `exclude`, or
+    /// `include` when the call names a run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trials: Option<EvalTrialsFilter>,
     /// Explicit exact-run batch for current revision metadata. Defaults to \[runId], never descendants/global history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision_run_ids: Option<Vec<String>>,
@@ -392,23 +397,23 @@ orrery_schema::string_enum! {
 }
 
 /// `InputKindSchema`
-pub static INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 277);
+pub static INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 284);
 /// `InputAgentSchema`
-pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 278);
+pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
 /// `StandingRulePreviewSchema`
-pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
+pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 292);
 /// `OpenInputViewSchema`
-pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 292);
+pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 299);
 /// `PendingRevisionSummarySchema`
-pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 293);
+pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 300);
 /// `revisionItems`
-pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 294);
+pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 301);
 /// `PendingRevisionsDiscoverySchema`
-pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 299);
+pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 306);
 /// `InputsListParamsSchema`
-pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 305);
+pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 312);
 /// `InputsListResultSchema`
-pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 308);
+pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 315);
 orrery_schema::parsed!(InputAgent, INPUT_AGENT_SCHEMA);
 orrery_schema::parsed!(StandingRulePreview, STANDING_RULE_PREVIEW_SCHEMA);
 orrery_schema::parsed!(OpenInputView, OPEN_INPUT_VIEW_SCHEMA);

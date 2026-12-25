@@ -201,21 +201,21 @@ pub struct WorkflowsGetResult {
 }
 
 /// `WorkflowEdgeViewSchema`
-pub static WORKFLOW_EDGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305);
+pub static WORKFLOW_EDGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
 /// `WorkflowNodeViewSchema`
-pub static WORKFLOW_NODE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1306);
+pub static WORKFLOW_NODE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
 /// `WorkflowViewSchema`
-pub static WORKFLOW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
+pub static WORKFLOW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1315);
 /// `WorkflowSummaryViewSchema`
-pub static WORKFLOW_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+pub static WORKFLOW_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1316);
 /// `WorkflowsListParamsSchema`
-pub static WORKFLOWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1309);
+pub static WORKFLOWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
 /// `WorkflowsListResultSchema`
-pub static WORKFLOWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
+pub static WORKFLOWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1319);
 /// `WorkflowsGetParamsSchema`
-pub static WORKFLOWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
+pub static WORKFLOWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1320);
 /// `WorkflowsGetResultSchema`
-pub static WORKFLOWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
+pub static WORKFLOWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1321);
 orrery_schema::parsed!(WorkflowEdgeView, WORKFLOW_EDGE_VIEW_SCHEMA);
 orrery_schema::parsed!(WorkflowNodeView, WORKFLOW_NODE_VIEW_SCHEMA);
 orrery_schema::parsed!(WorkflowView, WORKFLOW_VIEW_SCHEMA);

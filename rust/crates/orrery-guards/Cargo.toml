@@ -31,6 +31,7 @@ subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true
@@ -46,5 +47,11 @@ rustix = { workspace = true, features = ["stdio"] }
 [[bin]]
 name = "pre-tool-hook-test-program"
 path = "tests/programs/pre_tool_hook.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sidecar-writer-test-program"
+path = "tests/programs/sidecar_writer.rs"
 test = false
 doc = false

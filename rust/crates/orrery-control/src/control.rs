@@ -19,7 +19,8 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_admission::launch::{LaunchSelection, Launches};
 use orrery_auth::method::IdCheck;
-use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, carry, json};
+use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, json};
+use orrery_engine::orchestrator::Orchestrator;
 use orrery_model::generated::model_run::EffectReviewDecision;
 use orrery_model::{FileRestore, MutationActor, RunState, RunStatus, WorkItemStatus};
 use orrery_protocol::{
@@ -28,7 +29,7 @@ use orrery_protocol::{
     RunsRestoreFilesResultRestoreFiles, RunsResumeParams, RunsResumeResult, RunsReviewEffectParams,
     RunsReviewEffectResult, RunsStartParams, RunsStartResult,
 };
-use orrery_run::live_input::{ExecutionActivityReason, ExecutionResumeAuthority};
+use orrery_run::live_input::{Execute, ExecutionActivityReason, ExecutionResumeAuthority};
 use orrery_run::orchestrator::{
     CancelGuard, HeldRunLease, OrchestratorControl, RestoreFilesOptions, ReviewOptions, StartRunOptions,
 };
@@ -73,6 +74,8 @@ pub struct ControlModelOptions {
 
 pub(crate) struct Inner {
     orc: Rc<dyn OrchestratorControl>,
+    /// The same orchestrator as the engine's own type, beside which a draft is simulated (#183).
+    engine: Option<Rc<Orchestrator>>,
     reads: Rc<dyn ControlReads>,
     generations: Option<Rc<dyn Launches>>,
     permissions_file: Option<String>,
@@ -151,24 +154,32 @@ impl Inner {
 
     /// `resume`, with the authority to execute that the daemon's live inputs ask for.
     async fn resume(&self, run_id: &str, authority: Option<Rc<dyn ExecutionResumeAuthority>>) -> Result<RunState> {
-        let resume = async || self.orc.resume(run_id).await;
         match self.orc.live_input() {
             Some(live) => {
-                carry(resume, async |work| {
-                    live.with_resume_authority(run_id, authority, work).await
-                })
-                .await
+                let resume: Execute<'_> = Box::new(|| self.orc.resume(run_id));
+                live.with_resume_authority(run_id, authority, resume).await
             }
-            None => resume().await,
+            None => self.orc.resume(run_id).await,
         }
     }
 }
 
 impl ControlModel {
+    /// Without an engine to simulate beside: this model refuses a dry run.
     pub fn new(options: ControlModelOptions) -> Self {
+        Self::make(options, None)
+    }
+
+    /// `engine` is the orchestrator of the options.
+    pub fn with_dry_runs(options: ControlModelOptions, engine: Rc<Orchestrator>) -> Self {
+        Self::make(options, Some(engine))
+    }
+
+    fn make(options: ControlModelOptions, engine: Option<Rc<Orchestrator>>) -> Self {
         let clock = options.clock.unwrap_or_else(|| options.orchestrator.clock().clone());
         ControlModel(Rc::new(Inner {
             orc: options.orchestrator,
+            engine,
             reads: options.reads,
             generations: options.generations,
             permissions_file: options.permissions_file,

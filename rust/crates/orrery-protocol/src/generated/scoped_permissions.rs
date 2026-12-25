@@ -119,7 +119,6 @@ pub struct ScopedPermissionScope {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handle {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub handle: String,
 }
@@ -138,7 +137,6 @@ orrery_schema::string_enum! {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedPermissionScopedPermissionsReviewParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub input: LiveDecisionTarget,
 }
@@ -186,7 +184,6 @@ impl ScopedPermissionScopedPermissionsReviewResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedPermissionScopedPermissionsChooseParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub handle: String,
     pub choice: ScopedPermissionScopedPermissionsChooseParamsChoice,
@@ -448,27 +445,27 @@ orrery_schema::string_enum! {
 }
 
 /// `ref`
-pub static REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2455);
+pub static REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2500);
 /// `observation`
-pub static OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2458);
+pub static OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2503);
 /// `GuardDecisionViewSchema`
-pub static GUARD_DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2478);
+pub static GUARD_DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2523);
 /// `ScopedPermissionScopeSchema`
-pub static SCOPED_PERMISSION_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2479);
+pub static SCOPED_PERMISSION_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2524);
 /// `handle`
-pub static HANDLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2480);
+pub static HANDLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2525);
 /// `outcome`
-pub static OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2481);
+pub static OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2526);
 /// `SCOPED_PERMISSION_CONTRACTS`
 pub static SCOPED_PERMISSION_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("scopedPermissions.review/params", &super::GRAPH, 2482),
-    ("scopedPermissions.review/result", &super::GRAPH, 2488),
-    ("scopedPermissions.choose/params", &super::GRAPH, 2490),
-    ("scopedPermissions.choose/result", &super::GRAPH, 2491),
-    ("scopedPermissions.inspect/params", &super::GRAPH, 2480),
-    ("scopedPermissions.inspect/result", &super::GRAPH, 2492),
-    ("scopedPermissions.cancel/params", &super::GRAPH, 2480),
-    ("scopedPermissions.cancel/result", &super::GRAPH, 2494),
+    ("scopedPermissions.review/params", &super::GRAPH, 2527),
+    ("scopedPermissions.review/result", &super::GRAPH, 2533),
+    ("scopedPermissions.choose/params", &super::GRAPH, 2535),
+    ("scopedPermissions.choose/result", &super::GRAPH, 2536),
+    ("scopedPermissions.inspect/params", &super::GRAPH, 2525),
+    ("scopedPermissions.inspect/result", &super::GRAPH, 2537),
+    ("scopedPermissions.cancel/params", &super::GRAPH, 2525),
+    ("scopedPermissions.cancel/result", &super::GRAPH, 2539),
 ]);
 orrery_schema::parsed!(Ref, REF_SCHEMA);
 orrery_schema::parsed!(Observation, OBSERVATION_SCHEMA);

@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 use orrery_base::{Json, Logger, OrreryError, Result};
 use std::rc::Rc;
 
+use crate::files;
 use crate::jsonl_log::{Appended, DurableUniqueAppend, JsonlLogDir, Parser, Sequenced};
 
 /// How many times an append checks again after losing its sequence number to another writer.
@@ -116,6 +117,8 @@ pub struct EventFiles<E> {
     parser: Parser<E>,
     /// What a unique append says of a line that is not an event, given the key.
     unreadable: fn(&str) -> OrreryError,
+    /// Whether a `dir` that is not a directory reads as one that is not there.
+    only_a_directory: bool,
 }
 
 impl<E> EventFiles<E> {
@@ -129,7 +132,25 @@ impl<E> EventFiles<E> {
             logs: JsonlLogDir::logged(dir, logger),
             parser,
             unreadable,
+            only_a_directory: false,
         }
+    }
+
+    /// Reads nothing where anything but a directory is in its place; a write still fails there.
+    pub(crate) fn only_a_directory(self) -> Self {
+        EventFiles {
+            only_a_directory: true,
+            ..self
+        }
+    }
+
+    async fn is_there(&self) -> Result<bool> {
+        if !self.only_a_directory {
+            return Ok(true);
+        }
+        Ok(files::stat(self.logs.dir())
+            .await?
+            .is_some_and(|info| info.is_directory()))
     }
 }
 
@@ -161,15 +182,27 @@ impl<E: Sequenced> EventLog<E> for EventFiles<E> {
     }
 
     async fn read(&self, key: &str) -> Result<Vec<E>> {
+        if !self.is_there().await? {
+            return Ok(Vec::new());
+        }
         self.logs.read(key, self.parser).await
     }
 
     async fn rewrite(&self, key: &str, mut transform: impl FnMut(Vec<E>) -> Result<Option<Vec<E>>>) -> Result<()> {
-        self.logs.rewrite(key, self.parser, &mut transform).await?;
+        if self.is_there().await? {
+            self.logs.rewrite(key, self.parser, &mut transform).await?;
+        } else {
+            // Nothing was ever written: the transform still runs, so a purge of no view is refused
+            // as one.
+            transform(Vec::new())?;
+        }
         Ok(())
     }
 
     async fn keys(&self) -> Result<Vec<String>> {
+        if !self.is_there().await? {
+            return Ok(Vec::new());
+        }
         self.logs.keys().await
     }
 }

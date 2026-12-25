@@ -23,9 +23,12 @@ pub fn workflow_revision(definition: &WorkflowDefinition) -> String {
     format!("sha256:{}", sha256(&canonical_json_unbounded(&value)))
 }
 
-/// What a YAML file can hold and JSON cannot, such as `.nan`, is `null` in both copies.
+/// What a YAML file can hold and JSON cannot: `.nan` is `null`, a date, a set or a map is an object
+/// without fields, and a buffer one of its bytes.
 fn only_json(value: &mut Value) {
-    if Exotic::of(value).is_some() {
+    if let Some(fields) = Exotic::own_fields(value) {
+        *value = Value::Object(fields);
+    } else if Exotic::of(value).is_some() {
         *value = Value::Null;
     }
     match value {

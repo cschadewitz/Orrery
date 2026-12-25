@@ -1,2 +1,2 @@
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"","ciphertext":"b-1","tag":"src/index.ts"},true,"4c04a579f1ab5395"]
-[4,{"version":"","nonce":"x","ciphertext":"2026-01-02T03:04:05.678Z","tag":"https://example.com"},false,"3095ae052cf90cff"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"${HOME}/x${","ciphertext":"main","tag":"Content-Type"},true,"f28a7dc0b73349ab"]
+[4,null,false,"6408edc4e9c88a96"]

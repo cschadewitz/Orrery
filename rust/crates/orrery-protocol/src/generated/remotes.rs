@@ -517,39 +517,39 @@ pub type LinkProofCredentialId = String;
 pub type LinkProofValue = String;
 
 /// `RemotesBindingParamsSchema`
-pub static REMOTES_BINDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1929);
+pub static REMOTES_BINDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1951);
 /// `Binding`
-pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1930);
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1952);
 /// `RemotesListParamsSchema`
-pub static REMOTES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1931);
+pub static REMOTES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1953);
 /// `Fingerprint`
-pub static FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1932);
+pub static FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1954);
 /// `RemoteEnrollmentViewSchema`
-pub static REMOTE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1937);
+pub static REMOTE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1959);
 /// `RemoteEnrollmentPurposeSchema`
-pub static REMOTE_ENROLLMENT_PURPOSE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1938);
+pub static REMOTE_ENROLLMENT_PURPOSE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1960);
 /// `RemotePurposeEnrollmentViewSchema`
-pub static REMOTE_PURPOSE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1942);
+pub static REMOTE_PURPOSE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1964);
 /// `LinkProofCredentialIdSchema`
-pub static LINK_PROOF_CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1943);
+pub static LINK_PROOF_CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1965);
 /// `LinkProofValueSchema`
-pub static LINK_PROOF_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1944);
+pub static LINK_PROOF_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1966);
 /// `LinkProofResultSchema`
-pub static LINK_PROOF_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1945);
+pub static LINK_PROOF_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1967);
 /// `RemoteViewSchema`
-pub static REMOTE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1949);
+pub static REMOTE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1971);
 /// `RemotesListResultSchema`
-pub static REMOTES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1951);
+pub static REMOTES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1973);
 /// `RemotesEnrollParamsSchema`
-pub static REMOTES_ENROLL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1956);
+pub static REMOTES_ENROLL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1978);
 /// `RemotesEnrollResultSchema`
-pub static REMOTES_ENROLL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1957);
+pub static REMOTES_ENROLL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1979);
 /// `RemotesBindingResultSchema`
-pub static REMOTES_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1958);
+pub static REMOTES_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1980);
 /// `RemoteTailnetSchema`
-pub static REMOTE_TAILNET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1961);
+pub static REMOTE_TAILNET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1983);
 /// `RemotesTailnetBindingResultSchema`
-pub static REMOTES_TAILNET_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1963);
+pub static REMOTES_TAILNET_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1985);
 orrery_schema::parsed!(RemotesBindingParams, REMOTES_BINDING_PARAMS_SCHEMA);
 orrery_schema::parsed!(RemotesListParams, REMOTES_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(RemoteEnrollmentView, REMOTE_ENROLLMENT_VIEW_SCHEMA);

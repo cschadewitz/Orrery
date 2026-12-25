@@ -107,16 +107,24 @@ fn verify(layout: &FirstRunLayout, workspace: &FenceDirectory, retained: &OnceLo
 #[cfg(all(test, unix))]
 mod tests {
     use std::cell::Cell;
+    use std::net::{Ipv4Addr, TcpListener};
     use std::os::unix::fs::PermissionsExt;
 
     use orrery_base::json;
-    use orrery_protocol::first_run_fence::observe_first_run_fence;
+    use orrery_protocol::first_run_fence::{fence_port, observe_first_run_fence};
     use orrery_testkit::{TempWorkspace, local};
 
     use super::*;
 
     const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const RESERVATION: &str = "11111111-1111-4111-8111-111111111111";
+
+    /// The fence takes no other kind.
+    fn private_directory() -> TempWorkspace {
+        let files = TempWorkspace::new();
+        std::fs::set_permissions(files.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        files
+    }
 
     struct Workspace {
         files: TempWorkspace,
@@ -125,9 +133,15 @@ mod tests {
     }
 
     impl Workspace {
-        /// What the app and a first daemon leave behind.
+        /// What the app and a first daemon leave behind. The fence's port is one no other program has: the
+        /// kernel gives most of the fence's range to outgoing connections, and one that ended a minute ago
+        /// still has its port.
         fn new() -> Self {
-            let files = TempWorkspace::new();
+            let free = |files: &TempWorkspace| {
+                let workspace = fence_directory(&files.path().to_string_lossy()).unwrap();
+                TcpListener::bind((Ipv4Addr::LOCALHOST, fence_port(&workspace))).is_ok()
+            };
+            let files = std::iter::repeat_with(private_directory).find(free).unwrap();
             let root = files.path().to_string_lossy().into_owned();
             let directory = |relative: &str| {
                 let path = path::join(&[&root, relative]);

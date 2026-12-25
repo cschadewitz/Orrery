@@ -14,7 +14,22 @@ export default {
   quote: {
     run: shellQuote,
     *cases({ random }) {
-      const written = ["", "plain", "a b", "it's", "''", "$(x)", "`x`", "a\nb", "a\n", "é", "~/x", "a=b:c@d%e+f", "*", "\\"];
+      const written = [
+        "",
+        "plain",
+        "a b",
+        "it's",
+        "''",
+        "$(x)",
+        "`x`",
+        "a\nb",
+        "a\n",
+        "é",
+        "~/x",
+        "a=b:c@d%e+f",
+        "*",
+        "\\",
+      ];
       for (const text of written) yield { name: JSON.stringify(text), input: text };
       for (let i = 0; i < 100; i++) {
         const letters = [..."ab/.-_=:@%+ '\"$`\\\n\t!é"];

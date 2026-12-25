@@ -145,6 +145,16 @@ pub const FEATURES: &[FeatureFlag] = &[
         warning: None,
     },
     FeatureFlag {
+        name: "one-off-workflows",
+        stage: FeatureStage::Incubating,
+        issue: 2440,
+        summary: concat!(
+            "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a ",
+            "workflow (only with `coordinator` on)."
+        ),
+        warning: None,
+    },
+    FeatureFlag {
         name: "peer-collaboration",
         stage: FeatureStage::Experimental,
         issue: 1853,
@@ -176,6 +186,13 @@ pub const FEATURES: &[FeatureFlag] = &[
         stage: FeatureStage::Incubating,
         issue: 1141,
         summary: "Let an agent step give its Claude Agent SDK agent Orrery roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
+        warning: None,
+    },
+    FeatureFlag {
+        name: "rust-daemon",
+        stage: FeatureStage::Incubating,
+        issue: 2519,
+        summary: "Let `orrery serve` run the Rust daemon: with ORRERY_DAEMON_IMPL=rust it starts the program ORRERY_DAEMON_BIN names.",
         warning: None,
     },
     FeatureFlag {

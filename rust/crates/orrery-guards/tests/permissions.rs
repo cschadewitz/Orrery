@@ -1049,6 +1049,10 @@ async fn cannot_be_reached_through_dot_dot_or_through_a_link() {
     // Nor through a file symlink.
     f.dir.link(&f.dir.at(SIDECAR), "src/policy.json");
     assert_eq!(f.on(&bare, "edit", "src/policy.json"), Deny);
+    // Nor by half of a character in the name, which reaches the file system as U+FFFD.
+    f.dir.link(&f.dir.at("auth"), "\u{fffd}link");
+    let half = orrery_js::json::parse(r#""\ud800link/local-client.token""#).unwrap();
+    assert_eq!(f.on(&bare, "read", half.as_str().unwrap()), Deny);
 }
 
 #[cfg(unix)]

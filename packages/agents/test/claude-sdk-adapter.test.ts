@@ -54,6 +54,8 @@ class Host {
   }
 
   private frame(kind: number, payload: Buffer): void {
+    // Once a test has closed the adapter's input, nothing reads what Claude Code still says as it ends.
+    if (this.adapter.stdin!.writableEnded) return;
     const header = Buffer.alloc(5);
     header.writeUInt32BE(payload.byteLength, 0);
     header.writeUInt8(kind, 4);
@@ -218,7 +220,7 @@ describe("the Claude Agent SDK adapter process", () => {
     host.prompt('mcpcall {"server":"notes","name":"bad"}');
     expect(JSON.parse((await host.turn()).text)).toMatchObject({
       result: {
-        mcp_response: { error: { code: -32001, message: "MCP error -32001: refused here", data: { why: "a test" } } },
+        mcp_response: { error: { code: -32001, message: "refused here", data: { why: "a test" } } },
       },
     });
   });

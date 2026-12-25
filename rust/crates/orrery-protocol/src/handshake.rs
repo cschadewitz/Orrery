@@ -12,8 +12,8 @@ pub use crate::generated::handshake::*;
 /// Refines `HelloParamsSchema`: a fallback is the previous major and nothing else. A same-major or
 /// skipped-major pair is a malformed offer, refused as such before any version is matched.
 pub fn fallback_is_previous_major(params: &Value) -> bool {
-    let major = |key: &str| params.get(key)?.get("major")?.as_i64();
-    params.get("fallback").is_none() || major("fallback") == major("protocol").map(|major| major - 1)
+    let major = |key: &str| params.get(key)?.get("major")?.as_f64();
+    params.get("fallback").is_none() || major("fallback") == major("protocol").map(|major| major - 1.0)
 }
 
 /// Refines `ServerPathSchema`.

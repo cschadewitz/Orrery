@@ -112,13 +112,15 @@ async function rich() {
     templates: new TemplateRegistry(),
     logger: silentLogger,
   });
-  const at = (runId) => async (type, payload, tick = STEP_MS) => {
-    clock.advance(tick);
-    // A log holds what the schema takes: a mistake here must not become a vector.
-    const parsed = OrreryEventSchema.parse({ type, runId, payload, id: "evt", seq: 0, at: clock.isoNow() });
-    for (const key of Object.keys(payload)) if (!(key in parsed.payload)) throw new Error(`${type} has no ${key}`);
-    return stores.events.append({ type, runId, payload });
-  };
+  const at =
+    (runId) =>
+    async (type, payload, tick = STEP_MS) => {
+      clock.advance(tick);
+      // A log holds what the schema takes: a mistake here must not become a vector.
+      const parsed = OrreryEventSchema.parse({ type, runId, payload, id: "evt", seq: 0, at: clock.isoNow() });
+      for (const key of Object.keys(payload)) if (!(key in parsed.payload)) throw new Error(`${type} has no ${key}`);
+      return stores.events.append({ type, runId, payload });
+    };
   const workspace = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" };
   const actor = (principalId, via) => ({ principalId, credentialId: "cred-1", ...(via ? { via } : {}) });
   const created = (rest) => ({ workflowId: "sdlc", workflowVersion: "2", workspace, vars: {}, ...rest });
@@ -145,7 +147,11 @@ async function rich() {
       actor: actor("casey", { coordinator: THREAD, action: ACTION, mandate: "m-1" }),
       vars: { b: 1, 10: "ten", 2: "two", nested: { x: [1.5, null, true] } },
       workflowStored: true,
-      origin: { workspaceId: WORKSPACE, runId: "run_01KJMA0GK8HVB3X8PE9ZS8WZSJ", stepRunId: "step_01KJMA0GK8HVB3X8PE9ZS8WZSK" },
+      origin: {
+        workspaceId: WORKSPACE,
+        runId: "run_01KJMA0GK8HVB3X8PE9ZS8WZSJ",
+        stepRunId: "step_01KJMA0GK8HVB3X8PE9ZS8WZSK",
+      },
       coordinator: { workspaceId: WORKSPACE, threadId: THREAD, actionId: ACTION, attribution: "verified" },
       checkpoint: {
         runId: "run-source",
@@ -220,7 +226,11 @@ async function rich() {
   const child = at("run-child");
   await child(
     "run.created",
-    created({ workflowId: "sdlc::again", parentRunId: "run-full", actor: actor("casey", { hook: "daemon/notify", delivery: "hd_01KJMA0GK8HVB3X8PE9ZS8WZSM" }) }),
+    created({
+      workflowId: "sdlc::again",
+      parentRunId: "run-full",
+      actor: actor("casey", { hook: "daemon/notify", delivery: "hd_01KJMA0GK8HVB3X8PE9ZS8WZSM" }),
+    }),
   );
   await child("run.cancelled", { reason: "enough", actor: actor("robin") });
 
@@ -410,12 +420,92 @@ async function searchable() {
   return f;
 }
 
+/** Two trials of an evaluation beside a run that is somebody's work (#2465), all alike. */
+async function trials() {
+  const f = emptyFixture();
+  const at = (runId) => (type, payload) => {
+    f.clock.advance(STEP_MS);
+    return f.stores.events.append({ type, runId, payload });
+  };
+  const evalTrial = (repeat) => ({
+    experimentId: "exp_1",
+    trialId: `trial_${repeat}`,
+    caseId: "null-check",
+    variantId: "baseline",
+    repeat,
+  });
+  const workspace = { hostId: "local", cwd: "/work/orrery" };
+  const start = async (runId, rest) => {
+    const run = at(runId);
+    await run("run.created", { workflowId: "sdlc", workflowVersion: "2", workspace, vars: {}, ...rest });
+    await run("run.started", {});
+    return run;
+  };
+  const ask = async (run, runId) => {
+    const stepRunId = `s-${runId}`;
+    await run("step.scheduled", { stepRunId, nodeId: "approve", nodeType: "gate", attempt: 1, iteration: 0 });
+    await run("step.started", { stepRunId, inputArtifactIds: [] });
+    await run("human.requested", {
+      requestId: `ask-${runId}`,
+      stepRunId,
+      kind: "decision",
+      question: "Ship the needle?",
+      options: [{ id: "ship", label: "Ship" }],
+    });
+    await run("step.waiting", { stepRunId, on: "human" });
+    await run("run.paused", {});
+  };
+  const write = async (runId) => {
+    const body = "# needle\n";
+    await f.stores.artifacts.put(
+      {
+        id: `art-${runId}`,
+        kind: "spec",
+        name: "spec",
+        mediaType: "text/markdown",
+        contentHash: sha256(body),
+        size: body.length,
+        version: 1,
+        producedBy: { runId },
+        parents: [],
+        data: {},
+        createdAt: f.clock.isoNow(),
+      },
+      body,
+    );
+  };
+  for (const [runId, rest] of [
+    ["run-real", { requestId: "req-1" }],
+    ["run-trial", { requestId: "req-1", evalTrial: evalTrial(1) }],
+    ["run-trial-child", { parentRunId: "run-trial", evalTrial: evalTrial(1) }],
+  ]) {
+    const run = await start(runId, rest);
+    if (runId === "run-trial") {
+      const step = { stepRunId: "s-sub", nodeId: "sub", nodeType: "subworkflow", attempt: 1, iteration: 0 };
+      await run("step.scheduled", step);
+      await run("step.started", { stepRunId: "s-sub", inputArtifactIds: [] });
+      await run("child.spawned", { stepRunId: "s-sub", childRunId: "run-trial-child" });
+    }
+    await ask(run, runId);
+    await write(runId);
+  }
+  const failed = await start("run-trial-failed", { evalTrial: evalTrial(2) });
+  await failed("run.failed", { error: { code: "X", message: "the needle broke" } });
+  // A trial of a workflow that is only simulated: both filters have a say.
+  await start("run-trial-dry", {
+    evalTrial: evalTrial(3),
+    dryRun: { definitionRevision: "r1", fixtures: "f1", capabilities: "c1" },
+  });
+  return f;
+}
+
 const STORES = {
   empty: async () => emptyFixture(),
   runs: fixture,
   artifacts: artifactFixture,
   rich,
   search: searchable,
+  trials,
 };
 
 const opened = new Map();
@@ -503,11 +593,14 @@ const calls = {
     ["runs.events", { runId: "run-parent", before: 2, limit: 5 }],
     ["runs.events", { runId: "run-parent", types: ["step.scheduled"] }],
     ["runs.events", { runId: "run-parent", types: ["no.such.event"] }],
+    ["runs.events", { runId: "run-parent", types: ["run.created"] }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-build-1" }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-nope" }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-build-1", types: ["step.failed"] }],
+    ["runs.events", { runId: "run-parent", stepRunId: "s-build-1", types: ["run.started"] }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-fan", limit: 2 }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-fan", after: 12, limit: 2 }],
+    ["runs.events", { runId: "run-parent", stepRunId: "s-fan", after: 14, limit: 10 }],
     ["runs.events", { runId: "run-parent", stepRunId: "s-fan", before: 13, limit: 2 }],
     ["runs.events", { runId: "run-nope" }],
     ["inputs.list", {}],
@@ -539,6 +632,7 @@ const calls = {
     ["artifacts.get", { runId: "run-art", name: "spec", version: 2 }],
     ["artifacts.get", { runId: "run-art", name: "spec" }],
     ["artifacts.get", { artifactId: "art-shot" }],
+    ["artifacts.get", { runId: "run-art", name: "nothing", maxBytes: 1 }],
     ["runs.get", { runId: "run-art", operations: true }],
   ],
   rich: [
@@ -593,6 +687,35 @@ const calls = {
     ["workflows.get", { id: "nightly", version: "10" }],
     ["revisions", {}],
   ],
+  trials: [
+    ["runs.list", {}],
+    ["runs.list", { status: ["failed"] }],
+    ["runs.list", { requestId: "req-1" }],
+    ...["exclude", "include", "only"].flatMap((evalTrials) => [
+      ["runs.list", { evalTrials }],
+      ["runs.list", { evalTrials, dryRuns: "only" }],
+      ["runs.list", { evalTrials, runIds: ["run-real", "run-trial"] }],
+      ["runs.list", { evalTrials }, ["run-trial"]],
+      ["inputs.list", { evalTrials }],
+      ["inputs.list", { evalTrials }, ["run-trial"]],
+      ["inputs.list", { evalTrials, runId: "run-trial" }],
+      ["inputs.list", { evalTrials, runId: "run-real" }],
+      ["inputs.list", { evalTrials, runId: "run-trial" }, ["run-trial-child"]],
+    ]),
+    ["runs.list", { runIds: ["run-trial-dry", "run-trial"] }],
+    ["runs.list", { parentRunId: "run-trial" }],
+    ["runs.list", { parentRunId: "" }],
+    ["runs.get", { runId: "run-trial" }],
+    ["inputs.list", {}],
+    ["inputs.list", {}, ["run-real"]],
+    ["inputs.list", { runId: "run-trial" }],
+    ["inputs.list", { runId: "run-trial" }, ["run-trial"]],
+    ["artifacts.list", {}],
+    ["artifacts.list", {}, ["run-real"]],
+    ["artifacts.list", { name: "spec" }, ["run-trial"]],
+    ["artifacts.list", { runId: "run-trial" }],
+    ["workflows.list", {}],
+  ],
 };
 
 /** `after: <run>` becomes the cursor of that run's row, and the schema fills the defaults in. */
@@ -610,7 +733,15 @@ const searches = {
   empty: [["anything"]],
   runs: [["spec"], ["BUILD", { kinds: ["event"] }], ["build", { runId: "run-parent", limit: 3 }], ["run-parent"]],
   artifacts: [["spec v2"], ["v1", { kinds: ["artifact"] }]],
-  rich: [["ship", { limit: 100 }], ["s3cret"], ["report"], ["claude", { limit: 100 }], ["casey", { limit: 5 }]],
+  // An old log's `cred-1` is in no answer, so a search does not tell that it is there either.
+  rich: [
+    ["ship", { limit: 100 }],
+    ["s3cret"],
+    ["report"],
+    ["claude", { limit: 100 }],
+    ["casey", { limit: 5 }],
+    ["cred-1"],
+  ],
   search: [
     ["CONNECTION", { kinds: ["event"] }],
     ["connection"],
@@ -634,6 +765,13 @@ const searches = {
     ["οδος"],
     ["οδοσ"],
     ["  a · ⓐ "],
+  ],
+  trials: [
+    ["needle"],
+    ["needle", { limit: 1 }],
+    ["broke"],
+    ["needle", { runId: "run-trial" }],
+    ["broke", { runId: "run-trial-failed" }, { runs: "named", artifacts: true }],
   ],
 };
 const recordedSearches = [];
@@ -675,9 +813,9 @@ export default {
         inputs: (await Promise.all(runs.map((id) => stores.execution.getInputs(id)))).filter(Boolean),
         hosts: agents ? ["local", "build-box"].map((id) => agents.host(id).spec) : [],
         workflows: workflows?.list() ?? [],
-        stored: (
-          await Promise.all(["1", "2", "3"].map((version) => stores.workflows.get("sdlc", version)))
-        ).filter(Boolean),
+        stored: (await Promise.all(["1", "2", "3"].map((version) => stores.workflows.get("sdlc", version)))).filter(
+          Boolean,
+        ),
       };
     },
     cases: Object.keys(STORES).map((input) => ({ name: input, input })),

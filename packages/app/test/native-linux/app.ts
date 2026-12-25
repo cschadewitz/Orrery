@@ -8,10 +8,17 @@
  */
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { readdir, readFile, readlink } from "node:fs/promises";
+import { dirname, join, sep } from "node:path";
 import type { NativeSession } from "./session.js";
 
 /** The package's install path (build/linux/after-install.tpl, docs/INSTALL-LINUX.md). */
 export const EXECUTABLE = process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop";
+
+/**
+ * Where the package has its daemon. The Rust daemon (incubating flag `rust-daemon`, #2519) is a program
+ * of its own, and goes by the bundle it took over from.
+ */
+const DAEMON = join(dirname(EXECUTABLE), "resources", "daemon") + sep;
 
 /**
  * How long a reopened window may take to be visible. The #860 fix shows the window on
@@ -113,7 +120,9 @@ export async function installedProcesses(): Promise<number[]> {
   for (const name of await readdir("/proc")) {
     if (!/^\d+$/.test(name)) continue;
     try {
-      if ((await readlink(`/proc/${name}/exe`)) === EXECUTABLE) pids.push(Number(name));
+      const pid = Number(name);
+      if ((await readlink(`/proc/${name}/exe`)) === EXECUTABLE || (await commandLine(pid)).startsWith(DAEMON))
+        pids.push(pid);
     } catch {
       // Gone, or another user's process.
     }

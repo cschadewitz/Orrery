@@ -409,27 +409,27 @@ orrery_schema::string_enum! {
 pub type MemoryTopic = String;
 
 /// `MemoryKindSchema`
-pub static MEMORY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2092);
+pub static MEMORY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2110);
 /// `MemoryOwnerSchema`
-pub static MEMORY_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2097);
+pub static MEMORY_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2115);
 /// `MemoryPlaceSchema`
-pub static MEMORY_PLACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2104);
+pub static MEMORY_PLACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2122);
 /// `MemoryTrustSchema`
-pub static MEMORY_TRUST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2105);
+pub static MEMORY_TRUST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2123);
 /// `MemoryLevelSchema`
-pub static MEMORY_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2106);
+pub static MEMORY_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2124);
 /// `MemoryStatusSchema`
-pub static MEMORY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2107);
+pub static MEMORY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2125);
 /// `MemoryVisibilitySchema`
-pub static MEMORY_VISIBILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2108);
+pub static MEMORY_VISIBILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2126);
 /// `MemorySourceSchema`
-pub static MEMORY_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2110);
+pub static MEMORY_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2128);
 /// `MemoryOriginSchema`
-pub static MEMORY_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2112);
+pub static MEMORY_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2130);
 /// `MemoryTopicSchema`
-pub static MEMORY_TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2113);
+pub static MEMORY_TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2131);
 /// `MemoryEntrySchema`
-pub static MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2119);
+pub static MEMORY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2137);
 orrery_schema::parsed!(MemoryOwner, MEMORY_OWNER_SCHEMA);
 orrery_schema::parsed!(MemoryPlace, MEMORY_PLACE_SCHEMA);
 orrery_schema::parsed!(MemorySource, MEMORY_SOURCE_SCHEMA);

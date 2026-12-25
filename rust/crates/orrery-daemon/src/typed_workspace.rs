@@ -7,7 +7,7 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use orrery_base::{NodeResult as _, OrreryError, Result};
+use orrery_base::{NodeResult as _, OrreryError, Result, node_path};
 
 /// The marker's name, and its name from before the rename to Orrery: a workspace marked then is
 /// still fenced.
@@ -16,9 +16,10 @@ const MARKERS: [&str; 2] = [
     ".orca-typed-workspace", // rename-keep: pre-rename marker, still fences
 ];
 
-/// Fails when a path or any directory above it is marked. The paths are absolute and normal.
-pub fn assert_no_unowned_typed_workspace(paths: &[&Path]) -> Result<()> {
-    for dir in paths.iter().flat_map(|path| path.ancestors()) {
+/// Fails when a path or any directory above it is marked.
+pub fn assert_no_unowned_typed_workspace(paths: &[&str]) -> Result<()> {
+    let paths: Vec<String> = paths.iter().map(|path| node_path::resolve(&[path])).collect();
+    for dir in paths.iter().flat_map(|path| Path::new(path).ancestors()) {
         for marker in MARKERS {
             let marker = dir.join(marker);
             match marker.symlink_metadata() {
@@ -45,7 +46,8 @@ mod tests {
     fn refuses_a_marked_directory_and_everything_below_it() {
         let dir = tempfile::tempdir().unwrap();
         let (inside, beside) = (dir.path().join("a/b"), dir.path().join("c"));
-        let check = |path: &Path| assert_no_unowned_typed_workspace(&[&beside, path]);
+        let check =
+            |path: &Path| assert_no_unowned_typed_workspace(&[beside.to_str().unwrap(), path.to_str().unwrap()]);
         check(&inside).unwrap();
         std::fs::create_dir(dir.path().join("a")).unwrap();
         std::fs::write(dir.path().join("a").join(MARKERS[1]), "").unwrap();
@@ -55,6 +57,7 @@ mod tests {
                 .message()
                 .contains("trusted Linux inspection bridge required")
         );
+        check(&inside.join("../../../c")).unwrap();
         check(dir.path()).unwrap();
     }
 }

@@ -13,7 +13,8 @@ use super::version::ProtocolVersion;
 use super::views::{ArtifactView, ViewError, WorkItemView};
 use orrery_model::generated::events_events::OrreryEvent;
 use orrery_model::generated::model_actor_via::ActorVia;
-use orrery_model::generated::model_run::{RunOutcome, Workspace};
+use orrery_model::generated::model_one_off::{RunOneOff, RunTurnLimit};
+use orrery_model::generated::model_run::{EvalTrial, RunOutcome, Workspace};
 use orrery_model::generated::model_run_provenance::RunProvenance;
 
 pub const RUNS_LIST_METHOD: &str = "runs.list";
@@ -136,7 +137,6 @@ pub struct RunSummaryView {
     /// (#179). False when the workflow is not registered at all. Absent on `runs.list`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow_pinned: Option<bool>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// Present once the run has finished; `status` already accounts for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -191,6 +191,18 @@ pub struct RunSummaryView {
     /// and draft revision it simulated, so a client can tell when later edits made it stale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<RunSummaryViewDryRun>,
+    /// Protocol 2.173 (#2465, incubating flag `evals`): the eval trial this run is, or runs under. A
+    /// real run, listed only when asked for (`runs.list` `evalTrials`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trial: Option<EvalTrial>,
+    /// Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+    /// with the task it was written for and its graph's digest. Its `workflowId` names no saved
+    /// workflow, and nothing but a new approval starts it again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
     /// Protocol 2.14 (#365): the verified principal that started this run, from its
     /// `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
     /// a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
@@ -247,10 +259,22 @@ impl RunSummaryView {
             origin: None,
             coordinator: None,
             dry_run: None,
+            eval_trial: None,
+            one_off: None,
+            turn_limit: None,
             started_by: None,
             cancelled_by: None,
             trigger: None,
         }
+    }
+}
+
+orrery_schema::string_enum! {
+    /// Whether a list shows the runs of eval trials (protocol 2.173, #2465). `only` shows nothing else.
+    pub enum EvalTrialsFilter {
+        Exclude = "exclude",
+        Include = "include",
+        Only = "only",
     }
 }
 
@@ -301,6 +325,10 @@ pub struct RunsListParams {
     /// (`runIds`) or a parent (`parentRunId`), where it is `include`; `only` lists nothing else.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_runs: Option<RunsListParamsDryRuns>,
+    /// Protocol 2.173 (#2465): whether the runs of eval trials are listed, with the same defaults as
+    /// `dryRuns`: `exclude`, or `include` when the call names its runs or a parent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trials: Option<EvalTrialsFilter>,
     /// Newest first, from `offset`.
     pub limit: i64,
     pub offset: i64,
@@ -323,6 +351,7 @@ impl Default for RunsListParams {
             run_ids: None,
             cursor: None,
             dry_runs: None,
+            eval_trials: None,
             limit: 100,
             offset: 0,
         }
@@ -362,7 +391,6 @@ impl RunsListResult {
 pub struct ChildRunView {
     pub run_id: String,
     pub name: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,
@@ -425,7 +453,6 @@ pub struct StepView {
     pub attempt: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iteration: Option<i64>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<String>,
@@ -537,7 +564,6 @@ pub struct RunTraversalView {
     /// The step run this visit is - the id `runs.events({ stepRunId })` pages the output of.
     pub step_run_id: String,
     pub attempt: i64,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
@@ -617,7 +643,6 @@ pub struct RunsGetResult {
     pub continuation: Option<RunsGetResultContinuation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<RunProvenance>,
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub workspace: Workspace,
     /// The run's variables, as the run detail panel shows them.
@@ -1031,29 +1056,31 @@ pub static RUN_USAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
 /// `RunOperationsViewSchema`
 pub static RUN_OPERATIONS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
 /// `RunSummaryViewSchema`
-pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 51);
+pub static RUN_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 54);
+/// `EvalTrialsFilterSchema`
+pub static EVAL_TRIALS_FILTER_SCHEMA: Schema = Schema::at(&super::GRAPH, 55);
 /// `RunsListParamsSchema`
-pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
+pub static RUNS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
 /// `RunsListResultSchema`
-pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 70);
+pub static RUNS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 75);
 /// `ChildRunViewSchema`
-pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 71);
+pub static CHILD_RUN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 76);
 /// `SkippedBranchViewSchema`
-pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 73);
+pub static SKIPPED_BRANCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
 /// `StepViewSchema`
-pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static STEP_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
 /// `RunTraversalViewSchema`
-pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+pub static RUN_TRAVERSAL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 96);
 /// `RunsGetParamsSchema`
-pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
+pub static RUNS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 97);
 /// `AdmissionExecutionViewSchema`
-pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 96);
+pub static ADMISSION_EXECUTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
 /// `RunsGetResultSchema`
-pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 108);
+pub static RUNS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
 /// `RunsEventsParamsSchema`
-pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+pub static RUNS_EVENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
 /// `RunsEventsResultSchema`
-pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
+pub static RUNS_EVENTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
 orrery_schema::parsed!(UnavailableFacet, UNAVAILABLE_FACET_SCHEMA);
 orrery_schema::parsed!(RunProgressView, RUN_PROGRESS_VIEW_SCHEMA);
 orrery_schema::parsed!(RunUsageView, RUN_USAGE_VIEW_SCHEMA);

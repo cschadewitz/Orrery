@@ -39,7 +39,16 @@ const withPins = (files, use) => {
 
 const CODES = [
   ["ssh-missing", "auth-failed", "host-key-changed", "host-key-missing", "pin-write-failed", "unreachable"],
-  ["forward-failed", "timeout", "tailnet-unavailable", "tailnet-moved", "tailnet-offline", "approval-needed", "ssh-failed", "closed"],
+  [
+    "forward-failed",
+    "timeout",
+    "tailnet-unavailable",
+    "tailnet-moved",
+    "tailnet-offline",
+    "approval-needed",
+    "ssh-failed",
+    "closed",
+  ],
 ].flat();
 
 const FAILURES = [
@@ -65,8 +74,8 @@ const FAILURES = [
   "Could not request local forwarding.",
   "channel 0: open failed: connect failed: Connection refused\nstdio forwarding failed",
   "command-line: line 0: Bad configuration option: x",
-  "Load key \"/k\": bad permissions\nroot@h: Permission denied (publickey).",
-  "Load key \"/k\": error in libcrypto",
+  'Load key "/k": bad permissions\nroot@h: Permission denied (publickey).',
+  'Load key "/k": error in libcrypto',
   "ssh: connect to host lab port 22: Connection refused\nHost key verification failed.",
   "",
 ];
@@ -103,7 +112,10 @@ export default {
       ...APPROVALS.map((line) => ({ name: line.slice(0, 80), input: { line, origins: ORIGINS } })),
       {
         name: "another control plane",
-        input: { line: "# To authenticate, visit: https://hs.example/c/1", origins: [...ORIGINS, "https://hs.example"] },
+        input: {
+          line: "# To authenticate, visit: https://hs.example/c/1",
+          origins: [...ORIGINS, "https://hs.example"],
+        },
       },
       { name: "no origins", input: { line: APPROVALS[0], origins: [] } },
     ],
@@ -144,11 +156,23 @@ export default {
       },
       {
         name: "a jump host with the defaults, no user, an IPv6 server",
-        input: { profile: { ...lab, destination: "[::1]", jump: { destination: "bastion" } }, port: 41999, command: [] },
+        input: {
+          profile: { ...lab, destination: "[::1]", jump: { destination: "bastion" } },
+          port: 41999,
+          command: [],
+        },
       },
-      ...[["a b"], ["a;b"], ["$(x)"], ["%PATH%"], ["a\\b"], ["o=1"], ["é"], ["a\n"], ["-x", "@y", "a:b", "a,b", "a+b"]].map(
-        (command) => ({ name: `command ${JSON.stringify(command)}`, input: { profile: lab, port: 0, command } }),
-      ),
+      ...[
+        ["a b"],
+        ["a;b"],
+        ["$(x)"],
+        ["%PATH%"],
+        ["a\\b"],
+        ["o=1"],
+        ["é"],
+        ["a\n"],
+        ["-x", "@y", "a:b", "a,b", "a+b"],
+      ].map((command) => ({ name: `command ${JSON.stringify(command)}`, input: { profile: lab, port: 0, command } })),
     ],
   },
   pins: {
@@ -159,7 +183,10 @@ export default {
       { name: "enrolled and gone", input: { files: { "pins.enrolled": "" }, jump: false } },
       { name: "empty", input: { files: { pins: "" }, jump: false } },
       { name: "comments alone", input: { files: { pins: "# a b c\n\n" }, jump: false } },
-      { name: "spaces and tabs", input: { files: { pins: "  h\tssh-rsa   BBBB  c d\r\nh ssh-ed25519 AAAA\r\n" }, jump: false } },
+      {
+        name: "spaces and tabs",
+        input: { files: { pins: "  h\tssh-rsa   BBBB  c d\r\nh ssh-ed25519 AAAA\r\n" }, jump: false },
+      },
       { name: "repeated", input: { files: { pins: "a t K\nb t K\nc s K\n" }, jump: false } },
       { name: "short lines", input: { files: { pins: "a\nb t\n" }, jump: false } },
       { name: "a marker", input: { files: { pins: "@cert-authority * ssh-rsa BBBB\n" }, jump: false } },
@@ -172,8 +199,14 @@ export default {
     cases: [
       { name: "sh", input: { code: 127, serverLines: ["sh: 1: orrery: not found"] } },
       { name: "sh saying nothing", input: { code: 127, serverLines: [] } },
-      { name: "cmd", input: { code: 1, serverLines: ["'orrery' is not recognized as an internal or external command,"] } },
-      { name: "PowerShell", input: { code: 1, serverLines: ["orrery : The term 'orrery' is not recognized as the name"] } },
+      {
+        name: "cmd",
+        input: { code: 1, serverLines: ["'orrery' is not recognized as an internal or external command,"] },
+      },
+      {
+        name: "PowerShell",
+        input: { code: 1, serverLines: ["orrery : The term 'orrery' is not recognized as the name"] },
+      },
       { name: "cmd without a code", input: { code: 9009, serverLines: [] } },
       { name: "a failure", input: { code: 1, serverLines: ["error: no such token"] } },
       { name: "a success", input: { code: 0, serverLines: ["x is not recognized"] } },

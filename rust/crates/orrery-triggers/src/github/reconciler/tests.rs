@@ -18,7 +18,9 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::github::GitHubErrorKind;
-use crate::testing::fake_github::{FakeGitHub, FakeRepository, FakeUser, Fault, Pull, Review, TokenOptions};
+use crate::testing::fake_github::{
+    ClientOptions as _, FakeGitHub, FakeRepository, FakeUser, Fault, Pull, Review, TokenOptions,
+};
 use crate::testing::intake::{SHA_A, SHA_B, SHA_C, enroll_empty, events, memory_journal, review_states};
 
 use FeedbackEventKind::{IssueComment, ReviewComment};

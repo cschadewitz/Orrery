@@ -18,6 +18,7 @@ mod memory_journal;
 mod memory_rules;
 mod memory_schemas;
 mod mermaid_export;
+mod one_off;
 mod peers_collaboration;
 mod peers_contract;
 mod peers_reducer;

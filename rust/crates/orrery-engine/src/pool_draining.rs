@@ -8,11 +8,25 @@
 //! never sends new work to a host the operator already removed. Steps bound to that member by
 //! a receipt are never asked (see the orchestrator), so they still finish there.
 
+use orrery_model::RemotePoolSpec;
+
 /// What this needs to know of a configured pool.
 pub trait Pool {
     fn id(&self) -> &str;
     fn remotes(&self) -> &[String];
     fn draining(&self) -> &[String];
+}
+
+impl Pool for RemotePoolSpec {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn remotes(&self) -> &[String] {
+        &self.remotes
+    }
+    fn draining(&self) -> &[String] {
+        self.draining.as_deref().unwrap_or_default()
+    }
 }
 
 /// `poolDrainingMembers`: `own` is the run's generation, `current` the configuration now.

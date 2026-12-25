@@ -236,6 +236,26 @@ fn wakes_a_waiter_on_a_new_message_times_out_as_an_answer_and_ends_on_abort() {
 }
 
 #[test]
+fn answers_a_wait_whose_message_arrives_between_its_first_look_and_its_waiting() {
+    local_paused(async {
+        let t = Rc::new(Peers::new());
+        let (a, b) = (t.join("api").await, t.join("web").await);
+        // The wait reads the scope twice before it waits: to admit its caller, then to look for mail.
+        let sent = {
+            let (t, b) = (t.clone(), b.clone());
+            async move { drop(t.send(&a, &[&b], "hello").await) }
+        };
+        *t.journal.after_reads.borrow_mut() = Some((2, Box::pin(sent)));
+        let options = PeerWaitOptions {
+            timeout_ms: 500,
+            signal: None,
+        };
+        let answered = t.service.wait(&b, options).await.unwrap();
+        assert_eq!(answered, PeerWaitOutcome::Ready { pending: 1 });
+    });
+}
+
+#[test]
 fn keeps_bodies_out_of_the_operators_message_list_and_reports_presence_and_queue_depth() {
     local(async {
         let presence = Rc::new(RefCell::new(HashMap::new()));
@@ -846,6 +866,32 @@ fn refuses_a_scope_id_its_root_run_does_not_derive_and_a_re_registration_that_na
         };
         assert_eq!(t.try_join(retry).await.unwrap().participant_id, a.participant_id);
         assert_eq!(t.service.participants(&scope_id()).await.unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn a_registration_whose_record_the_schema_refuses_fails_as_the_schemas_own_error() {
+    local(async {
+        let t = Peers::new();
+        for label in [String::new(), "n".repeat(121)] {
+            let named = PeerRegistration {
+                label,
+                ..registration("api")
+            };
+            // A node's name has no bound in the workflow, and a participant's label has one.
+            let error = t.try_join(named).await.unwrap_err();
+            let issues = error
+                .downcast_ref::<orrery_schema::ZodError>()
+                .expect("the schema's error");
+            assert!(issues.to_string().contains("label"), "{issues}");
+        }
+        assert!(
+            orrery_store::MailboxJournal::state(&*t.journal, &scope_id())
+                .await
+                .unwrap()
+                .participants
+                .is_empty()
+        );
     });
 }
 

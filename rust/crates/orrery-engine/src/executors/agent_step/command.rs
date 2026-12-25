@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, json};
+use orrery_base::{ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, caught, json};
 use orrery_contracts::agents::{
     AgentSession, CommandOptions, CommandResult, TrustedCommandExecutor, TrustedCommandGrant,
 };
@@ -114,7 +114,8 @@ pub async fn run_command_step(ctx: &Rc<dyn StepContext>, spec: CommandStepSpec) 
         let recorder = recorder.clone();
         session.on_update(Box::new(move |event| recorder.handle(event)))
     };
-    let outcome = ran(ctx, &spec, &*session, &recorder).await;
+    // The session closes even after a bug, or its agent and its place would be kept for good.
+    let outcome = caught(ran(ctx, &spec, &*session, &recorder)).await;
     drop(updates);
     release().await?;
     outcome

@@ -267,7 +267,8 @@ impl JsonlUiViewJournal {
             )
         };
         let dir = node_path::join(&[dir, UI_VIEW_JOURNAL_DIR]);
-        Self::over(EventFiles::new(dir, options.logger, parse, not_an_event), options.clock)
+        let logs = EventFiles::new(dir, options.logger, parse, not_an_event).only_a_directory();
+        Self::over(logs, options.clock)
     }
 }
 

@@ -64,6 +64,33 @@ fn fans_one_run_out_to_every_client_subscribed_to_it_in_order() {
     });
 }
 
+/// Not in the TypeScript tests, where promises that resolve together go on in order by themselves.
+#[test]
+fn tells_the_subscriptions_of_one_client_in_the_order_in_which_they_began() {
+    run(async {
+        let feed = Feed::new();
+        let daemon = serve(&feed, None).await;
+        let mut client = Client::open(&daemon).await;
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            ids.push(json!(client.subscribe(json!({ "runId": "run-1" })).await.0));
+        }
+
+        for step in ["sr-1", "sr-2"] {
+            feed.append("step.scheduled", "run-1", scheduled(step, "plan")).await;
+        }
+
+        let seen = client.wait_for("event.appended", 6).await;
+        let told: Vec<_> = seen
+            .iter()
+            .map(|params| (params["seq"].as_i64().unwrap(), params["subscriptionId"].clone()))
+            .collect();
+        let in_order = [0, 1].map(|seq| ids.iter().map(move |id| (seq, id.clone())));
+        assert_eq!(told, in_order.into_iter().flatten().collect::<Vec<_>>());
+        daemon.close().await.unwrap();
+    });
+}
+
 #[test]
 fn resumes_from_a_cursor() {
     run(async {

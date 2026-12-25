@@ -9,7 +9,8 @@ use async_trait::async_trait;
 use orrery_base::{Json, Listeners, Promise, Resolver, Result, Subscription, json};
 use orrery_core::hooks::HookEventName;
 use orrery_hooks::lifecycle::*;
-use orrery_js::json::from_value;
+use orrery_js::json::{from_value, to_value};
+use orrery_model::hooks::check_deliverable_hook_envelope;
 use orrery_store::{MemoryJournal, PlanJournal};
 use orrery_testkit::local;
 
@@ -17,12 +18,13 @@ use crate::fixtures::*;
 
 type Got = Rc<RefCell<Vec<LifecycleDelivery>>>;
 
-/// Takes every delivery, once `gate` has opened when there is one.
+/// Takes every delivery, once `gate` has opened when there is one. It has a bug: `stumbles_on` panics.
 struct Collector {
     got: Got,
     names: Option<Vec<HookEventName>>,
     gate: Option<Promise<()>>,
     lost: RefCell<Vec<(LifecycleCursor, HookEventName)>>,
+    stumbles_on: Cell<Option<HookEventName>>,
 }
 
 #[async_trait(?Send)]
@@ -39,6 +41,11 @@ impl LifecycleConsumer for Collector {
         if let Some(gate) = &self.gate {
             gate.clone().await;
         }
+        assert_ne!(
+            Some(delivery.event.name),
+            self.stumbles_on.get(),
+            "a bug in the consumer"
+        );
         self.got.borrow_mut().push(delivery);
         Ok(())
     }
@@ -60,6 +67,7 @@ fn collector_of(names: Option<Vec<HookEventName>>, gate: Option<Promise<()>>) ->
         names,
         gate,
         lost: RefCell::default(),
+        stumbles_on: Cell::default(),
     };
     (got, Rc::new(consumer))
 }
@@ -137,6 +145,23 @@ fn a_replay_resumes_after_a_cursor_with_neither_a_gap_nor_a_repeat() {
             index: 0,
         };
         assert_eq!(all[0].cursor, first);
+    });
+}
+
+/// Only an envelope leaves Orrery, never what the bus carries.
+#[test]
+fn every_delivery_the_bus_makes_is_refused_at_the_delivery_boundary() {
+    local(async {
+        let events = Rc::new(Events::default());
+        events.add_all(&full_run_log(RUN));
+        let deliveries = replay_run(&events, None).await.unwrap();
+        assert!(!deliveries.is_empty());
+        for LifecycleDelivery { cursor, event } in deliveries {
+            let event = event.to_json();
+            check_deliverable_hook_envelope(&event).unwrap_err();
+            let delivery = json!({ "cursor": to_value(&cursor), "event": event });
+            check_deliverable_hook_envelope(&delivery).unwrap_err();
+        }
     });
 }
 
@@ -407,8 +432,7 @@ fn a_daemon_record_that_does_not_fit_is_lost_and_said_to_be() {
         let (got, consumer, release) = blocked();
         let subscription = bus.subscribe(consumer.clone(), Some(1)).unwrap();
         bus.publish_daemon(&DaemonLifecycleRecord::DaemonStarted { at: at(0) });
-        // The first is being delivered, the second is queued, the third has no room.
-        orrery_testkit::settle().await;
+        // The first is being delivered at once, the second is queued, the third has no room.
         bus.publish_daemon(&DaemonLifecycleRecord::ConfigApplied {
             at: at(1),
             generation_id: "gen_1".to_owned(),
@@ -426,6 +450,25 @@ fn a_daemon_record_that_does_not_fit_is_lost_and_said_to_be() {
         release.resolve(());
         bus.settled().await;
         assert_eq!(names(&got.borrow()), ["daemon.started", "config.applied"]);
+    });
+}
+
+/// Not in the TypeScript suite: there a bug throws, and the bus catches it as any other failure.
+#[test]
+fn a_consumers_bug_costs_it_the_one_delivery() {
+    local(async {
+        let (bus, problems) = reporting(&Rc::default());
+        bus.start();
+        let (got, consumer) = collector();
+        consumer.stumbles_on.set(Some(HookEventName::DaemonStarted));
+        bus.subscribe(consumer, None).unwrap();
+        bus.publish_daemon(&DaemonLifecycleRecord::DaemonStarted { at: at(0) });
+        bus.publish_daemon(&DaemonLifecycleRecord::DaemonStopping { at: at(1) });
+        bus.settled().await;
+        assert_eq!(names(&got.borrow()), ["daemon.stopping"]);
+        let problems = problems.borrow();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].message, "test failed on daemon.started");
     });
 }
 

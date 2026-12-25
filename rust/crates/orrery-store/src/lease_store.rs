@@ -85,6 +85,9 @@ pub trait LeaseStore {
 }
 
 /// `leases.withOwnership(lease, write)`, with what `write` returned.
+///
+/// The lock goes with this future. A caller that can go away before `write` ends wraps the whole change in
+/// `finish`, as the orchestrator does in each of its public methods.
 pub async fn with_ownership<T>(
     leases: &dyn LeaseStore,
     lease: &Lease,

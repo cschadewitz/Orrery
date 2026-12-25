@@ -14,8 +14,9 @@ use super::events_hook_ran::{HookRanPayload, HookStricterEntry};
 use super::model_actor_via::ActorVia;
 use super::model_agent_own_memory::AgentOwnMemoryRecord;
 use super::model_artifact::Artifact;
+use super::model_one_off::{RunOneOff, RunTurnLimit};
 use super::model_run::{
-    BranchSkipReason, DryRun, EffectReviewDecision, ErrorInfo, FileCheckpoint, FileRestoreFile, GateOption,
+    BranchSkipReason, DryRun, EffectReviewDecision, ErrorInfo, EvalTrial, FileCheckpoint, FileRestoreFile, GateOption,
     HumanInputLiveIdentity, NotRestoredCall, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin,
     RunOutcome, RunOverrides, RunStatus, StepResult, Workspace,
 };
@@ -788,6 +789,15 @@ pub struct RunCreated {
     /// A dry run (#183): every event of this run is simulated. Children of a dry run carry it too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<DryRun>,
+    /// An eval trial (#2465): which one this run is. Children of a trial carry it too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eval_trial: Option<EvalTrial>,
+    /// A one-off workflow's root run (#2444). Set only by the start path of its approved action.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// The most agent turns this run and the runs below it may take (#2443). Root runs only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
 }
 
 impl RunCreated {
@@ -819,6 +829,9 @@ impl RunCreated {
             coordinator: None,
             collaboration: None,
             dry_run: None,
+            eval_trial: None,
+            one_off: None,
+            turn_limit: None,
         }
     }
 }
@@ -2162,15 +2175,15 @@ impl HumanAnswered {
 }
 
 /// `EventJournalCorrelationSchema`
-pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 764);
+pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 777);
 /// `MutationActorSchema`
-pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 765);
+pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 778);
 /// `ToolCallBodySchema`
-pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 766);
+pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
 /// `AgentUpdateSummarySchema`
-pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 773);
+pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 786);
 /// `OrreryEventSchema`
-pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 966);
+pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 979);
 orrery_schema::parsed!(EventJournalCorrelation, EVENT_JOURNAL_CORRELATION_SCHEMA);
 orrery_schema::parsed!(MutationActor, MUTATION_ACTOR_SCHEMA);
 orrery_schema::parsed!(ToolCallBody, TOOL_CALL_BODY_SCHEMA);

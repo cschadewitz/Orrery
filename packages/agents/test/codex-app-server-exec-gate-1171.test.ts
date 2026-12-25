@@ -91,7 +91,7 @@ const THREAD = (environments: unknown = GATE_ENVIRONMENTS) => ({
 
 const BASE: Record<string, Responder> = {
   initialize: () => ({
-    userAgent: "orrery/0.171.0 (test)",
+    userAgent: "orrery/0.180.0 (test)",
     codexHome: "/h/.codex",
     platformFamily: "unix",
     platformOs: "linux",

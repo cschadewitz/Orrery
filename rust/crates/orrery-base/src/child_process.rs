@@ -6,18 +6,22 @@
 
 use std::cell::RefCell;
 use std::error::Error as StdError;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::process::ExitStatus;
 use std::rc::Rc;
+use std::sync::OnceLock;
+use std::task::{Context, Poll, Waker};
 
 use orrery_js::string;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use crate::error::OrreryError;
+use crate::in_flight::InFlight;
 use crate::node_error::code_of;
 use crate::promise::Promise;
 use crate::string_decoder::StringDecoder;
@@ -99,6 +103,7 @@ const SIGNALS: &[(&str, i32)] = &[
 /// The arguments of the `exit` event: a code, or the signal that ended the child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProcessExit {
+    /// The system's own number. What is shown of it, or sent, is [`exit_code`](Self::exit_code).
     pub code: Option<i32>,
     pub signal: Option<Signal>,
 }
@@ -118,9 +123,14 @@ impl ProcessExit {
         }
     }
 
+    /// `code`, as Node gives it. Windows' codes are unsigned: a crash there is `3221225477`.
+    pub fn exit_code(&self) -> Option<i64> {
+        self.code.map(exit_code)
+    }
+
     /// `signal ?? \`exit ${code}\``, as the messages about a lost child have it.
     pub fn describe(&self) -> String {
-        match (self.signal, self.code) {
+        match (self.signal, self.exit_code()) {
             (Some(signal), _) => signal.to_string(),
             (None, Some(code)) => format!("exit {code}"),
             (None, None) => "exit null".to_owned(),
@@ -128,7 +138,16 @@ impl ProcessExit {
     }
 }
 
-/// The child was never started: what Node's `error` event carries. `spawn ssh ENOENT`.
+/// An exit code as Node gives it.
+fn exit_code(code: i32) -> i64 {
+    if cfg!(windows) {
+        i64::from(code.cast_unsigned())
+    } else {
+        i64::from(code)
+    }
+}
+
+/// The child was never started: what Node's `error` event carries, `spawn ssh ENOENT`, or what `spawn` throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnError {
     /// `error.code`: `ENOENT`, `EACCES`, …
@@ -144,6 +163,12 @@ impl SpawnError {
         }
     }
 
+    /// Whether Node says so in the child's `error` event, and names the program. Its `spawn` throws every other
+    /// failure: a listener for that event never hears of it, and the text has no name.
+    pub fn is_event(&self) -> bool {
+        matches!(self.code, "EACCES" | "EAGAIN" | "EMFILE" | "ENFILE" | "ENOENT")
+    }
+
     /// Whether there is no such program (or no such working directory: Node does not say which).
     pub fn not_found(&self) -> bool {
         self.code == "ENOENT"
@@ -152,7 +177,11 @@ impl SpawnError {
 
 impl fmt::Display for SpawnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "spawn {} {}", self.file, self.code)
+        if self.is_event() {
+            write!(f, "spawn {} {}", self.file, self.code)
+        } else {
+            write!(f, "spawn {}", self.code)
+        }
     }
 }
 
@@ -196,9 +225,48 @@ pub struct SpawnOptions {
     pub stderr: Stdio,
     /// `windowsHide`: no console window for the child. Nothing elsewhere.
     pub windows_hide: bool,
-    /// `detached`: the child leads a process group of its own, so a signal to this process's group
-    /// (Ctrl-C in a terminal) does not reach it.
+    /// `detached`: the child leads a session and process group of its own. A signal to this process's group
+    /// (Ctrl-C in a terminal) does not reach it, and it cannot ask the person at the terminal.
     pub detached: bool,
+}
+
+/// What a start asks of the system that only `unsafe` code can, of which this crate has none.
+/// `orrery_sys::spawn` has it.
+#[derive(Clone, Copy)]
+pub struct NativeStart {
+    /// Before the start: every signal gets its default action, and a detached child a session of its own.
+    pub before: fn(&mut std::process::Command, detached: bool),
+    /// After it, for a child that is not detached: it ends with this process, which Windows does not see to.
+    pub after: fn(&tokio::process::Child),
+}
+
+static NATIVE: OnceLock<NativeStart> = OnceLock::new();
+
+/// Start every child this way from now on. The program calls it before anything else; in a test that does
+/// not, a child inherits what signals are ignored, and `detached` makes only a process group.
+pub fn start_natively(native: NativeStart) {
+    // The first stays: there is only one that anything gives.
+    let _ = NATIVE.set(native);
+}
+
+/// `uv_spawn`, for what `spawn` and `execFile` have in common.
+pub(crate) fn start(mut command: tokio::process::Command, detached: bool) -> io::Result<tokio::process::Child> {
+    let native = NATIVE.get();
+    match native {
+        Some(native) => (native.before)(command.as_std_mut(), detached),
+        #[cfg(unix)]
+        None if detached => {
+            command.process_group(0);
+        }
+        None => {}
+    }
+    let child = command.spawn()?;
+    if let Some(native) = native
+        && !detached
+    {
+        (native.after)(&child);
+    }
+    Ok(child)
 }
 
 /// `process.env`, as strings.
@@ -215,8 +283,144 @@ pub fn process_env() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The variables without which Windows programs do not start or find their own system. From libuv's
+/// `required_vars`.
+const REQUIRED_ENV: [&str; 11] = [
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOGONSERVER",
+    "PATH",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "USERDOMAIN",
+    "USERNAME",
+    "USERPROFILE",
+    "WINDIR",
+];
+
+/// What a child started with an environment of its own gets beside it: on Windows, as from libuv, those
+/// of this process's variables that a program cannot do without and `given` does not name. Nothing
+/// elsewhere.
+pub fn required_env<'a>(given: impl IntoIterator<Item = &'a OsStr>) -> Vec<(&'static str, OsString)> {
+    if cfg!(windows) {
+        required_beside(given, |name| std::env::var_os(name))
+    } else {
+        Vec::new()
+    }
+}
+
+fn required_beside<'a>(
+    given: impl IntoIterator<Item = &'a OsStr>,
+    own: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, OsString)> {
+    let given: Vec<&OsStr> = given.into_iter().collect();
+    REQUIRED_ENV
+        .into_iter()
+        .filter(|name| !given.iter().any(|given| given.eq_ignore_ascii_case(name)))
+        .filter_map(|name| Some((name, own(name)?)))
+        .collect()
+}
+
 pub type ChildStdin = Box<dyn AsyncWrite + Unpin>;
 pub type ChildOutput = Box<dyn AsyncRead + Unpin>;
+
+/// A write to the standard input of a child that has exited. Its text is Node's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StdinDestroyed;
+
+impl StdinDestroyed {
+    /// Whether a write failed because of this.
+    pub fn is(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|inner| inner.is::<StdinDestroyed>())
+    }
+}
+
+impl fmt::Display for StdinDestroyed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Cannot call write after a stream was destroyed")
+    }
+}
+
+impl StdError for StdinDestroyed {}
+
+/// The pipe to a child's standard input, which is closed when the child exits, whoever holds it.
+///
+/// Node destroys `child.stdin` just before the `exit` event. A child may have left a process behind
+/// that inherited its input, as `bash` does with a server it runs and does not `exec`: that one
+/// reads the end of its input then and stops. Held open, the pipe would keep it, and the secrets in
+/// its environment, for as long as the session has its other end.
+#[derive(Clone)]
+pub struct StdinPipe(Rc<OpenStdin>);
+
+struct OpenStdin {
+    /// `None` once closed.
+    stream: RefCell<Option<ChildStdin>>,
+    /// Whoever waits for room in the pipe.
+    writer: RefCell<Option<Waker>>,
+}
+
+impl StdinPipe {
+    /// `stream` as the child's standard input, and what closes it at the child's exit.
+    pub fn new(stream: impl AsyncWrite + Unpin + 'static) -> (ChildStdin, StdinPipe) {
+        let pipe = StdinPipe(Rc::new(OpenStdin {
+            stream: RefCell::new(Some(Box::new(stream))),
+            writer: RefCell::default(),
+        }));
+        (Box::new(PipedStdin(pipe.clone())), pipe)
+    }
+
+    /// `child.stdin.destroy()`: a write that waits for room fails, and so does every later one.
+    pub fn close(&self) {
+        self.0.stream.take();
+        if let Some(writer) = self.0.writer.take() {
+            writer.wake();
+        }
+    }
+
+    /// `None` when it is closed.
+    fn poll<T>(
+        &self,
+        cx: &mut Context<'_>,
+        poll: impl FnOnce(Pin<&mut ChildStdin>, &mut Context<'_>) -> Poll<io::Result<T>>,
+    ) -> Option<Poll<io::Result<T>>> {
+        let mut stream = self.0.stream.borrow_mut();
+        let polled = poll(Pin::new(stream.as_mut()?), cx);
+        if polled.is_pending() {
+            *self.0.writer.borrow_mut() = Some(cx.waker().clone());
+        }
+        Some(polled)
+    }
+}
+
+struct PipedStdin(StdinPipe);
+
+impl AsyncWrite for PipedStdin {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_write(cx, data))
+            .unwrap_or_else(|| Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, StdinDestroyed))))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_flush(cx))
+            .unwrap_or(Poll::Ready(Ok(())))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.0
+            .poll(cx, |stream, cx| stream.poll_shutdown(cx))
+            .unwrap_or(Poll::Ready(Ok(())))
+    }
+}
+
+/// Dropped by whoever took it: the child reads the end of its input.
+impl Drop for PipedStdin {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
 
 /// A child in parts: what [`ChildProcess::from_parts`] puts together.
 pub struct ChildParts {
@@ -264,9 +468,15 @@ impl ChildProcess {
         };
         #[cfg(windows)]
         let (file, command) = {
-            let file = std::env::var("comspec").unwrap_or_else(|_| "cmd.exe".to_owned());
+            let named = std::env::var("comspec").ok().filter(|file| !file.is_empty());
+            let file = named.unwrap_or_else(|| "cmd.exe".to_owned());
             let mut command = tokio::process::Command::new(&file);
-            command.raw_arg(format!("/d /s /c \"{command_line}\""));
+            let program = file.rsplit('\\').next().unwrap_or(&file).to_ascii_lowercase();
+            if matches!(&*program, "cmd" | "cmd.exe") {
+                command.raw_arg(format!("/d /s /c \"{command_line}\""));
+            } else {
+                command.arg("-c").arg(command_line);
+            }
             (file, command)
         };
         Self::start(&file, command, options)
@@ -277,20 +487,18 @@ impl ChildProcess {
         mut command: tokio::process::Command,
         options: &SpawnOptions,
     ) -> std::result::Result<ChildProcess, SpawnError> {
-        if let Some(cwd) = &options.cwd {
+        // An empty one is this process's own.
+        if let Some(cwd) = options.cwd.as_ref().filter(|cwd| !cwd.is_empty()) {
             command.current_dir(cwd);
         }
         if let Some(env) = &options.env {
             command.env_clear();
+            command.envs(required_env(env.iter().map(|(name, _)| name.as_ref())));
             command.envs(child_env(env));
         }
         command.stdin(options.stdin);
         command.stdout(options.stdout);
         command.stderr(options.stderr);
-        #[cfg(unix)]
-        if options.detached {
-            command.process_group(0);
-        }
         #[cfg(windows)]
         {
             const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -306,9 +514,9 @@ impl ChildProcess {
             }
             command.creation_flags(flags);
         }
-        let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
+        let mut child = start(command, options.detached).map_err(|error| SpawnError::new(file, &error))?;
         let pid = child.id();
-        let stdin = child.stdin.take().map(|stream| Box::new(stream) as ChildStdin);
+        let (stdin, input) = child.stdin.take().map(StdinPipe::new).unzip();
         let stdout = child.stdout.take().map(|stream| Box::new(stream) as ChildOutput);
         let stderr = child.stderr.take().map(|stream| Box::new(stream) as ChildOutput);
         let running = Rc::new(Running {
@@ -316,7 +524,18 @@ impl ChildProcess {
             #[cfg(windows)]
             killed: std::cell::Cell::new(None),
         });
-        let exited = Promise::spawn(running.clone().wait());
+        let exited = Promise::spawn({
+            let running = running.clone();
+            let in_flight = InFlight::new();
+            async move {
+                let exit = running.wait().await;
+                drop(in_flight);
+                if let Some(input) = input {
+                    input.close();
+                }
+                exit
+            }
+        });
         Ok(Self::from_parts(ChildParts {
             pid,
             stdin,
@@ -567,7 +786,12 @@ impl Running {
         if ![Signal::TERM, Signal::KILL, Signal::INT, Signal::QUIT].contains(&signal) {
             return;
         }
-        if self.child.borrow_mut().start_kill().is_ok() {
+        let mut child = self.child.borrow_mut();
+        // `start_kill` also succeeds for one that has ended by itself, and that one keeps its exit code.
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        if child.start_kill().is_ok() {
             self.killed.set(Some(signal));
         }
     }
@@ -582,10 +806,36 @@ mod tests {
         tokio::task::LocalSet::new().run_until(work).await
     }
 
+    #[cfg(unix)]
     async fn output_of(child: &ChildProcess) -> String {
         let mut text = String::new();
         child.take_stdout().unwrap().read_to_string(&mut text).await.unwrap();
         text
+    }
+
+    #[test]
+    fn an_environment_of_its_own_is_completed_with_what_windows_programs_need() {
+        let own = |name: &str| (name != "LOGONSERVER").then(|| OsString::from(format!("own {name}")));
+        let names = |given: &[&str]| -> Vec<&str> {
+            let added = required_beside(given.iter().map(OsStr::new), own);
+            assert!(added.iter().all(|(name, value)| *value == *format!("own {name}")));
+            added.into_iter().map(|(name, _)| name).collect()
+        };
+        assert_eq!(
+            names(&["OTHER", "Path", "systemroot"]),
+            [
+                "HOMEDRIVE",
+                "HOMEPATH",
+                "SYSTEMDRIVE",
+                "TEMP",
+                "USERDOMAIN",
+                "USERNAME",
+                "USERPROFILE",
+                "WINDIR"
+            ]
+        );
+        assert_eq!(names(&[]).len(), 10);
+        assert_eq!(required_env([]).is_empty(), !cfg!(windows));
     }
 
     #[test]
@@ -666,6 +916,42 @@ mod tests {
                 stdin.destroy();
                 stdin.write("dropped");
                 assert_eq!(output_of(&child).await, "");
+            })
+            .await;
+        }
+
+        /// `child.stdin` is destroyed at the exit in Node.
+        #[tokio::test]
+        async fn closes_the_input_of_a_child_that_left_another_reading_it() {
+            local(async {
+                // The one left behind says so once it has read the end of its input. A shell gives a
+                // background command an empty input unless it is told otherwise.
+                let script = "exec 3<&0; (cat <&3 >/dev/null; echo ended) & exit 4";
+                let child = ChildProcess::spawn_shell(script, &SpawnOptions::default()).unwrap();
+                let mut stdin = child.take_stdin().unwrap();
+                assert_eq!(output_of(&child).await, "ended\n");
+                assert_eq!(child.exited().await, ProcessExit::code(4));
+                let error = stdin.write_all(b"late").await.unwrap_err();
+                assert!(StdinDestroyed::is(&error));
+                assert_eq!(error.to_string(), "Cannot call write after a stream was destroyed");
+                stdin.shutdown().await.unwrap();
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn a_write_that_waits_for_room_fails_at_the_exit() {
+            local(async {
+                let script = "exec 3<&0; sleep 5 <&3 >/dev/null & echo $!; sleep 0.1";
+                let child = ChildProcess::spawn_shell(script, &SpawnOptions::default()).unwrap();
+                let mut stdin = child.take_stdin().unwrap();
+                let error = stdin.write_all(&vec![0; 1 << 20]).await.unwrap_err();
+                assert!(StdinDestroyed::is(&error));
+                assert!(!child.is_running());
+                let mut left = [0; 16];
+                let n = child.take_stdout().unwrap().read(&mut left).await.unwrap();
+                let pid = std::str::from_utf8(&left[..n]).unwrap().trim();
+                ChildProcess::spawn("kill", &[pid], &SpawnOptions::default()).unwrap();
             })
             .await;
         }

@@ -26,7 +26,7 @@ use orrery_run::fan_out::{FanOut, paused_by_children};
 use orrery_run::step::{ChildTarget, NodeExecutor, RunChildOptions, StepContext, StepOutcome};
 use orrery_store::{WorkItemClaim, owns_claim};
 
-use super::{node_vars, wrong_node};
+use super::{json_vars, node_vars, wrong_node};
 
 fn target(ctx: &dyn StepContext, reference: &SubworkflowRef, suffix: Option<&str>) -> ChildTarget {
     match reference {
@@ -111,15 +111,16 @@ async fn run_loop(ctx: &dyn StepContext, node: &LoopNode) -> Result<StepOutcome>
         scope.insert(node.index_var.clone(), json!(iteration));
         let item = usize::try_from(iteration)
             .ok()
-            .and_then(|index| list.as_ref()?.get(index)?.to_json());
-        if let Some(item) = &item {
-            scope.insert(node.item_var.clone(), item.clone());
+            .and_then(|index| list.as_ref()?.get(index));
+        if let Some(item) = item {
+            // An item that is `undefined` hides an outer var of its name all the same.
+            scope.insert(node.item_var.clone(), item.to_value());
         }
         if node.mode == LoopNodeMode::While && !ctx.evaluate(condition, Some(scope.clone())).await?.boolean() {
             break;
         }
         let mut started = LoopIteration::new(ctx.step_id().to_owned(), iteration);
-        started.item = item;
+        started.item = item.and_then(JsValue::to_json);
         ctx.emit(started.into()).await?;
         let options = RunChildOptions {
             branch: Some(iteration.to_string()),
@@ -354,6 +355,11 @@ async fn claim_work_item(ctx: &dyn StepContext, branch: &Branch) -> Result<bool>
             ctx.stores().claims.claim(claim).await
         })
         .await?;
+    // Every branch launched with this one claims its item before this one starts a child, which holds
+    // the run's lease for as long as its workspace takes to make. The TypeScript queues all the claims
+    // on the lease as it launches the branches. Stores in memory never wait here, so without this two
+    // dispatchers of the same items would take some each, and a `join: all` be lost in both.
+    tokio::task::yield_now().await;
     if owns_claim(&held, &run.id, &branch.key) {
         return Ok(true);
     }
@@ -524,9 +530,7 @@ async fn for_each_branches(
     let mut branches = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let mut scope = JsonObject::new();
-        if let Some(item) = item.to_json() {
-            scope.insert(for_each.item_var.clone(), item);
-        }
+        scope.insert(for_each.item_var.clone(), item.to_value());
         scope.insert(for_each.index_var.clone(), json!(index));
         let key = text_of(ctx, for_each.key.as_ref(), &scope).await?;
         let key = key.unwrap_or_else(|| index.to_string());
@@ -539,8 +543,12 @@ async fn for_each_branches(
             key if key.is_nullish() || key.as_str() == Some("") => Vec::new(),
             key => vec![key.to_js_string().to_string()],
         };
-        let work_item_id = text_of(ctx, for_each.work_item_id.as_ref(), &scope).await?;
-        let workflow = text_of(ctx, for_each.workflow.as_ref(), &scope).await?;
+        // A value whose text is empty, such as `[]`, names neither of the two. It is a key, though.
+        let named = |text: &String| !text.is_empty();
+        let work_item_id = text_of(ctx, for_each.work_item_id.as_ref(), &scope)
+            .await?
+            .filter(named);
+        let workflow = text_of(ctx, for_each.workflow.as_ref(), &scope).await?.filter(named);
         // `body` may be omitted when `workflow` names the target for every item (see program.yaml).
         let target = match (workflow, &for_each.body) {
             (Some(workflow), _) => ChildTarget::Workflow(workflow),
@@ -575,9 +583,14 @@ impl NodeExecutor for SubworkflowExecutor {
         let NodeDef::Subworkflow(node) = &*node else {
             return Err(wrong_node(&node, "subworkflow"));
         };
-        let vars = node_vars(&*ctx, &node.vars).await?;
+        let mut vars = node_vars(&*ctx, &node.vars).await?;
+        let (_, undefined_vars) = json_vars(&vars);
+        for name in &undefined_vars {
+            vars.insert(name.as_str().into(), JsValue::Null);
+        }
         let options = RunChildOptions {
-            vars: Some(vars),
+            vars: Some(json_vars(&vars).0),
+            undefined_vars,
             ..RunChildOptions::default()
         };
         let child = ChildTarget::Workflow(node.workflow.clone());

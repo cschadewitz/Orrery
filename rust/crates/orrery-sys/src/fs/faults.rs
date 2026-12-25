@@ -15,9 +15,10 @@
 //! A hook runs before the real call, on the thread that makes it, so it may also block until the test lets it
 //! go, or note the order of the calls. It sees the calls of every test in the program: look at the path.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
+use super::Stat;
 use crate::error::{NodeError, SysResult};
 
 /// A file call that is about to be made.
@@ -72,4 +73,50 @@ pub(super) fn check(syscall: &'static str, path: &Path, dest: Option<&Path>) -> 
         Some(error) => Err(error),
         None => Ok(()),
     }
+}
+
+struct Times {
+    path: PathBuf,
+    mtime_ns: i128,
+    ctime_ns: i128,
+}
+
+static FROZEN: RwLock<Vec<Arc<Times>>> = RwLock::new(Vec::new());
+
+/// Lets the file's times go again when it is dropped.
+#[must_use = "the times go on when this does"]
+pub struct Frozen(Arc<Times>);
+
+impl Drop for Frozen {
+    fn drop(&mut self) {
+        FROZEN
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|times| !Arc::ptr_eq(times, &self.0));
+    }
+}
+
+/// From now on the file at `path` shows the times it has now, as on a file system whose clock has not ticked
+/// yet. Setting them with `utimes` would not do: that itself changes the ctime.
+pub fn freeze_times(path: &str) -> SysResult<Frozen> {
+    let now = super::sync::lstat(path)?;
+    let times = Arc::new(Times {
+        path: path.into(),
+        mtime_ns: now.mtime_ns,
+        ctime_ns: now.ctime_ns,
+    });
+    FROZEN
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(times.clone());
+    Ok(Frozen(times))
+}
+
+pub(super) fn with_frozen_times(path: &Path, mut stat: Stat) -> Stat {
+    let frozen = FROZEN.read().unwrap_or_else(PoisonError::into_inner);
+    if let Some(times) = frozen.iter().find(|times| times.path == path) {
+        stat.mtime_ns = times.mtime_ns;
+        stat.ctime_ns = times.ctime_ns;
+    }
+    stat
 }

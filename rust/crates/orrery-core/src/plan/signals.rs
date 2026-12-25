@@ -51,8 +51,14 @@ fn problems(error: &ZodError) -> String {
     issues.collect::<Vec<_>>().join("; ")
 }
 
-/// `{ ...value }` of an object or a list.
+/// `{ ...value }` of what `typeof` calls an object.
 fn spread(value: &Value) -> Option<Map<String, Value>> {
+    match Exotic::of(value) {
+        None => {}
+        // A date, a set or a map has no fields of its own, and those of a buffer are its indexes.
+        Some(Exotic::Instance(_)) => return Some(Map::new()),
+        Some(_) => return None,
+    }
     match value {
         Value::Object(fields) => Some(fields.clone()),
         Value::Array(items) => {

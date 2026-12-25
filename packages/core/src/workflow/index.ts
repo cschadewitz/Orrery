@@ -10,4 +10,16 @@ export {
   type CollaborationCheck,
 } from "./validate.js";
 export { parseWorkflow, parseWorkflowDocument, loadWorkflowFile, loadWorkflows, WorkflowRegistry } from "./load.js";
+export {
+  checkOneOffWorkflow,
+  oneOffDefinition,
+  oneOffParts,
+  oneOffReach,
+  oneOffRevision,
+  type OneOffCheck,
+  type OneOffCheckContext,
+  type OneOffGraph,
+  type OneOffPart,
+  type OneOffReached,
+} from "./one-off.js";
 export { evaluateVars, varExpression } from "./vars.js";

@@ -272,7 +272,7 @@ fn answer_row(id: &str, answer: &JevAnswer) -> String {
 }
 
 struct Failure {
-    error: ErrorDescription,
+    error: Box<ErrorDescription>,
     retryable: bool,
     /// The request reached the provider, or may have: the attempt's outcome is not known to be nothing.
     sent: bool,
@@ -282,11 +282,11 @@ impl Failure {
     /// Nothing was sent yet, and asking again would not help.
     fn before(code: impl Into<ErrorCode>, message: impl Into<String>) -> Self {
         Failure {
-            error: ErrorDescription {
+            error: Box::new(ErrorDescription {
                 code: code.into(),
                 message: message.into(),
                 details: None,
-            },
+            }),
             retryable: false,
             sent: false,
         }
@@ -397,7 +397,7 @@ impl JevEvalExecutor {
         let resolved = ctx.resolve_inputs(&node.inputs).await.map_err(|error| {
             let error = describe_error(&error);
             Failure {
-                error,
+                error: Box::new(error),
                 retryable: false,
                 sent: false,
             }
@@ -491,6 +491,33 @@ impl JevEvalExecutor {
     }
 }
 
+/// `AbortSignal.timeout(ms)`, with Node's refusal of a number it does not take.
+fn timeout_signal(ms: i64) -> Result<AbortSignal> {
+    match u32::try_from(ms) {
+        Ok(ms) => Ok(AbortSignal::timeout(Duration::from_millis(ms.into()))),
+        Err(_) => Err(OrreryError::plain(format!(
+            r#"The value of "delay" is out of range. It must be >= 0 && <= 4294967295. Received {}"#,
+            separated(ms)
+        ))),
+    }
+}
+
+/// A number as Node writes it in such a refusal: with `_` between thousands once it is above 2^32.
+fn separated(number: i64) -> String {
+    let digits = number.to_string();
+    if number.unsigned_abs() <= 1 << 32 {
+        return digits;
+    }
+    let mut text = String::new();
+    for (at, digit) in digits.char_indices() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push('_');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 /// Sends the request. A failure here is after it was sent, or may have been.
 async fn ask(
     run: &AbortSignal,
@@ -498,7 +525,7 @@ async fn ask(
     request: &JevRequest,
     timeout_ms: i64,
 ) -> std::result::Result<Json, Stopped> {
-    let timeout = AbortSignal::timeout(Duration::from_millis(timeout_ms.unsigned_abs()));
+    let timeout = timeout_signal(timeout_ms)?;
     let signal = AbortSignal::any([run, &timeout]);
     let error = match provider.evaluate(request, &signal).await {
         Ok(raw) => return Ok(raw),
@@ -523,7 +550,7 @@ async fn ask(
         error.code = "JEV_PROVIDER".into();
     }
     Err(Failure {
-        error,
+        error: Box::new(error),
         retryable: true,
         sent: true,
     }
@@ -611,6 +638,7 @@ impl NodeExecutor for JevEvalExecutor {
             Err(Stopped::Failed(failure)) => failure,
         };
         let Failure { error, retryable, sent } = failure;
+        let error = *error;
         if node.on_error == JevEvalNodeOnError::Fail || error.code == ErrorCode::WorkflowInvalid {
             let outcome = StepOutcome::failed(error.code, error.message);
             let outcome = match error.details {

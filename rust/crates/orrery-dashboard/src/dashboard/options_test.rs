@@ -83,7 +83,7 @@ fn carries_the_dashboard_on_no_listener_when_the_option_lists_none() {
         ..option(&[])
     };
     let mounted = mount(&unlisted, &with_ingress()).unwrap();
-    assert_eq!(mounted.listeners, []);
+    assert!(mounted.listeners.is_empty());
     // The rest of the option is still resolved, so a caller reads one shape.
     assert!(Rc::ptr_eq(&mounted.assets, &unlisted.assets));
     assert_eq!(mounted.sessions, DASHBOARD_SESSION_LIMITS);
@@ -104,7 +104,7 @@ fn mounts_only_on_the_listeners_the_option_lists_and_only_on_ones_that_are_open(
     assert_eq!(listed(&[Main], &with_ingress()), [Main]);
     assert_eq!(listed(&[TailnetIngress], &with_ingress()), [TailnetIngress]);
     assert_eq!(listed(&[TailnetIngress, Main], &with_ingress()), [Main, TailnetIngress]);
-    assert_eq!(listed(&[TailnetIngress], &loopback()), []);
+    assert!(listed(&[TailnetIngress], &loopback()).is_empty());
     assert_eq!(listed(&[Main, TailnetIngress], &loopback()), [Main]);
     for host in ["127.0.0.1", "::1", "localhost"] {
         assert_eq!(listed(&[Main], &main_at(host, &[])), [Main]);
@@ -135,7 +135,7 @@ fn refuses_main_when_it_cannot_be_shown_to_be_loopback_only_whatever_its_name_sa
         }
         // Not listed, `main` is not asked about: the ingress alone is still the caller's to choose.
         assert_eq!(listed(&[TailnetIngress], &bindings), [TailnetIngress]);
-        assert_eq!(listed(&[], &bindings), []);
+        assert!(listed(&[], &bindings).is_empty());
     }
 }
 

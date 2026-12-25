@@ -79,7 +79,6 @@ impl From<FeedbackPayloadIssueComment> for FeedbackPayload {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackPayloadReview {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub state: FeedbackReviewState,
     pub body: String,
@@ -103,7 +102,6 @@ impl FeedbackPayloadReview {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackPayloadReviewComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub review_id: Option<i64>,
     pub in_reply_to_id: Option<i64>,
@@ -149,7 +147,6 @@ impl FeedbackPayloadReviewComment {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackPayloadIssueComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub body: String,
 }
@@ -169,7 +166,7 @@ impl FeedbackPayloadIssueComment {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1311);
+pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1324);
 /// `Body`
 pub static BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
 /// `FeedbackPayloadSchema`

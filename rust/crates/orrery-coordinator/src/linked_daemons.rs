@@ -337,10 +337,8 @@ pub async fn coordinator_handshake(
 ) -> Result<Handshake> {
     let mut offer = JsonObject::new();
     offer.insert("client".to_owned(), "orrery-daemon/coordinator".into());
-    let (protocol, fallback) = hello_offer(&CLIENT_PROTOCOL_WINDOW);
-    offer.insert("protocol".to_owned(), json::to_value(&protocol));
-    if let Some(fallback) = fallback {
-        offer.insert("fallback".to_owned(), json::to_value(&fallback));
+    if let Json::Object(versions) = json::to_value(&hello_offer(&CLIENT_PROTOCOL_WINDOW)) {
+        offer.extend(versions);
     }
     let Ok(hello) = HelloResult::parse(&call("hello", Json::Object(offer)).await?) else {
         return Err(Refused::error(

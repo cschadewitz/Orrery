@@ -9,7 +9,8 @@
 use std::collections::HashSet;
 
 use orrery_base::OrreryError;
-use orrery_js::json::{Exotic, Value, from_value};
+use orrery_js::json::{Exotic, Value};
+use orrery_schema::fields::read;
 use orrery_schema::{Parse as _, RefineCtx, path};
 use serde_json::json;
 
@@ -67,7 +68,7 @@ pub fn check_experimental_name(name: &Value, ctx: &mut RefineCtx) {
 /// The checks of `OrreryConfigSchema` that need the whole file: references between its sections, and
 /// what each `version` may hold.
 pub fn check_config(value: &Value, ctx: &mut RefineCtx) {
-    let config: OrreryConfig = match from_value(value.clone()) {
+    let config: OrreryConfig = match read(value) {
         Ok(config) => config,
         // Only a value that its schema accepted comes here.
         Err(error) => return ctx.add_message(error.to_string()),
@@ -236,7 +237,7 @@ fn check_hooks(value: &Value, config: &OrreryConfig, ctx: &mut RefineCtx) {
         .and_then(|hooks| hooks.http.as_ref()?.allowed_urls.as_deref());
     let list = value.pointer("/hooks/list").and_then(Value::as_array);
     for (i, hook) in list.into_iter().flatten().enumerate() {
-        let hook: HookDefinition = match from_value(hook.clone()) {
+        let hook: HookDefinition = match read(hook) {
             Ok(hook) => hook,
             Err(error) => {
                 ctx.add_issue(path!["hooks", "list", i], error.to_string());

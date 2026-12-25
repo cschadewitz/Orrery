@@ -13,7 +13,12 @@ workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
+orrery-acp.workspace = true
+orrery-claude.workspace = true
+orrery-codex.workspace = true
+orrery-hosts.workspace = true
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

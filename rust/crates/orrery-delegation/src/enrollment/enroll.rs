@@ -6,7 +6,7 @@ use orrery_auth::link_proof::LinkProofOutcome;
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, SystemClock, finish, json, node_path};
 use orrery_core::features::{feature_enabled, feature_turn_on};
 use orrery_js::date;
-use orrery_js::json::stringify_indent;
+use orrery_js::json::{stringify_indent, to_value};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::remote_access::{
     ConnectionProfile, PinState, RemoteTunnel, SshTunnel, SshTunnelOptions, TunnelRefusal, mark_pin_enrolled, pin_state,
@@ -869,13 +869,12 @@ impl Enrolling<'_> {
     }
 }
 
-/// `hello`'s params for a client of this name: what this build speaks, and its fallback while a window is
-/// open.
+/// `hello`'s params for a client of this name.
 pub(crate) fn hello_params(client: &str) -> Json {
-    let (protocol, fallback) = hello_offer(&CLIENT_PROTOCOL_WINDOW);
-    let mut params = json!({ "client": client, "protocol": protocol });
-    if let Some(fallback) = fallback {
-        params["fallback"] = json!(fallback);
+    let mut params = json!({ "client": client });
+    if let (Json::Object(params), Json::Object(offer)) = (&mut params, to_value(&hello_offer(&CLIENT_PROTOCOL_WINDOW)))
+    {
+        params.extend(offer);
     }
     params
 }

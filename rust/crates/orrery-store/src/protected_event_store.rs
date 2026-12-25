@@ -345,7 +345,7 @@ impl Protected {
         journal.append_durable_unique(public, options).await
     }
 
-    async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
+    async fn append(&self, mut input: OrreryEventInput) -> Result<OrreryEvent> {
         let inputs = self.execution.get_inputs(&input.run_id).await?;
         let mut metadata = input.clone();
         let public = if let Some(entry) = take_private_entry(&mut metadata.payload) {
@@ -363,10 +363,13 @@ impl Protected {
             // The shared permission API accepts free-form metadata, even though the current scoped
             // producer uses fixed text. Neither strings nor UUID-shaped caller refs are disclosure
             // authority. Keep their original values in the encrypted payload.
+            //
+            // Where hiding a secret leaves an event its schema refuses, nothing is written. TypeScript
+            // writes it, and no reader can read that run again.
             if scoped.is_some() {
                 let redactor = Redactor::new(&inputs.secrets);
                 let public = redactor.value(&js::to_value(&metadata.payload), false);
-                metadata.payload = represented(input.event_type(), public)?;
+                metadata.payload = readable(input.event_type(), public)?;
             }
             without_credentials(metadata)
         } else if let Some(inputs) = inputs {
@@ -382,6 +385,7 @@ impl Protected {
             let chosen = self.answers_with_an_option(&input).await?;
             let public = without_credentials(metadata);
             let payload = project(&public.payload, &inputs, chosen);
+            drop_undefined_vars(&mut input.payload);
             OrreryEventInput {
                 // A future field must fail closed rather than persist a projection that readers cannot
                 // parse.
@@ -491,12 +495,15 @@ fn only(events: Vec<OrreryEvent>) -> Option<OrreryEvent> {
 }
 
 fn represented(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
+    readable(kind, payload).map_err(|_| run_state("sensitive event projection could not be represented safely"))
+}
+
+/// A public payload as readers parse it, or what is wrong with it.
+fn readable(kind: OrreryEventType, payload: Json) -> Result<OrreryEventPayload> {
     let event = json!({
         "id": "projection", "runId": "projection", "seq": 0, "at": "projection", "type": kind.as_str(), "payload": payload,
     });
-    OrreryEvent::parse(&event)
-        .map(|event| event.payload)
-        .map_err(|_| run_state("sensitive event projection could not be represented safely"))
+    Ok(OrreryEvent::parse(&event)?.payload)
 }
 
 /// A redacted value beside its original, whose structure it has.
@@ -675,6 +682,14 @@ fn project_result(step: &mut Projection<'_>, redactor: &Redactor) {
     if let Some(mut result) = step.at("result") {
         result.keep(&["outcome", "artifactIds", "choice"]);
         result.redact_keys("data", redactor);
+    }
+}
+
+/// A sensitive var that is set to `undefined` is shown as hidden, and the sealed payload has no such var.
+fn drop_undefined_vars(payload: &mut OrreryEventPayload) {
+    if let OrreryEventPayload::VarsSet(set) = payload {
+        set.vars
+            .retain(|_, value| js::Exotic::of(value) != Some(js::Exotic::Undefined));
     }
 }
 

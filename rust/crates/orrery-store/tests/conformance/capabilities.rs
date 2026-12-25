@@ -1,6 +1,7 @@
 //! The capability matrix, and the unit of work it gates.
 
 use orrery_model::{Decision, Plan};
+use orrery_schema::Parse as _;
 use orrery_store::{STORE_CAPABILITIES, STORE_CONTRACT_VERSIONS, require_store_capability, run_unit_of_work};
 use pretty_assertions::assert_eq;
 
@@ -60,16 +61,17 @@ fn plan() -> Plan {
 }
 
 fn decision() -> Decision {
-    typed(json!({
+    let decision = json!({
         "id": "d",
         "planId": "plan_1",
+        "key": "d",
         "title": "D",
-        "status": "proposed",
-        "context": "",
-        "options": [],
+        "question": "Which?",
+        "origin": { "kind": "human" },
         "createdAt": "t",
         "updatedAt": "t",
-    }))
+    });
+    Decision::parse(&decision).unwrap()
 }
 
 pub async fn a_unit_of_work_commits_every_collection_together_or_is_refused<B: Backend>() {

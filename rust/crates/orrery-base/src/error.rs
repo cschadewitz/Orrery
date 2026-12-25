@@ -215,12 +215,19 @@ impl OrreryError {
         self.cause()?.downcast_ref()
     }
 
+    /// `error.name`. A thrown value that is no error has none.
+    pub fn name(&self) -> Option<&'static str> {
+        match &self.0.kind {
+            Kind::Orrery { .. } => Some("OrreryError"),
+            Kind::Foreign(_) => Some("Error"),
+            Kind::Thrown(_) => None,
+        }
+    }
+
     /// `String(error)`: `OrreryError: message`, `Error: message`, or the thrown value itself.
     pub fn to_js_string(&self) -> String {
-        let name = match &self.0.kind {
-            Kind::Orrery { .. } => "OrreryError",
-            Kind::Foreign(_) => "Error",
-            Kind::Thrown(_) => return self.message().to_owned(),
+        let Some(name) = self.name() else {
+            return self.message().to_owned();
         };
         if self.message().is_empty() {
             name.to_owned()

@@ -1,12 +1,12 @@
-{"names":{"DelegationBindingSchema":2,"DelegationReceiptSchema":14,"PeerCollaborationAdmitSchema":[0,669],"EnrolledRouteSchema":20,"EnrollmentSchema":28},"functions":{"daemon/src/delegation/enrollment.ts#coherent":"1ef75e687b15e727","daemon/src/delegation/enrollment.ts#coherent.2":"412a8f67cda5dd12"}}
+{"names":{"DelegationBindingSchema":2,"DelegationReceiptSchema":14,"PeerCollaborationAdmitSchema":[0,677],"EnrolledRouteSchema":20,"EnrollmentSchema":28},"functions":{"daemon/src/delegation/enrollment.ts#coherent":"1ef75e687b15e727","daemon/src/delegation/enrollment.ts#coherent.2":"412a8f67cda5dd12"}}
 {"k":"string","checks":[{"c":"min","n":1}]}
 {"k":"object","shape":[["workspaceId",1],["principalId",1],["credentialId",1],["workflowId",1],["configGeneration",1],["enrollment",1],["target",1]],"strict":1}
 {"k":"literal","v":[1]}
 {"k":"number","checks":[{"c":"int"},{"c":"gte","n":0}]}
 {"k":"optional","of":1,"oi":"optional","oo":1}
 {"k":"enum","v":["reserved","submitting","admitted","cancel-pending","settled"]}
-{"k":"optional","of":[0,664],"oi":"optional","oo":1}
-{"k":"optional","of":[0,669],"oi":"optional","oo":1}
+{"k":"optional","of":[0,672],"oi":"optional","oo":1}
+{"k":"optional","of":[0,677],"oi":"optional","oo":1}
 {"k":"enum","v":["succeeded","failed","cancelled","never-admitted"]}
 {"k":"optional","of":9,"oi":"optional","oo":1}
 {"k":"object","shape":[["generation",4],["key",1],["remoteRunId",5],["outcome",9],["origin",7],["collaboration",8]],"strict":1}

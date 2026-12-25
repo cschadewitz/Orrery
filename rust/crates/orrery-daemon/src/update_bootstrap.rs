@@ -99,11 +99,11 @@ impl UpdateBootstrap {
 
     pub async fn enter(&self, config_dir: &str, store_dir: &str) -> Result<()> {
         let (config, store) = (path::resolve(&[config_dir]), path::resolve(&[store_dir]));
-        assert_no_unowned_typed_workspace(&[Path::new(&config), Path::new(&store)])?;
+        assert_no_unowned_typed_workspace(&[&config, &store])?;
         if self.managed.control.is_some() || self.managed.addon.is_some() {
             self.enroll(&config, &store).await?;
         }
-        self.own(&[&config, &store]).await
+        self.enter_command(&[&config, &store]).await
     }
 
     /// The app names a fixed place in its own package, and a daemon of another launcher cannot enroll
@@ -124,7 +124,8 @@ impl UpdateBootstrap {
     }
 
     /// Hold a slot of every enrolled root around `paths` until this process exits.
-    async fn own(&self, paths: &[&str]) -> Result<()> {
+    pub async fn enter_command(&self, paths: &[&str]) -> Result<()> {
+        assert_no_unowned_typed_workspace(paths)?;
         if self.invalid {
             return Err(OrreryError::plain("Closed replacement bootstrap unavailable"));
         }
@@ -134,8 +135,13 @@ impl UpdateBootstrap {
             return Err(unavailable());
         }
         for root in roots {
-            if self.owners.borrow().get(&root).is_some_and(UpdateWriterLease::check) {
-                continue;
+            // A slot is taken once. One that no longer holds is not taken again: the window it was for
+            // is not the one that is there now.
+            let held = self.owners.borrow().get(&root).map(UpdateWriterLease::check);
+            match held {
+                Some(true) => continue,
+                Some(false) => return Err(unavailable()),
+                None => {}
             }
             let lease = enter_update_writer(&root, self.launch.as_ref())
                 .await?
@@ -166,14 +172,14 @@ impl UpdateBootstrap {
         config_dir: &str,
         store_dir: &str,
         target: Json,
-        work: impl AsyncFnOnce() -> Result<ObservedWork>,
+        work: impl AsyncFnOnce() -> ObservedWork,
     ) -> Result<Json> {
         let unavailable = || OrreryError::plain("Closed update startup inspection unavailable");
         let launch = self.launch.as_ref().ok_or_else(unavailable)?;
         if !self.owns_configured_roots(config_dir, store_dir)? {
             return Err(unavailable());
         }
-        let work = match work().await? {
+        let work = match work().await {
             ObservedWork::Empty => "empty",
             ObservedWork::Parked => "parked",
             ObservedWork::UnsupportedGeneration => "unsupported-generation",
@@ -248,9 +254,34 @@ mod tests {
             ] {
                 assert_eq!(closed.enter(dir, dir).await.unwrap_err().message(), message);
                 assert!(!closed.owns_configured_roots(dir, dir).unwrap());
-                let receipt = closed.startup_receipt(dir, dir, Json::Null, async || Ok(ObservedWork::Empty));
+                let receipt = closed.startup_receipt(dir, dir, Json::Null, async || ObservedWork::Empty);
                 assert!(receipt.await.is_err());
             }
+        });
+    }
+
+    /// The slot was for a window that is no longer the one around the workspace.
+    #[cfg(unix)]
+    #[test]
+    fn a_slot_that_no_longer_holds_is_not_taken_again() {
+        use orrery_sys::crypto::random_uuid;
+
+        use crate::update_window::tests::Fixture;
+
+        local(async {
+            let (first, second) = (Fixture::new(1).await, Fixture::new(1).await);
+            let update = bootstrap("", "");
+            let roots = [first.data[0].as_str(), second.data[0].as_str()];
+            update.enter_command(&roots).await.unwrap();
+            update.enter_command(&roots).await.unwrap();
+            assert!(update.admission_open());
+            first.replace(&random_uuid());
+            assert!(!update.admission_open());
+            assert_eq!(
+                update.enter_command(&roots).await.unwrap_err().message(),
+                "Protected replacement writer unavailable"
+            );
+            update.enter_command(&roots[1..]).await.unwrap();
         });
     }
 }

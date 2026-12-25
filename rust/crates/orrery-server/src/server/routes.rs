@@ -2,19 +2,23 @@
 
 use std::rc::Rc;
 
-use http::Response;
+use http::{Response, StatusCode};
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::errors::{AuthFailureCode, auth_error};
 use orrery_auth::link_proof::{LINK_PROOF_PATH, LinkProver, answer_link_proof};
 use orrery_auth::transport::Refused;
 use orrery_auth::{Authorizer, MethodContext, MethodTable, TransportGate, bind_principal};
 use orrery_base::{OrreryError, describe_error_for_client, json};
+use orrery_dashboard::dashboard::daemon::DashboardDaemon;
+use orrery_dashboard::dashboard::headers::set_dashboard_headers;
+use orrery_dashboard::dashboard::http::request_body;
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_dashboard::dashboard::routes::is_dashboard_path;
 use orrery_protocol::generated::session_tools::SESSION_RPC_PATH;
 use orrery_protocol::{ProtocolOnlyErrorCode, protocol_error};
 
 use super::dispatch::{dispatch, fail_unasked, not_found, published, refusal_of};
-use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, read_body, send_json};
+use crate::http::{BodyError, HttpBody, HttpHandler, HttpRequest, Reply, closing_with, read_body, send_json, undated};
 use crate::session_rpc::{SessionRoute, SessionRpcOptions, session_bearer, session_rpc, session_rpc_refusal};
 use crate::socket::SocketEndpoint;
 
@@ -22,12 +26,7 @@ const MAX_BODY_BYTES: usize = 1_000_000;
 
 /// Which listener a request came in on. Each has its own gate (#1644), and a name that says whether it
 /// carries the dashboard's routes (#2003).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Listener {
-    Main,
-    TailnetIngress,
-    Lan,
-}
+pub use orrery_dashboard::dashboard::options::DashboardListener as Listener;
 
 /// What every listener's handler shares.
 pub struct Routes {
@@ -36,6 +35,7 @@ pub struct Routes {
     pub authorizer: Rc<Authorizer>,
     pub session_tools: Option<SessionRpcOptions>,
     pub link_proof: Option<LinkProofRoute>,
+    pub dashboard: Option<Rc<DashboardDaemon>>,
 }
 
 /// The workspace proof (#2011), on a daemon that answers it.
@@ -66,17 +66,25 @@ impl Routes {
             let (routes, gate, socket) = (self.clone(), gate.clone(), socket.clone());
             Box::pin(async move {
                 match socket {
-                    Some(socket) if request.upgrade.is_some() => socket.upgrade(request),
-                    _ => Reply::Answer(routes.answer(&gate, listener, request).await),
+                    Some(socket) if request.upgrade.is_some() => match socket.upgrade(request) {
+                        Reply::Answer(response) => undated(response).into(),
+                        Reply::Destroy => Reply::Destroy,
+                    },
+                    _ => routes.answer(&gate, listener, request).await.into(),
                 }
             })
         })
     }
 
-    async fn answer(&self, gate: &TransportGate, listener: Listener, request: HttpRequest) -> Response<HttpBody> {
+    async fn answer(&self, gate: &TransportGate, listener: Listener, mut request: HttpRequest) -> Response<HttpBody> {
+        if let Some(refused) = request.refused.take() {
+            return refused;
+        }
         let method = request.head.method.clone();
         let path = request.head.path().to_owned();
-        if listener == Listener::Lan {
+        // The local network listener (#2015) carries the dashboard's routes and nothing else: not
+        // `/health`, `/rpc`, the workspace proof or any other path. It has no socket either.
+        if listener == Listener::Lan && !is_dashboard_path(&path) {
             return send_json(404, &not_found(), &closing());
         }
         match (method.as_str(), path.as_str()) {
@@ -92,8 +100,31 @@ impl Routes {
                 self.link_proof(gate, &request)
             }
             ("POST", "/rpc") => self.rpc(gate, request).await,
-            _ => send_json(404, &not_found(), &[]),
+            _ => self.dashboard(gate, listener, &path, request).await,
         }
+    }
+
+    /// The dashboard's routes join here, only on a listener that carries them, and only behind that
+    /// listener's gate. A path no route answers gets the same 404 as any other unknown path.
+    async fn dashboard(
+        &self,
+        gate: &TransportGate,
+        listener: Listener,
+        path: &str,
+        request: HttpRequest,
+    ) -> Response<HttpBody> {
+        let carried = self.dashboard.as_ref().filter(|dashboard| dashboard.carries(listener));
+        let Some(dashboard) = carried.filter(|_| is_dashboard_path(path)) else {
+            return send_json(404, &not_found(), &[]);
+        };
+        let body = request_body(request.body);
+        if let Some(answer) = dashboard.answer(gate, listener, request.head, body).await {
+            return answer;
+        }
+        // The policy headers go on every answer under `/dashboard/`.
+        let mut unknown = send_json(404, &not_found(), &[]);
+        set_dashboard_headers(unknown.headers_mut());
+        unknown
     }
 
     async fn session_rpc(&self, gate: &TransportGate, listener: Listener, request: HttpRequest) -> Response<HttpBody> {
@@ -198,10 +229,17 @@ impl Routes {
     }
 }
 
-/// A body that is too long, or that ended early.
+/// The answer to a request whose body was not read to its end. Node answers itself when that is
+/// because of how the body came.
 fn body_refused(error: BodyError) -> Response<HttpBody> {
-    let error = describe_error_for_client(&OrreryError::foreign(error));
-    send_json(413, &fail_unasked(error.into()), &closing())
+    match error {
+        BodyError::TooLarge => {
+            let error = describe_error_for_client(&OrreryError::foreign(error));
+            send_json(413, &fail_unasked(error.into()), &[])
+        }
+        BodyError::Aborted => closing_with(StatusCode::BAD_REQUEST),
+        BodyError::TimedOut => closing_with(StatusCode::REQUEST_TIMEOUT),
+    }
 }
 
 #[cfg(test)]

@@ -1,16 +1,14 @@
 //! `custom:plan-await`
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{ErrorCode, Result};
+use orrery_base::{Clock, ErrorCode, Result, system_clock};
 use orrery_core::plan::DependencyState;
 use orrery_js::json::json;
 use orrery_model::{DependencyType, NodeDef, StepWaiting};
 use orrery_run::model::NodeValidation;
 use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
-use tokio::time::Instant;
 
 use super::{completed, plan_service, set_vars, watch_plan};
 use crate::generated::PlanAwaitNode;
@@ -35,6 +33,14 @@ impl NodeExecutor for PlanAwaitExecutor {
     }
 
     async fn execute(&self, ctx: Rc<dyn StepContext>) -> Result<StepOutcome> {
+        self.execute_by(ctx, &*system_clock()).await
+    }
+}
+
+impl PlanAwaitExecutor {
+    /// `execute`, with `wall` for `Date.now()`. The limit counts by the wall clock and not by a timer: a machine
+    /// that slept past it has waited long enough when it wakes.
+    pub async fn execute_by(&self, ctx: Rc<dyn StepContext>, wall: &dyn Clock) -> Result<StepOutcome> {
         let ctx = &*ctx;
         let node: PlanAwaitNode = match parse_node(ctx.node()) {
             Ok(node) => node,
@@ -50,8 +56,8 @@ impl NodeExecutor for PlanAwaitExecutor {
         };
         let service = plan_service(ctx)?;
         let phase = node.phase.as_str();
-        let started = Instant::now();
-        let timeout = Duration::from_millis(node.timeout_ms.try_into().unwrap_or(0));
+        let started = wall.now();
+        let deadline = started.saturating_add(node.timeout_ms);
         let mut announced = false;
         loop {
             if ctx.signal().aborted() {
@@ -81,11 +87,11 @@ impl NodeExecutor for PlanAwaitExecutor {
                 let satisfied: Vec<&str> = standings.iter().map(|standing| standing.detail.as_str()).collect();
                 return Ok(completed(json!({
                     "phase": phase,
-                    "waitedMs": i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
+                    "waitedMs": wall.now() - started,
                     "satisfied": satisfied,
                 })));
             }
-            if started.elapsed() >= timeout {
+            if wall.now() >= deadline {
                 let message = format!(
                     "timed out waiting for dependencies required by '{phase}': {}",
                     details(&waiting)

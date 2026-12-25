@@ -119,10 +119,11 @@ fn harness(agents: Vec<AgentSpec>, factory: Factory, config: Option<OrreryConfig
     };
     let slots = SessionSlots::default();
     let factory = Rc::new(factory);
+    let opens = factory.clone();
     let config = config.map(Rc::new);
     let model = AgentModel::new(AgentModelOptions {
         orchestrator: Rc::new(orchestrator),
-        session_factory: factory.clone(),
+        session_factory: Rc::new(move || opens.clone()),
         session_slots: slots.clone(),
         logger: None,
         reads: None,

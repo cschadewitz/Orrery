@@ -10,6 +10,7 @@ use orrery_model::{
     FeedbackEffectIntent, FeedbackEffectIntentComment, FeedbackEffectIntentPush, FeedbackEffectOutcome,
     FeedbackEffectOutcomeComment, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackLaneKey,
     FeedbackReasonCode, HookEventName, HookHttpEffectIntent, HookHttpEffectOutcome, HookHttpEffectOutcomeOutcome,
+    HookHttpEffectOutcomeReason,
 };
 use orrery_store::{
     EffectOutbox, EffectState, EffectView, FeedbackEffectOutbox, FeedbackEffectRecord, InMemoryDurableInbox,
@@ -412,9 +413,11 @@ fn refuses_an_outbox_id_that_is_not_a_repository_id() {
 async fn keeps_the_effects_of_hooks_too() {
     let inbox = InMemoryDurableInbox::new(hook_http_effect_record_schema, None);
     let outbox = EffectOutbox::new(Rc::new(inbox));
+    let delivery_id = format!("hd_{}", "0".repeat(26));
+    let effect_id = format!("{delivery_id}.1");
     let intent = HookHttpEffectIntent {
-        effect_id: "e-1".to_owned(),
-        delivery_id: "d-1".to_owned(),
+        effect_id: effect_id.clone(),
+        delivery_id,
         attempt: 1,
         hook_ref: "hook".to_owned(),
         event: HookEventName::ALL[0],
@@ -423,9 +426,12 @@ async fn keeps_the_effects_of_hooks_too() {
         created_at: AT.to_owned(),
     };
     outbox.record_intent("hooks", intent.clone(), any()).await.unwrap();
-    let outcome = HookHttpEffectOutcome::new("e-1".to_owned(), HookHttpEffectOutcomeOutcome::Held, AT.to_owned());
+    let outcome = HookHttpEffectOutcome {
+        reason: Some(HookHttpEffectOutcomeReason::Interrupted),
+        ..HookHttpEffectOutcome::new(effect_id.clone(), HookHttpEffectOutcomeOutcome::Held, AT.to_owned())
+    };
     outbox.record_outcome("hooks", outcome.clone(), any()).await.unwrap();
-    let view = outbox.get("hooks", "e-1").await.unwrap().unwrap();
+    let view = outbox.get("hooks", &effect_id).await.unwrap().unwrap();
     assert_eq!(
         (view.intent, view.state, view.outcome),
         (intent, EffectState::Held, Some(outcome))

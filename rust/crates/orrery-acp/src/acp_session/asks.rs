@@ -48,8 +48,9 @@ pub(super) struct SessionClient(pub Rc<Shared>);
 impl Client for SessionClient {
     fn session_update(&self, notification: SessionNotification) {
         let session = &self.0;
-        let ours = session.acp_id();
-        if notification.session_id != ours && !ours.is_empty() {
+        // Before the agent has named the session, what it says can only be about this one.
+        let another = |ours: &String| *ours != notification.session_id;
+        if session.acp_session_id.borrow().as_ref().is_some_and(another) {
             return;
         }
         if let SessionUpdate::ConfigOptionUpdate(update) = &notification.update {

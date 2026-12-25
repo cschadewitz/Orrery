@@ -17,8 +17,11 @@
 //! the forwarded scheme and the forwarded client address are the sidecar's deployment requirements
 //! (docs/daemon-security.md); the bearer credential stays mandatory and the only identity.
 
-use orrery_base::{ErrorCode, OrreryError, Result};
+use std::future::Future;
+
+use orrery_base::{ErrorCode, OrreryError, Promise, Result};
 use orrery_core::features::feature_enabled;
+use orrery_guards::agent_sandbox_probe::{AgentSandboxStatus, namespace_preflight_line};
 use orrery_protocol::DOCKER_IMAGES_FLAG;
 
 use crate::args::Flags;
@@ -43,9 +46,39 @@ pub fn proxy_socket_request(flags: &Flags) -> Result<Option<&str>> {
     Err(OrreryError::new(ErrorCode::ConfigInvalid, refusal))
 }
 
+/// What the namespace preflight has to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamespacePreflight {
+    pub line: String,
+    /// For stderr.
+    pub warning: bool,
+}
+
+/// The agent namespace preflight at `serve`'s start (#1862): only with the incubating `docker-images`
+/// flag and on Linux, otherwise nothing runs and nothing is printed. Started before the daemon listens
+/// so its deadline overlaps start-up; the caller awaits it when it prints. A failure is a warning line
+/// for stderr. Advisory either way.
+pub fn start_namespace_preflight<F>(platform: &str, probe: impl FnOnce() -> F) -> Option<Promise<NamespacePreflight>>
+where
+    F: Future<Output = AgentSandboxStatus> + 'static,
+{
+    if !feature_enabled(DOCKER_IMAGES_FLAG) || platform != "linux" {
+        return None;
+    }
+    let probing = probe();
+    Some(Promise::start(async move {
+        let status = probing.await;
+        NamespacePreflight {
+            line: namespace_preflight_line(&status),
+            warning: matches!(status, AgentSandboxStatus::Unavailable { .. }),
+        }
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use orrery_core::features::only_features;
+    use orrery_guards::agent_sandbox_probe::AgentSandboxVia;
 
     use super::*;
 
@@ -82,5 +115,42 @@ mod tests {
         ] {
             assert!(request(words).unwrap_err().message().contains(says), "{words:?}");
         }
+    }
+
+    async fn passed() -> AgentSandboxStatus {
+        AgentSandboxStatus::Available {
+            via: AgentSandboxVia::Bubblewrap,
+        }
+    }
+
+    #[test]
+    fn probes_nothing_and_prints_nothing_with_the_flag_off_or_off_linux() {
+        let probe = || -> std::future::Ready<AgentSandboxStatus> { panic!("nothing to probe for") };
+        for others in [&[][..], &["tailnet-hosts"]] {
+            let _off = only_features(others);
+            assert!(start_namespace_preflight("linux", probe).is_none());
+        }
+        let _on = only_features(&["docker-images"]);
+        assert!(start_namespace_preflight("darwin", probe).is_none());
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn prints_the_advisory_preflight_line_with_the_flag_on_and_a_failure_as_a_warning() {
+        let _on = only_features(&["docker-images"]);
+        let said = start_namespace_preflight("linux", passed).unwrap().await;
+        let start = "agent namespace preflight: passed via bubblewrap (advisory: ";
+        assert!(said.line.starts_with(start), "{}", said.line);
+        assert!(!said.warning);
+
+        let failed = || async {
+            AgentSandboxStatus::Unavailable {
+                reason: "no root-owned bwrap or unshare in /usr/bin or /bin".to_owned(),
+            }
+        };
+        let said = start_namespace_preflight("linux", failed).unwrap().await;
+        let start =
+            "agent namespace preflight: failed (no root-owned bwrap or unshare in /usr/bin or /bin) (advisory: ";
+        assert!(said.line.starts_with(start), "{}", said.line);
+        assert!(said.warning);
     }
 }

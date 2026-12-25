@@ -260,7 +260,8 @@ fn marked_sessions(names: &[String]) -> HashSet<&str> {
 async fn write_new(path: &str, text: String) -> Result<()> {
     let handle = open(path, OpenFlags::WRONLY | OpenFlags::CREAT | OpenFlags::EXCL).await?;
     handle.write_file(text).await?;
-    Ok(handle.sync().await?)
+    handle.sync().await?;
+    Ok(handle.close().await?)
 }
 
 /// A deletion marker, flushed with its directory before it returns: present means hidden and refused.
@@ -364,6 +365,7 @@ impl FileToolTelemetryStore {
             let handle = checked(&file, open(&file, flags).await?).await?;
             handle.write_file(text).await?;
             handle.sync().await?;
+            handle.close().await?;
             Ok(records.len())
         })
         .await

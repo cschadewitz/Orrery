@@ -15,10 +15,10 @@
 
 use std::collections::HashSet;
 
-use orrery_js::date;
+use orrery_js::{date, number};
 use serde_json::Value;
 
-use orrery_schema::{RefineCtx, path};
+use orrery_schema::{RefineCtx, fields, path};
 
 use crate::generated::{FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS};
 
@@ -108,7 +108,7 @@ pub fn refine_feedback_event(event: &Value, ctx: &mut RefineCtx) {
 pub fn refine_feedback_batch(batch: &Value, ctx: &mut RefineCtx) {
     let mut seen = HashSet::new();
     for (index, event) in list(batch, "events").iter().enumerate() {
-        let native_id = event.get("nativeId").map(Value::to_string).unwrap_or_default();
+        let native_id = number::to_string(fields::number(event, "nativeId"));
         for key in [
             format!("{}:{native_id}", text(event, "kind")),
             format!("event:{}", text(event, "eventId")),

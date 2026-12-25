@@ -187,7 +187,6 @@ pub struct PeerParticipant {
     pub attempt: PeerAttempt,
     /// What its node grants (`collaboration.can`).
     pub can: Vec<PeerAction>,
-    /// The new session's delivery mode, which may differ from the old one's.
     pub delivery_mode: PeerDeliveryMode,
     /// Its node opted in to in-turn steering (`collaboration.steer: true`, #1854). Default off.
     pub steer: bool,
@@ -321,21 +320,21 @@ impl PeerBindingPrincipal {
 }
 
 /// `PeerBindingSchema`
-pub static PEER_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
+pub static PEER_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
 /// `PeerDeliveryModeSchema`
-pub static PEER_DELIVERY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2166);
+pub static PEER_DELIVERY_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
 /// `PeerPresenceSchema`
-pub static PEER_PRESENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2167);
+pub static PEER_PRESENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
 /// `PeerCloseReasonSchema`
-pub static PEER_CLOSE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2168);
+pub static PEER_CLOSE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2186);
 /// `PeerAttemptSchema`
-pub static PEER_ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2169);
+pub static PEER_ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2187);
 /// `PeerBridgedOriginSchema`
-pub static PEER_BRIDGED_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2170);
+pub static PEER_BRIDGED_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2188);
 /// `PeerParticipantStateSchema`
-pub static PEER_PARTICIPANT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2171);
+pub static PEER_PARTICIPANT_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2189);
 /// `PeerParticipantSchema`
-pub static PEER_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2176);
+pub static PEER_PARTICIPANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2194);
 orrery_schema::parsed!(PeerBinding, PEER_BINDING_SCHEMA);
 orrery_schema::parsed!(PeerAttempt, PEER_ATTEMPT_SCHEMA);
 orrery_schema::parsed!(PeerBridgedOrigin, PEER_BRIDGED_ORIGIN_SCHEMA);

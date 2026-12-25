@@ -30,10 +30,11 @@ impl AgentAskRoute {
 }
 
 /// Whose bill a question goes on: the person's plan, an API key, or not known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AgentAskAccount {
     Plan,
     ApiKey,
+    #[default]
     Unknown,
 }
 

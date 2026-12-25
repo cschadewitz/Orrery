@@ -86,7 +86,7 @@ export async function session({ start, record }) {
     ["the operator", "olga", { permissions: reads, scope: { workflows: ["wire-learn"], runs: "all" } }],
     [
       "the controller",
-      "carol",
+      "dana",
       { permissions: [...reads, "runs.control", "inputs.answer"], scope: { workflows: ["wire-short"], runs: "all" } },
     ],
   ])

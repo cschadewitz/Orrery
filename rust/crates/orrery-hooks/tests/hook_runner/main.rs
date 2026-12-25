@@ -4,4 +4,5 @@
 
 mod command;
 mod containment;
+mod red_team;
 mod support;

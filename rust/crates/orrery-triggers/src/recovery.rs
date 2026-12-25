@@ -157,32 +157,33 @@ impl FeedbackRecoverySweep {
         Ok(())
     }
 
-    /// Move `lane` to `state`, for `reason` or for none.
+    /// Move `lane` to `state`, for `reason` or for none. `at` is when its recovery began, here and below.
     async fn move_to(
         &self,
         lane: &FeedbackLane,
         state: FeedbackLaneState,
         reason: Option<FeedbackReasonCode>,
+        at: &str,
     ) -> Result<()> {
         let next = FeedbackLane {
             state,
             reason,
-            updated_at: self.deps.clock.iso_now(),
+            updated_at: at.to_owned(),
             ..lane.clone()
         };
         self.write(lane, next).await
     }
 
-    async fn uncertain(&self, lane: &FeedbackLane, reason: FeedbackReasonCode) -> Result<FeedbackRecovered> {
+    async fn uncertain(&self, lane: &FeedbackLane, reason: FeedbackReasonCode, at: &str) -> Result<FeedbackRecovered> {
         if lane.state != FeedbackLaneState::Uncertain || lane.reason != Some(reason) {
-            self.move_to(lane, FeedbackLaneState::Uncertain, Some(reason)).await?;
+            self.move_to(lane, FeedbackLaneState::Uncertain, Some(reason), at)
+                .await?;
         }
         Ok(FeedbackRecovered::Uncertain(reason))
     }
 
-    async fn supersede(&self, lane: &FeedbackLane, batch: &FeedbackBatch) -> Result<FeedbackRecovered> {
-        let next = supersede_feedback_batch(lane, batch, &self.deps.clock.iso_now())?;
-        self.write(lane, next).await?;
+    async fn supersede(&self, lane: &FeedbackLane, batch: &FeedbackBatch, at: &str) -> Result<FeedbackRecovered> {
+        self.write(lane, supersede_feedback_batch(lane, batch, at)?).await?;
         Ok(FeedbackRecovered::Superseded)
     }
 
@@ -200,9 +201,10 @@ impl FeedbackRecoverySweep {
         let (Some(binding), Some(intent), Some(batch)) = (binding, intent, batch) else {
             return Ok(FeedbackRecovered::Unchanged);
         };
+        let at = &self.deps.clock.iso_now();
 
         if lane.state == FeedbackLaneState::Running {
-            return self.recover_run(lane, &binding, &intent).await;
+            return self.recover_run(lane, &binding, &intent, at).await;
         }
 
         // dispatched or uncertain: the admission under the stored key decides.
@@ -220,11 +222,11 @@ impl FeedbackRecoverySweep {
             Ok(Some(answer)) => answer,
             // Nothing was claimed under the key: asking again with the same intent is safe.
             Ok(None) if enabled => {
-                self.move_to(lane, FeedbackLaneState::Dispatched, None).await?;
+                self.move_to(lane, FeedbackLaneState::Dispatched, None, at).await?;
                 return Ok(FeedbackRecovered::Redispatch);
             }
-            Ok(None) => return self.supersede(lane, &batch).await,
-            Err(_) => return self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain).await,
+            Ok(None) => return self.supersede(lane, &batch, at).await,
+            Err(_) => return self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain, at).await,
         };
         let receipt = async |operation_id: Option<String>, admission_id: Option<String>, run_id: Option<String>| {
             record_receipt(lanes, writer, batch_id, operation_id, admission_id, run_id).await
@@ -236,12 +238,12 @@ impl FeedbackRecoverySweep {
                 run_id,
             } => {
                 receipt(Some(operation_id), Some(admission_id), Some(run_id)).await?;
-                self.move_to(lane, FeedbackLaneState::Running, None).await?;
+                self.move_to(lane, FeedbackLaneState::Running, None, at).await?;
                 Ok(FeedbackRecovered::Running)
             }
             FeedbackAdmissionAnswer::Pending { operation_id } => {
                 receipt(operation_id, None, None).await?;
-                self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain).await
+                self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain, at).await
             }
             FeedbackAdmissionAnswer::Reconcile {
                 operation_id,
@@ -249,7 +251,7 @@ impl FeedbackRecoverySweep {
                 ..
             } => {
                 receipt(Some(operation_id), Some(admission_id), None).await?;
-                self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain).await
+                self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain, at).await
             }
             FeedbackAdmissionAnswer::Refused {
                 reason: refused,
@@ -259,10 +261,10 @@ impl FeedbackRecoverySweep {
                 receipt(operation_id, admission_id, None).await?;
                 let reason = refused.reason();
                 match refused {
-                    FeedbackAdmissionRefusal::HeadMoved => self.supersede(lane, &batch).await,
-                    FeedbackAdmissionRefusal::PrincipalRevoked => self.uncertain(lane, reason).await,
+                    FeedbackAdmissionRefusal::HeadMoved => self.supersede(lane, &batch, at).await,
+                    FeedbackAdmissionRefusal::PrincipalRevoked => self.uncertain(lane, reason, at).await,
                     FeedbackAdmissionRefusal::RetryConflict | FeedbackAdmissionRefusal::AdmissionRefused => {
-                        self.move_to(lane, FeedbackLaneState::Held, Some(reason)).await?;
+                        self.move_to(lane, FeedbackLaneState::Held, Some(reason), at).await?;
                         Ok(FeedbackRecovered::Held(reason))
                     }
                 }
@@ -275,15 +277,17 @@ impl FeedbackRecoverySweep {
         lane: &FeedbackLane,
         binding: &FeedbackBinding,
         intent: &FeedbackDispatchIntent,
+        at: &str,
     ) -> Result<FeedbackRecovered> {
         let run_id = intent.receipt.as_ref().and_then(|receipt| receipt.run_id.as_ref());
         if run_id.is_none_or(|run_id| run_id.is_empty()) {
-            return self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain).await;
+            return self.uncertain(lane, FeedbackReasonCode::AdmissionUncertain, at).await;
         }
         match self.deps.host.run_state(binding, intent).await? {
             FeedbackRunState::Active | FeedbackRunState::Unknown => Ok(FeedbackRecovered::Unchanged),
             FeedbackRunState::Ended => {
-                self.move_to(lane, FeedbackLaneState::Publishing, lane.reason).await?;
+                self.move_to(lane, FeedbackLaneState::Publishing, lane.reason, at)
+                    .await?;
                 Ok(FeedbackRecovered::Publishing)
             }
             FeedbackRunState::Interrupted => {
@@ -295,7 +299,7 @@ impl FeedbackRecoverySweep {
                     // Nothing was published, so it is not a round (#2327); it still counts against
                     // the day.
                     rounds: feedback_round_refunded(lane.rounds),
-                    updated_at: self.deps.clock.iso_now(),
+                    updated_at: at.to_owned(),
                     ..lane.clone()
                 };
                 self.write(lane, ended).await?;

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use orrery_base::{JsonObject, ThrownKind};
 use serde_json::json;
 
 use super::*;
@@ -64,6 +65,7 @@ fn refused<T>(result: Result<T>, message: &str) -> OrreryError {
     assert!(error.is(ErrorCode::RunState));
     assert_eq!(error.message(), message);
     assert!(error.cause().is_none());
+    assert!(error.attached::<&str>().is_none());
     assert!(!format!("{error:?}").contains(SECRET));
     let details = error.details().map(|details| Value::Object(details.clone()));
     let projected = message == UNREADABLE || message == INVALID;
@@ -285,10 +287,15 @@ async fn a_validators_error_gives_away_nothing_but_the_fixed_refusal() {
         INVALID,
     );
     let hostile = [
-        OrreryError::plain(SECRET),
-        OrreryError::new(ErrorCode::RunState, SECRET).with_details(json!({ "secret": SECRET })),
+        OrreryError::plain(SECRET).with_cause(OrreryError::plain(SECRET)),
+        OrreryError::new(ErrorCode::RunState, SECRET)
+            .with_details(json!({ "secret": SECRET }))
+            .with_cause(OrreryError::plain(SECRET)),
         // The words alone are no proof.
         OrreryError::new(ErrorCode::RunState, INVALID).with_details(json!({ "secret": SECRET })),
+        OrreryError::new(ErrorCode::RunState, INVALID).attach(SECRET),
+        OrreryError::thrown(ThrownKind::String, SECRET),
+        OrreryError::thrown(ThrownKind::Undefined, "undefined"),
     ];
     for error in hostile {
         refused(fixture.batch(async |_| Err::<(), _>(error.clone())).await, UNREADABLE);
@@ -304,6 +311,33 @@ async fn a_validators_error_gives_away_nothing_but_the_fixed_refusal() {
     let missing = async || Ok(vec![read_private_json(&fixture.dir, "none.json").await?]);
     refused(validate_private_json(missing, async |_| Ok(())).await, UNREADABLE);
 }
+
+#[tokio::test]
+async fn a_marked_refusal_is_made_anew_and_not_handed_on() {
+    let fixture = Fixture::new().await;
+    // The mark still says which refusal it is. Everything else in it, whoever held the error could have put there.
+    let altered = || {
+        protected_record_invalid()
+            .rewritten(&|_| SECRET.to_owned(), &JsonObject::clone)
+            .with_details(json!({ "secret": SECRET }))
+            .with_cause(OrreryError::plain(SECRET))
+            .attach(SECRET)
+    };
+    refused(fixture.batch(async |_| Err::<(), _>(altered())).await, INVALID);
+    let read = async || Ok(vec![read_private_json(&fixture.dir, "one.json").await?]);
+    refused(
+        validate_private_json(read, async |_| Err::<(), _>(altered())).await,
+        INVALID,
+    );
+}
+
+/// TypeScript looks for the two key buffers of a replay after it, and finds zeros. What was freed here cannot be
+/// looked at, so this holds the types to it, whichever way the replay ends: it keeps a key only as a [`Key`], and
+/// a `Key` is nothing but bytes that are cleared when they are dropped.
+const _: () = {
+    let _: fn(ReplayKey) -> Arc<Key> = |replay| replay.key;
+    let _: fn(Key) -> Zeroizing<Vec<u8>> = |Key(bytes)| bytes;
+};
 
 #[tokio::test]
 async fn a_key_that_changes_under_a_replay_overrides_the_validators_refusal() {
@@ -410,6 +444,25 @@ async fn a_failed_read_fails_its_observation_even_when_it_is_swallowed() {
         Ok(SECRET)
     });
     refused(refusing.await, INVALID);
+    // Reads that failed would be refused in the same words, so the validators count that they were asked.
+    let asked = Cell::new(0);
+    let unexpected = || {
+        asked.set(asked.get() + 1);
+        OrreryError::new(ErrorCode::Internal, SECRET).with_details(json!({ "secret": SECRET }))
+    };
+    let validating_two = observe_private_reads(20, async || {
+        refused(fixture.batch(async |_| Err::<(), _>(unexpected())).await, UNREADABLE);
+        Ok(SECRET)
+    });
+    refused(validating_two.await, UNREADABLE);
+    let validating_one = observe_private_reads(20, async || {
+        let read = async || Ok(vec![read_private_json(&fixture.dir, "one.json").await?]);
+        let caught = validate_private_json(read, async |_| Err::<(), _>(unexpected())).await;
+        refused(caught, UNREADABLE);
+        Ok(SECRET)
+    });
+    refused(validating_one.await, UNREADABLE);
+    assert_eq!(asked.get(), 2);
     let writing = observe_private_reads(20, async || {
         refused(write_private_json(&fixture.dir, "later.json", &1).await, UNWRITTEN);
         Ok(SECRET)

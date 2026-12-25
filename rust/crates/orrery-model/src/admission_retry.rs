@@ -9,7 +9,9 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work};
-use serde::{Deserialize, Serialize};
+use orrery_js::json::to_value;
+use orrery_js::string;
+use serde::{Deserialize, Serialize, Serializer};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,12 +80,36 @@ pub enum RetryRecovery {
     InspectOrRetry,
 }
 
+/// A receipt as the retry journal hands it back: canonical JSON, so its keys are in order at every
+/// depth. A type here has its own order, and what a client gets is the journal's.
+pub fn in_journal_order(receipt: &impl Serialize) -> Json {
+    fn sorted(value: Json) -> Json {
+        match value {
+            Json::Array(items) => items.into_iter().map(sorted).collect(),
+            Json::Object(fields) => {
+                let mut fields: Vec<_> = fields.into_iter().collect();
+                fields.sort_by(|(a, _), (b, _)| string::compare(a, b));
+                Json::Object(fields.into_iter().map(|(key, value)| (key, sorted(value))).collect())
+            }
+            plain => plain,
+        }
+    }
+    sorted(to_value(receipt))
+}
+
+/// `in_journal_order` for `#[serde(serialize_with)]`.
+pub fn serialize_in_journal_order<T: Serialize, S: Serializer>(receipt: &T, serializer: S) -> Result<S::Ok, S::Error> {
+    in_journal_order(receipt).serialize(serializer)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum RetryResult<T> {
+    #[serde(bound(serialize = "T: Serialize"))]
     Resolved {
         operation_id: String,
         replayed: bool,
+        #[serde(serialize_with = "serialize_in_journal_order")]
         result: T,
     },
     InProgress {
@@ -138,7 +164,7 @@ pub enum RetryLookup<T> {
 }
 
 impl<T: Serialize> Serialize for RetryLookup<T> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         #[derive(Serialize)]
         #[serde(tag = "state", rename_all = "kebab-case")]
         enum Absent {
@@ -383,7 +409,7 @@ pub trait RetryTombstones {
 mod tests {
     use super::*;
     use orrery_base::json;
-    use orrery_js::json::{from_value, stringify, to_value};
+    use orrery_js::json::{from_value, stringify};
 
     #[test]
     fn writes_results_as_the_wire_has_them() {
@@ -400,6 +426,27 @@ mod tests {
         assert_eq!(stringify(&pending), text);
         assert_eq!(stringify(&RetryLookup::Found(pending)), text);
         assert_eq!(stringify(&RetryLookup::<Json>::Absent), r#"{"state":"absent"}"#);
+    }
+
+    #[test]
+    fn hands_a_typed_receipt_back_in_the_order_of_the_journal() {
+        use crate::submission::DirectAdmissionResult;
+        let resolved = RetryResult::Resolved {
+            operation_id: "retry_1".into(),
+            replayed: false,
+            result: DirectAdmissionResult::Accepted {
+                admission_id: "direct_1".into(),
+                run_id: "run_1".into(),
+            },
+        };
+        let receipt = r#"{"admissionId":"direct_1","runId":"run_1","state":"accepted"}"#;
+        let text = format!(r#"{{"state":"resolved","operationId":"retry_1","replayed":false,"result":{receipt}}}"#);
+        assert_eq!(stringify(&resolved), text);
+        let nested = json!({ "b": [{ "d": 1, "c": null }], "a": "z" });
+        assert_eq!(
+            stringify(&in_journal_order(&nested)),
+            r#"{"a":"z","b":[{"c":null,"d":1}]}"#
+        );
     }
 
     #[test]

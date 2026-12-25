@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, OrreryError, Promise, Result, json};
+use orrery_base::{ErrorCode, InFlight, OrreryError, Promise, Result, json};
 use serde::Deserialize;
 
+use crate::generated::auth_ownership::OWNERSHIP_FILE_SCHEMA;
 use crate::private_file::{self, write_private_file};
 
 /// Root run id to the principal that owns it.
@@ -16,7 +17,6 @@ type Owners = IndexMap<String, String>;
 
 #[derive(Deserialize)]
 struct OwnershipFile {
-    version: i64,
     runs: Owners,
 }
 
@@ -48,6 +48,11 @@ struct Inner {
 }
 
 impl OwnershipStore {
+    /// Whether both handles share one store.
+    pub fn is_same(&self, other: &OwnershipStore) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     pub fn in_memory() -> Self {
         Self::over(None)
     }
@@ -202,7 +207,9 @@ impl OwnershipStore {
         self.0.next_write.set(id + 1);
         let earlier = self.0.writing.borrow().clone();
         let inner = self.0.clone();
+        let in_flight = InFlight::new();
         let write = Promise::spawn(async move {
+            let _in_flight = in_flight;
             earlier.await;
             let written = inner.write(&file, &change).await;
             match &written {
@@ -303,10 +310,8 @@ impl Inner {
             text => text?,
         };
         let parsed = orrery_js::json::parse(&text).map_err(OrreryError::foreign)?;
+        let parsed = OWNERSHIP_FILE_SCHEMA.parse(&parsed)?;
         let parsed: OwnershipFile = orrery_js::json::from_value(parsed).map_err(OrreryError::foreign)?;
-        if parsed.version != 1 {
-            return Err(OrreryError::plain("the ownership file is not valid: version is not 1"));
-        }
         let runs = Rc::new(parsed.runs);
         self.disk_cache.replace(Some(DiskCache {
             stamp,

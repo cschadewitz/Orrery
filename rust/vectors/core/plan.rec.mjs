@@ -6,6 +6,7 @@ import {
   evaluateDecisionMatrix,
   explainWorkItem,
   extractPlanSignals,
+  extractStructuredData,
   planEventSummary,
   PlanSchema,
   planToMermaid,
@@ -80,6 +81,15 @@ const chances = (random) => ({
   pick: (list) => list[Math.floor(random() * list.length)],
   maybe: (key, make, chance = 0.3) => (random() < chance ? { [key]: make() } : {}),
   some: (list, chance = 0.4) => list.filter(() => random() < chance),
+});
+
+/** For the recorders of what is built on a schedule: whole records from the parts of a case. */
+export const records = ({ own, matrix, items, dependencies, risks, decisions }) => ({
+  plan: plan(own, matrix),
+  items: items.map(item),
+  dependencies: dependencies.map(dependency),
+  risks: risks.map(risk),
+  decisions: decisions.map(decision),
 });
 
 export default {
@@ -286,6 +296,26 @@ export default {
         const data =
           kind === "decision-matrix" && typeof matrix === "object" && !Array.isArray(matrix) ? matrix : front;
         yield { input: { kind, data: data ?? {} } };
+      }
+    },
+  },
+  // The same from front matter as it is written, with values that JSON has no form for.
+  front: {
+    run: ({ kind, front }) => {
+      const data = extractStructuredData(`---\n${front}\n---\n`);
+      const { risks, decisions, dependencies, issues } = extractPlanSignals({ kind, name: kind, data });
+      return { risks, decisions, dependencies, issues };
+    },
+    *cases() {
+      const odd = [".nan", ".inf", "-.inf", "!!timestamp 2024-01-01", "!!set {a, b}", "!!omap [a: 1]", "!!binary aGk="];
+      for (const value of odd) {
+        for (const list of ["risks", "decisions", "dependencies"]) {
+          yield { input: { kind: "spec", front: `${list}: [${value}]` } };
+          yield { input: { kind: "spec", front: `${list}: ${value}` } };
+        }
+        yield { input: { kind: "spec", front: `risks: [{title: ${value}, impact: ${value}}]` } };
+        yield { input: { kind: "spec", front: `dependencies: ${value}\ndiscoveredDependencies: [a@spec]` } };
+        for (const kind of ["risk-register", "decision-matrix", "spec"]) yield { input: { kind, front: value } };
       }
     },
   },

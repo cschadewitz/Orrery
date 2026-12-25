@@ -1,4 +1,5 @@
-//! packages/engine/test/address-feedback-1852.test.ts.
+//! The parts of packages/engine/test/address-feedback-1852.test.ts that need no run: the rest is in
+//! tests/address_feedback/nodes.rs.
 
 use pretty_assertions::assert_eq;
 

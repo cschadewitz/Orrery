@@ -16,6 +16,7 @@ use orrery_auth::method::DraftInstance;
 use orrery_base::{Json, JsonObject, OrreryError};
 use orrery_js::json;
 use orrery_model::{COORDINATOR_ACTION_ARGS_MAX, MutationActor};
+use orrery_protocol::generated::coordinator::CoordinatorReviewedPublishWrites;
 use orrery_protocol::{OPERATOR_TOOLS, OperatorOperation, OperatorToolDefinition};
 
 use super::helpers::{json_bytes, result_refs};
@@ -29,15 +30,18 @@ use crate::publish::{
 use crate::schemas;
 use crate::value::{get, text_of};
 
-/// The draft as publish has it at its effect boundary, as its check reads it. Files it cannot read are
-/// none: the check refuses them.
+/// The draft as publish has it at its effect boundary, as its check reads it. Files that say anything the
+/// check cannot compare are none, which it refuses.
 fn boundary_of(draft: &DraftInstance) -> PublishBoundary {
     PublishBoundary {
         workflow_id: draft.workflow_id.clone(),
         owner: draft.owner.clone(),
         created_at: draft.created_at.clone(),
         review_token: draft.review_token.clone(),
-        writes: draft.writes.clone().and_then(|writes| json::from_value(writes).ok()),
+        writes: draft.writes.as_ref().and_then(|writes| {
+            let read: CoordinatorReviewedPublishWrites = json::from_value(writes.clone()).ok()?;
+            (json::to_value(&read) == *writes).then_some(read)
+        }),
     }
 }
 

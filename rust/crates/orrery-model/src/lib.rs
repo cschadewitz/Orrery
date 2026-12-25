@@ -11,6 +11,7 @@ pub mod generated;
 pub use generated::*;
 
 pub mod admission_retry;
+pub mod agent;
 pub mod artifact;
 pub mod capabilities;
 pub mod command_words;
@@ -21,6 +22,7 @@ pub mod elicitation;
 pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;
+pub mod one_off;
 pub mod permission;
 pub mod planning;
 pub mod recovery;
@@ -30,6 +32,7 @@ pub mod revision_input;
 pub mod run;
 pub mod secrets;
 pub mod submission;
+pub mod tool_telemetry;
 pub mod workflow;
 pub mod workflow_inputs;
 

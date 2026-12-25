@@ -120,6 +120,7 @@ fn refuses_without(what: &str, damage: impl Fn(&TempStore)) {
             assert_eq!(reason, StoreFormatReason::CarryoverRequired, "{what}");
         }
         assert_eq!(store.contents(), before, "{what}");
+        assert!(store.backups().is_empty(), "{what}");
     });
 }
 
@@ -164,6 +165,8 @@ fn never_converts_an_older_store_during_ordinary_startup() {
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn a_carryover_backs_up_verifies_and_reads_an_older_store_before_stamping_it() {
     let store = legacy();
@@ -216,6 +219,8 @@ fn a_carryover_backs_up_verifies_and_reads_an_older_store_before_stamping_it() {
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn leaves_the_hooks_per_session_files_out_of_a_backup_and_does_not_count_their_changes_as_writes() {
     let store = legacy();
@@ -239,6 +244,8 @@ fn leaves_the_hooks_per_session_files_out_of_a_backup_and_does_not_count_their_c
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn refuses_and_keeps_the_prior_format_when_another_writer_changes_the_store_during_the_copy() {
     let store = legacy();
@@ -259,6 +266,8 @@ fn refuses_and_keeps_the_prior_format_when_another_writer_changes_the_store_duri
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn refuses_while_a_run_lease_is_live_or_cannot_be_read() {
     local(async {
@@ -286,6 +295,8 @@ fn refuses_while_a_run_lease_is_live_or_cannot_be_read() {
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn refuses_a_store_the_current_readers_cannot_read_leaving_it_unmarked() {
     let store = legacy();
@@ -299,6 +310,8 @@ fn refuses_a_store_the_current_readers_cannot_read_leaving_it_unmarked() {
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn keeps_the_newest_two_verified_backups_and_never_touches_anything_else_in_the_backups_folder() {
     let previous = SUPPORTED_STORE_FORMATS[0];
@@ -358,6 +371,19 @@ fn refuses_a_store_written_by_a_newer_format_without_changing_it() {
 }
 
 #[test]
+fn refuses_a_known_format_older_than_the_supported_window() {
+    // As in the TypeScript: nothing has aged out yet, so this checks something once there is a third
+    // format, without anyone having to remember it.
+    if STORE_FORMAT_HISTORY.len() < 3 {
+        return;
+    }
+    let store = TempStore::made();
+    mark(&store, STORE_FORMAT_HISTORY[0].epoch, "0.6.0");
+    let (reason, _) = refusal(local(enter_store_format(&store.dir, write_options())));
+    assert_eq!(reason, StoreFormatReason::TooOld);
+}
+
+#[test]
 fn refuses_a_damaged_marker() {
     let store = TempStore::made();
     store.write(STORE_FORMAT_FILE, "{not json");
@@ -367,6 +393,8 @@ fn refuses_a_damaged_marker() {
     });
 }
 
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 #[test]
 fn refuses_to_carry_forward_a_store_that_holds_links() {
     let store = legacy();

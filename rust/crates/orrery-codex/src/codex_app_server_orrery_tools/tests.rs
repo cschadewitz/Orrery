@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use orrery_base::{AbortController, OrreryError, Result, silent_logger};
 use orrery_contracts::agents::{
     BoundFs, BoundReadOptions, FsAuthorizationRecord, HostFileSystem, HostLayer, LocalHost as LocalSpec,
-    LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult, OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation,
+    OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation,
 };
 use orrery_hosts::LocalHost;
 use orrery_model::PermissionDecision::{self, Allow, Ask, Deny};
@@ -23,6 +23,7 @@ use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::codex_session_fixture::peers;
 
 /// The local host, its bound reader replaced by one that notes the options each read is opened with,
 /// and may refuse a judged read as the descriptor check does.
@@ -116,7 +117,7 @@ impl Scene {
     fn new() -> Self {
         let dir = TempWorkspace::new();
         dir.write("work/a.txt", "one\ntwo\nthree\n");
-        let work = std::fs::canonicalize(dir.join("work")).expect("a path");
+        let work = orrery_testkit::real_path(dir.join("work"));
         let inner: Rc<dyn AgentHost> = Rc::new(LocalHost::new(LocalSpec::new("local".to_owned())));
         let fs = Rc::new(WatchedFs {
             inner: inner.fs(),
@@ -141,7 +142,7 @@ impl Scene {
     }
 
     fn at(&self, name: &str) -> String {
-        format!("{}/{name}", self.work)
+        orrery_base::node_path::join(&[&self.work, name])
     }
 
     fn reads(&self) -> usize {
@@ -205,6 +206,7 @@ impl Scene {
             on_permission: Some(Rc::new(move |info| at_note.decisions.borrow_mut().push(info.decision))),
             emit: Rc::new(move |update| at_emit.emitted.borrow_mut().push(orrery_js::json::to_value(&update))),
             peers: None,
+            memory: None,
             logger: silent_logger(),
         }
     }
@@ -244,59 +246,12 @@ fn no(why: &str) -> (String, bool) {
     (why.to_owned(), false)
 }
 
-struct Peers {
-    info: LocalMcpServerInfo,
-    tools: Vec<LocalMcpTool>,
-}
-
-#[async_trait(?Send)]
-impl LocalMcpServer for Peers {
-    fn name(&self) -> &str {
-        &self.info.name
-    }
-    fn server_info(&self) -> &LocalMcpServerInfo {
-        &self.info
-    }
-    fn tools(&self) -> &[LocalMcpTool] {
-        &self.tools
-    }
-    async fn call(
-        &self,
-        tool: &str,
-        args: Value,
-        signal: AbortSignal,
-        context: LocalMcpCallContext,
-    ) -> Result<LocalMcpToolResult> {
-        let (turn, call) = (context.turn_id, context.tool_call_id);
-        let said = json!([tool, args, signal.aborted(), turn, call]);
-        let mut result = LocalMcpToolResult::text(orrery_js::json::stringify(&said));
-        result.content.push(LocalMcpContent::Text { text: "and".into() });
-        result.is_error = args.get("fail").map(|_| true);
-        Ok(result)
-    }
-}
-
-fn peers() -> Rc<dyn LocalMcpServer> {
-    let schema = json!({"type": "object", "properties": {"to": {"type": "string"}}});
-    Rc::new(Peers {
-        info: LocalMcpServerInfo {
-            name: "orrery-peers".into(),
-            version: "1".into(),
-        },
-        tools: vec![LocalMcpTool {
-            name: "peer_send".into(),
-            description: "Sends".into(),
-            input_schema: schema.as_object().cloned().expect("an object"),
-        }],
-    })
-}
-
 #[test]
 fn declares_the_typescripts_tools_to_the_byte() {
     orrery_vectors::load("codex/orrery-tools.specs").check(|case| {
         let input: Value = case.input();
         let peers = (input["peers"] == true).then(peers);
-        Answer::json(&codex_orrery_tool_specs(input["read"] == true, peers.as_deref()))
+        Answer::json(&codex_orrery_tool_specs(input["read"] == true, peers.as_deref(), None))
     });
 }
 
@@ -331,7 +286,13 @@ fn every_refusal_is_the_typescripts() {
                 step::NO_DELIVERABLES,
                 step::FAILED,
             ],
-            _ => &[tool::OFF, tool::READ_OFF, tool::OTHER_THREAD, tool::UNKNOWN],
+            _ => &[
+                tool::OFF,
+                tool::READ_OFF,
+                tool::MEMORY_OFF,
+                tool::OTHER_THREAD,
+                tool::UNKNOWN,
+            ],
         };
         Answer::json(&texts)
     });

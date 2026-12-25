@@ -329,7 +329,7 @@ async fn admits_a_codex_whose_hook_blocks_as_it_must() {
         adapter.prepare().await.expect("prepared");
         let command = adapter.codex_app_server().expect("a hook").command;
         let context = SessionMetaContext {
-            agent_info: Some(implementation(CODEX_ADAPTER_NAMES[0], "2.9.0")),
+            agent_info: Some(implementation(CODEX_ADAPTER_NAMES[0], "2.18.0")),
             agent_pid: Some(42),
             signal: AbortController::new().signal(),
             ext: Rc::new(move |method, params| {
@@ -568,4 +568,41 @@ mod attesting_the_runtime_on_orrerys_own_evidence {
             process_image_digest(pid, agent).await.expect_err("refused");
         }
     }
+}
+
+/// Set for the process that may write no file.
+const NO_ROOM: &str = "ORRERY_TEST_NO_ROOM_IN";
+
+/// The disk fills up while the context is written: `writeFile` has made the file by then.
+#[tokio::test]
+async fn a_context_that_could_not_be_written_whole_is_removed_with_the_session() {
+    if let Ok(room) = std::env::var(NO_ROOM) {
+        let session = NativeToolHookSession::new(NativeToolHookSessionOptions {
+            context_dir: format!("{room}/hooks"),
+            ..options(&Dir::new())
+        });
+        let error = local(async move {
+            let error = session.prepare().await.unwrap_err();
+            assert_eq!(std::fs::read_dir(format!("{room}/hooks")).unwrap().count(), 1);
+            session.cleanup().await.unwrap();
+            error
+        });
+        assert!(error.await.is_errno("EFBIG"));
+        return;
+    }
+    let dir = Dir::new();
+    // Writing past the limit is an error only where the signal for it is ignored. The output is a pipe,
+    // for no file takes any.
+    let output = Command::new("bash")
+        .args(["-c", r#"trap '' XFSZ; ulimit -f 0; exec "$0" "$@""#])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_context_that_could_not_be_written_whole_is_removed_with_the_session",
+        ])
+        .env(NO_ROOM, dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(std::fs::read_dir(dir.at("hooks")).unwrap().count(), 0);
 }

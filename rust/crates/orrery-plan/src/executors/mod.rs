@@ -26,7 +26,7 @@ use orrery_js::json::{Value, from_value, json, to_value};
 use orrery_model::{
     ArtifactRef, Decision, Dependency, Plan, PlanEvent, PlanEventType, PlanOrigin, PlanOriginKind, VarsSet,
 };
-use orrery_run::step::{ResolvedArtifact, StepContext, StepOutcome};
+use orrery_run::step::{NodeExecutorRegistry, ResolvedArtifact, StepContext, StepOutcome};
 use orrery_schema::ZodError;
 
 pub use await_dependencies::PlanAwaitExecutor;
@@ -36,6 +36,7 @@ pub use register::PlanRegisterExecutor;
 pub use schedule::{PlanScheduleExecutor, render_schedule_markdown};
 
 use crate::generated::plan_nodes::PolicyOverrides;
+use crate::materialize::MaterializeWorkItemsExecutor;
 use crate::service::PlanService;
 
 pub const PLAN_EXECUTOR_TYPES: [&str; 5] = [
@@ -45,6 +46,17 @@ pub const PLAN_EXECUTOR_TYPES: [&str; 5] = [
     "custom:plan-dispatch",
     "custom:plan-await",
 ];
+
+/// Add the executors of the planning nodes and of `custom:materialize-work-items` to the engine's own.
+pub fn register(registry: &NodeExecutorRegistry) {
+    registry
+        .register(Rc::new(MaterializeWorkItemsExecutor))
+        .register(Rc::new(PlanRegisterExecutor))
+        .register(Rc::new(DecisionMatrixExecutor))
+        .register(Rc::new(PlanScheduleExecutor))
+        .register(Rc::new(PlanDispatchExecutor))
+        .register(Rc::new(PlanAwaitExecutor));
+}
 
 /// `ctx.plan`: the plan service that the orchestrator put with the step's services.
 pub(crate) fn plan_service(ctx: &dyn StepContext) -> Result<Rc<PlanService>> {
@@ -189,6 +201,16 @@ struct PlanWatch {
     _abort: orrery_base::AbortListener,
 }
 
+/// The delay `setTimeout` uses: outside 1 to 2^31 - 1 ms it is 1 ms. A poll interval over the limit then looks
+/// at the plan all the time, and still gives up when its own limit has come.
+fn timer_delay(ms: i64) -> u64 {
+    if (1..=i64::from(i32::MAX)).contains(&ms) {
+        ms.unsigned_abs()
+    } else {
+        1
+    }
+}
+
 /// Watch the plan journal for something that may change the schedule.
 ///
 /// Start the watch *before* reading the plan, never after: a journal entry that lands while the scheduler is
@@ -226,7 +248,7 @@ fn watch_plan(
     PlanWatch {
         woken,
         _changes: journal.subscribe(Rc::new(wake), Some(plan_id)),
-        _timer: Timeout::new(ms.try_into().unwrap_or(0), move || timer.resolve(())),
+        _timer: Timeout::new(timer_delay(ms), move || timer.resolve(())),
         _abort: ctx.signal().on_abort(move |_| abort.resolve(())),
     }
 }

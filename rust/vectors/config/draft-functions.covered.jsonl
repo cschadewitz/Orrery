@@ -1,0 +1,162 @@
+{"case":"1","input":{"patterns":["workflows/*.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"2","input":{"patterns":["workflows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"3","input":{"patterns":["workflows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"4","input":{"patterns":["workflows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"5","input":{"patterns":["workflows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"6","input":{"patterns":["workflows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"7","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"workflows/new.yaml"},"output":false}
+{"case":"8","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"flows/new.yaml"},"output":true}
+{"case":"9","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"new.yaml"},"output":false}
+{"case":"10","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"flows/a/b.yml"},"output":true}
+{"case":"11","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"templates/a/b.md"},"output":false}
+{"case":"12","input":{"patterns":["first-run/workflow.yaml","flows/**/*.{yaml,yml}"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"13","input":{"patterns":["*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"14","input":{"patterns":["*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"15","input":{"patterns":["*.yaml"],"path":"new.yaml"},"output":true}
+{"case":"16","input":{"patterns":["*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"17","input":{"patterns":["*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"18","input":{"patterns":["*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"19","input":{"patterns":["**/*.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"20","input":{"patterns":["**/*.yaml"],"path":"flows/new.yaml"},"output":true}
+{"case":"21","input":{"patterns":["**/*.yaml"],"path":"new.yaml"},"output":true}
+{"case":"22","input":{"patterns":["**/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"23","input":{"patterns":["**/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"24","input":{"patterns":["**/*.yaml"],"path":"work flows/é/x.yaml"},"output":true}
+{"case":"25","input":{"patterns":["first-run/workflow.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"26","input":{"patterns":["first-run/workflow.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"27","input":{"patterns":["first-run/workflow.yaml"],"path":"new.yaml"},"output":false}
+{"case":"28","input":{"patterns":["first-run/workflow.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"29","input":{"patterns":["first-run/workflow.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"30","input":{"patterns":["first-run/workflow.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"31","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"workflows/new.yaml"},"output":false}
+{"case":"32","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"flows/new.yaml"},"output":false}
+{"case":"33","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"new.yaml"},"output":false}
+{"case":"34","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"flows/a/b.yml"},"output":false}
+{"case":"35","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"templates/a/b.md"},"output":false}
+{"case":"36","input":{"patterns":["../elsewhere/*.yaml","flows/*.json"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"37","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"38","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"39","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"40","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"41","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"42","input":{"patterns":["${ORRERY_RELEASE}/workflows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"43","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"44","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"45","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"46","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"47","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"48","input":{"patterns":["${ORCA_RELEASE}/workflows/*.yaml","workflows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"49","input":{"patterns":["workflows/new.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"50","input":{"patterns":["workflows/new.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"51","input":{"patterns":["workflows/new.yaml"],"path":"new.yaml"},"output":false}
+{"case":"52","input":{"patterns":["workflows/new.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"53","input":{"patterns":["workflows/new.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"54","input":{"patterns":["workflows/new.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"55","input":{"patterns":["./workflows/*.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"56","input":{"patterns":["./workflows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"57","input":{"patterns":["./workflows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"58","input":{"patterns":["./workflows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"59","input":{"patterns":["./workflows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"60","input":{"patterns":["./workflows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"61","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"62","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"flows/new.yaml"},"output":true}
+{"case":"63","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"64","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"65","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"66","input":{"patterns":["./workflows/../flows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"67","input":{"patterns":["/c/flows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"68","input":{"patterns":["/c/flows/*.yaml"],"path":"flows/new.yaml"},"output":true}
+{"case":"69","input":{"patterns":["/c/flows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"70","input":{"patterns":["/c/flows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"71","input":{"patterns":["/c/flows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"72","input":{"patterns":["/c/flows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"73","input":{"patterns":["/c/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"74","input":{"patterns":["/c/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"75","input":{"patterns":["/c/*.yaml"],"path":"new.yaml"},"output":true}
+{"case":"76","input":{"patterns":["/c/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"77","input":{"patterns":["/c/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"78","input":{"patterns":["/c/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"79","input":{"patterns":["/c"],"path":"workflows/new.yaml"},"output":false}
+{"case":"80","input":{"patterns":["/c"],"path":"flows/new.yaml"},"output":false}
+{"case":"81","input":{"patterns":["/c"],"path":"new.yaml"},"output":false}
+{"case":"82","input":{"patterns":["/c"],"path":"flows/a/b.yml"},"output":false}
+{"case":"83","input":{"patterns":["/c"],"path":"templates/a/b.md"},"output":false}
+{"case":"84","input":{"patterns":["/c"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"85","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"86","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"87","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"88","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"89","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"90","input":{"patterns":["/elsewhere/flows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"91","input":{"patterns":["/cc/flows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"92","input":{"patterns":["/cc/flows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"93","input":{"patterns":["/cc/flows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"94","input":{"patterns":["/cc/flows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"95","input":{"patterns":["/cc/flows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"96","input":{"patterns":["/cc/flows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"97","input":{"patterns":["workflows/new-*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"98","input":{"patterns":["workflows/new-*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"99","input":{"patterns":["workflows/new-*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"100","input":{"patterns":["workflows/new-*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"101","input":{"patterns":["workflows/new-*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"102","input":{"patterns":["workflows/new-*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"103","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"104","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"105","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"new.yaml"},"output":false}
+{"case":"106","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"107","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"108","input":{"patterns":["workflows/[mn]ew.yaml","workflows/?ew.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"109","input":{"patterns":["templates/**/*.md"],"path":"workflows/new.yaml"},"output":false}
+{"case":"110","input":{"patterns":["templates/**/*.md"],"path":"flows/new.yaml"},"output":false}
+{"case":"111","input":{"patterns":["templates/**/*.md"],"path":"new.yaml"},"output":false}
+{"case":"112","input":{"patterns":["templates/**/*.md"],"path":"flows/a/b.yml"},"output":false}
+{"case":"113","input":{"patterns":["templates/**/*.md"],"path":"templates/a/b.md"},"output":true}
+{"case":"114","input":{"patterns":["templates/**/*.md"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"115","input":{"patterns":["templates/*/*.md"],"path":"workflows/new.yaml"},"output":false}
+{"case":"116","input":{"patterns":["templates/*/*.md"],"path":"flows/new.yaml"},"output":false}
+{"case":"117","input":{"patterns":["templates/*/*.md"],"path":"new.yaml"},"output":false}
+{"case":"118","input":{"patterns":["templates/*/*.md"],"path":"flows/a/b.yml"},"output":false}
+{"case":"119","input":{"patterns":["templates/*/*.md"],"path":"templates/a/b.md"},"output":true}
+{"case":"120","input":{"patterns":["templates/*/*.md"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"121","input":{"patterns":["templates/*.md"],"path":"workflows/new.yaml"},"output":false}
+{"case":"122","input":{"patterns":["templates/*.md"],"path":"flows/new.yaml"},"output":false}
+{"case":"123","input":{"patterns":["templates/*.md"],"path":"new.yaml"},"output":false}
+{"case":"124","input":{"patterns":["templates/*.md"],"path":"flows/a/b.yml"},"output":false}
+{"case":"125","input":{"patterns":["templates/*.md"],"path":"templates/a/b.md"},"output":false}
+{"case":"126","input":{"patterns":["templates/*.md"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"127","input":{"patterns":["work flows/é/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"128","input":{"patterns":["work flows/é/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"129","input":{"patterns":["work flows/é/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"130","input":{"patterns":["work flows/é/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"131","input":{"patterns":["work flows/é/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"132","input":{"patterns":["work flows/é/*.yaml"],"path":"work flows/é/x.yaml"},"output":true}
+{"case":"133","input":{"patterns":["workflows//*.yaml"],"path":"workflows/new.yaml"},"output":true}
+{"case":"134","input":{"patterns":["workflows//*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"135","input":{"patterns":["workflows//*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"136","input":{"patterns":["workflows//*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"137","input":{"patterns":["workflows//*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"138","input":{"patterns":["workflows//*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"139","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"140","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"141","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"142","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"143","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"144","input":{"patterns":["workflows/{a,b}/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"145","input":{"patterns":["!workflows/*.yaml"],"path":"workflows/new.yaml"},"output":false}
+{"case":"146","input":{"patterns":["!workflows/*.yaml"],"path":"flows/new.yaml"},"output":false}
+{"case":"147","input":{"patterns":["!workflows/*.yaml"],"path":"new.yaml"},"output":false}
+{"case":"148","input":{"patterns":["!workflows/*.yaml"],"path":"flows/a/b.yml"},"output":false}
+{"case":"149","input":{"patterns":["!workflows/*.yaml"],"path":"templates/a/b.md"},"output":false}
+{"case":"150","input":{"patterns":["!workflows/*.yaml"],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"151","input":{"patterns":[""],"path":"workflows/new.yaml"},"output":false}
+{"case":"152","input":{"patterns":[""],"path":"flows/new.yaml"},"output":false}
+{"case":"153","input":{"patterns":[""],"path":"new.yaml"},"output":false}
+{"case":"154","input":{"patterns":[""],"path":"flows/a/b.yml"},"output":false}
+{"case":"155","input":{"patterns":[""],"path":"templates/a/b.md"},"output":false}
+{"case":"156","input":{"patterns":[""],"path":"work flows/é/x.yaml"},"output":false}
+{"case":"157","input":{"patterns":[],"path":"workflows/new.yaml"},"output":false}
+{"case":"158","input":{"patterns":[],"path":"flows/new.yaml"},"output":false}
+{"case":"159","input":{"patterns":[],"path":"new.yaml"},"output":false}
+{"case":"160","input":{"patterns":[],"path":"flows/a/b.yml"},"output":false}
+{"case":"161","input":{"patterns":[],"path":"templates/a/b.md"},"output":false}
+{"case":"162","input":{"patterns":[],"path":"work flows/é/x.yaml"},"output":false}

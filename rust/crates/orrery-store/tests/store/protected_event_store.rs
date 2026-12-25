@@ -49,6 +49,11 @@ fn keeps_what_typescript_keeps_and_restores_the_original() {
     orrery_vectors::load("store/protected-event-store.append").check(|case| {
         match runtime.block_on(append(case.input())) {
             Ok(kept) => Answer::Output(kept),
+            // A `ZodError`, whose message is its issues.
+            Err(error) if !error.is_orrery() => Answer::Error(js::stringify(&json!({
+                "message": error.message(),
+                "issues": js::parse(error.message()).unwrap(),
+            }))),
             Err(error) => {
                 let details = error.details().map(js::stringify);
                 Answer::error(Some(error.code().as_str()), error.message(), details.as_deref())

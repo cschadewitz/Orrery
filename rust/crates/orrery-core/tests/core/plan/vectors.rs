@@ -2,10 +2,11 @@
 
 use indexmap::IndexMap;
 use orrery_core::plan::{
-    DecisionMatrixInput, PlanGraphInput, ScheduleInput, SchedulingPolicyOverrides, SignalArtifact, compact_schedule,
-    compute_schedule, evaluate_decision_matrix, explain_work_item, extract_plan_signals, plan_event_summary,
-    plan_to_mermaid, render_decision_matrix, slugify,
+    DecisionMatrixInput, PlanGraphInput, PlanSignals, ScheduleInput, SchedulingPolicyOverrides, SignalArtifact,
+    compact_schedule, compute_schedule, evaluate_decision_matrix, explain_work_item, extract_plan_signals,
+    plan_event_summary, plan_to_mermaid, render_decision_matrix, slugify,
 };
+use orrery_core::util::frontmatter::extract_structured_data;
 use orrery_js::json;
 use orrery_model::{Decision, DecisionCriterion, DecisionOption, Dependency, Plan, Risk, WorkItem};
 use orrery_schema::Parse as _;
@@ -152,13 +153,35 @@ fn reads_planning_signals_as_typescript_does() {
             name: &kind,
             data: &data,
         };
-        let signals = extract_plan_signals(artifact, &[]);
-        Answer::json(&json!({
-            "risks": json::to_value(&signals.risks),
-            "decisions": json::to_value(&signals.decisions),
-            "dependencies": json::to_value(&signals.dependencies),
-            "issues": signals.issues,
-        }))
+        read_signals(&extract_plan_signals(artifact, &[]))
+    });
+}
+
+fn read_signals(signals: &PlanSignals) -> Answer {
+    Answer::json(&json!({
+        "risks": json::to_value(&signals.risks),
+        "decisions": json::to_value(&signals.decisions),
+        "dependencies": json::to_value(&signals.dependencies),
+        "issues": signals.issues,
+    }))
+}
+
+#[test]
+fn reads_planning_signals_from_values_json_has_no_form_for() {
+    #[derive(Deserialize)]
+    struct Input {
+        kind: String,
+        front: String,
+    }
+    orrery_vectors::load("core/plan.front").check(|case| {
+        let Input { kind, front } = case.input();
+        let data = extract_structured_data(&format!("---\n{front}\n---\n"), None).unwrap();
+        let artifact = SignalArtifact {
+            kind: &kind,
+            name: &kind,
+            data: &data.into_iter().collect(),
+        };
+        read_signals(&extract_plan_signals(artifact, &[]))
     });
 }
 

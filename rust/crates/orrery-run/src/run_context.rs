@@ -13,7 +13,7 @@ use futures_util::future::{try_join_all, try_join3};
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{
     AbortController, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result, Work,
-    json,
+    caught, json,
 };
 use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
 use orrery_core::is_terminal_status;
@@ -111,6 +111,8 @@ pub struct RunContext {
     pub generation: RefCell<Option<Rc<GenerationMaterial>>>,
     deps: RunContextDeps,
     public_projection: RefCell<RunState>,
+    /// See `hide_vars`: each name with its place among the vars that were there.
+    hidden_vars: RefCell<Vec<(usize, String)>>,
     protected: Rc<Protected>,
     /// Sensitivity promotions from parallel children run one after another.
     sensitivity_update: tokio::sync::Mutex<()>,
@@ -118,6 +120,8 @@ pub struct RunContext {
     /// `eval_context` runs for every render, condition, route and input resolution; without this
     /// each of those re-reads every visible artifact from disk.
     content_by_hash: Rc<RefCell<IndexMap<String, Promise<Result<String>>>>>,
+    /// Records begun from a callback that cannot wait for them (`emit_detached`), still being written.
+    detached: RefCell<Vec<Promise<()>>>,
 }
 
 impl RunContext {
@@ -161,12 +165,14 @@ impl RunContext {
             generation: RefCell::default(),
             deps,
             public_projection: RefCell::new(public_projection),
+            hidden_vars: RefCell::default(),
             protected: Rc::new(Protected {
                 inputs: RefCell::new(inputs),
                 runtime: RefCell::default(),
             }),
             sensitivity_update: tokio::sync::Mutex::default(),
             content_by_hash: Rc::default(),
+            detached: RefCell::default(),
         }))
     }
 
@@ -254,6 +260,14 @@ impl RunContext {
         inputs.as_ref()?.vars.get(name).cloned()
     }
 
+    /// Whether the var `name` is kept out of the run's public record.
+    pub fn is_sensitive(&self, name: &str) -> bool {
+        let inputs = self.protected.inputs.borrow();
+        inputs
+            .as_ref()
+            .is_some_and(|inputs| inputs.sensitive_names.iter().any(|known| known == name))
+    }
+
     /// Promote before any exact child result returns; immutable admission vars are never rewritten.
     pub async fn inherit_sensitivity(&self, child: &ExecutionInputs) -> Result<()> {
         let _turn = self.sensitivity_update.lock().await;
@@ -337,25 +351,90 @@ impl RunContext {
     }
 
     /// Append an event under the run's lease.
-    pub async fn emit(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
+    ///
+    /// The future is boxed, here and below: an event is large, and a function that writes a dozen of
+    /// them would hold each on its stack.
+    pub fn emit(&self, event: impl Into<EventDraft>) -> LocalBoxFuture<'_, Result<OrreryEvent>> {
         let event = event.into();
-        self.with_ownership(async || self.emit_owned(event).await).await
+        Box::pin(self.with_ownership(async || self.emit_owned(event).await))
     }
 
     /// `emit(event, prepare)`: `prepare` runs first, under the same lease.
-    pub async fn emit_prepared(&self, event: impl Into<EventDraft>, prepare: Work<'_>) -> Result<OrreryEvent> {
+    pub fn emit_prepared<'a>(
+        &'a self,
+        event: impl Into<EventDraft>,
+        prepare: Work<'a>,
+    ) -> LocalBoxFuture<'a, Result<OrreryEvent>> {
         let event = event.into();
-        self.with_ownership(async || {
+        Box::pin(self.with_ownership(async || {
             prepare().await?;
             self.emit_owned(event).await
-        })
-        .await
+        }))
+    }
+
+    /// Record an event from a callback that cannot wait for the write, such as a session reporting a
+    /// permission decision. A failure goes to `failed`. The write may still be waiting for the run's lease
+    /// when the step's own work is over, and a run that finishes gives the lease up, so a step calls
+    /// `settle_detached` before it ends: otherwise the record is refused as an obsolete write and lost
+    /// (#1815).
+    pub fn emit_detached(self: &Rc<Self>, event: impl Into<EventDraft>, failed: impl FnOnce(&OrreryError) + 'static) {
+        let (rc, event) = (self.clone(), event.into());
+        let write = Promise::start(async move {
+            if let Err(error) = caught(rc.emit(event)).await {
+                failed(&error);
+            }
+        });
+        let mut detached = self.detached.borrow_mut();
+        detached.retain(|write| !write.is_settled());
+        detached.push(write);
+    }
+
+    /// Wait until every record begun with `emit_detached` is written or has failed.
+    pub async fn settle_detached(&self) {
+        loop {
+            self.detached.borrow_mut().retain(|write| !write.is_settled());
+            let Some(write) = self.detached.borrow().last().cloned() else {
+                return;
+            };
+            write.await;
+        }
     }
 
     /// `emit` for a caller that already holds the lease through `with_ownership`: live answers and
     /// their standing write share one mutex.
-    pub async fn emit_owned(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
-        let mut input = event.into();
+    pub fn emit_owned(&self, event: impl Into<EventDraft>) -> LocalBoxFuture<'_, Result<OrreryEvent>> {
+        Box::pin(self.append(event.into()))
+    }
+
+    /// Vars that a step set to `undefined`. An event cannot say so, and a later process sees the earlier value
+    /// again; the steps and readers of this one do not, as in the TypeScript.
+    pub fn hide_vars(&self, names: &[String]) {
+        let mut hidden = self.hidden_vars.borrow_mut();
+        for name in names {
+            if hidden.iter().any(|(_, known)| known == name) {
+                continue;
+            }
+            let vars = &mut self.state.borrow_mut().run.vars;
+            let at = vars.shift_remove_full(name).map_or(vars.len(), |(at, ..)| at);
+            if !self.is_sensitive(name) {
+                self.public_projection.borrow_mut().run.vars.shift_remove(name);
+            }
+            hidden.push((at, name.clone()));
+        }
+    }
+
+    /// The run's vars with those that are `undefined` now, which hold `null` here, and the names of these. A child
+    /// run gets them so, and they hide its workflow's own.
+    pub fn vars_with_hidden(&self) -> (IndexMap<String, Json>, Vec<String>) {
+        let mut vars = self.state.borrow().run.vars.clone();
+        let hidden = self.hidden_vars.borrow();
+        for (at, name) in hidden.iter().rev() {
+            vars.shift_insert((*at).min(vars.len()), name.clone(), Json::Null);
+        }
+        (vars, hidden.iter().map(|(_, name)| name.clone()).collect())
+    }
+
+    async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
         // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
         // are structure (ids, field names), so only values are rewritten. A payload that cannot be
         // read back afterwards had a secret where the event has its structure: it is not written.
@@ -373,6 +452,11 @@ impl RunContext {
         };
         apply_event(&mut self.state.borrow_mut(), &private)?;
         apply_event(&mut self.public_projection.borrow_mut(), &event)?;
+        if let OrreryEventPayload::VarsSet(set) = &private.payload {
+            self.hidden_vars
+                .borrow_mut()
+                .retain(|(_, name)| !set.vars.contains_key(name));
+        }
         // A turn record is the evidence that a prompt may have been sent, and the prompt goes out
         // right after it: it must survive a crash or power loss first, or a lost record would let a
         // step that acted look as if it never had (#357). A store that cannot sync an exact event
@@ -399,6 +483,17 @@ impl RunContext {
             self.sync_work_items_owned().await?;
         }
         Ok(event)
+    }
+
+    /// Follow an event that something else appended under this context's lease, with the payload that only
+    /// the interpreter may see.
+    pub fn apply_published(&self, event: &OrreryEvent, payload: OrreryEventPayload) -> Result<()> {
+        let private = OrreryEvent {
+            payload,
+            ..event.clone()
+        };
+        apply_event(&mut self.state.borrow_mut(), &private)?;
+        apply_event(&mut self.public_projection.borrow_mut(), event)
     }
 
     /// Refresh the work item documents from this run's log. The documents are a cache of a

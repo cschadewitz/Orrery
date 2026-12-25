@@ -14,8 +14,10 @@ use super::*;
 use crate::github::read_client::GitHubPullRequestState;
 use crate::publish::git_publisher::{GitPublisher, GitPublisherOptions, spawn_git};
 use crate::testing::lanes::digest;
+#[cfg(unix)]
+use crate::testing::publishing::commit_file;
 use crate::testing::publishing::{
-    OUTBOX, PublishFixture, SpyGit, commit_file, commit_in, enrolled, memory_outbox, pull_request, push_intent,
+    OUTBOX, PublishFixture, SpyGit, commit_in, enrolled, memory_outbox, pull_request, push_intent,
 };
 
 use FeedbackReasonCode::*;
@@ -422,6 +424,9 @@ fn matches_protected_patterns_by_segment_case_insensitively() {
         ("a/b/orrery.config.json", "**/orrery.config.json", true),
         ("orrery.config.json", "**/orrery.config.json", true),
         ("not.github/x", ".github/**", false),
+        // Only letters that JavaScript joins count as the same: not a dotless i, nor a long s.
+        (".gıthub/x", ".github/**", false),
+        (".gitmoduleſ", ".gitmodules", false),
         ("src/a.ts", "src/*.ts", true),
         ("src/a/b.ts", "src/*.ts", false),
         // The rest is taken literally, and a pattern matches the whole path.

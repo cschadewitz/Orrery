@@ -38,7 +38,7 @@ impl TerminalStates {
         self.0.borrow().get(run_id).cloned()
     }
 
-    fn keep(&self, run_id: &str, state: RunState) {
+    pub(super) fn keep(&self, run_id: &str, state: RunState) {
         let mut states = self.0.borrow_mut();
         if states.len() >= TERMINAL_STATE_CACHE_SIZE {
             states.shift_remove_index(0);

@@ -3,11 +3,10 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, ErrorCode, JsonObject, Result};
+use orrery_base::{AbortSignal, Clock, ErrorCode, JsonObject, Result, system_clock};
 use orrery_js::json::{Value, json, to_value};
 use orrery_model::run::succeeded;
 use orrery_model::{
@@ -18,7 +17,6 @@ use orrery_run::fan_out::{FanOut, paused_by_children};
 use orrery_run::model::NodeValidation;
 use orrery_run::step::{ChildTarget, NodeExecutor, RunChildOptions, StepContext, StepOutcome};
 use orrery_store::{WorkItemClaim, owns_claim};
-use tokio::time::Instant;
 
 use super::{completed, origin_of, plan_of, plan_service, policy_of, set_vars, text_var, watch_plan};
 use crate::generated::{PlanDispatchNode, PlanDispatchNodeOnWaiting, PlanDispatchNodeScope};
@@ -148,15 +146,13 @@ impl Dispatch {
         // The scheduler offered this item, but `in-progress` only lands once `child.spawned` is projected,
         // asynchronously, after the ready set was computed. Two dispatchers over one plan therefore both see
         // it ready; the claim is what makes exactly one of them launch it.
-        let mut claim = WorkItemClaim::new(
-            item.id.clone(),
-            run_id.clone(),
-            item.slug.clone(),
-            ctx.clock().iso_now(),
-        );
-        claim.step_run_id = Some(ctx.step_id().to_owned());
-        let claims = &ctx.stores().claims;
-        let holder = ctx.run().with_ownership(async || claims.claim(claim).await).await?;
+        let claim = async || {
+            let (item_id, branch, now) = (item.id.clone(), item.slug.clone(), ctx.clock().iso_now());
+            let mut claim = WorkItemClaim::new(item_id, run_id.clone(), branch, now);
+            claim.step_run_id = Some(ctx.step_id().to_owned());
+            ctx.stores().claims.claim(claim).await
+        };
+        let holder = ctx.run().with_ownership(claim).await?;
         if !owns_claim(&holder, run_id, &item.slug) {
             self.claimed.borrow_mut().insert(item.id.clone(), holder.run_id.clone());
             ctx.logger().warn(
@@ -282,6 +278,13 @@ impl NodeExecutor for PlanDispatchExecutor {
     }
 
     async fn execute(&self, ctx: Rc<dyn StepContext>) -> Result<StepOutcome> {
+        self.execute_by(ctx, &*system_clock()).await
+    }
+}
+
+impl PlanDispatchExecutor {
+    /// `execute`, with `wall` for `Date.now()`. The limit of a wait counts by the wall clock and not by a timer.
+    pub async fn execute_by(&self, ctx: Rc<dyn StepContext>, wall: &dyn Clock) -> Result<StepOutcome> {
         let node: PlanDispatchNode = match parse_node(ctx.node()) {
             Ok(node) => node,
             Err(issues) => return Ok(invalid_node(&*ctx, &issues)),
@@ -306,8 +309,8 @@ impl NodeExecutor for PlanDispatchExecutor {
         let mut policy = policy_of(node.policy.as_ref());
         let concurrency = node.concurrency.unwrap_or(plan.policy.concurrency);
         policy.concurrency = node.concurrency.filter(|limit| *limit != 0).or(policy.concurrency);
-        let wait_for = u64::try_from(node.wait_timeout_ms).unwrap_or(0);
-        let deadline = (wait_for > 0).then(|| Instant::now() + Duration::from_millis(wait_for));
+        let wait_for = node.wait_timeout_ms;
+        let deadline = (wait_for > 0).then(|| wall.now().saturating_add(wait_for));
 
         let dispatch = Rc::new(Dispatch {
             fan: FanOut::new(concurrency.try_into().unwrap_or(0)),
@@ -425,7 +428,7 @@ impl NodeExecutor for PlanDispatchExecutor {
                 break;
             }
             let waits = node.on_waiting == PlanDispatchNodeOnWaiting::Wait;
-            if waits && deadline.is_none_or(|deadline| Instant::now() < deadline) {
+            if waits && deadline.is_none_or(|deadline| wall.now() < deadline) {
                 // One event per distinct reason, not one per poll: a day-long wait on an external dependency
                 // used to write thousands of identical `step.waiting` entries (#76).
                 let details = pending.iter().map(|(id, reason)| {

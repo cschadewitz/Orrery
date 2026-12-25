@@ -454,3 +454,75 @@ impl HookLaunchControl for Control {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// This process's cgroup on a host whose `/proc/self` has these two files.
+    fn own(cgroup: &str, mounts: &str) -> Result<HookCgroupPlace, String> {
+        own_hook_cgroup_from(|file| match file {
+            "/proc/self/cgroup" => Ok(cgroup.to_owned()),
+            "/proc/self/mountinfo" => Ok(mounts.to_owned()),
+            other => unreachable!("{other} is not read"),
+        })
+    }
+
+    fn mount_info(root: &str, point: &str) -> String {
+        format!("30 25 0:26 {root} {point} rw,nosuid,nodev,noexec,relatime shared:4 - cgroup2 cgroup2 rw,nsdelegate\n")
+    }
+
+    fn place(dir: &str, path: &str) -> HookCgroupPlace {
+        HookCgroupPlace {
+            dir: dir.to_owned(),
+            path: path.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_daemons_cgroup_is_found_under_the_unified_mount() {
+        assert_eq!(
+            own("0::/system.slice/orrery.service\n", &mount_info("/", "/sys/fs/cgroup")),
+            Ok(place(
+                "/sys/fs/cgroup/system.slice/orrery.service",
+                "/system.slice/orrery.service"
+            ))
+        );
+        // A hybrid host mounts it elsewhere; a bound subtree shows only part of the hierarchy.
+        assert_eq!(
+            own(
+                "1:cpu:/\n0::/user.slice/a.scope\n",
+                &mount_info("/user.slice", "/sys/fs/cgroup/unified")
+            ),
+            Ok(place("/sys/fs/cgroup/unified/a.scope", "/user.slice/a.scope"))
+        );
+    }
+
+    #[test]
+    fn a_cgroup_that_cannot_be_reached_is_refused_with_the_reason() {
+        let mount = "/sys/fs/cgroup";
+        for (cgroup, mounts, why) in [
+            // No unified hierarchy.
+            ("1:cpu:/\n", String::new(), "no cgroup v2"),
+            // A removed cgroup.
+            ("0::/gone (deleted)\n", mount_info("/", mount), "not usable"),
+            // No mount that reaches it.
+            ("0::/a/b\n", mount_info("/c", mount), "no cgroup2 file system"),
+        ] {
+            let refused = own(cgroup, &mounts).unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
+    }
+
+    #[test]
+    fn this_routes_ends_are_only_observed_and_say_why() {
+        let holder = HookHolder {
+            file: "/nowhere".to_owned(),
+            args: Vec::new(),
+        };
+        let route = hook_cgroup_containment(place("/nowhere", "/nowhere"), holder);
+        assert_eq!(route.kind(), HookContainmentKind::Cgroup);
+        assert_eq!(route.best(), HookCompletion::Observed);
+        assert_eq!(route.completion_reason(), Some(HOOK_CGROUP_OBSERVED_REASON));
+    }
+}

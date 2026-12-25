@@ -6,6 +6,7 @@ use std::rc::Rc;
 use bytes::Bytes;
 use http::HeaderMap;
 use http_body_util::BodyExt;
+use orrery_base::{Clock, Json};
 use orrery_core::features::{FeatureContext, OptIns};
 
 use super::http::HttpResponse;
@@ -70,7 +71,29 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)]) -> IncomingReq
     IncomingRequest::new(method, url, headers.iter().copied(), Some("127.0.0.1".to_owned()))
 }
 
+/// `Date.now` under Vitest's fake timers: it moves with the paused runtime.
+pub struct PausedClock {
+    from: i64,
+    since: tokio::time::Instant,
+}
+
+impl PausedClock {
+    pub fn at(start: &str) -> Self {
+        PausedClock {
+            from: orrery_js::date::parse(start).expect("a time"),
+            since: tokio::time::Instant::now(),
+        }
+    }
+}
+
+impl Clock for PausedClock {
+    fn now(&self) -> i64 {
+        self.from + i64::try_from(self.since.elapsed().as_millis()).unwrap()
+    }
+}
+
 /// A response, read whole.
+#[derive(Clone, Debug)]
 pub struct Reply {
     pub status: u16,
     pub headers: HeaderMap,
@@ -88,8 +111,45 @@ impl Reply {
         }
     }
 
+    /// What stands for the daemon's ordinary 404: no route answered.
+    pub fn not_found() -> Self {
+        Reply {
+            status: 404,
+            headers: HeaderMap::new(),
+            body: String::new(),
+        }
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).map(|value| value.to_str().unwrap())
+    }
+
+    pub fn cookies(&self) -> Vec<&str> {
+        let set = self.headers.get_all("set-cookie").iter();
+        set.map(|value| value.to_str().unwrap()).collect()
+    }
+
+    /// The first cookie set, as a browser sends it back.
+    pub fn cookie(&self) -> Option<String> {
+        self.cookies()
+            .first()
+            .and_then(|set| Some(set.split(';').next()?.to_owned()))
+    }
+
+    #[track_caller]
+    pub fn json(&self) -> Json {
+        orrery_js::json::parse(&self.body).expect("a JSON body")
+    }
+
+    /// The code of the error a refusal carries.
+    pub fn code(&self) -> Option<String> {
+        let body = orrery_js::json::parse(&self.body).ok()?;
+        Some(body.get("error")?.get("code")?.as_str()?.to_owned())
+    }
+
+    /// The status, and the code of the error a refusal carries.
+    pub fn refusal(&self) -> (u16, String) {
+        (self.status, self.code().unwrap_or_default())
     }
 }
 

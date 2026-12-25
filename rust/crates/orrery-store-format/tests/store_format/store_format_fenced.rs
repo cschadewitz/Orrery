@@ -4,7 +4,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use orrery_store::EntryKind;
+use orrery_base::Result;
+use orrery_store::{EntryKind, PosixPrivateCopy, PrivateCopyBackend};
 use orrery_store_format::store_format::{
     CarryoverSettled, STORE_FORMAT_EPOCH, StoreFormatMode, StoreFormatOptions, StoreFormatReason, StoreFormatStatus,
     enter_store_format, read_store_format,
@@ -187,6 +188,42 @@ fn refuses_publishing_nothing_when_a_copied_file_cannot_be_verified_private() {
         assert_eq!(read_store_format(&store.dir).await.unwrap(), None);
     });
     assert_eq!(store.contents(), before);
+    assert!(store.backups().is_empty());
+}
+
+/// `{ ...posixPrivateCopy, privateRoot: () => Promise.resolve(false) }`
+struct RootNotPrivate;
+
+#[async_trait::async_trait(?Send)]
+impl PrivateCopyBackend for RootNotPrivate {
+    async fn mkdir(&self, path: &str) -> Result<()> {
+        PosixPrivateCopy.mkdir(path).await
+    }
+
+    async fn private_root(&self, _path: &str) -> Result<bool> {
+        Ok(false)
+    }
+
+    async fn private_entry(&self, path: &str, kind: EntryKind) -> Result<bool> {
+        PosixPrivateCopy.private_entry(path, kind).await
+    }
+}
+
+/// The folder's mode is private, so only the backend's own answer can refuse it. On Windows that answer
+/// is the whole check.
+#[test]
+fn refuses_an_existing_backups_folder_the_backend_cannot_verify_private() {
+    let store = legacy();
+    fs::mkdir_mode(store.at(STORE_FORMAT_BACKUP_DIR), 0o700).unwrap();
+    let carry = Carry {
+        privacy: Rc::new(RootNotPrivate),
+        ..Carry::default()
+    };
+    local(async {
+        let (reason, _) = refusal(carry_forward(&store.dir, carry).await);
+        assert_eq!(reason, StoreFormatReason::BackupsUnsafe);
+        assert_eq!(read_store_format(&store.dir).await.unwrap(), None);
+    });
     assert!(store.backups().is_empty());
 }
 

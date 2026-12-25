@@ -241,6 +241,32 @@ fn a_session_that_is_not_admitted_starts_nothing() {
 }
 
 #[test]
+fn a_session_that_closes_before_it_is_admitted_ends_a_waiting_request_as_closed() {
+    local_paused(async {
+        let host = ScriptedHost::new(server);
+        let logger = Lines::new();
+        let (admitted, admit) = Promise::with_resolver();
+        let relay = McpRelay::new(McpRelayOptions {
+            admitted,
+            logger: logger.clone(),
+            ..options(host.clone(), &Rc::default())
+        });
+        let asked = {
+            let relay = relay.clone();
+            Promise::spawn(async move { call(&relay, "touch").await })
+        };
+        tokio::task::yield_now().await;
+        // As a session's teardown does it: nothing in between can let the request see the first alone.
+        admit.resolve(false);
+        let closed = Promise::spawn(relay.close());
+        assert_eq!(asked.await, failed("the session closed", "session-closed"));
+        closed.await;
+        assert!(logger.all().is_empty());
+        assert!(host.processes().is_empty());
+    });
+}
+
+#[test]
 fn passes_on_a_servers_error_bounded_and_redacted() {
     local_paused(async {
         let relay = McpRelay::new(options(ScriptedHost::new(server), &Rc::default()));

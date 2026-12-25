@@ -30,6 +30,8 @@ pub struct Script {
     pub principal: RefCell<Principal>,
     pub clock: Cell<i64>,
     pub draining: Cell<bool>,
+    /// Whether the caller is the dashboard's own page.
+    pub page: Cell<bool>,
     pub answered: RefCell<HashSet<String>>,
     pub fail: RefCell<HashMap<String, OrreryError>>,
     /// Run inside the next read, to move the caller's authority or the store mid-call.
@@ -96,6 +98,9 @@ impl DashboardCalls for Caller {
         let tab = invocation.coordinator_thread.as_ref();
         tab.map(|name| format!("session:{name}"))
     }
+    fn is_page(&self, _: &MethodContext) -> bool {
+        self.0.page.get()
+    }
 }
 
 pub struct Facade {
@@ -127,6 +132,7 @@ impl Facade {
             principal: RefCell::new(boot.principal),
             clock: Cell::new(0),
             draining: Cell::new(false),
+            page: Cell::new(false),
             answered: RefCell::default(),
             fail: RefCell::default(),
             during: RefCell::default(),
@@ -152,7 +158,7 @@ impl Facade {
             fleet: boot.fleet,
             started_at: date::parse("2026-10-04T09:00:00.000Z").unwrap(),
             read_only: false,
-            draining: Rc::new(move || draining.draining.get()),
+            draining: Rc::new(move || Ok(draining.draining.get())),
             calls: Rc::new(Caller(script.clone())),
             now: of(|script| script.clock.get(), date::parse(boot.at).unwrap()),
             monotonic_ms: Rc::new(move || monotonic.clock.get() as f64),

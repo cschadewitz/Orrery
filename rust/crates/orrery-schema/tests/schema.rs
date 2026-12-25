@@ -70,7 +70,7 @@ fn an_object_can_lose_and_gain_fields() {
         panic!("an object")
     };
     assert!(matches!(object.rest, Rest::Refused));
-    assert!(matches!(object.shape[0].1.node().checks[0].rule, Rule::MaxLength(3)));
+    assert!(matches!(object.shape[0].1.node().checks[0].rule, Rule::MaxLength(3.0)));
     assert!(item.is(&GRAPH.find("ItemSchema").unwrap()) && !item.is(&changed));
     let described = changed.to_json_schema(Io::Input);
     assert_eq!(described["properties"]["host"], described["properties"]["id"]);
@@ -103,7 +103,8 @@ fn a_function_without_rust_lets_nothing_through() {
 
 #[test]
 fn the_deepest_text_that_json_reads_fits_on_a_main_threads_stack() {
-    // A thread of a test has 2 MB, which is enough only in a release build. 8 MB is Linux's for the main one.
+    // A thread of a test has 2 MB, which is enough for the JSON only in a release build. 8 MB is Linux's for the
+    // main one.
     let read = || {
         let deep = GRAPH.find("DeepSchema").unwrap();
         let text = format!("{}{}", "[".repeat(json::MAX_DEPTH), "]".repeat(json::MAX_DEPTH));

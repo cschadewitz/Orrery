@@ -36,11 +36,14 @@ use orrery_auth::method::RunListScope;
 use orrery_base::{Clock, Result};
 use orrery_run::orchestrator::OrchestratorControl;
 
-pub use inputs::presentation_revision;
+pub use inputs::{ListedDecision, presentation_revision};
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
 
+pub(crate) use facts::filled;
+pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
+use crate::eval_trials::EvalTrials;
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
 
@@ -55,6 +58,8 @@ pub struct ReadModel {
     pub(crate) clock: Rc<dyn Clock>,
     /// Outlives a call: it holds what each run's log said up to a sequence number, which never changes.
     usage: RunUsageReader,
+    /// Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too.
+    trials: Rc<EvalTrials>,
 }
 
 impl ReadModel {
@@ -68,7 +73,12 @@ impl ReadModel {
             Box::pin(async move { events.stores().events.read_range(&run_id, range).await })
         }));
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
-        ReadModel { orc, clock, usage }
+        ReadModel {
+            orc,
+            clock,
+            usage,
+            trials: Rc::default(),
+        }
     }
 
     fn pass(&self) -> Pass<'_> {
@@ -90,7 +100,7 @@ async fn visible_ids(ids: Vec<String>, scope: Option<&ListScope>) -> Result<Vec<
 }
 
 /// `rows.slice(offset, offset + limit)`.
-fn page<T>(rows: &[T], offset: i64, limit: i64) -> &[T] {
+pub(crate) fn page<T>(rows: &[T], offset: i64, limit: i64) -> &[T] {
     let at = |index: i64| usize::try_from(index).unwrap_or(0).min(rows.len());
     let start = at(offset);
     &rows[start..at(offset.saturating_add(limit)).max(start)]

@@ -26,6 +26,14 @@ impl FetchError {
             source: Some(source.into()),
         }
     }
+
+    /// The body stopped short because of `source`. The answer itself had come.
+    pub fn terminated(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        FetchError {
+            message: "terminated",
+            source: Some(source.into()),
+        }
+    }
 }
 
 impl fmt::Display for FetchError {
@@ -64,6 +72,9 @@ pub struct Request {
     pub url: Url,
     pub method: String,
     pub headers: Headers,
+    /// Not `fetch` but a request of `node:https` with `agent: false`: these headers and none that `fetch`
+    /// adds, a connection of its own to the host itself, and the answer as it came, `3xx` and coded included.
+    pub exact_headers: bool,
     pub body: Option<Bytes>,
     pub redirect: Redirect,
     pub signal: AbortSignal,
@@ -75,6 +86,7 @@ impl Request {
             url,
             method: method.into(),
             headers: Headers::new(),
+            exact_headers: false,
             body: None,
             redirect: Redirect::default(),
             signal: AbortSignal::never(),
@@ -88,6 +100,12 @@ impl Request {
     #[must_use]
     pub fn header(mut self, name: &str, value: impl AsRef<str>) -> Self {
         self.headers.set(name, value);
+        self
+    }
+
+    #[must_use]
+    pub fn exact_headers(mut self) -> Self {
+        self.exact_headers = true;
         self
     }
 

@@ -28,16 +28,18 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_base::child_process::StdinDestroyed;
+use orrery_base::node_error::stream_error;
+use orrery_base::{ErrorCode, OrreryError, Result, timer_delay};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::AbortHandle;
 
-use crate::codex_protocol::v0_171_0;
-use crate::codex_protocol::v0_171_0::types::{ClientInfo, InitializeCapabilities, InitializeParams};
+use crate::codex_protocol::v0_180_0;
+use crate::codex_protocol::v0_180_0::types::{ClientInfo, InitializeCapabilities, InitializeParams};
 use crate::json;
-use crate::start::start;
+use crate::start::{microtask, start};
 
 /// The methods of one pinned Codex version.
 #[derive(Debug)]
@@ -53,12 +55,12 @@ pub struct CodexPinnedProtocol {
 
 /// The protocol of each Codex version Orrery is pinned to.
 pub const CODEX_APP_SERVER_PINNED: &[CodexPinnedProtocol] = &[CodexPinnedProtocol {
-    version: v0_171_0::manifest::CODEX_PROTOCOL_VERSION,
-    client_requests: v0_171_0::manifest::CLIENT_REQUEST_METHODS,
-    experimental_client_requests: v0_171_0::experimental::EXPERIMENTAL_CLIENT_REQUEST_METHODS,
-    client_notifications: v0_171_0::manifest::CLIENT_NOTIFICATION_METHODS,
-    server_requests: v0_171_0::manifest::SERVER_REQUEST_METHODS,
-    server_notifications: v0_171_0::manifest::SERVER_NOTIFICATION_METHODS,
+    version: v0_180_0::manifest::CODEX_PROTOCOL_VERSION,
+    client_requests: v0_180_0::manifest::CLIENT_REQUEST_METHODS,
+    experimental_client_requests: v0_180_0::experimental::EXPERIMENTAL_CLIENT_REQUEST_METHODS,
+    client_notifications: v0_180_0::manifest::CLIENT_NOTIFICATION_METHODS,
+    server_requests: v0_180_0::manifest::SERVER_REQUEST_METHODS,
+    server_notifications: v0_180_0::manifest::SERVER_NOTIFICATION_METHODS,
 }];
 
 /// Codex's "server overloaded" error: the request was not taken and may be sent again.
@@ -167,6 +169,11 @@ async fn write_lines(
             stdin.flush().await
         };
         if let Err(error) = written.await {
+            // Codex has exited. Node reports no error for this, and what Codex wrote before is still
+            // to be read: the end of its output closes the transport.
+            if StdinDestroyed::is(&error) {
+                return;
+            }
             if let Some(transport) = transport.upgrade() {
                 transport.finish(Some(&stream_error("write", &error)));
             }
@@ -188,16 +195,6 @@ async fn read_lines(mut stdout: impl AsyncRead + Unpin, transport: Rc<StdioLines
         }
         // What this chunk woke runs before the next one is read, as Node runs its callbacks.
         tokio::task::yield_now().await;
-    }
-}
-
-/// The error a Node stream reports for a failed read or write.
-fn stream_error(call: &str, error: &std::io::Error) -> OrreryError {
-    use std::io::ErrorKind;
-    match error.kind() {
-        ErrorKind::BrokenPipe => OrreryError::plain(format!("{call} EPIPE")),
-        ErrorKind::ConnectionReset => OrreryError::plain(format!("{call} ECONNRESET")),
-        _ => OrreryError::plain(error.to_string()),
     }
 }
 
@@ -540,7 +537,7 @@ impl Connection {
         let timer = orrery_base::spawn({
             let connection = Rc::downgrade(self);
             async move {
-                tokio::time::sleep(Duration::from_millis(timeout_ms)).await;
+                tokio::time::sleep(timer_delay(timeout_ms)).await;
                 let Some(connection) = connection.upgrade() else { return };
                 let Some(waiting) = connection.pending.borrow_mut().shift_remove(&id) else {
                     return;
@@ -617,7 +614,10 @@ impl Connection {
         };
         let own = json::safe_integer(Some(&id));
         let Some((own, method)) = own.and_then(|id| Some((id, self.pending.borrow().get(&id)?.method.clone()))) else {
-            return self.close_on_protocol_error(&format!("an answer to request {id}, which is not pending"));
+            return self.close_on_protocol_error(&format!(
+                "an answer to request {}, which is not pending",
+                json::stringify(&id)
+            ));
         };
         let (result, error) = (message.remove("result"), message.remove("error"));
         let answer = match (result, error) {
@@ -650,11 +650,16 @@ impl Connection {
                 JSONRPC_METHOD_NOT_FOUND,
                 format!("Orrery does not handle {method}"),
             )),
-            Some(handler) => handler(method.clone(), params, id.clone()).await.map_err(|error| {
-                CodexRpcError::of(&error).cloned().unwrap_or_else(|| {
-                    CodexRpcError::new(JSONRPC_INTERNAL_ERROR, format!("Orrery could not answer {method}"))
+            Some(handler) => {
+                let answered = handler(method.clone(), params, id.clone()).await;
+                // The lines that came with the ask count first: one may end the turn, or the connection.
+                microtask().await;
+                answered.map_err(|error| {
+                    CodexRpcError::of(&error).cloned().unwrap_or_else(|| {
+                        CodexRpcError::new(JSONRPC_INTERNAL_ERROR, format!("Orrery could not answer {method}"))
+                    })
                 })
-            }),
+            }
         };
         let has_ended = || self.closed_with.borrow().is_some();
         if has_ended() {
@@ -756,7 +761,7 @@ pub struct CodexAppServerHandshake {
 /// The name Orrery gives Codex as its client; the server's `userAgent` begins with it.
 pub const CODEX_CLIENT_NAME: &str = "orrery";
 
-/// The Codex version in an `initialize` answer's `userAgent` (`orrery/0.171.0 (…)`), or `None`.
+/// The Codex version in an `initialize` answer's `userAgent` (`orrery/0.180.0 (…)`), or `None`.
 pub fn codex_version_from_user_agent(user_agent: &str) -> Option<&str> {
     let rest = user_agent.strip_prefix(CODEX_CLIENT_NAME)?.strip_prefix('/')?;
     let version = rest.split(' ').next()?;

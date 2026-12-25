@@ -1,5 +1,8 @@
 //! packages/store/test, one module for each file.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 #[macro_use]
 #[path = "../conformance/mod.rs"]
 mod conformance;
@@ -13,6 +16,7 @@ mod binary_artifacts;
 mod claim_store;
 mod continuation_locator;
 mod coordinator_store;
+mod damaged_files;
 mod document_store_batching;
 mod document_store_cas;
 mod document_store_commit_outcome;
@@ -27,6 +31,9 @@ mod event_range;
 mod feedback_binding_store;
 mod feedback_dispatch;
 mod feedback_lane_store;
+mod hook_interpreter;
+mod hook_journal;
+mod hook_trust_store;
 mod inboxes;
 mod intake_journal_conformance;
 mod intake_payloads;
@@ -39,8 +46,13 @@ mod old_store;
 mod plan_store;
 mod private_observation;
 mod protected_event_store;
+mod protected_execution_store;
+mod protected_fixture;
 mod protected_history;
 mod protected_payloads;
+mod protected_read_cache;
+mod protected_replay_batch;
+mod protected_replay_diagnostics;
 mod redaction;
 mod refusal;
 mod store_conformance;
@@ -48,6 +60,8 @@ mod store_writers;
 mod stores;
 mod support;
 mod tool_telemetry_store;
+#[cfg(windows)]
+mod tool_telemetry_windows;
 mod ui_view_store;
 mod user_memory_home;
 mod whole_store;

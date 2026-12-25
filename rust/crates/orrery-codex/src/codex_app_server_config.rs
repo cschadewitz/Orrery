@@ -29,16 +29,15 @@
 //! directory and sidecars), checked against the sandbox the thread came back with
 //! ([`codex_writable_roots_problem`]).
 
-use std::io;
-
 use orrery_base::{ErrorCode, OrreryError, Result, json, node_path};
 use orrery_guards::codex_hook_list::{CODEX_HOOK_KEY, codex_hook_list_problem};
+use orrery_sys::fs::sync;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::json::{nullable_string, quote, text};
 
-/// The only policy Codex 0.171.0 still supports that asks before acting outside the sandbox.
+/// The only policy Codex 0.180.0 still supports that asks before acting outside the sandbox.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum CodexApprovalPolicy {
     #[serde(rename = "on-request")]
@@ -198,7 +197,7 @@ fn describe_layer(kind: CodexConfigLayerType, name: &Value) -> String {
     }
 }
 
-/// The values Codex 0.171.0 defines for each setting Orrery checks. Only these are ever repeated
+/// The values Codex 0.180.0 defines for each setting Orrery checks. Only these are ever repeated
 /// in an error or its details; anything else (a granular policy object, a value from a newer
 /// Codex, a stray string) is summarized, so no raw config value leaves the check.
 fn known_values(setting: &str) -> &'static [&'static str] {
@@ -326,7 +325,7 @@ fn read_layer(layer: &Value) -> Option<Layer<'_>> {
     Some(Layer {
         name,
         kind: CodexConfigLayerType::of(name)?,
-        // Codex 0.171.0 leaves `disabledReason` out for a layer in force, though its type says null.
+        // Codex 0.180.0 leaves `disabledReason` out for a layer in force, though its type says null.
         enabled: nullable_string(layer.get("disabledReason"))?.is_none(),
         config: match layer.get("config") {
             None | Some(Value::Null) => None,
@@ -587,14 +586,13 @@ fn resolved_path(p: &str) -> Option<String> {
     let mut missing: Vec<String> = Vec::new();
     let mut at = node_path::resolve(&[p]);
     loop {
-        match std::fs::canonicalize(&at) {
+        match sync::realpath(&at) {
             Ok(real) => {
-                // A name that is not UTF-8 is told apart from no other, so nothing can be said of it.
-                let mut parts = vec![real.to_str()?.to_owned()];
+                let mut parts = vec![real];
                 parts.extend(missing.into_iter().rev());
                 return Some(node_path::join(&parts.iter().map(String::as_str).collect::<Vec<_>>()));
             }
-            Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {
+            Err(error) if error.is("ENOENT") || error.is("ENOTDIR") => {
                 let parent = node_path::dirname(&at).to_owned();
                 if parent == at {
                     return None;

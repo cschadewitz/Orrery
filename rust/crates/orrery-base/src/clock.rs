@@ -15,13 +15,10 @@ pub trait Clock {
     }
 }
 
-/// `new Date(ms).toISOString()` for a time in years 0 to 9999.
+/// `new Date(ms).toISOString()`. A time no `Date` reaches (past the year 275760), where JavaScript
+/// throws, is the furthest one it does.
 pub fn iso_from_ms(ms: i64) -> String {
-    match jiff::Timestamp::from_millisecond(ms) {
-        Ok(at) => at.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string(),
-        // Out of range throws in JavaScript. No clock gives such a time.
-        Err(_) => "Invalid Date".to_owned(),
-    }
+    orrery_js::date::to_iso_string(ms)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -87,5 +84,9 @@ mod tests {
         assert_eq!(clock.iso_now(), "2026-01-01T00:00:01.005Z");
         assert_eq!(iso_from_ms(0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_from_ms(-1), "1969-12-31T23:59:59.999Z");
+        assert_eq!(iso_from_ms(253_402_300_799_999), "9999-12-31T23:59:59.999Z");
+        assert_eq!(iso_from_ms(253_402_300_800_000), "+010000-01-01T00:00:00.000Z");
+        assert_eq!(iso_from_ms(-62_167_219_200_001), "-000001-12-31T23:59:59.999Z");
+        assert_eq!(iso_from_ms(i64::MAX), "+275760-09-13T00:00:00.000Z");
     }
 }

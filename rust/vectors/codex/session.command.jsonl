@@ -1,0 +1,12 @@
+{"case":"a person's allow","input":{"decision":"ask:allow_once"},"output":{"authority":"allowed","grantable":false}}
+{"case":"a config rule","input":{"decision":"allow","rule":{"basis":"rule","layer":"config"}},"output":{"authority":"allowed","grantable":true}}
+{"case":"a sidecar rule","input":{"decision":"allow","rule":{"basis":"rule","layer":"sidecar"}},"output":{"authority":"allowed","grantable":true}}
+{"case":"a default rule","input":{"decision":"allow","rule":{"basis":"rule","layer":"default"}},"output":{"authority":"implicit-allow","grantable":true}}
+{"case":"a rule of no layer","input":{"decision":"allow","rule":{"basis":"rule"}},"output":{"authority":"implicit-allow","grantable":true}}
+{"case":"a judged rule","input":{"decision":"allow","rule":{"basis":"rule","layer":"config","judge":{"verdict":"allow"}}},"output":{"authority":"implicit-allow","grantable":true}}
+{"case":"the fallthrough","input":{"decision":"allow","rule":{"basis":"default"}},"output":{"authority":"implicit-allow","grantable":true}}
+{"case":"no rule","input":{"decision":"allow"},"output":{"authority":"implicit-allow","grantable":true}}
+{"case":"a deny","input":{"decision":"deny","rule":{"basis":"rule","layer":"config"}},"output":{"authority":"refused","grantable":false}}
+{"case":"nobody to ask","input":{"decision":"ask:no-answerer"},"output":{"authority":"refused","grantable":true}}
+{"case":"a cancelled ask","input":{"decision":"ask:cancelled"},"output":{"authority":"refused","grantable":false}}
+{"case":"a person's always","input":{"decision":"ask:allow_always"},"output":{"authority":"refused","grantable":false}}

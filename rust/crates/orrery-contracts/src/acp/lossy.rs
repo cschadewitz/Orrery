@@ -37,11 +37,21 @@ pub(super) fn flag<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 
 /// A flag the TypeScript only tests for truth.
 pub(super) fn truthy<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(match Value::deserialize(d)? {
+    Ok(is_truthy(&Value::deserialize(d)?))
+}
+
+/// `Boolean(value)`.
+pub(super) fn is_truthy(value: &Value) -> bool {
+    match value {
         Value::Null => false,
-        Value::Bool(flag) => flag,
+        Value::Bool(flag) => *flag,
         Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
         Value::String(text) => !text.is_empty(),
         Value::Array(_) | Value::Object(_) => true,
-    })
+    }
+}
+
+/// A text the TypeScript never checks: empty when the agent sent none, or something else.
+pub(super) fn text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(opt(d)?.unwrap_or_default())
 }

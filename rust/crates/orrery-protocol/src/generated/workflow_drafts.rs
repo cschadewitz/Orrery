@@ -267,7 +267,6 @@ pub struct WorkflowDraftView {
         deserialize_with = "orrery_schema::types::present"
     )]
     pub document: Option<Value>,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
     pub issues: Vec<DraftIssue>,
     /// Text or layout differ from the base.
@@ -1471,101 +1470,101 @@ pub struct NewWorkflowDraftSummaryOwner {
 }
 
 /// `workflowId`
-pub static WORKFLOW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2240);
+pub static WORKFLOW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2284);
 /// `nodeId`
-pub static NODE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
+pub static NODE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2285);
 /// `revision`
-pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
+pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2286);
 /// `DraftGraphStepSchema`
-pub static DRAFT_GRAPH_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+pub static DRAFT_GRAPH_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2288);
 /// `DraftGraphPathSchema`
-pub static DRAFT_GRAPH_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2245);
+pub static DRAFT_GRAPH_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2289);
 /// `NodeBodySchema`
-pub static NODE_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2246);
+pub static NODE_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2290);
 /// `graph`
-pub static GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2247);
+pub static GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2291);
 /// `edgeIndex`
-pub static EDGE_INDEX_SCHEMA: Schema = Schema::at(&super::GRAPH, 2248);
+pub static EDGE_INDEX_SCHEMA: Schema = Schema::at(&super::GRAPH, 2292);
 /// `expression`
-pub static EXPRESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+pub static EXPRESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2293);
 /// `coordinate`
-pub static COORDINATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
+pub static COORDINATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2294);
 /// `draftCapabilityId`
-pub static DRAFT_CAPABILITY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
+pub static DRAFT_CAPABILITY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2295);
 /// `draftCapabilityIds`
-pub static DRAFT_CAPABILITY_IDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+pub static DRAFT_CAPABILITY_IDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2296);
 /// `DraftCapabilitySelectionSchema`
-pub static DRAFT_CAPABILITY_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2254);
+pub static DRAFT_CAPABILITY_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2298);
 /// `DraftCapabilityScopeSchema`
-pub static DRAFT_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2256);
+pub static DRAFT_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2300);
 /// `DraftOperationSchema`
-pub static DRAFT_OPERATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2309);
+pub static DRAFT_OPERATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
 /// `DraftLayoutSchema`
-pub static DRAFT_LAYOUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2313);
+pub static DRAFT_LAYOUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2357);
 /// `DraftIssueSchema`
-pub static DRAFT_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2315);
+pub static DRAFT_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2359);
 /// `WorkflowDraftViewSchema`
-pub static WORKFLOW_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2324);
+pub static WORKFLOW_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2368);
 /// `target`
-pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2325);
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2369);
 /// `mutation`
-pub static MUTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
+pub static MUTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2370);
 /// `WorkflowDraftGetResultSchema`
-pub static WORKFLOW_DRAFT_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
+pub static WORKFLOW_DRAFT_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2372);
 /// `WorkflowDraftReviewSchema`
-pub static WORKFLOW_DRAFT_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
+pub static WORKFLOW_DRAFT_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2378);
 /// `WorkflowDraftPublishResultSchema`
-pub static WORKFLOW_DRAFT_PUBLISH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2335);
+pub static WORKFLOW_DRAFT_PUBLISH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2379);
 /// `WorkflowCreateTargetSchema`
-pub static WORKFLOW_CREATE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
+pub static WORKFLOW_CREATE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2380);
 /// `starterTemplateId`
-pub static STARTER_TEMPLATE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2337);
+pub static STARTER_TEMPLATE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2381);
 /// `StarterTemplateSchema`
-pub static STARTER_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2339);
+pub static STARTER_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2383);
 /// `WorkflowCreateSourceSchema`
-pub static WORKFLOW_CREATE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
+pub static WORKFLOW_CREATE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2392);
 /// `WorkflowDraftCreateParamsSchema`
-pub static WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2351);
+pub static WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2395);
 /// `NewWorkflowDraftSummarySchema`
-pub static NEW_WORKFLOW_DRAFT_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2352);
+pub static NEW_WORKFLOW_DRAFT_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2396);
 /// `WorkflowDraftListNewResultSchema`
-pub static WORKFLOW_DRAFT_LIST_NEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2355);
+pub static WORKFLOW_DRAFT_LIST_NEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2399);
 /// `WorkflowDeleteParamsSchema`
-pub static WORKFLOW_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2358);
+pub static WORKFLOW_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2402);
 /// `WorkflowDeleteResultSchema`
-pub static WORKFLOW_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2360);
+pub static WORKFLOW_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2404);
 /// `WorkflowRenameParamsSchema`
-pub static WORKFLOW_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2361);
+pub static WORKFLOW_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2405);
 /// `WorkflowRenameResultSchema`
-pub static WORKFLOW_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2362);
+pub static WORKFLOW_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2406);
 /// `WORKFLOW_DRAFT_METHOD_CONTRACTS`
 pub static WORKFLOW_DRAFT_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("workflowDrafts.get/params", &super::GRAPH, 2325),
-    ("workflowDrafts.get/result", &super::GRAPH, 2328),
-    ("workflowDrafts.open/params", &super::GRAPH, 2325),
-    ("workflowDrafts.open/result", &super::GRAPH, 2324),
-    ("workflowDrafts.apply/params", &super::GRAPH, 2364),
-    ("workflowDrafts.apply/result", &super::GRAPH, 2324),
-    ("workflowDrafts.undo/params", &super::GRAPH, 2326),
-    ("workflowDrafts.undo/result", &super::GRAPH, 2324),
-    ("workflowDrafts.redo/params", &super::GRAPH, 2326),
-    ("workflowDrafts.redo/result", &super::GRAPH, 2324),
-    ("workflowDrafts.review/params", &super::GRAPH, 2326),
-    ("workflowDrafts.review/result", &super::GRAPH, 2334),
-    ("workflowDrafts.publish/params", &super::GRAPH, 2365),
-    ("workflowDrafts.publish/result", &super::GRAPH, 2335),
-    ("workflowDrafts.discard/params", &super::GRAPH, 2326),
-    ("workflowDrafts.discard/result", &super::GRAPH, 2366),
-    ("workflowDrafts.create/params", &super::GRAPH, 2351),
-    ("workflowDrafts.create/result", &super::GRAPH, 2324),
-    ("workflowDrafts.listNew/params", &super::GRAPH, 2367),
-    ("workflowDrafts.listNew/result", &super::GRAPH, 2355),
-    ("workflowDrafts.dryRun/params", &super::GRAPH, 1663),
-    ("workflowDrafts.dryRun/result", &super::GRAPH, 1665),
-    ("workflowDrafts.deleteWorkflow/params", &super::GRAPH, 2358),
-    ("workflowDrafts.deleteWorkflow/result", &super::GRAPH, 2360),
-    ("workflowDrafts.renameWorkflow/params", &super::GRAPH, 2361),
-    ("workflowDrafts.renameWorkflow/result", &super::GRAPH, 2362),
+    ("workflowDrafts.get/params", &super::GRAPH, 2369),
+    ("workflowDrafts.get/result", &super::GRAPH, 2372),
+    ("workflowDrafts.open/params", &super::GRAPH, 2369),
+    ("workflowDrafts.open/result", &super::GRAPH, 2368),
+    ("workflowDrafts.apply/params", &super::GRAPH, 2408),
+    ("workflowDrafts.apply/result", &super::GRAPH, 2368),
+    ("workflowDrafts.undo/params", &super::GRAPH, 2370),
+    ("workflowDrafts.undo/result", &super::GRAPH, 2368),
+    ("workflowDrafts.redo/params", &super::GRAPH, 2370),
+    ("workflowDrafts.redo/result", &super::GRAPH, 2368),
+    ("workflowDrafts.review/params", &super::GRAPH, 2370),
+    ("workflowDrafts.review/result", &super::GRAPH, 2378),
+    ("workflowDrafts.publish/params", &super::GRAPH, 2409),
+    ("workflowDrafts.publish/result", &super::GRAPH, 2379),
+    ("workflowDrafts.discard/params", &super::GRAPH, 2370),
+    ("workflowDrafts.discard/result", &super::GRAPH, 2410),
+    ("workflowDrafts.create/params", &super::GRAPH, 2395),
+    ("workflowDrafts.create/result", &super::GRAPH, 2368),
+    ("workflowDrafts.listNew/params", &super::GRAPH, 2411),
+    ("workflowDrafts.listNew/result", &super::GRAPH, 2399),
+    ("workflowDrafts.dryRun/params", &super::GRAPH, 1671),
+    ("workflowDrafts.dryRun/result", &super::GRAPH, 1673),
+    ("workflowDrafts.deleteWorkflow/params", &super::GRAPH, 2402),
+    ("workflowDrafts.deleteWorkflow/result", &super::GRAPH, 2404),
+    ("workflowDrafts.renameWorkflow/params", &super::GRAPH, 2405),
+    ("workflowDrafts.renameWorkflow/result", &super::GRAPH, 2406),
 ]);
 orrery_schema::parsed!(DraftGraphStep, DRAFT_GRAPH_STEP_SCHEMA);
 orrery_schema::parsed!(DraftCapabilitySelection, DRAFT_CAPABILITY_SELECTION_SCHEMA);

@@ -10,14 +10,28 @@ pub struct TempWorkspace {
     _dir: TempDir,
 }
 
+/// The path without links, as Node writes it: Windows puts `\\?\` in front, after which it takes no `/` for a
+/// separator.
+pub fn real_path(path: impl AsRef<Path>) -> PathBuf {
+    let real = path.as_ref().canonicalize().expect("its real path");
+    let short = real.to_str().and_then(|path| path.strip_prefix(r"\\?\"));
+    short.map_or_else(|| real.clone(), PathBuf::from)
+}
+
 impl TempWorkspace {
     pub fn new() -> Self {
+        Self::within(std::env::temp_dir())
+    }
+
+    /// One in this directory, for a test that needs more of its parents than the system's directory
+    /// for temporary files gives: on Windows other accounts may be able to write to that one.
+    pub fn within(parent: impl AsRef<Path>) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("orrery-test-")
-            .tempdir()
+            .tempdir_in(parent)
             .expect("a temporary directory");
         TempWorkspace {
-            path: dir.path().canonicalize().expect("its real path"),
+            path: real_path(dir.path()),
             _dir: dir,
         }
     }
@@ -33,8 +47,9 @@ impl TempWorkspace {
         &self.path
     }
 
+    /// With the system's separators, as Node's `join` gives it.
     pub fn join(&self, relative: &str) -> PathBuf {
-        self.path.join(relative)
+        self.path.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR))
     }
 
     /// Write a file, and make the directories it is in.
@@ -74,7 +89,7 @@ impl TempWorkspace {
         fs::read_to_string(self.join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
     }
 
-    /// Every file and directory below `relative`, sorted, as paths from it.
+    /// Every file and directory below `relative`, sorted, as paths from it, with `/`.
     pub fn list(&self, relative: &str) -> Vec<String> {
         let root = self.join(relative);
         let mut found = Vec::new();
@@ -88,7 +103,7 @@ impl TempWorkspace {
                         .strip_prefix(&root)
                         .expect("below the root")
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
                 );
                 if entry.file_type().expect("its type").is_dir() {
                     open.push(entry.path());

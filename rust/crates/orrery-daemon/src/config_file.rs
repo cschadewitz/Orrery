@@ -1,8 +1,6 @@
 //! The workspace's configuration file: finding it, reading it, and what an agent may not touch
 //! beside it, from packages/cli/src/bootstrap.ts.
 
-use std::path::Path;
-
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path as path};
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_core::features::{experimental_opt_ins, set_process_opt_ins};
@@ -44,8 +42,8 @@ pub async fn load_config(
     app_version: &str,
 ) -> Result<LoadedConfig> {
     let config_path_dir = config_path.map(|file| path::dirname(&path::resolve(&[file])).to_owned());
-    let mut starts = vec![Path::new(cwd)];
-    starts.extend(config_path_dir.as_deref().map(Path::new));
+    let mut starts = vec![cwd];
+    starts.extend(config_path_dir.as_deref());
     assert_no_unowned_typed_workspace(&starts)?;
     let file = match config_path {
         Some(file) => Some(file.to_owned()),
@@ -71,8 +69,11 @@ pub async fn load_config(
     adopt_store_dir(&mut loaded, update, app_version).await?;
     update.enter(&loaded.config_dir, &loaded.store_dir()).await?;
     // The daemon runs with the experimental features its workspace turned on (#1225): `experimental:`
-    // waits for a restart.
-    set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
+    // waits for a restart. It keeps them when the file is gone for a moment, as during a checkout: a
+    // running daemon reads its configuration again to check a trigger's profile.
+    if loaded.config_file.is_some() {
+        set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
+    }
     Ok(loaded)
 }
 
@@ -281,18 +282,26 @@ mod tests {
 
     #[test]
     fn protects_every_name_a_config_could_have() {
-        let paths = orrery_protected_paths("/w", ".orrery", Some("/elsewhere/c.yaml"));
+        // On Windows below the drive that the tests run on.
+        let here = |text: &str| path::resolve(&[text]);
+        let paths = orrery_protected_paths(&here("/w"), ".orrery", Some(&here("/elsewhere/c.yaml")));
         for name in [
             "/w/orrery.config.yaml",
             "/w/orca.config.json", // rename-keep: names from before the rename
             "/elsewhere/c.yaml",
             "/w/.orrery",
         ] {
-            assert!(paths.read_only.iter().any(|path| path == name), "{name}");
+            assert!(paths.read_only.contains(&here(name)), "{name}");
         }
-        assert_eq!(paths.no_access[..2], ["/w/auth", "/w/.orrery/private-execution"]);
-        assert_eq!(paths.agent_areas.unwrap(), ["/w/.orrery/work", "/w/.orrery/program"]);
-        let outside = orrery_protected_paths("/w", "/store", None);
-        assert_eq!(outside.read_only.last().unwrap(), "/store");
+        assert_eq!(
+            paths.no_access[..2],
+            ["/w/auth", "/w/.orrery/private-execution"].map(here)
+        );
+        assert_eq!(
+            paths.agent_areas.unwrap(),
+            ["/w/.orrery/work", "/w/.orrery/program"].map(here)
+        );
+        let outside = orrery_protected_paths(&here("/w"), &here("/store"), None);
+        assert_eq!(*outside.read_only.last().unwrap(), here("/store"));
     }
 }

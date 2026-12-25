@@ -1,27 +1,32 @@
 [[source]]
 ts = "packages/cli/src/feedback-intake.ts"
-state = "todo"
+state = "ported"
 blob = "b89ddd1d0219a362955b5df28eba17f3b2fd4a35"
+rust = ["rust/crates/orrery-triggers/src/feedback_intake.rs"]
 
 [[source]]
 ts = "packages/cli/src/feedback-pipeline.ts"
-state = "todo"
+state = "ported"
 blob = "6d671ea159f3cee0da2472329c40a483344e0e58"
+rust = ["rust/crates/orrery-triggers/src/feedback_pipeline.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/stages.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/publishing.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/node_source.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/start.rs", "rust/crates/orrery-triggers/src/feedback_files.rs"]
 
 [[source]]
 ts = "packages/cli/src/feedback-profile.ts"
-state = "todo"
+state = "ported"
 blob = "71c2d4bded2d031c59ae1d137eb975b5cda707d4"
+rust = ["rust/crates/orrery-triggers/src/feedback_profile.rs"]
 
 [[source]]
 ts = "packages/cli/src/feedback-reads.ts"
-state = "todo"
+state = "ported"
 blob = "d70b96604599c59fe1955522366069122447aec4"
+rust = ["rust/crates/orrery-triggers/src/feedback_reads.rs"]
 
 [[source]]
 ts = "packages/cli/src/feedback-sealed-verify.ts"
-state = "todo"
+state = "ported"
 blob = "fd58ec18914cc8eacbf734f9302279f1b78b3071"
+rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify.rs"]
 
 [[source]]
 ts = "packages/core/src/model/feedback-triggers.ts"
@@ -31,48 +36,57 @@ rust = ["rust/crates/orrery-model/src/feedback_triggers.rs"]
 
 [[source]]
 ts = "packages/daemon/src/intake-model.ts"
-state = "todo"
+state = "ported"
 blob = "aa0908985ae0df930b2282a807ca4cd011860b13"
+rust = ["rust/crates/orrery-triggers/src/intake_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers-control.ts"
-state = "todo"
+state = "ported"
 blob = "c8564d5296da3d9092f6c1788c2e7de61d73815f"
+rust = ["rust/crates/orrery-triggers/src/triggers_control.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers-model.ts"
-state = "todo"
+state = "ported"
 blob = "5637cb888920397efcc45a0dd19c6797c3ab9dc8"
+rust = ["rust/crates/orrery-triggers/src/triggers_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers/trigger-admission.ts"
-state = "todo"
+state = "ported"
 blob = "9f2969ca9d7de7a13aecf23463b9794e28912a14"
+rust = ["rust/crates/orrery-triggers/src/trigger_admission.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers/trigger-principal.ts"
-state = "todo"
+state = "ported"
 blob = "94538c3ee3a3e968c02c7bed73bb3358ba3d5ff7"
+rust = ["rust/crates/orrery-triggers/src/trigger_principal.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers/trigger-publication.ts"
-state = "todo"
+state = "ported"
 blob = "a23be1c7ae1aa48ec3e14e2cf2d558ee116388a9"
+rust = ["rust/crates/orrery-triggers/src/trigger_publication.rs"]
 
 [[source]]
 ts = "packages/daemon/src/triggers/trigger-recovery.ts"
-state = "todo"
+state = "ported"
 blob = "c32df9a40c376e3ba49dfc066e4843fe112b45e3"
+rust = ["rust/crates/orrery-triggers/src/trigger_recovery.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/address-feedback-candidate.ts"
-state = "todo"
+state = "ported"
 blob = "fdacafa2ab37282d299446d205df944bd7f384de"
+rust = ["rust/crates/orrery-triggers/src/address_feedback_candidate.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/address-feedback.ts"
-state = "todo"
+state = "ported"
 blob = "efa497edd476699e2082e458d9f877879bcf94e5"
+rust = ["rust/crates/orrery-triggers/src/address_feedback.rs", "rust/crates/orrery-triggers/src/workflow_nodes.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/batcher.ts"
@@ -260,83 +274,99 @@ rust = ["rust/crates/orrery-triggers/src/jev/validate.rs"]
 
 [[source]]
 ts = "packages/protocol/src/intake.ts"
-state = "todo"
+state = "ported"
 blob = "ee30b5ec4cc0179df9973259ba30cbd08427a90c"
+rust = ["rust/crates/orrery-protocol/src/generated/intake.rs"]
 
 [[source]]
 ts = "packages/protocol/src/triggers.ts"
-state = "todo"
+state = "ported"
 blob = "1e871ecd692219234a8bea14765f377da406c573"
+rust = ["rust/crates/orrery-protocol/src/generated/triggers.rs"]
 
 [[test]]
 ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "f951b5e3f422d0b0aba4d9a7fcb5671aa61b5d54"
+rust = ["rust/crates/orrery-model/tests/feedback_triggers_config.rs"]
 
 [[test]]
 ts = "packages/core/test/feedback-triggers.test.ts"
-state = "todo"
+state = "ported"
 blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
+rust = ["rust/crates/orrery-model/tests/feedback_triggers.rs", "rust/crates/orrery-model/src/feedback_triggers/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-secret.test.ts"
-state = "todo"
+state = "ported"
 blob = "859a677d79be242ade17e4b67f82e397ff96a6ba"
+rust = ["rust/crates/orrery-auth/src/feedback_secret/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-trigger-admission.test.ts"
-state = "todo"
+state = "ported"
 blob = "18dde3418901e2c4cc714ccb2d6b1108b643716f"
+rust = ["rust/crates/orrery-triggers/src/trigger_admission/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-trigger-principal.test.ts"
-state = "todo"
+state = "ported"
 blob = "14cfceb6fce570d8fbfd66d6b8595ab077c92365"
+rust = ["rust/crates/orrery-triggers/src/trigger_principal/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-trigger-publication.test.ts"
-state = "todo"
+state = "ported"
 blob = "40f88cd7768f91fb3200272e59d8501f587d5536"
+rust = ["rust/crates/orrery-triggers/src/trigger_publication/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-trigger-recovery.test.ts"
-state = "todo"
+state = "ported"
 blob = "150017de3415d780944594bcda8123623ed1b9f1"
+rust = ["rust/crates/orrery-triggers/src/trigger_recovery/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/intake-methods-1852.test.ts"
-state = "todo"
-blob = "0d7b9e2ad2ba48e5129e5875cb1d498346c1b1b6"
+state = "ported"
+blob = "a38dc5f2bf6a4f8c95baca08453b246d0dedac3d"
+rust = ["rust/crates/orrery-server/tests/it/intake_methods.rs"]
 
 [[test]]
 ts = "packages/daemon/test/triggers-budget-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "fcbafeb5c8a0a81ec0f1e73e9ce31181bff2140f"
+rust = ["rust/crates/orrery-server/tests/it/triggers_budget.rs", "rust/crates/orrery-triggers/src/triggers_model/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/triggers-control-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "2889fbbc79cd78fb7a0e3f0d10c091282ea9e1c3"
+rust = ["rust/crates/orrery-server/tests/it/triggers_control.rs", "rust/crates/orrery-triggers/src/triggers_control/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/triggers-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "6b754434c98a4781306959aa3487b9456b4d2d81"
+rust = ["rust/crates/orrery-server/tests/it/triggers_fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/triggers-methods-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "20cec9b29bc16fb8ab5ddbde9e0efd6747adcc64"
+rust = ["rust/crates/orrery-server/tests/it/triggers_methods.rs"]
 
 [[test]]
 ts = "packages/engine/test/address-feedback-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "04f1c657df1b11d42f0794f0f24fc7663acdf094"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/nodes.rs", "rust/crates/orrery-triggers/src/address_feedback/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/address-feedback-e2e-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "cae80b5762e708228d3fa52fdb456bdd6977741d"
+rust = ["rust/crates/orrery-triggers/tests/address_feedback/run.rs", "rust/crates/orrery-triggers/tests/address_feedback/publication.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-batcher.test.ts"
@@ -484,18 +514,21 @@ rust = ["rust/crates/orrery-triggers/src/github/write_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-eval.live.test.ts"
-state = "todo"
+state = "ported"
 blob = "d01a7ab5c95527a24d70ce206c22bdf383668212"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/live.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-eval.test.ts"
-state = "todo"
+state = "ported"
 blob = "48c8b0aaa261baf652260556d827174d00967414"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/main.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-harness.ts"
-state = "todo"
+state = "ported"
 blob = "aab6128470e193ce8d37e8738f9268d4c23ee0a7"
+rust = ["rust/crates/orrery-triggers/tests/jev_eval/support.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-restoration.test.ts"
@@ -505,5 +538,6 @@ note = "tests restoration.ts, which only a JavaScript plugin can use"
 
 [[test]]
 ts = "packages/protocol/test/triggers-1852.test.ts"
-state = "todo"
+state = "ported"
 blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
+rust = ["rust/crates/orrery-protocol/tests/triggers.rs"]

@@ -6,16 +6,20 @@
 
 use std::rc::Rc;
 
-use orrery_auth::{MethodTable, method};
+use orrery_auth::MethodTable;
 use orrery_base::{ErrorCode, OrreryError, Result};
-use orrery_control::control::{AnswerCall, ControlModel, OperatorDecisionKind, OperatorDecisionTarget};
-use orrery_protocol::RunsStartParams;
+use orrery_control::admission_retry::{AdmissionAuthorities, AdmissionRetryModel};
+use orrery_control::control::{AnswerCall, ControlModel};
+use orrery_js::json::{from_value, to_value};
+use orrery_model::admission_retry::RetryOptions;
+use orrery_model::submission::{DirectAdmissionCommand, DirectAdmissionResult};
+use orrery_protocol::{RunsStartParams, RunsStartResult};
 
-use super::row;
+use super::{MethodSources, row};
 use crate::generated::methods::CONTROL_METHODS;
 
 /// `controlMethods` of daemon/src/methods.ts.
-pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>) {
+pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>, sources: &Rc<MethodSources>) {
     // Record a person's answer to an open gate or permission ask, and continue.
     row!(table, in CONTROL_METHODS,
         model,
@@ -24,7 +28,7 @@ pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>) {
             let call = AnswerCall {
                 actor: ctx.mutation_actor,
                 authority: ctx.live_answer_authority,
-                expected: ctx.operator_decision_target.as_deref().map(expected),
+                expected: ctx.operator_decision_target,
             };
             control.answer_input(params, call).await
         }
@@ -60,14 +64,21 @@ pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>) {
         }
     );
     // A workflow and its vars. No request, no work item, no documents - by decision.
+    let starting = (model.clone(), sources.clone());
     row!(table, in CONTROL_METHODS,
-        model,
+        starting,
         "runs.start",
-        |control, params, ctx| {
-            check_unkeyed(&params)?;
-            control
-                .start_run(params, ctx.attribute_started_run, ctx.mutation_actor)
-                .await
+        |(control, sources), params, ctx| match sources.admissions() {
+            Some((admissions, callers)) => {
+                let authorities = callers.admission(&ctx)?;
+                admitted_start(&control, admissions, params, &*authorities).await
+            }
+            None => {
+                check_unkeyed(&params)?;
+                control
+                    .start_run(params, ctx.attribute_started_run, ctx.mutation_actor)
+                    .await
+            }
         }
     );
     // An operator's review of a step that may have acted and never finished (#357).
@@ -90,6 +101,31 @@ pub fn add(table: &mut MethodTable, model: &Rc<ControlModel>) {
     );
 }
 
+/// Where runs are admitted under keys, a start is one too, and answers once the run has parked or ended.
+async fn admitted_start(
+    control: &ControlModel,
+    admissions: &AdmissionRetryModel,
+    params: RunsStartParams,
+    authorities: &dyn AdmissionAuthorities,
+) -> Result<RunsStartResult> {
+    let mut command = to_value(&params);
+    let key = command
+        .as_object_mut()
+        .and_then(|command| command.shift_remove("idempotencyKey"));
+    let retry = RetryOptions {
+        idempotency_key: key.and_then(|key| key.as_str().map(str::to_owned)),
+    };
+    let command: DirectAdmissionCommand = from_value(command).map_err(OrreryError::foreign)?;
+    let admitted = admissions.admit(&command, retry, authorities.direct().await?).await?;
+    match &admitted.result {
+        DirectAdmissionResult::Accepted { run_id, .. } => control.settle_admitted(run_id).await,
+        _ => Err(
+            OrreryError::new(ErrorCode::RunState, "Run admission requires reconciliation")
+                .with_details(to_value(&admitted)),
+        ),
+    }
+}
+
 /// A key promises that a repeated start admits one run, which this path cannot keep.
 fn check_unkeyed(params: &RunsStartParams) -> Result<()> {
     match params.idempotency_key {
@@ -99,18 +135,4 @@ fn check_unkeyed(params: &RunsStartParams) -> Result<()> {
             "Retry admission is not configured",
         )),
     }
-}
-
-/// The same, as the control model takes it.
-fn expected(target: &method::OperatorDecisionTarget) -> Rc<OperatorDecisionTarget> {
-    Rc::new(OperatorDecisionTarget {
-        run_id: target.run_id.clone(),
-        request_id: target.request_id.clone(),
-        step_run_id: target.step_run_id.clone(),
-        kind: match target.kind {
-            method::OperatorDecisionKind::Decision => OperatorDecisionKind::Decision,
-            method::OperatorDecisionKind::Live => OperatorDecisionKind::Live,
-        },
-        guard: target.guard.clone(),
-    })
 }

@@ -12,8 +12,8 @@ use pretty_assertions::assert_eq;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 use crate::support::{
-    TempDir, assert_code, at, capture, child, child_role, fail_once, hold_once, names_in, run_created, run_started,
-    snapshot, typed, write,
+    TempDir, act_before, append, assert_code, at, capture, child, child_role, fail_once, hold_once, names_in,
+    run_created, run_started, snapshot, typed, write,
 };
 
 const LIMITS: ObservationLimits = ObservationLimits {
@@ -99,6 +99,25 @@ async fn fails_closed_on_missing_files_and_directories_without_creating_them() {
     assert_code(observation.verify_unchanged().await, ErrorCode::RunState);
     assert_code(observe(&open(f.dir.path()), LIMITS).await, ErrorCode::RunState);
     assert!(names_in(&f.dir.join("runs")).is_empty());
+}
+
+#[tokio::test(flavor = "local")]
+async fn says_whether_a_history_changed_or_went_away_while_it_was_read() {
+    for (change, because) in [
+        ("grown", "Event observation changed during its read"),
+        ("gone", "Event observation could not verify complete existing history"),
+    ] {
+        let f = fixture().await;
+        let file = f.file.clone();
+        // The path is looked at once the whole file is read.
+        let changed = act_before("stat", at(&f.file), move || match change {
+            "gone" => std::fs::remove_file(&file).unwrap(),
+            _ => append(&file, "\n"),
+        });
+        let error = assert_code(observe(&f.events, LIMITS).await, ErrorCode::RunState);
+        assert!(changed.happened());
+        assert_eq!(error.message(), because);
+    }
 }
 
 #[tokio::test(flavor = "local")]

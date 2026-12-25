@@ -17,10 +17,11 @@ use orrery_acp::open_acp_session;
 use orrery_base::{AbortController, ErrorCode, OrreryError, Result, spawn};
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{AgentSession, PromptOptions};
+use orrery_testkit::scripted_agent::ScriptedAgent;
 use orrery_testkit::{TempWorkspace, local};
 use serde_json::{Value, json};
 
-use crate::common::{Here, json_of, node_agent, open, options, scripted_agent, settled, sleep};
+use crate::common::{Here, json_of, node_agent, open, options, settled, sleep, typed};
 
 async fn wedged(
     env: &[(&str, &str)],
@@ -172,11 +173,12 @@ fn keeps_a_model_select_sets_it_and_takes_the_full_list_the_agent_returns() {
         let dir = TempWorkspace::new();
         let log = dir.join("prompts.jsonl");
         let config = json!([model_option("sonnet"), thinking_option(false)]);
-        let agent = scripted_agent(
-            &[("ORRERY_CONFIG_OPTIONS_JSON", &config.to_string())],
-            &["--log", log.to_str().unwrap()],
-        );
-        let mut options = options(&Here::new(), agent);
+        let agent = ScriptedAgent {
+            prompt_log: Some(log),
+            config_options: Some(typed(config.clone())),
+            ..ScriptedAgent::default()
+        };
+        let mut options = options(&Here::new(), agent.spec());
         options.cwd = dir.path().to_str().unwrap().to_owned();
         let session = open(options).await;
         assert_eq!(json_of(&session.config_options()), config);

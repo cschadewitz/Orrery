@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use indexmap::IndexSet;
 use orrery_base::node_path::{basename, dirname, join, resolve};
-use orrery_base::{ErrorCode, ExecFailure, ExecFile, ExecFileError, NodeResult as _, OrreryError, Result};
+use orrery_base::{ErrorCode, ExecFailure, ExecFile, ExecFileError, InFlight, NodeResult as _, OrreryError, Result};
 use orrery_js::string::trim;
 use orrery_js::{json, number, regexp};
 use orrery_run::model::{GitRefAllowance, Workspace, WorkspaceRootProvisioning};
@@ -132,6 +132,7 @@ fn failure(error: &OrreryError) -> Option<ExecFailure> {
 
 /// Run file system calls off the daemon's thread.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    let _in_flight = InFlight::new();
     match tokio::task::spawn_blocking(work).await {
         Ok(result) => result,
         Err(error) => Err(OrreryError::foreign(error)),
@@ -163,8 +164,7 @@ async fn no_symlinks(path: &str) -> Result<()> {
             if entry.file_type().is_symlink() {
                 return Err(refuse());
             }
-            let real = std::fs::canonicalize(path).node("realpath", path)?;
-            if real.as_os_str() != path {
+            if orrery_sys::fs::sync::realpath_native(path)? != path {
                 return Err(refuse());
             }
         }
@@ -218,7 +218,7 @@ impl OwnedRootWorktree {
     }
 
     /// Call `before` ahead of each effect; an error it returns is the effect's.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     fn watched(options: GitWorktreeProviderOptions, before: impl Fn(Effect<'_>) -> Result<()> + 'static) -> Self {
         OwnedRootWorktree {
             options,

@@ -101,7 +101,6 @@ pub type AddressFeedbackLaunch = FeedbackDispatchIntentCommandVars;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadReview {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub state: FeedbackReviewState,
     pub body: String,
@@ -125,7 +124,6 @@ impl AddressFeedbackPayloadReview {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadReviewComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub review_id: Option<i64>,
     pub in_reply_to_id: Option<i64>,
@@ -171,7 +169,6 @@ impl AddressFeedbackPayloadReviewComment {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadIssueComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub body: String,
 }
@@ -219,7 +216,7 @@ orrery_schema::string_enum! {
 /// `AddressFeedbackLaunchSchema`
 pub static ADDRESS_FEEDBACK_LAUNCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
 /// `PayloadId`
-pub static PAYLOAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1311);
+pub static PAYLOAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1324);
 /// `PayloadBody`
 pub static PAYLOAD_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
 /// `AddressFeedbackPayloadSchema`

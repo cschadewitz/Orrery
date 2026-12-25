@@ -97,7 +97,8 @@ impl FeedbackTreeGit for Repository {
 }
 
 fn names(dir: &Path) -> Vec<String> {
-    names_in(dir.to_str().unwrap()).unwrap()
+    let names = names_in(dir.to_str().unwrap()).unwrap().into_iter();
+    names.map(|name| name.into_string().unwrap()).collect()
 }
 
 fn relink(target: &str, link: PathBuf) {
@@ -283,6 +284,36 @@ mod the_work_directorys_digest {
         std::fs::write(work.path().join(std::ffi::OsStr::from_bytes(b"bad\xff")), "").unwrap();
         let error = digest(work.path()).await.unwrap_err();
         assert_eq!(error.message(), "the work directory holds a name that is not UTF-8");
+        // The first entry that cannot be bound is the one named.
+        let made = Command::new("mkfifo").arg(work.path().join("a")).status().unwrap();
+        assert!(made.success());
+        let error = digest(work.path()).await.unwrap_err();
+        assert_eq!(
+            error.message(),
+            "the work directory holds a, which is neither a file, a directory nor a link"
+        );
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn says_what_cannot_be_read_as_node_does() {
+        let work = temp();
+        let gone = work.path().join("gone");
+        let path = gone.to_str().unwrap();
+        let error = digest(&gone).await.unwrap_err();
+        assert_eq!(
+            error.message(),
+            format!("ENOENT: no such file or directory, scandir '{path}'")
+        );
+        let entry = Walked {
+            r#type: EntryType::File,
+            content: Content::File(path.to_owned()),
+            size: 0,
+        };
+        let error = hash_of::<sha2::Sha256>(&entry, "").unwrap_err();
+        assert_eq!(
+            error.message(),
+            format!("ENOENT: no such file or directory, open '{path}'")
+        );
     }
 }
 

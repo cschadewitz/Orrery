@@ -39,7 +39,10 @@ const chance = (p) => random() < p;
 function encode(value, parents = []) {
   if (value === undefined) return { $u: 1 };
   if (typeof value === "symbol") return { $y: 1 };
-  if (typeof value === "number") return Object.is(value, -0) || !Number.isFinite(value) ? { $n: Object.is(value, -0) ? "-0" : String(value) } : value;
+  if (typeof value === "number")
+    return Object.is(value, -0) || !Number.isFinite(value)
+      ? { $n: Object.is(value, -0) ? "-0" : String(value) }
+      : value;
   if (value === null || typeof value !== "object") return value;
   if (parents.includes(value)) throw new Error("Converting circular structure to JSON");
   const inside = [...parents, value];
@@ -180,12 +183,42 @@ const CHARS = [
 ];
 const WORDS = [
   ...["a", "b", "key", "value", "name", "some text", "two  spaces", "x: y", "a #b", "a#b", "- item", "-", "?", "? q"],
-  ...["", " ", "  lead", "trail ", "\ttab", "true", "True", "false", "null", "Null", "~", "yes", "no", "on", "off", "y"],
+  ...[
+    "",
+    " ",
+    "  lead",
+    "trail ",
+    "\ttab",
+    "true",
+    "True",
+    "false",
+    "null",
+    "Null",
+    "~",
+    "yes",
+    "no",
+    "on",
+    "off",
+    "y",
+  ],
   ...["0", "-0", "+1", "12", "0x1F", "0o17", "017", "0b11", "1_000", "1e3", "1.50", "-.5", ".5", "1.", ".inf", "-.INF"],
   ...[".nan", "1:30", "1:30:15.5", "2001-12-14", "2001-12-14t21:59:43.10-05:00", "2001-12-14 21:59:43.10 -5", "<<"],
   ...["%YAML 1.2", "---", "...", "--- a", "it's", 'say "hi"', "both ' and \"", "[a, b]", "{a: b}", "a, b", "*a", "&a"],
   ...["!!str", "@at", "`tick`", "a: ", "a:", ":a", "http://x.y/z", "line\nbreak", "two\n\nbreaks", "end\n", "end\n\n"],
-  ...["\nstart", " x\ny", "x \ny", "x\n y", "x\n\ty", "字 word 🎉", "\u0085", "a\u2028b", "\u0007", "back\\slash", "$&", "$1"],
+  ...[
+    "\nstart",
+    " x\ny",
+    "x \ny",
+    "x\n y",
+    "x\n\ty",
+    "字 word 🎉",
+    "\u0085",
+    "a\u2028b",
+    "\u0007",
+    "back\\slash",
+    "$&",
+    "$1",
+  ],
   "a long line of words that goes on for a while so that the writer has to fold it somewhere near the limit",
   "long lines\n  with more indented text that also goes on for quite a while and has to be folded or kept as it is\nand after it",
   "averyveryveryveryveryveryveryveryveryveryveryveryveryveryveryveryveryveryverylongwordwithoutaspace and more",
@@ -227,19 +260,60 @@ const comment = () => pick(["# comment", "#", "# ", "#no space", "#  two", "# a:
 const blank = () => pick(["", "", "", " ", "\n", "  \n"]);
 const props = () =>
   chance(0.12)
-    ? pick(["&a ", "&b ", "&anchor-1 ", "!!str ", "!!int ", "!!float ", "!!null ", "!!bool ", "!local ", "! ", "!!map "]) +
-      (chance(0.2) ? pick(["&a ", "!!str ", "!t "]) : "")
+    ? pick([
+        "&a ",
+        "&b ",
+        "&anchor-1 ",
+        "!!str ",
+        "!!int ",
+        "!!float ",
+        "!!null ",
+        "!!bool ",
+        "!local ",
+        "! ",
+        "!!map ",
+      ]) + (chance(0.2) ? pick(["&a ", "!!str ", "!t "]) : "")
     : chance(0.04)
-      ? pick(["!!set ", "!!omap ", "!!pairs ", "!!seq ", "!!binary ", "!!timestamp ", "!!merge ", "!<tag:x.y> ", "!e!t ", "&a\n", "!!map\n"])
+      ? pick([
+          "!!set ",
+          "!!omap ",
+          "!!pairs ",
+          "!!seq ",
+          "!!binary ",
+          "!!timestamp ",
+          "!!merge ",
+          "!<tag:x.y> ",
+          "!e!t ",
+          "&a\n",
+          "!!map\n",
+        ])
       : "";
 
 function flowScalar() {
   return pick([
-    () => pick(["a", "b", "key", "value", "some text", "true", "null", "~", "12", "1.50", "0x1F", "1e3", ".inf", "-1", "a b\n  c"]),
+    () =>
+      pick([
+        "a",
+        "b",
+        "key",
+        "value",
+        "some text",
+        "true",
+        "null",
+        "~",
+        "12",
+        "1.50",
+        "0x1F",
+        "1e3",
+        ".inf",
+        "-1",
+        "a b\n  c",
+      ]),
     () => pick(["*a", "*b", "*anchor-1", "*a "]),
     () => JSON.stringify(string()).replace(/\\n/g, () => pick(["\\n", "\n  ", "\\\n   ", "\n\n  "])),
     () => `'${string().replace(/'/g, "''")}'`,
-    () => `"${pick(["\\x41", "\\u00e9", "\\U0001F389", "\\ud83d\\ude00", "\\ud83d", "\\q", "\\ ", "a\\\n  b", "\\N\\_\\L\\P\\0\\e", "\\xZZ", "\\u12"])}"`,
+    () =>
+      `"${pick(["\\x41", "\\u00e9", "\\U0001F389", "\\ud83d\\ude00", "\\ud83d", "\\q", "\\ ", "a\\\n  b", "\\N\\_\\L\\P\\0\\e", "\\xZZ", "\\u12"])}"`,
     () => pick(WORDS),
   ])();
 }
@@ -255,7 +329,9 @@ function flow(depth) {
   };
   const colon = () => pick([": ", ": ", ":", " : ", ":\n    ", ` ${comment()}\n  : `]);
   const pair = () =>
-    chance(0.1) ? flow(depth + 1) : (chance(0.1) ? "? " : "") + flow(depth + 1) + colon() + (chance(0.9) ? flow(depth + 1) : "");
+    chance(0.1)
+      ? flow(depth + 1)
+      : (chance(0.1) ? "? " : "") + flow(depth + 1) + colon() + (chance(0.9) ? flow(depth + 1) : "");
   const pad = () => pick(["", " ", "\n  ", ` ${comment()}\n  `, ""]);
   return chance(0.5)
     ? `${props()}[${pad()}${list(() => (chance(0.2) ? pair() : flow(depth + 1)))}${pad()}]`
@@ -263,14 +339,21 @@ function flow(depth) {
 }
 
 function blockScalar(indent) {
-  const header = pick(["|", ">"]) + pick(["", "", "", "-", "+", "2", "2-", "-1", "+2", "3"]) + (chance(0.1) ? ` ${comment()}` : "");
-  const lines = many(5, () => pick(["text", "more text", "  indented", "", "", " one", "\ttab", "# not a comment", "a: b", "- x", prose(25)]));
+  const header =
+    pick(["|", ">"]) + pick(["", "", "", "-", "+", "2", "2-", "-1", "+2", "3"]) + (chance(0.1) ? ` ${comment()}` : "");
+  const lines = many(5, () =>
+    pick(["text", "more text", "  indented", "", "", " one", "\ttab", "# not a comment", "a: b", "- x", prose(25)]),
+  );
   return `${header}\n${lines.map((line) => (line ? indent + line : pick(["", "", indent, " "]))).join("\n")}\n`;
 }
 
 /** Text that starts right after an indicator and ends with a line break. */
 function block(indent, depth) {
-  const end = () => (chance(0.12) ? ` ${comment()}` : "") + "\n" + (chance(0.08) ? blank() + "\n" : "") + (chance(0.08) ? `${pick([indent, "", `${indent}  `])}${comment()}\n` : "");
+  const end = () =>
+    (chance(0.12) ? ` ${comment()}` : "") +
+    "\n" +
+    (chance(0.08) ? blank() + "\n" : "") +
+    (chance(0.08) ? `${pick([indent, "", `${indent}  `])}${comment()}\n` : "");
   if (depth > 3 || chance(0.35)) return ` ${flow(1)}${end()}`;
   if (chance(0.15)) return ` ${props()}${blockScalar(indent || " ")}`;
   if (chance(0.12)) return end();
@@ -285,7 +368,9 @@ function map(indent, depth, step) {
   let text = "";
   const keys = many(4, () => 0).length + 1;
   for (let i = 0; i < keys; i++) {
-    const key = chance(0.85) ? pick(["a", "b", "c", "key", "name", "k1", "k2", "'q'", '"d q"', "1", "字", "<<"]) : props() + flowScalar();
+    const key = chance(0.85)
+      ? pick(["a", "b", "c", "key", "name", "k1", "k2", "'q'", '"d q"', "1", "字", "<<"])
+      : props() + flowScalar();
     text += indent;
     if (chance(0.06)) {
       text += `?${block(indent + step, depth + 1)}`;
@@ -313,7 +398,15 @@ function yaml() {
   if (chance(0.06)) text += "\ufeff";
   if (chance(0.15)) text += `${comment()}\n${blank()}`;
   if (chance(0.08))
-    text += pick(["%YAML 1.1\n---", "%YAML 1.2\n---", "%YAML 1.1\n---", "%TAG !e! tag:e.x,2000:\n---", "%FOO bar\n---", "%YAML 1.3\n---", "%TAG ! x:\n---"]);
+    text += pick([
+      "%YAML 1.1\n---",
+      "%YAML 1.2\n---",
+      "%YAML 1.1\n---",
+      "%TAG !e! tag:e.x,2000:\n---",
+      "%FOO bar\n---",
+      "%YAML 1.3\n---",
+      "%TAG ! x:\n---",
+    ]);
   else if (chance(0.1)) text += "---";
   if (text.endsWith("---")) text += pick(["\n", "\n", " ", ` ${comment()}\n`]);
   text += pick([
@@ -325,7 +418,8 @@ function yaml() {
     () => props() + blockScalar(pick(["", "  "])),
     () => props() + flowScalar() + pick(["", "\n"]),
   ])();
-  if (chance(0.1)) text += pick(["...\n", "---\nsecond: doc\n", "... # end\n", "# last\n", "\n\n# last\n", "...\n# after\n", "---\n"]);
+  if (chance(0.1))
+    text += pick(["...\n", "---\nsecond: doc\n", "... # end\n", "# last\n", "\n\n# last\n", "...\n# after\n", "---\n"]);
   if (chance(0.05)) text = text.replace(/\n/g, "\r\n");
   return text;
 }
@@ -351,7 +445,10 @@ function damage(text) {
     text = pick([
       () => text.slice(0, at) + pick(CHARS) + text.slice(at),
       () => text.slice(0, at) + text.slice(to),
-      () => text.slice(0, at) + pick(["\n", "  ", "- ", ": ", " #c", "\n# c\n", "&a ", "*a", "!!str ", "? ", ", ", '"', "'", "|\n"]) + text.slice(at),
+      () =>
+        text.slice(0, at) +
+        pick(["\n", "  ", "- ", ": ", " #c", "\n# c\n", "&a ", "*a", "!!str ", "? ", ", ", '"', "'", "|\n"]) +
+        text.slice(at),
       () => text.slice(0, at) + text.slice(at, to) + text.slice(at),
       () => text.slice(0, to),
     ])();
@@ -401,7 +498,11 @@ function edits(text) {
       () => ["type", path, pick(["PLAIN", "QUOTE_DOUBLE", "QUOTE_SINGLE", "BLOCK_LITERAL", "BLOCK_FOLDED"])],
       () => ["flow", path, chance(0.5)],
       () => ["anchor", path, pick(["a", "b", "new", "bad anchor"])],
-      () => ["tag", path, pick(["!t", "tag:yaml.org,2002:str", "tag:yaml.org,2002:int", "tag:yaml.org,2002:set", "x,y"])],
+      () => [
+        "tag",
+        path,
+        pick(["!t", "tag:yaml.org,2002:str", "tag:yaml.org,2002:int", "tag:yaml.org,2002:set", "x,y"]),
+      ],
     ])();
   });
 }
@@ -417,7 +518,11 @@ const KINDS = {
   },
   soup: () => {
     const text = Buffer.from(
-      many(14, () => (chance(0.6) ? pick(CHARS) : pick(["\n", "\n  ", "- ", ": ", "a", "&a ", "*a ", "? ", "!!str ", " #", "|", ">", "---", "..."]))).join(""),
+      many(14, () =>
+        chance(0.6)
+          ? pick(CHARS)
+          : pick(["\n", "\n  ", "- ", ": ", "a", "&a ", "*a ", "? ", "!!str ", " #", "|", ">", "---", "..."]),
+      ).join(""),
     ).toString();
     return documentCase(text, lineWidth(), []);
   },

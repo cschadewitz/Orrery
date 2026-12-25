@@ -1,7 +1,7 @@
 //! What the other schemas of the model call, from packages/core/src/config.ts and packages/core/src/model.
 
-use orrery_js::json::{Value, from_value, to_value};
-use orrery_schema::fields::{all_differ, field, has, items, number, text};
+use orrery_js::json::{Value, to_value};
+use orrery_schema::fields::{all_differ, field, has, items, number, read, text};
 use orrery_schema::{Function, RefineCtx, path};
 
 use super::agent::is_absolute_path;
@@ -153,7 +153,7 @@ pub(super) static FUNCTIONS: &[Function] = &[
     Function::issues(
         "core/src/model/plan.ts#DependencyRefSchema",
         "c51805eb22d15774",
-        |reference, ctx| match from_value(reference.clone()) {
+        |reference, ctx| match read(reference) {
             Ok(reference) => check_dependency_ref(&reference, ctx),
             Err(error) => ctx.add_message(error.to_string()),
         },
@@ -164,7 +164,7 @@ pub(super) static FUNCTIONS: &[Function] = &[
     Function::transform(
         "core/src/model/plan.ts#RiskMatrixConfigSchema",
         "7e666bbab44b0efa",
-        |input, ctx| match from_value(input) {
+        |input, ctx| match read(&input) {
             Ok(input) => to_value(&complete_risk_matrix(&input)),
             Err(error) => {
                 ctx.add_message(error.to_string());
@@ -175,7 +175,7 @@ pub(super) static FUNCTIONS: &[Function] = &[
     Function::issues(
         "core/src/model/plan.ts#RiskMatrixConfigSchema.2",
         "71ee64ec36ab623b",
-        |matrix, ctx| match from_value(matrix.clone()) {
+        |matrix, ctx| match read(matrix) {
             Ok(matrix) => check_risk_matrix(&matrix, ctx),
             Err(error) => ctx.add_message(error.to_string()),
         },

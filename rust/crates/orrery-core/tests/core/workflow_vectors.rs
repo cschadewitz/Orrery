@@ -3,8 +3,10 @@
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, JsonObject, OrreryError};
+use orrery_core::util::mermaid_text::{mermaid_ids, mermaid_text, mermaid_title};
 use orrery_core::workflow::{
-    ValidationContext, inline_workflow_definition, parse_workflow, to_mermaid, validate_workflow, workflow_revision,
+    ValidationContext, inline_workflow_definition, parse_workflow, retry_budget, to_mermaid, validate_workflow,
+    workflow_revision,
 };
 use orrery_js::json;
 use orrery_model::workflow_inputs::validate_workflow_inputs;
@@ -144,6 +146,44 @@ fn reads_or_refuses_a_text_as_typescript_does() {
             Ok(definition) => Answer::json(&definition.id),
             Err(error) => refusal(&error),
         }
+    });
+}
+
+#[test]
+fn digests_values_json_has_no_form_for_as_typescript_does() {
+    orrery_vectors::load("core/workflow.digest").check(|case| {
+        let vars: String = case.input();
+        let text = format!("{{ id: a, name: a, start: s, nodes: {{ s: {{ type: end }} }}, vars: {{ {vars} }} }}");
+        Answer::json(&workflow_revision(&parse_workflow(&text, "a.yaml").unwrap()))
+    });
+}
+
+#[test]
+fn retries_a_custom_node_as_often_as_typescript_does() {
+    orrery_vectors::load("core/workflow.attempts").check(|case| {
+        let fields: String = case.input();
+        let text = format!("{{ id: a, name: a, start: s, nodes: {{ s: {{ type: \"custom:x\", {fields} }} }} }}");
+        let budget = match parse_workflow(&text, "<inline>") {
+            Ok(definition) => retry_budget(&definition.nodes["s"]),
+            Err(error) => return refusal(&error),
+        };
+        let mut attempt = 1;
+        while attempt < 9 && attempt < budget {
+            attempt += 1;
+        }
+        Answer::json(&attempt)
+    });
+}
+
+#[test]
+fn writes_what_people_typed_into_a_diagram_as_typescript_does() {
+    orrery_vectors::load("core/workflow.mermaid-text").check(|case| {
+        let text: String = json::from_value(json::parse(&case.input).unwrap()).unwrap();
+        Answer::json(&json!({
+            "label": mermaid_text(&text),
+            "id": mermaid_ids([text.as_str()]).id(&text, &text),
+            "title": mermaid_title(&text),
+        }))
     });
 }
 

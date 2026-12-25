@@ -14,6 +14,7 @@ use orrery_contracts::agents::{
     OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
 };
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
+use orrery_js::string;
 use orrery_sys::fs;
 
 use orrery_guards::secrets::{secret_text, source_missing, source_not_text, trim_secret, without_withheld};
@@ -35,7 +36,7 @@ impl HostFileSystem for LocalFileSystem {
     }
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
-        let (path, content) = (path.to_owned(), content.to_owned());
+        let (path, content) = (path.to_owned(), string::to_utf8(content).into_owned());
         finish(async move {
             fs::mkdir_all(node_path::join(&[&path, ".."])).await?;
             fs::write_file(&path, content).await?;
@@ -136,6 +137,10 @@ impl AgentHost for LocalHost {
             ..SpawnOptions::default()
         };
         let child = ChildProcess::spawn(&agent.command, &agent.args, &spawn).map_err(|error| {
+            // `spawn` itself throws this one, before anything listens for it.
+            if !error.is_event() {
+                return error.into();
+            }
             OrreryError::new(
                 ErrorCode::AgentTransport,
                 format!("cannot spawn agent '{}' ({}): {error}", agent.id, agent.command),

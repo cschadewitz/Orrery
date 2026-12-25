@@ -7,17 +7,17 @@
 //! the host's image checks and binding run for real against pins the tests set; no account and no
 //! model are involved.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
 use orrery_base::json;
+use orrery_contracts::agents::SshTransport;
 use orrery_testkit::TempWorkspace;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshHost, CodexSshPins};
+use crate::codex_app_server_remote::{CODEX_SSH_LAUNCH_VARIABLE, CodexSshPins};
 use crate::json::{parse, quote, stringify};
 
 /// A value that must not show up in an argument list.
@@ -38,7 +38,7 @@ pub(crate) struct TestSshHost {
     ssh: String,
 }
 
-impl CodexSshHost for TestSshHost {
+impl SshTransport for TestSshHost {
     fn id(&self) -> &str {
         "build-box"
     }
@@ -86,8 +86,16 @@ pub(crate) fn sha(path: impl AsRef<Path>) -> String {
     hex::encode(Sha256::digest(std::fs::read(path).expect("a file")))
 }
 
+/// Makes a file that was just written a program. Another process writes the copy that runs: a child that
+/// another test starts while the file is open for writing here holds it open, and running it would fail
+/// with "text file busy".
 pub(crate) fn executable(path: impl AsRef<Path>) {
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let copy = r#"cp "$0" "$0.new" && chmod 755 "$0.new" && mv "$0.new" "$0""#;
+    let made = std::process::Command::new("/bin/sh")
+        .args(["-c", copy])
+        .arg(path.as_ref())
+        .status();
+    assert!(made.expect("a shell").success());
 }
 
 fn text(path: impl AsRef<Path>) -> String {
@@ -105,7 +113,7 @@ pub(crate) fn stand_in_command() -> String {
 
 pub(crate) fn images(sha256: &str) -> IndexMap<String, IndexMap<String, String>> {
     let target = IndexMap::from([(target().to_owned(), sha256.to_owned())]);
-    IndexMap::from([("0.171.0".to_owned(), target)])
+    IndexMap::from([("0.180.0".to_owned(), target)])
 }
 
 impl RemoteMachine {
@@ -126,7 +134,7 @@ impl RemoteMachine {
         let files = IndexMap::from([("codex-package.json".to_owned(), sha(package))]);
         let pins = CodexSshPins {
             images: images(&sha(&codex_bin)),
-            package_files: IndexMap::from([("0.171.0".to_owned(), IndexMap::from([(target().to_owned(), files)]))]),
+            package_files: IndexMap::from([("0.180.0".to_owned(), IndexMap::from([(target().to_owned(), files)]))]),
         };
         let machine = RemoteMachine {
             ws: text(dir.join("remote-ws")),
@@ -149,7 +157,7 @@ impl RemoteMachine {
         let path = format!("{}:/usr/bin:/bin", self.path("remote-bin"));
         let ssh = format!(
             r#"#!{node}
-const {{ appendFileSync, existsSync }} = require("node:fs");
+const {{ appendFileSync, existsSync, readFileSync }} = require("node:fs");
 const {{ spawn }} = require("node:child_process");
 const args = process.argv.slice(2);
 const line = args.join(" ");
@@ -160,7 +168,8 @@ const child = spawn("bash", ["-c", remote], {{
   env: {{ PATH: {path}, HOME: {home} }},
   stdio: ["pipe", "pipe", "inherit"],
 }});
-process.stdin.pipe(child.stdin);
+if (existsSync({deaf})) child.stdin.write(readFileSync({deaf}));
+else process.stdin.pipe(child.stdin);
 child.stdin.on("error", () => {{}});
 child.stdout.pipe(process.stdout);
 child.on("close", (code) => process.exit(code ?? 255));
@@ -168,6 +177,7 @@ child.on("close", (code) => process.exit(code ?? 255));
             node = program("node").display(),
             log = quote(&self.path("ssh.log")),
             no_stop = quote(&self.path("no-stop")),
+            deaf = quote(&self.path("deaf")),
             path = quote(&path),
             home = quote(&text(self.dir.path())),
         );
@@ -189,6 +199,11 @@ child.on("close", (code) => process.exit(code ?? 255));
         } else {
             self.dir.write("no-stop", "");
         }
+    }
+
+    /// From now on ssh reads nothing of what Orrery writes to it, and the host gets `input` instead.
+    pub(crate) fn hears_only(&self, input: &str) {
+        self.dir.write("deaf", input);
     }
 
     /// The agent's environment: the stand-in's, and a value to look for.
@@ -233,6 +248,25 @@ child.on("close", (code) => process.exit(code ?? 255));
             })
             .collect()
     }
+
+    /// Kill the ssh that carries a launch to this host, as a dropped network would end it.
+    pub(crate) fn drop_connection(&self) {
+        let ssh = self.path("ssh");
+        let carries = |pid: &i32| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmdline| {
+                let cmdline = String::from_utf8_lossy(&cmdline);
+                cmdline.contains(&ssh) && cmdline.contains("orrery_relay")
+            })
+        };
+        let pid = pids().into_iter().find(carries).expect("an ssh that carries a launch");
+        kill(pid);
+    }
+}
+
+fn kill(pid: i32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status();
 }
 
 fn pids() -> Vec<i32> {
@@ -243,12 +277,14 @@ fn pids() -> Vec<i32> {
 }
 
 impl Drop for RemoteMachine {
-    /// A failed case must not leave a stand-in behind for the next one to find.
+    /// A failed case must not leave a stand-in behind for the next one to find. The watchdog of a
+    /// case that passed reads once a second whether its launch is over. The files that say so are
+    /// deleted here, so it would go on for ever.
     fn drop(&mut self) {
-        for pid in self.marked() {
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .status();
+        let works_here =
+            |pid: &i32| std::fs::read_link(format!("/proc/{pid}/cwd")).is_ok_and(|cwd| cwd == Path::new(&self.ws));
+        for pid in self.marked().into_iter().chain(pids().into_iter().filter(works_here)) {
+            kill(pid);
         }
     }
 }

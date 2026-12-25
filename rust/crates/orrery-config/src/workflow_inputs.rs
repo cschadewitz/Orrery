@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use orrery_base::{LocalBoxFuture, Result};
+use orrery_core::workflow::{ValidationIssue, validate_workflow_inputs, workflow_revision};
 use orrery_model::WorkflowDefinition;
-use orrery_protocol::{WorkflowsValidateInputsParams, WorkflowsValidateInputsResult};
-
-use crate::stand_in::{validate_workflow_inputs, workflow_revision};
+use orrery_protocol::{
+    ValidationIssueView, ValidationResultView, WorkflowsValidateInputsParams, WorkflowsValidateInputsResult,
+};
 
 /// The definition a launch of a workflow (at a version, when given) would be admitted on. It
 /// fails with what admission would: `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or
@@ -44,12 +45,25 @@ impl WorkflowInputsModel {
     ) -> Result<WorkflowsValidateInputsResult> {
         let def = (self.resolve)(params.workflow_id, params.version).await?;
         // The resolved vars stay behind: the wire result never echoes values (they may be sensitive).
-        let validation = validate_workflow_inputs(&def, &params.vars);
+        let vars = params.vars.into_iter().collect();
+        let validation = validate_workflow_inputs(&def.vars, def.input_schema.as_ref(), &vars).validation;
         Ok(WorkflowsValidateInputsResult {
             workflow_id: def.id.clone(),
             version: def.version.clone(),
             revision: (self.revision)(&def),
-            validation,
+            validation: ValidationResultView {
+                ok: validation.ok,
+                errors: issues(validation.errors),
+                warnings: issues(validation.warnings),
+            },
         })
     }
+}
+
+fn issues(issues: Vec<ValidationIssue>) -> Vec<ValidationIssueView> {
+    let view = |issue: ValidationIssue| ValidationIssueView {
+        path: issue.path,
+        message: issue.message,
+    };
+    issues.into_iter().map(view).collect()
 }

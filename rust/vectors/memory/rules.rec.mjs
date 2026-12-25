@@ -159,7 +159,14 @@ export default {
             note("add", undefined, "at home"),
           ],
           evidence: [
-            { id: "ev_1", kind: "human.answered", origin: "person", at: NOW, runId: "run_1", text: "Use pnpm, please." },
+            {
+              id: "ev_1",
+              kind: "human.answered",
+              origin: "person",
+              at: NOW,
+              runId: "run_1",
+              text: "Use pnpm, please.",
+            },
           ],
           entries: [
             entry("mem_a", { text: "Use npm." }),

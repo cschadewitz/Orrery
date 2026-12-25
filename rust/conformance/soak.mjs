@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+/**
+ * What a daemon keeps that it should have let go: the same work over and over, and after each batch the
+ * daemon's memory, open files, threads, watches and child processes, while it has nothing to do.
+ *
+ *   node rust/conformance/soak.mjs                       every kind of work on the Rust daemon
+ *   node rust/conformance/soak.mjs --impl node runs      one kind on the TypeScript daemon
+ *
+ * `--batch <n>` is how much work each batch is (60), `--batches <n>` how many are measured after the first,
+ * `--bin <path>` takes another build. A figure that grows by the same amount with every batch is a leak, or
+ * something the TypeScript daemon keeps as well: compare the two. (Linux only.)
+ */
+import { mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { openSession } from "./compare/daemon.mjs";
+import { demoStore } from "./compare/workspace.mjs";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws");
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    impl: { type: "string", default: "rust" },
+    bin: { type: "string", default: join(ROOT, "rust/target/debug/orrery-daemon") },
+    batch: { type: "string", default: "60" },
+    batches: { type: "string", default: "3" },
+    dir: { type: "string" },
+  },
+});
+
+const start = { type: "start" };
+const end = { type: "end", outcome: "success" };
+const line = (nodes) => {
+  const ids = ["start", ...Object.keys(nodes), "end"];
+  return {
+    start: "start",
+    nodes: { start, ...nodes, end },
+    edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+  };
+};
+const WORKFLOWS = {
+  "soak-set": line({
+    names: { type: "set", vars: { word: "=run.id" } },
+    each: {
+      type: "loop",
+      mode: "forEach",
+      items: "[1, 2, 3]",
+      itemVar: "item",
+      body: { graph: line({ note: { type: "set", vars: { word: "=item" } } }) },
+    },
+  }),
+  "soak-agent": line({
+    write: {
+      type: "agent",
+      agent: { role: "builder" },
+      prompt: "Write for {{ run.id }}.",
+      produces: [{ kind: "note", name: "note", path: ".orrery/soak/{{ run.id }}.md" }],
+    },
+  }),
+  "soak-gate": line({
+    ask: {
+      type: "gate",
+      question: "Go on?",
+      options: [
+        { id: "approve", label: "Yes" },
+        { id: "reject", label: "No" },
+      ],
+    },
+  }),
+  "soak-fail": {
+    start: "start",
+    nodes: { start, failed: { type: "end", outcome: "failure", message: "No." } },
+    edges: [{ from: "start", to: "failed" }],
+  },
+};
+
+function prepare(workspace) {
+  const files = Object.entries(WORKFLOWS).map(([id, graph]) => {
+    const file = join(workspace, `${id}.yaml`);
+    writeFileSync(file, JSON.stringify({ id, name: id, version: "1", ...graph }));
+    return `  - ${file}\n`;
+  });
+  const config = join(workspace, "orrery.config.yaml");
+  writeFileSync(
+    config,
+    readFileSync(config, "utf8")
+      .replace(/^workflows:\n/m, `workflows:\n${files.join("")}`)
+      .replace(/^humanInput:\n {2}mode: auto\n {2}option: approve\n/m, "humanInput:\n  mode: pause\n"),
+  );
+}
+
+/** Calls `one(i)` `count` times, four at a time. */
+async function many(count, one) {
+  let next = 0;
+  const lane = async () => {
+    while (next < count) await one(next++);
+  };
+  await Promise.all([lane(), lane(), lane(), lane()]);
+}
+
+const quiet = { quiet: true };
+async function submit({ must }, workflowId) {
+  return (await must("requests.submit", { title: "Soak", body: "Soak.", labels: [], workflowId }, quiet)).runId;
+}
+async function settled({ must }, runId, states = ["succeeded", "failed", "cancelled"]) {
+  for (const until = Date.now() + 60_000; Date.now() < until; await pause(50)) {
+    const { run } = await must("runs.get", { runId }, quiet);
+    if (states.includes(run.status)) return;
+  }
+  throw new Error(`${runId} did not settle`);
+}
+const question = async ({ must }, runId) => {
+  for (const until = Date.now() + 60_000; Date.now() < until; await pause(50)) {
+    const { inputs } = await must("inputs.list", { runId }, quiet);
+    if (inputs.length > 0) return inputs[0].id;
+  }
+  throw new Error(`${runId} asked nothing`);
+};
+const socket = (daemon) =>
+  new Promise((resolve, reject) => {
+    const opened = new WebSocket(`ws://${daemon.url.host}/socket`, [], {
+      headers: { authorization: `Bearer ${daemon.token}` },
+    });
+    opened.once("error", reject);
+    opened.once("open", () => resolve(opened));
+  });
+const ask = (opened, id, method, params) =>
+  new Promise((resolve) => {
+    const heard = (data) => {
+      const message = JSON.parse(data);
+      if (message.kind !== "response" || message.id !== id) return;
+      opened.off("message", heard);
+      resolve(message);
+    };
+    opened.on("message", heard);
+    opened.send(JSON.stringify({ kind: "request", id, method, params }));
+  });
+const closed = (opened) => new Promise((resolve) => opened.once("close", resolve));
+
+const WORK = {
+  /** A client that connects, asks, subscribes and leaves: half of them say goodbye, half are cut off. */
+  async sockets(daemon, i) {
+    const opened = await socket(daemon);
+    await ask(opened, 1, "hello", { protocol: { major: 2, minor: 0 }, client: "soak/1.0.0" });
+    await ask(opened, 2, "subscribe", { methods: ["event.appended"] });
+    await ask(opened, 3, "runs.list", { limit: 5 });
+    const over = closed(opened);
+    if (i % 2) opened.terminate();
+    else opened.close(1000);
+    await over;
+  },
+  /** A request whose client goes away in the middle of its body, or before its answer. */
+  async "cut-off"(daemon, i) {
+    const wire = connect(Number(daemon.url.port), daemon.url.hostname);
+    const over = new Promise((resolve) => wire.once("close", resolve));
+    wire.on("error", () => {});
+    const body = JSON.stringify({ kind: "request", id: 1, method: "runs.list", params: {} });
+    const head = `POST /rpc HTTP/1.1\r\nhost: ${daemon.url.host}\r\nauthorization: Bearer ${daemon.token}\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\n\r\n`;
+    wire.write(head + (i % 2 ? body : body.slice(0, 10)), () => setTimeout(() => wire.destroy(), i % 3));
+    await over;
+  },
+  async reads({ call }) {
+    for (const [method, params] of [
+      ["runs.list", { limit: 20 }],
+      ["workflows.list", {}],
+      ["inputs.list", {}],
+      ["agents.list", {}],
+      ["status", {}],
+      ["plan.get", {}],
+    ])
+      await call(method, params, quiet);
+  },
+  async runs(daemon) {
+    await settled(daemon, await submit(daemon, "soak-set"));
+  },
+  async agents(daemon) {
+    await settled(daemon, await submit(daemon, "soak-agent"));
+  },
+  async failures(daemon) {
+    await settled(daemon, await submit(daemon, "soak-fail"));
+  },
+  async questions(daemon) {
+    const runId = await submit(daemon, "soak-gate");
+    await daemon.must("inputs.answer", { requestId: await question(daemon, runId), optionId: "approve" }, quiet);
+    await settled(daemon, runId);
+  },
+  async cancelled(daemon) {
+    const runId = await submit(daemon, "soak-gate");
+    await question(daemon, runId);
+    await daemon.must("runs.cancel", { runId, reason: "Soak." }, quiet);
+    await settled(daemon, runId);
+  },
+};
+
+/** The process that serves `workspace`: the command line hands over to a Rust daemon. */
+function serving(workspace) {
+  const pids = readdirSync("/proc").filter((name) => /^\d+$/.test(name));
+  for (const pid of pids)
+    try {
+      const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+      if (args.includes("serve") && args.includes(workspace)) return pid;
+    } catch {
+      // It ended.
+    }
+  throw new Error("no daemon found");
+}
+
+/** V8 frees what nobody holds when it likes: for its true size, ask it to, over its inspector. */
+async function heapOf(inspector) {
+  const opened = new WebSocket(inspector);
+  await new Promise((resolve, reject) => opened.once("open", resolve).once("error", reject));
+  let id = 0;
+  const tell = (method) =>
+    new Promise((resolve) => {
+      const own = ++id;
+      const heard = (data) => {
+        const message = JSON.parse(data);
+        if (message.id !== own) return;
+        opened.off("message", heard);
+        resolve(message.result);
+      };
+      opened.on("message", heard);
+      opened.send(JSON.stringify({ id: own, method }));
+    });
+  await tell("HeapProfiler.collectGarbage");
+  await tell("HeapProfiler.collectGarbage");
+  const { usedSize } = await tell("Runtime.getHeapUsage");
+  opened.close();
+  return Math.round(usedSize / 1024);
+}
+
+async function measure(pid, inspector) {
+  const status = readFileSync(`/proc/${pid}/status`, "utf8");
+  const files = readdirSync(`/proc/${pid}/fd`).map((fd) => {
+    try {
+      return [fd, readlinkSync(`/proc/${pid}/fd/${fd}`)];
+    } catch {
+      return [fd, "closed"];
+    }
+  });
+  const watches = files
+    .filter(([, target]) => target.includes("inotify"))
+    .map(
+      ([fd]) =>
+        readFileSync(`/proc/${pid}/fdinfo/${fd}`, "utf8")
+          .split("\n")
+          .filter((text) => text.startsWith("inotify")).length,
+    );
+  return {
+    memoryKiB: Number(/RssAnon:\s+(\d+)/.exec(status)[1]),
+    ...(inspector && { heapKiB: await heapOf(inspector) }),
+    files: files.length,
+    threads: Number(/Threads:\s+(\d+)/.exec(status)[1]),
+    watches: watches.reduce((sum, count) => sum + count, 0),
+    children: readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8").split(" ").filter(Boolean).length,
+  };
+}
+
+const work = flags.dir ?? mkdtempSync(join(tmpdir(), "orrery-soak-"));
+const store = demoStore(work);
+store.restore();
+prepare(store.workspace);
+const impl = flags.impl === "node" ? "node" : flags.bin;
+const env = impl === "node" ? { NODE_OPTIONS: "--inspect=127.0.0.1:0" } : {};
+const session = openSession({ impl, workspace: store.workspace, home: store.home, notes: work, env });
+const batch = Number(flags.batch);
+try {
+  const daemon = await session.start();
+  const pid = serving(store.workspace);
+  const inspector = impl === "node" ? /ws:\/\/\S+/.exec(daemon.output.stderr)[0] : undefined;
+  await daemon.call("hello", { protocol: { major: 2, minor: 0 }, client: "soak/1.0.0" }, quiet);
+  // The store lets a submission wait 100 ms for others. On a slow disk that is too short, and a client asks again.
+  let busy = 0;
+  daemon.must = async (method, params) => {
+    const answer = await daemon.call(method, params, quiet);
+    if (answer.error?.code === "STORE_LOCK_TIMEOUT") {
+      busy += 1;
+      return daemon.must(method, params);
+    }
+    // A refusal ends the soak, so it says which one.
+    if (!answer.ok) throw new Error(`${method} ${JSON.stringify(params)}: ${JSON.stringify(answer)}`);
+    return answer.result;
+  };
+  for (const name of positionals.length > 0 ? positionals : Object.keys(WORK)) {
+    const seen = [];
+    busy = 0;
+    const began = performance.now();
+    for (let round = 0; round <= Number(flags.batches); round += 1) {
+      await many(batch, (i) => WORK[name](daemon, i));
+      await pause(1_500);
+      seen.push(await measure(pid, inspector));
+    }
+    const text = Object.keys(seen[0]).map((key) => `${key} ${seen.map((one) => one[key]).join(" ")}`);
+    const kept = seen.map((one) => one.heapKiB ?? one.memoryKiB);
+    const each = (kept.at(-1) - kept[0]) / (batch * Number(flags.batches));
+    console.log(
+      `${name.padEnd(10)} ${each.toFixed(1).padStart(7)} KiB each   ${text.join("   ")}   ${Math.round((performance.now() - began) / 1000)} s, ${busy} busy`,
+    );
+  }
+  await daemon.stop();
+} finally {
+  session.close();
+  if (!flags.dir) rmSync(work, { recursive: true, force: true });
+}

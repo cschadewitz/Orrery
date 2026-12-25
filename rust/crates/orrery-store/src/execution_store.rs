@@ -451,6 +451,21 @@ impl ExecutionObserver for InMemoryExecutionStore {
 
 // -------------------------------------------------------------------- on files
 
+/// The inputs in the order in which every writer hands them over. A reader gets the order of the
+/// schema instead.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WrittenInputs<'a> {
+    run_id: &'a str,
+    workflow_id: &'a str,
+    workflow_version: &'a str,
+    vars: &'a IndexMap<String, Json>,
+    sensitive_names: &'a [String],
+    secrets: &'a [Json],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sensitivity_refs: Option<&'a [String]>,
+}
+
 /// One encrypted file for each record, under `private-execution/`.
 #[derive(Clone)]
 pub struct FileExecutionStore {
@@ -566,7 +581,16 @@ impl ExecutionStore for FileExecutionStore {
 
     async fn put_inputs(&self, inputs: ExecutionInputs) -> Result<()> {
         let name = format!("{}.inputs.json", uri::encode_component(&inputs.run_id));
-        self.write(&name, &inputs).await
+        let written = WrittenInputs {
+            run_id: &inputs.run_id,
+            workflow_id: &inputs.workflow_id,
+            workflow_version: &inputs.workflow_version,
+            vars: &inputs.vars,
+            sensitive_names: &inputs.sensitive_names,
+            secrets: &inputs.secrets,
+            sensitivity_refs: inputs.sensitivity_refs.as_deref(),
+        };
+        self.write(&name, &written).await
     }
 
     async fn add_sensitivity(&self, run_id: &str, sensitivity: ExecutionSensitivity) -> Result<()> {

@@ -38,6 +38,10 @@ fn writes_numbers_as_javascript_does() {
     assert_eq!(parse("1.0").unwrap(), json!(1));
     assert_eq!(parse("-0").unwrap(), json!(0));
     assert_eq!(parse("1e999").unwrap(), Value::Null);
+    // Only the caller that must tell it from a `null` is told.
+    assert_eq!(parse_finite(r#"[1e308,null]"#).unwrap(), json!([1e308, null]));
+    let refused = parse_finite(r#"[{"a":-1e999}]"#).unwrap_err();
+    assert_eq!(refused.message, "Number out of range in JSON");
 }
 
 #[test]
@@ -62,6 +66,29 @@ fn values_json_cannot_hold_write_null() {
     let value = json!([Exotic::NaN.into_value(), { "at": Exotic::Instance("Date".to_owned()).into_value() }]);
     assert_eq!(stringify(&value), r#"[null,{"at":null}]"#);
     assert_eq!(Exotic::of(&value[1]["at"]), Some(Exotic::Instance("Date".to_owned())));
+}
+
+/// Text from outside can spell any key, so no spelling may be read as the stand-in for `undefined` and
+/// its like, and none may be lost when it is written again.
+#[test]
+fn no_text_makes_a_value_json_cannot_hold() {
+    for payload in ["undefined", "NaN", "#Date", "payload"] {
+        for (key, written) in [
+            (r"\ud800js", r"\ud800js"),
+            ("\u{10f800}js", r"\ud800js"),
+            (r"\ud800\udc00js", "\u{10000}js"),
+            ("\u{10000}js", "\u{10000}js"),
+        ] {
+            let value = parse(&format!(r#"{{"opts":{{"{key}":"{payload}"}}}}"#)).unwrap();
+            assert_eq!(Exotic::of(&value["opts"]), None, "{key}");
+            let text = format!(r#"{{"opts":{{"{written}":"{payload}"}}}}"#);
+            assert_eq!(stringify(&value), text);
+            assert_eq!(parse(&text).unwrap(), value);
+            let typed: BTreeMap<String, BTreeMap<String, String>> = from_value(value.clone()).unwrap();
+            assert_eq!(stringify(&typed), text);
+            assert_eq!(to_value(&typed), value);
+        }
+    }
 }
 
 #[test]

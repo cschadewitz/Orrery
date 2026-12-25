@@ -342,7 +342,8 @@ impl FeedbackIntakePoller {
         poller.drop_tenure().await;
     }
 
-    /// Every source's health, by binding id.
+    /// Every source's health, by binding id. A retry time past every `Date`, which only a nonsensical
+    /// header gives, shows as the furthest one; in the TypeScript this throws, for every source.
     pub fn health(&self) -> Vec<IntakeHealth> {
         let records = self.0.records.borrow();
         let health = records.iter().map(|(binding_id, record)| IntakeHealth {

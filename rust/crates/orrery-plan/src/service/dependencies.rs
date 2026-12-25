@@ -209,6 +209,8 @@ impl PlanService {
     }
 
     pub(super) async fn reconcile_locked(&self, plan_id: &str, origin: &PlanOrigin) -> Result<Reconciled> {
+        #[cfg(test)]
+        self.0.probes.reconcile();
         let result = self.reconcile_pass(plan_id, origin).await;
         let mut pending = self.0.pending_reconciliations.borrow_mut();
         match &result {

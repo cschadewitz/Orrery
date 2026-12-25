@@ -69,6 +69,7 @@ export default tseslint.config(
     // packages/design/src/tokens.ts is generated; its formatting is the generator's.
     ignores: [
       "**/dist/**",
+      "rust/target/**",
       "coverage/**",
       "**/*.tsbuildinfo",
       "packages/design/src/tokens.ts",
@@ -153,6 +154,7 @@ export default tseslint.config(
       "packages/testing/src/**/*.ts",
       "examples/**/*.ts",
       "tools/**/*.js",
+      "tools/codex-protocol-rust.mjs",
       "rust/**/*.mjs",
       "docs/preparation/**/validate-*.mjs",
       "packages/design/build-tokens.js",

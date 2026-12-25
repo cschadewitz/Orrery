@@ -23,6 +23,7 @@ use indexmap::IndexMap;
 use orrery_base::{AbortSignal, Json, LocalBoxFuture, OrreryError, Result};
 use orrery_fetch::{Fetch, Headers, Redirect, Request, Response, Url, system_fetch};
 use orrery_js::{json, number, regexp, string};
+use orrery_model::secrets::canonical_api_destination;
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
@@ -670,14 +671,4 @@ pub(crate) fn set_search_param(url: &mut Url, key: &str, value: &str) {
         None => pairs.push((key.to_owned(), value.to_owned())),
     }
     url.query_pairs_mut().clear().extend_pairs(pairs);
-}
-
-fn canonical_api_destination(value: &str) -> Option<String> {
-    let url = Url::parse(without_trailing_slashes(value)).ok()?;
-    let https = url.scheme() == "https" || (url.scheme() == "http" && loopback(&url));
-    let odd_path = url.path().contains("//") || regexp!(r"(^|\/)\.\.?(\/|$)").test(url.path());
-    if carries_more(&url) || !https || odd_path {
-        return None;
-    }
-    Some(url.as_str().strip_suffix('/').unwrap_or(url.as_str()).to_owned())
 }

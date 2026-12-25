@@ -16,43 +16,74 @@
 //! nothing to a caller who does not already hold one of its credentials.
 
 mod coordinator;
+mod dashboard;
 pub(crate) mod dispatch;
+mod host_resources;
+mod mobile;
+mod operator;
+mod operator_reads;
+mod peers;
 mod routes;
+mod runtime_idle;
+mod views;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use futures_util::future::{join, join_all, join3};
+use orrery_auth::audit::{AuditRecord, AuditSink};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
 use orrery_auth::{
-    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
+    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, Permission, TransportGate, holds,
+    principal_of,
 };
-use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
+use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::hooks_model::{HookActor, HooksModel};
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
-use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
+use orrery_core::hooks::HOOKS_FLAG;
+use orrery_dashboard::dashboard::daemon::DashboardDaemon;
+use orrery_dashboard::dashboard::hub::DashboardHubOptions;
+use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_dashboard::mobile_outbox::MobileOutbox;
+use orrery_dashboard::operator_host_resources::HostResourceReadSource;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
+use orrery_ui::view_service::UiViewServiceOptions;
 
-use crate::http::{Acceptor, HttpServer, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::callers::Callers;
+use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
+use crate::methods::{
+    ActingOnHooks, CurrentPrincipal, HookMethods, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead,
+    methods_for,
+};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
+use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+pub use mobile::{DevicePush, DevicesSource};
+use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
+pub use runtime_idle::RuntimeIdle;
+use views::MountedViews;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -84,10 +115,41 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// The hooks (#1938) and `hooks.changed`: served only while the `hooks` flag is on, whatever is given
+    /// here. The owner's acts (#1944) also need `control`.
+    pub hooks: Option<Rc<HooksModel>>,
+    /// `judge.status` (#701): where the plain-language rule judge's setup stands.
+    pub judge_status: Option<JudgeStatusSource>,
+    /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
+    /// authentication only.
+    pub runtime_idle: Option<RuntimeIdle>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
+    /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
+    /// workspace identity.
+    pub operator: Option<OperatorSources>,
+    /// Advisory readings of this machine (#490), for a credential that holds `host.telemetry.read`: mounted
+    /// only with token authentication and a workspace identity.
+    pub host_resources: Option<Rc<dyn HostResourceReadSource>>,
+    /// Device pairing and the phone's side (#472): served only with token authentication and a workspace
+    /// identity.
+    pub devices: Option<DevicesSource>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
+    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
+    /// journal.
+    pub ui_views: Option<UiViewServiceOptions>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
+    /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
+    /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
+    /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
+    /// listener.
+    pub dashboard: Option<DashboardOptions>,
+    /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
+    /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
+    pub dashboard_hub: Option<DashboardHubOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -119,8 +181,18 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            hooks: None,
+            judge_status: None,
+            operator: None,
+            host_resources: None,
+            devices: None,
+            runtime_idle: None,
             coordinator: None,
+            peers: None,
+            ui_views: None,
             maintenance: MaintenanceOptions::default(),
+            dashboard: None,
+            dashboard_hub: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -139,6 +211,11 @@ pub struct DaemonHandle {
     pub ingress_socket: Option<String>,
     /// The dashboard's local network listener (#2015), when it is open.
     pub dashboard_lan: Option<DashboardLan>,
+    /// One bounded sweep of the continuations that an earlier daemon left. Each goes on with the sealed
+    /// credential that asked for it, never with a process owner's.
+    pub recover_continuations: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
+    /// The attention outbox (#475), when a push provider was given. Stopped by `close`.
+    pub mobile_outbox: Option<Rc<MobileOutbox>>,
     running: Rc<Running>,
 }
 
@@ -155,7 +232,13 @@ pub struct DashboardLan {
 struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
+    /// Set only where runs are admitted.
+    admissions: Option<Rc<AdmissionRetryModel>>,
     coordinator: Option<CoordinatorService>,
+    views: MountedViews,
+    dashboard: Option<Rc<DashboardDaemon>>,
+    /// What sends the phones their alerts (#475).
+    outbox: Option<Rc<MobileOutbox>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -169,8 +252,7 @@ impl DaemonHandle {
             .closed
             .borrow_mut()
             .get_or_insert_with(|| {
-                // From this moment no call is let in.
-                self.running.pending.close();
+                self.running.stop();
                 Promise::spawn(close(self.running.clone()))
             })
             .clone();
@@ -178,21 +260,55 @@ impl DaemonHandle {
     }
 }
 
+impl Running {
+    /// From this moment no call is let in, and no connection becomes a WebSocket: one that did while
+    /// the open ones are being closed would be left over.
+    fn stop(&self) {
+        self.pending.close();
+        for socket in &self.sockets {
+            socket.detach();
+        }
+    }
+}
+
 async fn close(running: Rc<Running>) -> Result<()> {
-    // An open socket is not one of the server's connections any more.
-    for socket in &running.sockets {
-        socket.close().await;
+    running.stop();
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(|model| model.close());
+    // The dashboard hears of it first: no watch and no read of a member outlives this. Its members' links
+    // may take longer to close than the rest.
+    let dashboard = async {
+        if let Some(dashboard) = &running.dashboard {
+            dashboard.close().await;
+        }
+    };
+    // The alerts stop here too, and the pass that runs now is waited for.
+    let outbox = async {
+        if let Some(outbox) = &running.outbox {
+            outbox.close().await;
+        }
+    };
+    join3(outbox, dashboard, close_transports(&running)).await;
+    if let Some(admissions) = admissions {
+        admissions.await;
     }
-    for server in &running.servers {
-        server.close().await;
-    }
+    Ok(())
+}
+
+async fn close_transports(running: &Running) {
+    // Every listener stops accepting at once. An open socket is not one of the server's connections any
+    // more, so each needs its own closing.
+    let servers = join_all(running.servers.iter().map(HttpServer::close));
+    let sockets = join_all(running.sockets.iter().map(|socket| socket.close()));
+    join(servers, sockets).await;
     // Every coordinator turn ends and every coordinator session closes with the daemon.
     if let Some(coordinator) = &running.coordinator {
         coordinator.shutdown().await;
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
-    Ok(())
+    running.views.close().await;
 }
 
 /// The loopback mode's principal sees everything, so it never resolves a resource.
@@ -220,14 +336,6 @@ impl ResourceResolver for NoResources {
     }
 }
 
-/// One opaque daemon boot identity, shared by every transport.
-fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
-    Ok(HelloResultIdentity {
-        workspace_id: workspace_id.to_owned(),
-        instance_id: orrery_sys::crypto::random_uuid(),
-    })
-}
-
 /// The caller as its credential says it is now, when it still holds the permission.
 fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
     Rc::new(move |ctx, permission| {
@@ -242,6 +350,32 @@ fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
         }
         Ok(latest)
     })
+}
+
+/// Who acts on a hook (#1944). The caller is taken as it is now: a revoked or narrowed credential stops
+/// acting.
+fn acting_on_hooks(auth: &DaemonAuthOptions) -> ActingOnHooks {
+    let current = current_principal(auth.clone());
+    let audit = auth.audit().cloned().unwrap_or_else(|| Rc::new(NoAudit));
+    Rc::new(move |ctx| {
+        let transport = principal_of(ctx).ok_or_else(auth_required)?.meta.transport;
+        let principal = current(ctx, Permission::HooksTrust)?;
+        if !holds(&principal, Permission::HooksTrust) {
+            return Err(auth_forbidden());
+        }
+        Ok(HookActor {
+            principal,
+            audit: audit.clone(),
+            transport,
+        })
+    })
+}
+
+/// For a daemon that keeps no audit log.
+struct NoAudit;
+
+impl AuditSink for NoAudit {
+    fn record(&self, _entry: AuditRecord) {}
 }
 
 fn authorizer_for(auth: &DaemonAuthOptions) -> Rc<Authorizer> {
@@ -280,12 +414,18 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if let Some((_, profile)) = &ingress {
         validate_ingress(&auth, profile)?;
     }
+    let mount = dashboard::mounted(
+        options.dashboard.as_ref(),
+        &auth,
+        &host,
+        options.tailnet_ingress.is_some(),
+    )?;
 
     let mut sources = options.sources;
     if sources.identity.is_none()
         && let Some(workspace_id) = &options.workspace_id
     {
-        sources.identity = Some(create_daemon_identity(workspace_id)?);
+        sources.identity = Some(create_daemon_identity(workspace_id));
     }
     if let (Some(identity), Some(workspace_id)) = (&sources.identity, &options.workspace_id)
         && identity.workspace_id != *workspace_id
@@ -296,15 +436,37 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
-    let maintenance = Maintenance::new(options.maintenance);
+    let runtime = options.runtime_idle.filter(|_| auth.token().is_some());
+    let proof = runtime.as_ref().zip(sources.identity.as_ref());
+    let proof = proof.and_then(|(runtime, identity)| runtime.proof(identity));
+    let runtime = runtime.filter(|_| proof.is_some());
+    let maintenance = Maintenance::new(MaintenanceOptions {
+        runtime: proof,
+        ..options.maintenance
+    });
     sources.maintenance = Some(maintenance.clone());
+    let current = current_principal(auth.clone());
+    sources.judge_status = options.judge_status.map(|source| JudgeStatusRead {
+        source,
+        current: current.clone(),
+        secrets: options.secrets.clone(),
+        credentials: auth.token().map(|token| token.credentials.clone()),
+    });
     if let Some(model) = options.secrets {
-        let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    if let Some(model) = options.hooks.filter(|_| feature_enabled(HOOKS_FLAG)) {
+        let actor = Some(acting_on_hooks(&auth));
+        sources.hooks = Some(HookMethods { model, actor });
+    }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
@@ -319,21 +481,58 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
-    let sources = Rc::new(sources);
-
     let authorizer = authorizer_for(&auth);
+    let table = LateTable::default();
+    bind_callers(&mut sources, &auth, &authorizer, &table);
+    sources.host_resource_read = host_resources::mount(options.host_resources, &sources, &auth, &authorizer);
+    let outbox = mobile::mount(
+        options.devices,
+        options.operator.as_ref(),
+        &mut sources,
+        &auth,
+        &authorizer,
+    );
+    sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
+    let dashboard = dashboard::dashboard_of(
+        mount,
+        options.dashboard_hub,
+        &auth,
+        &authorizer,
+        &sources,
+        gate.revalidate_ms(),
+    )?;
+    sources.dashboard = dashboard
+        .as_ref()
+        .map(|dashboard| dashboard::methods_of(dashboard, &sources));
+    let sources = Rc::new(sources);
+    if let Some(runtime) = &runtime {
+        runtime.bind(&auth, &sources)?;
+    }
+
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
-    let table = match options.methods {
+    let answered = match options.methods {
         Some(table) => maintenance.wrap(&table),
         None => methods_for(&sources),
     };
     let pending = Rc::<Pending>::default();
-    let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
+    table.bind(&methods);
+    views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
+    if let Some(dashboard) = &dashboard {
+        let dispatch = GuardedDispatch {
+            methods: methods.clone(),
+            ctx: ctx.clone(),
+            authorizer: authorizer.clone(),
+        };
+        dashboard.serve(methods.clone(), Rc::new(dispatch));
+    }
+    let sign_ins = dashboard.as_ref().and_then(|dashboard| dashboard.sign_in_changes());
     let endpoint = |gate: &Rc<TransportGate>| {
         let source = sources.source.clone()?;
         Some(SocketEndpoint::new(SocketOptions {
@@ -342,8 +541,11 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
-            relays: sources.coordinator_relays.clone(),
+            models: sources.clone(),
+            dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
+            dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
+            mobile_interval_ms: options.mobile_interval_ms,
         }))
     };
     let routes = Rc::new(Routes {
@@ -352,6 +554,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         authorizer: authorizer.clone(),
         session_tools: options.session_tools.clone(),
         link_proof: link_proof_route(&auth, sources.identity.as_ref()),
+        dashboard: dashboard.clone(),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
@@ -361,7 +564,11 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut running = Running {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
+        admissions: sources.admission_retries.clone(),
         coordinator: coordinator.service,
+        views,
+        dashboard: dashboard.clone(),
+        outbox: outbox.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -369,7 +576,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut ingress_socket = None;
     if let Some((socket_path, profile)) = ingress {
         let label = profile.label.clone();
-        let gate = TransportGate::with(auth, &host, authorizer.clone(), Some(profile), None);
+        let gate = TransportGate::with(auth.clone(), &host, authorizer.clone(), Some(profile), None);
         let listening = async {
             let gate = Rc::new(gate?);
             let (path, listener) = listen_ingress(&socket_path, label.as_deref()).await?;
@@ -379,7 +586,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             Ok((path, listener, gate)) => {
                 let socket = endpoint(&gate);
                 running.sockets.extend(socket.clone());
-                let handler = routes.handler(gate, Listener::TailnetIngress, socket);
+                let handler = routes.clone().handler(gate, Listener::TailnetIngress, socket);
                 running.servers.push(HttpServer::serve(listener, handler));
                 ingress_socket = Some(path);
             }
@@ -391,15 +598,105 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         }
     }
 
+    let mut dashboard_lan = None;
+    if let Some(dashboard) = &dashboard
+        && let Some(profile) = dashboard.lan_profile()
+    {
+        let gate = TransportGate::with(auth, &host, authorizer, None, Some(profile));
+        let listening = async { Ok((Rc::new(gate?), listen_lan(dashboard).await?)) };
+        match listening.await {
+            Ok((gate, listener)) => {
+                dashboard.lan_listening(listener.port().unwrap_or_default());
+                let handler = routes.handler(gate, Listener::Lan, None);
+                running.servers.push(HttpServer::serve(listener, handler));
+                dashboard_lan = dashboard.lan().map(|lan| DashboardLan {
+                    url: lan.url(),
+                    fingerprint: lan.fingerprint.clone(),
+                    peers: lan.peers.clone(),
+                });
+            }
+            Err(error) => {
+                close(Rc::new(running)).await?;
+                return Err(error);
+            }
+        }
+    }
+    // Only once the daemon is up: a failed start leaves no timer behind.
+    if let Some(outbox) = &running.outbox {
+        outbox.start();
+    }
+    if let Some(dashboard) = &dashboard {
+        // An IPv6 loopback in brackets, so the dashboard's URL parses.
+        if host.contains(':') && !host.starts_with('[') {
+            dashboard.main_listening(&format!("http://[{host}]:{port}"));
+        } else {
+            dashboard.main_listening(&url);
+        }
+        // Members are read once this daemon serves: the first read of each now.
+        dashboard.start();
+    }
+
     Ok(DaemonHandle {
         socket_url: socket.is_some().then(|| socket_url_for(&url)),
         url,
         host,
         port,
         ingress_socket,
-        dashboard_lan: None,
+        dashboard_lan,
+        recover_continuations: recover_continuations(&sources),
+        mobile_outbox: outbox,
         running: Rc::new(running),
     })
+}
+
+fn recover_continuations(sources: &Rc<MethodSources>) -> Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>> {
+    let (model, callers) = sources.continuations()?;
+    let (model, maintenance) = (model.clone(), sources.maintenance.clone());
+    Some(Rc::new(move || {
+        let (model, callers, maintenance) = (model.clone(), callers.clone(), maintenance.clone());
+        Box::pin(async move {
+            // Existing continuations may drain; the full idle fence still refuses timer entry.
+            if let Some(maintenance) = maintenance
+                && maintenance.existing_work_closed()?
+            {
+                return Ok(());
+            }
+            model
+                .recover_batch(async |entry| callers.recovering(&entry).await)
+                .await
+        })
+    }))
+}
+
+/// The dashboard's local network listener (#2015): its own TLS listener, only when the mount resolved one
+/// (the flag on, `lan` listed and its settings checked).
+async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
+    let Some(lan) = dashboard.lan() else {
+        return Err(security_error("the dashboard has no local network listener"));
+    };
+    let config = lan.tls.server_config()?;
+    let port = lan.port.get();
+    let listener = lan
+        .platform
+        .listen(&lan.bind_host, port)
+        .await
+        .map_err(|error| listen_error_at(&error, &lan.bind_host, port))?;
+    Ok(Acceptor::Tls(listener, config))
+}
+
+/// What admits work or answers for a credential works with token authentication alone.
+fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
+    let callers = auth.token().map(|token| {
+        Rc::new(Callers {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+        })
+    });
+    sources.operator_mutations = callers.clone().filter(|_| sources.identity.is_some()).map(|callers| {
+        let table = table.clone();
+        Rc::new(Composition { callers, table }) as _
+    });
+    sources.callers = callers;
 }
 
 /// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of

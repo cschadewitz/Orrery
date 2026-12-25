@@ -5,9 +5,11 @@ use serde_json::Value;
 
 pub(crate) use orrery_js::json::{quote, stringify, to_value as to_json};
 
-/// `JSON.parse`, or `None` when it throws.
+/// `JSON.parse`, or `None` when it throws. A number too large for a double is refused with the whole
+/// line: read as `null` it would mean "no next page" or "no account", where the TypeScript's checks
+/// refuse its `Infinity`.
 pub(crate) fn parse(text: &str) -> Option<Value> {
-    orrery_js::json::parse(text).ok()
+    orrery_js::json::parse_finite(text).ok()
 }
 
 /// `Number.isSafeInteger(value)`, and the integer.
@@ -36,4 +38,12 @@ pub(crate) fn nullable_string(value: Option<&Value>) -> Option<Option<&str>> {
         Some(Value::String(text)) => Some(Some(text)),
         Some(_) => None,
     }
+}
+
+/// `fields` without those that are `null`: the TypeScript leaves out what it does not know.
+pub(crate) fn known(mut fields: Value) -> Value {
+    if let Value::Object(fields) = &mut fields {
+        fields.retain(|_, value| !value.is_null());
+    }
+    fields
 }

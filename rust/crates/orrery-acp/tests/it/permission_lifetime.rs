@@ -5,13 +5,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use orrery_base::{OrreryError, Promise, Resolver, Result, spawn};
+use orrery_base::OrreryError;
 use orrery_contracts::acp::StopReason;
-use orrery_contracts::agents::{PermissionInvocation, PromptOptions};
+use orrery_contracts::agents::PromptOptions;
 use orrery_testkit::{local, settle, until};
 use serde_json::json;
 
-use crate::common::{Here, node_agent, open, options};
+use crate::common::{Here, asks_wait, node_agent, open, options, turn};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -20,14 +20,8 @@ enum Mode {
     LateFailure,
 }
 
-struct Wait {
-    answer: Resolver<Result<Option<String>>>,
-    invocation: PermissionInvocation,
-}
-
 fn invalidates_the_old_callback(mode: Mode) {
     local(async move {
-        let waits: Rc<RefCell<Vec<Wait>>> = Rc::default();
         let decisions: Rc<RefCell<Vec<String>>> = Rc::default();
         let source = "permission-lifetime";
         let spec = json!({ "permissions": { "default": "ask" }, "cancelGraceMs": 1000 });
@@ -35,13 +29,7 @@ fn invalidates_the_old_callback(mode: Mode) {
             &Here::new(),
             node_agent("permission-lifetime-fixture", source, &[], spec),
         );
-        let asked = waits.clone();
-        options.ask_permission = Some(Rc::new(move |_, invocation, _| {
-            let (answered, answer) = Promise::with_resolver();
-            let invocation = invocation.expect("an invocation");
-            asked.borrow_mut().push(Wait { answer, invocation });
-            Box::pin(answered)
-        }));
+        let waits = asks_wait(&mut options);
         let decided = decisions.clone();
         options.on_permission = Some(Rc::new(move |info| decided.borrow_mut().push(info.decision)));
         let session = open(options).await;
@@ -53,8 +41,7 @@ fn invalidates_the_old_callback(mode: Mode) {
             timeout_ms: (mode == Mode::Timeout).then_some(500),
             ..PromptOptions::default()
         };
-        let prompted = session.clone();
-        let first = spawn(async move { prompted.prompt("first synthetic turn".into(), limit).await });
+        let first = turn(&session, "first synthetic turn", limit);
         until(|| waits.borrow().len() == 1).await;
         if mode != Mode::Timeout {
             session.cancel().await.unwrap();
@@ -66,12 +53,7 @@ fn invalidates_the_old_callback(mode: Mode) {
             assert!(activity.get() > 0);
         }
 
-        let prompted = session.clone();
-        let next = spawn(async move {
-            prompted
-                .prompt("new synthetic turn".into(), PromptOptions::default())
-                .await
-        });
+        let next = turn(&session, "new synthetic turn", PromptOptions::default());
         until(|| waits.borrow().len() == 2).await;
         let mut both = waits.take().into_iter();
         let (old, current) = (both.next().unwrap(), both.next().unwrap());

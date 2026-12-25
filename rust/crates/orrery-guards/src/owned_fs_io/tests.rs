@@ -194,6 +194,23 @@ async fn creates_a_new_file_exclusively() {
 }
 
 #[tokio::test]
+async fn writes_half_of_a_character_as_node_does_in_the_name_and_in_the_content() {
+    let half: String = orrery_js::json::from_value(orrery_js::json::parse(r#""\ud800""#).unwrap()).unwrap();
+    for way in every_way() {
+        let d = Dir::new();
+        for name in ["new".to_owned(), format!("{half}/deeper/{half}.txt")] {
+            let binding = bind(&d.at(&name));
+            write_new(way, &binding, &format!("<{half}>")).await.unwrap();
+            assert_eq!(text(&d.at(&name.replace(&half, "\u{fffd}"))), "<\u{fffd}>");
+        }
+        // The same file, written again as one that exists.
+        let binding = bind(&d.at("new"));
+        write_bound_as(way, &binding, &half).await.unwrap();
+        assert_eq!(text(&d.at("new")), "\u{fffd}");
+    }
+}
+
+#[tokio::test]
 async fn marks_a_file_still_missing_as_missing() {
     let d = Dir::new();
     let error = read(&bind(&d.at("gone"))).await.unwrap_err();

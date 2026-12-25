@@ -43,6 +43,9 @@ struct Host {
     ended: Cell<Option<i64>>,
     /// Another writer moves the lane while its run is read.
     overtaken: Cell<bool>,
+    clock: FakeClock,
+    /// How long an admission takes to look up, in milliseconds.
+    takes: Cell<i64>,
     asked: Cell<Asked>,
 }
 
@@ -66,6 +69,7 @@ impl FeedbackRecoveryHost for Host {
         _intent: &FeedbackDispatchIntent,
     ) -> Result<Option<FeedbackAdmissionAnswer>> {
         self.asks(|asked| asked.inspect += 1);
+        self.clock.advance(self.takes.get());
         self.inspect.borrow().clone()
     }
 
@@ -113,6 +117,8 @@ impl World {
             run: RefCell::new(Ok(FeedbackRunState::Active)),
             ended: Cell::default(),
             overtaken: Cell::default(),
+            clock: clock.clone(),
+            takes: Cell::default(),
             asked: Cell::default(),
         });
         let sweep = FeedbackRecoverySweep::new(FeedbackRecoveryDeps {
@@ -204,6 +210,18 @@ async fn records_an_accepted_admissions_receipt_and_runs_the_lane() {
     assert_eq!(w.standing(42).await, (Running, None));
     assert_eq!(w.stored(42).await.active_batch_id.as_ref(), Some(&batch.batch_id));
     assert_eq!(w.receipt(&batch).await, receipt(Some("run_1")));
+}
+
+#[tokio::test(flavor = "local")]
+async fn dates_what_it_writes_by_when_it_took_the_lane_up() {
+    let w = World::new();
+    w.uncertain(42).await;
+    w.inspected(accepted(1));
+    w.host.takes.set(60_000);
+    let began = w.clock.iso_now();
+    assert_eq!(w.sweep().await, [(42, FeedbackRecovered::Running)]);
+    assert_eq!(w.stored(42).await.updated_at, began);
+    assert_ne!(w.clock.iso_now(), began);
 }
 
 #[tokio::test(flavor = "local")]

@@ -170,6 +170,7 @@ pub fn validate_jev_response(
 
     let mut answers = IndexMap::new();
     for (id, question) in questions {
+        // The TypeScript takes a question named as a member of `Object.prototype` for answered. Not here.
         if let Some(given) = returned.get(id)
             && let Some(answer) = answer(id, question, given, &mut problems)
         {

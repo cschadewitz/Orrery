@@ -10,6 +10,7 @@ use std::future::poll_fn;
 use std::net::Ipv4Addr;
 use std::rc::Rc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use orrery_base::{Json, OrreryError, Result, node_path as path, spawn};
 use orrery_js::json;
@@ -18,17 +19,19 @@ use orrery_protocol::first_run_fence::{FenceDirectory, assert_fence_volume, fenc
 use orrery_protocol::generated::update_window::{
     Anchor, Enrollment, UpdateWindowState, UpdateWindowStatePhase as Phase,
 };
+use orrery_schema::Parse;
 use orrery_sys::error::NodeError;
 use orrery_sys::fs::{OpenFlags, sync};
 use orrery_sys::process;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+use tokio::time::sleep;
 
 const GUARD: &str = ".orca-update-window.json"; // rename-keep: written by the release being updated from
 const SLOTS: u16 = 8;
 const RECORD_BYTES: usize = 16384;
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 
 fn unavailable() -> OrreryError {
     OrreryError::plain("Protected update window unavailable")
@@ -58,8 +61,8 @@ fn read(path: &str) -> Result<Json> {
     json::parse(&sync::to_text(bytes)).map_err(OrreryError::foreign)
 }
 
-fn read_as<T: DeserializeOwned>(path: &str) -> Result<T> {
-    json::from_value(read(path)?).map_err(|_| unavailable())
+fn read_as<T: Parse>(path: &str) -> Result<T> {
+    T::parse(&read(path)?).map_err(|_| unavailable())
 }
 
 /// Whether the record at `path` is exactly `expected`, its keys in the same order.
@@ -224,13 +227,20 @@ async fn listen(port: u16) -> Result<Slot> {
     // An aborted task ends only at the next turn, so the task does not own the listener.
     let held = Rc::downgrade(&listener);
     let accept = move |context: &mut Context<'_>| match held.upgrade() {
-        Some(listener) => listener.poll_accept(context).map(|_| true),
-        None => Poll::Ready(false),
+        Some(listener) => listener.poll_accept(context).map(|accepted| Some(accepted.is_ok())),
+        None => Poll::Ready(None),
     };
     Ok(Slot {
         _listener: listener,
         // Whoever connects learns that somebody is here, and nothing else.
-        accepting: spawn(async move { while poll_fn(&accept).await {} }),
+        accepting: spawn(async move {
+            while let Some(accepted) = poll_fn(&accept).await {
+                // Without a free descriptor the next try would fail at once, for as long as there is none.
+                if !accepted {
+                    sleep(ACCEPT_PAUSE).await;
+                }
+            }
+        }),
     })
 }
 
@@ -421,4 +431,4 @@ pub async fn enroll_update_window_roots(control: &str, requested: &[&str]) -> Re
 }
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(crate) mod tests;

@@ -44,6 +44,7 @@ pub async fn settle_store(
     let store_dir = &loaded.store_dir();
     let version = launch.version();
     assert_one_sidecar(config_dir).await?;
+    update.enter(config_dir, store_dir).await?;
     if update.is_closed() {
         if !loaded.config.plugins.is_empty() {
             return Err(OrreryError::new(

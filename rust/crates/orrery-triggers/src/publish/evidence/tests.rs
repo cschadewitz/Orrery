@@ -416,7 +416,7 @@ fn is_bound_when_the_verify_step_and_its_receipts_and_the_candidate_step_all_rec
     assert_eq!(evidence, expected);
     // And the gate's verify check passes it, as it would refuse it with any receipt differing.
     let vector = bound.argv.clone();
-    assert_eq!(feedback_verify_refusal(&evidence, &[vector.clone()]), None);
+    assert_eq!(feedback_verify_refusal(&evidence, std::slice::from_ref(&vector)), None);
     for changed in [
         FeedbackVerifyReceipt {
             inputs: None,

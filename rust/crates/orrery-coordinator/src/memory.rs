@@ -52,12 +52,16 @@ use orrery_core::features::feature_enabled;
 use orrery_js::{json, string};
 
 use orrery_core::memory::{MemoryBrief, MemoryEntryRef, MemorySearchResult, MemorySessionPlace};
+use orrery_memory::{
+    CoordinatorCall, MEMORY_PROPOSALS_PER_TURN, MemoryBriefConfig, MemoryBriefLimits, MemoryBriefScope, MemoryNote,
+    MemorySearchQuery, MemoryService, brief_scope,
+};
 use orrery_model::{MEMORY_BRIEF_BUDGET_TOKENS, MutationActor};
 use orrery_protocol::{CoordinatorToolEffect, CoordinatorToolView};
 use orrery_schema::Parse;
+use orrery_store::{MemoryAppendOptions, WriteGuard};
 
 use crate::generated::coordinator_memory::{PROPOSE_ARGS_SCHEMA, ProposeArgs, SEARCH_ARGS_SCHEMA, SearchArgs};
-use crate::pending::{MEMORY_PROPOSALS_PER_TURN, MemoryBriefConfig, MemoryBriefScope, brief_scope};
 use crate::schemas::input_json_schema;
 
 pub const MEMORY_SEARCH_TOOL: &str = "memory_search";
@@ -130,17 +134,6 @@ impl CoordinatorMemoryTool {
 /// still the actor's) and holds the permission.
 pub type CoordinatorMemoryAuthority = Rc<dyn Fn(&MutationActor, CoordinatorMemoryPermission) -> bool>;
 
-/// Asked under the memory journal's lock just before a proposal is written; its error refuses the write.
-pub type MemoryGuard = Rc<dyn Fn() -> Result<()>>;
-
-/// Where a coordinator's proposal came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CoordinatorProposalFrom {
-    pub thread_id: String,
-    pub call_id: String,
-    pub agent_id: Option<String>,
-}
-
 /// The daemon's one memory writer, as the coordinator uses it.
 #[async_trait(?Send)]
 pub trait CoordinatorMemoryService {
@@ -165,14 +158,83 @@ pub trait CoordinatorMemoryService {
     async fn propose_from_coordinator(
         &self,
         actor: &MutationActor,
-        from: CoordinatorProposalFrom,
+        from: CoordinatorCall,
         place: &MemorySessionPlace,
         note: ProposeArgs,
         secrets: Vec<String>,
-        guard: MemoryGuard,
+        guard: WriteGuard,
     ) -> Result<String>;
     /// The id of the entry a call proposed, when it landed.
     async fn coordinator_proposal(&self, thread_id: &str, call_id: &str) -> Result<Option<String>>;
+}
+
+#[async_trait(?Send)]
+impl CoordinatorMemoryService for MemoryService {
+    fn person_of(&self, actor: &MutationActor) -> Option<String> {
+        self.person_of(Some(actor))
+    }
+
+    async fn brief_for_actor(
+        &self,
+        actor: &MutationActor,
+        place: &MemorySessionPlace,
+        allow_private: bool,
+        budget_tokens: i64,
+    ) -> Result<Option<MemoryBrief>> {
+        let limits = MemoryBriefLimits {
+            allow_private,
+            budget_tokens: Some(budget_tokens),
+            ..MemoryBriefLimits::default()
+        };
+        self.brief_for_actor(actor, place, limits).await
+    }
+
+    async fn search_for_actor(
+        &self,
+        actor: &MutationActor,
+        place: &MemorySessionPlace,
+        query: &str,
+        allow_private: bool,
+        limit: Option<i64>,
+    ) -> Result<MemorySearchResult> {
+        let query = MemorySearchQuery {
+            query: query.to_owned(),
+            allow_private,
+            limit,
+            ..MemorySearchQuery::default()
+        };
+        self.search_for_actor(actor, place, &query).await
+    }
+
+    async fn propose_from_coordinator(
+        &self,
+        actor: &MutationActor,
+        from: CoordinatorCall,
+        place: &MemorySessionPlace,
+        note: ProposeArgs,
+        secrets: Vec<String>,
+        guard: WriteGuard,
+    ) -> Result<String> {
+        let note = MemoryNote {
+            kind: note.kind,
+            text: note.text,
+            why: note.why,
+            topic: note.topic,
+        };
+        let options = MemoryAppendOptions {
+            secrets: secrets.into_iter().map(Json::String).collect(),
+            guard: Some(guard),
+        };
+        let entry = self
+            .propose_from_coordinator(actor, &from, place, note, options)
+            .await?;
+        Ok(entry.id)
+    }
+
+    async fn coordinator_proposal(&self, thread_id: &str, call_id: &str) -> Result<Option<String>> {
+        let entry = self.coordinator_proposal(thread_id, call_id).await?;
+        Ok(entry.map(|entry| entry.id))
+    }
 }
 
 pub struct CoordinatorMemoryOptions {
@@ -521,7 +583,7 @@ impl CoordinatorMemory {
         let scope = self.options.scope();
         let reached_guard = Rc::new(std::cell::Cell::new(false));
         // The last point the write can be refused, under the memory journal's lock.
-        let guard: MemoryGuard = {
+        let guard: WriteGuard = {
             let options = self.options.clone();
             let (actor, live, reached) = (actor.clone(), call.live.clone(), reached_guard.clone());
             Rc::new(move || {
@@ -555,7 +617,7 @@ impl CoordinatorMemory {
                 Ok(())
             })
         };
-        let from = CoordinatorProposalFrom {
+        let from = CoordinatorCall {
             thread_id: call.thread_id.clone(),
             call_id: call.call_id.clone(),
             agent_id: call.agent_id.clone(),

@@ -1,0 +1,12 @@
+{"case":"1","input":"1","output":"2"}
+{"case":"2","input":"1.9","output":"1.10"}
+{"case":"3","input":"v3","output":"v4"}
+{"case":"4","input":"beta","output":"beta.1"}
+{"case":"5","input":"","output":".1"}
+{"case":"6","input":"9","output":"10"}
+{"case":"7","input":"099","output":"100"}
+{"case":"8","input":"1.2.3-rc.9","output":"1.2.3-rc.10"}
+{"case":"9","input":"12345678901234567890","output":"12345678901234567000"}
+{"case":"10","input":"1 ","output":"1 .1"}
+{"case":"11","input":"2é","output":"2é.1"}
+{"case":"12","input":"x1y","output":"x1y.1"}

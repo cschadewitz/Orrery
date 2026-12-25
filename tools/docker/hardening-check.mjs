@@ -5,7 +5,7 @@
  * needs the docker CLI with compose, openssl, curl and Node:
  *
  *   node tools/docker/hardening-check.mjs --image orrery-server:X.Y.Z-dev
- *     [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--keep]
+ *     [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--rust-daemon] [--keep]
  *
  * `--caddy required` (the default) is the end-to-end check of a combined tree: an image whose
  * `orrery serve` has no `--proxy-socket` (#1863's daemon change) fails it. `--caddy skip` is the
@@ -16,13 +16,16 @@
  * `--apparmor` adds compose.apparmor.yaml (the apparmor/orrery-server profile, which must
  * already be loaded on the host), as on a Docker host with AppArmor.
  *
+ * `--rust-daemon` runs the Rust daemon that the image carries (`build-image.sh --rust-daemon`; the
+ * incubating flag `rust-daemon`, #2519) and checks that it is the process that serves.
+ *
  * Every container, volume and network it makes is named `orrery-hardening-<random>-…` (an
  * override file renames the compose file's fixed names) and removed at the end unless `--keep`.
  *
  * Checks, each named in the output:
  *   settings     the container runs read-only, with no capabilities, no-new-privileges, the
  *                hardened seccomp profile, limits, and no published port
- *   process      the daemon process: uid 10001, CapEff and CapBnd 0, NoNewPrivs 1, seccomp filter
+ *   process      the daemon process: the image's own program, uid 10001, CapEff and CapBnd 0, NoNewPrivs 1, seccomp filter
  *   readOnly     the image's files cannot be written; /tmp can
  *   sandbox      bubblewrap makes a user and pid namespace with a new /proc in the hardened
  *                container (as `--sandbox` expects), and the daemon's advisory namespace
@@ -47,6 +50,7 @@ const { values } = parseArgs({
     sandbox: { type: "string", default: "available" },
     apparmor: { type: "boolean", default: false },
     caddy: { type: "string", default: "required" },
+    "rust-daemon": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
 });
@@ -56,7 +60,7 @@ if (
   !["required", "skip"].includes(values.caddy)
 ) {
   console.error(
-    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--keep]",
+    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--rust-daemon] [--keep]",
   );
   process.exit(2);
 }
@@ -104,6 +108,9 @@ writeFileSync(
     "services:",
     "  orrery:",
     `    container_name: ${prefix}-orrery`,
+    ...(values["rust-daemon"]
+      ? ["    environment:", "      ORRERY_INCUBATING: docker-images,rust-daemon", "      ORRERY_DAEMON_IMPL: rust"]
+      : []),
     "volumes:",
     ...["orrery-state", "orrery-workspaces", "orrery-home", "orrery-proxy"].flatMap((v) => [
       `  ${v}:`,
@@ -182,9 +189,13 @@ try {
       container,
       "sh",
       "-c",
-      'for d in /proc/[0-9]*; do if tr "\\0" " " < $d/cmdline 2>/dev/null | grep -q "orrery-daemon.mjs serve"; then cat $d/status; exit 0; fi; done; exit 1',
+      // Of the image's own programs only: this shell's command line has the words too.
+      'for d in /proc/[0-9]*; do exe=$(readlink $d/exe); case "$exe" in /opt/orrery/*) if tr "\\0" " " < $d/cmdline | grep -q "orrery-daemon.mjs serve"; then echo "Exe: $exe"; cat $d/status; exit 0; fi;; esac; done; exit 1',
     ]);
     const field = (key) => status.match(new RegExp(`^${key}:\\s*(.*)$`, "m"))?.[1]?.trim();
+    // The Rust daemon takes the place of the Node process that starts it, command line included.
+    const program = values["rust-daemon"] ? "/opt/orrery/orrery-daemon" : "/opt/orrery/runtime/bin/node";
+    expect(field("Exe") === program, `the daemon runs ${field("Exe")}, not ${program}`);
     expect(
       field("Uid")
         ?.split(/\s+/)

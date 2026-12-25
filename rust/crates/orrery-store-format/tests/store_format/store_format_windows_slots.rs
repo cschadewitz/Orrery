@@ -97,16 +97,21 @@ fn damage(path: &str) {
     file.close().unwrap();
 }
 
+/// What a Python script prints as JSON about `archive`.
+fn python(script: &str, archive: &str) -> Json {
+    let output = Command::new("python3").args(["-I", "-c", script, archive]).output();
+    let output = output.expect("the archive tests read archives with python3");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    js::parse_slice(&output.stdout).unwrap()
+}
+
 /// An independent ZIP reader: Python's zipfile, which also checks every CRC.
 fn python_unzip(archive: &str) -> BTreeMap<String, Vec<u8>> {
     let script = "import base64, json, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 assert z.testzip() is None
 print(json.dumps({i.filename: base64.b64encode(z.read(i)).decode() for i in z.infolist() if not i.is_dir()}))";
-    let output = Command::new("python3").args(["-I", "-c", script, archive]).output();
-    let output = output.expect("the archive tests read archives with python3");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let files = js::parse_slice(&output.stdout).unwrap();
+    let files = python(script, archive);
     let decode = |bytes: &Json| buffer::from_base64(bytes.as_str().unwrap());
     let decoded = files.as_object().unwrap().iter();
     decoded.map(|(name, bytes)| (name.clone(), decode(bytes))).collect()
@@ -300,6 +305,9 @@ fn a_lost_marker_after_new_format_writes_is_refused_and_the_only_backup_is_never
             assert!(message.contains(&slot(&store, 0)), "{message}");
             // No refusal recommends extracting a backup by hand.
             assert!(message.contains("Do not extract that backup"), "{message}");
+            for advice in ["Expand-Archive", "Extract all"] {
+                assert!(!message.contains(advice), "{message}");
+            }
         }
         assert_eq!(*granted.settled.borrow(), [CarryoverSettled::Refused; 2]);
         assert_eq!(read_store_format(&store.dir).await.unwrap(), None);
@@ -590,6 +598,10 @@ fn rewrites_an_existing_slot_in_place_and_detects_a_damaged_entry() {
         let mut names: Vec<_> = listing.entries.keys().collect();
         names.sort();
         assert_eq!(names, ["a/", "a/x.bin", "note.txt"]);
+        // In the order they were given; a listing here has none.
+        let names = "import json, sys, zipfile
+print(json.dumps(zipfile.ZipFile(sys.argv[1]).namelist()))";
+        assert_eq!(python(names, &target), json!(["a/", "a/x.bin", "note.txt"]));
         assert_eq!(python_unzip(&target)["note.txt"], "héllo".as_bytes());
         // Flip one stored byte: the checksum catches it.
         let file = fs::open(&target, OpenFlags::R_PLUS).unwrap();

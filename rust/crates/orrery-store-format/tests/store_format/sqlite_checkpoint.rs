@@ -4,7 +4,7 @@
 //! checkpoint first), what the log file keeps after it starts over, that a pinned reader lets it grow
 //! past every setting, and that none of it outlives the store or fails a write that has committed.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,7 +18,7 @@ use orrery_store_format::sqlite::database::{
 use orrery_store_format::sqlite::documents::SqliteDocumentStore;
 use orrery_store_format::sqlite::stores::SQLITE_METADATA_FILE;
 use orrery_sys::fs::sync as fs;
-use orrery_testkit::local;
+use orrery_testkit::{local, until};
 use pretty_assertions::assert_eq;
 use rusqlite::Connection;
 
@@ -41,9 +41,18 @@ impl Drop for Database {
     }
 }
 
-fn database(checkpoint: SqliteCheckpointOptions) -> Database {
+fn opened(options: SqliteOptions, events: Events) -> Database {
     let store = TempStore::made();
     let file = store.at(SQLITE_METADATA_FILE);
+    Database {
+        db: SqliteDatabase::new(&file, options).unwrap(),
+        file,
+        events,
+        _store: store,
+    }
+}
+
+fn database(checkpoint: SqliteCheckpointOptions) -> Database {
     let events = Events::default();
     let seen = events.clone();
     let checkpoint = SqliteCheckpointOptions {
@@ -56,12 +65,7 @@ fn database(checkpoint: SqliteCheckpointOptions) -> Database {
         checkpoint,
         ..SqliteOptions::default()
     };
-    Database {
-        db: SqliteDatabase::new(&file, options).unwrap(),
-        file,
-        events,
-        _store: store,
-    }
+    opened(options, events)
 }
 
 fn size(file: &str) -> u64 {
@@ -121,7 +125,7 @@ const LIMIT: u64 = 256 * 1024;
 #[test]
 fn applies_the_default_settings_and_the_ones_it_is_given() {
     local(async {
-        let default = database(SQLITE_CHECKPOINT);
+        let default = opened(SqliteOptions::default(), Events::default());
         assert_eq!(default.pragma("wal_autocheckpoint").await, SQLITE_CHECKPOINT.auto_pages);
         assert_eq!(
             default.pragma("journal_size_limit").await,
@@ -270,10 +274,14 @@ fn keeps_the_log_near_the_automatic_trigger_for_a_connection_that_never_goes_idl
 #[test]
 fn does_not_outlive_a_closed_store_and_a_write_never_fails_because_of_a_checkpoint() {
     let store = TempStore::made();
+    let checkpoints = Rc::new(Cell::new(0));
     let docs = || {
+        let counted = checkpoints.clone();
         let options = SqliteOptions {
             checkpoint: SqliteCheckpointOptions {
                 idle_ms: 20,
+                // One that fails is told about too.
+                observe: Some(Rc::new(move |_| counted.set(counted.get() + 1))),
                 ..SQLITE_CHECKPOINT
             },
             ..SqliteOptions::default()
@@ -284,15 +292,17 @@ fn does_not_outlive_a_closed_store_and_a_write_never_fails_because_of_a_checkpoi
     local(async {
         let closed = docs();
         closed.put(plan("plan_a", "1")).await.unwrap();
-        // Closed before the idle checkpoint is due: the timer is cancelled, nothing throws later.
+        // Closed before the idle checkpoint is due: the timer is cancelled, nothing is tried later.
         closed.collection.db.close();
+        let before = checkpoints.get();
         sleep(80).await;
+        assert_eq!(checkpoints.get(), before);
         // A second connection holding a read snapshot makes the idle checkpoint stop early; the write
         // that armed it has already committed and stays committed.
         let writer = docs();
         let reader = reader(&store.at(SQLITE_METADATA_FILE));
         writer.put(plan("plan_b", "2")).await.unwrap();
-        sleep(80).await;
+        until(|| checkpoints.get() > before).await;
         reader.execute_batch("COMMIT").unwrap();
         assert_eq!(writer.get("plan_b").await.unwrap().unwrap().name, "2");
         writer.collection.db.close();

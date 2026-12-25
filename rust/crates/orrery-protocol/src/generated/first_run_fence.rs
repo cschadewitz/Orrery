@@ -60,13 +60,13 @@ impl FirstRunWriter {
 }
 
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1548);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);
 /// `FenceDirectorySchema`
-pub static FENCE_DIRECTORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
+pub static FENCE_DIRECTORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
 /// `FenceBootSchema`
-pub static FENCE_BOOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1550);
+pub static FENCE_BOOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1558);
 /// `WriterSchema`
-pub static WRITER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1552);
+pub static WRITER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1560);
 orrery_schema::parsed!(FenceDirectory, FENCE_DIRECTORY_SCHEMA);
 orrery_schema::parsed!(FenceBoot, FENCE_BOOT_SCHEMA);
 orrery_schema::parsed!(FirstRunWriter, WRITER_SCHEMA);

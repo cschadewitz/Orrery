@@ -5,8 +5,10 @@
 //!
 //! `orrery_sys` has Node's file calls, which answer with these errors already.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
+use std::sync::{Mutex, PoisonError};
 
 use crate::error::{OrreryError, Result};
 
@@ -96,10 +98,18 @@ impl From<NodeError> for OrreryError {
     }
 }
 
+/// The `code` that Node gives the errors of one of its own libraries, attached to such an error:
+/// `ERR_SQLITE_ERROR` for all of SQLite's.
+#[derive(Clone, Copy, Debug)]
+pub struct ThrownCode(pub &'static str);
+
 impl OrreryError {
-    /// `(error as NodeJS.ErrnoException).code`, when a system call failed.
+    /// `(error as NodeJS.ErrnoException).code`, when a system call or a library of Node's failed.
     pub fn errno(&self) -> Option<&'static str> {
-        self.downcast_ref::<NodeError>().map(|error| error.code)
+        let library = || self.attached::<ThrownCode>().map(|ThrownCode(code)| *code);
+        self.downcast_ref::<NodeError>()
+            .map(|error| error.code)
+            .or_else(library)
     }
 
     /// `(error as NodeJS.ErrnoException).code === code`.
@@ -143,7 +153,17 @@ impl<T> NodeResult<T> for io::Result<T> {
     }
 }
 
-/// `error.code`, such as `ENOENT`. `UNKNOWN` for what libuv has no name for.
+/// What a Node stream reports for a failed `read` or `write`: `write EPIPE`.
+pub fn stream_error(call: &str, error: &io::Error) -> OrreryError {
+    // An error with a text of its own is not a system call's.
+    if error.get_ref().is_some() {
+        return OrreryError::plain(error.to_string());
+    }
+    let code = code_of(error);
+    OrreryError::foreign(NodeError::with_message(code, call, format!("{call} {code}")))
+}
+
+/// `error.code`, such as `ENOENT`.
 pub fn code_of(error: &io::Error) -> &'static str {
     if let Some(number) = error.raw_os_error() {
         return system_code(number);
@@ -156,17 +176,34 @@ pub fn code_of(error: &io::Error) -> &'static str {
         io::ErrorKind::InvalidInput => "EINVAL",
         io::ErrorKind::UnexpectedEof => "EOF",
         io::ErrorKind::BrokenPipe => "EPIPE",
+        io::ErrorKind::ConnectionReset => "ECONNRESET",
         io::ErrorKind::TimedOut => "ETIMEDOUT",
         _ => "UNKNOWN",
     }
 }
 
-/// libuv's name for the system's own error number: `errno`, or on Windows what `GetLastError` said.
+/// libuv's name for the system's own error number: `errno`, or on Windows what `GetLastError` said. For an
+/// `errno` that libuv has no name for, such as that of a full quota, `Unknown system error -122`.
 pub fn system_code(number: i32) -> &'static str {
-    CODES
-        .iter()
-        .find(|(own, _)| *own == number)
-        .map_or("UNKNOWN", |(_, code)| code)
+    match CODES.iter().find(|(own, _)| *own == number) {
+        Some((_, code)) => code,
+        None if cfg!(windows) || number <= 0 => "UNKNOWN",
+        None => unknown_code(number),
+    }
+}
+
+const UNKNOWN_CODE: &str = "Unknown system error -";
+
+/// Each text is made once and kept: there are no more of them than a system has error numbers.
+fn unknown_code(number: i32) -> &'static str {
+    static MADE: Mutex<BTreeMap<i32, &'static str>> = Mutex::new(BTreeMap::new());
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    made.entry(number)
+        .or_insert_with(|| Box::leak(format!("{UNKNOWN_CODE}{number}").into_boxed_str()))
+}
+
+fn unknown_number(code: &str) -> Option<i32> {
+    code.strip_prefix(UNKNOWN_CODE)?.parse().ok()
 }
 
 /// libuv's number for one of its names, which is `errno` negated and, on Windows, a number of its own.
@@ -178,7 +215,7 @@ fn number_of(code: &str) -> i32 {
             "ECHARSET" => -4080,
             "EFTYPE" => -4028,
             "EOF" => -4095,
-            _ => -4094,
+            _ => unknown_number(code).map_or(-4094, |number| -number),
         },
     }
 }
@@ -256,7 +293,7 @@ pub fn message_of(code: &str) -> &'static str {
         "ETXTBSY" => "text file is busy",
         "EUNATCH" => "protocol driver not attached",
         "EXDEV" => "cross-device link not permitted",
-        _ => "unknown error",
+        _ => unknown_number(code).map_or("unknown error", unknown_code),
     }
 }
 

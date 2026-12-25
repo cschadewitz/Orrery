@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
+import { request as requestTls } from "node:https";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,7 @@ const ANSWER_MS = 30_000;
  * was sent, and how the connection marks its end: Node chunks what it is not told the length of, and
  * another server may count first. A wrong count is an error before this is reached.
  */
-function headersOf(raw) {
+export function headersOf(raw) {
   const pairs = [];
   for (let i = 0; i < raw.length; i += 2) pairs.push([raw[i].toLowerCase(), raw[i + 1]]);
   return pairs
@@ -31,27 +32,67 @@ function headersOf(raw) {
 export class NotRust extends Error {}
 
 /**
+ * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
+ * process was still there to look at, is a matter of speed.
+ */
+const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+
+/** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
+function logged(line) {
+  const at = line.indexOf(" {");
+  const fields = at < 0 ? undefined : readable(line.slice(at + 1));
+  return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
+}
+
+/**
+ * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
+ * the daemon was writing that line, which is a matter of speed.
+ */
+function halfWritten(line) {
+  const said = /WARN {2}jsonl log: skipping a line that is not JSON (.+)$/.exec(line);
+  if (!said) return false;
+  const { file } = JSON.parse(said[1]);
+  const isJson = (text) => {
+    try {
+      return text === "" || Boolean(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  };
+  return existsSync(file) && readFileSync(file, "utf8").split("\n").every(isJson);
+}
+
+/**
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
- * `impl` is "node", or the path of a Rust daemon. Every start of that goes through a witness in `notes`,
- * where a debug build also notes its panics, and a start that the witness did not see is an error.
- * `without` collects the parts that a Rust daemon says it does not have yet.
+ * `impl` is "node", or the path of a Rust daemon. Every start of that goes through a witness in the directory
+ * `notes`, where a debug build also notes its panics, and a start that the witness did not see is an error.
+ * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
+ * on one workspace are given one `transcript`.
  */
-export function openSession({ impl, workspace, home, notes, env = {}, without = new Set() }) {
-  const transcript = [];
+export function openSession({ impl, workspace, home, notes, env = {}, without = new Set(), transcript = [] }) {
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
-  const starts = join(notes, "starts.jsonl");
+  const starts = impl === "node" ? undefined : join(notes, "starts.jsonl");
   const binary = impl === "node" ? undefined : witness(impl, { suite: "compare", log: starts, dir: notes });
+  /** The process ids of the Rust daemons that were started, oldest first. */
+  const started = () =>
+    starts && existsSync(starts)
+      ? readFileSync(starts, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line).pid)
+      : [];
   /**
-   * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been. One that the
-   * command line refused `before` any daemon must not have become it.
+   * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been, or started it if
+   * it is a launcher. One that the command line refused `before` any daemon must not have become it.
    */
-  const prove = ({ child }, step, before = false) => {
+  const prove = ({ child, earlier }, step, { before = false, launched = false } = {}) => {
     if (impl === "node") return;
-    const seen = existsSync(starts) ? readFileSync(starts, "utf8").split("\n").filter(Boolean) : [];
-    if (seen.some((line) => JSON.parse(line).pid === child.pid) !== before) return;
+    const became = launched ? started().length > earlier : started().includes(child.pid);
+    if (became !== before) return;
     throw new NotRust(
       before
         ? `"${step}" became ${impl}, where the command line should have refused it`
@@ -60,11 +101,12 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
   };
 
   const running = new Set();
-  const run = (args, more = {}, daemon = true) => {
+  const run = (args, more = {}, by = impl, program = CLI) => {
     const own = { ...env, ...more };
-    const rust = daemon && impl !== "node";
+    const rust = by !== "node";
+    const earlier = started().length;
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn(process.execPath, [program, ...args], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -86,7 +128,7 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
         resolve({ code, signal });
       }),
     );
-    return { child, output, exited };
+    return { child, output, exited, earlier };
   };
   const serving = ({ stdout }) => /listening on \S+/.test(stdout) && /authentication: /.test(stdout);
   /** Resolves with whether `process` serves; it may also end, or say nothing for too long. */
@@ -103,9 +145,30 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
     const stderr = output.stderr.split("\n").filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
-      return !missing;
+      return !missing && !halfWritten(line);
     });
-    record(step, { ...end, stdout: output.stdout.split("\n"), stderr });
+    // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
+    const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
+    if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
+    const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
+    for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
+    const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
+    record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
+  };
+  /**
+   * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
+   * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+   */
+  const clis = async (commands, more, said = (text) => text) => {
+    const ended = await Promise.all(
+      commands.map(async (args) => {
+        const process = run([...args, "--cwd", workspace], more, "node");
+        return { args, end: await process.exited, ...process.output };
+      }),
+    );
+    for (const { args, end, stdout, stderr } of ended)
+      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+    return ended.map(({ stdout }) => stdout);
   };
 
   return {
@@ -114,11 +177,15 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
     home,
     transcript,
     record,
-    /** Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. */
-    async start({ args = [], env: more } = {}) {
-      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more);
+    /**
+     * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
+     * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
+     * in place of `orrery serve`.
+     */
+    async start({ args = [], env: more, by, launcher } = {}) {
+      const process = run(launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args], more, by, launcher);
       const served = await settles(process);
-      prove(process, ["serve", ...args].join(" "));
+      if (by !== "node") prove(process, [launcher ?? "serve", ...args].join(" "), { launched: Boolean(launcher) });
       if (!served) {
         process.child.kill("SIGKILL");
         await process.exited;
@@ -138,17 +205,12 @@ export function openSession({ impl, workspace, home, notes, env = {}, without = 
       const timer = setTimeout(() => process.child.kill("SIGKILL"), ANSWER_MS);
       const end = await process.exited;
       clearTimeout(timer);
-      prove(process, step, before);
+      prove(process, step, { before });
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
-    async cli(args, more) {
-      const process = run([...args, "--cwd", workspace], more, false);
-      const end = await process.exited;
-      const { stdout, stderr } = process.output;
-      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(stdout), stderr: stderr.split("\n") });
-      return process.output.stdout;
-    },
+    cli: async (args, more) => (await clis([args], more))[0],
+    clis,
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
       for (const child of running) child.kill("SIGKILL");
@@ -163,10 +225,15 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
   record("the local owner's token", token);
 
-  /** One HTTP request, answered with its status, headers and body. Not recorded. */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body }) =>
+  /**
+   * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
+   * of the daemon, and `tls` how to connect to one that wants TLS.
+   */
+  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {} }) =>
     new Promise((resolve, reject) => {
-      const sent = request({ host: url.hostname, port: url.port, method, path, headers, agent: false }, (answer) => {
+      const send = at.protocol === "https:" ? requestTls : request;
+      const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
+      const sent = send(to, (answer) => {
         const chunks = [];
         answer.on("data", (chunk) => chunks.push(chunk));
         answer.once("error", reject);
@@ -185,6 +252,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   let id = 0;
   const daemon = {
     impl,
+    pid: child.pid,
     url,
     token,
     workspace,
@@ -192,6 +260,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     transcript,
     record,
     exchange,
+    output,
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);
@@ -315,16 +384,16 @@ function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.
-    const plain = [JSON.stringify(value), `${JSON.stringify(value, undefined, 2)}\n`].includes(text);
+    const [line, page] = [JSON.stringify(value), JSON.stringify(value, undefined, 2)];
+    const plain = [line, `${line}\n`, `${page}\n`].includes(text);
     return typeof value === "object" && value !== null && plain ? value : { text };
   } catch {
     return { text };
   }
 }
 
-/** Parameters for a step's name, cut short. */
+/** Parameters for a step's name, cut short, but not within an id: the start of a new one has no twin. */
 function shown(params) {
   const text = JSON.stringify(params) ?? "";
-  // Never cut within a word: half an id is not known as one.
-  return text.length > 160 ? `${text.slice(0, 160).replace(/[\w-]*$/, "")}…` : text;
+  return text.length > 160 ? `${text.slice(0, 160).replace(/[\w-]+$/, "")}…` : text;
 }

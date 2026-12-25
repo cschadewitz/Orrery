@@ -13,7 +13,7 @@
 use orrery_base::{ErrorCode, Json, Result, json};
 use orrery_contracts::agents::{AgentUsageWindow, usage_windows_below};
 use orrery_js::number;
-use orrery_model::{AgentSelector, GateOption, StepStatus};
+use orrery_model::{AgentSelector, GateOption, RunState, StepRun, StepStatus};
 use orrery_run::human_input::{AskHumanInput, HumanInputKind, ask_human_input};
 use orrery_run::step::{StepContext, StepError};
 
@@ -59,7 +59,7 @@ pub async fn hold_for_usage(ctx: &dyn StepContext, selector: &AgentSelector) -> 
     let percent_left = limits.hold_below_percent_left;
     let agent = ctx.agents().resolve(selector)?.agent;
     // A person's answer to this hold, recorded by the attempt that parked on it, decides first.
-    let mut answer = held_attempt_answer(ctx, &agent.id, percent_left);
+    let mut answer = held_attempt_answer(&ctx.run().state.borrow(), &ctx.step(), &agent.id, percent_left);
     if answer.is_none() {
         let reported = ctx.agents().health.get(&agent.id).usage_limits;
         let low = usage_windows_below(reported.as_ref(), percent_left, ctx.clock().now());
@@ -104,16 +104,15 @@ pub async fn hold_for_usage(ctx: &dyn StepContext, selector: &AgentSelector) -> 
     )))
 }
 
-/// The answer to the usage hold of this node's previous attempt, when that attempt was cancelled
-/// on it (a resumed pause) and the hold was for the same agent and threshold. Steps of other
-/// nodes may sit between the two attempts (parallel branches). Only a usage hold's own question
-/// counts: a permission answer of that attempt is not an answer to this.
-pub fn held_attempt_answer(ctx: &dyn StepContext, agent_id: &str, percent_left: f64) -> Option<String> {
-    let state = ctx.run().state.borrow();
-    let at = state.step_order.iter().position(|id| id == ctx.step_id())?;
+/// The answer to the usage hold of the previous attempt of `step`'s node, when that attempt was
+/// cancelled on it (a resumed pause) and the hold was for the same agent and threshold. Steps of
+/// other nodes may sit between the two attempts (parallel branches). Only a usage hold's own
+/// question counts: a permission answer of that attempt is not an answer to this.
+pub fn held_attempt_answer(state: &RunState, step: &StepRun, agent_id: &str, percent_left: f64) -> Option<String> {
+    let at = state.step_order.iter().position(|id| *id == step.id)?;
     let mut earlier = state.step_order[..at].iter().rev();
-    let previous = earlier.find_map(|id| state.steps.get(id).filter(|step| step.node_id == ctx.node_id()))?;
-    if previous.attempt != ctx.step().attempt - 1 || previous.status != StepStatus::Cancelled {
+    let previous = earlier.find_map(|id| state.steps.get(id).filter(|earlier| earlier.node_id == step.node_id))?;
+    if previous.attempt != step.attempt - 1 || previous.status != StepStatus::Cancelled {
         return None;
     }
     let mut asked = state.human_inputs.values();

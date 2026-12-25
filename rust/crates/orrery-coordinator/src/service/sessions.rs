@@ -52,20 +52,24 @@ impl GatewaySessionBinding for SessionTools {
 
     async fn call(&self, tool: &str, args: Json, _signal: AbortSignal) -> Result<CoordinatorToolsCallResult> {
         let (service, live, binding) = (self.service.clone(), self.live.clone(), self.binding.clone());
-        let ended = |message| Ok(service.refused("RUN_STATE", message));
-        if binding.revoked.get() {
-            return ended("the coordinator session has ended");
-        }
-        let Some(turn) = live.turn().filter(|turn| !turn.over()) else {
-            return ended("a tool is called only inside a turn");
-        };
-        // A session writes only into a turn started for it, never into a later session's turn.
-        if turn.session_id != binding.session_key {
-            return ended("this session does not run the current turn");
-        }
         let tool = tool.to_owned();
-        // An agent that stops waiting for its call does not stop the call.
-        finish(async move { service.tool_call(&live, &turn, &binding, &tool, args).await }).await
+        // An agent that stops waiting for its call does not stop the call. The checks are the call's own,
+        // so nothing runs between them and its record.
+        finish(async move {
+            let ended = |message| Ok(service.refused("RUN_STATE", message));
+            if binding.revoked.get() {
+                return ended("the coordinator session has ended");
+            }
+            let Some(turn) = live.turn().filter(|turn| !turn.over()) else {
+                return ended("a tool is called only inside a turn");
+            };
+            // A session writes only into a turn started for it, never into a later session's turn.
+            if turn.session_id != binding.session_key {
+                return ended("this session does not run the current turn");
+            }
+            service.tool_call(&live, &turn, &binding, &tool, args).await
+        })
+        .await
     }
 }
 
@@ -165,8 +169,11 @@ impl CoordinatorService {
         let timer = Timeout::new(after, move || {
             if let (Some(me), Some(live)) = (me.get(), idle.upgrade())
                 && live.turn.borrow().is_none()
+                && let Some(hosted) = live.hosted()
             {
-                orrery_base::spawn(async move { me.close_session(&live).await });
+                // Now, so that a turn that starts before the close gets a session of its own.
+                me.release(&live);
+                orrery_base::spawn(async move { hosted.close().await });
             }
         });
         *live.idle.borrow_mut() = Some(timer);

@@ -96,14 +96,23 @@ impl Dir {
         fs::sync::readdir(self.dir.path()).unwrap().is_empty()
     }
 
-    async fn take(&self, here: &Place, options: &FileLockOptions) -> Result<&'static str> {
-        lock_at(here, &self.lock, options, async |_| Ok("written")).await
+    /// The error of a contender that did not get the lock. What it wanted to do never began, which the error by
+    /// itself does not show: a lock can also fail once its work is done.
+    async fn shut_out(&self, here: &Place, options: &FileLockOptions) -> OrreryError {
+        let entered = Cell::new(false);
+        let result = lock_at(here, &self.lock, options, async |_| {
+            entered.set(true);
+            Ok(())
+        })
+        .await;
+        assert!(!entered.get(), "the work ran");
+        result.unwrap_err()
     }
 
     /// The lock is not cleared and its token stays as it is. Gives back `details.holder`.
     async fn refused(&self, here: &Place, options: &FileLockOptions) -> Value {
         let before = self.tokens();
-        let error = self.take(here, options).await.unwrap_err();
+        let error = self.shut_out(here, options).await;
         assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
         let details = error.details().unwrap().clone();
         assert_eq!(details["path"], json!(self.lock));
@@ -113,7 +122,8 @@ impl Dir {
     }
 
     async fn taken(&self, here: &Place, options: &FileLockOptions) {
-        assert_eq!(self.take(here, options).await.unwrap(), "written");
+        let written = lock_at(here, &self.lock, options, async |_| Ok("written")).await;
+        assert_eq!(written.unwrap(), "written");
         assert!(self.is_empty());
     }
 }
@@ -303,7 +313,7 @@ mod heartbeat {
         });
         let contender = async {
             holding.await;
-            let error = dir.take(&here(), &wait(2_500)).await.unwrap_err();
+            let error = dir.shut_out(&here(), &wait(2_500)).await;
             assert!(error.is(ErrorCode::StoreLockTimeout));
             matches(
                 &json!({ "where": "here", "pid": process::pid(), "heartbeat": "beating" }),
@@ -449,6 +459,9 @@ mod reboot {
             for domain in [None, liveness_domain()] {
                 let left = left(&holder(&os::hostname(), domain, at), None, None);
                 left.refused(&here(), &wait(30)).await;
+                // A clock corrected forward leaves the token's file behind as well as the time in it.
+                left.age();
+                left.refused(&here(), &wait(30)).await;
             }
         }
     }
@@ -502,6 +515,7 @@ mod reboot {
                 _ => String::new(),
             };
             let start = format!("owner.{}.{origin}", process::pid());
+            assert_eq!(tokens.len(), 1);
             assert!(tokens[0].0.starts_with(&start), "{tokens:?}");
             assert!(is_token(&tokens[0].0));
             assert_eq!(named(&tokens[0].0).is_some(), !origin.is_empty());
@@ -530,6 +544,16 @@ mod reboot {
 
         fn this_machine() -> String {
             machine_tag_of(GUID, &os::hostname())
+        }
+
+        /// The daemon in TypeScript must know this one's tokens and the other way round, so the tag is held to
+        /// what its formula (`machineTag` in `file-lock.ts`) gave in Node:
+        /// ``createHash("sha256").update(`${id.toLowerCase()}\n${hostname}`).digest("hex").slice(0, 16)``.
+        #[test]
+        fn a_machine_has_the_tag_that_typescript_gives_it() {
+            for id in [GUID, &GUID.to_uppercase()] {
+                assert_eq!(machine_tag_of(id, "orrery-test-host"), "b51db91d87325f49");
+            }
         }
 
         fn windows(identity: Option<(u64, &str)>) -> Place {
@@ -587,9 +611,20 @@ mod reboot {
 
         #[tokio::test]
         async fn fails_closed_when_the_start_or_the_machine_cannot_be_read() {
-            left_in("", Some(0x29), &this_machine())
-                .refused(&windows(None), &wait(30))
-                .await;
+            // Windows gives both or neither. Linux can have a boot without a machine id, and the other way round.
+            let no_start = Place {
+                boot: None,
+                ..this_start()
+            };
+            let no_machine = Place {
+                machine: None,
+                ..this_start()
+            };
+            for place in [windows(None), no_start, no_machine] {
+                left_in("", Some(0x29), &this_machine())
+                    .refused(&place, &wait(30))
+                    .await;
+            }
         }
 
         #[tokio::test]
@@ -611,7 +646,9 @@ mod reboot {
                     "2a",
                     machine_tag_of(GUID, &os::hostname())
                 );
-                assert!(dir.tokens()[0].0.starts_with(&start));
+                let tokens = dir.tokens();
+                assert_eq!(tokens.len(), 1);
+                assert!(tokens[0].0.starts_with(&start), "{tokens:?}");
                 Ok(())
             })
             .await
@@ -665,13 +702,29 @@ mod still_held {
 
     #[tokio::test]
     async fn leaves_a_dead_holders_lock_for_a_person_unless_it_proves_the_same_domain() {
-        for domain in [None, Some("linux:00000000-0000-0000-0000-000000000000:pid:[1]")] {
-            let left = left_by(domain);
-            left.refused(&here(), &config(100)).await;
-            // The default mode, by host name, still clears the same lock. Without a domain here, a recorded
-            // one names another machine.
-            if domain.is_none() || liveness_domain().is_some() {
-                left.taken(&here(), &wait(1_000)).await;
+        let macos = Place {
+            domain: None,
+            boot: None,
+            machine: None,
+            ..here()
+        };
+        let windows = Place {
+            boot: Some(windows_boot_tag(0x2a)),
+            machine: Some(OTHER_MACHINE.to_owned()),
+            windows: true,
+            ..macos.clone()
+        };
+        for place in [here(), windows, macos] {
+            for domain in [None, Some("linux:00000000-0000-0000-0000-000000000000:pid:[1]")] {
+                let left = left_by(domain);
+                left.refused(&place, &config(100)).await;
+                // The default mode, by host name, still clears the same lock. Only where no boot is known can
+                // the one that the holder recorded not be told from this one.
+                if domain.is_none() || place.boot.is_some() {
+                    left.taken(&place, &wait(1_000)).await;
+                } else {
+                    left.refused(&place, &wait(30)).await;
+                }
             }
         }
     }
@@ -705,7 +758,7 @@ mod sharing {
                 windows: true,
                 ..here()
             };
-            let error = dir.take(&windows, &wait(0)).await.unwrap_err();
+            let error = dir.shut_out(&windows, &wait(0)).await;
             assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
             assert_eq!(refused.load(SeqCst), 1);
             assert_eq!(fs::sync::read_text(&dir.lock).unwrap(), contents);
@@ -726,7 +779,7 @@ mod sharing {
             windows: false,
             ..here()
         };
-        let error = dir.take(&elsewhere, &wait(0)).await.unwrap_err();
+        let error = dir.shut_out(&elsewhere, &wait(0)).await;
         assert_eq!(error.errno(), Some("EPERM"));
         let judged = break_with(false, &dir.lock, |_, _| true).await;
         assert_eq!(judged.unwrap_err().errno(), Some("EPERM"));
@@ -804,8 +857,8 @@ mod recovery {
         };
         let third = async {
             owner_entered.await;
-            let overlap = dir.take(&here(), &wait(0)).await;
-            assert!(overlap.unwrap_err().is(ErrorCode::StoreLockTimeout));
+            let overlap = dir.shut_out(&here(), &wait(0)).await;
+            assert!(overlap.is(ErrorCode::StoreLockTimeout));
             // The other contender saw the same obsolete token; its delayed unlink cannot touch the
             // successor's differently named token or remove its directory.
             one_failed.await;

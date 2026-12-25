@@ -3,6 +3,7 @@
 
 use indexmap::IndexMap;
 use orrery_js::json::Value;
+use orrery_js::string;
 use orrery_schema::{Function, Schema};
 
 use crate::read_projections::{
@@ -11,6 +12,43 @@ use crate::read_projections::{
 };
 
 pub use crate::generated::mobile::*;
+
+orrery_schema::string_enum! {
+    /// What a failed mobile read answers with: a fixed code, one fixed message, and whether to try
+    /// again.
+    pub enum MobileErrorCode {
+        AuthRequired = "AUTH_REQUIRED",
+        AuthInvalid = "AUTH_INVALID",
+        AuthForbidden = "AUTH_FORBIDDEN",
+        ProtocolMessage = "PROTOCOL_MESSAGE",
+        RunNotFound = "RUN_NOT_FOUND",
+        ArtifactMissing = "ARTIFACT_MISSING",
+        MobileUnavailable = "MOBILE_UNAVAILABLE",
+        /// This enrollment asked too often (protocol 2.122). Wait, then ask again.
+        MobileRateLimited = "MOBILE_RATE_LIMITED",
+    }
+}
+
+impl MobileErrorCode {
+    /// `MOBILE_ERROR_RETRYABLE[code]`.
+    pub fn retryable(self) -> bool {
+        matches!(self, Self::MobileUnavailable | Self::MobileRateLimited)
+    }
+
+    /// `MOBILE_ERROR_MESSAGES[code]`. Fixed words: safe to log, and never shown as content.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::AuthRequired => "authentication required",
+            Self::AuthInvalid => "invalid credentials",
+            Self::AuthForbidden => "not permitted",
+            Self::ProtocolMessage => "invalid request",
+            Self::RunNotFound => "run not found",
+            Self::ArtifactMissing => "artifact not found",
+            Self::MobileUnavailable => "the mobile read is unavailable; try again",
+            Self::MobileRateLimited => "too many requests; try again later",
+        }
+    }
+}
 
 pub struct MobileRenewal<'a> {
     pub enrollment_id: &'a str,
@@ -189,7 +227,8 @@ pub fn parse_mobile_packet(value: &Value, expected: Option<MobilePacketKind>) ->
         return Err(ProjectionRejectReason::ProtocolMajor.into());
     }
     let text = projection_member(data, "text").and_then(Value::as_str);
-    if kind == MobilePacketKind::Artifact && text.is_some_and(|text| text.len() as i64 > MOBILE_TEXT_BYTES) {
+    if kind == MobilePacketKind::Artifact && text.is_some_and(|text| string::byte_len(text) as i64 > MOBILE_TEXT_BYTES)
+    {
         return Err(ProjectionRejectReason::TextTooLarge.into());
     }
     Ok(kind.schema().safe_parse(value)?)

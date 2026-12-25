@@ -3,10 +3,17 @@
 # `needs`, `stands` and `note` by hand, never the results.
 
 [[suite]]
+file = "packages/app/test/container-server-hello-2380.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
+
+[[suite]]
 file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
 how = "process"
 node = 4
-rust = "untried"
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/app/test/daemon-client-devices-472.test.ts"
@@ -24,25 +31,30 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/first-run-recovery.test.ts"
 how = "process"
 node = 7
-rust = "untried"
+rust = "passing"
+rust_passed = 7
 
 [[suite]]
 file = "packages/app/test/first-run-workspace.test.ts"
 how = "process"
 node = 37
-rust = "untried"
+rust = "passing"
+rust_passed = 37
 
 [[suite]]
 file = "packages/app/test/fleet-daemons.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/layout/layout.spec.ts"
 how = "browser"
 project = "layout"
-rust = "untried"
+node = 16
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
@@ -112,9 +124,100 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
 
 [[suite]]
+file = "packages/app/test/native-linux/agent-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/agent-sign-in.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/config-reopen.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/connect-agent.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/keyring-prompt.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 5
+rust = "passing"
+rust_passed = 5
+
+[[suite]]
+file = "packages/app/test/native-linux/package-restart.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app and a newer package"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/relaunch-sample.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/app/test/native-linux/remote-enroll.spec.ts"
 how = "browser"
 project = "linux-native"
+needs = "the installed app"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-linux/reopen-cycles.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
+file = "packages/app/test/native-linux/sqlite-switch.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "the installed app"
+node = 3
+rust = "passing"
+rust_passed = 3
+
+[[suite]]
+file = "packages/app/test/native-linux/visual-sweep.spec.ts"
+how = "browser"
+project = "linux-native"
+needs = "SWEEP_OUT and the demo seed"
 rust = "untried"
 
 [[suite]]
@@ -159,31 +262,39 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/server-update-ssh.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/admission-intents.spec.ts"
 how = "browser"
 project = "admission-intents"
+needs = "the key store of macOS or Windows"
 rust = "untried"
 
 [[suite]]
 file = "packages/app/test/smoke/app-shell.spec.ts"
 how = "browser"
 project = "smoke"
-rust = "untried"
+node = 40
+rust = "passing"
+rust_passed = 40
 
 [[suite]]
 file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"
-rust = "untried"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/smoke/upgrade-launch.spec.ts"
 how = "browser"
 project = "upgrade-launch"
-rust = "untried"
+node = 4
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
@@ -196,6 +307,7 @@ file = "packages/cli/test/admission-retry-wiring.test.ts"
 how = "inside"
 env = ["ORRERY_RETRY_INTEGRATION=1"]
 node = 1
+stands = "The same calls of a served daemon: `admissions`, `work`, `operator-pages` of `compare.mjs`, and `admits_one_run_for_a_key_and_drives_it` of `rust/crates/orrery-daemon/tests/serve.rs`. The app's part of it stays as it is."
 
 [[suite]]
 file = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
@@ -203,7 +315,9 @@ how = "process"
 needs = "ORRERY_CLAUDE_ADAPTER, and a paid key for the live part"
 node = 0
 node_skipped = 11
-rust = "untried"
+rust = "passing"
+rust_passed = 10
+note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh needs the key."
 
 [[suite]]
 file = "packages/cli/test/coordinator-command-1884.test.ts"
@@ -226,7 +340,8 @@ node_skipped = 1
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "passing"
+rust_passed = 9
 
 [[suite]]
 file = "packages/cli/test/coordinator-views-live-1974.test.ts"
@@ -239,125 +354,175 @@ node_skipped = 1
 file = "packages/cli/test/dashboard-enrollment-2011.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
+file = "packages/cli/test/dashboard-live/live.spec.ts"
+how = "browser"
+project = "dashboard-live"
+node = 2
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-signin-2018.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/cli/test/delegation-883.test.ts"
 how = "process"
 node = 61
-rust = "untried"
+rust = "passing"
+rust_passed = 61
 
 [[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
+env = ["ORRERY_TWO_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/cli/test/discovery-every-flag.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4
-rust = "untried"
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/launcher-watch-2424.test.ts"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/memory-command-1397.test.ts"
 how = "inside"
 node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "passing"
+rust_passed = 8
+
+[[suite]]
+file = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_CODEX_BIN"
+node = 6
+rust = "passing"
+rust_passed = 6
+note = "With a real Claude Code and a real Codex whose models are the suite's stand-ins, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3
-rust = "untried"
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/peers-command-377.test.ts"
 how = "inside"
 node = 12
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-five-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and sshd, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
 how = "process"
-needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT, the version that peers-native.yml pins: a newer one offers MCP over ACP"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-presence-2254.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/cli/test/peers-serve-delegation-376.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-ssh-host-2254.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
 how = "process"
 node = 2
-rust = "untried"
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/cli/test/pool-enrollment-1233.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/protected-scoped-permission-owner.test.ts"
@@ -368,68 +533,68 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "untried"
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "passing"
+rust_passed = 9
 
 [[suite]]
 file = "packages/cli/test/remote-server-config-1233.test.ts"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/revision-rpc-wiring.test.ts"
 how = "inside"
 node = 44
+stands = "Its subject is the command line, which stays as it is. The daemon's side of the same calls, with the same command: `corrections` of `compare.mjs`."
 
 [[suite]]
 file = "packages/cli/test/runtime-auth.test.ts"
 how = "inside"
 node = 17
-note = "It calls the `serve` command as a function."
+stands = "Most of it is the command line, which stays as it is. What it asks of the daemon: `lifecycle` (its lines, and `hello` without authentication and read-only), `startup` (what it refuses), `handshake` (a call without a token) and `principals` (credentials that are issued while it runs) of `compare.mjs`, `rust/crates/orrery-auth/tests/it/auth_credentials.rs` (the files of the first credential)."
 
 [[suite]]
 file = "packages/cli/test/serve-request-wiring.test.ts"
 how = "inside"
 node = 6
-note = "It calls the `serve` command as a function, with `startDaemon` replaced."
+stands = "It calls the TypeScript `serve` as a function, with `startDaemon` replaced. What it asks of the Rust one: `lifecycle` (when Requests are offered) and `program` (the end of their run is settled) of `compare.mjs`, `rust/crates/orrery-server/tests/it/execution_renewal.rs` (on whose authority a run goes on)."
 
 [[suite]]
 file = "packages/cli/test/tailnet-hosts-1225.test.ts"
 how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
-
-[[suite]]
-file = "packages/cli/test/tailnet-setup-2448.test.ts"
-how = "process"
-needs = "docker"
-node = 0
-node_skipped = 3
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/triggers-status-1852.test.ts"
 how = "inside"
 node = 11
+stands = "Its subject is the command line, which stays as it is. The same command beside both daemons: `triggers`, `triggers-pages` of `compare.mjs`."
 
 [[suite]]
 file = "packages/cli/test/ui-command-1973.test.ts"
 how = "inside"
 node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/update-bootstrap.test.ts"
 how = "process"
 node = 10
-rust = "untried"
+rust = "passing"
+rust_passed = 11
 note = "One of its 11 allows a start of the command line from source 10 s, which the counting machine did not make."
 
 [[suite]]
@@ -952,7 +1117,9 @@ node = 25
 file = "packages/dashboard/test/browser/policy.spec.ts"
 how = "browser"
 project = "dashboard-policy"
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/engine/test/protected-execution-inputs.test.ts"
@@ -963,19 +1130,22 @@ node = 13
 file = "packages/integrations/test/fixture-progress-lifecycle.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/integrations/test/m10-supported-client-exposure.test.ts"
 how = "process"
 node = 3
-rust = "untried"
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/integrations/test/m10-supported-client-retry.test.ts"
 how = "process"
 node = 7
-rust = "untried"
+rust = "passing"
+rust_passed = 7
 
 [[suite]]
 file = "packages/integrations/test/mcp-host-resources.test.ts"
@@ -996,37 +1166,43 @@ node = 1
 file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
-rust = "untried"
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
-rust = "untried"
+rust = "passing"
+rust_passed = 24
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
 how = "process"
 node = 2
-rust = "untried"
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 how = "process"
 node = 12
-rust = "untried"
+rust = "passing"
+rust_passed = 12
 
 [[suite]]
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
@@ -1047,86 +1223,99 @@ node = 10
 file = "packages/integrations/test/operator-admission-fresh-validation.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/testing/test/two-daemons.test.ts"
 how = "process"
 node = 11
-rust = "untried"
+rust = "passing"
+rust_passed = 11
 
 [[suite]]
 file = "tools/test/auth-negative-probe.test.js"
 how = "inside"
 node = 26
+stands = "Its subject is the tool, which stays as it is. Its cases of a real daemon, with the tool itself: `credential_probe` of `crates/orrery-daemon/tests/serve.rs`."
 
 [[suite]]
 file = "tools/test/demo-seed.test.js"
-how = "process"
+how = "inside"
 needs = "IPv6 for one test"
 node = 11
 node_skipped = 1
-rust = "untried"
+stands = "Its subject is the tool. The daemon it starts is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
-how = "inside"
+how = "process"
 node = 5
-note = "It calls the command line's `serveWithInstalledPluginRelease` from a program of its own."
+rust = "passing"
+rust_passed = 5
+note = "Its daemon is a launcher of its own that calls the command line's `serveWithInstalledPluginRelease`."
 
 [[suite]]
 file = "tools/test/memory-benchmark-agents.test.js"
 how = "process"
 needs = "ORRERY_MEMORY_BENCH_AGENTS"
-node = 0
-node_skipped = 10
-rust = "untried"
+node = 10
+rust = "passing"
+rust_passed = 10
+note = "Run it without a network, as its workflow does: Codex otherwise clones its plugins in the background, and the clean-up can meet the clone."
 
 [[suite]]
 file = "tools/test/memory-benchmark-hosted.test.js"
 how = "process"
 node = 30
-rust = "untried"
+rust = "passing"
+rust_passed = 30
 
 [[suite]]
 file = "tools/test/memory-benchmark-orrery-arms.test.js"
 how = "process"
 node = 5
-rust = "untried"
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "tools/test/memory-benchmark-side.test.js"
 how = "process"
 node = 16
-rust = "untried"
+rust = "passing"
+rust_passed = 16
 
 [[suite]]
 file = "tools/test/memory-benchmark-suite.test.js"
 how = "process"
 node = 22
-rust = "untried"
-note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program."
+rust = "passing"
+rust_passed = 22
+note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program. The same two fail there on either daemon."
 
 [[suite]]
 file = "tools/test/memory-benchmark-tasks.test.js"
 how = "process"
 node = 47
-rust = "untried"
+rust = "passing"
+rust_passed = 47
 
 [[suite]]
 file = "tools/test/memory-benchmark.test.js"
 how = "process"
 node = 41
-rust = "untried"
+rust = "passing"
+rust_passed = 41
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"
-how = "process"
+how = "inside"
 node = 6
-rust = "untried"
+stands = "Its subject is the tool. The bundle it checks is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/store-compat-rehearsal/store-boundary.test.js"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6

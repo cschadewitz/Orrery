@@ -10,7 +10,7 @@ use crate::publish::comment_publisher::{
     FeedbackCommentVerify, FeedbackItemStatus, PreparedComment, render_feedback_comment,
 };
 use crate::publish::effect_tag::{EffectTagScope, verified_effect};
-use crate::testing::fake_github::{FakeGitHub, FakeUser, Fault, Pull, TokenOptions};
+use crate::testing::fake_github::{ClientOptions as _, FakeGitHub, FakeUser, Fault, Pull, TokenOptions};
 use crate::testing::publishing::memory_outbox;
 use orrery_model::{FeedbackEffectOutcome, FeedbackEventKind, FeedbackLaneKey, FeedbackReasonCode};
 use orrery_store::EffectState;

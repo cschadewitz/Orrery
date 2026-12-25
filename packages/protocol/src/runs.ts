@@ -13,7 +13,15 @@ import { RunProvenanceSchema } from "@orrery/core/schemas";
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { ActorViaSchema, RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
+import {
+  ActorViaSchema,
+  EvalTrialSchema,
+  RunOneOffSchema,
+  RunOutcomeSchema,
+  RunTurnLimitSchema,
+  WorkspaceSchema,
+  OrreryEventSchema,
+} from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -172,6 +180,19 @@ export const RunSummaryViewSchema = z.object({
    */
   dryRun: z.object({ definitionRevision: z.string(), draftRevision: z.number().int().optional() }).optional(),
   /**
+   * Protocol 2.173 (#2465, incubating flag `evals`): the eval trial this run is, or runs under. A
+   * real run, listed only when asked for (`runs.list` `evalTrials`).
+   */
+  evalTrial: EvalTrialSchema.optional(),
+  /**
+   * Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+   * with the task it was written for and its graph's digest. Its `workflowId` names no saved
+   * workflow, and nothing but a new approval starts it again.
+   */
+  oneOff: RunOneOffSchema.optional(),
+  /** Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take. */
+  turnLimit: RunTurnLimitSchema.optional(),
+  /**
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
    * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
@@ -200,6 +221,10 @@ export const RunSummaryViewSchema = z.object({
     .optional(),
 });
 export type RunSummaryView = z.infer<typeof RunSummaryViewSchema>;
+
+/** Whether a list shows the runs of eval trials (protocol 2.173, #2465). `only` shows nothing else. */
+export const EvalTrialsFilterSchema = z.enum(["exclude", "include", "only"]);
+export type EvalTrialsFilter = z.infer<typeof EvalTrialsFilterSchema>;
 
 export const RunsListParamsSchema = z.object({
   /** Keep only these display statuses. Empty or absent means all of them. */
@@ -243,6 +268,11 @@ export const RunsListParamsSchema = z.object({
    * (`runIds`) or a parent (`parentRunId`), where it is `include`; `only` lists nothing else.
    */
   dryRuns: z.enum(["exclude", "include", "only"]).optional(),
+  /**
+   * Protocol 2.173 (#2465): whether the runs of eval trials are listed, with the same defaults as
+   * `dryRuns`: `exclude`, or `include` when the call names its runs or a parent.
+   */
+  evalTrials: EvalTrialsFilterSchema.optional(),
   /** Newest first, from `offset`. */
   limit: z.number().int().positive().max(500).default(100),
   offset: z.number().int().nonnegative().default(0),

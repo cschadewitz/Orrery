@@ -13,7 +13,7 @@ use orrery_run::model::AgentRegistry;
 use super::Orchestrator;
 
 /// The id of the definition an inline id (`root::node`) is part of.
-fn root_id(workflow_id: &str) -> &str {
+pub(super) fn root_id(workflow_id: &str) -> &str {
     workflow_id.split(INLINE_SEP).next().unwrap_or(workflow_id)
 }
 

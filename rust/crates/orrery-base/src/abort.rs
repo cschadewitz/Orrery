@@ -3,6 +3,7 @@
 //! A signal belongs to the daemon's one thread. Blocking work takes its data, not a signal.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -91,7 +92,7 @@ type Listener = Box<dyn FnOnce(&AbortReason)>;
 struct State {
     reason: RefCell<Option<AbortReason>>,
     /// In the order they were added, which is the order they run in.
-    listeners: RefCell<Vec<(u64, Listener)>>,
+    listeners: RefCell<VecDeque<(u64, Listener)>>,
     next: Cell<u64>,
     /// Signals made by `any` that follow this one.
     dependents: RefCell<Slab<Weak<State>>>,
@@ -108,8 +109,8 @@ impl State {
         let mut aborted = Vec::new();
         self.mark(&reason, &mut aborted);
         for state in aborted {
-            let listeners = state.listeners.take();
-            for (_, listener) in listeners {
+            // One at a time: a listener may remove one that has yet to run.
+            while let Some((_, listener)) = state.next_listener() {
                 listener(&reason);
             }
         }
@@ -130,6 +131,10 @@ impl State {
         for dependent in dependents {
             dependent.mark(reason, aborted);
         }
+    }
+
+    fn next_listener(&self) -> Option<(u64, Listener)> {
+        self.listeners.borrow_mut().pop_front()
     }
 
     fn remove(&self, id: u64) {
@@ -214,8 +219,15 @@ impl AbortSignal {
         AbortSignal { state }
     }
 
-    /// `AbortSignal.timeout(ms)`.
+    /// `AbortSignal.timeout(ms)`. As in Node, a time past what a timer holds (about 25 days) ends after
+    /// one millisecond. Past `u32::MAX` milliseconds Node refuses the number: that is the caller's to do.
     pub fn timeout(after: Duration) -> Self {
+        const LONGEST: Duration = Duration::from_millis(i32::MAX as u64);
+        let after = if after > LONGEST {
+            Duration::from_millis(1)
+        } else {
+            after
+        };
         let state = Rc::new(State::default());
         let weak = Rc::downgrade(&state);
         let timer = tokio::task::spawn_local(async move {
@@ -251,7 +263,7 @@ impl AbortSignal {
     pub fn on_abort(&self, listener: impl FnOnce(&AbortReason) + 'static) -> AbortListener {
         let id = self.state.next.replace(self.state.next.get() + 1);
         if !self.aborted() {
-            self.state.listeners.borrow_mut().push((id, Box::new(listener)));
+            self.state.listeners.borrow_mut().push_back((id, Box::new(listener)));
         }
         AbortListener {
             state: self.state.clone(),
@@ -374,6 +386,22 @@ mod tests {
     }
 
     #[test]
+    fn a_listener_that_an_earlier_one_removes_does_not_run() {
+        let (seen, listener) = log();
+        let controller = AbortController::new();
+        let signal = controller.signal();
+        let second = Rc::new(RefCell::new(None));
+        let _first = signal.on_abort({
+            let second = second.clone();
+            move |_| drop(second.take())
+        });
+        *second.borrow_mut() = Some(signal.on_abort(listener("second")));
+        let _third = signal.on_abort(listener("third"));
+        controller.abort("stop");
+        assert_eq!(*seen.borrow(), ["third: stop"]);
+    }
+
+    #[test]
     fn a_combined_signal_follows_its_sources_before_any_listener_runs() {
         let one = AbortController::new();
         let two = AbortController::new();
@@ -421,6 +449,23 @@ mod tests {
                 assert_eq!(error.message(), "The operation was aborted due to timeout");
                 assert_eq!(error.attached::<AbortName>(), Some(&AbortName::TimeoutError));
                 assert!(AbortSignal::any([&signal]).aborted());
+            })
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_timeout_no_timer_holds_ends_at_once() {
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let longest = Duration::from_millis(i32::MAX as u64);
+                let (held, over) = (
+                    AbortSignal::timeout(longest),
+                    AbortSignal::timeout(longest + Duration::from_millis(1)),
+                );
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                assert_eq!((held.aborted(), over.aborted()), (false, true));
+                tokio::time::sleep(longest).await;
+                assert!(held.aborted());
             })
             .await;
     }

@@ -260,6 +260,17 @@ impl Transaction {
         self.views.push(view.clone());
         Rc::new(StagedCollection(view))
     }
+
+    /// Write what is staged, unless another writer changed something that was read.
+    async fn commit(&self, db: &SqliteDatabase) -> Result<()> {
+        db.write(|db| {
+            self.views.iter().try_for_each(|view| view.check_reads(db))?;
+            self.views.iter().try_for_each(|view| view.check_scan(db))?;
+            let mut written = self.views.iter().filter(|view| view.writes());
+            written.try_for_each(|view| view.apply(db))
+        })
+        .await
+    }
 }
 
 /// Ends the work's access to its collections, however the work ends.
@@ -290,16 +301,7 @@ impl UnitOfWork for SqliteUnitOfWork {
             return Ok(());
         }
         let db = self.db.clone();
-        finish(async move {
-            db.write(|db| {
-                tx.views.iter().try_for_each(|view| view.check_reads(db))?;
-                tx.views.iter().try_for_each(|view| view.check_scan(db))?;
-                let written = tx.views.iter().filter(|view| view.writes());
-                written.into_iter().try_for_each(|view| view.apply(db))
-            })
-            .await
-        })
-        .await
+        finish(async move { tx.commit(&db).await }).await
     }
 }
 
@@ -369,10 +371,8 @@ mod tests {
             })));
             assert_eq!(probes.list().await.unwrap(), [Probe::new("first")]);
             assert!(BETWEEN_READS.take().is_none());
-            let scanned = db
-                .write(|db| tx.views.iter().try_for_each(|view| view.check_scan(db)))
-                .await;
-            assert!(scanned.unwrap_err().is(ErrorCode::RevisionStale));
+            probes.put(Probe::new("staged")).await.unwrap();
+            assert!(tx.commit(&db).await.unwrap_err().is(ErrorCode::RevisionStale));
             assert_eq!(store.list().await.unwrap(), [Probe::new("first"), Probe::new("other")]);
         });
         db.close();

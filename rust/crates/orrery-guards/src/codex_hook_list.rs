@@ -12,6 +12,10 @@ pub fn codex_hook_list_problem(hooks: Option<&Value>, command: &str) -> Option<S
     let Some(Value::Array(hooks)) = hooks else {
         return Some("the adapter did not list its hooks".to_owned());
     };
+    // The TypeScript fails to read such an entry, and so refuses the session.
+    if hooks.contains(&Value::Null) {
+        return Some("the adapter listed a hook that is null".to_owned());
+    }
     fn field<'a>(hook: &'a Value, name: &str) -> Option<&'a str> {
         hook.get(name)?.as_str()
     }

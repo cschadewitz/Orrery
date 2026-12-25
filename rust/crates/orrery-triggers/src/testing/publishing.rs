@@ -110,7 +110,7 @@ impl PublishFixture {
 
     /// The branch's own remote as the binding names it.
     pub fn target(&self) -> GitPushTarget {
-        self.target_under(|granted| Some(granted))
+        self.target_under(Some)
     }
 
     /// The same, with the authority `now` makes of the granted one at each read.

@@ -121,7 +121,7 @@ impl HostIpcReads for HostIpcHostReads {
 enum HostDirectory {
     Unopened(String),
     Open {
-        rest: Option<(String, std::fs::ReadDir)>,
+        rest: Option<(String, Box<std::fs::ReadDir>)>,
         batch: VecDeque<HostIpcEntry>,
     },
 }
@@ -135,7 +135,7 @@ impl HostIpcEntries for HostDirectory {
         if let Self::Unopened(path) = self {
             let path = std::mem::take(path);
             let opened = blocking(move || match std::fs::read_dir(&path) {
-                Ok(entries) => Ok((path, entries)),
+                Ok(entries) => Ok((path, Box::new(entries))),
                 Err(error) => Err(NodeError::new(&error, "opendir").on(path)),
             });
             *self = Self::Open {

@@ -448,6 +448,7 @@ pub fn write(path: &str, text: &str, replace: bool) -> Answer<()> {
         if !REPLACED.contains(&name) {
             return Err(refused());
         }
+        assert_replaceable(&held, name)?;
         let temporary = format!("{name}.tmp");
         remove_stale(&held, &temporary)?;
         temporary
@@ -477,6 +478,27 @@ pub fn write(path: &str, text: &str, replace: bool) -> Answer<()> {
         return Err(refused());
     }
     Ok(())
+}
+
+/// What is replaced is a safe file of ours, or not there; anything else is refused and stays.
+fn assert_replaceable(held: &Chain, name: &str) -> Answer<()> {
+    let name: Vec<u16> = name.encode_utf16().collect();
+    let target = match relative_open(
+        Some(held.last()),
+        &name,
+        GENERIC_READ | READ_CONTROL,
+        Disposition::Open,
+        Kind::File,
+        None,
+        FILE_SHARE_READ,
+    ) {
+        Err("ENOENT") => return Ok(()),
+        opened => opened.map_err(|_| refused())?,
+    };
+    match file_safe(target.as_raw_handle()) {
+        Some(_) => Ok(()),
+        None => Err(refused()),
+    }
 }
 
 /// A temporary file that a killed writer left: removed only when it is a safe file of ours, else refused.

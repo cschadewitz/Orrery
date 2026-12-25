@@ -1,10 +1,11 @@
 //! From packages/protocol/src/admission-retry.ts.
 
+use orrery_js::string::byte_len;
 use serde_json::Value;
 
 /// Between 1 and 128 UTF-8 bytes.
 pub fn is_retry_key(key: &Value) -> bool {
-    key.as_str().is_some_and(|key| (1..=128).contains(&key.len()))
+    key.as_str().is_some_and(|key| (1..=128).contains(&byte_len(key)))
 }
 
 #[cfg(test)]

@@ -7,11 +7,11 @@ pub use orrery_core::workflow::{NodeIssue, NodeValidation, WorkflowRegistry};
 pub use orrery_model::submission::GitRefAllowance;
 pub use orrery_model::{
     AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, CapabilityScope, EffectReviewDecision,
-    ElicitationForm, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor, NodeDef,
-    OrreryConfig, OrreryConfigReview, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
+    ElicitationForm, EvalTrial, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor,
+    NodeDef, OrreryConfig, OrreryConfigReview, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
     RemoteDaemonSpec, Request, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin, RunOverrides,
-    RunState, RunSummary, StepResult, StepRun, WorkItem, WorkflowDefinition, WorkflowGraph, Workspace,
-    WorkspaceRootProvisioning,
+    RunState, RunSummary, StepResult, StepRun, WorkItem, WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph,
+    Workspace, WorkspaceRootProvisioning,
 };
 pub use orrery_store::{ExecutionInputs, Lease, Stores, WorkItemClaim};
 

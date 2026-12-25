@@ -12,5 +12,8 @@ mod presence;
 mod recovery;
 mod runs;
 mod service;
+mod service_walks;
 mod tool_handlers;
+mod tools_relay;
+mod tools_routes;
 mod write_fence;

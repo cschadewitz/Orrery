@@ -112,14 +112,7 @@ pub struct UiViewRevision {
     pub number: i64,
     /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub at: String,
     /// What changed, in the author's words.
@@ -156,12 +149,6 @@ pub struct UiViewFeedback {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
     pub text: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub at: String,
     /// The latest revision that said it addresses this comment. The person still resolves it.
@@ -194,7 +181,6 @@ pub struct UiView {
     /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     pub title: String,
-    /// `draft` until its owner keeps it (by activating a revision or pinning).
     pub status: UiViewStatus,
     pub pinned: bool,
     /// The revision the person sees. Only a person's `view.activated` moves it.
@@ -350,12 +336,6 @@ pub struct UiViewEvent {
     /// Per-view sequence number, gap-free from 0, assigned by the journal.
     pub seq: i64,
     pub at: String,
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub payload: UiViewEventPayload,
 }
@@ -396,12 +376,6 @@ impl UiViewEvent {
 /// A [`UiViewEvent`] before the store gives it `id`, `seq` and `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiViewEventInput {
-    /// Who saved it, as the daemon recorded it from the call it verified, never from the request:
-    /// `person` when the credential holds `ui.manage` and the call came from the person's own
-    /// client, `agent` for every other save (a proposer's credential, the coordinator's gateway).
-    /// `credentialId` names the credential the save came through. From 2.144 an agent's `via` names
-    /// the route the daemon verified (`UI_VIEW_ROUTES`) and, for the coordinator's gateway, the
-    /// thread whose session made the call. No request sets any of it.
     pub author: UiViewAuthor,
     pub payload: UiViewEventPayload,
 }
@@ -580,12 +554,9 @@ impl UiViewAuthorSystem {
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewCreated {
     pub view_id: String,
-    /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     pub title: String,
-    /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -608,9 +579,7 @@ impl UiViewEventViewCreated {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiViewEventViewRevised {
     pub number: i64,
-    /// The spec, as canonical JSON text.
     pub spec: String,
-    /// `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec.
     pub digest: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -759,7 +728,6 @@ impl From<UiViewEventViewRedactedViewFeedbackAdded> for UiViewEventViewRedacted 
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewRedactedViewCreated {
     pub view_id: String,
-    /// The principal the view was saved for. Another principal's view answers as one that does not exist.
     pub owner: String,
     /// Present after a compaction, absent after a purge.
     pub title: Option<String>,
@@ -800,7 +768,6 @@ impl UiViewEventViewRedactedViewCreated {
 #[serde(rename_all = "camelCase")]
 pub struct UiViewEventViewRedactedViewRevised {
     pub number: i64,
-    /// Open comments this revision addresses; each is marked "addressed in revision n".
     pub addresses: Option<Vec<String>>,
     pub purged_at: String,
 }
@@ -874,37 +841,37 @@ impl UiViewEventViewRedactedViewFeedbackAdded {
 }
 
 /// `UiViewIdSchema`
-pub static UI_VIEW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+pub static UI_VIEW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2267);
 /// `RefId`
-pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
+pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2268);
 /// `UiViewRouteSchema`
-pub static UI_VIEW_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
+pub static UI_VIEW_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
 /// `UiSpecDigestSchema`
-pub static UI_SPEC_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
+pub static UI_SPEC_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `UiViewTitleSchema`
-pub static UI_VIEW_TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2253);
+pub static UI_VIEW_TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `UiViewNoteSchema`
-pub static UI_VIEW_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2254);
+pub static UI_VIEW_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2272);
 /// `UiViewFeedbackTextSchema`
-pub static UI_VIEW_FEEDBACK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2255);
+pub static UI_VIEW_FEEDBACK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2273);
 /// `UiSpecTextSchema`
-pub static UI_SPEC_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2256);
+pub static UI_SPEC_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2274);
 /// `UiViewAuthorSchema`
-pub static UI_VIEW_AUTHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2265);
+pub static UI_VIEW_AUTHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2283);
 /// `UiViewStatusSchema`
-pub static UI_VIEW_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
+pub static UI_VIEW_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2284);
 /// `UiViewRevisionSchema`
-pub static UI_VIEW_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
+pub static UI_VIEW_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2288);
 /// `UiViewFeedbackSchema`
-pub static UI_VIEW_FEEDBACK_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
+pub static UI_VIEW_FEEDBACK_SCHEMA: Schema = Schema::at(&super::GRAPH, 2289);
 /// `UiViewSchema`
-pub static UI_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2274);
+pub static UI_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2292);
 /// `Addresses`
-pub static ADDRESSES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2275);
+pub static ADDRESSES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2293);
 /// `RevisionNumber`
-pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2276);
+pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2294);
 /// `UiViewEventSchema`
-pub static UI_VIEW_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2314);
+pub static UI_VIEW_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
 orrery_schema::parsed!(UiViewAuthor, UI_VIEW_AUTHOR_SCHEMA);
 orrery_schema::parsed!(UiViewRevision, UI_VIEW_REVISION_SCHEMA);
 orrery_schema::parsed!(UiViewFeedback, UI_VIEW_FEEDBACK_SCHEMA);

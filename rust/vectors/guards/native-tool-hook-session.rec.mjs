@@ -118,13 +118,16 @@ async function session(given) {
 }
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 const image = (pairs) => ({ sha256: pairs[0].images["linux-x64"] });
 const TRUE = { program: "/bin/true", args: [] };
 
 function* sessions() {
   const meta = ["prepare", "meta"];
-  yield { name: "nothing prepared", input: { agent: CLAUDE, steps: ["meta", "verify", "appServer", "admit", "cleanup"] } };
+  yield {
+    name: "nothing prepared",
+    input: { agent: CLAUDE, steps: ["meta", "verify", "appServer", "admit", "cleanup"] },
+  };
   yield { name: "an agent that says nothing", input: { steps: meta } };
   yield { name: "another adapter", input: { agent: { name: "gemini", version: "1" }, steps: meta } };
   for (const agent of [CLAUDE, CODEX]) {
@@ -229,9 +232,17 @@ export default {
   },
   shell: {
     run: (shell) => codexHookShell(shell),
-    cases: ["/bin/bash", "/usr/bin/zsh", "/bin/sh", "/bin/dash", "/usr/bin/fish", "bash", "", "/bin/bash/", "/x/BASH"].map(
-      (input) => ({ input }),
-    ),
+    cases: [
+      "/bin/bash",
+      "/usr/bin/zsh",
+      "/bin/sh",
+      "/bin/dash",
+      "/usr/bin/fish",
+      "bash",
+      "",
+      "/bin/bash/",
+      "/x/BASH",
+    ].map((input) => ({ input })),
   },
   refusals: {
     run: (nativeToolHook) => {

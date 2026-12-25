@@ -161,7 +161,7 @@ impl<'a> Compound<'a> {
     fn key(&mut self, key: &str) {
         let index = array_index(key);
         self.indexed |= index.is_some();
-        self.exotic |= key == super::exotic::KEY;
+        self.exotic |= key == super::exotic::KEY.as_str();
         self.entries.push((index, self.writer.out.len()));
         self.next();
         string(&mut self.writer.out, key);
@@ -173,8 +173,13 @@ impl<'a> Compound<'a> {
     fn finish(self) {
         if self.exotic && self.entries.len() == 1 {
             self.writer.depth -= 1;
-            self.writer.out.truncate(self.start - 1);
-            self.writer.out.push_str("null");
+            let body = self.writer.out.split_off(self.start);
+            self.writer.out.pop();
+            // An object with a class is told as its name, its JSON and what it holds.
+            let told = super::parse(&format!("{{{body}}}")).ok();
+            let json = told.and_then(|told| told.as_object()?.values().next()?.get(1).cloned());
+            // No key or value of this kind fails to be written.
+            let _ = json.unwrap_or(super::Value::Null).serialize(&mut *self.writer);
             return;
         }
         if self.indexed {

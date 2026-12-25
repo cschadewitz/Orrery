@@ -13,9 +13,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::Result;
-use orrery_store::{
-    EntryKind, PrivateCopyBackend, UserMemoryHome, UserMemoryHomeOptions, open_user_memory_home, user_memory_home_dir,
-};
+use orrery_memory::OpenHome;
+use orrery_store::{EntryKind, PrivateCopyBackend, UserMemoryHomeOptions, open_user_memory_home, user_memory_home_dir};
 use orrery_sys::first_run_windows::{WindowsDirectoryMode, windows_directory, windows_file, windows_private_child};
 
 struct WindowsPrivateCopy;
@@ -46,13 +45,18 @@ pub fn store_privacy() -> Option<Rc<dyn PrivateCopyBackend>> {
 /// 0012): on Windows through the first-run boundary, which creates the home with a protected
 /// owner-only DACL and checks it on every open; on POSIX with owner-only modes. `None` when the
 /// account has no home.
-pub async fn daemon_memory_home(owner: &str) -> Result<Option<UserMemoryHome>> {
+pub fn daemon_memory_home(owner: &'static str) -> Result<Option<OpenHome>> {
     let Some(dir) = user_memory_home_dir(&Default::default())? else {
         return Ok(None);
     };
-    let options = UserMemoryHomeOptions {
-        privacy: store_privacy(),
-        ..UserMemoryHomeOptions::default()
-    };
-    open_user_memory_home(&dir, owner, options).await.map(Some)
+    Ok(Some(Rc::new(move || {
+        let dir = dir.clone();
+        Box::pin(async move {
+            let options = UserMemoryHomeOptions {
+                privacy: store_privacy(),
+                ..UserMemoryHomeOptions::default()
+            };
+            open_user_memory_home(&dir, owner, options).await
+        })
+    })))
 }

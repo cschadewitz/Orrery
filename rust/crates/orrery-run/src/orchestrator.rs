@@ -5,17 +5,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result};
+use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result};
 
 use crate::generation::{GenerationMaterial, Generations};
 use crate::live_input::{ExecutionActivity, LiveExecution};
 use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentRegistry, AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    AgentRegistry, AgentSession, EffectReviewDecision, EvalTrial, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
     RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
-    WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
+    WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
+use crate::run_context::RunContext;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Incoming {
@@ -64,7 +65,7 @@ pub struct InlineWorkflow {
     pub graph: Rc<WorkflowGraph>,
     pub id: String,
     pub version: Option<String>,
-    pub capabilities: Option<CapabilityScope>,
+    pub capabilities: Option<WorkflowCapabilityScope>,
 }
 
 #[derive(Clone)]
@@ -83,6 +84,9 @@ pub struct StartRunOptions {
     pub workflow_id: Option<String>,
     pub inline: Option<InlineWorkflow>,
     pub vars: Option<JsonObject>,
+    /// The names in `vars` that a step set to `undefined`; they hold `null` there. Such a name hides the
+    /// parent's var and the workflow's own, and the run has no var of that name.
+    pub undefined_vars: Vec<String>,
     /// `itemWorkflowSource: "config.program.itemWorkflow"`.
     pub item_workflow_from_config: bool,
     pub workspace: Option<Workspace>,
@@ -93,6 +97,9 @@ pub struct StartRunOptions {
     pub origin: Option<RunOrigin>,
     pub coordinator: Option<RunCoordinator>,
     pub collaboration: Option<RunCollaboration>,
+    /// Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
+    /// incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
+    pub eval_trial: Option<EvalTrial>,
     pub git_ref: Option<String>,
     pub git_ref_object: Option<String>,
     pub allowed_git_ref: Option<GitRefAllowance>,
@@ -333,6 +340,25 @@ pub trait OrchestratorControl: Orchestrator {
     async fn list_leases(&self) -> Result<Vec<HeldRunLease>>;
     /// Take a run's leases, and its descendants' unless `descendants` is false, from their holder.
     async fn break_lease(&self, run_id: &str, force: bool, descendants: bool) -> Result<Vec<HeldRunLease>>;
+}
+
+/// Checks and marks a continuation under the run's lease, before the interpreter goes on.
+pub type BeforeExecute = Rc<dyn Fn(Rc<RunContext>) -> LocalBoxFuture<'static, Result<()>>>;
+
+/// A run that a continuation attached to.
+#[derive(Clone, Debug)]
+pub struct ContinuationAttachment {
+    pub run_id: String,
+    /// The run at its end or its next pause.
+    pub completion: Promise<Result<RunState>>,
+}
+
+/// An orchestrator that can go on with a paused root under an admitted continuation.
+#[async_trait(?Send)]
+pub trait ContinuationRuns: OrchestratorControl {
+    /// Take the paused root `run_id` and drive it on. Returns once `before_execute` has passed under
+    /// the run's lease; the run goes on when the caller is dropped.
+    async fn attach_continuation(&self, run_id: &str, before_execute: BeforeExecute) -> Result<ContinuationAttachment>;
 }
 
 /// `runLeaseResource`.

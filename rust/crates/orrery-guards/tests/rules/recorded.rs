@@ -1,10 +1,11 @@
 //! Made-up commands, calls and policies, answered as the TypeScript answers them
-//! (`rust/vectors/guards/{command-words,permissions}.rec.mjs`).
+//! (`rust/vectors/guards/{command-words,permissions,title-patterns}.rec.mjs`).
 
 use orrery_contracts::acp::ToolCallUpdate;
 use orrery_guards::permissions::{PermissionEvalContext, explain_permission, judged_policy_rule};
 use orrery_guards::policy_call::{PolicyCall, policy_call_from_acp_tool_call};
 use orrery_js::json;
+use orrery_js::regexp::RegExp;
 use orrery_model::command_words as words;
 use orrery_model::permission as policy;
 use orrery_model::{JudgedPermissionRule, PermissionDecision, PermissionRule};
@@ -241,5 +242,31 @@ fn gives_a_judged_rule_its_revision() {
 fn knows_a_rule_for_every_call() {
     check("permissions.wildcard", |rule: PermissionRule| {
         json!(policy::is_wildcard_permission_rule(&rule))
+    });
+}
+
+#[test]
+fn matches_title_patterns_as_javascript_does_and_refuses_the_same_ones() {
+    orrery_vectors::load("guards/title-patterns.exec").check(|case| {
+        // Half characters stand here as private ones, so the case is read as this port reads JSON.
+        let input = json::parse(&case.input).expect("a case");
+        let text = |value: &Value| value.as_str().expect("a text").to_owned();
+        let found = match RegExp::new(&text(&input["pattern"]), &text(&input["flags"])) {
+            Err(_) => json!({ "refused": "SyntaxError" }),
+            Ok(regexp) => input["texts"]
+                .as_array()
+                .expect("texts")
+                .iter()
+                .map(|one| {
+                    let found = regexp.exec(one.as_str()?)?;
+                    let groups = (0..found.len()).map(|group| json!(found.get(group)));
+                    Some(json!(
+                        [json!(found.index)].into_iter().chain(groups).collect::<Vec<_>>()
+                    ))
+                })
+                .map(|found| found.unwrap_or_default())
+                .collect(),
+        };
+        Answer::Output(json::stringify(&found))
     });
 }

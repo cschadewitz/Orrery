@@ -15,11 +15,12 @@
 //! only the bytes it returns. Pure: no clock, no file, no environment.
 
 use orrery_base::Json;
-use orrery_js::{json, regexp};
+use orrery_js::json;
+use orrery_schema::Segment;
 
 use super::canonical::canonical_hook_json;
 use super::limits::HOOK_LIMITS;
-use crate::{HookDeliveryEnvelope, HookPayloadMode};
+use crate::{HOOK_DELIVERY_ENVELOPE_SCHEMA, HookPayloadMode};
 
 /// An envelope's most UTF-8 bytes, as canonical JSON, in each payload mode.
 pub fn hook_envelope_byte_limit(mode: HookPayloadMode) -> usize {
@@ -34,11 +35,6 @@ pub fn serialize_hook_envelope(envelope: &Json) -> Vec<u8> {
     orrery_js::string::to_utf8(&canonical_hook_json(envelope))
         .into_owned()
         .into_bytes()
-}
-
-/// Whether `path` is absolute on POSIX or Windows: a `summary` payload names no such path.
-pub fn is_absolute_hook_path(path: &str) -> bool {
-    regexp!(r"^(?:[\\/]|[A-Za-z]:[\\/])").test(path)
 }
 
 /// A deliverable envelope and the exact bytes to send.
@@ -59,71 +55,37 @@ pub fn check_deliverable_hook_bytes(bytes: Vec<u8>) -> Result<DeliverableHookEnv
             "the envelope's bytes are not one JSON document in UTF-8".to_owned(),
         ]);
     };
-    let problems = envelope_problems(&value);
-    if !problems.is_empty() {
-        return Err(problems);
-    }
-    if given != canonical_hook_json(&value) {
+    let envelope = check(&value)?;
+    if given != canonical_hook_json(&envelope) {
         return Err(vec![
             "the envelope's bytes are not its canonical JSON (sorted keys, no whitespace)".to_owned(),
         ]);
     }
-    Ok(DeliverableHookEnvelope { envelope: value, bytes })
+    Ok(DeliverableHookEnvelope { envelope, bytes })
 }
 
 /// Check the envelope itself at the delivery boundary. The bytes to send are its canonical JSON.
-pub fn check_deliverable_hook_envelope(envelope: Json) -> Result<DeliverableHookEnvelope, Vec<String>> {
-    let problems = envelope_problems(&envelope);
-    if problems.is_empty() {
-        let bytes = serialize_hook_envelope(&envelope);
-        Ok(DeliverableHookEnvelope { envelope, bytes })
-    } else {
-        Err(problems)
-    }
+pub fn check_deliverable_hook_envelope(envelope: &Json) -> Result<DeliverableHookEnvelope, Vec<String>> {
+    let envelope = check(envelope)?;
+    let bytes = serialize_hook_envelope(&envelope);
+    Ok(DeliverableHookEnvelope { envelope, bytes })
 }
 
-/// `HookDeliveryEnvelopeSchema.safeParse(value)`, as its problems.
-///
-/// HOOKS: this reads the generated type until the schema itself is generated. It refuses whatever the
-/// schema refuses for a missing, misspelt or unknown field, an unredacted envelope, an absolute path in
-/// a summary and the byte bound, but in fewer words, and it does not yet hold a string to its own rules.
-fn envelope_problems(value: &Json) -> Vec<String> {
-    let envelope: HookDeliveryEnvelope = match json::from_value(value.clone()) {
-        Ok(envelope) => envelope,
-        Err(error) => return vec![format!("(envelope): {error}")],
-    };
-    if value["limits"]["redacted"] != Json::Bool(true) {
-        return vec![
-            "limits.redacted: an envelope leaves Orrery only once every string from the run has been redacted"
-                .to_owned(),
-        ];
-    }
-    let canonical = canonical_hook_json(value);
-    // What the type has no field for is lost on the way through it.
-    if canonical_hook_json(&json::to_value(&envelope)) != canonical {
-        return vec!["(envelope): it holds a field that its event and payload mode do not take".to_owned()];
-    }
-    let mode = match value["payloadMode"].as_str().and_then(HookPayloadMode::parse) {
-        Some(mode) => mode,
-        None => return vec!["payloadMode: Invalid input".to_owned()],
-    };
-    if mode == HookPayloadMode::Summary {
-        let paths = value["payload"]["paths"].as_array().into_iter().flatten().enumerate();
-        let absolute: Vec<String> = paths
-            .filter(|(_, path)| path.as_str().is_some_and(is_absolute_hook_path))
-            .map(|(at, _)| {
-                format!("payload.paths.{at}: a summary payload's paths are workspace-relative or <outside>; absolute paths need payload: full")
+/// `issue.path.map(String).join(".")`: `payload.paths.0`.
+pub fn joined_issue_path(path: &[Segment]) -> String {
+    path.iter().map(ToString::to_string).collect::<Vec<_>>().join(".")
+}
+
+/// `HookDeliveryEnvelopeSchema.safeParse(value)`: the envelope, or its problems.
+fn check(value: &Json) -> Result<Json, Vec<String>> {
+    HOOK_DELIVERY_ENVELOPE_SCHEMA.safe_parse(value).map_err(|error| {
+        let issues = error.issues.iter();
+        issues
+            .map(|issue| {
+                let path = joined_issue_path(&issue.path);
+                let at = if path.is_empty() { "(envelope)" } else { &path };
+                format!("{at}: {}", issue.message)
             })
-            .collect();
-        if !absolute.is_empty() {
-            return absolute;
-        }
-    }
-    let (bytes, bound) = (canonical.len(), hook_envelope_byte_limit(mode));
-    if bytes > bound {
-        return vec![format!(
-            "(envelope): the envelope is {bytes} bytes as canonical JSON; a {mode} envelope is at most {bound}"
-        )];
-    }
-    Vec::new()
+            .collect()
+    })
 }

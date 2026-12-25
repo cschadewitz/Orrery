@@ -5,9 +5,11 @@
 use orrery_base::OrreryError;
 use orrery_js::regexp;
 use orrery_js::regexp::RegExp;
+use orrery_js::string::{from_units, join_halves, len, units};
 
 use crate::expr::parser::stack_exceeded;
 
+const MAX_LENGTH: usize = 64 * 1024;
 const EXPANSION_MAX: usize = 100_000;
 const EXPANSION_MAX_LENGTH: usize = 4_000_000;
 
@@ -18,6 +20,14 @@ const ESCAPED_CLOSE: &str = "\0C";
 /// Braces inside braces, and extended globs in one segment. Node goes on until its stack is full, some
 /// thousands later; the limit is low enough for any thread's stack and far above any real pattern.
 const MAX_GROUPS: usize = 100;
+
+/// Refuses a pattern, or a segment that braces grew into, that is longer than minimatch reads.
+pub(super) fn check_length(pattern: &str) -> Result<(), OrreryError> {
+    if len(pattern) > MAX_LENGTH {
+        return Err(OrreryError::plain("pattern is too long"));
+    }
+    Ok(())
+}
 
 /// `{a,b}` and `{1..3}` written out, without repeats.
 pub(super) fn expand_braces(pattern: &str) -> Result<Vec<String>, OrreryError> {
@@ -284,6 +294,7 @@ pub(super) enum Segment {
 
 impl Segment {
     pub(super) fn parse(glob: &str, nocase: bool) -> Result<Segment, OrreryError> {
+        check_length(glob)?;
         if glob == "**" {
             return Ok(Segment::GlobStar);
         }
@@ -318,6 +329,15 @@ fn push_escaped(out: &mut String, c: char) {
         out.push('\\');
     }
     out.push(c);
+}
+
+/// The UTF-16 units of `text`: minimatch reads a character outside the BMP as two, which matters in `[…]`.
+fn unit_chars(text: &str) -> Vec<char> {
+    let units = units(text);
+    units
+        .iter()
+        .flat_map(|unit| from_units(&[*unit]).chars().next())
+        .collect()
 }
 
 /// The text a regular-expression source without magic stands for.
@@ -491,7 +511,8 @@ struct Node {
 /// What a node becomes: the source, whether it has magic, whether it needs the `u` flag.
 type Source = (String, bool, bool);
 
-/// A segment with its extended globs, from minimatch's `AST`. Node 0 is the root.
+/// A segment with its extended globs, from minimatch's `AST`. Node 0 is the root. Its text is in UTF-16
+/// units, so the two halves of a pair are joined only in the source that it makes.
 struct Ast {
     nodes: Vec<Node>,
     negations: Vec<usize>,
@@ -506,8 +527,7 @@ impl Ast {
             filled: false,
         };
         let root = ast.node(None, None);
-        let glob: Vec<char> = glob.chars().collect();
-        ast.read(&glob, root, 0, 0);
+        ast.read(&unit_chars(glob), root, 0, 0);
         ast
     }
 
@@ -802,6 +822,7 @@ impl Ast {
         self.flatten(0);
         self.fill_negations();
         let (source, magic, unicode) = self.source(0, None);
+        let source = join_halves(source);
         if !magic {
             return Ok(Segment::Name(unescaped(&source)));
         }

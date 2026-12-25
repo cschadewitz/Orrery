@@ -571,19 +571,30 @@ mod tests {
     fn reads_an_archive_whose_reads_come_back_in_short_pieces_and_a_read_that_stops_early_is_not_damage() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path().to_str().unwrap();
-        let slot = node_path::join(&[root, "slot.zip"]);
+        let at = |path: &str| node_path::join(&[root, path]);
+        let slot = at("slot.zip");
         sync::write_file(&slot, "").unwrap();
-        sync::write_file(node_path::join(&[root, "x.txt"]), "some text").unwrap();
-        let entry = ArchiveEntry {
-            path: "x.txt".to_owned(),
-            kind: EntryKind::File,
+        sync::mkdir_all(at("runs")).unwrap();
+        // Longer than the reader takes at once, so both of its loops have to keep their place.
+        sync::write_file(at("runs/a.jsonl"), "one line\n".repeat(CHUNK / 8)).unwrap();
+        sync::write_file(at("manifest.json"), "{}").unwrap();
+        let entry = |path: &str, kind| ArchiveEntry {
+            path: path.to_owned(),
+            kind,
             mtime: None,
         };
-        local(write_archive_slot(&slot, root, vec![entry])).unwrap();
+        let entries = vec![
+            entry("runs", EntryKind::Dir),
+            entry("runs/a.jsonl", EntryKind::File),
+            entry("manifest.json", EntryKind::File),
+        ];
+        local(write_archive_slot(&slot, root, entries)).unwrap();
         let file = sync::open(&slot, OpenFlags::R).unwrap();
         let read = |piece| read_archive_in(&Short { file: &file, piece }, &[], None);
+        let whole = read(usize::MAX).unwrap().entries;
+        assert_eq!(whole.len(), 3);
         // At most 7 bytes per read: the same listing.
-        assert_eq!(read(7).unwrap().entries, read(usize::MAX).unwrap().entries);
+        assert_eq!(read(7).unwrap().entries, whole);
         // Reads that return nothing inside the file's size prove nothing: a plain error, not damage.
         let error = read(0).unwrap_err();
         assert!(error.message().contains("stopped short"), "{error}");

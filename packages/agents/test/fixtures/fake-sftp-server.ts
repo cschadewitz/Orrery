@@ -8,7 +8,7 @@
  * - FAKE_SFTP_COUNT_FILE=p  append one line per started session to p
  * - FAKE_SFTP_HANG_AFTER=n  stop answering (but stay up) after n requests
  * - FAKE_SFTP_MALFORMED_AFTER=n  answer request n+1 with a truncated ATTRS reply
- * - FAKE_SFTP_STAT_SIZE=n   report every STAT size as n (a lying or stale size)
+ * - FAKE_SFTP_STAT_SIZE=n   report every STAT and FSTAT size as n (a lying or stale size)
  * - FAKE_SFTP_WRITE_FAIL_AT=n  fail every WRITE at offset >= n with "No space left on device"
  * - FAKE_SFTP_EXIT_EARLY=msg exit 255 before answering INIT, printing msg (auth/network failure)
  * - FAKE_SFTP_VERSION=v     answer INIT with version v ("short" sends a truncated VERSION)
@@ -211,7 +211,7 @@ function handle(p: Buffer): void {
       }
       case FXP.FSTAT: {
         const st = fstatSync(handles.get(rdBytes().toString())!);
-        send(Buffer.from([ATTRS]), u32(id), attrs(st));
+        send(Buffer.from([ATTRS]), u32(id), attrs(statSize === undefined ? st : { size: statSize, mode: st.mode }));
         return;
       }
       case FXP.STAT: {

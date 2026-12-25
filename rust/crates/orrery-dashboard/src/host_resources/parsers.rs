@@ -13,6 +13,7 @@ pub enum SourceError {
     InvalidSource,
     UnsupportedSource,
     ScopeUnverified,
+    SourceFailed,
 }
 
 impl SourceError {
@@ -21,6 +22,7 @@ impl SourceError {
             SourceError::InvalidSource => ResourceReason::InvalidSource,
             SourceError::UnsupportedSource => ResourceReason::UnsupportedSource,
             SourceError::ScopeUnverified => ResourceReason::ScopeUnverified,
+            SourceError::SourceFailed => ResourceReason::SourceFailed,
         }
     }
 }
@@ -31,13 +33,14 @@ impl fmt::Display for SourceError {
             SourceError::InvalidSource => "invalid-source",
             SourceError::UnsupportedSource => "unsupported-source",
             SourceError::ScopeUnverified => "scope-unverified",
+            SourceError::SourceFailed => "source-failed",
         })
     }
 }
 
 impl std::error::Error for SourceError {}
 
-type Parsed<T> = Result<T, SourceError>;
+pub type Parsed<T> = Result<T, SourceError>;
 const INVALID: SourceError = SourceError::InvalidSource;
 
 fn trim(text: &str) -> &str {
@@ -67,7 +70,7 @@ pub fn safe(value: i64) -> Parsed<i64> {
 }
 
 /// A sum of safe integers, refused once it is not one itself.
-fn sum(values: impl IntoIterator<Item = i64>) -> Parsed<i64> {
+pub fn sum(values: impl IntoIterator<Item = i64>) -> Parsed<i64> {
     let total = values.into_iter().fold(0_i64, i64::saturating_add);
     safe(total)
 }
@@ -124,7 +127,7 @@ pub fn available_memory(text: &str) -> Parsed<ResourceMemory> {
     Ok(ResourceMemory {
         total_bytes,
         available_bytes,
-        free_bytes,
+        free_bytes: Some(free_bytes),
     })
 }
 

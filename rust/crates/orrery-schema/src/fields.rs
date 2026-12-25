@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use orrery_js::json::{Exotic, Map, Value, stringify};
+use orrery_js::json::{Error, Exotic, Map, Value, from_value, stringify};
+use serde::de::DeserializeOwned;
 
 /// `value[key]`, or `None` when that is `undefined`.
 pub fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
@@ -62,6 +63,31 @@ pub fn all_differ<'a>(values: impl IntoIterator<Item = &'a Value>) -> bool {
 /// `Date.parse(value[key])`; `NaN` when it is no time.
 pub fn time(value: &Value, key: &str) -> f64 {
     orrery_js::date::parse(text(value, key)).map_or(f64::NAN, |time| time as f64)
+}
+
+/// Reads the value of a body into its type.
+///
+/// An integer that is too large has an issue already, and Zod goes on to the bodies with it. It is read as
+/// the nearest one that a type can hold, so the bodies still find what else is wrong.
+pub fn read<T: DeserializeOwned>(value: &Value) -> Result<T, Error> {
+    fn hold(value: &mut Value) {
+        match value {
+            Value::Number(number) if !number.is_i64() => {
+                let float = number.as_f64().unwrap_or_default();
+                if float.fract() == 0.0 {
+                    *value = Value::from(float as i64);
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(hold),
+            Value::Object(fields) => fields.values_mut().for_each(hold),
+            _ => {}
+        }
+    }
+    from_value(value.clone()).or_else(|_| {
+        let mut value = value.clone();
+        hold(&mut value);
+        from_value(value)
+    })
 }
 
 /// `!!value[key]`

@@ -389,10 +389,15 @@ async fn read_chunks(stream: Option<impl AsyncRead + Unpin>, limit: usize) -> Ve
     kept
 }
 
+/// `process.env.PATH`. Bytes that are not UTF-8 are replaced, as Node replaces them.
+pub(crate) fn own_path() -> Option<String> {
+    std::env::var_os("PATH").map(|path| path.to_string_lossy().into_owned())
+}
+
 /// The environment of one publisher git process: no credential (see `credential_env`).
 pub fn publisher_git_env(remote_url: Option<&str>) -> Result<GitEnv> {
     let fixed = [
-        ("PATH", std::env::var("PATH").unwrap_or_default().as_str()),
+        ("PATH", own_path().unwrap_or_default().as_str()),
         ("HOME", DEV_NULL),
         ("LANG", "C"),
         ("LC_ALL", "C"),
@@ -1136,5 +1141,6 @@ pub async fn with_scratch_repository<T>(o: ScratchOptions<'_>, work: impl AsyncF
     result
 }
 
-#[cfg(test)]
+// git for Windows takes no `\\.\nul` (`os.devNull`) for its settings, so nothing is published there.
+#[cfg(all(test, unix))]
 mod tests;

@@ -13,21 +13,26 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::Hash;
-use std::sync::LazyLock;
 
-use orrery_js::string::is_space;
-use regex::Regex;
-
-#[allow(clippy::unwrap_used, reason = "a fixed pattern")]
-static LETTER_OR_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}]$").unwrap());
+use orrery_js::regexp;
+use orrery_js::string::{is_space, units};
 
 fn letter_or_number(c: char) -> bool {
-    c.is_ascii_alphanumeric() || (!c.is_ascii() && LETTER_OR_NUMBER.is_match(c.encode_utf8(&mut [0; 4])))
+    // By the version of Unicode that Node knows, which is newer than the one of the `regex` crate.
+    c.is_ascii_alphanumeric() || (!c.is_ascii() && regexp!(r"^[\p{L}\p{N}]$", "u").test(c.encode_utf8(&mut [0; 4])))
 }
 
 /// Characters a quoted Mermaid string keeps as they are. Everything else is an entity code.
 fn plain(c: char) -> bool {
     " .,:!?'()[]{}+-*/=_@$^~".contains(c) || letter_or_number(c)
+}
+
+/// The code of `c`, which may stand in for half of a surrogate pair.
+fn code_point(c: char) -> u32 {
+    match units(c.encode_utf8(&mut [0; 4]))[..] {
+        [unit] => unit.into(),
+        _ => c.into(),
+    }
 }
 
 /// The inside of a quoted Mermaid string that shows `text`: no `"`, no `#…;`, no markup but `<br/>`.
@@ -43,7 +48,7 @@ pub fn mermaid_text(text: &str) -> String {
         } else if plain(c) {
             out.push(c);
         } else {
-            let _ = write!(out, "#{};", u32::from(c));
+            let _ = write!(out, "#{};", code_point(c));
         }
     }
     out
@@ -106,7 +111,7 @@ impl<K: Eq + Hash + Clone> MermaidIds<K> {
                     base.push(c);
                 } else {
                     // One `_` for each UTF-16 unit, as the TypeScript replaces them.
-                    base.extend(std::iter::repeat_n('_', c.len_utf16()));
+                    base.extend(std::iter::repeat_n('_', units(c.encode_utf8(&mut [0; 4])).len()));
                 }
             }
             if base.is_empty() {

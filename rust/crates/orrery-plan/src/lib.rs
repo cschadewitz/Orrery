@@ -8,6 +8,8 @@
 pub mod generated;
 
 pub mod executors;
+#[cfg(feature = "fixture")]
+pub mod fixture;
 pub mod materialize;
 mod node_validation;
 pub mod refinements;

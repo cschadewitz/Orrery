@@ -180,3 +180,27 @@ fn regexps() {
         ])
     });
 }
+
+/// `[index, ...groups]` of each match, or `null` for a pattern that is refused.
+fn matches(input: &Value) -> Value {
+    let Ok(regexp) = RegExp::new(text(&input[0]), text(&input[1])) else {
+        return Value::Null;
+    };
+    let found = regexp.match_all(text(&input[2])).into_iter().map(|found| {
+        let groups = (0..found.len()).map(|group| json!(found.get(group)));
+        std::iter::once(json!(found.index)).chain(groups).collect::<Value>()
+    });
+    found.collect()
+}
+
+/// The `i` flag, which never takes `ı` or `ſ` for an ASCII letter, and bounds past what V8 counts to.
+#[test]
+fn folded() {
+    check("folded", matches);
+}
+
+/// Repeated groups within repeated groups.
+#[test]
+fn repeated() {
+    check("repeated", matches);
+}

@@ -4,9 +4,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use orrery_auth::method::{SearchRuns, SearchScope};
 use orrery_base::{ErrorCode, json};
 use orrery_protocol::generated::search::SearchResultTruncated;
-use orrery_protocol::{ArtifactsGetParams, SearchKind, SearchParams};
+use orrery_protocol::{ArtifactsGetParams, SearchHit, SearchKind, SearchParams};
 use orrery_reads::search_model::{SearchClock, event_text, excerpt};
 use orrery_testkit::local;
 
@@ -54,8 +55,14 @@ fn ends_the_read_it_is_in() {
     };
     let found = local(store.reads.search(&one, None)).unwrap();
     assert_eq!(found.truncated, Some(SearchResultTruncated::Limit));
-    // The read failed, so the store never answered it; the run before it is `run-text` itself.
-    assert_eq!(store.events.ranges.borrow().len(), 0);
+    // The read failed, so the store never answered it; the run before it is `run-text` itself. What it
+    // did answer is the first event alone, which says whether the run is an eval trial.
+    let ranges = store.events.ranges.borrow();
+    let answered: Vec<_> = ranges
+        .iter()
+        .map(|(run, range, _)| (run.as_str(), range.limit))
+        .collect();
+    assert_eq!(answered, [("run-text", Some(1))]);
 }
 
 #[test]
@@ -75,6 +82,51 @@ fn never_opens_an_artifact_body_that_artifacts_get_would_withhold() {
     // Readable again, the same artifact is found: the refusal, not the search, hid it.
     store.events.withheld.take();
     assert_eq!(local(store.reads.search(&pooled, None)).unwrap().hits.len(), 4);
+}
+
+/// Without `artifacts.read` the search looks neither at an artifact's body nor at which there are, and a caller
+/// limited to one run has no other opened.
+#[test]
+fn reads_no_artifact_and_no_other_run_for_a_caller_who_may_not() {
+    let store = recorded("search");
+    let named = |artifacts| SearchScope {
+        runs: SearchRuns::Named,
+        artifacts,
+    };
+    let one = SearchParams {
+        run_id: Some("run-art".to_owned()),
+        ..params("connection", None)
+    };
+    let found = local(store.reads.search(&one, Some(named(false)))).unwrap();
+    assert!(!found.hits.is_empty());
+    let of_the_run = |hit: &SearchHit| matches!(hit, SearchHit::Event(hit) if hit.run_id == "run-art");
+    assert!(found.hits.iter().all(of_the_run));
+    assert!(
+        store
+            .events
+            .ranges
+            .borrow()
+            .iter()
+            .all(|(run_id, ..)| run_id == "run-art")
+    );
+
+    let everywhere = SearchScope {
+        runs: SearchRuns::All,
+        artifacts: false,
+    };
+    let found = local(store.reads.search(&params("spec v2", None), Some(everywhere))).unwrap();
+    assert_eq!(found.hits, []);
+    assert_eq!(*store.artifacts.listed.borrow(), Vec::<Option<String>>::new());
+    assert_eq!(*store.artifacts.bodies.borrow(), Vec::<String>::new());
+
+    // With it, those of the named run are looked at and no others.
+    let of_spec = SearchParams {
+        query: "spec v2".to_owned(),
+        ..one
+    };
+    let found = local(store.reads.search(&of_spec, Some(named(true)))).unwrap();
+    assert!(found.hits.iter().any(|hit| matches!(hit, SearchHit::Artifact(_))));
+    assert_eq!(*store.artifacts.listed.borrow(), [Some("run-art".to_owned())]);
 }
 
 #[test]

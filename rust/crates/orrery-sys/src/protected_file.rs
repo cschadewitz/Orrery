@@ -362,8 +362,7 @@ fn inspect_private_names(directory: &str, prefix: &str, max_names: usize) -> Res
         return Ok(found);
     };
     let stamp = safe_directory(&info)?;
-    let mut names = fs::readdir(&found.dir).map_err(Refused::from)?;
-    names.retain(|name| is_record_of(name, prefix));
+    let names = fs::readdir_where(&found.dir, |name| is_record_of(name, prefix)).map_err(Refused::from)?;
     if names.len() > max_names {
         return Err(over_limit());
     }
@@ -380,12 +379,8 @@ pub async fn private_json_names(dir: &str, prefix: &str) -> Result<Vec<String>> 
     let Some(scope) = observing() else {
         let (dir, prefix) = (dir.to_owned(), prefix.to_owned());
         return blocking(move || {
-            let mut names = fs::readdir(&dir)
-                .unless("ENOENT")
-                .map_err(Refused::from)?
-                .unwrap_or_default();
-            names.retain(|name| is_record_of(name, &prefix));
-            Ok(names)
+            let names = fs::readdir_where(&dir, |name| is_record_of(name, &prefix));
+            Ok(names.unless("ENOENT").map_err(Refused::from)?.unwrap_or_default())
         })
         .await;
     };
@@ -460,10 +455,10 @@ fn names_now(expected: &NamesObservation) -> Checked<NamesObservation> {
         return Ok(current);
     };
     let stamp = safe_directory(&before)?;
-    let Some(mut names) = fs::readdir(&expected.dir).unless("ENOENT")? else {
+    let names = fs::readdir_where(&expected.dir, |name| is_record_of(name, &expected.prefix));
+    let Some(names) = names.unless("ENOENT")? else {
         return Ok(current);
     };
-    names.retain(|name| is_record_of(name, &expected.prefix));
     ensure(names.len() <= expected.names.len())?;
     let Some(after) = optional_stat(&expected.dir)? else {
         return Ok(current);
@@ -631,8 +626,16 @@ fn key_for_reading(dir: &str) -> Checked<Key> {
     Key::of(private_bytes(dir, key_file_of(dir)?)?.ok_or(Refused)?)
 }
 
+/// The record whose name sorts first, without a list of them all: every write asks for it.
 fn first_record(dir: &str) -> Checked<Option<String>> {
-    Ok(fs::readdir(dir)?.into_iter().find(|name| name.ends_with(".json")))
+    let mut first: Option<String> = None;
+    fs::readdir_where(dir, |name| {
+        if name.ends_with(".json") && first.as_deref().is_none_or(|first| name < first) {
+            first = Some(name.to_owned());
+        }
+        false
+    })?;
+    Ok(first)
 }
 
 fn key_for_writing(dir: &str) -> Checked<Key> {

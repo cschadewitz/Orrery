@@ -22,27 +22,41 @@ use orrery_contracts::agents::{
     with_startup_termination,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
-use orrery_guards::native_tool_hook_session::{HooklessOpen, native_tool_hook_refused};
+use orrery_guards::codex_exec_gate_session::{GatelessStart, codex_exec_gate_refused};
+use orrery_guards::native_tool_hook_session::{
+    CODEX_ADAPTER_NAMES, HooklessOpen, native_tool_hook_refused, native_tool_hook_requested,
+};
 use orrery_guards::permissions::PermissionEvalContext;
 use orrery_guards::process_cleanup::process_cleanup;
 use orrery_guards::secrets::{
     EnvSecretDelivery, check_secret_use, fill_mcp_secrets, plan_session_secrets, redact_error, redacting_logger,
 };
 use orrery_js::json as js_json;
+use orrery_mcp::peer_tools_mcp::offered_orrery_peer_tools;
 use orrery_mcp::{McpRelay, McpRelayOptions, RelayedMcpServer, offered_orrery_memory_tools};
 use orrery_model::SessionConfigOption;
 use orrery_model::secrets::literal_env;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::asks::SessionClient;
-use super::session::AcpSession;
+use super::session::{AcpSession, read};
 use super::state::{Policies, Running, Shared, Values, is_local, judged_lanes};
-use crate::pending::{codex_exec_gate_refused_at_launch, offered_orrery_peer_tools};
 use crate::sdk::connection::Connection;
 use crate::tool_only::tool_only_refused;
 
 const HANDSHAKE_TIMEOUT_MS: i64 = 30_000;
+
+/// ACP's request that names a session, which Codex's adapter takes before any prompt (its `title` capability).
+const SESSION_SET_TITLE: &str = "session/set_title";
+
+/// The name Orrery gives a session of Codex's ACP adapter before its first prompt (#2507). The adapter
+/// generates a title for an unnamed session: it sends the first prompt to a model of its own choosing, in
+/// a second Codex thread that gets none of the session's settings. That thread reads Codex's own memories
+/// although Orrery switched them off (#1399), has tools, and from codex-acp 2.18.0 on runs with hooks off,
+/// Orrery's included (#705). A named session gets no such thread.
+fn codex_session_title(agent_id: &str) -> String {
+    format!("Orrery: {agent_id}")
+}
 
 /// Why this agent may not be opened over ACP this way, before anything starts.
 fn refused(options: &OpenSessionOptions) -> Option<OrreryError> {
@@ -53,7 +67,7 @@ fn refused(options: &OpenSessionOptions) -> Option<OrreryError> {
     }
     // Orrery's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session metadata
     // or without: metadata is not an admission.
-    if let Some(refused) = codex_exec_gate_refused_at_launch(agent) {
+    if let Some(refused) = codex_exec_gate_refused(agent, GatelessStart::Launch) {
         return Some(refused);
     }
     // A `driver: claude-agent-sdk` agent (#1118) is never spoken to over ACP: its `command` is the
@@ -325,12 +339,13 @@ impl Drop for StandIns {
 }
 
 impl Shared {
-    async fn within<T: DeserializeOwned>(
+    /// The agent's answer, unread, if it comes in time.
+    async fn within(
         &self,
         what: &str,
         request: Promise<Result<Value>>,
         timed_out: Option<OrreryError>,
-    ) -> Result<T> {
+    ) -> Result<Value> {
         let ms = self.options.handshake_timeout_ms.unwrap_or(HANDSHAKE_TIMEOUT_MS);
         let limit = Duration::from_millis(millis(Some(ms)).unwrap_or(0));
         let Ok(answer) = tokio::time::timeout(limit, request).await else {
@@ -339,13 +354,16 @@ impl Shared {
                     .with_details(json!({ "stderr": self.stderr_tail() }))
             }));
         };
-        js_json::from_value(answer?).map_err(OrreryError::foreign)
+        answer
     }
 
-    fn opened_as(&self, acp_session_id: &str, taken: &NewSessionResponse) {
+    fn opened_as(&self, acp_session_id: Option<&str>, taken: &NewSessionResponse) {
         let options: Vec<SessionConfigOption> =
             normalize_session_config(taken.config_options.as_deref(), taken.modes.as_ref());
-        *self.acp_session_id.borrow_mut() = acp_session_id.to_owned();
+        // A session named "" is as good as not named yet: every update is taken for its own. One that the agent
+        // gave no name at all hears of none.
+        let named = acp_session_id.unwrap_or_default();
+        *self.acp_session_id.borrow_mut() = (acp_session_id != Some("")).then(|| named.to_owned());
         *self.config_options.borrow_mut() = options;
     }
 }
@@ -382,7 +400,7 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         meta: None,
     };
     let init = connection.request(methods::agent::INITIALIZE, js_json::to_value(&hello));
-    let init: InitializeResponse = session.within("initialize", init, None).await?;
+    let init: InitializeResponse = read(session.within("initialize", init, None).await?, "protocolVersion")?;
     let mut fields = json!({ "protocolVersion": init.protocol_version });
     if let Some(info) = &init.agent_info {
         fields["agentInfo"] = js_json::to_value(info);
@@ -471,6 +489,9 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         }
     };
     *session.served_local.borrow_mut() = served_local.clone();
+    let codex = agent_info
+        .as_ref()
+        .is_some_and(|agent| CODEX_ADAPTER_NAMES.contains(&agent.name.as_str()));
     let meta = match &options.session_meta {
         Some(session_meta) => {
             let (asking, over) = (session.clone(), connection.clone());
@@ -510,8 +531,12 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         // Asked again here: a `session/load` that failed or timed out may have taken a while.
         session.authorize_delivery().await?;
         let created = connection.request(methods::agent::SESSION_NEW, js_json::to_value(&new_session));
-        let created: NewSessionResponse = session.within("session/new", created, None).await?;
-        session.opened_as(created.session_id.as_deref().unwrap_or_default(), &created);
+        let created: NewSessionResponse = read(session.within("session/new", created, None).await?, "sessionId")?;
+        session.opened_as(created.session_id.as_deref(), &created);
+    }
+    // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
+    if codex {
+        name_codex_session(session, connection).await?;
     }
     // The agent took the session: a listing made with a stand-in's credential has come by now, or comes
     // within the wait. That is readiness (something holding the credential reached Orrery), not proof the
@@ -589,18 +614,54 @@ async fn load(
     };
     let restored = connection.request(methods::agent::SESSION_LOAD, js_json::to_value(&request));
     let timed_out = context_recovery_failure(ContextRecoveryReason::LoadTimeout).attach(LoadTimedOut);
-    match session
-        .within::<NewSessionResponse>("session/load", restored, Some(timed_out))
-        .await
-    {
+    let restored = session.within("session/load", restored, Some(timed_out)).await;
+    let restored = restored.and_then(|answer| match answer {
+        // An answer too: the agent has loaded the session and has nothing to say about it.
+        Value::Null => Ok(NewSessionResponse::default()),
+        answer => read(answer, "configOptions"),
+    });
+    match restored {
         Ok(restored) => {
-            session.opened_as(earlier, &restored);
+            session.opened_as(Some(earlier), &restored);
             Ok(SessionContinuityReason::LoadSupported)
         }
         Err(error) if required && error.attached::<LoadTimedOut>().is_some() => Err(error),
         Err(_) if required => Err(context_recovery_failure(ContextRecoveryReason::LoadFailed)),
         Err(_) => Ok(SessionContinuityReason::LoadFailed),
     }
+}
+
+/// Names a session of Codex's ACP adapter. One that does not take the name is refused where the title's own
+/// thread would break what Orrery promised for this session.
+async fn name_codex_session(session: &Shared, connection: &Connection) -> Result<()> {
+    let agent = &session.options.agent;
+    let named = json!({ "sessionId": session.acp_id(), "title": codex_session_title(&agent.id) });
+    let named = connection.request(SESSION_SET_TITLE, named);
+    let Err(error) = session.within(SESSION_SET_TITLE, named, None).await else {
+        return Ok(());
+    };
+    // The title request's thread gets none of the session's settings, so it would break what Orrery promised
+    // for this one: no Codex memories, or every call through Orrery's hook. Any other session goes on, its
+    // title request made as the user's own Codex config says.
+    let broken = if session.options.codex_own_memory_off {
+        "Codex's own memories stay off (`ownMemory: off`)"
+    } else if native_tool_hook_requested(agent) {
+        "every call passes Orrery's hook (`nativeToolHook`)"
+    } else {
+        session.logger.warn(
+            "the Codex adapter did not take a session title, so it may ask a model for one",
+            json!({ "agent": agent.id, "error": describe_error(&error) }),
+        );
+        return Ok(());
+    };
+    let message = format!(
+        "agent {}: this version of Codex's ACP adapter did not take a session title ({SESSION_SET_TITLE}), so it would \
+         ask a model for one in a thread of its own, and Orrery cannot promise that {broken}. Install a version Orrery \
+         supports (docs/agent-support.md)",
+        agent.id
+    );
+    let details = json!({ "agentId": agent.id, "reason": "codex-session-title", "cause": describe_error(&error) });
+    Err(OrreryError::new(ErrorCode::NotSupported, message).with_details(details))
 }
 
 /// Marks the failure of a load that got no answer in time.

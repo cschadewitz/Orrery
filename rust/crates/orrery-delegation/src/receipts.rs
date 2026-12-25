@@ -160,6 +160,7 @@ fn write_new(file: &str, text: &str) -> Result<()> {
     Ok(fs::write_file_with(file, text, options)?)
 }
 
+#[derive(Clone, Debug)]
 pub struct DelegationReceipts {
     pub dir: String,
 }
@@ -347,6 +348,31 @@ pub(crate) fn settled_as(outcome: DelegationReceiptPreviousOutcome) -> Delegatio
         DelegationReceiptPreviousOutcome::Failed => DelegationReceiptOutcome::Failed,
         DelegationReceiptPreviousOutcome::Cancelled => DelegationReceiptOutcome::Cancelled,
         DelegationReceiptPreviousOutcome::NeverAdmitted => DelegationReceiptOutcome::NeverAdmitted,
+    }
+}
+
+impl DelegationReceipt {
+    /// This settled generation, as the one that replaces it records it. One that does not say how it ended is
+    /// never replaced.
+    pub(crate) fn as_previous(&self) -> Result<DelegationReceiptPrevious> {
+        let Some(outcome) = self.outcome else {
+            return Err(OrreryError::plain(
+                "a settled delegation receipt does not say how its run ended",
+            ));
+        };
+        Ok(DelegationReceiptPrevious {
+            generation: self.generation,
+            key: self.key.clone(),
+            remote_run_id: self.remote_run_id.clone(),
+            outcome: match outcome {
+                DelegationReceiptOutcome::Succeeded => DelegationReceiptPreviousOutcome::Succeeded,
+                DelegationReceiptOutcome::Failed => DelegationReceiptPreviousOutcome::Failed,
+                DelegationReceiptOutcome::Cancelled => DelegationReceiptPreviousOutcome::Cancelled,
+                DelegationReceiptOutcome::NeverAdmitted => DelegationReceiptPreviousOutcome::NeverAdmitted,
+            },
+            origin: self.origin.clone(),
+            collaboration: self.collaboration.clone(),
+        })
     }
 }
 

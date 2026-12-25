@@ -130,7 +130,7 @@ import {
   isProtocolFault,
 } from "@orrery/protocol";
 import { cliCommand } from "../cli-command.js";
-import { DAEMON_IMPL_ENV, runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
+import { runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
 import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
@@ -846,11 +846,19 @@ export const commands: Record<string, Command> = {
     help: "runs  List runs in the store.",
     async run(ctx) {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+      let trials = 0;
       for (const r of await app.orchestrator.listRunSummaries()) {
+        // An eval trial (#2465) is its experiment's, not work of its own.
+        if (r.evalTrial && !ctx.flags["eval-trials"]) {
+          trials++;
+          continue;
+        }
         ctx.out(
           `${r.id}  ${r.workflowId.padEnd(24)} ${r.status.padEnd(10)} ${r.outcome ?? ""}  ${r.createdAt}${r.parentRunId ? `  parent=${r.parentRunId}` : ""}`,
         );
       }
+      if (trials)
+        ctx.err(`${trials} eval trial ${trials === 1 ? "run" : "runs"} not shown; add --eval-trials to list them`);
       return 0;
     },
   },
@@ -904,7 +912,8 @@ export const commands: Record<string, Command> = {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const [requestId, ...rest] = ctx.positionals;
       if (!requestId) {
-        const pending = await app.orchestrator.pendingInputs();
+        const orc = app.orchestrator;
+        const pending = await orc.pendingInputs(undefined, async (id) => !(await orc.getSummary(id)).evalTrial);
         if (!pending.length) ctx.out("no open questions");
         for (const h of pending) ctx.out(formatPendingInput(h));
         return 0;
@@ -1228,8 +1237,13 @@ export async function serveWithInstalledPluginRelease(
 ): Promise<number> {
   if (!installedPluginRelease || ctx.flags["unauthenticated-loopback"])
     throw new OrreryError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
-  if (rustDaemonBinary())
-    throw new OrreryError("CONFIG_INVALID", `Installed plugin serve cannot use ${DAEMON_IMPL_ENV}=rust`);
+  const rust = rustDaemonBinary();
+  if (rust) {
+    const code = await runRustDaemon(rust, ctx, installedPluginRelease);
+    // A launcher that catches what `serveDaemon` throws learns of a daemon that failed the same way.
+    if (code !== 0) throw new OrreryError("RUN_STATE", `the Rust daemon ended with code ${code}, and said why`);
+    return code;
+  }
   // Snapshot the caller's reference and command context before asynchronous startup.
   return serveDaemon(
     { ...ctx, flags: { ...ctx.flags }, positionals: [...ctx.positionals] },
