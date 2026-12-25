@@ -1451,6 +1451,7 @@ dependencies = [
  "indexmap",
  "orrery-auth",
  "orrery-base",
+ "orrery-coordinator",
  "orrery-core",
  "orrery-fetch",
  "orrery-js",

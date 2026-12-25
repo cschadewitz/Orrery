@@ -47,6 +47,7 @@
 //! contract's schema is what every packet passes on its way out.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::rc::Rc;
@@ -66,10 +67,10 @@ use orrery_protocol::host_resources::{
 };
 use orrery_protocol::*;
 use orrery_reads::read_projections::{
-    AgentHosts, RowBudget, RunDetailFacts, agent_row, attention_failure, attention_input, compare_inputs,
-    live_sessions, run_detail, run_row,
+    AgentHosts, InputFacts, RowBudget, RunDetailFacts, RunFacts, agent_row, attention_failure, attention_input,
+    compare_inputs, live_sessions, run_detail, run_row,
 };
-use orrery_schema::{Parse as _, Schema};
+use orrery_schema::Schema;
 use serde::Serialize;
 use sha2::Sha256;
 use subtle::ConstantTimeEq as _;
@@ -348,7 +349,9 @@ impl AttentionPlace {
 
     fn read(value: &Json) -> Option<Self> {
         let place = value.as_object()?;
-        if let Some([Json::String(requested_at), Json::String(id)]) = place.get("w").and_then(Json::as_array).map(Vec::as_slice) {
+        if let Some([Json::String(requested_at), Json::String(id)]) =
+            place.get("w").and_then(Json::as_array).map(Vec::as_slice)
+        {
             return Some(Self::Waits {
                 requested_at: requested_at.clone(),
                 id: id.clone(),
@@ -407,7 +410,10 @@ impl HostPart {
             return Ok(aged(&held.snapshot, elapsed(held)));
         }
         let target = json!({ "target": source.identity });
-        let read = source.calls.read(OPERATOR_HOST_RESOURCES_METHOD, target, invocation).await;
+        let read = source
+            .calls
+            .read(OPERATOR_HOST_RESOURCES_METHOD, target, invocation)
+            .await;
         match read.and_then(without_workstream_counts) {
             Ok(snapshot) => {
                 let part = ok(&snapshot);
@@ -465,7 +471,10 @@ fn aged(snapshot: &HostResourceSnapshot, elapsed_ms: f64) -> Json {
 /// fence that belongs to that method's own reply, which a packet built here does not pass through;
 /// run counts are the `runs` part's. The warnings do not depend on the summary.
 fn without_workstream_counts(mut raw: Json) -> Result<HostResourceSnapshot> {
-    if raw.get("workstreams").is_some_and(|metric| metric.get("value").is_some()) {
+    if raw
+        .get("workstreams")
+        .is_some_and(|metric| metric.get("value").is_some())
+    {
         raw["workstreams"] =
             json!({ "status": "unavailable", "source": "runtime-ownership", "reason": "scope-unverified" });
     }
@@ -766,7 +775,7 @@ impl Facade {
                 "workflowsCompleteness": if complete { "complete" } else { "truncated" },
             },
             "sections": sections,
-            "limits": limits(),
+            "limits": ProjectionLimits::default(),
         });
         if let Some(expires_at) = &principal.expires_at {
             let at = date::parse(expires_at).ok_or_else(broken)?;
@@ -798,11 +807,19 @@ impl Facade {
             Ok(json!({ "counts": counts, "total": total }))
         });
         let attention = self.guarded(&principal, Some(Permission::RunsRead), &[INPUTS_LIST_METHOD], async {
-            let listed = self.source.calls.read(INPUTS_LIST_METHOD, json!({}), invocation).await?;
+            let listed = self
+                .source
+                .calls
+                .read(INPUTS_LIST_METHOD, json!({}), invocation)
+                .await?;
             Ok(INPUTS_WAITING_SCHEMA.parse(&listed)?)
         });
         let agents = self.guarded(&principal, Some(Permission::AgentsRead), &[AGENTS_LIST_METHOD], async {
-            let listed = self.source.calls.read(AGENTS_LIST_METHOD, json!({}), invocation).await?;
+            let listed = self
+                .source
+                .calls
+                .read(AGENTS_LIST_METHOD, json!({}), invocation)
+                .await?;
             let listed: AgentStates = AGENT_STATES_SCHEMA.read(&listed)?;
             let mut health: IndexMap<&str, i64> = AGENT_HEALTH_STATES.iter().map(|state| (*state, 0)).collect();
             for agent in &listed.agents {
@@ -853,7 +870,12 @@ impl Facade {
     /// What a cursor is good for: one kind of page, one caller with the authority it has now, one
     /// filter. Keyed per boot, so no cursor outlives the daemon that handed it out.
     fn binding_of(&self, kind: HubRelayedKind, principal: &Principal, filter: &Json) -> String {
-        self.sign(&stringify(&json!(["cursor", kind.as_str(), grants_of(principal), filter])))
+        self.sign(&stringify(&json!([
+            "cursor",
+            kind.as_str(),
+            grants_of(principal),
+            filter
+        ])))
     }
 
     /// The read's own place in its order, sealed: opaque to the caller and of no use to another.
@@ -870,7 +892,7 @@ impl Facade {
         if !bool::from(expected.as_bytes().ct_eq(signature.as_bytes())) {
             return None;
         }
-        let text = String::from_utf8(buffer::from_base64url(body)).ok()?;
+        let text = String::from_utf8(buffer::from_base64(body)).ok()?;
         match json::parse(&text).ok()? {
             Json::Array(mut parts) if parts.len() == 2 && parts[0] == binding => parts.pop(),
             _ => None,
@@ -883,7 +905,10 @@ impl Facade {
         if !holds(principal, Permission::AgentsRead) || !self.source.calls.answers(AGENTS_LIST_METHOD) {
             return Ok(AgentHosts::new());
         }
-        match self.read::<AgentsListed>(AGENTS_LIST_METHOD, json!({}), invocation).await {
+        match self
+            .read::<AgentsListed>(AGENTS_LIST_METHOD, json!({}), invocation)
+            .await
+        {
             Ok(listed) => Ok(hosts_in(&listed)),
             // A credential that stopped being one fails the call; anything else costs only the hosts.
             Err(error) => failed(error).map(|_| AgentHosts::new()),
@@ -1099,7 +1124,7 @@ impl Facade {
                     // passed.
                     let last = index.checked_sub(1).map(|index| &listed.runs[index]);
                     let last = last.ok_or_else(broken)?;
-                    next = Some(runs_list_cursor(&last.created_at, &last.id));
+                    next = Some(cursor_after(last));
                     break;
                 }
                 items.push(row);
@@ -1298,7 +1323,7 @@ impl Facade {
                                 return Err(broken());
                             }
                             next = Some(AttentionPlace::Failures(match last {
-                                Some(last) => Some(runs_list_cursor(&last.created_at, &last.id)),
+                                Some(last) => Some(cursor_after(last)),
                                 None => after,
                             }));
                             break;
@@ -1469,16 +1494,21 @@ fn packet_schemas(kind: HubRelayedKind) -> (&'static Schema, &'static Schema) {
     }
 }
 
+/// The `runs.list` cursor that goes on after `run`.
+fn cursor_after(run: &RunFacts) -> String {
+    runs_list_cursor(RunsListPlace {
+        created_at: &run.created_at,
+        id: &run.id,
+    })
+}
+
 fn hosts_in(listed: &AgentsListed) -> AgentHosts {
     let hosts = listed.agents.iter();
     hosts.map(|agent| (agent.id.clone(), agent.host_id.clone())).collect()
 }
 
 /// `compareInputs` over what a list holds.
-fn by_waiting(
-    a: &orrery_reads::read_projections::InputFacts,
-    b: &orrery_reads::read_projections::InputFacts,
-) -> std::cmp::Ordering {
+fn by_waiting(a: &InputFacts, b: &InputFacts) -> Ordering {
     compare_inputs((&a.requested_at, &a.id), (&b.requested_at, &b.id))
 }
 
