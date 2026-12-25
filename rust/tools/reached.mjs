@@ -154,6 +154,8 @@ for (const part of bundle.split(/^\/\/ (?=packages\/)/m).slice(1)) {
   for (const [, declared] of part.matchAll(/^(?:async )?(?:function\*?|class|var|let|const) (\w+)/gm))
     names.add(declared);
 }
+// Without this file most of the daemon would be called unreached, and nobody would port it.
+if (!kept.has("packages/engine/src/orchestrator.ts")) throw new Error("the daemon's own engine is not in the bundle");
 
 let dropped = 0;
 let total = 0;
