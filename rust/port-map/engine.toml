@@ -345,8 +345,9 @@ blob = "092752d2641a3f58ef0b3c08e4c5478bcb112674"
 
 [[test]]
 ts = "packages/engine/test/helpers.ts"
-state = "todo"
+state = "ported"
 blob = "f5323fb594495f7ec461d8d9352602f6b4c6ee6a"
+rust = ["rust/crates/orrery-engine/tests/engine/harness.rs"]
 
 [[test]]
 ts = "packages/engine/test/human-input.test.ts"
@@ -614,8 +615,9 @@ blob = "67c8ae8c609ec533030b449bf7ec6d3aa28a6671"
 
 [[test]]
 ts = "packages/engine/test/sdlc.e2e.test.ts"
-state = "todo"
+state = "ported"
 blob = "14ffcadfcc8987055ed52e5652699f342737b759"
+rust = ["rust/crates/orrery-engine/tests/engine/sdlc.rs"]
 
 [[test]]
 ts = "packages/engine/test/secret-launch-inputs-363.test.ts"
