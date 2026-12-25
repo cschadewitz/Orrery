@@ -3,11 +3,11 @@
  * address of this machine. Where there is none, a network namespace has one (rust/conformance/README.md).
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, rmSync, statSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, statSync } from "node:fs";
 import { connect as connectPlain, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { connect as connectTls } from "node:tls";
+import { checkServerIdentity as nameIsWrong, connect as connectTls } from "node:tls";
 import { everyFeature } from "../features.mjs";
 
 export const about = "the dashboard on the local network: its certificate, TLS, names and peers";
@@ -25,12 +25,18 @@ function owned(home, name, ...args) {
 }
 
 /**
- * How the listener answers a TLS handshake. The certificate is told by its fingerprint. Which alert it
- * refuses with is up to the TLS library: OpenSSL and rustls have their own.
+ * How the listener answers a TLS handshake of somebody who trusts the certificate in the file `trusted`
+ * alone. The certificate is told by its fingerprint, and `name` says whether it is one for where they
+ * went. Which alert it refuses with is up to the TLS library: OpenSSL and rustls have their own.
  */
-const shake = (at, options) =>
+const shake = (at, trusted, options) =>
   new Promise((resolve) => {
-    const socket = connectTls({ host: at.hostname, port: at.port, rejectUnauthorized: false, ...options });
+    let name;
+    const checkServerIdentity = (...asked) => {
+      name = nameIsWrong(...asked)?.code ?? "right";
+    };
+    const ca = readFileSync(trusted);
+    const socket = connectTls({ host: at.hostname, port: at.port, ca, checkServerIdentity, ...options });
     const end = (value) => {
       socket.destroy();
       resolve(value);
@@ -42,6 +48,7 @@ const shake = (at, options) =>
         protocol: socket.getProtocol(),
         application: socket.alpnProtocol,
         certificate: socket.getPeerCertificate().fingerprint256,
+        name,
       }),
     );
   });
@@ -108,6 +115,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     await attempt(`serve ${args.join(" ")}`, [...here, ...args]);
 
   const at = new URL(`https://${lan}`);
+  const [made, key] = ["cert", "key"].map((part) => join(workspace, "auth", `dashboard-lan.${part}.pem`));
   const open = async (args, by) => {
     const daemon = await start({ args: ["--dashboard", "--dashboard-lan", lan, ...args], by });
     await daemon.call("dashboard.status", {});
@@ -128,7 +136,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["TLS for HTTP/2 or HTTP/1.1", { ALPNProtocols: ["h2", "http/1.1"] }],
     ["TLS for HTTP/2 alone", { ALPNProtocols: ["h2"] }],
   ])
-    record(step, await shake(at, options));
+    record(step, await shake(at, made, options));
   record("no TLS", await speakPlainly(at, "GET /dashboard/ HTTP/1.1\r\nHost: x\r\n\r\n"));
 
   const page = {
@@ -137,8 +145,10 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     "content-type": "application/json",
     "sec-fetch-site": "same-origin",
   };
+  // Some of these ask for a host that the certificate does not name.
+  const tls = { ca: readFileSync(made), checkServerIdentity: () => undefined };
   const ask = (step, method, path, { headers, body } = {}) =>
-    daemon.http(step, { method, path, headers, body, at, tls: { rejectUnauthorized: false } });
+    daemon.http(step, { method, path, headers, body, at, tls });
   const signIn = JSON.stringify({ credential: daemon.token });
   for (const [method, path] of [
     ["GET", "/dashboard"],
@@ -216,10 +226,9 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["other names again", box],
   ]) {
     const again = await open(args, by);
-    record(`the certificate of ${step}`, await shake(at));
+    record(`the certificate of ${step}`, await shake(at, made));
     await again.stop();
   }
-  const key = join(workspace, "auth", "dashboard-lan.key.pem");
   const { mode } = statSync(key);
   chmodSync(key, 0o644);
   await attempt("serve with a key that others can read", [...here, "--dashboard-lan", lan]);
@@ -232,7 +241,7 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     ["an RSA certificate of the owner's", rsa],
   ]) {
     const brought = await open(pem(pair));
-    record(step, await shake(at));
+    record(step, await shake(at, pair.cert));
     await brought.stop();
   }
   // Their keys are new each time, and no daemon made them.
