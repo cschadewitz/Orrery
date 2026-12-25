@@ -1,0 +1,218 @@
+//! Promises: work that runs whether or not anyone waits for it, with a result many may wait for.
+
+use std::cell::RefCell;
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
+
+use slab::Slab;
+
+struct State<T> {
+    value: Option<T>,
+    wakers: Slab<Option<Waker>>,
+}
+
+/// A result that arrives once. Clones wait for the same one, and it can be awaited again after it
+/// has arrived. A promise that can fail holds a `Result`.
+pub struct Promise<T> {
+    state: Rc<RefCell<State<T>>>,
+    waiting: Option<usize>,
+}
+
+/// Settles a [`Promise`]: `Promise.withResolvers()`. If every resolver is dropped unsettled, the
+/// promise stays pending for ever, as in JavaScript.
+pub struct Resolver<T> {
+    state: Rc<RefCell<State<T>>>,
+}
+
+impl<T> Promise<T> {
+    pub fn with_resolver() -> (Promise<T>, Resolver<T>) {
+        let state = Rc::new(RefCell::new(State {
+            value: None,
+            wakers: Slab::new(),
+        }));
+        (
+            Promise {
+                state: state.clone(),
+                waiting: None,
+            },
+            Resolver { state },
+        )
+    }
+
+    /// `Promise.resolve(value)`.
+    pub fn resolved(value: T) -> Promise<T> {
+        let (promise, resolver) = Self::with_resolver();
+        resolver.resolve(value);
+        promise
+    }
+
+    pub fn is_settled(&self) -> bool {
+        self.state.borrow().value.is_some()
+    }
+}
+
+impl<T: 'static> Promise<T> {
+    /// Start `work` now, as its own task. It runs to its end even if this promise is dropped.
+    /// A panic in it leaves the promise pending and is reported by the runtime.
+    pub fn spawn(work: impl Future<Output = T> + 'static) -> Promise<T> {
+        let (promise, resolver) = Self::with_resolver();
+        crate::async_local::spawn(async move { resolver.resolve(work.await) });
+        promise
+    }
+}
+
+impl<T: Clone> Promise<T> {
+    /// The value if it has arrived.
+    pub fn peek(&self) -> Option<T> {
+        self.state.borrow().value.clone()
+    }
+}
+
+impl<T> Resolver<T> {
+    /// Settle the promise. The first call wins; later ones do nothing.
+    pub fn resolve(&self, value: T) {
+        let mut state = self.state.borrow_mut();
+        if state.value.is_some() {
+            return;
+        }
+        state.value = Some(value);
+        let wakers: Vec<_> = state.wakers.iter_mut().filter_map(|(_, waker)| waker.take()).collect();
+        drop(state);
+        for waker in wakers {
+            waker.wake();
+        }
+    }
+
+    pub fn is_settled(&self) -> bool {
+        self.state.borrow().value.is_some()
+    }
+
+    pub fn promise(&self) -> Promise<T> {
+        Promise {
+            state: self.state.clone(),
+            waiting: None,
+        }
+    }
+}
+
+impl<T> Clone for Resolver<T> {
+    fn clone(&self) -> Self {
+        Resolver {
+            state: self.state.clone(),
+        }
+    }
+}
+
+impl<T> Clone for Promise<T> {
+    fn clone(&self) -> Self {
+        Promise {
+            state: self.state.clone(),
+            waiting: None,
+        }
+    }
+}
+
+impl<T> Drop for Promise<T> {
+    fn drop(&mut self) {
+        if let Some(key) = self.waiting.take() {
+            self.state.borrow_mut().wakers.try_remove(key);
+        }
+    }
+}
+
+impl<T: Clone> Future for Promise<T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let state = self.state.clone();
+        let mut state = state.borrow_mut();
+        if let Some(value) = &state.value {
+            return Poll::Ready(value.clone());
+        }
+        match self.waiting {
+            Some(key) => state.wakers[key] = Some(cx.waker().clone()),
+            None => self.waiting = Some(state.wakers.insert(Some(cx.waker().clone()))),
+        }
+        Poll::Pending
+    }
+}
+
+impl<T> fmt::Debug for Promise<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.is_settled() {
+            "Promise(settled)"
+        } else {
+            "Promise(pending)"
+        })
+    }
+}
+
+/// Run `work` as its own task and wait for it. If the caller is dropped, the work still finishes:
+/// this is what a plain `await` of a call means in JavaScript, and what a store write, a request
+/// handler or a cleanup needs.
+pub async fn finish<T: 'static>(work: impl Future<Output = T> + 'static) -> T {
+    match crate::async_local::spawn(work).await {
+        Ok(value) => value,
+        Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+        // Only a runtime that is shutting down cancels a task nobody aborted.
+        Err(_) => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    async fn local<T>(work: impl Future<Output = T>) -> T {
+        tokio::task::LocalSet::new().run_until(work).await
+    }
+
+    #[tokio::test]
+    async fn many_wait_for_one_result_and_later_ones_get_it_too() {
+        local(async {
+            let (promise, resolver) = Promise::with_resolver();
+            let waiting = tokio::task::spawn_local(futures_util::future::join(promise.clone(), promise.clone()));
+            tokio::task::yield_now().await;
+            resolver.resolve(1);
+            resolver.resolve(2);
+            assert_eq!(waiting.await.unwrap(), (1, 1));
+            assert_eq!(promise.clone().await, 1);
+            assert_eq!(promise.peek(), Some(1));
+        })
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn work_finishes_after_its_caller_has_gone() {
+        local(async {
+            let done = Rc::new(Cell::new(0));
+            let work = |done: Rc<Cell<i32>>| async move {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                done.set(done.get() + 1);
+            };
+            assert!(
+                tokio::time::timeout(Duration::from_millis(1), finish(work(done.clone())))
+                    .await
+                    .is_err()
+            );
+            drop(Promise::spawn(work(done.clone())));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            assert_eq!(done.get(), 2);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_waiter_that_gave_up_leaves_nothing_behind() {
+        let (promise, _resolver) = Promise::<()>::with_resolver();
+        let mut one = Box::pin(promise.clone());
+        assert!(futures_util::poll!(one.as_mut()).is_pending());
+        drop(one);
+        assert!(promise.state.borrow().wakers.is_empty());
+    }
+}
