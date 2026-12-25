@@ -32,13 +32,19 @@ export const moduleOf = (file) =>
 
 function comment(doc, indent = "") {
   if (!doc) return "";
-  return doc
-    .split("\n")
-    .map((line) => line.trim())
-    .map((line) =>
-      line === "" ? `${indent}///\n` : `${indent}/// ${line.replace(/\[/g, "\\[").replace(/</g, "\\<")}\n`,
-    )
-    .join("");
+  let fenced = false;
+  const lines = doc.split("\n").map((line) => {
+    const text = line.trim();
+    if (text.startsWith("```")) {
+      fenced = !fenced;
+      // rustdoc runs a block that does not say what it is.
+      return fenced ? "```text" : "```";
+    }
+    // Inside a block the text is as it is, with its indents.
+    if (fenced) return line.trimEnd();
+    return text.replace(/\[/g, "\\[").replace(/</g, "\\<");
+  });
+  return lines.map((line) => (line === "" ? `${indent}///\n` : `${indent}/// ${line}\n`)).join("");
 }
 
 const isCopy = (type) => {
