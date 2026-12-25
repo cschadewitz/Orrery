@@ -77,7 +77,7 @@ impl Factory {
             }
         });
         let lines = Lines::new();
-        let sessions = OrrerySessions::opening_with(SessionLayout::of(&loaded), "1.2.3", lines.clone(), acp);
+        let sessions = OrrerySessions::opening_with(SessionLayout::of(&loaded), "1.2.3", lines.clone(), None, acp);
         Factory {
             root,
             sessions,

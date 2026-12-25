@@ -52,9 +52,10 @@ impl Models {
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
         let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
         let (pools, capacity) = (app.generations.clone(), app.remote_sessions.capacity.clone());
+        let opens = app.orchestrator.clone();
         let agents = Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
-            session_factory: app.orchestrator.session_factory.get(),
+            session_factory: Rc::new(move || opens.session_factory.get()),
             session_slots: app.orchestrator.session_slots.clone(),
             logger: Some(app.logger.clone()),
             reads: Some(reads.clone()),

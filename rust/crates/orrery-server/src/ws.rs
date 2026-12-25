@@ -168,7 +168,6 @@ impl WebSocket {
         self.0.open.set(false);
     }
 
-    #[expect(dead_code, reason = "dashboard.watch asks it")]
     /// `bufferedAmount`: the bytes of messages the peer has not taken yet.
     pub fn buffered_bytes(&self) -> usize {
         self.0.buffered.get()

@@ -8,7 +8,9 @@ use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_dir
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
 use orrery_auth::{DaemonAuthOptions, EngineSource};
-use orrery_base::{ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path};
+use orrery_base::{
+    ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path, system_clock,
+};
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
@@ -16,6 +18,7 @@ use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
+use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
@@ -24,14 +27,21 @@ use orrery_store::workspace_identity;
 use orrery_sys::os;
 use tokio::sync::Notify;
 
+use crate::admissions::admission_retries;
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::coordinator::{coordinator, warn_of_linked_daemons};
+use crate::hook_daemon_records::publish_daemon_lifecycle;
+use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
+use crate::hook_trust_serve::daemon_hook_trust;
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
+use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, execution_runtime};
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
+use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
@@ -103,7 +113,7 @@ async fn serve_store(
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
-    let app = bootstrap(loaded, context.launch.version(), store, logger).await?;
+    let app = bootstrap(loaded, &context.launch, store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
     app.close();
     served
@@ -122,6 +132,7 @@ async fn serve_app(
     let read_only = flags.on("read-only");
     let store_dir = loaded.store_dir();
     let models = Models::new(app, loaded, read_only)?;
+    let hook_trust = daemon_hook_trust(app, &store_dir)?;
     let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
     let engine = EngineSource::new(orchestrator.clone());
     let auth_dir = if flags.on("unauthenticated-loopback") {
@@ -133,17 +144,36 @@ async fn serve_app(
         ])))?)
     };
     let auth = auth_options(context, auth_dir.as_ref(), engine.clone());
+    if let Some(hook_trust) = &hook_trust {
+        hook_trust.start();
+    }
     // Refuse an unsafe bind before rotating the credential local clients already use.
     validate_deployment(Some(&auth), host)?;
     let proxy_socket = proxy_socket_request(flags)?;
     let tailnet_client = TailscaleClient::default();
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
+    let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
+    // and only where this daemon drives runs (never --read-only).
+    let hook_dispatch = match &hook_trust {
+        Some(trust) if !read_only => {
+            let options = ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version());
+            serve_hook_dispatch(app, options).await?
+        }
+        _ => None,
+    };
+    warn_of_linked_daemons(loaded, &*app.logger);
+    let memory = project_memory(app, auth_dir.as_ref(), &identity.workspace_id)?;
+    if let Some(memory) = &memory {
+        attach_lifecycle(app, memory);
+    }
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -176,7 +206,11 @@ async fn serve_app(
             app.remote_sessions
                 .enrolling(generations, workspace_id, store.writer.clone())
         }),
+        memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine),
+        admission_retries,
+        submission_workspace_id: Some(identity.workspace_id.clone()),
+        live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
     let daemon = start_daemon(DaemonOptions {
@@ -188,6 +222,7 @@ async fn serve_app(
             move || generations.current().agents.clone()
         }))),
         maintenance: maintenance(update),
+        coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
         }),
@@ -195,6 +230,8 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
+        dashboard_hub: dashboard.hub,
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
@@ -208,14 +245,27 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
-    announce(
-        context,
-        &daemon,
-        loaded,
-        &models,
-        tailnet_ingress.as_ref(),
-        auth_dir.as_ref(),
-    );
+    let consolidator = memory.filter(|_| !read_only).map(|memory| memory.consolidate(app));
+    // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
+    // the journal's recovery is done.
+    if let Some(hook_dispatch) = &hook_dispatch {
+        hook_dispatch.start()?;
+    }
+    let daemon_records = publish_daemon_lifecycle(app.lifecycle.as_ref(), app.generations.clone(), system_clock());
+    announce_listeners(context, &daemon, tailnet_ingress.as_ref());
+    let served = dashboard.dashboard.as_ref();
+    let announced = announce_dashboard(context, &daemon, served, auth_dir.as_ref(), &tailnet_client);
+    let dashboard_status = match announced.await {
+        Ok(status) => status,
+        Err(error) => {
+            if let Some(live) = live {
+                live.close();
+            }
+            daemon.close().await?;
+            return Err(error);
+        }
+    };
+    announce_work(context, loaded, &models, auth_dir.as_ref());
     if update.is_closed() {
         let target = json!({
             "workspaceId": identity.workspace_id,
@@ -235,7 +285,21 @@ async fn serve_app(
             SUBSCRIPTION_METHODS.join(", ")
         ));
     }
-    stopped(launcher).await?;
+    let stopped = stopped(launcher).await;
+    if let Some(daemon_records) = &daemon_records {
+        daemon_records.stopping();
+    }
+    // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
+    if let Some(hook_dispatch) = &hook_dispatch {
+        hook_dispatch.close().await;
+    }
+    if let Some(status) = dashboard_status {
+        status.clear();
+    }
+    if let Some(consolidator) = consolidator {
+        consolidator.close();
+    }
+    stopped?;
     if let Some(live) = live {
         live.close();
     }
@@ -274,14 +338,7 @@ fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>, engine: Rc<
 }
 
 /// What the daemon says once it listens. The app and the tests read the first line for the address.
-fn announce(
-    context: &Context,
-    daemon: &DaemonHandle,
-    loaded: &LoadedConfig,
-    models: &Models,
-    tailnet_ingress: Option<&TailnetIngressRequest>,
-    auth_dir: Option<&AuthDirectory>,
-) {
+fn announce_listeners(context: &Context, daemon: &DaemonHandle, tailnet_ingress: Option<&TailnetIngressRequest>) {
     context.out(&format!(
         "orrery daemon {} listening on {} (protocol {})",
         context.launch.version(),
@@ -304,6 +361,10 @@ fn announce(
         )),
         (None, _) => {}
     }
+}
+
+/// What it serves, and how to sign in.
+fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth_dir: Option<&AuthDirectory>) {
     context.out(&format!(
         "serving {}: {}, {}",
         loaded.store_dir(),

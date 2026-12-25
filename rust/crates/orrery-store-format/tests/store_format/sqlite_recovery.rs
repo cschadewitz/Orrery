@@ -25,7 +25,7 @@ use pretty_assertions::assert_eq;
 use rusqlite::Connection;
 
 use crate::sqlite_fixture::*;
-use crate::support::{TempStore, assert_code, child, child_role};
+use crate::support::{TempStore, assert_code, assert_refused, child, child_role};
 use orrery_store_format::store_format_carryover::Hook;
 
 /// A file-backed store with something in every seam the import moves.
@@ -274,7 +274,48 @@ fn verify_refuses_a_store_with_no_database_and_one_that_is_newer_or_not_a_databa
         let (store, _files) = seeded().await;
         import(&store).await.unwrap();
         change(&store, "PRAGMA user_version = 99");
-        assert_code(verify_sqlite_metadata(&store.dir).await, ErrorCode::StoreFormat);
+        assert_refused(verify_sqlite_metadata(&store.dir).await, "NEWER");
+    });
+}
+
+/// The TypeScript tests this rule through a restore. The daemon reaches it only through this check.
+#[test]
+fn verify_refuses_a_healthy_sqlite_file_that_is_not_exactly_an_orrery_metadata_database() {
+    local(async {
+        for (sql, reason) in [
+            ("CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT)", "FOREIGN"),
+            ("PRAGMA user_version = 0", "FOREIGN"),
+            (
+                "PRAGMA application_id = 42; PRAGMA user_version = 1; CREATE TABLE t (x)",
+                "FOREIGN",
+            ),
+            // Orrery's numbers, but not its tables.
+            (
+                "PRAGMA application_id = 1330791233; PRAGMA user_version = 1; CREATE TABLE t (x)",
+                "SCHEMA_MISMATCH",
+            ),
+        ] {
+            let store = TempStore::made();
+            change(&store, sql);
+            assert_refused(verify_sqlite_metadata(&store.dir).await, reason);
+        }
+        // An otherwise valid database with one extra object of each kind. The last name differs from
+        // SQLite's own prefix only where a `LIKE` pattern would let any character stand.
+        for (sql, extra) in [
+            (
+                "CREATE TRIGGER wipe AFTER INSERT ON events BEGIN DELETE FROM artifacts; END",
+                "trigger wipe",
+            ),
+            ("CREATE VIEW everything AS SELECT * FROM documents", "view everything"),
+            ("CREATE TABLE sqliteXnotes (x)", "table sqliteXnotes"),
+        ] {
+            let (store, _files) = seeded().await;
+            import(&store).await.unwrap();
+            change(&store, sql);
+            let error = assert_refused(verify_sqlite_metadata(&store.dir).await, "SCHEMA_MISMATCH");
+            assert_eq!(error.detail("missing"), Some(&json!([])));
+            assert_eq!(error.detail("unexpected"), Some(&json!([extra])));
+        }
     });
 }
 

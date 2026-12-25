@@ -161,7 +161,7 @@ impl<'a> Compound<'a> {
     fn key(&mut self, key: &str) {
         let index = array_index(key);
         self.indexed |= index.is_some();
-        self.exotic |= key == super::exotic::KEY;
+        self.exotic |= key == super::exotic::KEY.as_str();
         self.entries.push((index, self.writer.out.len()));
         self.next();
         string(&mut self.writer.out, key);

@@ -7,6 +7,8 @@ mod coordinator;
 mod delegation;
 mod ingress;
 mod link_proof;
+mod memory;
+mod peer_bridge;
 mod plan_changed;
 mod protocol_window;
 mod security_deployment;

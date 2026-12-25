@@ -65,7 +65,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "abe9fca79890220b85ae621d6d5e9692dd40c9a6"
+blob = "95b54768536a1b3fd0721a574e5036b8c547e45e"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]
@@ -151,7 +151,7 @@ rust = ["rust/crates/orrery-protocol/src/read_projections.rs"]
 [[source]]
 ts = "packages/protocol/src/runs.ts"
 state = "ported"
-blob = "61489cefca4ddbb70057ec548b7622c77b67f21a"
+blob = "6d71d52b35c16988de368eb516c0be460e3bb31f"
 rust = ["rust/crates/orrery-protocol/src/runs.rs", "rust/crates/orrery-protocol/src/generated/runs.rs"]
 
 [[source]]
@@ -293,11 +293,6 @@ blob = "bae2951325ea307f57e702a82e7a5af9837a571a"
 ts = "packages/daemon/test/search.test.ts"
 state = "todo"
 blob = "6f4ede858fae76121c2ca9734a93cc5fea46a215"
-
-[[test]]
-ts = "packages/daemon/test/secret-use-authority-336.test.ts"
-state = "todo"
-blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
 
 [[test]]
 ts = "packages/daemon/test/secrets-read-336.test.ts"

@@ -434,7 +434,7 @@ impl Fixture {
         let plan_reads = Rc::new(PlanModel::new(plan, orchestrator.clone(), Some(shared)));
         let agents = Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
-            session_factory: Rc::new(NoAgents),
+            session_factory: Rc::new(|| Rc::new(NoAgents)),
             session_slots: orchestrator.session_slots.clone(),
             logger: None,
             reads: Some(reads.clone()),

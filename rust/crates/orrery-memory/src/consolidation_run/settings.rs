@@ -33,7 +33,7 @@ pub struct MemoryConsolidationSettings {
     pub promotion: MemoryPromotionSettings,
 }
 
-fn promotion_of(config: &OrreryConfigMemoryPromotion) -> MemoryPromotionSettings {
+pub fn promotion_of(config: &OrreryConfigMemoryPromotion) -> MemoryPromotionSettings {
     let kinds = config.pin_kinds.iter();
     MemoryPromotionSettings {
         pin_kinds: kinds.filter_map(|kind| MemoryKind::parse(kind.as_str())).collect(),

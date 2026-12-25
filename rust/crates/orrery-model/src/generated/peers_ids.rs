@@ -22,14 +22,14 @@ pub type PeerTokenId = String;
 pub type PeerGroupName = String;
 
 /// `PeerScopeIdSchema`
-pub static PEER_SCOPE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 625);
+pub static PEER_SCOPE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
 /// `PeerParticipantIdSchema`
-pub static PEER_PARTICIPANT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+pub static PEER_PARTICIPANT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 634);
 /// `PeerMessageIdSchema`
-pub static PEER_MESSAGE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 627);
+pub static PEER_MESSAGE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 635);
 /// `PeerClaimIdSchema`
-pub static PEER_CLAIM_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 628);
+pub static PEER_CLAIM_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 636);
 /// `PeerTokenIdSchema`
-pub static PEER_TOKEN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
+pub static PEER_TOKEN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 637);
 /// `PeerGroupNameSchema`
-pub static PEER_GROUP_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 630);
+pub static PEER_GROUP_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 638);

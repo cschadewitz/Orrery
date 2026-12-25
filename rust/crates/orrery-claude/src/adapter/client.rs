@@ -109,7 +109,7 @@ pub async fn prewarm(
     program: &ClaudeAdapterProgram,
     options: SdkOptions,
     initialize_timeout: Duration,
-) -> Result<SpareProcess, SdkError> {
+) -> Result<Rc<dyn SpareProcess>, SdkError> {
     let (client, options, callbacks) = connect(program, options);
     let initialize_timeout_ms = u64::try_from(initialize_timeout.as_millis()).unwrap_or(u64::MAX);
     client.out.message(&json!({
@@ -119,10 +119,10 @@ pub async fn prewarm(
         "initializeTimeoutMs": initialize_timeout_ms,
     }));
     match client.parked.promise().await {
-        Ok(()) => Ok(SpareProcess {
+        Ok(()) => Ok(Rc::new(ParkedSpare {
             client,
             taken: Cell::new(false),
-        }),
+        })),
         Err(error) => {
             client.close();
             Err(error)
@@ -547,15 +547,22 @@ impl Query {
     }
 }
 
-/// A parked spare: the SDK's `SpareProcess`.
-pub struct SpareProcess {
+/// A parked spare: the SDK's `SpareProcess`, which tests fake.
+pub trait SpareProcess {
+    /// Binds the spare to a session. Once only.
+    fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError>;
+    /// Settles with what the spare answered the claim.
+    fn claimed(&self) -> Promise<Result<Claim, SdkError>>;
+    fn close(&self);
+}
+
+struct ParkedSpare {
     client: Rc<Client>,
     taken: Cell<bool>,
 }
 
-impl SpareProcess {
-    /// Binds the spare to a session. Once only.
-    pub fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError> {
+impl SpareProcess for ParkedSpare {
+    fn claim(&self, options: ClaimOptions) -> Result<Query, SdkError> {
         if self.taken.replace(true) || self.client.over.get() {
             return Err(SdkError::named("Error"));
         }
@@ -563,12 +570,11 @@ impl SpareProcess {
         Ok(Query(self.client.clone()))
     }
 
-    /// Settles with what the spare answered the claim.
-    pub fn claimed(&self) -> Promise<Result<Claim, SdkError>> {
+    fn claimed(&self) -> Promise<Result<Claim, SdkError>> {
         self.client.claimed.promise()
     }
 
-    pub fn close(&self) {
+    fn close(&self) {
         self.client.close();
     }
 }
