@@ -167,7 +167,8 @@ function instrument(file) {
           (ts.isArrowFunction(argument) ||
             ts.isFunctionExpression(argument) ||
             (ts.isIdentifier(argument) && functions.has(argument.text)) ||
-            (ts.isIdentifier(argument) && ["refine", "superRefine", "transform", "preprocess", "custom"].includes(method)));
+            (ts.isIdentifier(argument) &&
+              ["refine", "superRefine", "transform", "preprocess", "custom"].includes(method)));
         if (callable) {
           const named = ts.isIdentifier(argument) ? argument.text : undefined;
           const base = named ?? owner(node);
