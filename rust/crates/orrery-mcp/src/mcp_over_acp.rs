@@ -7,8 +7,8 @@ use std::rc::Rc;
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{AbortController, AbortSignal, JsonObject, LocalBoxFuture, OrreryError, Promise, finish};
 use orrery_contracts::acp::{McpServerAcp, RequestError};
+use orrery_sys::crypto::random_uuid;
 use serde_json::{Map, Value, json};
-use uuid::Uuid;
 
 /// The only MCP revision this binding supports.
 pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
@@ -101,7 +101,7 @@ impl McpOverAcpProvider {
     /// Registers an MCP server. It is ready to serve requests as soon as this returns, so publish
     /// its declaration only afterwards.
     pub fn register_server(&self, name: &str, handler: McpRequestHandler) -> McpServerRegistration {
-        let server_id = format!("{name}:{}", Uuid::new_v4());
+        let server_id = format!("{name}:{}", random_uuid());
         self.servers.used_ids.borrow_mut().insert(server_id.clone());
         self.servers.registered.borrow_mut().insert(
             server_id.clone(),
@@ -120,7 +120,11 @@ impl McpOverAcpProvider {
 
     /// Handles one `mcp/message` request. Resolves with the answer's carrier: `{ result }`, or
     /// `{ error }` for an MCP error. Fails with the binding's own error.
-    pub async fn handle_request(&self, message: McpMessageParams, cancelled: AbortSignal) -> Result<Value, RequestError> {
+    pub async fn handle_request(
+        &self,
+        message: McpMessageParams,
+        cancelled: AbortSignal,
+    ) -> Result<Value, RequestError> {
         let server_id = || json!({ "serverId": message.server_id });
         let server = self.servers.registered.borrow().get(&message.server_id).cloned();
         let Some(server) = server else {
@@ -159,12 +163,19 @@ impl McpOverAcpProvider {
     }
 }
 
-async fn run_handler(server: &Registered, message: McpMessageParams, signal: AbortSignal) -> Result<Value, RequestError> {
+async fn run_handler(
+    server: &Registered,
+    message: McpMessageParams,
+    signal: AbortSignal,
+) -> Result<Value, RequestError> {
     let params = match message.params {
         Some(Value::Object(params)) => Some(params),
         _ => None,
     };
-    let meta = params.as_ref().and_then(|params| params.get("_meta")).and_then(Value::as_object);
+    let meta = params
+        .as_ref()
+        .and_then(|params| params.get("_meta"))
+        .and_then(Value::as_object);
     let meta = |key: &str| meta.and_then(|meta| meta.get(key));
     let version = match meta(MCP_META_PROTOCOL_VERSION) {
         Some(Value::String(version)) => version,

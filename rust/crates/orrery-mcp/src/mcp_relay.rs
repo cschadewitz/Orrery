@@ -60,7 +60,11 @@ pub fn offered_orrery_memory_tools(servers: &[Rc<dyn LocalMcpServer>]) -> Vec<St
 /// step the request is written to the server, plus the signal that ends the request with the turn
 /// or session it belongs to.
 pub type AuthorizeRelayCall = Rc<
-    dyn Fn(McpRelayCall, AbortSignal, Option<McpRelayContext>) -> LocalBoxFuture<'static, Result<Rc<dyn McpRelayDispatch>>>,
+    dyn Fn(
+        McpRelayCall,
+        AbortSignal,
+        Option<McpRelayContext>,
+    ) -> LocalBoxFuture<'static, Result<Rc<dyn McpRelayDispatch>>>,
 >;
 
 /// Puts a form a server asks for during a tool call to a person (#1135). The signal aborts with the
@@ -347,7 +351,11 @@ impl McpRelay {
         }
         for server in &options.local {
             // A configured server keeps its name: Orrery's own is left out rather than shadow it.
-            if options.servers.iter().any(|configured| configured.name == server.name()) {
+            if options
+                .servers
+                .iter()
+                .any(|configured| configured.name == server.name())
+            {
                 continue;
             }
             let (relay, server) = (self.clone(), server.clone());
@@ -388,11 +396,14 @@ impl McpRelay {
         let inner = self.inner.clone();
         finish(async move {
             inner.closing.set(true);
-            inner.stopping.abort(OrreryError::foreign(RelayFailure(McpRelayFailureReason::SessionClosed)));
+            inner
+                .stopping
+                .abort(OrreryError::foreign(RelayFailure(McpRelayFailureReason::SessionClosed)));
             let registrations = inner.registrations.borrow_mut().split_off(0);
             futures_util::future::join_all(registrations.iter().map(McpServerRegistration::dispose)).await;
-            let stops: Vec<Promise<()>> = inner.running.borrow().clone().iter().map(Server::stop).collect();
-            futures_util::future::join_all(stops).await;
+            // Each takes itself off the list.
+            let running = inner.running.borrow().clone();
+            futures_util::future::join_all(running.iter().map(Server::stop)).await;
         })
         .await;
     }
@@ -453,13 +464,20 @@ impl Inner {
     ) -> std::result::Result<Admitted, McpProtocolError> {
         let logger = &self.options.logger;
         let early = AbortSignal::any([&operation.signal, &self.stopping.signal(), deadline]);
-        let admitted = early.race(self.options.admitted.clone()).await.map_err(|r| aborted(&r))?;
+        let admitted = early
+            .race(self.options.admitted.clone())
+            .await
+            .map_err(|r| aborted(&r))?;
         if !admitted {
             logger.warn(
                 "MCP request refused: the session was not admitted",
                 json!({ "server": name, "method": operation.method }),
             );
-            return Err(McpProtocolError::new(NOT_ADMITTED, "the session was not admitted", None));
+            return Err(McpProtocolError::new(
+                NOT_ADMITTED,
+                "the session was not admitted",
+                None,
+            ));
         }
         if self.closing.get() {
             return Err(failure(McpRelayFailureReason::SessionClosed));
@@ -540,7 +558,9 @@ impl Inner {
         let deadline = AbortSignal::timeout(Duration::from_millis(
             server.timeout_ms().unwrap_or_else(|| self.timeout_ms()),
         ));
-        let Admitted { call, gate } = self.admit(server.name(), &operation, &deadline, Some(server), None).await?;
+        let Admitted { call, gate } = self
+            .admit(server.name(), &operation, &deadline, Some(server), None)
+            .await?;
         let signal = self.request_signal(&operation, &gate, &deadline)?;
         self.hand_off(&gate, &signal).await?;
         let (tool, arguments) = match call.request {
@@ -714,7 +734,11 @@ fn why_aborted(reason: &AbortReason) -> McpRelayFailureReason {
 }
 
 fn failure(reason: McpRelayFailureReason) -> McpProtocolError {
-    McpProtocolError::new(UPSTREAM_FAILED, reason.text(), Some(json!({ "reason": reason.as_str() })))
+    McpProtocolError::new(
+        UPSTREAM_FAILED,
+        reason.text(),
+        Some(json!({ "reason": reason.as_str() })),
+    )
 }
 
 fn aborted(reason: &AbortReason) -> McpProtocolError {
@@ -770,7 +794,11 @@ fn without_request_meta(mut params: JsonObject) -> JsonObject {
     let Some(Value::Object(meta)) = params.get_mut("_meta") else {
         return params;
     };
-    for key in [MCP_META_PROTOCOL_VERSION, MCP_META_CLIENT_INFO, MCP_META_CLIENT_CAPABILITIES] {
+    for key in [
+        MCP_META_PROTOCOL_VERSION,
+        MCP_META_CLIENT_INFO,
+        MCP_META_CLIENT_CAPABILITIES,
+    ] {
         meta.shift_remove(key);
     }
     if meta.is_empty() {
