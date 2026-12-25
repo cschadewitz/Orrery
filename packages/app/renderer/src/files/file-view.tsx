@@ -19,9 +19,9 @@ import { useCallback, useEffect, useState, type JSX, type ReactNode } from "reac
 import { Button, Text, bytesInWords, textClass, useKeepFocus } from "../ui/index.js";
 import { fileKind, mayMove, type FileKind } from "./file-kind.js";
 import { FileTextView } from "./file-text-view.js";
-import type { DragHandlers } from "./use-file-actions.js";
 import { LastChecked } from "./last-checked.js";
 import type { CurrentFile } from "./use-current-file.js";
+import type { DragHandlers } from "./use-file-actions.js";
 import type { FileOpening } from "./use-file.js";
 
 /** How long a file may take before the frame says it is loading: a cached one never does. */

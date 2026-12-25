@@ -24,7 +24,6 @@ import {
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import {
   AGENT_HEALTH_STATES,
-  DASHBOARD_FILES_METHOD,
   DASHBOARD_FLEET_METHOD,
   DASHBOARD_METHODS,
   DASHBOARD_OVERVIEW_METHOD,
@@ -58,13 +57,8 @@ import {
   type PresetName,
 } from "../src/auth/index.js";
 
-/**
- * The reads a daemon that reads no member answers: every one but `dashboard.fleet` (#2012), and
- * `dashboard.files`, which needs the `remote-files` flag too (#2547, dashboard-files-2547).
- */
-const STANDALONE_METHODS = DASHBOARD_METHODS.filter(
-  (method) => method !== DASHBOARD_FLEET_METHOD && method !== DASHBOARD_FILES_METHOD,
-);
+/** The reads a daemon that reads no member answers: every one but `dashboard.fleet` (#2012). */
+const STANDALONE_METHODS = DASHBOARD_METHODS.filter((method) => method !== DASHBOARD_FLEET_METHOD);
 
 const CANARIES = {
   variable: "SYNTHETIC-CANARY-LAUNCHVAR-h3Rk8Wq2Zt5Yb7Ns",
@@ -324,7 +318,6 @@ describe("the flag decides whether the dashboard reads exist", () => {
       const methods = await methodsOf(h, token);
       for (const method of STANDALONE_METHODS) expect(methods, `${preset} ${method}`).toContain(method);
       expect(methods).not.toContain(DASHBOARD_FLEET_METHOD);
-      expect(methods).not.toContain(DASHBOARD_FILES_METHOD);
       for (const [method, kind] of [
         [DASHBOARD_SESSION_METHOD, "session"],
         [DASHBOARD_OVERVIEW_METHOD, "overview"],

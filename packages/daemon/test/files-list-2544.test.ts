@@ -547,6 +547,15 @@ describe("the pages of `files.list`", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it("stop at the next one when the credential is revoked in between", async () => {
+    await start(localHost());
+    for (const name of ["a.txt", "b.txt"]) await writeFile(p("ws", name), name);
+    await tool(["a.txt", "b.txt"].map((name) => p("ws", name)));
+    const { nextCursor } = await list({ limit: 1 });
+    await h.credentials.revoke(h.ids.alice);
+    expect(await failure({ cursor: nextCursor! })).toMatchObject({ code: "AUTH_INVALID" });
+  });
+
   it("go on only from a cursor this daemon gave for the same run and step", async () => {
     await start(localHost());
     for (const name of ["a.txt", "b.txt", `${SECRET}.txt`]) await writeFile(p("ws", name), name);

@@ -4,18 +4,16 @@
  * times; and what it waits on, with where a person answers it (the Orrery app: the dashboard
  * answers nothing).
  *
- * Status and structure only. A step shows no output and no prompt; a failure is its recorded code.
- * A run this session cannot see reads the same as one that is not there. The run's files are a read
- * and a section of their own (`files.tsx`, #2547), only where the daemon lists them.
+ * Status and structure only. A step shows no output, no prompt and no artifact; a failure is its
+ * recorded code. A run this session cannot see reads the same as one that is not there.
  */
 import type { JSX } from "react";
 import { PART_GRANTS } from "../contract.js";
 import type { ReadState } from "../controller.js";
-import { isAttentionItem, type AttentionRow, type FilesData, type RunData, type RunRow } from "../read-packet.js";
+import { isAttentionItem, type AttentionRow, type RunData, type RunRow } from "../read-packet.js";
 import { AsOf, Link, ObjectId, Pairs, Part, Pending, ScreenTitle, StatusChip, Time, useRunHref } from "../ui.js";
 import { counted, elapsed, plain, waitWord } from "../words.js";
 import { AttentionLine } from "./attention.js";
-import { Files } from "./files.js";
 
 type Step = RunRow["steps"][number];
 
@@ -131,13 +129,7 @@ export function Waits({ items }: { items: readonly AttentionRow[] }): JSX.Elemen
   );
 }
 
-export function Run({
-  read,
-  files,
-}: {
-  read: ReadState<RunData>;
-  files?: ReadState<FilesData> | undefined;
-}): JSX.Element {
+export function Run({ read }: { read: ReadState<RunData> }): JSX.Element {
   const shown = read.shown;
   if (!shown)
     return (
@@ -215,7 +207,6 @@ export function Run({
           }
         </Part>
       </section>
-      {files && <Files read={files} />}
     </>
   );
 }

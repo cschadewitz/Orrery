@@ -63,7 +63,9 @@ it("leaves out a character the cut went through", async () => {
 });
 
 it("is not given for a file the daemon did not call text, or that is not what it described", async () => {
-  await expect(files.text(WINDOW, await open("application/pdf", Buffer.from("%PDF")))).rejects.toThrow("not shown as text");
+  await expect(files.text(WINDOW, await open("application/pdf", Buffer.from("%PDF")))).rejects.toThrow(
+    "not shown as text",
+  );
   daemon.tamper = () => Buffer.from("other");
   await expect(files.text(WINDOW, await open("text/plain", Buffer.from("right")))).rejects.toThrow("not the file");
 });

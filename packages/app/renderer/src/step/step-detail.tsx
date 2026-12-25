@@ -77,7 +77,9 @@ export function StepDetail({ detail, stepRunId, connection, onOpenRun }: StepDet
       detail={detail}
       step={step}
       connection={connection}
-      filesSection={<FilesSection runId={detail.run.id} stepRunId={step.id} open={stepFiles} onOpenChange={setStepFiles} />}
+      filesSection={
+        <FilesSection runId={detail.run.id} stepRunId={step.id} open={stepFiles} onOpenChange={setStepFiles} />
+      }
     />
   );
 }

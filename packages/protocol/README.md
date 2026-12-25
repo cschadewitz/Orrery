@@ -82,14 +82,13 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
+| 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476. Landed after 2.179 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.194 | remote files, behind the `remote-files` flag: the pictures and audio an agent returned. The update of an `agent.update` event gains optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and `mediaOmitted` (`reason`, `detail`), and a `media` file ref (`runId`, `mediaId`) names one for `files.stat` and `files.read` (#2536). Those methods are 2.193 (#2534). 2.180-2.193 are assigned to other changes |
 | 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
 | 2.196 | remote files, behind the `remote-files` flag: `files.list`, the files of a run or of one of its steps, a page at a time: what it delivered, what its agents returned, and the files in the folder it worked in that its file tools wrote or git calls changed (#2544). Names and refs, never contents. `artifacts.read` and the run; without what a `workspace` ref needs the last kind is left out with `withheld: true`. 2.180-2.195 are assigned to other changes: ask `hello.methods` |
-| 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 4), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
-| 2.198 | the pictures and files of a run on a paired phone, behind the `mobile-companion` and `remote-files` flags together: `mobile.fileStat` and `mobile.filePiece` (pieces of at most 256 KiB, each of exactly the version its hash names) for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional `files` on the run of `mobile.run` and on `mobile.attention` items (#2548). 2.195-2.197 are assigned to other changes |
 | 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
@@ -417,7 +416,6 @@ The conditions use these words:
 | `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
 | `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
 | `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
-| `mobile.fileStat`, `mobile.filePiece` | the mobile grant `mobile.read`; bytes also need the enrollment's `artifactBodies` policy | as the mobile reads, with flag `remote-files` as well |
 | `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
@@ -444,7 +442,6 @@ The conditions use these words:
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
 | `dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents` | any authenticated principal; each part checks its own grant | flag `daemon-dashboard`, token, identity |
-| `dashboard.files` | any authenticated principal; its part checks `artifacts.read` | flags `daemon-dashboard` and `remote-files`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -571,6 +568,7 @@ params: { status?: DisplayStatus[]; requestId?; workItemId?; parentRunId?; roots
           operations?: boolean; runIds?: string[];                          // 2.3
           cursor?;                                                          // 2.8
           dryRuns?: "exclude" | "include" | "only";                         // 2.9
+          evalTrials?: "exclude" | "include" | "only";                      // 2.173
           limit = 100; offset = 0 }                                         // limit at most 500
 result: { runs: RunSummaryView[]; total: number; nextCursor?; asOf }
 ```
@@ -579,7 +577,8 @@ Newest first. `RunSummaryView`: `id`, `name`, `workflowId`, `workflowVersion`,
 `workflowPinned?` (`runs.get` only), `status`, `outcome?`, `waitingOn?` / `waitingDetail?` /
 `waitingSince?`, `createdAt`, `startedAt?`, `finishedAt?`, `durationMs?`, `parentRunId?`,
 `parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`, and from later minors
-`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `oneOff?` / `turnLimit?` (2.179), and
+`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `evalTrial?` (2.173),
+`oneOff?` / `turnLimit?` (2.179), and
 `startedBy?` / `cancelledBy?` (2.14): the verified principal, as `{ principalId }`, that
 started or cancelled the run, from its log. Each is absent when nobody authenticated did it,
 never guessed, and is a principal id, never a credential.
@@ -599,6 +598,12 @@ answers the first page again, so page a 2.7 daemon by `offset`.
 
 **Dry runs are left out (2.9, #183)** unless asked for with `dryRuns`, or the call names its
 runs (`runIds`) or a parent (`parentRunId`), where the default is `include`.
+
+**Eval trials are left out the same way (2.173, #2465)**, with `evalTrials`. A trial is a real run
+that an experiment started; `evalTrial` on its row says which experiment, trial, case, variant and
+repeat it is, and every run below it carries the same. Only the daemon sets it: `runs.start` and
+`runs.admit` refuse a caller's own. A store-wide `search` or `artifacts.list` leaves trials out
+too, and naming the run reads it.
 
 `name` is the work item's title, else the request's title, else the workflow id — never an
 id alone when something better exists, and never invented.
@@ -736,12 +741,14 @@ a screen filtered to one step still shows the same cursor as the run around it.
 ### `inputs.list` — the attention surface
 
 ```ts
-params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[] }
+params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[];
+          evalTrials?: "exclude" | "include" | "only" }                       // 2.173
 result: { inputs: OpenInputView[]; waiting: number; pendingRevisions?: PendingRevisionsDiscovery;
           asOf }
 ```
 
-Longest-waiting first. `runId` scopes to that run *and its descendants*. Each entry carries
+Longest-waiting first. `runId` scopes to that run *and its descendants*. What an eval trial asks
+is neither listed nor counted unless `runId` names the run or `evalTrials` asks for it. Each entry carries
 the question, its `options` verbatim, the `context` the asking step attached, where it came
 from (`runId`, `runName`, `stepRunId`, `nodeId?`, `workItem?`), `requestedAt` with
 `waitingMs`, and the `artifacts` the step had in hand — the design does not let a person
@@ -2358,7 +2365,7 @@ limit, the run id), the rows and each part's state. It holds no clock. A status 
 because time passed is a row field (a run whose lease lapsed turns `stale`, a live ask whose
 turn is gone turns `expired`), so it moves the revision with no new event.
 
-**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over all the methods
+**Read limit.** Each credential may make 120 `dashboard.*` reads a minute, over the six methods
 together, counted in memory per daemon process. Past it the answer is the error
 `RATE_LIMITED` with `details: { retryable: true, retryAfterMs, limit: 120, windowMs: 60000 }`
 and no read is made; the same call succeeds after `retryAfterMs`. One caller's refusals do not
@@ -2512,38 +2519,6 @@ methods a browser session may call.
 "While someone watches" is counted, not guessed (2.97): it is while at least one `dashboard.watch`
 is open on the hub that can hear `fleet` (a credential with an unrestricted scope, on the socket).
 Reading the fleet without watching it does not speed the reads up.
-
-### The files of a run: `dashboard.files` (2.197)
-
-Only with the incubating flag `remote-files` on beside `daemon-dashboard` (#2547). A daemon that
-answers it says `files: true` in its `session` packet; without that the page asks nothing.
-
-```
-dashboard.files      params: { runId; since?; daemon? }
-                     result: packet "files" — data: { files: { items; completeness } }
-```
-
-The part `files` needs `artifacts.read`. Its rows are the run's deliverables, from the caller's own
-`artifacts.list { runId }`, and the pictures and audio its agents returned (2.194), newest first, at
-most 100. A run the caller may not see, one that does not exist and a dry run answer the one
-`RUN_NOT_FOUND`. A row (`DashboardFileSchema` in [`dashboard-files.ts`](src/dashboard-files.ts)) has a
-name, a type, a size, when it was made, its step and, for a deliverable, its version; `redacted` when
-protected values were replaced in it; and either `file` or `omitted`, the sentence that says why the
-file is not sent. It carries no path and no content.
-
-Name, type, size and `omitted` are what `files.stat` answers the caller, for the newest files up to
-64 MiB together. A file past that is listed as it was recorded, because describing one means reading
-it whole; its address then has the last word. What an agent returned and the daemon did not keep
-(`mediaOmitted`) is not listed.
-
-**The bytes are not RPC.** `GET /dashboard/api/files/<file>` answers them to a browser session, on
-the daemon's own origin, with byte ranges: [Daemon security](../../docs/daemon-security.md) says who
-is let through and with which headers. `file` is opaque and grants nothing. Only a deliverable and
-what an agent returned have such an address; a file of the workspace has none.
-
-With `daemon`, a hub relays the list as it does the other rows, and leaves out `file`: a relay carries
-one packet of at most 256 KiB, not a file. A member that does not answer `dashboard.files` makes the
-part `unavailable` with `no-source`.
 
 ### Reading one member's rows through a hub: `daemon` (2.97)
 

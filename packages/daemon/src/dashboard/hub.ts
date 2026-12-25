@@ -51,7 +51,6 @@ import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import {
   DASHBOARD_AGENTS_METHOD,
   DASHBOARD_ATTENTION_METHOD,
-  DASHBOARD_FILES_METHOD,
   DASHBOARD_FLEET_MAX_MEMBERS,
   DASHBOARD_OVERVIEW_METHOD,
   PROTOCOL_VERSION,
@@ -63,7 +62,6 @@ import {
   PROJECTION_PACKET_BYTES,
   type DashboardAgentsFullPacket,
   type DashboardAttentionFullPacket,
-  type DashboardFilesFullPacket,
   type DashboardFleetMember,
   type DashboardMemberLink,
   type DashboardMemberOverview,
@@ -93,8 +91,6 @@ export const HUB_RELAYED_METHODS = {
   run: DASHBOARD_RUN_METHOD,
   attention: DASHBOARD_ATTENTION_METHOD,
   agents: DASHBOARD_AGENTS_METHOD,
-  // The list of a run's files (#2547), and never their bytes: a relay carries one packet.
-  files: DASHBOARD_FILES_METHOD,
 } as const;
 export type HubRelayedKind = keyof typeof HUB_RELAYED_METHODS;
 interface RelayedPackets {
@@ -102,7 +98,6 @@ interface RelayedPackets {
   run: DashboardRunFullPacket;
   attention: DashboardAttentionFullPacket;
   agents: DashboardAgentsFullPacket;
-  files: DashboardFilesFullPacket;
 }
 
 /** What one relayed read came to. Nothing of a failure but a fixed word. */

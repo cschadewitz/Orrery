@@ -67,22 +67,32 @@ export function runMediaKeeper(
     if (bytes.length > AGENT_MEDIA_ITEM_MAX_BYTES) return "tooLarge";
     if (run.holdsProtectedBytes(bytes)) return "protected";
     const contentHash = sha256(bytes);
-    // Counted before the write, so that steps running side by side cannot pass the limit together.
-    const counted = run.media.has(contentHash);
-    if (!counted) {
-      let total = bytes.length;
-      for (const size of run.media.values()) total += size;
-      if (total > AGENT_MEDIA_RUN_MAX_BYTES) return "runLimit";
-      run.media.set(contentHash, bytes.length);
+    // Steps that return the same bytes at the same time share one write. So the space it took in the
+    // limit is given back only when no write of those bytes can still succeed.
+    let write = run.mediaWrites.get(contentHash);
+    if (!write) {
+      // Counted before the write, so that steps running side by side cannot pass the limit together.
+      const counted = run.media.has(contentHash);
+      if (!counted) {
+        let total = bytes.length;
+        for (const size of run.media.values()) total += size;
+        if (total > AGENT_MEDIA_RUN_MAX_BYTES) return "runLimit";
+        run.media.set(contentHash, bytes.length);
+      }
+      write = store
+        .put(bytes)
+        .then(
+          () => true,
+          (error: unknown) => {
+            if (!counted) run.media.delete(contentHash);
+            run.logger.warn("media an agent returned was not stored", { runId: run.id, error: describeError(error) });
+            return false;
+          },
+        )
+        .finally(() => run.mediaWrites.delete(contentHash));
+      run.mediaWrites.set(contentHash, write);
     }
-    try {
-      await store.put(bytes);
-    } catch (error) {
-      if (!counted) run.media.delete(contentHash);
-      run.logger.warn("media an agent returned was not stored", { runId: run.id, error: describeError(error) });
-      return "notStored";
-    }
-    run.media.set(contentHash, bytes.length); // Another step that failed to store the same may have uncounted it.
+    if (!(await write)) return "notStored";
     return {
       id: newId("med", clock.now()),
       mediaType: checkedMediaType(item.mediaType, bytes),

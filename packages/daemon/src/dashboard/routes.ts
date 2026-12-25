@@ -13,10 +13,8 @@
  *   `DELETE` signs out.
  * - `POST /dashboard/api/rpc` (#2006): one request envelope from a session, dispatched through
  *   the daemon's guarded method table as the session's principal, after the read-only clamp
- *   (`DASHBOARD_METHODS`: the `dashboard.*` reads in `methods.ts`). Nothing else of the table is
- *   reachable from a browser, but for the two file reads behind the next route.
- * - `GET /dashboard/api/files/<file>` (#2547, `file-route.ts`): the bytes of one file of a run, as
- *   the session's own `files.stat` and `files.read`. Only with the `remote-files` flag on.
+ *   (`DASHBOARD_METHODS`: the seven `dashboard.*` reads in `methods.ts`). Nothing else of the
+ *   table is reachable from a browser.
  * - `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` (#2018): approve-in-app
  *   sign-in. The first makes a waiting request and answers its code with a pre-session cookie;
  *   the second answers `waiting` until the owner approves, then makes the session for the
@@ -51,7 +49,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   DASHBOARD_EVENTS_PATH,
-  DASHBOARD_FILES_METHOD,
   DASHBOARD_SIGNIN_LIMITS,
   DASHBOARD_SIGNIN_PATH,
   DASHBOARD_SIGNIN_WAIT_PATH,
@@ -81,7 +78,6 @@ import {
   type GateRefusal,
 } from "./gate.js";
 import type { DashboardEventStreams } from "./events.js";
-import { fileRoute, type DashboardFileReads } from "./file-route.js";
 import { isDashboardMethod } from "./methods.js";
 import type { DashboardListener, DashboardMount } from "./options.js";
 import type { DashboardSession, DashboardSessions, SignInLimiter } from "./sessions.js";
@@ -109,11 +105,6 @@ export interface DashboardRuntime {
    * is no route, and answers the ordinary 404.
    */
   readonly streams?: DashboardEventStreams | undefined;
-  /**
-   * The bytes of a run's files (#2547), with the `remote-files` flag on. Absent: the files path is
-   * no route and `dashboard.files` no method, for a session as for anyone.
-   */
-  readonly files?: DashboardFileReads | undefined;
   /**
    * Run one request envelope through the daemon's guarded method table with `principal` bound,
    * as `/rpc` does. `clamp` runs first, once the envelope parses and before the operation check
@@ -323,32 +314,6 @@ function signedIn(
     return undefined;
   }
   return { principal: check.principal, session, value };
-}
-
-/**
- * The principal of `session` now, for an answer that goes on after its request: `undefined` once the
- * session or its credential ended. It never touches the session, so a stream or a download left
- * open does not keep it from going idle.
- */
-function stillSignedIn(
-  request: DashboardRequest,
-  { session, value }: { session: DashboardSession; value: string },
-): Principal | undefined {
-  const { runtime, listener, ingress } = request;
-  if (!runtime.sessions.alive(session)) return undefined;
-  const check = runtime.credentials.current(session.credentialId);
-  if (check.ok) return check.principal;
-  // As on any request: a credential that lapsed ends the session it made.
-  if (runtime.sessions.close(value))
-    runtime.authorizer.dashboardSession(
-      "session.closed",
-      { id: session.principal, credentialId: session.credentialId },
-      ingress.meta,
-      listener,
-      `credential-${check.reason}`,
-      session.id,
-    );
-  return undefined;
 }
 
 /** Who a session is, as `GET` and a sign-in answer it. Never a token. */
@@ -575,7 +540,7 @@ const rpc: DashboardRoute = {
     const { principal } = current;
     const meta = request.ingress.meta;
     const response = await request.runtime.dispatch(body, principal, meta, (method) => {
-      if (isDashboardMethod(method) && (method !== DASHBOARD_FILES_METHOD || request.runtime.files)) return;
+      if (isDashboardMethod(method)) return;
       request.runtime.authorizer.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-dashboard-method");
       throw authForbidden();
     });
@@ -622,16 +587,33 @@ const events: DashboardRoute = {
     runtime.streams !== undefined && req.method === "GET" && path === DASHBOARD_EVENTS_PATH,
   guard: (request) => apiGuard(request) && signedIn(request) !== undefined,
   handle: (request) => {
-    const { runtime, req, res } = request;
+    const { runtime, req, res, listener } = request;
     const meta = request.ingress.meta;
     req.resume();
     const signed = signedIn(request);
     if (!signed || !runtime.streams) return;
+    const { session, value } = signed;
     const opened = runtime.streams.start({
-      session: signed.session,
+      session,
       principal: signed.principal,
-      // Asked before every frame and on the revalidation interval.
-      current: () => stillSignedIn(request, signed),
+      // Asked before every frame and on the revalidation interval. It never touches the
+      // session, so a stream left open does not keep it from going idle.
+      current: () => {
+        if (!runtime.sessions.alive(session)) return undefined;
+        const check = runtime.credentials.current(session.credentialId);
+        if (check.ok) return check.principal;
+        // As on any request: a credential that lapsed ends the session it made.
+        if (runtime.sessions.close(value))
+          runtime.authorizer.dashboardSession(
+            "session.closed",
+            { id: session.principal, credentialId: session.credentialId },
+            meta,
+            listener,
+            `credential-${check.reason}`,
+            session.id,
+          );
+        return undefined;
+      },
       sink: {
         begin: () => {
           res.writeHead(200, {
@@ -673,17 +655,7 @@ const events: DashboardRoute = {
 };
 
 /** Tried in order; the first that `matches` takes the request. */
-const ROUTES: readonly DashboardRoute[] = [
-  signIn,
-  whoIs,
-  signOut,
-  askOwner,
-  awaitOwner,
-  rpc,
-  events,
-  fileRoute({ signedIn, stillSignedIn, refuse }),
-  STATIC_ROUTE,
-];
+const ROUTES: readonly DashboardRoute[] = [signIn, whoIs, signOut, askOwner, awaitOwner, rpc, events, STATIC_ROUTE];
 
 /** Whether `path` (no query string) belongs to the dashboard. */
 export function isDashboardPath(path: string): boolean {

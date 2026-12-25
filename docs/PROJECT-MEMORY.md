@@ -67,9 +67,16 @@ its text.
 Searching is a separate way for memory to reach an agent, so it is off until the owner sets
 `memory.search: true`. A run gets it only when the settings it was admitted under and the live
 ones both turn it on, and each call checks again: turned off since, a call answers that search
-is off. With it on, an agent that takes the MCP servers Orrery relays to it (today Claude Code
-with `nativeToolHook: experimental`; without the hook its session still gets the brief) is
-given Orrery's own `memory_search` tool, on a server named `orrery-memory`. It takes `query` (1 to 500
+is off. With it on, an agent on one of these routes is given Orrery's own `memory_search` tool; on any
+other, the session still gets the brief:
+
+| Route | How the agent sees the tool |
+| --- | --- |
+| Claude Code through its ACP adapter, with `nativeToolHook: experimental` | `memory_search` on a server named `orrery-memory`, over Orrery's relay |
+| Claude Code with `driver: claude-agent-sdk` (experimental) | `mcp__orrery__memory_search`, on Orrery's in-process server (#1815) |
+| Codex with `driver: codex-app-server` (experimental) | `orrery.memory_search`, among Orrery's own tools (#1815) |
+
+The tool, its limits and its rules are the same on all three. It takes `query` (1 to 500
 characters) and an optional `limit` (1 to 20, 8 by default). It searches exactly what the step's
 brief could draw on: the same run, the same place, active entries, private ones only where
 `memory.privateEntries` allows them in a brief. Results are ranked by how many of the query's
@@ -88,16 +95,26 @@ seconds.
   Orrery serves the call (read there again just before it is answered). This exception is for
   exactly that server and tool; any other tool Orrery serves itself is decided by the policy like
   a configured server's.
+- A refused or failed call never reads like a search that found nothing: the agent gets a tool error
+  that says the policy denied it, a person declined it, search is off, or it ran out of time.
 - Claude Code otherwise defers MCP tools behind its `ToolSearch` tool, which the default policy
-  asks a person about. In a session given these tools Orrery sets `ENABLE_TOOL_SEARCH=false` for
+  asks a person about. On the Claude Agent SDK route only these tools are marked to be listed from
+  the start. In a session given them over the relay Orrery sets `ENABLE_TOOL_SEARCH=false` for
   the whole session, so they are in the model's tool list from the start. That also loads the
   session's other MCP tools (any configured server Orrery relays) and Claude Code's own deferred
   tools up front: a longer prompt on every request, and none of them waits on `ToolSearch`. Each
   is still decided by the policy as before.
 - A search that fails or runs out of time answers a tool error. The turn goes on.
-- Codex, Gemini and other agents Orrery does not relay MCP servers for are not given the tool, and
-  neither is a delegated worker (`orrery-daemon`). A configured MCP server named `orrery-memory`
+- Not given the tool: Codex through its ACP adapter, Gemini and other agents Orrery does not relay MCP
+  servers for; a delegated worker (`orrery-daemon`); a Codex code review step; and a Claude Agent SDK
+  session that defines roles as subagents, since Orrery decides these calls by the session agent's
+  rules alone and could not hold a role to its own. A configured MCP server named `orrery-memory`
   keeps its name; Orrery's tool is then left out.
+- A Claude Agent SDK session with these tools always starts cold, never from a prewarmed spare
+  (`claudeCode.prewarm`): Claude Code takes its tools only when it starts.
+- Codex keeps a thread's tools with the thread. A thread first started without the tool does not gain
+  it when resumed. One that has it is answered by what the resuming session may read now, and refused
+  if that session is not offered it.
 
 ### Marks and proposals
 

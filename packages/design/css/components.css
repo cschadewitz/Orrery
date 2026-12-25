@@ -2223,6 +2223,8 @@
 }
 .orrery-filetext pre {
   margin: 0;
+}
+:where(.orrery-filetext pre) {
   font: inherit;
 }
 .orrery-filetext__numbers {

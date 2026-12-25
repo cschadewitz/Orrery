@@ -1172,6 +1172,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
+ * 2.173 (#2465, evals; incubating flag `evals`) marks the runs of an eval trial: an optional
+ * `evalTrial` on `RunSummaryView` (experiment, trial, case, variant and repeat), and an optional
+ * `evalTrials` (`exclude`, `include` or `only`) on `runs.list` and `inputs.list`. Both leave trials
+ * out unless asked, or unless the call names a run or a parent; a store-wide `search`,
+ * `artifacts.list`, `operator.read` or phone read always leaves them out. `runs.start` and
+ * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
+ * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. Landed
+ * after 2.179. An addition.
+ */
+/**
  * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
  * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
  * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
@@ -1222,25 +1232,6 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * left out with `withheld: true`. `incomplete` says in sentences why files may be missing. A paired
  * phone and the web dashboard do not have it. 2.180-2.195 are assigned to other changes, so a daemon
  * at 2.196 does not by that alone have them: ask `hello.methods`. An addition.
- */
-/**
- * 2.197 (#2547, remote files; both the `daemon-dashboard` and the incubating `remote-files` flag)
- * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 4): a run's
- * deliverables and the pictures and audio its agents returned, each with its name, type, size and
- * step, and either an opaque `file` or the sentence that says why it is not sent. The part needs
- * `artifacts.read`. The bytes are not RPC: a browser session gets them from
- * `GET /dashboard/api/files/<file>`, by way of `files.stat` and `files.read` (2.193). `daemon` works
- * as on the other row reads, without `file`: a hub relays the list and no bytes. The `session`
- * packet gains optional `files: true` on a daemon that answers it. 2.195 and 2.196 are assigned to
- * other changes, so a daemon at 2.197 does not by that alone have them. An addition.
- */
-/**
- * 2.198 (#2548, incubating flags `mobile-companion` and `remote-files`, both on) lets a paired phone
- * see the pictures and files of a run: `mobile.fileStat` and `mobile.filePiece` (`mobile-files.ts`)
- * for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional
- * `files` (names, types and sizes) on the run of `mobile.run` and on a `mobile.attention` item. A
- * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
- * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
  */
 /**
  * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params

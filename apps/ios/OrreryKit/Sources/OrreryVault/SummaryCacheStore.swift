@@ -287,7 +287,7 @@ public struct FileSummaryCache: SummaryCacheStore {
         if let lastError { throw lastError }
     }
 
-    static func excludeFromBackup(_ url: URL) throws {
+    private static func excludeFromBackup(_ url: URL) throws {
         #if canImport(Darwin)
         var target = url
         var values = URLResourceValues()

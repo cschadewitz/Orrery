@@ -215,8 +215,6 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "files.read",
   // Their list (2.196, #2544), on the same terms.
   "files.list",
-  // The dashboard's files of a run (2.197, #2547): with that flag and `daemon-dashboard` both on.
-  "dashboard.files",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

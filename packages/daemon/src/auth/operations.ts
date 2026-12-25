@@ -88,8 +88,8 @@ export interface OperationSpec {
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
  * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
- * and renewal methods that came with protocol 2.122, the two push address methods (2.123), the
- * four command methods (2.124) and the two file methods (2.198).
+ * and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
+ * the four command methods (2.124).
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -113,9 +113,6 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.commandPrepare": "mobile.read",
   "mobile.commandSubmit": "mobile.read",
   "mobile.commandGet": "mobile.read",
-  // A run's files (#2548, protocol 2.198). The facade decides about each file and each piece.
-  "mobile.fileStat": "mobile.read",
-  "mobile.filePiece": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -171,9 +168,6 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
   // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
   "dashboard.fleet": { permission: null, resource: "none" },
-  // A run's files (#2547): its one part checks `artifacts.read` in the facade, and each read behind
-  // it is the caller's own, guarded as itself.
-  "dashboard.files": { permission: null, resource: "none" },
   // The owner's dashboard methods (#2017): status and the browser sessions, by public id. Never a
   // browser session's (not in `dashboard/methods.ts`); a viewer or dashboard credential lacks the
   // grants. A revoke ends a session and leaves its credential as it was.
@@ -509,9 +503,6 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
-  // A run's files on a phone (#2548, protocol 2.198): reads, checked by the facade on every piece.
-  "mobile.fileStat": { permission: null, resource: "none", mobile: "mobile.read" },
-  "mobile.filePiece": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
   // only with the flag on. `runId` names any run of the scope; access is its root run's, so a

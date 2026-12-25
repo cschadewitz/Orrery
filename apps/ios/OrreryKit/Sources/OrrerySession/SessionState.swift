@@ -180,8 +180,6 @@ public enum SessionEvent: Sendable {
     /// The person opened an artifact; only a packet bound to it may be shown.
     case openArtifact(runId: String, artifactId: String)
     case closeArtifact
-    /// The person opened a run: its files are named only by a read of that one run (#2548).
-    case openRun(runId: String)
     case background
     case foreground
     /// Monotonic time passes.
@@ -224,8 +222,6 @@ public struct SessionState: Sendable, Hashable {
     /// Memory only, dropped on background.
     public internal(set) var artifact: Held<MobileArtifactData>?
     public internal(set) var openArtifact: ReadResource?
-    /// The run opened last, while the held list has it.
-    public internal(set) var openRun: String?
 
     /// Each run's highest `observedSeq` from a snapshot. Never compared across runs.
     public internal(set) var watermarks: [String: Int] = [:]
