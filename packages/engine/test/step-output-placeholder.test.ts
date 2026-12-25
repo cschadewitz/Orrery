@@ -152,6 +152,26 @@ describe("typed result placeholder (#1809)", () => {
     });
   });
 
+  it.each([
+    ["an inherited format name", { type: "string", format: "__proto__" }],
+    ["another inherited format name", { type: "string", format: "constructor" }],
+    ["a negative length", { type: "string", minLength: -1e12 }],
+  ])("keeps to its limits after %s", (_name, first) => {
+    expect(of(first)).toBe("dry-run");
+    const many = { type: "array", items: { type: "string" }, minItems: 4_000_000 };
+    const started = performance.now();
+    expect(placeholderOutput(object({ first, many }))).toBeUndefined();
+    // Milliseconds when the limit holds; seconds when it does not.
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it("gives none for an empty enum, and leaves it out when it is optional", () => {
+    expect(of({ enum: [] })).toBeUndefined();
+    expect(placeholderOutput(object({ a: { type: "string" }, b: { enum: [] } }, { required: ["a"] }))).toEqual({
+      a: "dry-run",
+    });
+  });
+
   it("always passes the check a live answer gets", () => {
     const schema = object({
       verdict: { type: "string", enum: ["approve", "reject"] },

@@ -30,20 +30,22 @@ function nestsWithin(value: unknown, levels: number): boolean {
   return levels > 0 && Object.values(value).every((inner) => nestsWithin(inner, levels - 1));
 }
 
-const FORMATS: Readonly<Record<string, string>> = {
-  "date-time": "2000-01-01T00:00:00Z",
-  date: "2000-01-01",
-  time: "00:00:00Z",
-  duration: "PT0S",
-  email: "dry-run@example.com",
-  hostname: "example.com",
-  ipv4: "192.0.2.1",
-  ipv6: "2001:db8::1",
-  uri: "https://example.com/dry-run",
-  "uri-reference": "https://example.com/dry-run",
-  uuid: "00000000-0000-4000-8000-000000000000",
-  guid: "00000000-0000-4000-8000-000000000000",
-};
+const FORMATS: ReadonlyMap<string, string> = new Map(
+  Object.entries({
+    "date-time": "2000-01-01T00:00:00Z",
+    date: "2000-01-01",
+    time: "00:00:00Z",
+    duration: "PT0S",
+    email: "dry-run@example.com",
+    hostname: "example.com",
+    ipv4: "192.0.2.1",
+    ipv6: "2001:db8::1",
+    uri: "https://example.com/dry-run",
+    "uri-reference": "https://example.com/dry-run",
+    uuid: "00000000-0000-4000-8000-000000000000",
+    guid: "00000000-0000-4000-8000-000000000000",
+  }),
+);
 
 const isRecord = (value: unknown): value is Json =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -171,11 +173,11 @@ class Builder {
   }
 
   private string(schema: Json): string {
-    const known = typeof schema.format === "string" ? FORMATS[schema.format] : undefined;
+    const known = typeof schema.format === "string" ? FORMATS.get(schema.format) : undefined;
     if (known !== undefined) return this.text(known);
     const least = typeof schema.minLength === "number" ? schema.minLength : 0;
     const most = typeof schema.maxLength === "number" ? schema.maxLength : Infinity;
-    this.spend(least);
+    this.spend(Math.max(0, least));
     return this.text("dry-run".padEnd(least, " dry-run").slice(0, most));
   }
 
@@ -215,7 +217,9 @@ class Builder {
     return isRecord(part) && typeof part.$ref === "string" ? this.target(part.$ref) : part;
   }
 
+  /** A value the schema gives: undefined for an empty `enum`, which has none. */
   private literal(value: unknown): unknown {
+    if (value === undefined) return undefined;
     if (!nestsWithin(value, MAX_PLACEHOLDER_DEPTH)) throw new TooLarge();
     this.spend(JSON.stringify(value).length);
     return value;
