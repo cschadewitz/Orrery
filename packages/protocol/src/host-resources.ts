@@ -21,7 +21,7 @@ export const ResourceSourceSchema = z.enum([
   "linux-cgroup-v2",
   "linux-boot-id",
   "node-statfs",
-  // Windows and macOS CPU and memory (protocol 2.184, #1819).
+  // Windows and macOS CPU and memory (protocol 2.200, #1819).
   "node-os-cpus",
   "node-os-memory",
   "runtime-ownership",
@@ -97,7 +97,7 @@ const cpuLimit = z
   })
   .refine((v) => v.effectiveCores <= v.cpusetCores && (v.quotaCores === null || v.effectiveCores <= v.quotaCores));
 const memory = z
-  // `freeBytes` is null where the system reports available memory only: Windows (protocol 2.184, #1819).
+  // `freeBytes` is null where the system reports available memory only: Windows (protocol 2.200, #1819).
   .strictObject({ totalBytes: count, availableBytes: count, freeBytes: count.nullable() })
   .refine((v) => (v.freeBytes === null || v.freeBytes <= v.totalBytes) && v.availableBytes <= v.totalBytes);
 const memoryLimit = z
@@ -283,7 +283,7 @@ export function resourceWarnings(s: Omit<HostResourceSnapshot, "warnings">): Res
 }
 
 /** The protocol that first carries CPU and memory read on Windows and macOS (#1819). */
-export const HOST_OS_READINGS_SINCE: ProtocolVersion = { major: 2, minor: 184 };
+export const HOST_OS_READINGS_SINCE: ProtocolVersion = { major: 2, minor: 200 };
 
 /** Whether a peer on `version` knows those readings and the `protocol` parameter that asks for them. */
 export function hostOsReadingsKnown(version: ProtocolVersion | undefined): boolean {
@@ -297,7 +297,7 @@ export function hostOsReadingsKnown(version: ProtocolVersion | undefined): boole
 /**
  * `snapshot` as a client reading in `reader` may be sent it. The snapshot is a closed shape, so an
  * older client would refuse the whole of it, storage included, over a source it does not know: it
- * gets CPU and memory as unsupported on this platform, which is what daemons told it before 2.184.
+ * gets CPU and memory as unsupported on this platform, which is what daemons told it before 2.200.
  */
 export function hostResourcesForReader<T extends HostResourceSnapshot>(
   snapshot: T,

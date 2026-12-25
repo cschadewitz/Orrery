@@ -525,8 +525,8 @@ describe("the host resources method", () => {
     },
   );
 
-  it("sends the target alone to a 2.183 daemon, which would refuse the protocol", async () => {
-    const fetchImpl = answering(hostResourceFixture(), 183);
+  it("sends the target alone to a 2.199 daemon, which would refuse the protocol", async () => {
+    const fetchImpl = answering(hostResourceFixture(), 199);
     await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
     expect((asked(fetchImpl) as { params: unknown }).params).toEqual({ target });
   });

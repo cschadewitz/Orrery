@@ -1208,7 +1208,7 @@ export class DaemonClient {
    * An advisory snapshot of the daemon's own machine (#490, #492): CPU, memory, swap and disk
    * headroom. Answered only to a credential that holds `host.telemetry.read`; a daemon refuses a
    * second read within five seconds of the last one, which is an error here, not a reading. A
-   * daemon from 2.184 on is told which protocol this app reads, so a Windows or macOS one sends its
+   * daemon from 2.200 on is told which protocol this app reads, so a Windows or macOS one sends its
    * CPU and memory (#1819); an earlier one refuses that parameter.
    */
   async operatorHostResources({ target }: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {

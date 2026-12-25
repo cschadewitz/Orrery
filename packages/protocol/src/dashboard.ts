@@ -874,8 +874,8 @@ export type DashboardSessionParams = z.infer<typeof DashboardSessionParamsSchema
 export const DashboardOverviewParamsSchema = z.strictObject({
   since,
   /**
-   * Protocol 2.184: the protocol a caller with a credential (a hub) reads the host part in, as
-   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon before 2.184
+   * Protocol 2.200: the protocol a caller with a credential (a hub) reads the host part in, as
+   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon before 2.200
    * refuses the parameter.
    */
   protocol: ProtocolVersionSchema.optional(),

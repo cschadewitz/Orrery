@@ -71,7 +71,7 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     const id = crypto.randomUUID();
     // A method that takes no target is sent without the one the caller checked (`untargeted`).
     const targeted = untargetedOperation(operation) && "target" in input ? withoutTarget(input) : input;
-    // A daemon from 2.184 on is told which protocol this host reads its snapshot in (#1819).
+    // A daemon from 2.200 on is told which protocol this host reads its snapshot in (#1819).
     const params =
       operation === "hostResources" &&
       "target" in input &&

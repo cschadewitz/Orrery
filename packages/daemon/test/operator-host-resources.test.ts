@@ -162,16 +162,16 @@ describe("host telemetry policy (proposal)", () => {
   });
 
   it.each(["windows", "macos"] as const)(
-    "sends %s CPU and memory to a client that names 2.184 (#1819)",
+    "sends %s CPU and memory to a client that names 2.200 (#1819)",
     async (kind) => {
       const f = setup(["host.telemetry.read"]);
       f.snapshot.mockResolvedValue(JSON.stringify(hostResourceFixture(kind)));
-      expect(await f.read({ ...request, protocol: { major: 2, minor: 184 } })).toEqual(hostResourceFixture(kind));
+      expect(await f.read({ ...request, protocol: { major: 2, minor: 200 } })).toEqual(hostResourceFixture(kind));
       f.advance();
       const older = await f.read();
       expect(older).toEqual(hostResourcesForReader(hostResourceFixture(kind), undefined));
       expect(older.cpu).toMatchObject({ status: "unsupported", reason: "unsupported-platform" });
-      await expect(f.read({ ...request, protocol: "2.184" })).rejects.toMatchObject({ code: "PROTOCOL_MESSAGE" });
+      await expect(f.read({ ...request, protocol: "2.200" })).rejects.toMatchObject({ code: "PROTOCOL_MESSAGE" });
     },
   );
 

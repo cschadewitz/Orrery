@@ -705,7 +705,7 @@ export class DashboardHub {
             return { kind: "unsupported", reason: "no-dashboard", release };
           const answer = await call(DASHBOARD_OVERVIEW_METHOD, {
             ...(since === undefined ? {} : { since }),
-            // A member before 2.184 refuses the parameter (#1819).
+            // A member before 2.200 refuses the parameter (#1819).
             ...(hostOsReadingsKnown(proved.hello.protocol) ? { protocol: PROTOCOL_VERSION } : {}),
           });
           if (Buffer.byteLength(JSON.stringify(answer) ?? "") > HUB_MEMBER_OVERVIEW_BYTES)

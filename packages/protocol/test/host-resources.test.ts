@@ -93,8 +93,8 @@ describe("shared host resource contract", () => {
   });
   it.each(["windows", "macos"] as const)("sends %s CPU and memory only to a client that reads them (#1819)", (kind) => {
     const snapshot = hostResourceFixture(kind);
-    expect(hostResourcesForReader(snapshot, { major: 2, minor: 184 })).toBe(snapshot);
-    for (const reader of [undefined, { major: 2, minor: 183 }, { major: 1, minor: 200 }]) {
+    expect(hostResourcesForReader(snapshot, { major: 2, minor: 200 })).toBe(snapshot);
+    for (const reader of [undefined, { major: 2, minor: 199 }, { major: 1, minor: 200 }]) {
       const older = hostResourcesForReader(snapshot, reader);
       expect(older.capabilities).toEqual(["storage"]);
       expect(older.cpu).toEqual({

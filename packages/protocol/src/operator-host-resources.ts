@@ -8,9 +8,9 @@ export const OPERATOR_HOST_RESOURCES_METHOD = "operator.hostResources";
 export const OperatorHostResourcesParamsSchema = z.strictObject({
   target: OperatorTargetSchema,
   /**
-   * Protocol 2.184: the protocol this client reads the snapshot in. A client that does not say, or
+   * Protocol 2.200: the protocol this client reads the snapshot in. A client that does not say, or
    * says an earlier one, gets a Windows or macOS daemon's CPU and memory as unsupported
-   * (`hostResourcesForReader`). A daemon before 2.184 refuses the parameter, so a client sends it
+   * (`hostResourcesForReader`). A daemon before 2.200 refuses the parameter, so a client sends it
    * only to one from then on.
    */
   protocol: ProtocolVersionSchema.optional(),

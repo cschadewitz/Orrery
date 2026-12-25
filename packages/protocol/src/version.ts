@@ -1172,17 +1172,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
- * 2.184 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
+ * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
  * closed shape, so they are sent only to a client that asks with the new optional
- * `operator.hostResources` parameter `protocol` at 2.184 or later; anyone else is told, as before,
+ * `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
  * that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
- * of a member. An older daemon refuses the parameter, so a client sends it only to a daemon at 2.184
- * or later. 2.172-2.183 are assigned to other changes, so a daemon at 2.184 does not by that alone
+ * of a member. An older daemon refuses the parameter, so a client sends it only to a daemon at 2.200
+ * or later. 2.184-2.199 are assigned to other changes, so a daemon at 2.200 does not by that alone
  * have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 184 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
