@@ -66,10 +66,14 @@ value is paired with its twin from the other daemon, and each must then appear e
 A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It exports one of these:
 
 - `run(daemon)`: the daemon serves, and you ask it with `daemon.call`, `http`, `socket` and `until`.
+  Use `must` for a call that the rest needs: a scenario that is refused early compares nothing.
   `args` and `env` are for `orrery serve`.
 - `session(session)`: you start daemons yourself. `session.start({ args, env })` gives a daemon as above,
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
-`prepare(workspace)` can change the store and the configuration before either. A scenario must first be the
-same with `--against node`; if it is not, it does something that depends on speed.
+`prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
+same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
+steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
+itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
+of calls to Orrery's own tools.

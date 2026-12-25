@@ -58,7 +58,8 @@ export async function session({ start, cli }) {
     }
     await daemon.call("artifacts.get", { artifactId: artifacts[0]?.id ?? "none" }, as);
     await daemon.call("plan.get", { planId: plans[0].id }, as);
-    await daemon.call("search", { query: "demo" }, as);
+    // Words of the demo's own runs: a search goes by run id, and those of new runs are random.
+    await daemon.call("search", { query: "login-api" }, as);
     if (name !== "alice" && name !== "second-owner" && name !== "everyones" && name !== "operator")
       await daemon.call("inputs.answer", { requestId: question.result.inputs[0].id, optionId: "approve" }, as);
   }

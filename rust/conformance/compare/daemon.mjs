@@ -82,7 +82,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {} }) {
         const { stdout, stderr } = process.output;
         throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
       }
-      return connect({ ...process, impl, workspace, transcript, record, recordEnd });
+      return connect({ ...process, impl, workspace, home, transcript, record, recordEnd });
     },
     /** Run `serve` with `args` to its end, which it should reach by itself, and record how it ended. */
     async attempt(step, args, more) {
@@ -110,7 +110,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {} }) {
 }
 
 /** A daemon that serves, as an object whose calls are recorded. */
-function connect({ child, output, exited, impl, workspace, transcript, record, recordEnd }) {
+function connect({ child, output, exited, impl, workspace, home, transcript, record, recordEnd }) {
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
@@ -145,6 +145,7 @@ function connect({ child, output, exited, impl, workspace, transcript, record, r
     url,
     token,
     workspace,
+    home,
     transcript,
     record,
     exchange,
@@ -172,6 +173,12 @@ function connect({ child, output, exited, impl, workspace, transcript, record, r
       });
       if (!quiet) record(`${method} ${shown(params)}`, answer);
       return typeof answer.body === "object" ? answer.body : answer;
+    },
+    /** Call a method that the rest of the scenario needs. Returns its result, and throws if it was refused. */
+    async must(method, params, options) {
+      const answer = await daemon.call(method, params, options);
+      if (!answer.ok) throw new Error(`${method} should have succeeded`);
+      return answer.result;
     },
     /**
      * Ask until `done(result)` holds, then record that answer alone: how often a client has to ask

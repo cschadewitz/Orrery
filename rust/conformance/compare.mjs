@@ -59,7 +59,7 @@ let store;
 async function play(scenario, impl) {
   store.restore();
   const { workspace, home } = store;
-  scenario.prepare?.(workspace);
+  scenario.prepare?.(workspace, home);
   const panicDir = join(work, "panics");
   rmSync(panicDir, { recursive: true, force: true });
   mkdirSync(panicDir);
@@ -93,7 +93,8 @@ async function play(scenario, impl) {
     const waits = unported(message);
     result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);
   }
-  result.files = contents(workspace);
+  result.until = Date.now() + 1_000;
+  result.files = [...contents(workspace), ...contents(home, "home")];
   return result;
 }
 
