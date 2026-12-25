@@ -35,6 +35,7 @@ import { ArchiveDamaged, readArchive, writeArchiveSlot } from "./backup-archive.
 import { fileStores } from "./document-store.js";
 import { createCopy, createDurable, syncDirectory } from "./durable-file.js";
 import { FileLeaseStore, lapsed } from "./lease-store.js";
+import { inStoreAgentArea } from "./store-agent-areas.js";
 import { STORE_SWITCH_FILE, STORE_WRITERS_DIR } from "./store-writers.js";
 import { SQLITE_SWITCH_DIR } from "./sqlite/legacy-fence.js";
 
@@ -86,7 +87,7 @@ export function windowsBootId(): number | undefined {
 /** The desktop updater's handoff record (`@orrery/protocol/update-handoff`, #897). */
 export const STORE_UPDATE_HANDOFF_FILE = "update-handoff.json";
 
-/** Never copied or compared: the backups themselves, locks, update-window guards, the marker, the
+/** Never copied or compared: the backups themselves, Orrery's locks, update-window guards, the marker, the
  * updater's handoff (rewritten by the carrying daemon itself before it copies), and who has the
  * store open (store-writers.ts), which says nothing about its data. */
 /**
@@ -97,9 +98,9 @@ export const STORE_UPDATE_HANDOFF_FILE = "update-handoff.json";
  */
 export const HOOK_SESSION_DIR = "private-execution/tool-hooks";
 
-const skipped = (name: string, top: boolean) =>
-  name.endsWith(".lock") ||
-  (top &&
+const skipped = (name: string, relative: string, rule: SnapshotRule) =>
+  (name.endsWith(".lock") && (rule === 1 || !inStoreAgentArea(relative))) ||
+  (relative === name &&
     (name === STORE_FORMAT_BACKUP_DIR ||
       name === STORE_WRITERS_DIR ||
       name === STORE_SWITCH_FILE ||
@@ -108,8 +109,17 @@ const skipped = (name: string, top: boolean) =>
       name.startsWith("store-format.json") ||
       name.startsWith(STORE_UPDATE_HANDOFF_FILE)));
 
+/**
+ * Which names a snapshot leaves out. Rule 1 left out every name ending in `.lock`, an agent's own
+ * files in {@link STORE_AGENT_AREAS} included; rule 2 leaves out only Orrery's locks (#2429). Rule 1
+ * is still applied to compare a store with a record an earlier Orrery made.
+ */
+type SnapshotRule = 1 | 2;
+
 const ManifestSchema = z.object({
   format: z.literal(1),
+  /** The {@link SnapshotRule} the backup was taken under; absent on one made before rule 2. */
+  rule: z.literal(2).optional(),
   tool: z.literal("orca-store-format"), // rename-keep: persisted carryover record
   from: z.string().min(1).max(64),
   to: z.string().min(1).max(64),
@@ -180,19 +190,19 @@ export type StoreSnapshot = Map<string, StoreSnapshotEntry>;
 type Snapshot = StoreSnapshot;
 
 /**
- * Every file and directory under `root` (backups, lock files and the hook's per-session files
+ * Every file and directory under `root` (backups, Orrery's locks and the hook's per-session files
  * excluded), with what identifies its content.
  */
 export async function snapshotStore(root: string): Promise<Snapshot> {
   return snapshot(root);
 }
 
-async function snapshot(root: string): Promise<Snapshot> {
+async function snapshot(root: string, rule: SnapshotRule = 2): Promise<Snapshot> {
   const out: Snapshot = new Map();
   const walk = async (dir: string, prefix: string) => {
     for (const name of (await readdir(dir)).sort()) {
       const relative = prefix ? `${prefix}/${name}` : name;
-      if (skipped(name, !prefix) || relative === HOOK_SESSION_DIR) continue;
+      if (skipped(name, relative, rule) || relative === HOOK_SESSION_DIR) continue;
       const path = join(dir, name);
       const info = await lstat(path, { bigint: true });
       const mode = Number(info.mode & 0o7777n);
@@ -277,11 +287,31 @@ export async function copyStoreInto(
   return verifyCopy(source, target, entries);
 }
 
-/** What identifies a snapshot's content: every path with its type, mode and state. */
-export const storeSnapshotSignature = (s: Snapshot): string =>
-  createHash("sha256")
-    .update(JSON.stringify([...s].map(([path, e]) => [path, e.type, e.mode, e.state])))
+const contentSignature = (s: Snapshot, rule: SnapshotRule): string => {
+  const entries = [...s].map(([path, e]) => [path, e.type, e.mode, e.state]);
+  // The rule is hashed in, so a signature of one rule never passes for one of the other.
+  return createHash("sha256")
+    .update(JSON.stringify(rule === 1 ? entries : [{ rule }, ...entries]))
     .digest("hex");
+};
+
+/** What identifies a snapshot's content: every path with its type, mode and state. */
+export const storeSnapshotSignature = (s: Snapshot): string => contentSignature(s, 2);
+
+/**
+ * Whether `root` still holds what `signature` recorded, by this Orrery or an earlier one. An
+ * earlier one's says nothing about agents' `.lock` files, which it neither saw nor copied: with
+ * `complete`, for a copy that must hold everything, it counts only while there are none.
+ */
+export async function storeMatchesSignature(
+  root: string,
+  signature: string,
+  options: { complete?: boolean } = {},
+): Promise<boolean> {
+  const now = await snapshot(root);
+  if (contentSignature(now, 2) === signature) return true;
+  return contentSignature(options.complete ? now : await snapshot(root, 1), 1) === signature;
+}
 
 async function verifyCopy(source: string, target: string, entries: Snapshot): Promise<boolean> {
   for (const [path, entry] of entries)
@@ -409,6 +439,7 @@ export async function stageCarryover(
     fence();
     const manifest: Manifest = {
       format: 1,
+      rule: 2,
       tool: "orca-store-format", // rename-keep: persisted carryover record
       from,
       to,
@@ -757,8 +788,11 @@ async function archiveState(
 /** Whether the store's files are, byte for byte, the ones archived in `slot` (a full read). */
 export async function storeMatchesArchive(storeDir: string, slot: string): Promise<boolean> {
   try {
-    const archived = await readArchive(slot);
-    const now = await snapshot(storeDir);
+    const archived = await readArchive(slot, { keep: [STORE_FORMAT_BACKUP_MANIFEST] });
+    const manifest = ManifestSchema.parse(
+      JSON.parse(archived.texts.get(STORE_FORMAT_BACKUP_MANIFEST)?.toString("utf8") ?? ""),
+    );
+    const now = await snapshot(storeDir, manifest.rule ?? 1);
     const expected = new Map<string, string>();
     for (const [path, entry] of now)
       expected.set(
