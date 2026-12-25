@@ -1,7 +1,7 @@
 /**
  * The mark for files from the internet (#2542). What is written on Windows and macOS is checked on
- * every system through stand-in tools; the two `runIf` tests write the real mark and run only where
- * that system is, which CI's Windows and macOS jobs are.
+ * every system through stand-in tools. The two `runIf` tests write the real mark and need that
+ * system: no CI job runs this file there yet.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
