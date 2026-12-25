@@ -21,6 +21,8 @@ pub mod signin;
 pub mod static_files;
 
 #[cfg(test)]
+mod event_routes_test;
+#[cfg(test)]
 mod facade_rows_test;
 #[cfg(test)]
 mod facade_test;
