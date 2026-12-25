@@ -63,3 +63,13 @@ pub fn all_differ<'a>(values: impl IntoIterator<Item = &'a Value>) -> bool {
 pub fn time(value: &Value, key: &str) -> f64 {
     orrery_js::date::parse(text(value, key)).map_or(f64::NAN, |time| time as f64)
 }
+
+/// `!!value[key]`
+pub fn is_truthy(value: &Value, key: &str) -> bool {
+    match field(value, key) {
+        None | Some(Value::Null | Value::Bool(false)) => false,
+        Some(Value::Number(number)) => number.as_f64() != Some(0.0),
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(_) => true,
+    }
+}

@@ -42,6 +42,14 @@ export const FILES = PACKAGES.flatMap((name) => [...sourceFiles(join(ROOT, "pack
   relative(ROOT, path),
 );
 
+/** Files that no program here runs: nothing asks for a schema or a type of theirs. */
+export const UNREACHED = new Set(
+  readFileSync(join(ROOT, "rust/port-map/unreached.txt"), "utf8")
+    .split("\n")
+    .map((line) => /^(packages\/(?!core\/|protocol\/)\S+) {2}\(all /.exec(line)?.[1])
+    .filter((file) => file !== undefined),
+);
+
 export const sha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /** Schemas that a function makes for its caller, added to a file as a table so that the graph has them. */
