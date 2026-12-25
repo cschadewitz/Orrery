@@ -2,11 +2,15 @@
 
 use std::cmp::Ordering;
 
+use indexmap::IndexSet;
 use orrery_base::{Json, NodeError, OrreryError};
 use orrery_js::{json, regexp, string};
 use orrery_model::COORDINATOR_REFS_MAX;
+use orrery_protocol::ProtocolFault;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::delegation::RemoteFault;
 use crate::value::{get, text};
 use crate::views::saved_view_id;
 
@@ -130,7 +134,10 @@ fn thrown_code(error: &OrreryError) -> Option<&str> {
     if error.is_orrery() {
         return Some(error.code().as_str());
     }
-    error.downcast_ref::<NodeError>().map(|error| error.code)
+    let fault = error.downcast_ref::<RemoteFault>().map(|fault| fault.code.as_str());
+    let protocol = || error.downcast_ref::<ProtocolFault>().map(|fault| fault.code.as_str());
+    let node = || error.downcast_ref::<NodeError>().map(|error| error.code);
+    fault.or_else(protocol).or_else(node)
 }
 
 /// A refusal's stable code, one line and short enough for the journal.

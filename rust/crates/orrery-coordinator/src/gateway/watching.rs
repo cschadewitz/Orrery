@@ -20,13 +20,15 @@ use orrery_base::{JsonObject, OrreryError, Result, json};
 use orrery_js::json;
 use orrery_model::{COORDINATOR_WATCH_TOOL, MutationActor};
 use orrery_protocol::{COORDINATOR_RELAY_ID, OPERATOR_MAX_PAGE_SIZE, OperatorTarget, OperatorToolDefinition};
+use orrery_schema::Parse;
 use serde::Deserialize;
 
 use super::CoordinatorGateway;
 use super::helpers::{error_code, is_denial};
-use super::linked::{routable, unreachable};
+use super::linked::{no_linked_daemon, routable, unreachable};
 use super::types::*;
 use crate::delegation::{RemoteFault, RemoteUnreachable};
+use crate::generated::coordinator_gateway;
 use crate::linked_daemons::{BeforeSend, LinkedDaemonProblem, LinkedDaemonSession, LinkedSessionFailure};
 use crate::schemas;
 use crate::watches::{LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, LinkedWatchEvent};
@@ -203,13 +205,13 @@ impl CoordinatorGateway {
         if !self.watch_grant_holds(actor, Some(&grant)) {
             return authority("AUTH_INVALID");
         }
-        let Some(run) = schemas::watched_run(&raw) else {
+        let Ok(read) = coordinator_gateway::WatchRead::parse(&raw) else {
             return denied(WatchDenied::Unreadable, "PROTOCOL_MESSAGE".to_owned());
         };
         WatchRead::Ok {
-            finished: run.finished_at.is_some() || run.outcome.is_some(),
-            outcome: run.outcome,
-            last_seq: run.last_seq,
+            finished: read.run.finished_at.is_some() || read.run.outcome.is_some(),
+            outcome: read.run.outcome,
+            last_seq: read.last_seq,
             grant,
         }
     }
@@ -379,8 +381,8 @@ impl CoordinatorGateway {
     ) -> LinkedWatchStart {
         let refused = LinkedWatchStart::Refused;
         let owner = scope.owned_by(actor);
-        if let Err(unknown) = self.named_link(daemon, owner) {
-            return refused(unknown);
+        if self.named_link(daemon, owner).is_none() {
+            return refused(no_linked_daemon(daemon));
         }
         if let Some(not_owned) = self.link_refusal(daemon, owner) {
             return refused(not_owned);

@@ -267,7 +267,8 @@ pub struct CoordinatorGatewayOptions {
     pub execute: Option<CoordinatorExecute>,
     /// The linked daemons (#1898), probed now: `coordinator.linkedDaemons` as `LinkedDaemons` lists them
     /// for the actor, refusing every link the actor did not enroll (#1899). Absent: this daemon alone.
-    pub linked_daemons: Option<Rc<dyn Fn(MutationActor) -> LocalBoxFuture<'static, Result<Vec<CoordinatorDaemonView>>>>>,
+    pub linked_daemons:
+        Option<Rc<dyn Fn(MutationActor) -> LocalBoxFuture<'static, Result<Vec<CoordinatorDaemonView>>>>>,
     /// `coordinator.mandates` in force (#1894). Absent or no actions: mandates are off.
     pub mandates: Option<Rc<dyn Fn() -> Option<CoordinatorMandateLimits>>>,
     /// Whether the actor's credential is still in force, still theirs and holds `coordinator.use`

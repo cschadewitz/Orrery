@@ -636,7 +636,13 @@ fn distinct(list: &Value) -> bool {
 /// Whether a scope's targets fit its tools: each tool has something to act on, and nothing is named
 /// for no tool.
 fn check_scope(scope: &Value, ctx: &mut RefineCtx) {
-    let list = |key| scope.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let list = |key| {
+        scope
+            .get(key)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    };
     let names = |tools: &[&str]| {
         list("tools")
             .iter()

@@ -52,12 +52,15 @@ use orrery_protocol::{
     CoordinatorRelayStartAnswer, OPERATOR_MAX_RESULT_BYTES, OPERATOR_TOOLS, OperatorOperation, OperatorTarget,
     OperatorToolDefinition, OperatorToolEffect, RunsAdmitResult,
 };
+use orrery_schema::Parse;
 
 use super::grants::{scoped_grants, within_coordinator_reads};
-use super::helpers::{args_bytes, clip_line, distinct, error_code, is_denial, is_ref, json_bytes, result_refs};
+use super::helpers::{clip_line, distinct, error_code, is_denial, is_ref, json_bytes, result_refs};
 use super::inputs::{model_input, receipt_of, takes_retry, takes_target};
 use super::offers::{for_coordinator, invalid_arguments};
-use super::routing::{COORDINATOR_FAN_OUT_TOOLS, COORDINATOR_FIRST_USE_KEY, HERE, first_use, first_use_method, link_receipt};
+use super::routing::{
+    COORDINATOR_FAN_OUT_TOOLS, COORDINATOR_FIRST_USE_KEY, HERE, first_use, first_use_method, link_receipt,
+};
 use super::types::*;
 use super::{Approved, CREDENTIAL_CHANGED, CoordinatorGateway, MAX_ARGS_BYTES, executed, refused_lapsed};
 use crate::answers::answers_input;
@@ -177,7 +180,7 @@ fn remote_refusal(daemon: &str, error: &OrreryError) -> GatewayAnswer {
     }
 }
 
-fn no_linked_daemon(daemon: &str) -> GatewayAnswer {
+pub(super) fn no_linked_daemon(daemon: &str) -> GatewayAnswer {
     let quoted = json::quote(daemon);
     let quoted = string::slice(&quoted, 0, Some(140));
     GatewayAnswer::denied(
@@ -243,16 +246,11 @@ impl CoordinatorGateway {
     }
 
     /// The link to `daemon`, when it is one a thread of `actor`'s may name.
-    pub(super) fn named_link(
-        &self,
-        daemon: &str,
-        owner: Option<&str>,
-    ) -> std::result::Result<&dyn CoordinatorLinkedRoutes, GatewayAnswer> {
+    pub(super) fn named_link(&self, daemon: &str, owner: Option<&str>) -> Option<&dyn CoordinatorLinkedRoutes> {
         self.options
             .linked
             .as_deref()
             .filter(|linked| is_ref(daemon) && linked.ids(owner).iter().any(|id| id == daemon))
-            .ok_or_else(|| no_linked_daemon(daemon))
     }
 
     /// One call that names a linked daemon (#1899). Never fails. Without a first-use approval in the
@@ -272,7 +270,7 @@ impl CoordinatorGateway {
     ) -> GatewayCall {
         match self.route(actor, name, daemon, asked, rest, scope).await {
             Ok(call) => call,
-            Err(refused) => refused.into(),
+            Err(refused) => (*refused).into(),
         }
     }
 
@@ -284,28 +282,29 @@ impl CoordinatorGateway {
         asked: &JsonObject,
         rest: JsonObject,
         scope: Option<&CoordinatorCallScope>,
-    ) -> std::result::Result<GatewayCall, GatewayAnswer> {
+    ) -> std::result::Result<GatewayCall, Box<GatewayAnswer>> {
         let tool = routable(name).ok_or_else(|| no_such_tool(name))?;
         // Only the thread owner's own link (ADR 0014): the caller is the thread's owner, and that owner
         // enrolled the link.
         let owner = scope.and_then(|scope| scope.owned_by(actor));
-        let linked = self.named_link(daemon, owner)?;
+        let linked = self.named_link(daemon, owner).ok_or_else(|| no_linked_daemon(daemon))?;
         if json_bytes(asked) > MAX_ARGS_BYTES {
-            return Err(GatewayAnswer::error("PROTOCOL_MESSAGE", "the arguments exceed 64 KiB"));
+            return Err(GatewayAnswer::error("PROTOCOL_MESSAGE", "the arguments exceed 64 KiB").into());
         }
         if let Some(why) = not_routed(tool) {
-            return Err(GatewayAnswer::denied("NOT_SUPPORTED", why));
+            return Err(GatewayAnswer::denied("NOT_SUPPORTED", why).into());
         }
         if !self.may_route(actor, tool) {
             return Err(GatewayAnswer::denied(
                 "AUTH_FORBIDDEN",
                 format!("the coordinator may not make {name} for the person, here or elsewhere"),
-            ));
+            )
+            .into());
         }
         let parsed = model_input(tool, &Json::Object(rest)).ok_or_else(invalid_arguments)?;
         // Before any card or connection.
         if let Some(not_owned) = self.link_refusal(daemon, owner) {
-            return Err(not_owned);
+            return Err(not_owned.into());
         }
         let owner = owner.unwrap_or_default();
         let grant = scope.and_then(|scope| scope.grant_of(daemon));
@@ -318,7 +317,7 @@ impl CoordinatorGateway {
                     format!(
                         "this thread has no approval to use {daemon}, and a turn a watch started asks for none; nothing was sent to it"
                     ),
-                ));
+                ).into());
             }
             if tool.effect != OperatorToolEffect::Read {
                 return Err(GatewayAnswer::denied(
@@ -326,7 +325,8 @@ impl CoordinatorGateway {
                     format!(
                         "a turn a watch started makes no change on a linked daemon ({daemon}); nothing was proposed"
                     ),
-                ));
+                )
+                .into());
             }
         }
         let Some(grant) = grant else {
@@ -364,7 +364,7 @@ impl CoordinatorGateway {
         })
         .await
         .map_err(|error| {
-            if let Some(failure) = error.downcast_ref::<LinkedSessionFailure>() {
+            Box::new(if let Some(failure) = error.downcast_ref::<LinkedSessionFailure>() {
                 unreachable(failure)
             } else if error.downcast_ref::<RemoteFault>().is_some() {
                 remote_refusal(daemon, &error)
@@ -378,7 +378,7 @@ impl CoordinatorGateway {
                     error_code(&error),
                     format!("Orrery could not read {daemon}; refresh and retry"),
                 )
-            }
+            })
         })
     }
 
@@ -540,18 +540,18 @@ impl CoordinatorGateway {
             .map(|daemon| {
                 let (gateway, actor, name) = (self.clone(), actor.clone(), name.to_owned());
                 let (rest, scope) = (rest.clone(), scope.cloned());
-                Promise::spawn(async move {
-                    gateway
-                        .linked_group(&actor, &name, &daemon, rest, scope.as_ref())
-                        .await
-                })
+                Promise::spawn(async move { gateway.linked_group(&actor, &name, &daemon, rest, scope.as_ref()).await })
             })
             .collect();
         let mut refs = here.refs.clone();
         let mut daemons = vec![group(name, HERE, here.into())];
         for linked in groups {
             let linked = linked.await;
-            refs.extend(get(&linked, "result").map(|rows| result_refs(Some(rows))).unwrap_or_default());
+            refs.extend(
+                get(&linked, "result")
+                    .map(|rows| result_refs(Some(rows)))
+                    .unwrap_or_default(),
+            );
             daemons.push(linked);
         }
         let result = json!({ "daemons": daemons, "asOf": date::now_iso() });
@@ -605,7 +605,7 @@ impl CoordinatorGateway {
         let target = record
             .get(COORDINATOR_FIRST_USE_KEY)
             .and_then(|first_use| get(first_use, "target"))
-            .and_then(schemas::operator_target);
+            .and_then(|target| OperatorTarget::parse(target).ok());
         let (Some(daemon), Some(target)) = (record.get("daemon").and_then(Json::as_str), target) else {
             return refused(
                 "NOT_EXECUTABLE",
@@ -696,10 +696,7 @@ impl CoordinatorGateway {
             .filter(|tool| tool.effect != OperatorToolEffect::Read && not_routed(tool).is_none())
             .filter(|_| self.options.linked.is_some());
         let Some(tool) = tool else {
-            return refused(
-                "NOT_EXECUTABLE",
-                "this call is not made on a linked daemon".to_owned(),
-            );
+            return refused("NOT_EXECUTABLE", "this call is not made on a linked daemon".to_owned());
         };
         if !self.may_route(approver, tool) {
             return refused(
@@ -712,7 +709,9 @@ impl CoordinatorGateway {
             Ok(linked) => linked,
             Err((code, message)) => return refused(code, message),
         };
-        let target = record.get("target").and_then(schemas::operator_target);
+        let target = record
+            .get("target")
+            .and_then(|target| OperatorTarget::parse(target).ok());
         let call = without(&without(record, "daemon"), "target");
         let (Some(target), Some(parsed)) = (target, model_input(tool, &Json::Object(call))) else {
             return refused(
@@ -791,7 +790,7 @@ impl CoordinatorGateway {
             }
         };
         if in_app.get() {
-            let Some(decided) = schemas::coordinator_relay_start_answer(&raw) else {
+            let Ok(decided) = CoordinatorRelayStartAnswer::parse(&raw) else {
                 return unknown(
                     "receipt-malformed",
                     format!(
@@ -834,8 +833,8 @@ impl CoordinatorGateway {
                 CoordinatorRelayStartAnswer::Started(started) => relay_admission(&started.admission, started.replayed),
             };
         }
-        let safe = schemas::tool_output(tool, &raw)
-            .filter(|safe| named_store(safe).is_none_or(|named| named == target));
+        let safe =
+            schemas::tool_output(tool, &raw).filter(|safe| named_store(safe).is_none_or(|named| named == target));
         let Some(safe) = safe else {
             return unknown(
                 "receipt-malformed",
@@ -855,7 +854,7 @@ fn clip(message: &str) -> String {
 
 /// The store an answer names, when it names one.
 fn named_store(result: &Json) -> Option<OperatorTarget> {
-    schemas::operator_target(get(result, "target")?)
+    OperatorTarget::parse(get(result, "target")?).ok()
 }
 
 fn target_changed(daemon: &str, target: &OperatorTarget) -> GatewayAnswer {

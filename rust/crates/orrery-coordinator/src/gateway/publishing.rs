@@ -18,13 +18,14 @@ use orrery_js::json;
 use orrery_model::{COORDINATOR_ACTION_ARGS_MAX, MutationActor};
 use orrery_protocol::{OPERATOR_TOOLS, OperatorOperation, OperatorToolDefinition};
 
-use super::covered::*;
-use super::helpers::{distinct, json_bytes, result_refs};
+use super::helpers::{json_bytes, result_refs};
 use super::inputs::receipt_of;
 use super::routing::HERE;
 use super::types::*;
 use super::{Approved, CoordinatorGateway, executed, failed_call, gated, refused_lapsed};
-use crate::publish::{PublishBoundary, PublishNow, PublishRefusal, WithReview, publish_check, reviewed_for, with_review};
+use crate::publish::{
+    PublishBoundary, PublishNow, PublishRefusal, WithReview, publish_check, reviewed_for, with_review,
+};
 use crate::schemas;
 use crate::value::{get, text_of};
 
@@ -36,10 +37,7 @@ fn boundary_of(draft: &DraftInstance) -> PublishBoundary {
         owner: draft.owner.clone(),
         created_at: draft.created_at.clone(),
         review_token: draft.review_token.clone(),
-        writes: draft
-            .writes
-            .clone()
-            .and_then(|writes| json::from_value(writes).ok()),
+        writes: draft.writes.clone().and_then(|writes| json::from_value(writes).ok()),
     }
 }
 
@@ -216,8 +214,15 @@ impl CoordinatorGateway {
                 return about(failed_call(&error, true, key));
             }
         };
-        let unconfirmed =
-            |code, message| about(ExecutedAnswer::without_result(ExecutedOutcome::Unknown, true, key, code, message));
+        let unconfirmed = |code, message| {
+            about(ExecutedAnswer::without_result(
+                ExecutedOutcome::Unknown,
+                true,
+                key,
+                code,
+                message,
+            ))
+        };
         if !checked.get() {
             return unconfirmed(
                 "unbound",

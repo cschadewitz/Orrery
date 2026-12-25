@@ -4,10 +4,10 @@
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::regexp;
 use orrery_protocol::{OPERATOR_TOOLS, OperatorTarget};
+use orrery_schema::Parse;
 
 use crate::answers::agent_args;
 use crate::publish::agent_publish_args;
-use crate::schemas;
 use crate::value::{text_of, without};
 use crate::views::{PROPOSE_UI_VIEW_TOOL, agent_view_args};
 
@@ -73,7 +73,7 @@ pub fn parse_link_receipt(receipt: Option<&str>) -> Option<NamedLink> {
     target.insert("instanceId".to_owned(), named.get(3)?.into());
     Some(NamedLink {
         daemon: named.get(1)?.to_owned(),
-        target: schemas::operator_target(&Json::Object(target))?,
+        target: OperatorTarget::parse(&Json::Object(target)).ok()?,
     })
 }
 

@@ -4,15 +4,16 @@ use orrery_auth::Permission;
 use orrery_base::{Json, OrreryError, Result, json};
 use orrery_js::date;
 use orrery_model::{
-    COORDINATOR_MANDATE_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL, CoordinatorActionEffect, CoordinatorMandateRequest,
-    MutationActor,
+    COORDINATOR_MANDATE_REQUEST_SCHEMA, COORDINATOR_MANDATE_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL,
+    CoordinatorActionEffect, CoordinatorMandateRequest, MutationActor,
 };
 use orrery_protocol::{
     COORDINATOR_LIST_DAEMONS_DESCRIPTION, CoordinatorDaemonView, CoordinatorDaemonsListResult, CoordinatorToolEffect,
-    CoordinatorToolView, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorToolApproval,
-    OperatorToolAudience, OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect, UI_OWNER_ONLY_METHODS,
-    UI_VIEWS_SAVE_METHOD, ui_proposal_offered,
+    CoordinatorToolView, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorToolAudience,
+    OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect, UI_OWNER_ONLY_METHODS, UI_VIEWS_SAVE_METHOD,
+    ui_proposal_offered,
 };
+use orrery_schema::Parse;
 
 use super::grants::{
     COORDINATOR_SCOPED_READ_GRANTS, COORDINATOR_WITHHELD_READS, scoped_grants, within_actions, within_coordinator_reads,
@@ -104,7 +105,7 @@ impl CoordinatorGateway {
     /// What `actor`, narrowed, may discover now; `None` when this daemon offers no operator reads.
     pub(super) async fn discover(&self, actor: &MutationActor) -> Result<Option<OperatorDiscovery>> {
         match self.invoke(actor, "operator.discover", json!({}), None, &[]).await {
-            Ok(raw) => Ok(schemas::operator_discovery(&raw)),
+            Ok(raw) => Ok(OperatorDiscovery::parse(&raw).ok()),
             // No operator reads on this daemon (a loopback or store-less one): no tools, not a failure.
             Err(error) if matches!(error_code(&error).as_str(), "PROTOCOL_METHOD" | "NOT_SUPPORTED") => Ok(None),
             Err(error) => Err(error),
@@ -128,7 +129,7 @@ impl CoordinatorGateway {
                 COORDINATOR_SCOPED_READ_GRANTS,
             )
             .await;
-        schemas::operator_discovery(&raw.ok()?)
+        OperatorDiscovery::parse(&raw.ok()?).ok()
     }
 
     /// Whether the draft tools are offered to `actor` now (#1891): `get_workflow_draft` is offered only
@@ -321,7 +322,7 @@ impl CoordinatorGateway {
                 name: COORDINATOR_REQUEST_MANDATE_TOOL.to_owned(),
                 description: REQUEST_MANDATE_DESCRIPTION.to_owned(),
                 effect: CoordinatorToolEffect::Run,
-                input_schema: schemas::request_mandate_input(),
+                input_schema: schemas::input_json_schema(&COORDINATOR_MANDATE_REQUEST_SCHEMA),
             });
         }
         if self.watches_offered(actor) {
@@ -393,7 +394,7 @@ impl CoordinatorGateway {
     /// limits in force, and names only tools `actor` could approve as actions now. The reason when not.
     pub fn mandate_refusal(&self, actor: &MutationActor, request: &Json) -> Option<MandateRefusal> {
         let refuse = |reason, message| Some(MandateRefusal { reason, message });
-        let Some(request) = schemas::coordinator_mandate_request(request) else {
+        let Ok(request) = CoordinatorMandateRequest::parse(request) else {
             return refuse(
                 MandateRefusalReason::Invalid,
                 "the mandate request does not fit request_mandate's input schema".to_owned(),
@@ -437,7 +438,7 @@ impl CoordinatorGateway {
         }
         let none = json!({});
         let args = if args.is_null() { &none } else { args };
-        let Some(request) = schemas::coordinator_mandate_request(args) else {
+        let Ok(request) = CoordinatorMandateRequest::parse(args) else {
             return invalid_arguments().into();
         };
         if let Some(refusal) = self.mandate_refusal(actor, args) {

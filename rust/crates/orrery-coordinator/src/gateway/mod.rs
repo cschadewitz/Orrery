@@ -84,28 +84,29 @@ mod linked;
 mod offers;
 mod publishing;
 mod routing;
+mod tools;
 mod types;
 mod watching;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use async_trait::async_trait;
-use orrery_auth::Permission;
 use orrery_auth::method::WriteCheck;
 use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_js::json;
 use orrery_model::{COORDINATOR_REFS_MAX, COORDINATOR_REQUEST_MANDATE_TOOL, CoordinatorVia, MutationActor};
 use orrery_protocol::{
-    CoordinatorDaemonsListResult, CoordinatorToolView, OPERATOR_MAX_RESULT_BYTES, OperatorDiscovery, OperatorOperation,
+    COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA, OPERATOR_MAX_RESULT_BYTES, OperatorDiscovery, OperatorOperation,
     OperatorToolDefinition, OperatorToolDraftApproval, OperatorToolEffect,
 };
 
 pub use grants::*;
+pub(crate) use helpers::is_ref;
 pub use helpers::{argument_refs, coordinator_digest, error_code, result_refs, stable_json};
-pub(crate) use helpers::{clip_line, is_ref};
 pub use routing::*;
+pub use tools::CoordinatorTools;
 pub use types::*;
+pub use watching::{ApprovalNow, LinkedWatchAsk};
 
 use crate::answers::{
     AnswerRefusal, COORDINATOR_PENDING_KEY, CheckAnswer, PendingInputSnapshot, agent_args, always_refusal,
@@ -116,7 +117,7 @@ use crate::publish::{agent_publish_args, publishes_draft};
 use crate::schemas;
 use crate::value::without;
 use crate::views::{agent_view_args, proposal_changed, proposes_view};
-use helpers::{args_bytes, distinct, is_denial, json_bytes, refs_with};
+use helpers::{args_bytes, is_denial, json_bytes, refs_with};
 use inputs::{model_input, receipt_of, takes_retry, takes_target};
 use offers::invalid_arguments;
 
@@ -132,54 +133,6 @@ const NO_COVERED_DRAFT: &str = "no approved draft of this workflow in this threa
 /// The refusal of a read whose owner's credential changed while it ran.
 const CREDENTIAL_CHANGED: &str =
     "the owner's credential was revoked or replaced while the read ran; its result is withheld";
-
-/// What the coordinator service asks of its gateway.
-#[async_trait(?Send)]
-pub trait CoordinatorTools {
-    async fn list(&self, actor: &MutationActor) -> Result<Vec<CoordinatorToolView>>;
-    async fn daemons(&self, actor: &MutationActor) -> Result<CoordinatorDaemonsListResult>;
-    async fn call(
-        &self,
-        actor: &MutationActor,
-        name: &str,
-        args: &Json,
-        scope: Option<&CoordinatorCallScope>,
-        context: Option<CoordinatorMemoryCall>,
-    ) -> GatewayCall;
-    async fn execute(
-        &self,
-        approver: &MutationActor,
-        name: &str,
-        args: Option<&JsonObject>,
-        via: CoordinatorVia,
-        due: Due,
-    ) -> ExecutedAnswer;
-    fn holds(&self, actor: &MutationActor, method: &str, authority: AnswerAuthority, grants: &[Permission]) -> bool;
-    fn may_decide(&self, actor: &MutationActor, tool: &str, args: Option<&JsonObject>) -> bool;
-    fn mandate_refusal(&self, actor: &MutationActor, request: &Json) -> Option<MandateRefusal>;
-    fn may_use_mandate(&self, approver: &MutationActor, tool: &str) -> bool;
-    fn owner_in_force(&self, actor: &MutationActor) -> bool;
-    fn watches_offered(&self, actor: &MutationActor) -> bool;
-    async fn watch_read(&self, actor: &MutationActor, run_id: &str) -> WatchRead;
-    fn watch_grant(&self, actor: &MutationActor) -> Option<String>;
-    fn watch_grant_holds(&self, actor: &MutationActor, grant: Option<&str>) -> bool;
-    fn linked_watch_refusal(
-        &self,
-        actor: &MutationActor,
-        daemon: &str,
-        owner: &str,
-        grant: Option<&str>,
-    ) -> Option<LinkedWatchEnd>;
-    async fn linked_watch_read(&self, read: LinkedWatchAsk) -> LinkedWatchRead;
-    async fn linked_watch_start(
-        &self,
-        actor: &MutationActor,
-        daemon: &str,
-        run_id: &str,
-        asked: &JsonObject,
-        scope: &CoordinatorCallScope,
-    ) -> LinkedWatchStart;
-}
 
 #[derive(Clone)]
 pub struct CoordinatorGateway {
@@ -389,9 +342,7 @@ impl CoordinatorGateway {
             return Ok(invalid_arguments().into());
         };
         if tool.effect != OperatorToolEffect::Read {
-            return Ok(self
-                .propose_here(actor, tool, asked, parsed, scope, &discovery)
-                .await);
+            return Ok(self.propose_here(actor, tool, asked, parsed, scope, &discovery).await);
         }
         self.read_here(actor, tool, parsed, scope, discovery)
             .await
@@ -435,10 +386,7 @@ impl CoordinatorGateway {
         // An answer carries the person's own choice (#1889): never "always", never a permission ask,
         // only an input open now on this daemon; the action stores the input as the card shows it.
         let instance_id = &discovery.target.instance_id;
-        let snapshot = match self
-            .input_for(actor, tool, &Json::Object(parsed), instance_id)
-            .await
-        {
+        let snapshot = match self.input_for(actor, tool, &Json::Object(parsed), instance_id).await {
             Ok(snapshot) => snapshot,
             Err(refusal) => return GatewayAnswer::from(refusal).into(),
         };
@@ -494,7 +442,7 @@ impl CoordinatorGateway {
             return Ok(GatewayAnswer::denied("AUTH_INVALID", CREDENTIAL_CHANGED));
         }
         let safe = if tool.operation == OperatorOperation::Daemons {
-            schemas::coordinator_daemons_list_result(&raw)
+            COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA.safe_parse(&raw).ok()
         } else {
             schemas::tool_output(tool, &raw)
         };

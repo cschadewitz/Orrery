@@ -32,13 +32,11 @@ use orrery_base::{Json, JsonObject, OrreryError};
 use orrery_model::{COORDINATOR_ACTION_ARGS_MAX, CoordinatorVia, MutationActor};
 use orrery_protocol::{OPERATOR_MAX_RESULT_BYTES, OperatorToolDefinition, OperatorToolDraftApproval};
 
-use super::helpers::{
-    clip_line, error_code, is_denial, json_bytes, refs_with, refusal_message, result_refs,
-};
+use super::helpers::{clip_line, error_code, is_denial, json_bytes, refs_with, refusal_message, result_refs};
 use super::types::*;
 use super::{CoordinatorGateway, NO_COVERED_DRAFT, gated};
 use crate::schemas;
-use crate::value::{path, text, text_of};
+use crate::value::{path, text_of};
 use crate::views::{CoordinatorViewGrant, issues_line, read_proposal, saved_view_id, with_proposal};
 
 /// The draft approval in this thread that a `get_workflow_draft` of `args` reads under (#1891): one
@@ -428,7 +426,9 @@ fn refused_revision(error: &OrreryError) -> GatewayAnswer {
     } else {
         format!(
             "{}. Nothing was saved; read the view again (get_ui_view) before revising its latest revision.",
-            refusal_message(error).as_deref().unwrap_or("Orrery refused the revision")
+            refusal_message(error)
+                .as_deref()
+                .unwrap_or("Orrery refused the revision")
         )
     };
     refused_with(code, &message)
