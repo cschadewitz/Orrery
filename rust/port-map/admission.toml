@@ -1,4 +1,29 @@
 [[source]]
+ts = "packages/core/src/model/admission-retry.ts"
+state = "todo"
+blob = "aa5ca06e4d6f76f91c36d698fdb24ed1d62de757"
+
+[[source]]
+ts = "packages/core/src/model/continuation-admission.ts"
+state = "todo"
+blob = "2f99ba207408b7be101eccee6f2a0b649ec6fb66"
+
+[[source]]
+ts = "packages/core/src/model/recovery.ts"
+state = "todo"
+blob = "44475bee6e66818be00c960f2bc3839de380486c"
+
+[[source]]
+ts = "packages/core/src/model/request.ts"
+state = "todo"
+blob = "495a4d61d270f826dcca35b86322a6e12f4a6580"
+
+[[source]]
+ts = "packages/core/src/model/revision-input.ts"
+state = "todo"
+blob = "80bf20bcd6491252ca868c8bf94709f91cfbfecc"
+
+[[source]]
 ts = "packages/daemon/src/admission-retry.ts"
 state = "todo"
 blob = "76c2cc4e565a19a826262d8893977a1f17add8e7"
@@ -17,6 +42,16 @@ blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
 ts = "packages/daemon/src/execution-runtime.ts"
 state = "todo"
 blob = "34b65e25d85c406bbf874b0f194387ae77c526f3"
+
+[[source]]
+ts = "packages/daemon/src/live-input-authority.ts"
+state = "todo"
+blob = "5f53a952fdf395b0b0a550362aa5284c01c2540f"
+
+[[source]]
+ts = "packages/daemon/src/live-input-notifications.ts"
+state = "todo"
+blob = "a93942ed2f9b449dc26d09aa9b70b110017e3603"
 
 [[source]]
 ts = "packages/daemon/src/maintenance.ts"
@@ -47,6 +82,11 @@ blob = "892b99b30bcc8a8e9ff714332312def9072427c6"
 ts = "packages/daemon/src/revision-input.ts"
 state = "todo"
 blob = "1928459d4b2e0fdef0fe001a39abb7c87b727c8e"
+
+[[source]]
+ts = "packages/daemon/src/runtime-activity.ts"
+state = "todo"
+blob = "3f5903f04730a43fdfe96510be6435a47ed4be64"
 
 [[source]]
 ts = "packages/engine/src/admission-execution.ts"
@@ -122,6 +162,86 @@ ts = "packages/engine/src/revision-runtime.ts"
 state = "todo"
 blob = "db35d19b9f02f8d648454d41e8b613bf079e3c5e"
 
+[[source]]
+ts = "packages/protocol/src/admission-retry.ts"
+state = "todo"
+blob = "13c820714cf68ea7d5ffe21803287f87a6550110"
+
+[[source]]
+ts = "packages/protocol/src/claims.ts"
+state = "todo"
+blob = "e9f412dbbf5b9b01522ddc2bc835fa4069b94def"
+
+[[source]]
+ts = "packages/protocol/src/continuation-admission.ts"
+state = "todo"
+blob = "dad98aaf49167c3242a83eff69b24f43c77b9b27"
+
+[[source]]
+ts = "packages/protocol/src/control.ts"
+state = "todo"
+blob = "331c40d08688ada3fff362beaefd40bda183519e"
+
+[[source]]
+ts = "packages/protocol/src/dry-run.ts"
+state = "todo"
+blob = "5ac58a017cde22491be55ff0904288cb70216494"
+
+[[source]]
+ts = "packages/protocol/src/inputs.ts"
+state = "todo"
+blob = "9affe6da8eda71dbe174f2e84880c84ea371c799"
+
+[[source]]
+ts = "packages/protocol/src/live-input.ts"
+state = "todo"
+blob = "d0c89d2f59d4f77fa7e845685db773d4a468cba4"
+
+[[source]]
+ts = "packages/protocol/src/maintenance.ts"
+state = "todo"
+blob = "f33cd37c8517dfbde56b43c54e96554406025c83"
+
+[[source]]
+ts = "packages/protocol/src/operator-mutations.ts"
+state = "todo"
+blob = "428762ea002bbd002d4a9527624dccbe3b67a70b"
+
+[[source]]
+ts = "packages/protocol/src/plan-control.ts"
+state = "todo"
+blob = "8df05abc5c38ecf0a5f6b7bb2cef56e8d05504bb"
+
+[[source]]
+ts = "packages/protocol/src/recovery.ts"
+state = "todo"
+blob = "d8048e9f853ef6f7def9eb04f7fc55abcd97b067"
+
+[[source]]
+ts = "packages/protocol/src/request-submission.ts"
+state = "todo"
+blob = "29dd6431968ca049f7572d602a6ca5f44b962a0b"
+
+[[source]]
+ts = "packages/protocol/src/revision-input.ts"
+state = "todo"
+blob = "6ea7100bc8dbebc5d2d1fa62c5cdf058ecce120c"
+
+[[test]]
+ts = "packages/core/test/continuation-admission.test.ts"
+state = "todo"
+blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
+
+[[test]]
+ts = "packages/core/test/recovery.test.ts"
+state = "todo"
+blob = "500c66e69e708d62a7657f016ca15fdfdd23163a"
+
+[[test]]
+ts = "packages/core/test/revision-input.test.ts"
+state = "todo"
+blob = "3897ade9e644a9f48619d139fdf3c22a4bd08d30"
+
 [[test]]
 ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"
 state = "todo"
@@ -146,6 +266,11 @@ blob = "92f167c4ff17bd6dc7c40d4ffdcc2083b26dec96"
 ts = "packages/daemon/test/admission-retry.test.ts"
 state = "todo"
 blob = "780dc63b24177505bd83be74101677b770be5b09"
+
+[[test]]
+ts = "packages/daemon/test/close-settlement.test.ts"
+state = "todo"
+blob = "439babf49c74efcd4577e741582078225a366929"
 
 [[test]]
 ts = "packages/daemon/test/continuation-admission-runtime.test.ts"
@@ -183,6 +308,16 @@ state = "todo"
 blob = "8cfb43b3cd7d48560dc2113dd2c1c4a17d810b06"
 
 [[test]]
+ts = "packages/daemon/test/input-readiness.test.ts"
+state = "todo"
+blob = "77a8ab32910c39f877ecbb3b36d7c48cfa82aed6"
+
+[[test]]
+ts = "packages/daemon/test/input-revision-restriction.test.ts"
+state = "todo"
+blob = "b1ea68590d6565ed5983f91a74cfbe7d93f79f5b"
+
+[[test]]
 ts = "packages/daemon/test/live-input-authority.test.ts"
 state = "todo"
 blob = "5dfb38e4404475a76402dd36f7261eea5dbad710"
@@ -213,6 +348,11 @@ state = "todo"
 blob = "bb4770790606a4dc03df7d26247a06d82b35f285"
 
 [[test]]
+ts = "packages/daemon/test/operator-answer-question-1133.test.ts"
+state = "todo"
+blob = "9d70cf9c714269e67022450b906606ba0f945ddd"
+
+[[test]]
 ts = "packages/daemon/test/operator-command-retry.test.ts"
 state = "todo"
 blob = "9bc69f171db053c870fdc4f0cb9de41fd20a2619"
@@ -231,6 +371,26 @@ blob = "62d013f75c53e0d2d57666828ab6fd7a3a264695"
 ts = "packages/daemon/test/operator-mutation-receipts.test.ts"
 state = "todo"
 blob = "3fd9e8993e7ad7d29881297200fa98964f616891"
+
+[[test]]
+ts = "packages/daemon/test/operator-request-preflight.test.ts"
+state = "todo"
+blob = "33b0fe1a1894b755d1d940f34794acf63ad82551"
+
+[[test]]
+ts = "packages/daemon/test/recovery-methods-fixture.ts"
+state = "todo"
+blob = "4eebce534a4d04a9decaf3db3150d6ee8b2df6d7"
+
+[[test]]
+ts = "packages/daemon/test/recovery-methods.test.ts"
+state = "todo"
+blob = "d06cd44fec6a1d8b565d40dfc586b565268ec847"
+
+[[test]]
+ts = "packages/daemon/test/recovery-safe-failures-357.test.ts"
+state = "todo"
+blob = "b77d8e9d168a044346967c563b4b06b26a8e2140"
 
 [[test]]
 ts = "packages/daemon/test/request-execution-renewal.test.ts"
@@ -451,3 +611,28 @@ blob = "a55818b53c834b5671ffb69c3d0cc68e4cbb2ea1"
 ts = "packages/engine/test/revision-runtime.test.ts"
 state = "todo"
 blob = "a1dbc57c87b227263666ff53b92eb01a432aaf62"
+
+[[test]]
+ts = "packages/protocol/test/admission-retry.test.ts"
+state = "todo"
+blob = "5a798f7a524a8dc3995b82ac4d1ede2359d560bd"
+
+[[test]]
+ts = "packages/protocol/test/continuation-admission.test.ts"
+state = "todo"
+blob = "13a8683e238b2cda8eba5abf4c14970bca7430ba"
+
+[[test]]
+ts = "packages/protocol/test/input-revision-restriction.test.ts"
+state = "todo"
+blob = "386ea373a347e32a84f5e679cf59a65a6c5b2065"
+
+[[test]]
+ts = "packages/protocol/test/live-input-notifications.test.ts"
+state = "todo"
+blob = "249a2bbb8c7e5543da6ac45a1c50fc9d418e1907"
+
+[[test]]
+ts = "packages/protocol/test/revision-input.test.ts"
+state = "todo"
+blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"

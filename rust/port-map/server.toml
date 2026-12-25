@@ -133,6 +133,56 @@ ts = "packages/daemon/src/tailnet-ingress.ts"
 state = "todo"
 blob = "f34bb21e7ab2cfbb2f7946d66c5455eee7152bf1"
 
+[[source]]
+ts = "packages/protocol/src/envelope.ts"
+state = "todo"
+blob = "fa641f11cbb61b35ba403af0a9757905dc100892"
+
+[[source]]
+ts = "packages/protocol/src/errors.ts"
+state = "todo"
+blob = "1abe359069a7853e014d8648967e68f06b181f75"
+
+[[source]]
+ts = "packages/protocol/src/event-support.ts"
+state = "todo"
+blob = "708dc24db162d0c057909f95287140763bad08c3"
+
+[[source]]
+ts = "packages/protocol/src/handshake.ts"
+state = "todo"
+blob = "a3e17c17bee0731449b8b3755c1b79768b470202"
+
+[[source]]
+ts = "packages/protocol/src/legacy-wire.ts"
+state = "todo"
+blob = "696a9f4766c326e5980f7ce93a3e9e1b8dc1be5a"
+
+[[source]]
+ts = "packages/protocol/src/status.ts"
+state = "todo"
+blob = "663e603542b0b8e230130882350a02e6549b78b0"
+
+[[source]]
+ts = "packages/protocol/src/subscriptions.ts"
+state = "todo"
+blob = "e46f1a828b2bc5106cdf5db8b480536f06fe2c4a"
+
+[[source]]
+ts = "packages/protocol/src/url-text.ts"
+state = "todo"
+blob = "67674450295292bc5654f4b8fb6e5b13379a0939"
+
+[[source]]
+ts = "packages/protocol/src/version.ts"
+state = "todo"
+blob = "15ff88249b5f01097d0e28035b023eea124359d8"
+
+[[test]]
+ts = "packages/daemon/test/audit-origin.test.ts"
+state = "todo"
+blob = "a12f518b8cc07a4d90a4a3b584e7e3d97526d913"
+
 [[test]]
 ts = "packages/daemon/test/auth-credential-writer.ts"
 state = "todo"
@@ -157,6 +207,36 @@ blob = "31d2daca936ef5a7aba045c7a0165dcbe5b30c91"
 ts = "packages/daemon/test/auth-operations.test.ts"
 state = "todo"
 blob = "f68b4c163a610548d50456c422cb466bb089afc9"
+
+[[test]]
+ts = "packages/daemon/test/container-deployment-1866.test.ts"
+state = "todo"
+blob = "fabe414ed12cfeef34a5cd15240925804634d909"
+
+[[test]]
+ts = "packages/daemon/test/daemon-connection-identity.test.ts"
+state = "todo"
+blob = "2df5870f49e79d77e2bd112ecf77d0ff947d5512"
+
+[[test]]
+ts = "packages/daemon/test/device-fixture.ts"
+state = "todo"
+blob = "4d08e425c5f8eb6f794a70cd5e89ba9ebde422b6"
+
+[[test]]
+ts = "packages/daemon/test/fixture.ts"
+state = "todo"
+blob = "b0cd37e35be51f6f42bbc2099c79732dddef6b84"
+
+[[test]]
+ts = "packages/daemon/test/fixtures/released-0.7-permission-reader.ts"
+state = "todo"
+blob = "10296b8a4ec3b88445f6a5fb958aed3b7607f535"
+
+[[test]]
+ts = "packages/daemon/test/link-proof-2011.test.ts"
+state = "todo"
+blob = "ab2815fbe6b9aca53cd495240d4c7d07e69d8f91"
 
 [[test]]
 ts = "packages/daemon/test/proxy-socket-1863.test.ts"
@@ -199,6 +279,11 @@ state = "todo"
 blob = "5141f6e4594f34fafe001ad7fe6488923669592a"
 
 [[test]]
+ts = "packages/daemon/test/sensitive-release-canaries.test.ts"
+state = "todo"
+blob = "387833fe1442f98efcee126cefaed1273204d669"
+
+[[test]]
 ts = "packages/daemon/test/server.test.ts"
 state = "todo"
 blob = "b52adfeb7a851c42e61c88fdcfdc9a6219651ef5"
@@ -227,3 +312,53 @@ blob = "a35201d4800786e5e573570c7034f64d0d8a9575"
 ts = "packages/daemon/test/tailnet-ingress.test.ts"
 state = "todo"
 blob = "f09fe6dc26193641c6a1d40aa22174b1b800e6d0"
+
+[[test]]
+ts = "packages/daemon/test/tls-fixture.ts"
+state = "todo"
+blob = "af33865e009a1e57ceedb3f8e3a22a0190120188"
+
+[[test]]
+ts = "packages/daemon/test/windows-sync-ownership.test.ts"
+state = "todo"
+blob = "0534ebc6f2bcdfec4f2e0fec15179984dfae4b9b"
+
+[[test]]
+ts = "packages/protocol/test/container-deployment-1866.test.ts"
+state = "todo"
+blob = "55f530b6698e5789e1c7609a0187957102915033"
+
+[[test]]
+ts = "packages/protocol/test/event-support-1401.test.ts"
+state = "todo"
+blob = "73cd37a3c61151e7ce9c9a4045d6cd9c073ab32e"
+
+[[test]]
+ts = "packages/protocol/test/legacy-wire.test.ts"
+state = "todo"
+blob = "ab7b469b17c3d59591050e2c68109df360b07abe"
+
+[[test]]
+ts = "packages/protocol/test/protocol-window.test.ts"
+state = "todo"
+blob = "99f1c4314aef98afa57e91939ed60caf05ccc928"
+
+[[test]]
+ts = "packages/protocol/test/protocol.test.ts"
+state = "todo"
+blob = "ed7f91e2ac9ba2d5fd849a99d1e7d613762cb42e"
+
+[[test]]
+ts = "packages/protocol/test/released-client-capabilities-2376.test.ts"
+state = "todo"
+blob = "374cab85d401fe5ee450259e7d82c73ee2558652"
+
+[[test]]
+ts = "packages/protocol/test/status.test.ts"
+state = "todo"
+blob = "b9d3fadf815c28b47f3b06ea6ffe886d24c293eb"
+
+[[test]]
+ts = "packages/protocol/test/url-text.test.ts"
+state = "todo"
+blob = "96d88e3967c59dba196be3c311031f033ec5d396"

@@ -19,6 +19,12 @@ pub fn fill_random(buffer: &mut [u8]) {
     }
 }
 
+/// `Math.random()`: a number from 0 up to 1, for spreading out waits and choices.
+pub fn random() -> f64 {
+    // 53 bits, as many as a double holds.
+    (u64::from_le_bytes(random_bytes()) >> 11) as f64 / (1_u64 << 53) as f64
+}
+
 /// `randomUUID()`: a version 4 UUID in lower case.
 pub fn random_uuid() -> String {
     let mut bytes = random_bytes::<16>();
