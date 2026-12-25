@@ -1363,13 +1363,22 @@ name = "orrery-store"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
+ "memchr",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
+ "orrery-model",
+ "orrery-sys",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1411,6 +1420,22 @@ dependencies = [
 [[package]]
 name = "orrery-triggers"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "hmac",
+ "indexmap",
+ "orrery-base",
+ "orrery-fetch",
+ "orrery-js",
+ "orrery-model",
+ "orrery-testkit",
+ "pretty_assertions",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-ui"

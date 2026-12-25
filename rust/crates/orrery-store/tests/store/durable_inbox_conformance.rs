@@ -1,15 +1,14 @@
 //! Conformance for the durable inbox base (#450, shared with #375's peer mailboxes): append-unique
 //! by key, the per-inbox and per-stream sequence, consumer cursors and fencing, run against every
-//! backend. Two `inbox()` handles on one durable root stand in for two processes. A SQLite store
-//! keeps its inboxes in the same files.
+//! backend. Two `inbox()` handles on one durable root stand in for two processes.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use orrery_base::{ErrorCode, FakeClock, Json, OrreryError, Result, json};
+use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_store::{
     DurableInbox, INBOX_MAX_LOG_BYTES, INBOX_MAX_RECORD_BYTES, InMemoryDurableInbox, InboxAdvanced, InboxAppend,
     InboxAppended, InboxCursorRecord, InboxFence, InboxFenceOptions, InboxFenceRecord, InboxGuard, InboxItem,
@@ -19,8 +18,9 @@ use orrery_store::{
 use pretty_assertions::assert_eq;
 use serde::{Deserialize, Serialize};
 
+use crate::inboxes::InboxRoot;
 use crate::refusal::assert_refused;
-use crate::support::{TempDir, names_in, parse, read, write};
+use crate::support::{TempDir, names_in, parse, read};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Body {
@@ -50,60 +50,16 @@ fn schema(raw: Json) -> Result<Body> {
 }
 
 type Inbox = Rc<dyn DurableInbox<Body>>;
+type Root = InboxRoot<Body>;
 
-/// One empty store root, opened as often as a test needs.
-struct Root {
-    clock: FakeClock,
-    dir: Option<TempDir>,
-    memory: OnceCell<Inbox>,
-}
-
-impl Root {
-    fn new(dir: Option<TempDir>) -> Self {
-        Root {
-            clock: FakeClock::new(),
-            dir,
-            memory: OnceCell::new(),
-        }
-    }
-
-    fn file() -> Self {
-        Self::new(Some(TempDir::new()))
-    }
-
-    /// A new handle each call, or the one in-process handle of the memory backend.
-    fn inbox(&self) -> Inbox {
-        let clock = Rc::new(self.clock.clone());
-        match &self.dir {
-            Some(dir) => {
-                let options = JsonlDurableInboxOptions {
-                    clock: Some(clock),
-                    ..Default::default()
-                };
-                Rc::new(JsonlDurableInbox::new(dir.join("inbox"), schema, options))
-            }
-            None => {
-                let memory = || Rc::new(InMemoryDurableInbox::new(schema, Some(clock))) as Inbox;
-                self.memory.get_or_init(memory).clone()
-            }
-        }
-    }
-
-    fn path(&self, id: &str) -> String {
-        self.dir.as_ref().unwrap().join(&format!("inbox/{id}.jsonl"))
-    }
-
-    /// Write inbox `id`'s log as another writer left it.
-    fn seed(&self, id: &str, content: &str) {
-        std::fs::create_dir_all(self.dir.as_ref().unwrap().join("inbox")).unwrap();
-        write(&self.path(id), content);
-    }
+fn file() -> Root {
+    Root::file("inbox", schema)
 }
 
 /// Run `test` on every backend.
 async fn each(test: impl AsyncFn(&Root)) {
-    test(&Root::new(None)).await;
-    test(&Root::file()).await;
+    test(&Root::memory("inbox", schema)).await;
+    test(&file()).await;
 }
 
 fn append(key: &str, body: Body) -> InboxAppend<Body> {
@@ -480,9 +436,9 @@ async fn stores_a_body_as_given_and_parses_it_once_per_read_so_a_write_returns_w
         Ok(format!("{}!", parse::<String>(raw)?))
     }
     let dir = TempDir::new();
-    let file = || JsonlDurableInbox::new(dir.join("shout"), shout, JsonlDurableInboxOptions::default());
+    let on_disk = || JsonlDurableInbox::new(dir.join("shout"), shout, JsonlDurableInboxOptions::default());
     let backends: [Rc<dyn DurableInbox<String>>; 2] =
-        [Rc::new(InMemoryDurableInbox::new(shout, None)), Rc::new(file())];
+        [Rc::new(InMemoryDurableInbox::new(shout, None)), Rc::new(on_disk())];
     for inbox in backends {
         let a = || InboxAppend::new("k", "a".to_owned());
         let InboxAppended { item, .. } = inbox.append("in", a(), any()).await.unwrap();
@@ -492,7 +448,7 @@ async fn stores_a_body_as_given_and_parses_it_once_per_read_so_a_write_returns_w
         assert_eq!((again.fresh, &again.item), (false, &item));
         assert_eq!(item.digest, inbox_digest("a"));
     }
-    assert_eq!(file().get("in", "k").await.unwrap().unwrap().body, "a!");
+    assert_eq!(on_disk().get("in", "k").await.unwrap().unwrap().body, "a!");
 }
 
 #[tokio::test(flavor = "local")]
@@ -635,7 +591,7 @@ async fn visible(b: &Root) -> (Vec<InboxRecord<Body>>, InboxState, String) {
 
 #[tokio::test(flavor = "local")]
 async fn stores_records_in_the_typescript_field_order() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     let input = InboxAppend {
         stream: Some("s".to_owned()),
@@ -660,7 +616,7 @@ async fn stores_records_in_the_typescript_field_order() {
 
 #[tokio::test(flavor = "local")]
 async fn reads_without_writing_no_directory_lock_or_repair_comes_from_a_read() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     assert_eq!(inbox.read("in").await.unwrap(), []);
     assert_eq!(inbox.state("in").await.unwrap(), InboxState::default());
@@ -683,7 +639,7 @@ async fn reads_without_writing_no_directory_lock_or_repair_comes_from_a_read() {
 
 #[tokio::test(flavor = "local")]
 async fn publishes_another_writers_unterminated_record_only_through_settle_tail_never_from_a_refused_write() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     let content = line(&stored(0, "a")) + &open(&other(1, "k", 1));
     b.seed("in", &content);
@@ -734,7 +690,7 @@ async fn publishes_another_writers_unterminated_record_only_through_settle_tail_
 
 #[tokio::test(flavor = "local")]
 async fn returns_an_item_a_lost_acknowledgement_left_on_disk_once_its_writer_settles_it() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     b.seed("in", &(line(&stored(0, "a")) + &open(&stored(1, "b"))));
     assert_unsettled(inbox.append("in", item_of("b"), any()).await, 1);
@@ -747,7 +703,7 @@ async fn returns_an_item_a_lost_acknowledgement_left_on_disk_once_its_writer_set
 
 #[tokio::test(flavor = "local")]
 async fn never_wedges_a_positional_key_behind_another_writers_tail_settle_then_retry() {
-    let b = Root::file();
+    let b = file();
     b.seed("in", &(line(&stored(0, "seq:0")) + &open(&other(1, "seq:1", 1))));
     // A mailbox journal's writer: the next position, at the seq its own read saw.
     let append_next = async || {
@@ -778,7 +734,7 @@ fn crashed(b: &Root) -> String {
 
 #[tokio::test(flavor = "local")]
 async fn authorizes_settle_tail_like_a_write_a_refused_settle_changes_no_byte_and_nothing_a_reader_sees() {
-    let b = Root::file();
+    let b = file();
     crashed(&b);
     let before = visible(&b).await;
     let stale = |options, reason: &'static str| {
@@ -816,7 +772,7 @@ async fn authorizes_settle_tail_like_a_write_a_refused_settle_changes_no_byte_an
 
 #[tokio::test(flavor = "local")]
 async fn refuses_a_default_options_settle_on_a_fenced_inbox_a_takeover_guard_then_settles_it() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     let content = crashed(&b);
     let before = visible(&b).await;
@@ -856,7 +812,7 @@ async fn refuses_a_default_options_settle_on_a_fenced_inbox_a_takeover_guard_the
 
 #[tokio::test(flavor = "local")]
 async fn lets_a_caller_taking_a_fenced_inbox_over_settle_with_its_guard_alone_then_acquire() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     b.seed("in", &(line(&fence_record(0, "a", 1)) + &open(&other(1, "k", 0))));
     let passes = || guard(async || Ok(()));
@@ -897,7 +853,7 @@ async fn lets_a_caller_taking_a_fenced_inbox_over_settle_with_its_guard_alone_th
 
 #[tokio::test(flavor = "local")]
 async fn refuses_changing_nothing_to_settle_an_unterminated_record_that_could_not_follow_the_log() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     let mut bodied = stored(1, "k").to_json();
     bodied["body"] = json!({ "text": 5 });
@@ -920,7 +876,7 @@ async fn refuses_changing_nothing_to_settle_an_unterminated_record_that_could_no
 
 #[tokio::test(flavor = "local")]
 async fn leaves_a_torn_tail_to_the_next_append_settle_tail_does_not_touch_it() {
-    let b = Root::file();
+    let b = file();
     let inbox = b.inbox();
     let content = line(&stored(0, "a")) + "{\"type\":\"inbox.item\",\"se";
     b.seed("in", &content);
@@ -932,7 +888,7 @@ async fn leaves_a_torn_tail_to_the_next_append_settle_tail_does_not_touch_it() {
 
 #[tokio::test(flavor = "local")]
 async fn bounds_the_log_a_write_that_would_take_it_past_its_bound_is_refused() {
-    let b = Root::file();
+    let b = file();
     let big = InboxItem {
         body: body(&"x".repeat(INBOX_MAX_LOG_BYTES)),
         ..item(0, "big")
@@ -946,7 +902,7 @@ async fn bounds_the_log_a_write_that_would_take_it_past_its_bound_is_refused() {
 
 #[tokio::test(flavor = "local")]
 async fn lists_only_inboxes_holding_a_committed_record() {
-    let b = Root::file();
+    let b = file();
     b.seed("torn", "{\"type\":\"inbox.item\",\"se");
     b.seed("empty", "");
     b.seed("kept", &line(&stored(0, "a")));
@@ -956,7 +912,7 @@ async fn lists_only_inboxes_holding_a_committed_record() {
 
 #[tokio::test(flavor = "local")]
 async fn fails_closed_on_a_stored_log_that_does_not_replay() {
-    let b = Root::file();
+    let b = file();
     let first = line(&stored(0, "a"));
     let twice = InboxItem {
         stream_seq: 1,

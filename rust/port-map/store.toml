@@ -36,8 +36,9 @@ rust = ["crates/orrery-store/src/durable_inbox.rs"]
 
 [[source]]
 ts = "packages/store/src/effect-outbox.ts"
-state = "todo"
+state = "ported"
 blob = "e96fa8998596235ae5229b18a7e8330da4404792"
+rust = ["crates/orrery-store/src/effect_outbox.rs"]
 
 [[source]]
 ts = "packages/store/src/event-store.ts"
@@ -227,8 +228,9 @@ rust = ["crates/orrery-store/tests/store/durable_inbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/effect-outbox-conformance.test.ts"
-state = "todo"
+state = "ported"
 blob = "469df8a90231c54023cea224f2f1f4df08af13e3"
+rust = ["crates/orrery-store/tests/store/effect_outbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/hook-journal-conformance.ts"
@@ -312,13 +314,15 @@ blob = "7c10e255534586d8ae388797cc507ef4e364ca22"
 
 [[test]]
 ts = "packages/store/test/effect-outbox-kill-child.ts"
-state = "todo"
+state = "ported"
 blob = "c04c1e4e1fc2177ac0e755e8407621df64a82f47"
+rust = ["crates/orrery-store/tests/store/effect_outbox_kill.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-outbox-kill.test.ts"
-state = "todo"
+state = "ported"
 blob = "44d415c283739aebfd8d9feb4b8b22d69937d72c"
+rust = ["crates/orrery-store/tests/store/effect_outbox_kill.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-review-protection.test.ts"
