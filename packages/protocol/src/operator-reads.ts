@@ -203,6 +203,15 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "triggers.setEnabled",
   "intake.list",
   "intake.get",
+  // Evals (2.174, 2.175, #2474), behind the incubating flag `evals`.
+  "evals.suites.list",
+  "evals.experiments.list",
+  "evals.experiments.get",
+  "evals.trials.list",
+  "evals.plan",
+  "evals.start",
+  "evals.cancel",
+  "evals.regrade",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
