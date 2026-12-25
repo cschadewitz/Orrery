@@ -842,7 +842,7 @@ mod profile_entries_are_checked_for_type_ownership_and_permissions {
         };
         local(async {
             let user = std::env::var("USERPROFILE").expect("a home directory");
-            let root = tempfile::Builder::new().tempdir_in(user).expect("a directory");
+            let root = TempWorkspace::within(user);
             let home = root.path().join("profile");
             let file = home.join("settings.json");
             mkdir(&home);

@@ -1151,6 +1151,9 @@ dependencies = [
  "async-trait",
  "futures-util",
  "hex",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-claude",
@@ -1169,7 +1172,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "tokio",
  "url",
 ]

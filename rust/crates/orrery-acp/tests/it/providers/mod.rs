@@ -1,8 +1,12 @@
 //! What the provider guards make of a launch and a session, with the agent played in the test.
 
 mod cline;
+mod cline_acceptance;
+mod copilot_acceptance;
 mod copilot_acp;
 mod copilot_guard;
+mod installed;
+mod open_code_acceptance;
 mod open_code_acp;
 mod open_code_guard;
 
