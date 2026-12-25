@@ -12,11 +12,12 @@ use orrery_base::{ErrorCode, FakeClock, Json, OrreryError, Result, json};
 use orrery_contracts::agents::{AgentHealthState, AgentSession, OpenSessionOptions, SessionLayer};
 use orrery_engine::session_slots::{SessionSlotCaps, SessionSlotRequest, SessionSlots};
 use orrery_model::features::only_features;
-use orrery_model::{AgentSpec, HostSpec, OrreryConfig, PermissionPolicy, SessionConfigOption};
+use orrery_model::{AgentSpec, HostSpec, OrreryConfig, SessionConfigOption};
 use orrery_protocol::AgentsPingParams;
 use orrery_reads::{AgentModel, AgentModelOptions, DetectableAgent, LearnedCap};
 use orrery_run::model::AgentRegistry;
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use orrery_schema::Parse as _;
 use orrery_store::InMemoryEventStore;
 use orrery_testkit::{FakeSession, TempWorkspace, local, settle};
 use pretty_assertions::assert_eq;
@@ -76,12 +77,9 @@ fn parsed<T: serde::de::DeserializeOwned>(value: Json) -> T {
     serde_json::from_value(value).unwrap()
 }
 
-fn agent(id: &str, more: Json) -> AgentSpec {
-    let mut spec = serde_json::to_value(AgentSpec::new(id.to_owned(), PermissionPolicy::default())).unwrap();
-    for (key, value) in more.as_object().unwrap() {
-        spec[key] = value.clone();
-    }
-    parsed(spec)
+fn agent(id: &str, mut spec: Json) -> AgentSpec {
+    spec["id"] = id.into();
+    AgentSpec::parse(&spec).unwrap()
 }
 
 struct Harness {
@@ -96,10 +94,11 @@ fn harness(agents: Vec<AgentSpec>, factory: Factory, config: Option<OrreryConfig
     let registry = AgentRegistry::new(Rc::new(clock.clone()));
     for host in [
         json!({ "id": "local", "type": "local", "workspaceRoot": "/work" }),
-        json!({ "id": "far", "type": "ssh", "host": "far.example", "sshArgs": [] }),
+        json!({ "id": "far", "type": "ssh", "host": "far.example" }),
     ] {
-        let spec: HostSpec = parsed(host);
-        registry.add_host(Rc::new(Host(spec))).unwrap();
+        registry
+            .add_host(Rc::new(Host(HostSpec::parse(&host).unwrap())))
+            .unwrap();
     }
     for agent in agents {
         registry.add_agent(agent).unwrap();
@@ -137,23 +136,19 @@ fn harness(agents: Vec<AgentSpec>, factory: Factory, config: Option<OrreryConfig
 }
 
 fn pools() -> OrreryConfig {
-    let mut config: OrreryConfig = parsed(json!({
-        "hosts": [], "program": {}, "planning": {}, "workspace": { "provider": "shared" }, "humanInput": {},
-    }));
-    config.remotes = [("box-a", Some("Box A")), ("box-b", None), ("box-c", None)]
-        .map(|(id, name)| {
-            let mut remote = json!({ "id": id, "destination": format!("orrery@{id}") });
-            if let Some(name) = name {
-                remote["name"] = name.into();
-            }
-            parsed(remote)
-        })
-        .to_vec();
-    config.pools = parsed(json!([
-        { "id": "builders", "name": "Builders", "remotes": ["box-a", "box-b"], "draining": ["box-a"] },
-        { "id": "testers", "remotes": ["box-b", "box-c"] },
-    ]));
-    config
+    OrreryConfig::parse(&json!({
+        "version": 1,
+        "remotes": [
+            { "id": "box-a", "name": "Box A", "destination": "orrery@box-a" },
+            { "id": "box-b", "destination": "orrery@box-b" },
+            { "id": "box-c", "destination": "orrery@box-c" },
+        ],
+        "pools": [
+            { "id": "builders", "name": "Builders", "remotes": ["box-a", "box-b"], "draining": ["box-a"] },
+            { "id": "testers", "remotes": ["box-b", "box-c"] },
+        ],
+    }))
+    .unwrap()
 }
 
 async fn list(harness: &Harness, pools: bool) -> Json {
