@@ -1631,35 +1631,35 @@ orrery_schema::string_enum! {
 }
 
 /// `count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 809);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 810);
 /// `number`
-pub static NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 810);
+pub static NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 811);
 /// `timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 811);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 812);
 /// `ResourceSourceSchema`
-pub static RESOURCE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 812);
+pub static RESOURCE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 813);
 /// `ResourceReasonSchema`
-pub static RESOURCE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 813);
+pub static RESOURCE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 814);
 /// `cpu`
-pub static CPU_SCHEMA: Schema = Schema::at(&super::GRAPH, 817);
+pub static CPU_SCHEMA: Schema = Schema::at(&super::GRAPH, 818);
 /// `cpuLimit`
-pub static CPU_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 820);
+pub static CPU_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 821);
 /// `memory`
-pub static MEMORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 821);
+pub static MEMORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 822);
 /// `memoryLimit`
-pub static MEMORY_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 823);
+pub static MEMORY_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 824);
 /// `swap`
-pub static SWAP_SCHEMA: Schema = Schema::at(&super::GRAPH, 824);
+pub static SWAP_SCHEMA: Schema = Schema::at(&super::GRAPH, 825);
 /// `swapActivity`
-pub static SWAP_ACTIVITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 825);
+pub static SWAP_ACTIVITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 826);
 /// `storage`
-pub static STORAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 839);
+pub static STORAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 840);
 /// `WorkstreamSummarySchema`
-pub static WORKSTREAM_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 845);
+pub static WORKSTREAM_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 846);
 /// `ResourceWarningSchema`
-pub static RESOURCE_WARNING_SCHEMA: Schema = Schema::at(&super::GRAPH, 851);
+pub static RESOURCE_WARNING_SCHEMA: Schema = Schema::at(&super::GRAPH, 852);
 /// `HostResourceSnapshotSchema`
-pub static HOST_RESOURCE_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 883);
+pub static HOST_RESOURCE_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 884);
 orrery_schema::parsed!(Cpu, CPU_SCHEMA);
 orrery_schema::parsed!(CpuLimit, CPU_LIMIT_SCHEMA);
 orrery_schema::parsed!(Memory, MEMORY_SCHEMA);

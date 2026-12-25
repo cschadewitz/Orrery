@@ -18,8 +18,9 @@ use std::collections::HashSet;
 use orrery_js::date;
 use serde_json::Value;
 
+use orrery_schema::{RefineCtx, path};
+
 use crate::generated::{FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS};
-use crate::js::RefineCtx;
 
 /// "a held lane", "an idle lane": the article for a state word in a message.
 fn a(word: &str) -> String {
@@ -80,26 +81,26 @@ pub fn refine_feedback_argv(value: &Value) -> bool {
 pub fn refine_feedback_event(event: &Value, ctx: &mut RefineCtx) {
     let (kind, state) = (text(event, "kind"), text(event, "state"));
     if kind == "review" && !has(event, "reviewState") {
-        ctx.add_issue(&["reviewState"], "a review needs its state");
+        ctx.add_issue_message_first("a review needs its state", path!["reviewState"]);
     }
     if kind != "review" && has(event, "reviewState") {
-        ctx.add_issue(&["reviewState"], "only a review has a state");
+        ctx.add_issue_message_first("only a review has a state", path!["reviewState"]);
     }
     if kind == "review_comment" && !has(event, "reviewId") {
-        ctx.add_issue(&["reviewId"], "an inline comment names its review");
+        ctx.add_issue_message_first("an inline comment names its review", path!["reviewId"]);
     }
     if kind != "review_comment" && has(event, "reviewId") {
-        ctx.add_issue(&["reviewId"], "only an inline comment names a review");
+        ctx.add_issue_message_first("only an inline comment names a review", path!["reviewId"]);
     }
     if state == "accepted" && !has(event, "payloadRef") {
-        ctx.add_issue(&["payloadRef"], "an accepted event needs its payload");
+        ctx.add_issue_message_first("an accepted event needs its payload", path!["payloadRef"]);
     }
     let needs_reason = matches!(state, "suppressed" | "superseded" | "tombstoned");
     if needs_reason && !has(event, "reason") {
-        ctx.add_issue(&["reason"], format!("{} event says why", a(state)));
+        ctx.add_issue_message_first(format!("{} event says why", a(state)), path!["reason"]);
     }
     if !needs_reason && has(event, "reason") {
-        ctx.add_issue(&["reason"], format!("{} event carries no reason", a(state)));
+        ctx.add_issue_message_first(format!("{} event carries no reason", a(state)), path!["reason"]);
     }
 }
 
@@ -113,7 +114,7 @@ pub fn refine_feedback_batch(batch: &Value, ctx: &mut RefineCtx) {
             format!("event:{}", text(event, "eventId")),
         ] {
             if seen.contains(&key) {
-                ctx.add_issue(&["events", &index.to_string()], format!("{key} is in the batch twice"));
+                ctx.add_issue_message_first(format!("{key} is in the batch twice"), path!["events", index]);
             }
             seen.insert(key);
         }
@@ -127,25 +128,25 @@ const LANE_STATES_WITH_BATCH: [&str; 5] = ["sealed", "dispatched", "running", "p
 pub fn refine_feedback_lane(lane: &Value, ctx: &mut RefineCtx) {
     let state = text(lane, "state");
     if LANE_STATES_WITH_BATCH.contains(&state) && !has(lane, "activeBatchId") {
-        ctx.add_issue(&["activeBatchId"], format!("{} lane names its batch", a(state)));
+        ctx.add_issue_message_first(format!("{} lane names its batch", a(state)), path!["activeBatchId"]);
     }
     if matches!(state, "idle" | "accumulating") && has(lane, "activeBatchId") {
-        ctx.add_issue(&["activeBatchId"], format!("{} lane has no active batch", a(state)));
+        ctx.add_issue_message_first(format!("{} lane has no active batch", a(state)), path!["activeBatchId"]);
     }
     let needs_reason = matches!(state, "held" | "uncertain");
     let may_have_reason = needs_reason || state == "publishing";
     if needs_reason && !has(lane, "reason") {
-        ctx.add_issue(&["reason"], format!("{} lane says why", a(state)));
+        ctx.add_issue_message_first(format!("{} lane says why", a(state)), path!["reason"]);
     }
     if !may_have_reason && has(lane, "reason") {
-        ctx.add_issue(&["reason"], format!("{} lane carries no reason", a(state)));
+        ctx.add_issue_message_first(format!("{} lane carries no reason", a(state)), path!["reason"]);
     }
     let events = list(lane, "pending");
     if state == "accumulating" && events.is_empty() {
-        ctx.add_issue(&["pending"], "nothing is pending");
+        ctx.add_issue_message_first("nothing is pending", path!["pending"]);
     }
     if state == "idle" && !events.is_empty() {
-        ctx.add_issue(&["pending"], "an idle lane has nothing pending");
+        ctx.add_issue_message_first("an idle lane has nothing pending", path!["pending"]);
     }
     // All or none: with events pending both times are set, with none neither is.
     let pending = !events.is_empty();
@@ -156,17 +157,17 @@ pub fn refine_feedback_lane(lane: &Value, ctx: &mut RefineCtx) {
             } else {
                 "nothing pending has no times"
             };
-            ctx.add_issue(&[field], message);
+            ctx.add_issue_message_first(message, path![field]);
         }
     }
     let time = |field| date::parse(text(lane, field));
     if let (Some(first), Some(last)) = (time("pendingFirstAt"), time("pendingLastAt"))
         && last < first
     {
-        ctx.add_issue(&["pendingLastAt"], "the last pending event is not before the first");
+        ctx.add_issue_message_first("the last pending event is not before the first", path!["pendingLastAt"]);
     }
     if !distinct(events) {
-        ctx.add_issue(&["pending"], "an event is pending twice");
+        ctx.add_issue_message_first("an event is pending twice", path!["pending"]);
     }
 }
 
@@ -176,19 +177,22 @@ pub fn refine_feedback_binding(binding: &Value, ctx: &mut RefineCtx) {
     let reviewers = list(binding, "reviewers");
     let ids: Vec<Value> = reviewers.iter().filter_map(|r| r.get("id").cloned()).collect();
     if !distinct(&ids) {
-        ctx.add_issue(&["reviewers"], "a reviewer is enrolled twice");
+        ctx.add_issue_message_first("a reviewer is enrolled twice", path!["reviewers"]);
     }
     if state == "enabled" && !has(binding, "baseline") {
-        ctx.add_issue(&["baseline"], "an enabled binding needs a complete baseline");
+        ctx.add_issue_message_first("an enabled binding needs a complete baseline", path!["baseline"]);
     }
     if binding.get("sourceSecret") == binding.get("publishSecret") {
-        ctx.add_issue(&["publishSecret"], "reading and publishing use two different secrets");
+        ctx.add_issue_message_first(
+            "reading and publishing use two different secrets",
+            path!["publishSecret"],
+        );
     }
     if state == "suspended" && !has(binding, "reason") {
-        ctx.add_issue(&["reason"], "a suspended binding says why");
+        ctx.add_issue_message_first("a suspended binding says why", path!["reason"]);
     }
     if state != "suspended" && has(binding, "reason") {
-        ctx.add_issue(&["reason"], format!("{} binding carries no reason", a(state)));
+        ctx.add_issue_message_first(format!("{} binding carries no reason", a(state)), path!["reason"]);
     }
 }
 
@@ -198,23 +202,23 @@ pub fn refine_feedback_dispatch_intent(intent: &Value, ctx: &mut RefineCtx) {
     let vars = |field: &str| intent.pointer(&format!("/command/vars/{field}"));
     let lane = |field: &str| intent.pointer(&format!("/lane/{field}"));
     if vars("batchId") != intent.get("batchId") {
-        let path = &["command", "vars", "batchId"];
-        ctx.add_issue(path, "the launch vars name the intent's batch");
+        let path = path!["command", "vars", "batchId"];
+        ctx.add_issue_message_first("the launch vars name the intent's batch", path);
     }
     if vars("repositoryId") != lane("repositoryId") {
-        let path = &["command", "vars", "repositoryId"];
-        ctx.add_issue(path, "the launch vars name the lane's repository");
+        let path = path!["command", "vars", "repositoryId"];
+        ctx.add_issue_message_first("the launch vars name the lane's repository", path);
     }
     if vars("prNumber") != lane("prNumber") {
-        let path = &["command", "vars", "prNumber"];
-        ctx.add_issue(path, "the launch vars name the lane's pull request");
+        let path = path!["command", "vars", "prNumber"];
+        ctx.add_issue_message_first("the launch vars name the lane's pull request", path);
     }
 }
 
 /// `FeedbackEffectIntentSchema`.
 pub fn refine_feedback_effect_intent(intent: &Value, ctx: &mut RefineCtx) {
     if text(intent, "kind") == "push" && intent.get("candidate") == intent.get("expectedHead") {
-        ctx.add_issue(&["candidate"], "a push moves the ref");
+        ctx.add_issue_message_first("a push moves the ref", path!["candidate"]);
     }
 }
 
@@ -222,16 +226,16 @@ pub fn refine_feedback_effect_intent(intent: &Value, ctx: &mut RefineCtx) {
 pub fn refine_feedback_effect_outcome(outcome: &Value, ctx: &mut RefineCtx) {
     let (kind, settled) = (text(outcome, "kind"), text(outcome, "outcome"));
     if settled == "success" && has(outcome, "reason") {
-        ctx.add_issue(&["reason"], "a success carries no reason");
+        ctx.add_issue_message_first("a success carries no reason", path!["reason"]);
     }
     if settled != "success" && !has(outcome, "reason") {
-        ctx.add_issue(&["reason"], format!("{} effect says why", a(settled)));
+        ctx.add_issue_message_first(format!("{} effect says why", a(settled)), path!["reason"]);
     }
     if settled == "success" && kind == "push" && !has(outcome, "remoteHead") {
-        ctx.add_issue(&["remoteHead"], "a pushed effect records the remote head");
+        ctx.add_issue_message_first("a pushed effect records the remote head", path!["remoteHead"]);
     }
     if settled == "success" && kind == "comment" && !has(outcome, "commentId") {
-        ctx.add_issue(&["commentId"], "a posted comment records its id");
+        ctx.add_issue_message_first("a posted comment records its id", path!["commentId"]);
     }
 }
 
@@ -272,7 +276,7 @@ pub fn feedback_toolchain_path_issue(path: &str) -> Option<String> {
 /// `FeedbackTriggersConfigSchema.verifyIsolation.toolchain`, on each directory.
 pub fn refine_feedback_toolchain_path(path: &Value, ctx: &mut RefineCtx) {
     if let Some(issue) = feedback_toolchain_path_issue(path.as_str().unwrap_or_default()) {
-        ctx.add_issue(&[], issue);
+        ctx.add_message(issue);
     }
 }
 

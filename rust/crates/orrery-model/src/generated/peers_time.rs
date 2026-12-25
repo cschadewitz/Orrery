@@ -5,4 +5,4 @@ use orrery_schema::Schema;
 pub type PeerTime = String;
 
 /// `PeerTimeSchema`
-pub static PEER_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2155);
+pub static PEER_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2159);

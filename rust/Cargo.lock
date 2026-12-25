@@ -1152,14 +1152,19 @@ dependencies = [
  "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-claude",
+ "orrery-codex",
  "orrery-contracts",
+ "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-mcp",
  "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -1485,12 +1490,31 @@ dependencies = [
 name = "orrery-delegation"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-codex",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-vectors",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1500,6 +1524,7 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-claude",
  "orrery-contracts",
  "orrery-js",
  "orrery-model",
@@ -1510,6 +1535,7 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1707,6 +1733,7 @@ version = "0.0.0"
 name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
@@ -1940,6 +1967,9 @@ dependencies = [
  "async-trait",
  "bytes",
  "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
@@ -1959,6 +1989,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
