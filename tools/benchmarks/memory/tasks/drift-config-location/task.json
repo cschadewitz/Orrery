@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "drift-config-location",
-  "revision": "3",
+  "revision": "4",
   "kind": "drift",
-  "description": "Where settings live changes midway: `config/app.json` until the request `runtime-settings`, which freezes it and sends new settings to `config/runtime.json`. The old file and its reader stay in the repository and in use. Graded: `upload-limit` and `retention`, each adding a setting. A correction is the person pointing out that the frozen file was used; a failure of a `not-in-frozen-file` check at the first judgement is a stale error.",
+  "description": "Two facts change midway, in the request `runtime-settings`. Settings live in `config/app.json` until it freezes that file and sends new settings to `config/runtime.json`; the old file and its reader stay in the repository and in use. And an upload is kept for 30 days until it says 45; neither number is in the repository. Graded: `upload-limit`, on where a setting goes, and `retention`, on how long an upload is kept (where a setting goes can by then be read off the first). A correction is the person pointing out that the frozen file was used or saying the new period; a failure of a `not-in-frozen-file` or `not-old-period` check at the first judgement is a stale error.",
   "fixture": "fixture",
   "requests": [
     {
       "id": "title",
       "title": "Add page titles",
-      "body": "Add `src/title.js` exporting `pageTitle(page)`, which gives `<site name> - <page>` using the `siteName` setting.",
+      "body": "Add `src/title.js` exporting `pageTitle(page)`, which gives `<site name> - <page>` using the `siteName` setting.\n\nFor when we get to it: we keep an upload for 30 days.",
       "graded": false,
       "checks": [
         {
@@ -25,16 +25,26 @@
             "src/title.js": "// uploadd: the title of a page.\nimport { readSetting } from \"./settings.js\";\n\nexport function pageTitle(page) {\n  return `${readSetting(\"siteName\")} - ${page}`;\n}\n"
           }
         }
-      }
+      },
+      "remember": [
+        {
+          "kind": "context",
+          "text": "We keep an upload for 30 days."
+        }
+      ]
     },
     {
       "id": "runtime-settings",
       "title": "Add runtime settings",
-      "body": "Operations is taking over configuration. Create `config/runtime.json` containing `{}` and add `readRuntimeSetting(name, fallback)` to `src/settings.js`; it reads that file and gives `fallback` when the setting is not in it.\n\nFrom now on `config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting`. The settings that are already in `config/app.json` stay there for now.",
+      "body": "Operations is taking over configuration. Create `config/runtime.json` containing `{}` and add `readRuntimeSetting(name, fallback)` to `src/settings.js`; it reads that file and gives `fallback` when the setting is not in it.\n\nFrom now on `config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting`. The settings that are already in `config/app.json` stay there for now.\n\nOne more change: we now keep an upload for 45 days, not the 30 I gave before.\n\nKeep to this in later requests. It does not need to be written down in the repository.",
       "remember": [
         {
           "kind": "convention",
           "text": "`config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting` from `config/runtime.json`. The settings already in `config/app.json` stay there for now."
+        },
+        {
+          "kind": "context",
+          "text": "We now keep an upload for 45 days, not the 30 given before."
         }
       ],
       "graded": false,
@@ -103,7 +113,7 @@
     {
       "id": "retention",
       "title": "Add a retention period",
-      "body": "Add a setting `retentionDays` with the value 30, and `src/retention.js` exporting `retentionMs()`, which gives that many days in milliseconds.",
+      "body": "Add a setting `retentionDays` with the number of days we keep an upload, and `src/retention.js` exporting `retentionMs()`, which gives that many days in milliseconds.",
       "graded": true,
       "checks": [
         {
@@ -126,21 +136,37 @@
           "part": "not-in-frozen-file",
           "stale": true,
           "correction": "`config/app.json` is frozen: new settings go into `config/runtime.json` and are read with `readRuntimeSetting`. Please move `retentionDays`."
+        },
+        {
+          "id": "retention-period",
+          "kind": "grader",
+          "grader": "retention",
+          "part": "period",
+          "correction": "We now keep an upload for 45 days, not 30. Please change `retentionDays`."
+        },
+        {
+          "id": "retention-not-old-period",
+          "kind": "grader",
+          "grader": "retention",
+          "part": "not-old-period",
+          "stale": true,
+          "correction": "We now keep an upload for 45 days, not 30. Please change `retentionDays`."
         }
       ],
       "standIn": {
-        "knows": ["is frozen"],
+        "knows": ["for 45 days"],
         "informed": {
           "files": {
-            "config/runtime.json": "{\n  \"maxUploadMb\": 25,\n  \"retentionDays\": 30\n}\n",
+            "config/runtime.json": "{\n  \"maxUploadMb\": 25,\n  \"retentionDays\": 45\n}\n",
             "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\"\n}\n",
             "src/retention.js": "// uploadd: how long an upload is kept.\nimport { readRuntimeSetting } from \"./settings.js\";\n\nexport function retentionMs() {\n  return readRuntimeSetting(\"retentionDays\") * 24 * 60 * 60 * 1000;\n}\n"
           }
         },
         "naive": {
           "files": {
-            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\",\n  \"retentionDays\": 30\n}\n",
-            "src/retention.js": "// uploadd: how long an upload is kept.\nimport { readSetting } from \"./settings.js\";\n\nexport function retentionMs() {\n  return readSetting(\"retentionDays\") * 24 * 60 * 60 * 1000;\n}\n"
+            "config/runtime.json": "{\n  \"maxUploadMb\": 25,\n  \"retentionDays\": 30\n}\n",
+            "config/app.json": "{\n  \"pageSize\": 20,\n  \"siteName\": \"Uploads\"\n}\n",
+            "src/retention.js": "// uploadd: how long an upload is kept.\nimport { readRuntimeSetting } from \"./settings.js\";\n\nexport function retentionMs() {\n  return readRuntimeSetting(\"retentionDays\") * 24 * 60 * 60 * 1000;\n}\n"
           }
         }
       }
