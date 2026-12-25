@@ -149,6 +149,7 @@ import {
   type PluginRestorationIdentityVerifier,
   LifecycleBus,
   LifecycleRegistry,
+  directRunHookRefusal,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
@@ -1340,6 +1341,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(opts.lease ? { lease: opts.lease } : {}),
   });
   remoteCapacity.onChange(() => orchestrator.sessionSlots.pump());
+  // Only `orrery serve` asks an owner's gate hooks, and lifts this once it does (#2600).
+  if (featureEnabled("hooks"))
+    orchestrator.refuseRun = (workflow, generation) =>
+      directRunHookRefusal(generation?.snapshot.config ?? config, workflow);
   // The lifecycle bus over the public run log and the plan journal, after durability (#1932).
   let lifecycleBus: LifecycleBus | undefined;
   if (lifecycle) {
