@@ -281,10 +281,11 @@ rust_passed = 61
 [[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
+env = ["ORRERY_TWO_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/discovery-every-flag.test.ts"
@@ -437,18 +438,11 @@ note = "It calls the `serve` command as a function, with `startDaemon` replaced.
 [[suite]]
 file = "packages/cli/test/tailnet-hosts-1225.test.ts"
 how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
 needs = "docker"
-node = 0
-node_skipped = 6
-rust = "untried"
-
-[[suite]]
-file = "packages/cli/test/tailnet-setup-2448.test.ts"
-how = "process"
-needs = "docker"
-node = 0
-node_skipped = 3
-rust = "untried"
+node = 6
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/triggers-status-1852.test.ts"
