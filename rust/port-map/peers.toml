@@ -571,63 +571,75 @@ blob = "56e534df40ce6b912ecba58298b8c13779fb9ccf"
 
 [[test]]
 ts = "packages/daemon/test/ui-catalog-1965.test.ts"
-state = "todo"
+state = "ported"
 blob = "8b862d8e734cf47245378b1cb54d1aaf93ceb22e"
+rust = ["rust/crates/orrery-ui/tests/data/ui_catalog_1965.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-canary-1968.test.ts"
-state = "todo"
+state = "ported"
 blob = "1e0e38777b370694628b2e34d93afdc555eec3df"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_canary_1968.rs", "rust/crates/orrery-ui/tests/data/ui_data_canary_1968_sources.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-catalog-1-1-1976.test.ts"
-state = "todo"
+state = "ported"
 blob = "b7b81840b65779763d84ebd84d764f608081a92c"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976.rs", "rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976_guard.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "4a4cfa6fffb1c88e1fa62165b3d48b8a95fdccbc"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-method-1968.test.ts"
-state = "todo"
+state = "ported"
 blob = "12bab70fb52492d7cff345a3ff9065762e034a1d"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_method_1968.rs", "rust/crates/orrery-ui/tests/data/ui_data_method_1968_daemon.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-query-1968.test.ts"
-state = "todo"
+state = "ported"
 blob = "0efee5c14f99703f06db1d3cfbbcb4805d1766d6"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_query_1968.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-data-scope-1968.test.ts"
-state = "todo"
+state = "ported"
 blob = "c662b6641e3f94c61a899d833fb4dc5d55e17e1b"
+rust = ["rust/crates/orrery-ui/tests/data/ui_data_scope_1968.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-feedback-1972.test.ts"
-state = "todo"
+state = "ported"
 blob = "723894968d80fc29c66c8aed4002f6a522599334"
+rust = ["rust/crates/orrery-ui/tests/views/ui_feedback_1972.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-security-1975.test.ts"
-state = "todo"
+state = "ported"
 blob = "93d0bec0540cd9da0a7e9673662102063405cca1"
+rust = ["rust/crates/orrery-ui/tests/views/ui_security_1975.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975_store.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-security-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "6967c1a98ee422f45b3836a7489d6ab733541a15"
+rust = ["rust/crates/orrery-ui/tests/views/ui_security_fixture.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-tools-wire-1973.test.ts"
-state = "todo"
+state = "ported"
 blob = "5dcd36a8d35acfa78e4836c55f1691fa41ea7440"
+rust = ["rust/crates/orrery-ui/tests/views/ui_tools_wire_1973.rs"]
 
 [[test]]
 ts = "packages/daemon/test/ui-views-1967.test.ts"
-state = "todo"
+state = "ported"
 blob = "29bd13f6ff217cb62c0f6ba82fbb55b9e5e3e2c0"
+rust = ["rust/crates/orrery-ui/tests/views/ui_views_1967.rs"]
 
 [[test]]
 ts = "packages/engine/test/composed-memory-guard.test.ts"

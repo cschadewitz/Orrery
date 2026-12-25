@@ -324,7 +324,7 @@ impl Inner {
         let (done, settle): (_, Resolver<()>) = Promise::with_resolver();
         *self.in_flight.borrow_mut() = Some(done);
         let inner = self.clone();
-        Promise::spawn(async move {
+        Promise::start(async move {
             let attempt = PeerAttempt {
                 inner: &inner,
                 peers: &peers,
@@ -386,7 +386,7 @@ impl Inner {
         if turn.session.steering().is_none() {
             return Promise::resolved(Ok(guidance.hold("the agent's route has no native steer", None)));
         }
-        Promise::spawn(async move { guidance.steer(&*turn.session, signal).await })
+        Promise::start(async move { guidance.steer(&*turn.session, signal).await })
     }
 
     fn refuse(&self, mut entry: LiveAuditEntry, code: ErrorCode, reason: &str) -> LiveOutcome {
@@ -495,7 +495,7 @@ impl PeerAttempt<'_> {
                 return back(Back {
                     reason: &format!("the steer failed ({})", failure_code(&error)),
                     may_have_reached: may,
-                    sent: if may { block.len() } else { 0 },
+                    sent: if may { string::byte_len(&block) } else { 0 },
                     told: None,
                 })
                 .await;
@@ -507,7 +507,7 @@ impl PeerAttempt<'_> {
                 // leaves the claim to lapse, so the batch comes back marked as a possible repeat.
                 let confirmed = self.peers.service.confirm(self.caller, &claim_id).await.is_ok();
                 let uncertain = (!confirmed).then(|| "steered, but its receipt could not be recorded".to_owned());
-                let done = self.entry(&batch, "steered", uncertain.clone(), block.len());
+                let done = self.entry(&batch, "steered", uncertain.clone(), string::byte_len(&block));
                 self.inner.audit(&done);
                 if let Some(on_steered) = &self.turn.on_steered {
                     on_steered(&done);
@@ -530,7 +530,7 @@ impl PeerAttempt<'_> {
                 back(Back {
                     reason: session_said(result.outcome),
                     may_have_reached: true,
-                    sent: block.len(),
+                    sent: string::byte_len(&block),
                     told: result.reason,
                 })
                 .await
@@ -709,11 +709,11 @@ impl Guidance {
         };
         Ok(match result.outcome {
             SteerOutcome::Steered => {
-                self.audit("steered", None, self.words.len());
+                self.audit("steered", None, string::byte_len(&self.words));
                 steered(None)
             }
             SteerOutcome::Unknown => {
-                self.audit("steered", Some(said), self.words.len());
+                self.audit("steered", Some(said), string::byte_len(&self.words));
                 steered(Some(result.reason.unwrap_or_else(|| said.to_owned())))
             }
             SteerOutcome::NextPrompt => {

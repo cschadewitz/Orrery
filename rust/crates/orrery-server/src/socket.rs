@@ -170,11 +170,11 @@ impl SocketEndpoint {
         switching_protocols(&handshake.accept, protocol).into()
     }
 
-    /// Close every open connection at once. `DaemonHandle::close` calls it before closing the server.
+    /// Close every open connection at once.
     pub async fn close(&self) {
         let open = self.open.take();
+        open.values().for_each(|open| open.task.abort());
         for Open { connection, task } in open.into_values() {
-            task.abort();
             // It ends as cancelled, unless it had ended before.
             let _ = task.await;
             connection.closed();
