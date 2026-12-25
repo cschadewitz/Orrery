@@ -15,6 +15,7 @@
  * it states what is waiting, and the main process has no verdict to give back.
  */
 import type { ScopedPermissionBridge } from "./scoped-permission-bridge.js";
+import type { FilesBridge } from "./files-bridge.js";
 import type { TemplateBridge } from "./template-bridge.js";
 import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
@@ -396,6 +397,8 @@ export interface AlertActivation {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
 import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
 export interface OrreryBridge {
+  /** Files of a run (#2533). Absent unless the app runs with the `remote-files` flag. */
+  files?: FilesBridge;
   firstRun?: FirstRunBridge;
   macUpdates?: {
     read(): MacUpdateView;
