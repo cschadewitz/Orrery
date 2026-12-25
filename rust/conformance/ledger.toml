@@ -1109,12 +1109,11 @@ node = 26
 
 [[suite]]
 file = "tools/test/demo-seed.test.js"
-how = "process"
+how = "inside"
 needs = "IPv6 for one test"
 node = 11
 node_skipped = 1
-rust = "failing"
-rust_passed = 11
+stands = "Its subject is the tool. The daemon it starts is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
@@ -1175,10 +1174,9 @@ rust_passed = 33
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"
-how = "process"
+how = "inside"
 node = 6
-rust = "failing"
-rust_passed = 6
+stands = "Its subject is the tool. The bundle it checks is a stand-in written in the test."
 
 [[suite]]
 file = "tools/test/store-compat-rehearsal/store-boundary.test.js"
