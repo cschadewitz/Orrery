@@ -15,7 +15,7 @@ use orrery_model::{Decision, Dependency, Plan, PlanEvent, PlanEventInput, Risk};
 
 use crate::document_store::{DocumentStore, InMemoryDocumentStore, JsonFileDocumentStore};
 use crate::jsonl_log::{JsonlLogDir, Sequenced};
-use crate::pending::parse;
+use crate::schemas::parse;
 
 pub type PlanEventListener = Rc<dyn Fn(&PlanEvent)>;
 
