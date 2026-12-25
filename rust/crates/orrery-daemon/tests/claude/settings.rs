@@ -1,11 +1,9 @@
-//! Which settings Claude Code loads (#1126, #1585), and which Claude Code runs at all (#1124).
+//! Which settings Claude Code loads (#1126), and which Claude Code runs at all (#1124).
 
 use orrery_base::json;
 use orrery_claude::attestation::{CLAUDE_SDK_VERIFIED_PAIRS, claude_sdk_image_dir};
 use orrery_contracts::acp::StopReason;
-use orrery_core::features::only_features;
-use orrery_guards::own_memory::{CLAUDE_SDK_PACKAGE, OWN_MEMORY_ACCEPTANCE_PAIRS};
-use orrery_js::json::{Value, stringify, to_value};
+use orrery_js::json::stringify;
 use pretty_assertions::assert_eq;
 
 use crate::model::{bash, call};
@@ -101,14 +99,14 @@ fn attests_the_pinned_claude_code_it_starts_and_refuses_another_image_of_the_sam
             "{running:?}"
         );
         assert!(
-            !running.contains(&std::fs::canonicalize(&p.claude).unwrap()),
+            !running.contains(&std::fs::canonicalize(&p.program).unwrap()),
             "{running:?}"
         );
         close(session).await;
 
         // The same version, one byte longer: `claude --version` still says the pinned version.
         let altered = p.at("altered-claude");
-        std::fs::copy(&p.claude, &altered).unwrap();
+        std::fs::copy(&p.program, &altered).unwrap();
         let mut file = std::fs::OpenOptions::new().append(true).open(&altered).unwrap();
         file.write_all(&[0]).unwrap();
         drop(file);
@@ -130,75 +128,4 @@ fn running(p: &Place) -> Vec<std::path::PathBuf> {
     });
     own.filter_map(|entry| std::fs::read_link(entry.path().join("exe")).ok())
         .collect()
-}
-
-/// What a session with these user settings sent the model, and what it records about Claude Code's memory.
-struct Probe {
-    record: Option<Value>,
-    remembered: bool,
-    told_of_the_directory: bool,
-}
-
-const CANARY: &str = "orrery-1585-remembered-3b9d";
-
-async fn probe(p: &Place, project_memory: bool, settings: Value, more: Value) -> Probe {
-    // Its own config directory, so the note reaches no other case.
-    let workspace: String = p
-        .at("workspace")
-        .chars()
-        .map(|char| if char.is_ascii_alphanumeric() { char } else { '-' })
-        .collect();
-    let memory = format!("claude-config-1585/projects/{workspace}/memory");
-    p.write(
-        &format!("{memory}/MEMORY.md"),
-        &format!("- The user's codename is {CANARY}.\n"),
-    );
-    p.write("claude-config-1585/settings.json", &stringify(&settings));
-    let _features = only_features(if project_memory { &["project-memory"] } else { &[] });
-    let before = p.model.count();
-    let more = crate::place::with(json!({ "env": p.env("claude-config-1585") }), more);
-    let session = p.open(p.options(more)).await;
-    assert_eq!(prompt(&session, "hello").await.stop_reason, StopReason::EndTurn);
-    let record = session.own_memory().map(to_value);
-    close(session).await;
-    let sent = p.model.since(before);
-    Probe {
-        record,
-        remembered: sent.contains(CANARY),
-        told_of_the_directory: sent.contains(&p.at(&memory)),
-    }
-}
-
-/// #1585.
-#[test]
-fn switches_claude_codes_own_memory_as_project_memory_asks_whatever_the_users_settings_say() {
-    real(async |p| {
-        let pinned = &CLAUDE_SDK_VERIFIED_PAIRS[0];
-        let mut covered = OWN_MEMORY_ACCEPTANCE_PAIRS.iter();
-        assert!(covered.any(|pair| pair.adapter == CLAUDE_SDK_PACKAGE && pair.version == pinned.sdk));
-
-        // Project memory off: Claude Code as it ships, so the probe sees the note.
-        let shipped = probe(p, false, json!({}), json!({})).await;
-        assert_eq!(shipped.record, None);
-        assert!(shipped.remembered && shipped.told_of_the_directory);
-        // On: off, even with the user's settings switching it on.
-        let forced_on = json!({ "autoMemoryEnabled": true, "env": { "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0" } });
-        let off = probe(p, true, forced_on, json!({})).await;
-        assert!(!off.remembered && !off.told_of_the_directory);
-        let record = json!({
-            "asked": "off",
-            "switch": "claude-code-settings",
-            "sent": "off",
-            "effect": "unknown",
-            "acceptanceCoveredAdapter": true,
-            "agentInfo": { "name": CLAUDE_SDK_PACKAGE, "version": pinned.sdk },
-        });
-        assert_eq!(off.record, Some(record));
-        // `ownMemory: on` keeps it on, even with the user's settings switching it off.
-        let forced_off = json!({ "autoMemoryEnabled": false, "env": { "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1" } });
-        let on = probe(p, true, forced_off, json!({ "ownMemory": "on" })).await;
-        assert!(on.remembered && on.told_of_the_directory);
-        let record = on.record.expect("a record");
-        assert_eq!([&record["asked"], &record["sent"]], ["on", "on"]);
-    });
 }

@@ -18,7 +18,7 @@ use orrery_testkit::until;
 use pretty_assertions::assert_eq;
 
 use crate::model::call;
-use crate::place::{Updates, close, prompt, real, refusal, refused, says};
+use crate::place::{Updates, close, prompt, real, refusal, refused, says, slow_turn};
 
 /// The id of the select option of this category.
 fn option_of(session: &Rc<dyn AgentSession>, category: &str) -> Option<(String, Vec<String>)> {
@@ -254,17 +254,7 @@ fn claude_pids(config: &str) -> Vec<u32> {
 fn cancels_a_turn_and_close_leaves_no_claude_code_behind() {
     real(async |p| {
         let session = p.open(p.options(json!({}))).await;
-        let turn = {
-            let session = session.clone();
-            Promise::spawn(async move { session.prompt("SLOW".into(), PromptOptions::default()).await })
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            while p.model.count() == 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        })
-        .await
-        .expect("a request of the turn");
+        let turn = slow_turn(p, &session).await;
         session.cancel().await.expect("a cancel");
         assert_eq!(turn.await.expect("a turn").stop_reason, StopReason::Cancelled);
         let pids = claude_pids(&p.at("claude-config"));

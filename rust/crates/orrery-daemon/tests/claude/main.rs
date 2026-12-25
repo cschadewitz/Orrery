@@ -8,20 +8,41 @@
 //! The agent's own `env` points Claude Code at the stand-in and at an empty config directory, so neither
 //! this machine's nor anybody's login is read.
 //!
-//! From packages/cli/test/claude-sdk-acceptance-1120.test.ts, and `isolation` from
-//! packages/cli/test/claude-sdk-isolation-1126.test.ts.
+//! `ORRERY_CLAUDE_ADAPTER` names the Claude ACP adapter in the same way for [`adapter`] and [`own_memory`].
+//! A test passes its own environment on, as a daemon does. Claude Code's variables in it, such as those of
+//! a shell that Claude Code itself opened, change what Claude Code does: run these tests without them.
+//!
+//! From packages/cli/test/claude-sdk-acceptance-1120.test.ts, and the suites that `adapter`, `consolidation`,
+//! `isolation`, `own_memory` and `windows` name.
 
-#![cfg(unix)]
-
+#[cfg(unix)]
+mod adapter;
+#[cfg(unix)]
 mod caps;
+#[cfg(unix)]
+mod consolidation;
+mod coordinator;
+#[cfg(unix)]
+mod engine;
+#[cfg(unix)]
 mod isolation;
+#[cfg(unix)]
 mod live;
+#[cfg(unix)]
 mod mcp;
 mod model;
+#[cfg(unix)]
 mod network;
+#[cfg(unix)]
+mod own_memory;
 mod people;
+#[cfg(unix)]
 mod permissions;
 mod place;
+#[cfg(unix)]
 mod sandbox;
+#[cfg(unix)]
 mod session;
+#[cfg(unix)]
 mod settings;
+mod windows;

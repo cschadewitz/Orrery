@@ -1,7 +1,7 @@
 //! A local endpoint that plays the model for a real Claude Code, so the suites need no account or key.
 //! From packages/cli/test/claude-model-stand-in.ts.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::rc::Rc;
 use std::time::Duration;
@@ -25,8 +25,15 @@ use tokio::net::TcpListener;
 pub struct Model {
     /// Every request of the session itself. Claude Code's side requests (titles, summaries) carry no tools.
     pub requests: RefCell<Vec<Value>>,
-    messages: std::cell::Cell<usize>,
+    /// The one tool call for a prompt that names none itself.
+    pub calls: RefCell<Option<Calls>>,
+    /// The input tokens a call reports when its prompt says nothing about them; 1 when unset.
+    pub tokens: Cell<Option<u64>>,
+    messages: Cell<usize>,
 }
+
+/// The tool call that a prompt gets, as `{ name, input }`.
+pub type Calls = Rc<dyn Fn(&str) -> Option<Value>>;
 
 /// The prompt that has the model call this tool.
 pub fn call(name: &str, input: Value) -> String {
@@ -42,13 +49,14 @@ pub fn bash(command: &str) -> String {
     call("Bash", json!({ "command": command, "description": "m" }))
 }
 
-/// The last tool call written after `mark` in the text.
+/// The last tool call written after `mark` in the text. Claude Code can quote a prompt back, escaped, in its
+/// own text, which does not parse.
 fn wanted(text: &str, mark: &str) -> Option<Value> {
-    let written = text.lines().rev().find_map(|line| {
+    text.lines().rev().find_map(|line| {
         let (_, after) = line.split_once(mark)?;
-        after.starts_with('{').then(|| &after[..=after.rfind('}').unwrap()])
-    })?;
-    Some(parse(written).expect("a call in JSON"))
+        let end = after.rfind('}')?;
+        after.starts_with('{').then(|| parse(&after[..=end]).ok()).flatten()
+    })
 }
 
 fn blocks(message: &Value) -> Vec<Value> {
@@ -108,16 +116,38 @@ impl Model {
         if main {
             self.requests.borrow_mut().push(body.clone());
         }
-        let wanted = wanted(&text, "LOOP:")
-            .or_else(|| wanted(&text, "CALL:").filter(|_| result.is_none()))
-            .filter(|_| main);
+        let answered = || {
+            messages
+                .iter()
+                .flat_map(blocks)
+                .any(|block| block["type"] == "tool_result")
+        };
+        let first = || {
+            let calls = self.calls.borrow().clone().filter(|_| !answered());
+            wanted(&text, "CALL:").or_else(|| calls.and_then(|calls| calls(&text)))
+        };
+        let wanted = match (main, &result) {
+            (false, _) => None,
+            (true, None) => wanted(&text, "LOOP:").or_else(first),
+            (true, Some(_)) => wanted(&text, "LOOP:"),
+        };
         self.messages.set(self.messages.get() + 1);
         let slow = main && result.is_none() && regexp!(r"\bSLOW\b").test(&text);
-        let answer = self.message(&body["model"], tokens(&text), wanted, result);
+        let answer = self.message(&body["model"], self.tokens(&text), wanted, result);
         if slow {
             tokio::time::sleep(Duration::from_secs(60)).await;
         }
         response("text/event-stream", answer)
+    }
+
+    /// `TOKENS:<n>` reports that many input tokens a call, so each call has a price (#1138).
+    fn tokens(&self, text: &str) -> u64 {
+        let digits = text.split_once("TOKENS:").map(|(_, after)| {
+            let digits = after.chars().take_while(char::is_ascii_digit);
+            digits.collect::<String>()
+        });
+        let said = digits.and_then(|digits| digits.parse().ok());
+        said.or(self.tokens.get()).unwrap_or(1)
     }
 
     /// One message, as the events of a stream.
@@ -171,15 +201,6 @@ impl Model {
         });
         written.collect()
     }
-}
-
-/// `TOKENS:<n>` reports that many input tokens a call, so each call has a price (#1138).
-fn tokens(text: &str) -> u64 {
-    let Some((_, after)) = text.split_once("TOKENS:") else {
-        return 1;
-    };
-    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(1)
 }
 
 type Answer = Rc<dyn Fn(Request<Incoming>) -> orrery_base::LocalBoxFuture<'static, Response<Full<Bytes>>>>;

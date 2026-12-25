@@ -3,17 +3,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use async_trait::async_trait;
-use orrery_base::{AbortSignal, Result, json};
+use orrery_base::json;
 use orrery_contracts::acp::{PermissionOptionKind, StopReason};
-use orrery_contracts::agents::local_mcp::{
-    LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult,
-};
 use orrery_js::json::{Value, to_value};
 use orrery_js::regexp;
 use orrery_model::HookTelemetryDecision;
 use pretty_assertions::assert_eq;
 
+use crate::coordinator::{Coordinator, LIST_RUNS, RUNS, offered_nothing_else};
 use crate::model::{bash, call};
 use crate::people::Person;
 use crate::place::{Updates, close, never_says, prompt, real, real_with, says};
@@ -75,74 +72,21 @@ fn runs_a_read_in_the_workspace_and_denies_bash_grep_and_a_read_outside_it_and_t
     });
 }
 
-struct Coordinator {
-    info: LocalMcpServerInfo,
-    tools: Vec<LocalMcpTool>,
-    calls: RefCell<Vec<String>>,
-}
-
-#[async_trait(?Send)]
-impl LocalMcpServer for Coordinator {
-    fn name(&self) -> &str {
-        &self.info.name
-    }
-    fn server_info(&self) -> &LocalMcpServerInfo {
-        &self.info
-    }
-    fn tools(&self) -> &[LocalMcpTool] {
-        &self.tools
-    }
-    async fn call(
-        &self,
-        tool: &str,
-        _args: Value,
-        _signal: AbortSignal,
-        _context: LocalMcpCallContext,
-    ) -> Result<LocalMcpToolResult> {
-        self.calls.borrow_mut().push(tool.to_owned());
-        Ok(LocalMcpToolResult::text("orrery-2428-run"))
-    }
-}
-
 /// The coordinator's host session (#1904, #2428). A Claude Code that loads a built-in plugin or tool Orrery
 /// does not switch off is stopped on its first turn (#2401), so this fails when a new pin has one.
 #[test]
 fn opens_the_coordinators_tool_only_session_with_only_orrerys_tools_and_no_plugin_and_bash_refused() {
     real_with(&["coordinator"], async |p| {
-        let schema = json!({ "type": "object", "properties": {} });
-        let server = Rc::new(Coordinator {
-            info: LocalMcpServerInfo {
-                name: "orrery-coordinator".to_owned(),
-                version: "0.1.0".to_owned(),
-            },
-            tools: vec![LocalMcpTool {
-                name: "list_runs".to_owned(),
-                description: "Lists runs.".to_owned(),
-                input_schema: schema.as_object().unwrap().clone(),
-            }],
-            calls: RefCell::default(),
-        });
-        let mut options = p.options(json!({ "permissions": { "default": "deny", "rules": [] } }));
-        options.own_tools_none = true;
-        options.local_mcp_servers = Some(vec![server.clone()]);
-        let session = p.open(options).await;
+        let server = Coordinator::new();
+        let options = p.options(json!({ "permissions": { "default": "deny", "rules": [] } }));
+        let session = p.open(server.alone(options)).await;
         assert!(session.own_tools_none());
         let updates = Updates::of(&session);
-        let tool = "mcp__orrery-coordinator__list_runs";
-        assert_eq!(
-            prompt(&session, &call(tool, json!({}))).await.stop_reason,
-            StopReason::EndTurn
-        );
+        let turn = prompt(&session, &call(LIST_RUNS, json!({}))).await;
+        assert_eq!(turn.stop_reason, StopReason::EndTurn);
         assert_eq!(*server.calls.borrow(), ["list_runs"]);
-        says(&updates.text(), "orrery-2428-run");
-        // Claude Code also sends the model an inert entry of its own ("never call this tool"), which it does
-        // not list among the session's tools and has nothing behind.
-        for request in p.model.requests.borrow().iter() {
-            let tools = request["tools"].as_array().unwrap().iter();
-            let mut names: Vec<_> = tools.map(|tool| tool["name"].as_str().unwrap()).collect();
-            names.retain(|name| *name != "DeferredToolPlaceholder");
-            assert_eq!(names, [tool]);
-        }
+        says(&updates.text(), RUNS);
+        offered_nothing_else(p);
         prompt(
             &session,
             &bash(&format!("echo x > {}", p.at("workspace/tool-only.txt"))),

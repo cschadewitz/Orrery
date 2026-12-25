@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{OrreryError, Result, Subscription, json};
+use orrery_base::{OrreryError, Promise, Result, Subscription, json};
 use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_contracts::agents::{
     AgentSession, OpenSession, OpenSessionOptions, PromptOptions, SessionUpdateEvent, TurnResult,
@@ -21,14 +21,15 @@ use orrery_testkit::{Lines, TempWorkspace, local};
 
 use super::model::Model;
 
-const CLAUDE: &str = "ORRERY_CLAUDE_SDK_CLAUDE";
+pub const CLAUDE: &str = "ORRERY_CLAUDE_SDK_CLAUDE";
 
 /// The whole of a test, a slow machine included.
 const TEST: Duration = Duration::from_secs(180);
 
 pub struct Place {
     pub dir: TempWorkspace,
-    pub claude: String,
+    /// What the test's variable names: the Claude Code, or the adapter that brings its own.
+    pub program: String,
     pub model: Rc<Model>,
     url: String,
 }
@@ -40,10 +41,15 @@ pub fn real(test: impl AsyncFnOnce(&Place)) {
 
 /// The same, with these features on.
 pub fn real_with(features: &[&str], test: impl AsyncFnOnce(&Place)) {
-    let Some(claude) = std::env::var(CLAUDE).ok().filter(|named| !named.is_empty()) else {
+    on(CLAUDE, features, test);
+}
+
+/// Runs a test on the program that this variable names, or says that it was not run.
+pub fn on(variable: &str, features: &[&str], test: impl AsyncFnOnce(&Place)) {
+    let Some(program) = std::env::var(variable).ok().filter(|named| !named.is_empty()) else {
         let required = std::env::var_os("ORRERY_REQUIRE_INSTALLED_AGENTS").is_some();
-        assert!(!required, "{CLAUDE} names no program");
-        eprintln!("not run: {CLAUDE} names no program");
+        assert!(!required, "{variable} names no program");
+        eprintln!("not run: {variable} names no program");
         return;
     };
     local(async {
@@ -51,7 +57,7 @@ pub fn real_with(features: &[&str], test: impl AsyncFnOnce(&Place)) {
         let model = Rc::new(Model::default());
         let place = Place {
             dir: TempWorkspace::new(),
-            claude,
+            program,
             url: model.serve().await,
             model,
         };
@@ -136,15 +142,19 @@ impl Place {
         })
     }
 
-    /// The agent, with `more` over it.
-    pub fn agent(&self, more: Value) -> AgentSpec {
+    /// How the agent is configured, with `more` over it.
+    pub fn spec(&self, more: Value) -> Value {
         let spec = json!({
             "id": "claude",
             "driver": "claude-agent-sdk",
-            "command": self.claude,
+            "command": self.program,
             "env": self.env("claude-config"),
         });
-        agent(&with(spec, more))
+        with(spec, more)
+    }
+
+    pub fn agent(&self, more: Value) -> AgentSpec {
+        agent(&self.spec(more))
     }
 
     /// A session of the agent, with `more` over it, in the workspace.
@@ -216,6 +226,21 @@ pub async fn prompt(session: &Rc<dyn AgentSession>, text: &str) -> TurnResult {
         .prompt(text.into(), PromptOptions::default())
         .await
         .expect("a turn")
+}
+
+/// Starts a turn that the model does not answer, and waits until it has been asked.
+pub async fn slow_turn(p: &Place, session: &Rc<dyn AgentSession>) -> Promise<Result<TurnResult>> {
+    let before = p.model.count();
+    let session = session.clone();
+    let turn = Promise::spawn(async move { session.prompt("SLOW".into(), PromptOptions::default()).await });
+    let asked = async {
+        while p.model.count() == before {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let asked = tokio::time::timeout(Duration::from_secs(30), asked).await;
+    asked.expect("a request of the turn");
+    turn
 }
 
 pub async fn refusal(session: &Rc<dyn AgentSession>, text: &str) -> OrreryError {

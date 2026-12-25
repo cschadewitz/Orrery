@@ -5,10 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, Promise, Result, json};
-use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_control::control::{AnswerCall, ControlModel, ControlModelOptions};
 use orrery_core::template::TemplateRegistry;
-use orrery_core::workflow::{WorkflowRegistry, parse_workflow};
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_js::json::{Value, stringify, to_value};
 use orrery_model::elicitation::{ElicitationAnswer, encode_elicitation_answer};
@@ -18,12 +16,11 @@ use orrery_protocol::{InputsAnswerParams, InputsListParams, OpenInputView};
 use orrery_reads::ReadModel;
 use orrery_run::live_input::{LiveAnswerAuthority, LiveDecisionTarget, LiveExecution, LiveHumanInput};
 use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
-use orrery_run::workspace::LocalWorkspaceProvider;
-use orrery_store::memory_stores;
 use pretty_assertions::assert_eq;
 
+use crate::engine::engine;
 use crate::model::{bash, call};
-use crate::place::{Place, local_host, real, says, sessions};
+use crate::place::{Place, real, says};
 
 /// `{ port, executionSignal }`: live input without the daemon's checks around it.
 struct Live(Rc<LiveHumanInput>);
@@ -62,7 +59,6 @@ struct Waiting {
 impl Waiting {
     /// Starts a run whose prompt is `text`, and waits until it asks.
     async fn on(p: &Place, text: &str) -> Waiting {
-        let mut workflows = WorkflowRegistry::default();
         let text = stringify(&Value::from(text));
         let workflow = format!(
             "
@@ -76,22 +72,10 @@ nodes:
 edges: [{{from: s, to: work}}, {{from: work, to: end}}]
 "
         );
-        workflows.register(parse_workflow(&workflow, "<inline>").unwrap());
-        let agents = AgentRegistry::new(orrery_base::system_clock());
-        agents.add_host(local_host()).unwrap();
-        agents.add_agent(p.agent(json!({}))).unwrap();
-        std::fs::create_dir(p.dir.join("runs")).unwrap();
         let live = Rc::new(Live(Rc::new(LiveHumanInput::new("boot").unwrap())));
         let orchestrator = Orchestrator::new(OrchestratorOptions {
-            workspace_provider: Some(Rc::new(LocalWorkspaceProvider::new(p.at("runs")))),
             live_input: Some(live.clone()),
-            ..OrchestratorOptions::new(
-                memory_stores(None),
-                Rc::new(agents),
-                Rc::new(workflows),
-                Rc::new(TemplateRegistry::default()),
-                Rc::new(sessions(&p.at("orrery"))),
-            )
+            ..engine(p, p.agent(json!({})), &workflow, TemplateRegistry::default())
         });
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
         let start = StartRunOptions {
