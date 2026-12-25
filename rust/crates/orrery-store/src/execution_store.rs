@@ -7,15 +7,25 @@ use std::rc::Rc;
 
 use aho_corasick::{AhoCorasick, MatchKind};
 use async_trait::async_trait;
+use futures_util::future::try_join_all;
 use indexmap::{IndexMap, IndexSet};
-use orrery_base::{AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work};
-use orrery_js::{json as js, number, string};
+use orrery_base::{
+    AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, Work, finish, node_path,
+};
+use orrery_js::{json as js, number, string, uri};
 use orrery_model::OrreryEventInput;
-use orrery_sys::crypto;
+use orrery_sys::fs::{self, OpenFlags};
+use orrery_sys::protected_file::{
+    observe_private_reads, private_json_names, read_private_json, read_private_json_batch, validate_private_json,
+    write_private_json,
+};
+use orrery_sys::{SysResultExt as _, crypto};
+use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
-use crate::generated::execution_store::Overlay;
+use crate::generated::execution_store::{Overlay, Payload};
 use crate::generated::{ExecutionInputs, ExecutionSensitivity};
+use crate::pending::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[async_trait(?Send)]
@@ -124,9 +134,7 @@ fn is_retry_snapshot_ref(text: &str) -> bool {
     groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12]) && groups.iter().all(hex)
 }
 
-pub fn unavailable() -> OrreryError {
-    OrreryError::new(ErrorCode::RunState, "protected execution record is missing or invalid")
-}
+pub use orrery_sys::protected_file::protected_record_invalid as unavailable;
 
 fn observation_limit() -> OrreryError {
     OrreryError::new(
@@ -437,6 +445,230 @@ impl ExecutionObserver for InMemoryExecutionStore {
                 Box::pin(async move { result })
             },
             Some(assert),
+        ))
+    }
+}
+
+// -------------------------------------------------------------------- on files
+
+/// One encrypted file for each record, under `private-execution/`.
+#[derive(Clone)]
+pub struct FileExecutionStore {
+    dir: Rc<str>,
+}
+
+impl FileExecutionStore {
+    pub fn new(store_dir: &str) -> Self {
+        FileExecutionStore {
+            dir: node_path::join(&[store_dir, "private-execution"]).into(),
+        }
+    }
+
+    async fn write(&self, name: &str, record: &impl Serialize) -> Result<()> {
+        match write_private_json(&self.dir, name, record).await? {
+            true => Ok(()),
+            false => Err(unavailable()),
+        }
+    }
+
+    async fn overlays(&self, run_id: &str) -> Result<Vec<Overlay>> {
+        let prefix = format!("{}.sensitivity.", uri::encode_component(run_id));
+        let names = private_json_names(&self.dir, &prefix).await?;
+        let read = async |name: &String| {
+            let raw = read_private_json(&self.dir, name).await?.ok_or_else(unavailable)?;
+            let own: Overlay = parse(raw).map_err(|_| unavailable())?;
+            let expected = format!("{prefix}{}.json", uri::encode_component(&own.r#ref));
+            if own.run_id == run_id && *name == expected {
+                Ok(own)
+            } else {
+                Err(unavailable())
+            }
+        };
+        try_join_all(names.iter().map(read)).await
+    }
+
+    async fn inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        let name = format!("{}.inputs.json", uri::encode_component(run_id));
+        let raw = read_private_json(&self.dir, &name).await?;
+        let overlays = self.overlays(run_id).await?;
+        let Some(raw) = raw else {
+            return if overlays.is_empty() {
+                Ok(None)
+            } else {
+                Err(unavailable())
+            };
+        };
+        let inputs: ExecutionInputs = parse(raw).map_err(|_| unavailable())?;
+        if inputs.run_id != run_id {
+            return Err(unavailable());
+        }
+        Ok(Some(merge_sensitivity(inputs, overlays)))
+    }
+
+    async fn replay(&self, requested: &[ExecutionPayloadReference], records: Vec<Json>) -> Result<Vec<Json>> {
+        let records = records.into_iter().zip(requested).map(|(raw, own)| {
+            let record: Payload = parse(raw).map_err(|_| unavailable())?;
+            if record.run_id == own.run_id && record.r#type == own.r#type {
+                Ok(record)
+            } else {
+                Err(unavailable())
+            }
+        });
+        let records = records.collect::<Result<Vec<_>>>()?;
+        // Read after the payloads, so an overlay removed while replay is being loaded cannot be
+        // vouched for by an earlier input snapshot. This state lives only for this call.
+        let runs = IndexSet::<&str>::from_iter(records.iter().map(|record| record.run_id.as_str()));
+        let read = async |run_id: &str| {
+            let inputs = self.inputs(run_id).await?.ok_or_else(unavailable)?;
+            Ok::<_, OrreryError>(inputs.sensitivity_refs.unwrap_or_default())
+        };
+        let refs = try_join_all(runs.iter().map(|run_id| read(run_id))).await?;
+        let vouched = |record: &Payload| {
+            let current = runs.get_index_of(record.run_id.as_str()).and_then(|at| refs.get(at));
+            current.is_some_and(|current| {
+                record
+                    .sensitivity_refs
+                    .iter()
+                    .all(|expected| current.contains(expected))
+            })
+        };
+        if !records.iter().all(vouched) {
+            return Err(unavailable());
+        }
+        Ok(records
+            .into_iter()
+            .map(|record| Json::Object(record.payload.into_iter().collect()))
+            .collect())
+    }
+}
+
+#[async_trait(?Send)]
+impl ExecutionStore for FileExecutionStore {
+    fn observer(&self) -> Option<&dyn ExecutionObserver> {
+        Some(self)
+    }
+
+    fn retry_snapshots(&self) -> Option<&dyn RetrySnapshots> {
+        Some(self)
+    }
+
+    async fn get_generation(&self, id: &str) -> Result<Option<Json>> {
+        read_private_json(&self.dir, &generation_name(id)).await
+    }
+
+    async fn put_generation(&self, id: &str, snapshot: Json) -> Result<()> {
+        self.write(&generation_name(id), &snapshot).await
+    }
+
+    async fn get_inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        self.inputs(run_id).await
+    }
+
+    async fn put_inputs(&self, inputs: ExecutionInputs) -> Result<()> {
+        let name = format!("{}.inputs.json", uri::encode_component(&inputs.run_id));
+        self.write(&name, &inputs).await
+    }
+
+    async fn add_sensitivity(&self, run_id: &str, sensitivity: ExecutionSensitivity) -> Result<()> {
+        let (store, run_id) = (self.clone(), run_id.to_owned());
+        finish(async move {
+            store.inputs(&run_id).await?.ok_or_else(unavailable)?;
+            let r#ref = crypto::random_uuid();
+            let name = format!("{}.sensitivity.{}.json", uri::encode_component(&run_id), r#ref);
+            let overlay = Overlay {
+                sensitive_names: sensitivity.sensitive_names,
+                secrets: sensitivity.secrets,
+                run_id,
+                r#ref,
+            };
+            store.write(&name, &overlay).await
+        })
+        .await
+    }
+
+    async fn get_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<Json> {
+        let reference = ExecutionPayloadReference {
+            run_id: run_id.to_owned(),
+            r#ref: r#ref.to_owned(),
+            r#type: r#type.to_owned(),
+        };
+        self.get_payloads(vec![reference]).await?.pop().ok_or_else(unavailable)
+    }
+
+    /// Only multi-record replay shares an entry key; empty and single-record reads keep their
+    /// fresh-read path.
+    async fn get_payloads(&self, references: Vec<ExecutionPayloadReference>) -> Result<Vec<Json>> {
+        let names: Vec<_> = references.iter().map(|own| payload_name(&own.r#ref)).collect();
+        let validate = async |records| self.replay(&references, records).await;
+        if names.len() > 1 {
+            return read_private_json_batch(&self.dir, &names, validate).await;
+        }
+        let read = async || try_join_all(names.iter().map(|name| read_private_json(&self.dir, name))).await;
+        validate_private_json(read, validate).await
+    }
+
+    async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()> {
+        let (store, name) = (self.clone(), payload_name(r#ref));
+        finish(async move {
+            let inputs = store.inputs(&input.run_id).await?.ok_or_else(unavailable)?;
+            let mut record = js::to_value(&input);
+            if let Json::Object(record) = &mut record {
+                let refs = inputs.sensitivity_refs.unwrap_or_default();
+                record.insert("sensitivityRefs".into(), refs.into());
+            }
+            store.write(&name, &record).await
+        })
+        .await
+    }
+}
+
+fn generation_name(id: &str) -> String {
+    format!("{}.generation.json", uri::encode_component(id))
+}
+
+fn payload_name(r#ref: &str) -> String {
+    format!("{}.payload.json", uri::encode_component(r#ref))
+}
+
+#[async_trait(?Send)]
+impl RetrySnapshots for FileExecutionStore {
+    async fn remove_retry_snapshot(&self, r#ref: &str) -> Result<bool> {
+        if !is_retry_snapshot_ref(r#ref) {
+            return Err(unavailable());
+        }
+        let dir = self.dir.clone().to_string();
+        let file = node_path::join(&[&dir, &format!("admission-retry-{}.generation.json", r#ref)]);
+        fs::blocking(move || {
+            if fs::sync::unlink(&file)
+                .unless("ENOENT")
+                .map_err(|_| unavailable())?
+                .is_none()
+            {
+                return Ok(false);
+            }
+            // The removal is durable before the caller reports it (directory entry synced).
+            if cfg!(not(windows)) {
+                fs::sync::open(&dir, OpenFlags::R)?.sync()?;
+            }
+            Ok(true)
+        })
+        .await
+    }
+}
+
+#[async_trait(?Send)]
+impl ExecutionObserver for FileExecutionStore {
+    async fn observe(&self, work: Work<'_>, limits: ExecutionObserveLimits) -> Result<ExecutionObservation> {
+        let max_records = usize::try_from(limits.max_records).map_err(|_| observation_limit())?;
+        let ((), reads) = observe_private_reads(max_records, async || work().await).await?;
+        let reads = Rc::new(reads);
+        let assert = reads.clone();
+        Ok(ExecutionObservation::new(
+            move || {
+                let reads = reads.clone();
+                Box::pin(async move { reads.verify_unchanged().await })
+            },
+            Some(Rc::new(move || assert.assert_unchanged())),
         ))
     }
 }

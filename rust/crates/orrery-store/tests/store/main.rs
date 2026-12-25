@@ -19,3 +19,4 @@ mod private_observation;
 mod redaction;
 mod stores;
 mod support;
+mod workflow_store;

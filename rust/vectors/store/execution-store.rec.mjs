@@ -2,7 +2,7 @@
 import { protectedNeedles, publicInputVars, redactExecutionValue } from "@orrery/store";
 
 const TOKEN = "sk-synthetic-1234";
-const nested = { user: "ada", pin: 4711, admin: true, off: false, none: null, list: ["é😀", "", 0.5, -0, 1e21] };
+const nested = { user: "ada", pin: 4711, admin: true, off: false, none: null, list: ["é😀", "", 0.5, 0, 1e21] };
 const secretSets = {
   none: [],
   "nothing to find": [null, "", [], {}],

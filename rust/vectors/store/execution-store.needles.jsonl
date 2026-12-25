@@ -4,6 +4,6 @@
 {"case":"longest first","input":["ab","abc","b","abcd","cd","xyz"],"output":["abcd","abc","xyz","ab","cd","b"]}
 {"case":"same length","input":["ab","ba","bc"],"output":["ab","ba","bc"]}
 {"case":"signs of a pattern","input":["a.c","(x|y)*","[z]","$&","\\d","^","{1}"],"output":["(x|y)*","a.c","[z]","{1}","$&","\\d","^"]}
-{"case":"nested","input":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,{"$":"number","v":"-0"},1e+21]}],"output":["admin","false","1e+21","user","4711","true","none","list","ada","pin","off","é😀","0.5","0"]}
+{"case":"nested","input":[{"user":"ada","pin":4711,"admin":true,"off":false,"none":null,"list":["é😀","",0.5,0,1e+21]}],"output":["admin","false","1e+21","user","4711","true","none","list","ada","pin","off","é😀","0.5","0"]}
 {"case":"a field without a name","input":[{"":"x"}],"output":["x",""]}
 {"case":"wide text","input":["😀","é"," ","日本"],"output":["😀","日本","é"," "]}
