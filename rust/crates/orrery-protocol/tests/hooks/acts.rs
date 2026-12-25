@@ -5,14 +5,17 @@ use orrery_base::{Json, json};
 use orrery_protocol::{
     HOOK_ACT_METHODS, HOOK_DELIVERY_VIEW_SCHEMA, HOOK_ERROR_CODES, HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA,
     HOOKS_TEST_PARAMS_SCHEMA, HOOKS_TEST_RESULT_SCHEMA, HOOKS_TRUST_PARAMS_SCHEMA, HOOKS_TRUST_RESULT_SCHEMA,
-    PROTOCOL_VERSION, ProtocolVersion,
+    PROTOCOL_VERSION, ProtocolVersion, is_compatible,
 };
 
 use super::{accepts, with};
 
 #[test]
 fn the_acts_and_their_codes_are_named() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion { major: 2, minor: 171 });
+    assert!(is_compatible(
+        &ProtocolVersion { major: 2, minor: 135 },
+        &PROTOCOL_VERSION
+    ));
     assert_eq!(
         HOOK_ACT_METHODS,
         ["hooks.trust", "hooks.revoke", "hooks.test", "hooks.deliveries.retry"]

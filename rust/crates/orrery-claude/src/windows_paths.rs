@@ -13,12 +13,13 @@ use std::collections::HashSet;
 
 use orrery_base::node_path::win32;
 
-/// The share (`\\server\share\`) a path is on, lower-cased, or `None` for a path on none.
+/// The share (`\\server\share\`) a path is on, lower-cased, or `None` for a path on none. Only a device path can
+/// end without the last backslash, which `normalize` gives every share.
 fn share_of(path: &str) -> Option<String> {
     let path = win32::normalize(path);
     let (server, rest) = path.strip_prefix(r"\\")?.split_once('\\')?;
-    let share = rest.split('\\').next()?;
-    (!server.is_empty() && !share.is_empty()).then(|| format!(r"\\{server}\{share}\").to_lowercase())
+    let share = rest.split_inclusive('\\').next()?;
+    (!server.is_empty() && share != r"\").then(|| format!(r"\\{server}\{share}").to_lowercase())
 }
 
 /// The shares the session's directories are on, as written and as Windows resolves them.

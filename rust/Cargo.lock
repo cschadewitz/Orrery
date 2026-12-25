@@ -1500,6 +1500,7 @@ dependencies = [
  "orrery-mcp",
  "orrery-memory",
  "orrery-model",
+ "orrery-peers",
  "orrery-plan",
  "orrery-protocol",
  "orrery-reads",
@@ -1844,6 +1845,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
@@ -1969,6 +1971,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-store-format",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -2020,6 +2023,7 @@ name = "orrery-server"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64",
  "bytes",
  "futures-util",
  "http",

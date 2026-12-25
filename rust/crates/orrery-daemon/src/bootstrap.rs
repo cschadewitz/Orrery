@@ -30,6 +30,7 @@ use orrery_hooks::lifecycle::{
     ObserverFailure,
 };
 use orrery_js::json::{from_value, to_value};
+use orrery_memory::{memory_consolidate_executor, memory_evidence_executor};
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryLimits};
 use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
 use orrery_plan::{AdmissionStore, FileAdmissionStore, PlanDefaults, PlanService, PlanServiceOptions};
@@ -140,6 +141,11 @@ pub async fn bootstrap_on(
     let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
     let executors = Rc::new(builtin_executors());
     orrery_plan::executors::register(&executors);
+    // Unbound until a daemon with project memory binds them (`bind_memory_consolidation`): they refuse to
+    // run, but a workflow naming them validates everywhere. So are the feedback triggers' after them.
+    executors
+        .register(memory_evidence_executor(None))
+        .register(memory_consolidate_executor(None, None));
     register_feedback_nodes(&executors);
     let inputs = workspace_inputs(&config, &config_dir);
     let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;

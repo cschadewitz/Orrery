@@ -112,13 +112,15 @@ async function rich() {
     templates: new TemplateRegistry(),
     logger: silentLogger,
   });
-  const at = (runId) => async (type, payload, tick = STEP_MS) => {
-    clock.advance(tick);
-    // A log holds what the schema takes: a mistake here must not become a vector.
-    const parsed = OrreryEventSchema.parse({ type, runId, payload, id: "evt", seq: 0, at: clock.isoNow() });
-    for (const key of Object.keys(payload)) if (!(key in parsed.payload)) throw new Error(`${type} has no ${key}`);
-    return stores.events.append({ type, runId, payload });
-  };
+  const at =
+    (runId) =>
+    async (type, payload, tick = STEP_MS) => {
+      clock.advance(tick);
+      // A log holds what the schema takes: a mistake here must not become a vector.
+      const parsed = OrreryEventSchema.parse({ type, runId, payload, id: "evt", seq: 0, at: clock.isoNow() });
+      for (const key of Object.keys(payload)) if (!(key in parsed.payload)) throw new Error(`${type} has no ${key}`);
+      return stores.events.append({ type, runId, payload });
+    };
   const workspace = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" };
   const actor = (principalId, via) => ({ principalId, credentialId: "cred-1", ...(via ? { via } : {}) });
   const created = (rest) => ({ workflowId: "sdlc", workflowVersion: "2", workspace, vars: {}, ...rest });
@@ -145,7 +147,11 @@ async function rich() {
       actor: actor("casey", { coordinator: THREAD, action: ACTION, mandate: "m-1" }),
       vars: { b: 1, 10: "ten", 2: "two", nested: { x: [1.5, null, true] } },
       workflowStored: true,
-      origin: { workspaceId: WORKSPACE, runId: "run_01KJMA0GK8HVB3X8PE9ZS8WZSJ", stepRunId: "step_01KJMA0GK8HVB3X8PE9ZS8WZSK" },
+      origin: {
+        workspaceId: WORKSPACE,
+        runId: "run_01KJMA0GK8HVB3X8PE9ZS8WZSJ",
+        stepRunId: "step_01KJMA0GK8HVB3X8PE9ZS8WZSK",
+      },
       coordinator: { workspaceId: WORKSPACE, threadId: THREAD, actionId: ACTION, attribution: "verified" },
       checkpoint: {
         runId: "run-source",
@@ -220,7 +226,11 @@ async function rich() {
   const child = at("run-child");
   await child(
     "run.created",
-    created({ workflowId: "sdlc::again", parentRunId: "run-full", actor: actor("casey", { hook: "daemon/notify", delivery: "hd_01KJMA0GK8HVB3X8PE9ZS8WZSM" }) }),
+    created({
+      workflowId: "sdlc::again",
+      parentRunId: "run-full",
+      actor: actor("casey", { hook: "daemon/notify", delivery: "hd_01KJMA0GK8HVB3X8PE9ZS8WZSM" }),
+    }),
   );
   await child("run.cancelled", { reason: "enough", actor: actor("robin") });
 
@@ -675,9 +685,9 @@ export default {
         inputs: (await Promise.all(runs.map((id) => stores.execution.getInputs(id)))).filter(Boolean),
         hosts: agents ? ["local", "build-box"].map((id) => agents.host(id).spec) : [],
         workflows: workflows?.list() ?? [],
-        stored: (
-          await Promise.all(["1", "2", "3"].map((version) => stores.workflows.get("sdlc", version)))
-        ).filter(Boolean),
+        stored: (await Promise.all(["1", "2", "3"].map((version) => stores.workflows.get("sdlc", version)))).filter(
+          Boolean,
+        ),
       };
     },
     cases: Object.keys(STORES).map((input) => ({ name: input, input })),

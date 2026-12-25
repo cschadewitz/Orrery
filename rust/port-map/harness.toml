@@ -288,9 +288,9 @@ note = "Runs against the TypeScript gate: no run reaches codex-exec-gate.ts, so 
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-1154.test.ts"
-state = "todo"
+state = "ported"
 blob = "302d5e6928b887b431d50ccdaa891ff7d3f1e144"
-note = "Ported but for the case with the orchestrator's own options, in rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs."
+rust = ["rust/crates/orrery-daemon/src/codex_app_server_factory/tests.rs"]
 
 [[test]]
 ts = "packages/cli/test/codex-app-server-factory-real-1154.test.ts"

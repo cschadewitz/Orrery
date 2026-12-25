@@ -18,8 +18,8 @@ pub use methods::{
 };
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, OperatorSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch,
-    start_daemon,
+    DaemonOptions, DashboardLan, OperatorSources, PeerPrincipalSource, PeersSource, ProxySocketOptions, RuntimeIdle,
+    TailnetIngressOptions, dispatch, start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;
 #[rustfmt::skip]

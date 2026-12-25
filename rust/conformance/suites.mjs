@@ -49,6 +49,8 @@ export const NOT_A_DAEMON = [
   "tools/test/server-native-files.test.js",
   // A configuration that names an MCP server's command.
   "packages/engine/test/config-generation.test.ts",
+  // The server it sets up runs a published release, and the machine beside it only runs commands.
+  "packages/cli/test/tailnet-setup-2448.test.ts",
   // The handover itself, with a stand-in for the Rust daemon.
   "packages/cli/test/rust-daemon-2519.test.ts",
 ];

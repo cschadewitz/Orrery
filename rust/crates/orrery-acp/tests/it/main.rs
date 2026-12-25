@@ -19,8 +19,11 @@ mod permission_lifetime;
 mod probing;
 mod providers;
 mod scripted_agent;
+#[cfg(unix)]
+mod secrets;
 mod secrets_336;
 mod session;
 mod stable_boundary;
 mod stdio_fallback;
 mod tool_only;
+mod unchecked_answers;
