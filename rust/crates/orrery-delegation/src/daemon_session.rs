@@ -343,9 +343,11 @@ pub async fn open_daemon_session(options: OpenDaemonSession) -> Result<Rc<dyn Ag
                 Ok(Rc::new(session) as Rc<dyn AgentSession>)
             }
             Err(error) => {
+                // Said before the transport closes, which would forget why it failed.
+                let refused = remote.fault(error);
                 remote.client.close();
                 let _ = remote.transport.close().await;
-                Err(remote.fault(error))
+                Err(refused)
             }
         }
     })

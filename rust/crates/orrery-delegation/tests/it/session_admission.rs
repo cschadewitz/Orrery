@@ -183,6 +183,52 @@ fn backs_out_and_waits_while_the_remote_is_being_enrolled() {
 }
 
 #[test]
+fn a_step_cancelled_while_the_remote_is_being_enrolled_lets_everything_else_run() {
+    local(async {
+        let (worker, parent) = (Worker::start(), Parent::new());
+        let gate = Gate::new(&parent, true, true);
+        let session = parent
+            .open_with(&worker, "remote-task", |options| {
+                options.enrollment = Some(gate.clone())
+            })
+            .await
+            .unwrap();
+        let (abort, options) = signalled(parent.turn("run_1"));
+        let running = prompt(&session, options);
+        until(|| gate.seen.borrow().len() >= 2).await;
+        abort.abort_default();
+        // Still looked at now and then, while other work goes on.
+        let looked = gate.seen.borrow().len();
+        until(|| gate.seen.borrow().len() >= looked + 3).await;
+        gate.enrolling.set(false);
+        assert!(running.await.unwrap().unwrap_err().is(ErrorCode::Cancelled));
+        assert!(worker.made_no_run());
+    });
+}
+
+#[test]
+fn a_settled_receipt_that_does_not_say_how_its_run_ended_is_never_replaced() {
+    local(async {
+        let (worker, parent) = (Worker::start(), Parent::new());
+        let session = parent.open(&worker, "remote-task").await;
+        session
+            .prompt("ignored".into(), for_turn(parent.turn("run_1")))
+            .await
+            .unwrap();
+        let settled = parent.receipt("run_1").unwrap();
+        assert_eq!(settled.state, State::Settled);
+        let without = DelegationReceipt {
+            outcome: None,
+            ..settled
+        };
+        parent.receipts().write(without).unwrap();
+        let again = session.prompt("ignored".into(), for_turn(parent.turn("run_1"))).await;
+        assert!(again.is_err());
+        worker.only_run();
+    });
+}
+
+#[test]
 fn refuses_and_leaves_no_receipt_when_the_remote_was_enrolled_again() {
     local(async {
         let (worker, parent) = (Worker::start(), Parent::new());

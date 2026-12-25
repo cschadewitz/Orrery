@@ -21,10 +21,11 @@ impl Bound {
         self.signal.as_ref().is_some_and(AbortSignal::aborted)
     }
 
-    /// Waits, or until the signal aborts.
+    /// Waits, or until the signal aborts. One that has already aborted does not cut the wait short, so a loop
+    /// that goes on after a cancel still lets everything else run.
     pub async fn sleep(&self, ms: i64) {
         let slept = sleep(ms);
-        match &self.signal {
+        match self.signal.as_ref().filter(|signal| !signal.aborted()) {
             Some(signal) => drop(signal.race(slept).await),
             None => slept.await,
         }

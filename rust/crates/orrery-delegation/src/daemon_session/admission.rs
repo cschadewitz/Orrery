@@ -255,7 +255,7 @@ impl Session {
             (State::Settled, _) => {
                 // The earlier run is verified ended without success, or verified never admitted.
                 let next = self.receipts.write(DelegationReceipt {
-                    previous: receipt.as_previous(),
+                    previous: Some(receipt.as_previous()?),
                     revision: receipt.revision,
                     instance: receipt.instance,
                     ..self.reservation(turn, receipt.generation + 1)
@@ -618,6 +618,9 @@ impl Session {
             let operation_id = answer.operation_id();
             let asked = json!({ "operationId": operation_id, "expectedScope": params["expectedScope"] });
             let found = remote.client.call(method, asked, remote.within(bound)).await?;
+            if found.is_null() {
+                return Err(OrreryError::plain(format!("{method} answered nothing")));
+            }
             if found["state"] == "resolved" {
                 // The retained result carries no operation id; the receipt's is the same operation.
                 let mut result = JsonObject::new();

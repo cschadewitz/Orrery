@@ -622,6 +622,8 @@ impl DelegationTransport for Tunnel {
 
     async fn close(&self) -> Result<()> {
         self.closed.set(true);
+        // A closed tunnel no longer says why it failed.
+        self.refused.set(None);
         Ok(())
     }
 }

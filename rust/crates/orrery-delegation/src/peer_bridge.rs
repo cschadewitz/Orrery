@@ -132,6 +132,11 @@ pub fn bridged_original(idempotency_key: &str) -> Option<&str> {
         .filter(|original| !original.starts_with(REFUSED))
 }
 
+/// A role that is not empty: an empty one is left out of what crosses the bridge.
+fn named(role: Option<String>) -> Option<String> {
+    role.filter(|role| !role.is_empty())
+}
+
 /// The key a forwarded copy is admitted under: the original's id, so a repeat is a replay.
 pub fn bridged_idempotency_key(message_id: &str) -> String {
     format!("{BRIDGE_KEY_PREFIX}{message_id}")
@@ -200,7 +205,7 @@ pub(crate) fn wire_participant(participant: PeerParticipant) -> PeerBridgePartic
         scope_id: participant.scope_id,
         generation: participant.generation,
         label: participant.label,
-        role: participant.role,
+        role: named(participant.role),
         groups: participant.groups,
         can: participant.can,
         state: participant.state,
@@ -241,7 +246,7 @@ impl PeerBridgeEnd for LocalPeerBridgeEnd {
                 scope: self.scope.clone(),
                 binding: PeerBinding::Step(self.binding.clone()),
                 groups: vec![self.group.clone()],
-                role: of.role,
+                role: named(of.role),
                 label: of.label,
                 owner_principal_id: self.owner_principal_id.clone(),
                 attempt: PeerAttempt {
@@ -369,7 +374,8 @@ impl PeerBridgeEnd for LocalPeerBridgeEnd {
                 {
                     continue;
                 }
-                if let Some(original) = bridged_original(&envelope.idempotency_key) {
+                let original = bridged_original(&envelope.idempotency_key);
+                if let Some(original) = original.filter(|original| !original.is_empty()) {
                     pairs.push((envelope.message_id.clone(), original.to_owned()));
                 }
             }
@@ -573,7 +579,7 @@ impl Inner {
             let of = PeersBridgeMirrorParamsOf {
                 participant_id: participant.participant_id.clone(),
                 label: participant.label.clone(),
-                role: participant.role.clone(),
+                role: named(participant.role.clone()),
                 can: participant.can.clone(),
             };
             let to = self.end(from.other());
