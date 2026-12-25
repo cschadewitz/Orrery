@@ -3,6 +3,7 @@
 //!
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
+pub mod claims;
 mod logger;
 mod workspace;
 
@@ -91,6 +92,3 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }
-//! Piece: LEAD. See rust/PORTING.md.
-
-pub mod claims;
