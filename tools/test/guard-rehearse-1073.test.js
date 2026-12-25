@@ -1,7 +1,7 @@
 /**
  * The rehearsal guard-receipts.yml makes before it signs (#1073): the same edit the proposal
  * makes, on unsigned receipts, so what a required check would refuse fails first. Also how the
- * recording pull request is opened, and what the release gate refuses and reports.
+ * recording pull request is opened, and what the release report refuses and reports.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -121,7 +121,12 @@ describe("the receipts workflow", () => {
   });
 
   it("leaves opening the pull request to the main-only workflow that holds the App's key", () => {
-    expect(jobs.propose.permissions).toEqual({ contents: "write", actions: "write" });
+    expect(jobs.propose.permissions).toEqual({ contents: "write" });
+    // Requested by a later job, so the proposal's own result is final when the opener reads it.
+    expect(jobs.request.needs).toEqual(["propose"]);
+    expect(jobs.request.permissions).toEqual({ actions: "write" });
+    // The opener finds the two jobs by these names.
+    expect([jobs.sign.name, jobs.propose.name]).toEqual(["sign and check receipts", "propose receipts"]);
     expect(readFileSync(join(REPO_ROOT, ".github/workflows/guard-receipts.yml"), "utf8")).not.toContain(
       "RELEASE_APP_PRIVATE_KEY",
     );
@@ -129,6 +134,14 @@ describe("the receipts workflow", () => {
     expect(open.if).toBe("github.ref == 'refs/heads/main'");
     expect(open.environment).toBe("release-bot");
     expect(open.steps.some((s) => s.uses?.startsWith("actions/checkout@"))).toBe(false);
+    // Everything is read back before the App's token exists, and the token stays narrow.
+    const at = (p) => open.steps.findIndex(p);
+    const app = at((s) => s.id === "app");
+    expect(at((s) => s.id === "branch")).toBeLessThan(app);
+    expect(Object.entries(open.steps[app].with).filter(([k]) => k.startsWith("permission-"))).toEqual([
+      ["permission-contents", "read"],
+      ["permission-pull-requests", "write"],
+    ]);
     const create = open.steps.find((s) => s.run?.includes("gh pr create"));
     expect(create.env.GH_TOKEN).toBe("${{ steps.app.outputs.token }}");
   });
@@ -147,17 +160,29 @@ describe.skipIf(process.platform === "win32")("what guard-receipts-open.yml agre
   };
   const compare = { status: "ahead", ahead_by: 1, files: [{ filename: MATRIX }], commits: [{ sha: head }] };
 
-  /** Runs the step with a `gh` that answers its two reads from files. */
-  function readBack(runJson, compareJson) {
+  const jobs = [
+    { name: "rehearse recording", conclusion: "success" },
+    { name: "sign and check receipts", conclusion: "success" },
+    { name: "propose receipts", conclusion: "success" },
+  ];
+
+  /** Runs the step with a `gh` that answers its reads from files; no `proposal`, no artifact. */
+  function readBack(runJson, compareJson, jobsJson = jobs, proposal = { head }) {
     const d = temp();
     mkdirSync(join(d, "bin"));
     writeFileSync(join(d, "run.json"), JSON.stringify(runJson));
     writeFileSync(join(d, "compare.json"), JSON.stringify(compareJson));
+    writeFileSync(join(d, "jobs.json"), JSON.stringify({ jobs: jobsJson }));
+    if (proposal) writeFileSync(join(d, "proposal.json"), JSON.stringify(proposal));
     writeFileSync(
       join(d, "bin/gh"),
       `#!/usr/bin/env bash
+if [ "$*" = "run download 7 --repo o/r --name guard-proposal-1 --dir \${!#}" ]; then
+  exec cp "${d}/proposal.json" "\${!#}/"
+fi
 case "$2" in
-  repos/o/r/actions/runs/7) jq -r "$4" "${d}/run.json" ;;
+  "repos/o/r/actions/runs/7/attempts/1/jobs?per_page=100") cat "${d}/jobs.json" ;;
+  repos/o/r/actions/runs/7/attempts/1) jq -r "$4" "${d}/run.json" ;;
   repos/o/r/compare/${sha}...bot/guard-receipts-7-1) cat "${d}/compare.json" ;;
   *) echo "unexpected $*" >&2; exit 1 ;;
 esac
@@ -204,9 +229,33 @@ esac
       expect(got.output).toBe("");
     }
   });
+
+  it("refuses an attempt whose signing or proposal is missing or did not succeed", () => {
+    for (const name of ["sign and check receipts", "propose receipts"]) {
+      const others = jobs.filter((j) => j.name !== name);
+      for (const conclusion of [undefined, "failure", "skipped", "cancelled", null]) {
+        const got = readBack(run, compare, conclusion === undefined ? others : [...others, { name, conclusion }]);
+        expect(got.status, got.said).toBe(1);
+        expect(got.said).toContain(`"${name}" did not succeed in run 7 attempt 1`);
+        expect(got.output).toBe("");
+      }
+    }
+  });
+
+  it("refuses a branch that is not at the commit the proposal recorded, or a proposal without one", () => {
+    const moved = readBack(run, { ...compare, commits: [{ sha: "c".repeat(40) }] });
+    expect(moved.said).toContain(`is at ${"c".repeat(40)}, not the ${head} its proposal verified`);
+    const empty = readBack(run, compare, jobs, {});
+    expect(empty.said).toContain("recorded no proposed commit");
+    const none = readBack(run, compare, jobs, null);
+    for (const got of [moved, empty, none]) {
+      expect(got.status, got.said).not.toBe(0);
+      expect(got.output).toBe("");
+    }
+  });
 });
 
-describe("the release gate on a release line", () => {
+describe("the release report on a release line", () => {
   const stale = (_, b) => [`build ${b} is stale`];
 
   it("refuses a stale promoted tier, and reports a stale scoped claim", () => {
@@ -224,10 +273,10 @@ describe("the release gate on a release line", () => {
   });
 
   it("runs unattended at each commit of a line, with the history staleness needs", () => {
-    const { on, jobs, permissions } = workflow("guard-release-gate.yml");
+    const { on, jobs, permissions } = workflow("guard-release-report.yml");
     expect(on.push).toEqual({ branches: ["release/*"] });
     expect(permissions).toEqual({ contents: "read" });
-    expect(jobs.gate.steps[0].with["fetch-depth"]).toBe(0);
-    expect(jobs.gate.steps.at(-1).run).toContain("check-support-matrix.js --release-report");
+    expect(jobs.report.steps[0].with["fetch-depth"]).toBe(0);
+    expect(jobs.report.steps.at(-1).run).toContain("check-support-matrix.js --release-report");
   });
 });

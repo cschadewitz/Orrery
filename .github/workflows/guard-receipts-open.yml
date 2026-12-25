@@ -5,9 +5,11 @@
 # the main-only `release-bot` environment, so this runs on main even when the receipts were signed
 # on a release line. It checks out and runs nothing from the branch.
 #
-# Its inputs only name a run. What it opens is read back from GitHub: a dispatched
-# guard-receipts.yml run on main or a release line, whose branch is exactly one commit on the
-# commit that run signed and changes only the recorded receipts and the support matrix.
+# Its inputs only name one attempt of a run. The rest is read back from GitHub before the App's
+# token exists: a dispatched guard-receipts.yml attempt on main or a release line, in which both
+# the signing and the proposal job succeeded. The branch must still be at the exact commit that
+# proposal recorded (its `guard-proposal-<attempt>` artifact), one commit on the signed one that
+# changes only the recorded receipts and the support matrix.
 name: Guard receipts (open pull request)
 
 on:
@@ -38,7 +40,7 @@ jobs:
     timeout-minutes: 10
     environment: release-bot
     steps:
-      - name: Read back the run and its branch
+      - name: Read back the attempt, its signing and its proposed commit
         id: branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,16 +52,32 @@ jobs:
           if ! [[ "$RUN_ID" =~ ^[0-9]+$ && "$RUN_ATTEMPT" =~ ^[0-9]+$ ]]; then
             echo "::error::run_id and run_attempt must be numbers"; exit 1
           fi
-          read -r path event base sha < <(gh api "repos/$REPO/actions/runs/$RUN_ID" \
+          read -r path event base sha < <(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT" \
             --jq '[(.path | split("@")[0]), .event, .head_branch, .head_sha] | join(" ")')
           if [ "$path" != .github/workflows/guard-receipts.yml ] || [ "$event" != workflow_dispatch ] ||
             ! [[ "$base" =~ ^(main|release/[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::run $RUN_ID is $path ($event) on $base, not a dispatched receipts run on main or a release line"
             exit 1
           fi
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
+          for job in "sign and check receipts" "propose receipts"; do
+            if ! jq -e --arg job "$job" '[.jobs[] | select(.name == $job) | .conclusion] == ["success"]' <<<"$jobs" >/dev/null; then
+              echo "::error::\"$job\" did not succeed in run $RUN_ID attempt $RUN_ATTEMPT"; exit 1
+            fi
+          done
+          proposal=$(mktemp -d)
+          gh run download "$RUN_ID" --repo "$REPO" --name "guard-proposal-$RUN_ATTEMPT" --dir "$proposal"
+          head=$(jq -r .head "$proposal/proposal.json")
+          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::run $RUN_ID attempt $RUN_ATTEMPT recorded no proposed commit"; exit 1
+          fi
           branch="bot/guard-receipts-$RUN_ID-$RUN_ATTEMPT"
           compare=$(gh api "repos/$REPO/compare/$sha...$branch")
           jq -r '.files[].filename' <<<"$compare"
+          at=$(jq -r '.commits[-1].sha // "nothing"' <<<"$compare")
+          if [ "$at" != "$head" ]; then
+            echo "::error::$branch is at $at, not the $head its proposal verified"; exit 1
+          fi
           if ! jq -e '.status == "ahead" and .ahead_by == 1 and (.files | length > 0) and
             all(.files[].filename; . == "tools/guard-qualification/support-matrix.json" or
               startswith("tools/guard-qualification/receipts/"))' <<<"$compare" >/dev/null; then
@@ -69,7 +87,7 @@ jobs:
             echo "branch=$branch"
             echo "base=$base"
             echo "sha=$sha"
-            echo "head=$(jq -r '.commits[-1].sha' <<<"$compare")"
+            echo "head=$head"
           } >> "$GITHUB_OUTPUT"
 
       # Required, not optional: without it the pull request's checks would wait for a person.
@@ -90,16 +108,22 @@ jobs:
           BRANCH: ${{ steps.branch.outputs.branch }}
           BASE: ${{ steps.branch.outputs.base }}
           SHA: ${{ steps.branch.outputs.sha }}
+          HEAD: ${{ steps.branch.outputs.head }}
         run: |
           set -euo pipefail
-          open=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json url --jq '.[0].url // ""')
-          if [ -n "$open" ]; then
-            echo "$open is open already."
-            exit 0
-          fi
+          url=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json url --jq '.[0].url // ""')
           body="Installed receipts from [run $RUN_ID]($GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID) at $SHA, each signed with GitHub's artifact attestation by guard-receipts.yml and verified before this was written. Rows are pinned to the receipts; tiers are unchanged until promoted by a reviewed edit. @calciferschadewitz for review."
-          gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" --label no-changelog \
-            --title "Record attested guard receipts for ${SHA::12} (#1026)" --body "$body"
+          if [ -z "$url" ]; then
+            url=$(gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" --label no-changelog \
+              --title "Record attested guard receipts for ${SHA::12} (#1026)" --body "$body")
+          fi
+          # A pull request follows its branch, so read back what this one holds.
+          at=$(gh pr view "$url" --repo "$REPO" --json headRefOid --jq .headRefOid)
+          if [ "$at" != "$HEAD" ]; then
+            gh pr close "$url" --repo "$REPO"
+            echo "::error::$url held $at, not the verified $HEAD, and was closed"; exit 1
+          fi
+          echo "$url holds $HEAD."
 
       - name: Its checks started by themselves
         env:

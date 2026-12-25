@@ -216,7 +216,8 @@ never proposed; no agent or guard is weakened to make it. With `propose` as well
 job (write rights, no attestation) checks what it received against the manifest and the
 attestations again, pins the rows, and pushes a branch named for the run. Then
 `guard-receipts-open.yml`, on `main`, opens the pull request with the release App's token, so its
-required checks start without anyone approving them (#1073).
+required checks start without anyone approving them (#1073). It opens only the exact commit that
+the attempt's successful `propose` job recorded, after that same attempt's `sign` job succeeded.
 
 Every run first rehearses that recording. The `rehearse` job records the run's unsigned receipts
 in a throwaway checkout with the same code (`record-receipts.js --rehearse`), then runs the format
@@ -235,10 +236,11 @@ A tier is certified for one build: the release gate (`check-support-matrix.js --
 refuses a promoted row whose build differs from the commit being released in anything but documentation, changelog fragments, the receipts, a `package.json`'s
 `version`, and a matrix row's `tier`, `pin` and `receipts`. Workflows, build and packaging
 configuration, and the routes, cases and requirements in the matrix all count.
-`guard-release-gate.yml` runs it on every release line commit and on pull requests into a line
-(`--release-report`, #1073). It refuses a stale promoted row and reports a stale scoped claim as
-a warning, because that claim is the recorded result of one tested build. Publishing does not
-wait for it yet; that comes with promotion.
+`guard-release-report.yml` runs the same check as a report (`--release-report`, #1073) on every
+release line commit and on pull requests into a line. It fails on a stale promoted row. A stale
+scoped claim is a warning: it is the recorded result of one older tested build and counts toward
+no promotion of this one. It is not a publishing gate: publishing does not read its result.
+Making it one is separate, reviewed work.
 
 What a receipt must show: the row pins agent version, adapter
 version, host and the exact 40-hex ORCA build. For **each route**, a committed

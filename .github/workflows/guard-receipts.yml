@@ -425,7 +425,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      actions: write # to start guard-receipts-open.yml
+    outputs:
+      head: ${{ steps.push.outputs.head }}
+      attempt: ${{ steps.push.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -467,6 +469,7 @@ jobs:
       # A new branch per run (the run id is unique across runs), never rewritten; one that
       # already exists means this run proposed already, and nothing is pushed again.
       - name: Propose them
+        id: push
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -487,5 +490,34 @@ jobs:
           fi
           git commit -m "Record attested guard receipts for ${GITHUB_SHA::12} (#1026)"
           git push origin "$branch"
-          gh workflow run guard-receipts-open.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f run_id="$GITHUB_RUN_ID" -f run_attempt="$GITHUB_RUN_ATTEMPT"
+          head=$(git rev-parse HEAD)
+          printf '{"head":"%s"}\n' "$head" > "$RUNNER_TEMP/proposal.json"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      # The exact commit made from what was verified above. guard-receipts-open.yml opens no other.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.push.outputs.head != ''
+        with:
+          name: guard-proposal-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proposal.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # Apart from `propose`, so that job has finished, and its result can be read, when the opener runs.
+  request:
+    name: request the pull request
+    needs: [propose]
+    if: needs.propose.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # to start guard-receipts-open.yml
+    steps:
+      - name: Start guard-receipts-open.yml on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ needs.propose.outputs.attempt }}
+        run: >-
+          gh workflow run guard-receipts-open.yml --repo "$GITHUB_REPOSITORY" --ref main
+          -f run_id="$GITHUB_RUN_ID" -f run_attempt="$ATTEMPT"

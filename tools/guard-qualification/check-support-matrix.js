@@ -1230,7 +1230,7 @@ export function releaseProblems(matrix, repoRoot = REPO_ROOT, stale = staleProbl
 }
 
 /**
- * The same findings for the unattended run on a release line (guard-release-gate.yml, #1073). A
+ * The same findings for the unattended run on a release line (guard-release-report.yml, #1073). A
  * stale promoted row is refused, since a tier speaks for the release. A stale scoped claim is
  * reported: it is the recorded result of one tested build (docs/agent-support.md) and claims
  * nothing for this one.

@@ -1,14 +1,15 @@
-# The guard release gate on a release line (#1073): at every commit a release can be cut from,
+# The guard release report on a release line (#1073): at every commit a release can be cut from,
 # and on the pull requests that lead to one, the support matrix must hold, every receipt's
 # attestation must verify, and no promoted tier may rest on a build whose certified files have
 # changed since (check-support-matrix.js --release-report).
 #
 # A scoped claim for an earlier build is reported as a warning, not refused: it is the recorded
-# result of one tested build and claims nothing for this one (docs/agent-support.md). Nothing
-# here holds a release back by itself: release-publish.yml does not wait for it.
+# result of one tested build, and counts toward no promotion of this one (docs/agent-support.md).
 #
-# It runs the line's own copy, so a line cut before this file existed has no gate and no run.
-name: Guard release gate
+# This is a report, not a publishing gate: release-publish.yml does not read its result.
+#
+# It runs the line's own copy, so a line cut before this file existed has no run.
+name: Guard release report
 
 on:
   push:
@@ -21,12 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: guard-release-gate-${{ github.event.pull_request.number || github.sha }}
+  group: guard-release-report-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  gate:
-    name: guard release gate
+  report:
+    name: guard release report
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -4,7 +4,7 @@
 # where the attestation itself is verified, against Sigstore's public trust root.
 #
 # Staleness against HEAD is not checked here, so an unrelated change does not fail CI. On a
-# release line, guard-release-gate.yml checks it at every candidate commit (#1073).
+# release line, guard-release-report.yml reports it at every candidate commit (#1073).
 name: Guard support matrix
 
 on:
