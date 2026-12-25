@@ -16,7 +16,8 @@ use orrery_contracts::agents::{
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_sys::fs;
 
-use crate::secrets::{literal_env, secret_text, source_missing, source_not_text, trim_secret, without_withheld};
+use orrery_guards::secrets::{secret_text, source_missing, source_not_text, trim_secret, without_withheld};
+use orrery_model::secrets::literal_env;
 
 /// The file system of this machine.
 #[derive(Clone, Copy, Debug, Default)]
@@ -125,7 +126,7 @@ impl AgentHost for LocalHost {
             secret_env.extend(delivery.env.into_iter().map(|name| (name, value.clone())));
             values.insert(delivery.id, value);
         }
-        let mut env = without_withheld(process_env(), &options.withheld_env.unwrap_or_default());
+        let mut env = without_withheld(process_env(), options.withheld_env.as_deref());
         env.extend(literal_env(&agent.env));
         env.extend(options.env.unwrap_or_default());
         env.extend(secret_env);
@@ -173,8 +174,8 @@ pub async fn read_local_secret(id: &str, source: &SecretSource, host_id: &str) -
         SecretSource::File(SecretSourceFile { path }) => path,
     };
     let bytes = fs::read_file(path).await.map_err(|_| missing())?;
-    let text = secret_text(bytes).ok_or_else(|| source_not_text(id, source, host_id))?;
-    match trim_secret(&text) {
+    let text = secret_text(&bytes).ok_or_else(|| source_not_text(id, source, host_id))?;
+    match trim_secret(text) {
         "" => Err(missing()),
         value => Ok(value.to_owned()),
     }

@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use orrery_base::Result;
 
 use super::provider::{PushAddress, PushProvider, PushSend, PushSendResult, render_fcm_data, render_push_payload};
-use crate::wire::mobile_push::{MobilePushFcmData, MobilePushPayload};
+use orrery_protocol::{MobilePushFcmData, MobilePushPayload};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FakePushSend {

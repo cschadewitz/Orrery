@@ -78,10 +78,12 @@ use orrery_base::{Clock, Json, JsonObject, LocalBoxFuture, OrreryError, Promise,
 use orrery_js::{date, json, regexp, string};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::{
-    ConnectionProfile, CoordinatorDaemonView, CoordinatorDaemonViewProblem, CoordinatorDaemonViewProblemReason,
-    CoordinatorDaemonViewProtocol, HelloResult, LINKED_DAEMON_VERSION, LinkedDaemonViewLink, OPERATOR_TOOLS,
-    OperatorDiscovery, OperatorOperation, OperatorTarget, OperatorToolAudience, OperatorToolEffect,
+    CLIENT_PROTOCOL_WINDOW, ConnectionProfile, CoordinatorDaemonView, CoordinatorDaemonViewProblem,
+    CoordinatorDaemonViewProblemReason, CoordinatorDaemonViewProtocol, HelloResult, LINKED_DAEMON_VERSION,
+    LinkedDaemonViewLink, OPERATOR_TOOLS, OperatorDiscovery, OperatorOperation, OperatorTarget, OperatorToolAudience,
+    OperatorToolEffect, daemon_relation, format_protocol_version, hello_offer,
 };
+use orrery_schema::Parse;
 use sha2::{Digest, Sha256};
 
 use crate::delegation::{
@@ -90,8 +92,7 @@ use crate::delegation::{
     read_issued_token, remote_profile, route_of, ssh_tunnel, tunnel_refusal_code,
 };
 use crate::gateway::within_coordinator_reads;
-use crate::pending::{daemon_relation, discovered_operations, format_protocol_version, hello_offer};
-use crate::schemas;
+use crate::pending::discovered_operations;
 
 /// This daemon's workspace id, as the store holds it now.
 pub type WorkspaceId = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<String>>>;
@@ -254,7 +255,7 @@ pub struct Refused {
 }
 
 impl Refused {
-    pub fn new(reason: LinkedDaemonProblem, message: impl Into<String>) -> OrreryError {
+    pub fn error(reason: LinkedDaemonProblem, message: impl Into<String>) -> OrreryError {
         OrreryError::foreign(Refused {
             reason,
             message: message.into(),
@@ -329,15 +330,19 @@ pub async fn coordinator_handshake(
 ) -> Result<Handshake> {
     let mut offer = JsonObject::new();
     offer.insert("client".to_owned(), "orrery-daemon/coordinator".into());
-    offer.extend(hello_offer());
-    let Some(hello) = schemas::hello_result(&call("hello", Json::Object(offer)).await?) else {
-        return Err(Refused::new(
+    let (protocol, fallback) = hello_offer(&CLIENT_PROTOCOL_WINDOW);
+    offer.insert("protocol".to_owned(), json::to_value(&protocol));
+    if let Some(fallback) = fallback {
+        offer.insert("fallback".to_owned(), json::to_value(&fallback));
+    }
+    let Ok(hello) = HelloResult::parse(&call("hello", Json::Object(offer)).await?) else {
+        return Err(Refused::error(
             LinkedDaemonProblem::Protocol,
             format!("The daemon on {id} did not answer hello as an Orrery daemon does."),
         ));
     };
-    if daemon_relation(&hello.protocol).is_none() {
-        return Err(Refused::new(
+    if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() {
+        return Err(Refused::error(
             LinkedDaemonProblem::Protocol,
             format!(
                 "The daemon on {id} speaks protocol {}, which this daemon cannot reach.",
@@ -348,8 +353,8 @@ pub async fn coordinator_handshake(
     if hello.identity.as_ref().map(|identity| &identity.workspace_id) != Some(&expected.workspace_id) {
         return Err(other_workspace());
     }
-    let Some(discovery) = schemas::operator_discovery(&call("operator.discover", json!({})).await?) else {
-        return Err(Refused::new(
+    let Ok(discovery) = OperatorDiscovery::parse(&call("operator.discover", json!({})).await?) else {
+        return Err(Refused::error(
             LinkedDaemonProblem::Protocol,
             format!("The daemon on {id} did not answer discovery as an Orrery daemon does."),
         ));
@@ -358,7 +363,7 @@ pub async fn coordinator_handshake(
         return Err(other_workspace());
     }
     if discovery.principal_id != expected.principal_id {
-        return Err(Refused::new(
+        return Err(Refused::error(
             LinkedDaemonProblem::AuthorityChanged,
             format!(
                 "The daemon on {id} reads the coordinator credential as another principal. Nothing more was asked."
@@ -366,7 +371,7 @@ pub async fn coordinator_handshake(
         ));
     }
     if let Some(problem) = check_coordinator_authority(&hello, &discovery, &expected.principal_id) {
-        return Err(Refused::new(
+        return Err(Refused::error(
             LinkedDaemonProblem::AuthorityChanged,
             format!(
                 "The coordinator credential for {id} is not exactly the coordinator preset there now: {problem}. Nothing more was asked."
@@ -385,26 +390,26 @@ pub fn link_failure(id: &str, error: OrreryError) -> OrreryError {
     if let Some(fault) = error.downcast_ref::<RemoteFault>() {
         let code = code_of(fault);
         return if fault.code.starts_with("AUTH_") {
-            Refused::new(
+            Refused::error(
                 LinkedDaemonProblem::Refused,
                 format!(
                     "The daemon on {id} refused the coordinator credential ({code}). Enroll it again for the coordinator."
                 ),
             )
         } else if fault.code == "PROTOCOL_METHOD" || fault.code == "NOT_SUPPORTED" {
-            Refused::new(
+            Refused::error(
                 LinkedDaemonProblem::Protocol,
                 format!("The daemon on {id} does not answer what the coordinator reads ({code})."),
             )
         } else {
-            Refused::new(
+            Refused::error(
                 LinkedDaemonProblem::Unreachable,
                 format!("The daemon on {id} answered {code}."),
             )
         };
     }
     if error.downcast_ref::<RemoteUnreachable>().is_some() {
-        return Refused::new(
+        return Refused::error(
             LinkedDaemonProblem::Unreachable,
             format!("The connection to {id} was lost or timed out; nothing it said is used."),
         );
@@ -896,7 +901,7 @@ impl Links {
         use LinkedDaemonProblem as Problem;
         let enroll =
             format!("Run `orrery remote enroll {id} --coordinator`, or enroll it for the coordinator in Settings.");
-        let refuse = |reason, message: String| Err(Refused::new(reason, message));
+        let refuse = |reason, message: String| Err(Refused::error(reason, message));
         let Some(remote) = remote else {
             return refuse(
                 Problem::NotConfigured,
@@ -1020,7 +1025,7 @@ impl Links {
         let id = &checked.remote.id;
         match self.current(id, &checked.owner).await {
             Current::Checked(now) if now.binding == checked.binding => Ok(()),
-            _ => Err(Refused::new(
+            _ => Err(Refused::error(
                 LinkedDaemonProblem::Unreachable,
                 format!(
                     "The link, configuration, enrollment or credential of {id} changed while it was being reached; the credential was not sent."
@@ -1070,7 +1075,7 @@ impl Links {
         let (id, record) = (&checked.remote.id, &checked.record);
         if let Err(error) = tunnel.open().await {
             let code = tunnel_refusal_code(&error).map_or_else(String::new, |code| format!(" ({code})"));
-            return Err(Refused::new(
+            return Err(Refused::error(
                 LinkedDaemonProblem::Unreachable,
                 format!("SSH to {id} failed{code}; nothing was sent."),
             ));
@@ -1116,7 +1121,7 @@ impl Links {
         self.other_workspace
             .borrow_mut()
             .insert(id.to_owned(), enrollment_mark(record));
-        Refused::new(
+        Refused::error(
             LinkedDaemonProblem::WorkspaceChanged,
             format!(
                 "The daemon on {id} did not name the workspace it was enrolled as. Nothing more was asked, and it is not contacted again until it is enrolled again for the coordinator."

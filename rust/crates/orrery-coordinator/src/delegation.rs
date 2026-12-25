@@ -13,13 +13,14 @@ use orrery_delegation::generated::{EnrolledRoute, EnrolledRouteJump};
 use orrery_js::string;
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::{
-    ConnectionProfile, HelloResult, OperatorDiscovery, OperatorScopeRuns, OperatorScopeWorkflows, ProtocolError,
+    CLIENT_PROTOCOL_WINDOW, ConnectionProfile, HelloResult, OperatorDiscovery, OperatorScopeRuns,
+    OperatorScopeWorkflows, ProtocolError, daemon_relation, format_protocol_version,
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::gateway::COORDINATOR_ACTION_PERMISSIONS;
-use crate::pending::{daemon_relation, discovered_operations, format_protocol_version};
+use crate::pending::discovered_operations;
 
 /// The remote daemon answered, and refused. `code` is its wire code (`AUTH_INVALID`, `RUN_STATE`, …).
 #[derive(Clone, Debug, PartialEq)]
@@ -230,7 +231,7 @@ pub fn check_coordinator_authority(
     discovery: &OperatorDiscovery,
     principal: &str,
 ) -> Option<String> {
-    if daemon_relation(&hello.protocol).is_none() {
+    if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() {
         return Some(format!(
             "it speaks protocol {}, which this daemon cannot reach",
             format_protocol_version(&hello.protocol)
