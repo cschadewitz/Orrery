@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { parse, stringify } from "../../../packages/core/node_modules/yaml/dist/index.js";
+import { stringify } from "../../../packages/core/node_modules/yaml/dist/index.js";
 import { parseWorkflow } from "@orrery/core";
 import { DraftIssueSchema } from "@orrery/protocol";
 import { validateDraft } from "../../../packages/daemon/src/workflow-drafts.js";

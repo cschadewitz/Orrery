@@ -18,7 +18,10 @@ export default {
         input: [server("files"), server("git-hub_2", { env: { A: "1", TOKEN: { secret: "t" }, B: "" } })],
       },
       { name: "only a secret", input: [server("s", { env: { TOKEN: { secret: "t" } } })] },
-      { name: "a prototype's name", input: [JSON.parse('{"name":"__proto__","command":"x","args":[],"env":{}}'), server("constructor")] },
+      {
+        name: "a prototype's name",
+        input: [JSON.parse('{"name":"__proto__","command":"x","args":[],"env":{}}'), server("constructor")],
+      },
       { name: "a name Codex refuses", input: [server("a.b")] },
       { name: "no name", input: [server("")] },
       { name: "64 characters", input: [server("a".repeat(64))] },
@@ -48,9 +51,17 @@ export default {
       { name: "none", input: { data: [], nextCursor: null } },
       { name: "own", input: { data: [{ name: "files" }, { name: "git-hub_2" }] } },
       { name: "others", input: { data: [{ name: "codex_apps" }, { name: "files" }, { name: "" }, { name: "x y" }] } },
-      ...[null, [], "x", {}, { data: null }, { data: {} }, { data: [null] }, { data: [{ name: 1 }] }, { data: [{ name: "files" }, {}] }].map(
-        (input, i) => ({ name: `malformed ${i}`, input }),
-      ),
+      ...[
+        null,
+        [],
+        "x",
+        {},
+        { data: null },
+        { data: {} },
+        { data: [null] },
+        { data: [{ name: 1 }] },
+        { data: [{ name: "files" }, {}] },
+      ].map((input, i) => ({ name: `malformed ${i}`, input })),
     ],
   },
   refusal: {

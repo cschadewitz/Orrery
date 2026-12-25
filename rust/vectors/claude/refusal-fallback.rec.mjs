@@ -28,8 +28,18 @@ export default {
       both,
       { ...both, guidanceText: "Try\nagain\u202e.", servedNotice: { text: "Served elsewhere." } },
       { ...both, guidanceText: 7, servedNotice: ["x"] },
-      { ...both, originalModel: "m".repeat(300), guidanceText: "g".repeat(5000), servedNotice: { text: "s".repeat(5000) } },
-      { originalModel: "a".repeat(200), fallbackModel: "b".repeat(200), guidanceText: "🐋".repeat(1500), servedNotice: { text: "n".repeat(2000) } },
+      {
+        ...both,
+        originalModel: "m".repeat(300),
+        guidanceText: "g".repeat(5000),
+        servedNotice: { text: "s".repeat(5000) },
+      },
+      {
+        originalModel: "a".repeat(200),
+        fallbackModel: "b".repeat(200),
+        guidanceText: "🐋".repeat(1500),
+        servedNotice: { text: "n".repeat(2000) },
+      },
     ].map((payload) => ({ input: { payload } })),
   },
   "opt-in": {

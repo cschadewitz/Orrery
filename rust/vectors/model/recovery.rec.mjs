@@ -1,3 +1,4 @@
+// What can be done about a failed step, from packages/core/src/model/recovery.ts.
 import { assessRecovery, fileRestoreRefusal, mayHaveActed } from "../../../packages/core/src/model/recovery.js";
 
 const at = "2026-11-22T00:00:00.000Z";

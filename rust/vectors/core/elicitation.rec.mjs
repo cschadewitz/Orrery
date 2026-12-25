@@ -1,3 +1,4 @@
+// Forms that a person is asked to fill in, and their answers, from packages/core/src/model/elicitation.ts.
 import {
   elicitationForm,
   elicitationOf,

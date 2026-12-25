@@ -1,3 +1,4 @@
+// Which workflows may take a correction (an input revision), from packages/core/src/model/revision-input.ts.
 import { WorkflowDefinitionSchema } from "../../../packages/core/src/model/workflow.js";
 import { validateRevisionCapability } from "../../../packages/core/src/model/revision-input.js";
 

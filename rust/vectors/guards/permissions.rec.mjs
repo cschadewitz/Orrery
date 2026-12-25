@@ -1,3 +1,4 @@
+// What a permission policy says of an ask, over drawn policies and calls, from packages/agents/src/permissions.ts.
 import { explainPermission, judgedPolicyRule } from "../../../packages/agents/src/permissions.ts";
 import { derivePermissionRules, isWildcardPermissionRule } from "../../../packages/core/src/model/agent.ts";
 import { mcpToolClaimOf } from "../../../packages/core/src/model/command-words.ts";
@@ -57,7 +58,13 @@ export default {
         match: ruleMatch(d),
         judge: { criterion: d.pick(["only reads", 'says "yes"\n', "é \ud83d\ude00", "a\u2028b", "\\ /"]) },
         ...(d.often(0.3)
-          ? { mcp: { server: "github", tool: "get_é", ...(d.often(0.5) ? { arguments: d.some(3, () => d.pick(["q", "b", "a"])) } : {}) } }
+          ? {
+              mcp: {
+                server: "github",
+                tool: "get_é",
+                ...(d.often(0.5) ? { arguments: d.some(3, () => d.pick(["q", "b", "a"])) } : {}),
+              },
+            }
           : {}),
         ...(d.often(0.3) ? { network: d.often(0.5) ? { hosts: ["b.example", "a.example"] } : {} } : {}),
         ...(d.often(0.2) ? { advice: d.pick(["outsidePaths", "plans", "elicitations"]) } : {}),

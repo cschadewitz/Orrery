@@ -1,4 +1,11 @@
-import { codexOrreryToolSpecs, numbered, ORRERY_READ_REFUSALS, ORRERY_STEP_REFUSALS, ORRERY_TOOL_REFUSALS } from "../../../packages/agents/src/codex-app-server-orrery-tools.ts";
+// Orrery's own tools inside Codex (#1173), from packages/agents/src/codex-app-server-orrery-tools.ts.
+import {
+  codexOrreryToolSpecs,
+  numbered,
+  ORRERY_READ_REFUSALS,
+  ORRERY_STEP_REFUSALS,
+  ORRERY_TOOL_REFUSALS,
+} from "../../../packages/agents/src/codex-app-server-orrery-tools.ts";
 
 const long = "x".repeat(1999) + "😀" + "y";
 const many = Array.from({ length: 200 }, (_, i) => `${i} ${"z".repeat(1990)}`).join("\n");
@@ -16,7 +23,15 @@ const cases = {
   "a long line cut between the halves of a character": [`${long}\nb`, 1, 2],
   "more than one answer holds": [many, 3, 2000],
 };
-const peers = { tools: [{ name: "peer_send", description: "Sends", inputSchema: { type: "object", properties: { to: { type: "string" } } } }] };
+const peers = {
+  tools: [
+    {
+      name: "peer_send",
+      description: "Sends",
+      inputSchema: { type: "object", properties: { to: { type: "string" } } },
+    },
+  ],
+};
 
 export default {
   specs: {
@@ -28,7 +43,8 @@ export default {
     ],
   },
   refusals: {
-    run: (of) => Object.values({ read: ORRERY_READ_REFUSALS, step: ORRERY_STEP_REFUSALS, tool: ORRERY_TOOL_REFUSALS }[of]),
+    run: (of) =>
+      Object.values({ read: ORRERY_READ_REFUSALS, step: ORRERY_STEP_REFUSALS, tool: ORRERY_TOOL_REFUSALS }[of]),
     cases: ["read", "step", "tool"].map((of) => ({ name: of, input: of })),
   },
   numbered: {

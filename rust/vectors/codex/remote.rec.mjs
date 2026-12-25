@@ -71,7 +71,7 @@ export default {
     run: codexSshEnvInput,
     cases: [
       { name: "none", input: {} },
-      { name: "values", input: { FOO: "it's $HOME\n", EMPTY: "", "É": "é🐋" } },
+      { name: "values", input: { FOO: "it's $HOME\n", EMPTY: "", É: "é🐋" } },
     ],
   },
   report: {
@@ -89,7 +89,9 @@ export default {
       { name: "a machine with a pin but not this build", input: { lines: but("target", "target Linux aarch64") } },
       {
         name: "a build without pinned package files",
-        input: { lines: but("target", "target Linux aarch64").map((l) => (l.startsWith("entry") ? l.replace(A, B) : l)) },
+        input: {
+          lines: but("target", "target Linux aarch64").map((l) => (l.startsWith("entry") ? l.replace(A, B) : l)),
+        },
       },
       { name: "twice", input: { lines: [...good, ...good, "end end", "what", "", "end"] } },
       { name: "entry unreadable", input: { lines: but("entry", "entry unreadable") } },

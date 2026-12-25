@@ -208,7 +208,7 @@ async function matrix({ caller, control }) {
   try {
     const answers = {};
     for (const method of METHODS) {
-      const { result, error, status, audited, read } = await daemon.call(method, { "not a param": true });
+      const { error, status, audited, read } = await daemon.call(method, { "not a param": true });
       const said = [error ? `${error.code} ${error.message}` : "answered", ...(audited ?? [])];
       if (status) said.push(`status ${status}`);
       if (error?.details) said.push(`details ${Object.keys(error.details)}`);

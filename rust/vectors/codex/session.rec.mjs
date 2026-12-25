@@ -1,3 +1,5 @@
+// How a Codex app-server session tells of its items, plans and usage, from
+// packages/agents/src/codex-app-server-session.ts.
 import {
   codexFileDiffReports,
   codexForkRefusal,
@@ -23,7 +25,14 @@ import {
 
 const named = (inputs) => Object.entries(inputs).map(([name, input]) => ({ name, input }));
 
-const COMMAND = { type: "commandExecution", id: "c1", command: "/bin/bash -lc 'npm test'", cwd: "/w", commandActions: [], status: "inProgress" };
+const COMMAND = {
+  type: "commandExecution",
+  id: "c1",
+  command: "/bin/bash -lc 'npm test'",
+  cwd: "/w",
+  commandActions: [],
+  status: "inProgress",
+};
 const act = (...commandActions) => ({ ...COMMAND, commandActions });
 const CHANGES = [
   { path: "/w/a", kind: { type: "add" }, diff: "new\n" },
@@ -31,8 +40,24 @@ const CHANGES = [
   { path: "/w/c", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" },
 ];
 const FILES = { type: "fileChange", id: "f1", changes: CHANGES, status: "completed" };
-const MCP = { type: "mcpToolCall", id: "m1", server: "files", tool: "read", arguments: { path: "/w/a" }, status: "completed", result: { content: [] }, error: null };
-const SUB = { type: "subAgentActivity", id: "s1", agentThreadId: "sub", agentPath: "/root/worker", kind: "started", model: "gpt" };
+const MCP = {
+  type: "mcpToolCall",
+  id: "m1",
+  server: "files",
+  tool: "read",
+  arguments: { path: "/w/a" },
+  status: "completed",
+  result: { content: [] },
+  error: null,
+};
+const SUB = {
+  type: "subAgentActivity",
+  id: "s1",
+  agentThreadId: "sub",
+  agentPath: "/root/worker",
+  kind: "started",
+  model: "gpt",
+};
 const TOOL = { type: "dynamicToolCall", id: "d1", namespace: "orrery", tool: "read_file", status: "completed" };
 const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
 
@@ -43,7 +68,12 @@ const items = {
   "a user message": {
     type: "userMessage",
     id: "u",
-    content: [{ type: "text", text: "do it" }, { type: "text", text: "" }, { type: "image", url: "x" }, { type: "text", text: "now" }],
+    content: [
+      { type: "text", text: "do it" },
+      { type: "text", text: "" },
+      { type: "image", url: "x" },
+      { type: "text", text: "now" },
+    ],
   },
   "a user message with a bad part": { type: "userMessage", id: "u", content: [{ type: "text" }] },
   "a user message with a part of no type": { type: "userMessage", id: "u", content: [{}] },
@@ -67,7 +97,10 @@ const items = {
   "a command that searched": act({ type: "search", command: "rg" }),
   "a command that listed a path": act({ type: "listFiles", command: "ls src", path: "src" }),
   "a command that listed files": act({ type: "listFiles", command: "ls", path: null }),
-  "a command of two actions": act({ type: "read", command: "cat a", name: "a", path: "/w/a" }, { type: "listFiles", command: "ls" }),
+  "a command of two actions": act(
+    { type: "read", command: "cat a", name: "a", path: "/w/a" },
+    { type: "listFiles", command: "ls" },
+  ),
   "a command of an unknown action": act({ type: "unknown", command: "make" }),
   "a command without its text": without(COMMAND, "command"),
   "a command without its directory": { ...COMMAND, cwd: 1 },
@@ -114,14 +147,31 @@ const items = {
   "no id": { type: "webSearch" },
   "an empty id": { type: "webSearch", id: "" },
   "no type": { id: "x" },
-  "null": null,
+  null: null,
   "a list": [],
-  "text": "x",
+  text: "x",
 };
 
-const usage = { totalTokens: 6, inputTokens: 1, cachedInputTokens: 2, cacheWriteInputTokens: 0, outputTokens: 3, reasoningOutputTokens: 0 };
+const usage = {
+  totalTokens: 6,
+  inputTokens: 1,
+  cachedInputTokens: 2,
+  cacheWriteInputTokens: 0,
+  outputTokens: 3,
+  reasoningOutputTokens: 0,
+};
 const run = { eventName: "preToolUse", status: "completed", statusMessage: "ok", sourcePath: "/h", durationMs: 12.5 };
-const review = { sessionId: "s", options: [], toolCall: { toolCallId: "c", title: "npm test", kind: "execute", content: [{ type: "content", content: { type: "text", text: "why" } }], _meta: { a: 1 } } };
+const review = {
+  sessionId: "s",
+  options: [],
+  toolCall: {
+    toolCallId: "c",
+    title: "npm test",
+    kind: "execute",
+    content: [{ type: "content", content: { type: "text", text: "why" } }],
+    _meta: { a: 1 },
+  },
+};
 
 export default {
   item: {
@@ -149,7 +199,9 @@ export default {
     cases: named({
       "an ask": { request: review },
       "an ask with no title": { request: { ...review, toolCall: { toolCallId: "c" } } },
-      "an update with its own _meta": { update: { sessionUpdate: "tool_call_update", toolCallId: "c", _meta: { b: 2, orrery: 1 }, title: "" } },
+      "an update with its own _meta": {
+        update: { sessionUpdate: "tool_call_update", toolCallId: "c", _meta: { b: 2, orrery: 1 }, title: "" },
+      },
       "a message": { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } } },
     }),
   },
@@ -222,7 +274,17 @@ export default {
     cases: named({
       "without a turn": { item: { id: "f1", changes: CHANGES } },
       "changes that cannot be read": {
-        item: { id: "f1", changes: [1, {}, { path: "a" }, { path: "a", diff: "", kind: "add" }, { path: "a", diff: "", kind: { type: "rename" } }, CHANGES[0]] },
+        item: {
+          id: "f1",
+          changes: [
+            1,
+            {},
+            { path: "a" },
+            { path: "a", diff: "", kind: "add" },
+            { path: "a", diff: "", kind: { type: "rename" } },
+            CHANGES[0],
+          ],
+        },
         turnId: "t1",
       },
       "no changes": { item: { id: "f1" }, turnId: "t1" },
@@ -238,7 +300,15 @@ export default {
       "failed with an empty reason": { turn: { status: "failed", error: { message: "" } } },
       "failed on the usage limit": {
         turn: { status: "failed", error: { message: "x", codexErrorInfo: "usageLimitExceeded" } },
-        limits: [{ limitId: "codex", limitName: null, primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: null, planType: "plus" }],
+        limits: [
+          {
+            limitId: "codex",
+            limitName: null,
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1900000000 },
+            secondary: null,
+            planType: "plus",
+          },
+        ],
       },
       "still running": { turn: { status: "inProgress" } },
       "running on a limit": { turn: { status: "inProgress", error: { codexErrorInfo: "usageLimitExceeded" } } },
@@ -263,7 +333,10 @@ export default {
     }),
   },
   command: {
-    run: ({ decision, rule }) => ({ authority: commandStepAuthority({ decision, rule }), grantable: commandGrantable(decision) }),
+    run: ({ decision, rule }) => ({
+      authority: commandStepAuthority({ decision, rule }),
+      grantable: commandGrantable(decision),
+    }),
     cases: named({
       "a person's allow": { decision: "ask:allow_once" },
       "a config rule": { decision: "allow", rule: { basis: "rule", layer: "config" } },
@@ -287,16 +360,25 @@ export default {
       "half an exit code": { exitCode: 0.5, stdout: "", stderr: "" },
       "a null exit code": { exitCode: null, stdout: "", stderr: "" },
       "no output": { exitCode: 0, stdout: "" },
-      "null": null,
+      null: null,
     }),
   },
   words: {
     run: ({ title, note }) => [personGuidance(note), declineNote(title, note)],
-    cases: named({ "a titled ask": { title: "npm test", note: "Use pnpm" }, "an untitled ask": { title: "", note: "Use pnpm" } }),
+    cases: named({
+      "a titled ask": { title: "npm test", note: "Use pnpm" },
+      "an untitled ask": { title: "", note: "Use pnpm" },
+    }),
   },
   override: {
     run: isCodexExecutorOverride,
-    cases: ["CODEX_EXEC_SERVER_URL", "codex_exec_server_noise_x", "CODEX_EXEC_SERVER", "XCODEX_EXEC_SERVER_URL", "CODEX_HOME"].map((input) => ({ name: input, input })),
+    cases: [
+      "CODEX_EXEC_SERVER_URL",
+      "codex_exec_server_noise_x",
+      "CODEX_EXEC_SERVER",
+      "XCODEX_EXEC_SERVER_URL",
+      "CODEX_HOME",
+    ].map((input) => ({ name: input, input })),
   },
   fork: {
     run: ({ cwd, resumeThreadId, ...fork }) => {
@@ -304,13 +386,45 @@ export default {
       return e ? [e.code, e.message, e.details] : null;
     },
     cases: named({
-      "another workspace": { cwd: "/nowhere/b", sessionId: "s", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/c"] },
-      "a blank resume": { cwd: "/nowhere/b", resumeThreadId: " ", sessionId: "s", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/c"] },
-      "a resume": { cwd: "/nowhere/b", resumeThreadId: "t", sessionId: "s", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/c"] },
-      "no source": { cwd: "/nowhere/b", sessionId: " ", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/c"] },
+      "another workspace": {
+        cwd: "/nowhere/b",
+        sessionId: "s",
+        at: "t1",
+        sourceCwd: "/nowhere/a",
+        sourceRoots: ["/nowhere/c"],
+      },
+      "a blank resume": {
+        cwd: "/nowhere/b",
+        resumeThreadId: " ",
+        sessionId: "s",
+        at: "t1",
+        sourceCwd: "/nowhere/a",
+        sourceRoots: ["/nowhere/c"],
+      },
+      "a resume": {
+        cwd: "/nowhere/b",
+        resumeThreadId: "t",
+        sessionId: "s",
+        at: "t1",
+        sourceCwd: "/nowhere/a",
+        sourceRoots: ["/nowhere/c"],
+      },
+      "no source": {
+        cwd: "/nowhere/b",
+        sessionId: " ",
+        at: "t1",
+        sourceCwd: "/nowhere/a",
+        sourceRoots: ["/nowhere/c"],
+      },
       "no turn": { cwd: "/nowhere/b", sessionId: "s", at: "", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/c"] },
       "no roots": { cwd: "/nowhere/b", sessionId: "s", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: [] },
-      "inside the source": { cwd: "/nowhere/a/x", sessionId: "s", at: "t1", sourceCwd: "/nowhere/a", sourceRoots: ["/nowhere/a"] },
+      "inside the source": {
+        cwd: "/nowhere/a/x",
+        sessionId: "s",
+        at: "t1",
+        sourceCwd: "/nowhere/a",
+        sourceRoots: ["/nowhere/a"],
+      },
       "around a root": { cwd: "/nowhere", sessionId: "s", at: "t1", sourceCwd: "/else", sourceRoots: ["/nowhere/c"] },
     }),
   },

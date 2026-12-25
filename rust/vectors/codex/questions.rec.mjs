@@ -1,4 +1,12 @@
-import { codexMcpForm, codexMcpFormResponse, codexQuestionCall, codexQuestionForm, codexQuestionResponse, isCodexMcpToolCallAsk } from "../../../packages/agents/src/codex-app-server-questions.ts";
+// Codex's questions and an MCP server's forms, from packages/agents/src/codex-app-server-questions.ts.
+import {
+  codexMcpForm,
+  codexMcpFormResponse,
+  codexQuestionCall,
+  codexQuestionForm,
+  codexQuestionResponse,
+  isCodexMcpToolCallAsk,
+} from "../../../packages/agents/src/codex-app-server-questions.ts";
 
 const Q = (over = {}) => ({
   id: "q",
@@ -12,7 +20,15 @@ const Q = (over = {}) => ({
   ],
   ...over,
 });
-const CALL = (over = {}) => ({ threadId: "thr", turnId: "t1", itemId: "i1", questions: [Q()], isBlocking: true, autoResolutionMs: null, ...over });
+const CALL = (over = {}) => ({
+  threadId: "thr",
+  turnId: "t1",
+  itemId: "i1",
+  questions: [Q()],
+  isBlocking: true,
+  autoResolutionMs: null,
+  ...over,
+});
 const FORM = (over = {}) => ({
   threadId: "thr",
   turnId: "t1",
@@ -59,11 +75,22 @@ export default {
       "one choice with a header and another answer": [Q({ header: "Pick", isOther: true })],
       "one text question": [Q({ options: null })],
       "one text question with a header": [Q({ options: [], header: "Why" })],
-      "several questions": [Q({ id: "a", isOther: true }), Q({ id: "b", question: "Why?", options: null }), Q({ id: "c", header: "H", options: null })],
+      "several questions": [
+        Q({ id: "a", isOther: true }),
+        Q({ id: "b", question: "Why?", options: null }),
+        Q({ id: "c", header: "H", options: null }),
+      ],
       secret: [Q({ isSecret: true })],
       none: [],
       "two with one id": [Q(), Q()],
-      "a choice given twice": [Q({ options: [{ label: "A", description: "" }, { label: "A", description: "" }] })],
+      "a choice given twice": [
+        Q({
+          options: [
+            { label: "A", description: "" },
+            { label: "A", description: "" },
+          ],
+        }),
+      ],
       "a question too long to show": [Q({ question: "x".repeat(9000) })],
     }),
   },
@@ -72,14 +99,26 @@ export default {
     cases: named({
       "picks and notes": {
         questions: [Q({ id: "a", isOther: true }), Q({ id: "b", options: null }), Q({ id: "c" })],
-        answer: { action: "accept", content: { question_0: "B", question_0_note: " more ", question_1_note: "because", question_2: "" } },
+        answer: {
+          action: "accept",
+          content: { question_0: "B", question_0_note: " more ", question_1_note: "because", question_2: "" },
+        },
       },
       "a pick that is not an option": { questions: [Q()], answer: { action: "accept", content: { question_0: "Z" } } },
-      "a pick for a question without options": { questions: [Q({ options: null })], answer: { action: "accept", content: { question_0: "A" } } },
-      "values of other types": { questions: [Q()], answer: { action: "accept", content: { question_0: ["A"], question_0_note: 1 } } },
+      "a pick for a question without options": {
+        questions: [Q({ options: null })],
+        answer: { action: "accept", content: { question_0: "A" } },
+      },
+      "values of other types": {
+        questions: [Q()],
+        answer: { action: "accept", content: { question_0: ["A"], question_0_note: 1 } },
+      },
       declined: { questions: [Q()], answer: { action: "decline" } },
       "no answer": { questions: [Q()], answer: null },
-      "an id like __proto__": { questions: [Q({ id: "__proto__" })], answer: { action: "accept", content: { question_0: "A" } } },
+      "an id like __proto__": {
+        questions: [Q({ id: "__proto__" })],
+        answer: { action: "accept", content: { question_0: "A" } },
+      },
     }),
   },
   "mcp-form": {

@@ -1,3 +1,4 @@
+// The digest and the resource addresses of a skill's files, from packages/engine/src/capabilities.ts.
 import { skillFilesDigest, skillResourceUri } from "../../../packages/engine/src/capabilities.js";
 
 export default {

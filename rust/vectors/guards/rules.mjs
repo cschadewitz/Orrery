@@ -20,25 +20,90 @@ export function drawn(count, make, first = []) {
 }
 
 export const WORKSPACE = "/w/repo";
-export const KINDS = [
-  "read",
-  "edit",
-  "delete",
-  "move",
-  "search",
-  "execute",
-  "think",
-  "fetch",
-  "switch_mode",
-  "other",
-];
+export const KINDS = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"];
 
-const PROGRAMS = ["git", "npm", "rm", "ls", "echo", "node", "/usr/bin/git", "./run.sh", "GIT", "git.exe", "C:\\bin\\npm.cmd"];
-const WORDS = ["push", "status", "run", "build", "test", "publish", "-C", "repo", "origin", "-rf", "x", "--force", "commit", "-m"];
-const QUOTED = ["'a b'", '"a && b"', '"$HOME"', "'$HOME'", '"a\\"b"', "a\\ b", "''", '""', "'it'\\''s'", "*", "'*'", "$X", "~", "é", "a*b", "?", "[ab]", "{a,b}"];
-const WRAPPED = ["sudo", "env", "bash -c", "sh -lc", "xargs", "command", "nohup", "time", "exec", "eval", "CI=1", "A=b C=d", "sudo -u root"];
+const PROGRAMS = [
+  "git",
+  "npm",
+  "rm",
+  "ls",
+  "echo",
+  "node",
+  "/usr/bin/git",
+  "./run.sh",
+  "GIT",
+  "git.exe",
+  "C:\\bin\\npm.cmd",
+];
+const WORDS = [
+  "push",
+  "status",
+  "run",
+  "build",
+  "test",
+  "publish",
+  "-C",
+  "repo",
+  "origin",
+  "-rf",
+  "x",
+  "--force",
+  "commit",
+  "-m",
+];
+const QUOTED = [
+  "'a b'",
+  '"a && b"',
+  '"$HOME"',
+  "'$HOME'",
+  '"a\\"b"',
+  "a\\ b",
+  "''",
+  '""',
+  "'it'\\''s'",
+  "*",
+  "'*'",
+  "$X",
+  "~",
+  "é",
+  "a*b",
+  "?",
+  "[ab]",
+  "{a,b}",
+];
+const WRAPPED = [
+  "sudo",
+  "env",
+  "bash -c",
+  "sh -lc",
+  "xargs",
+  "command",
+  "nohup",
+  "time",
+  "exec",
+  "eval",
+  "CI=1",
+  "A=b C=d",
+  "sudo -u root",
+];
 const JOINED = [" && ", " || ", "; ", " | ", " & ", "\n", ";", "&&", " |& "];
-const TAILS = [" > out.txt", " 2>&1", " < in", " >> log", " &> f", " 2>/dev/null", " <<EOF", " $(id)", " `id`", " <(a)", " # note", " \\\n  x", ")", " 'open", ' "open'];
+const TAILS = [
+  " > out.txt",
+  " 2>&1",
+  " < in",
+  " >> log",
+  " &> f",
+  " 2>/dev/null",
+  " <<EOF",
+  " $(id)",
+  " `id`",
+  " <(a)",
+  " # note",
+  " \\\n  x",
+  ")",
+  " 'open",
+  ' "open',
+];
 
 /** One simple command, as an agent might write it. */
 function simple(d) {
@@ -62,7 +127,9 @@ export function commandLine(d) {
 export function commandPattern(d) {
   const words = [d.pick(["git", "npm", "rm", "ls", "echo"]), ...d.some(2, () => d.pick(WORDS))];
   if (d.often(0.4)) words.push("*");
-  return d.often(0.06) ? d.pick(["*", "", "git * push", "a && b", "$X *", "npm > f", "'*'", "'git push' *"]) : words.join(" ");
+  return d.often(0.06)
+    ? d.pick(["*", "", "git * push", "a && b", "$X *", "npm > f", "'*'", "'git push' *"])
+    : words.join(" ");
 }
 
 export const PATHS = [
@@ -88,8 +155,32 @@ export const PATHS = [
   "src/é.ts",
 ];
 const PREFIXES = ["src", "src/", "docs/", "/etc/", `${WORKSPACE}/src`, "", "s"];
-const TITLES = ["Read src/a.ts", "Edit src/a.ts", "npm test", "git push", "github: create_issue", "create_issue(title: x)", "Run command", "", "Fetch https://a.example/", "grep \"x\"", "Read src/a.ts (3 - 7)"];
-const PATTERNS = ["^Read ", "^git push", "^npm ", "create_issue", "^github: create_issue$", "^$", "a\\.ts", ".", "(", "^Run command$", "\\bpush\\b"];
+const TITLES = [
+  "Read src/a.ts",
+  "Edit src/a.ts",
+  "npm test",
+  "git push",
+  "github: create_issue",
+  "create_issue(title: x)",
+  "Run command",
+  "",
+  "Fetch https://a.example/",
+  'grep "x"',
+  "Read src/a.ts (3 - 7)",
+];
+const PATTERNS = [
+  "^Read ",
+  "^git push",
+  "^npm ",
+  "create_issue",
+  "^github: create_issue$",
+  "^$",
+  "a\\.ts",
+  ".",
+  "(",
+  "^Run command$",
+  "\\bpush\\b",
+];
 
 const decision = (d) => d.pick(["allow", "deny", "ask"]);
 
@@ -116,8 +207,26 @@ export function policy(d) {
   };
 }
 
-const RAW = [undefined, null, "npm test", { command: null }, { command: "" }, { command: 7 }, { command: [] }, { command: ["git", 1] }, { path: "a.ts" }, {}];
-const META = [{ "gemini-cli": { mcp: { server_name: "github", tool_name: "create_issue" } } }, { "gemini-cli": { mcp: { server_name: "git: hub", tool_name: "x" } } }, { "gemini-cli": { mcp: null } }, { "gemini-cli": {} }, {}, null];
+const RAW = [
+  undefined,
+  null,
+  "npm test",
+  { command: null },
+  { command: "" },
+  { command: 7 },
+  { command: [] },
+  { command: ["git", 1] },
+  { path: "a.ts" },
+  {},
+];
+const META = [
+  { "gemini-cli": { mcp: { server_name: "github", tool_name: "create_issue" } } },
+  { "gemini-cli": { mcp: { server_name: "git: hub", tool_name: "x" } } },
+  { "gemini-cli": { mcp: null } },
+  { "gemini-cli": {} },
+  {},
+  null,
+];
 
 /** A tool call as an agent sends it over ACP, without its id. */
 export function toolCall(d) {
@@ -125,7 +234,8 @@ export function toolCall(d) {
   if (d.often(0.9)) call.kind = d.pick(d.often(0.7) ? ["read", "edit", "execute", "other"] : KINDS);
   const command = commandLine(d);
   const execute = call.kind === "execute" || d.often(0.08);
-  if (d.often(0.95)) call.title = execute && d.often(0.6) ? (d.often(0.1) ? `\`${command}\`` : command) : d.pick(TITLES);
+  if (d.often(0.95))
+    call.title = execute && d.often(0.6) ? (d.often(0.1) ? `\`${command}\`` : command) : d.pick(TITLES);
   if (execute && d.often(0.6)) {
     call.rawInput = { command: d.often(0.25) ? d.pick([["bash", "-lc", command], command.split(" ")]) : command };
   } else if (d.often(0.15)) {

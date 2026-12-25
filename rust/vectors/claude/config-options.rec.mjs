@@ -8,7 +8,19 @@ import {
 } from "../../../packages/agents/src/claude-sdk/config-options.js";
 
 const LABELS = [
-  undefined, null, 7, "", "  ", "\u0000\u200b", " plain ", "exactly 10", "eleven long", "a\nb\u202ec", "\ufeffbom ", "123456789🐋🐋", "12345678🐋🐋",
+  undefined,
+  null,
+  7,
+  "",
+  "  ",
+  "\u0000\u200b",
+  " plain ",
+  "exactly 10",
+  "eleven long",
+  "a\nb\u202ec",
+  "\ufeffbom ",
+  "123456789🐋🐋",
+  "12345678🐋🐋",
 ];
 const LISTS = [
   undefined,
@@ -16,7 +28,13 @@ const LISTS = [
   [],
   [null, 3, {}, { value: "" }, { value: "-x" }, { value: "a b" }, { value: "x".repeat(129) }],
   [
-    { value: "opus[1m]", displayName: "Opus \u0007(1M)", description: "d".repeat(300), supportsEffort: true, supportedEffortLevels: ["max", "low", "odd", "xhigh"] },
+    {
+      value: "opus[1m]",
+      displayName: "Opus \u0007(1M)",
+      description: "d".repeat(300),
+      supportsEffort: true,
+      supportedEffortLevels: ["max", "low", "odd", "xhigh"],
+    },
     { value: "default", displayName: "", supportsEffort: true },
     { value: "opus[1m]", displayName: "Again" },
     { value: "haiku", displayName: "n".repeat(81), supportsEffort: false, supportedEffortLevels: ["low"] },

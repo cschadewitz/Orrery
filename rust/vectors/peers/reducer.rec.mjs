@@ -267,14 +267,17 @@ export default {
         ["a replay", undefined],
       ])
         for (let i = 0; i < 4; i++) {
-          let state = EMPTY_PEER_SCOPE_STATE;
-          const events = random() < 0.5 ? [] : [{ type: "participant.registered", at: iso(0), participant: participant(A) }];
-          events.push(opened(), ...people.slice(0, i % 2 ? 4 : 2).map((id) => ({
-            type: "participant.registered",
-            at: iso(0),
-            participant: participant(id),
-          })));
-          state = walk(events, limits).state;
+          const events =
+            random() < 0.5 ? [] : [{ type: "participant.registered", at: iso(0), participant: participant(A) }];
+          events.push(
+            opened(),
+            ...people.slice(0, i % 2 ? 4 : 2).map((id) => ({
+              type: "participant.registered",
+              at: iso(0),
+              participant: participant(id),
+            })),
+          );
+          let state = walk(events, limits).state;
           for (let step = 1; step <= 90; step++) {
             const event = propose(random, state, step);
             if (random() < 0.01) event.seq = 3;
@@ -292,7 +295,14 @@ export default {
   "content-hash": {
     run: peerContentHash,
     cases: [
-      { recipients: ["b", "a", "b"], kind: "note", priority: "normal", intent: "inbox", body: "hé\n", artifactRefs: [] },
+      {
+        recipients: ["b", "a", "b"],
+        kind: "note",
+        priority: "normal",
+        intent: "inbox",
+        body: "hé\n",
+        artifactRefs: [],
+      },
       {
         recipients: ["\u{1F600}", "\uFFFD"],
         kind: "answer",

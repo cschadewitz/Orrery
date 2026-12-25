@@ -40,7 +40,8 @@ export default {
     ].map((input) => ({ input })),
   },
   text: {
-    run: (length) => ("value" in boundedReportText("x".repeat(length)) ? "kept" : boundedReportText("x".repeat(length))),
+    run: (length) =>
+      "value" in boundedReportText("x".repeat(length)) ? "kept" : boundedReportText("x".repeat(length)),
     cases: [0, chars, chars + 1].map((input) => ({ input })),
   },
   cut: {
