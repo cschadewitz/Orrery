@@ -267,6 +267,52 @@ describe("watched machines", () => {
     expect(t.daemons.get("lab")!.streams.every((stream) => stream.closed)).toBe(true);
   });
 
+  it.each(["replaced", "forgotten"])(
+    "drops a read that finishes after an HTTPS connection's credential was %s (#1811)",
+    async (change) => {
+      const t = setup();
+      const https = (revision: number): FleetTarget => ({
+        kind: "https",
+        id: "lab",
+        name: "Lab",
+        url: "https://lab.example-tailnet.ts.net",
+        revision,
+      });
+      t.fleet.setTargets([https(1)]);
+      await settle(0);
+      const lab = t.daemons.get("lab")!;
+      lab.runs = runs(["Old secret"]);
+      lab.inputs = inputs(["Old ask?"]);
+      let finish!: () => void;
+      lab.gate = new Promise((resolve) => (finish = resolve));
+      lab.live();
+      await settle();
+      // The read is in flight under the old credential, with its answer already taken.
+      expect(lab.reads).toBe(1);
+      expect(t.machine("https:lab")!.work).toBeUndefined();
+
+      lab.gate = undefined;
+      lab.runs = runs(["New"]);
+      lab.inputs = inputs([]);
+      if (change === "forgotten") t.failOpens(new Error("No credential is saved"));
+      const from = t.snapshots.length;
+      const alertsFrom = t.alerts.length;
+      t.fleet.setTargets([https(2)]);
+      await settle(0);
+      // The same store answers the new connection, so only the fence keeps the old read out.
+      if (change === "replaced") lab.live();
+      finish();
+      await settle();
+
+      expect(lab.released).toBe(1);
+      expect(t.machine("https:lab")!.work?.runs.map((run) => run.name)).toEqual(
+        change === "replaced" ? ["New"] : undefined,
+      );
+      expect(JSON.stringify(t.snapshots.slice(from))).not.toContain("Old");
+      expect(JSON.stringify(t.alerts.slice(alertsFrom))).not.toContain("Old");
+    },
+  );
+
   it("streams every watched machine on its own connection and shows each one's work under its name", async () => {
     const t = setup();
     t.fleet.setTargets([profile("alpha", "Alpha"), profile("beta", "Beta")]);
