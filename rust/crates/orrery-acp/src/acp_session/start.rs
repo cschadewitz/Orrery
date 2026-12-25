@@ -22,6 +22,7 @@ use orrery_contracts::agents::{
     with_startup_termination,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
+use orrery_guards::native_tool_hook_session::{HooklessOpen, native_tool_hook_refused};
 use orrery_guards::permissions::PermissionEvalContext;
 use orrery_guards::process_cleanup::process_cleanup;
 use orrery_guards::secrets::{
@@ -37,9 +38,7 @@ use serde_json::Value;
 use super::asks::SessionClient;
 use super::session::AcpSession;
 use super::state::{Policies, Running, Shared, Values, is_local, judged_lanes};
-use crate::pending::{
-    codex_exec_gate_refused_at_launch, native_tool_hook_refused_outside_factory, offered_orrery_peer_tools,
-};
+use crate::pending::{codex_exec_gate_refused_at_launch, offered_orrery_peer_tools};
 use crate::sdk::connection::Connection;
 use crate::tool_only::tool_only_refused;
 
@@ -80,7 +79,7 @@ fn refused(options: &OpenSessionOptions) -> Option<OrreryError> {
     // An agent that asked for Orrery's tool hook is opened only by the session factory that installs it
     // (`session_meta`); any other caller (a probe, a tool) would run it unguarded.
     if options.session_meta.is_none()
-        && let Some(refused) = native_tool_hook_refused_outside_factory(agent)
+        && let Some(refused) = native_tool_hook_refused(agent, HooklessOpen::OutsideFactory)
     {
         return Some(refused);
     }

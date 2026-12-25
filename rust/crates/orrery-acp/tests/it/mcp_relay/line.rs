@@ -8,6 +8,7 @@ use orrery_base::{Promise, Resolver};
 use orrery_contracts::agents::OpenSessionOptions;
 use orrery_testkit::{TempWorkspace, local};
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::no_list;
@@ -19,7 +20,7 @@ use crate::common::sleep;
 struct Held {
     relay: Relay,
     release: Resolver<()>,
-    reached: RefCell<UnboundedReceiver<String>>,
+    reached: Mutex<UnboundedReceiver<String>>,
     decided: Rc<RefCell<BTreeSet<String>>>,
 }
 
@@ -52,14 +53,14 @@ impl Held {
         Held {
             relay,
             release,
-            reached: RefCell::new(reached),
+            reached: Mutex::new(reached),
             decided,
         }
     }
 
     /// The tool whose call reached the server, and the one waiting in line behind it.
     async fn sent_and_queued(&self) -> (String, String) {
-        let sent = self.reached.borrow_mut().recv().await.expect("a call");
+        let sent = self.reached.lock().await.recv().await.expect("a call");
         let queued = if sent == "hold" { "touch" } else { "hold" };
         (sent, queued.to_owned())
     }

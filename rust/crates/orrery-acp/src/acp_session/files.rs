@@ -99,19 +99,19 @@ struct Target {
 /// What lets one operation through, for the check just before its I/O.
 enum Held {
     /// A rule's allow holds only while the policy still allows it.
-    ByRule,
+    Rule,
     /// A judged allow (#701), on the same canonical request and against the policy as it is then: the
     /// lane's whole check again (no typed deny, ask or protected path anywhere in the policy, the
     /// allowing rule still there at the same revision, and the file eligible by every rule the judge
     /// relied on, as the very file bound). The read then checks identity and the single link on the
     /// descriptor before any content is read (#701 activation review). Anything unproven: not read.
-    ByJudge {
+    Judge {
         canonical: Box<PolicyCall>,
         by: JudgedRuleRef,
         identities: [String; 1],
     },
     /// A person's one-time answer holds unless the policy now denies it.
-    ByPerson,
+    Person,
 }
 
 /// What `authorize_fs` hands the executor: what allowed the operation, and in which turn.
@@ -417,7 +417,7 @@ impl Shared {
                 turn,
                 decision: "allow",
                 rule,
-                held: Held::ByRule,
+                held: Held::Rule,
             });
         }
         if decision != PermissionDecision::Ask && !hooks_ask(&hooked) {
@@ -485,7 +485,7 @@ impl Shared {
                     turn,
                     decision: "judged",
                     rule: judged_rule,
-                    held: Held::ByJudge {
+                    held: Held::Judge {
                         canonical: Box::new(canonical),
                         by,
                         identities,
@@ -562,7 +562,7 @@ impl Shared {
             turn,
             decision: "ask:allow_once",
             rule,
-            held: Held::ByPerson,
+            held: Held::Person,
         })
     }
 
@@ -699,9 +699,9 @@ impl Shared {
     fn still_allowed(&self, operation: &Operation, authorized: &Authorized, policy: &PermissionPolicy) -> bool {
         let decision = || operation.explain(policy, &self.scope).decision;
         match &authorized.held {
-            Held::ByRule => decision() == PermissionDecision::Allow,
-            Held::ByPerson => decision() != PermissionDecision::Deny,
-            Held::ByJudge {
+            Held::Rule => decision() == PermissionDecision::Allow,
+            Held::Person => decision() != PermissionDecision::Deny,
+            Held::Judge {
                 canonical,
                 by,
                 identities,
@@ -719,7 +719,7 @@ impl Shared {
             (Way::AsWritten, Some(content)) => fs.write_file(io, content).await,
             (Way::Bound(binding), None) => {
                 let options = BoundReadOptions {
-                    single_link: matches!(authorized.held, Held::ByJudge { .. }),
+                    single_link: matches!(authorized.held, Held::Judge { .. }),
                     max_bytes: None,
                 };
                 return fs.bound().ok_or_else(gone)?.read(binding, options).await;

@@ -163,7 +163,7 @@ async fn config_agent(dir: &TempWorkspace, env: &[(&str, &str)]) -> (Rc<dyn Agen
 }
 
 fn lines(log: &str) -> Vec<Value> {
-    log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+    log.lines().map(|line| orrery_js::json::parse(line).unwrap()).collect()
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn lands_an_unsolicited_config_option_update_in_the_cache_and_emits_it_as_an_upd
         let (session, log) = config_agent(&dir, &env).await;
         assert_eq!(json_of(&session.config_options()), config);
         // Orrery says it can set boolean options too.
-        let init: Value = serde_json::from_str(&std::fs::read_to_string(log).unwrap()).unwrap();
+        let init: Value = orrery_js::json::parse(&std::fs::read_to_string(log).unwrap()).unwrap();
         assert_eq!(
             init["clientCapabilities"]["session"],
             json!({ "configOptions": { "boolean": {} } })
@@ -239,7 +239,7 @@ fn lands_an_unsolicited_config_option_update_in_the_cache_and_emits_it_as_an_upd
         let _hears = session.on_update(Box::new(move |event| heard.borrow_mut().push(event.summary.clone())));
         session.prompt("go".into(), PromptOptions::default()).await.unwrap();
         assert_eq!(json_of(&session.config_options()), grouped);
-        let seen = seen.borrow();
+        let seen = seen.borrow().clone();
         let update = seen
             .iter()
             .find(|summary| summary.kind == "config_option_update")

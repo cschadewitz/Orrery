@@ -8,6 +8,7 @@ use orrery_contracts::acp::{RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{PermissionInfo, PermissionRuleRecord};
 use orrery_guards::judged_lane::{ExplainUnder, JudgedMcpCall, JudgedMcpLane, JudgedOperation};
 use orrery_guards::memory_tool_names::is_orrery_memory_tool;
+use orrery_guards::peer_tools::is_orrery_peer_tool;
 use orrery_guards::permissions::{
     PermissionContext, explain_permission, permission_rule_record, resolve_permission, with_hooks,
 };
@@ -21,7 +22,6 @@ use serde_json::Value;
 
 use super::files::once_or_not;
 use super::state::{Shared, Turn};
-use crate::pending::is_orrery_peer_tool;
 
 fn mcp_tool_call(id: &str, title: &str, arguments: Option<&Value>) -> ToolCallUpdate {
     ToolCallUpdate::new(id)
@@ -252,7 +252,7 @@ impl RelayedCall {
             }
             if !asks(&hooked) {
                 self.record("allow", None);
-                return Ok(gate(Granted::ByRule));
+                return Ok(gate(Granted::Rule));
             }
         }
         if decision == PermissionDecision::Deny {
@@ -293,7 +293,7 @@ impl RelayedCall {
                             );
                         }
                         self.record("judged", Some(permission_rule_record(&allowed)));
-                        return Ok(gate(Granted::ByJudge(still_covered)));
+                        return Ok(gate(Granted::Judge(still_covered)));
                     }
                     advice = Some(judged);
                 }
@@ -340,7 +340,7 @@ impl RelayedCall {
             ));
         }
         self.record("ask:allow_once", None);
-        Ok(gate(Granted::ByPerson))
+        Ok(gate(Granted::Person))
     }
 }
 
@@ -394,11 +394,11 @@ impl McpRelayDispatch for OwnToolGate {
 
 /// How a call was allowed.
 enum Granted {
-    ByRule,
+    Rule,
     /// A person's one-time allow stands until a deny appears.
-    ByPerson,
+    Person,
     /// A judged allow (#701), with whether the call is still eligible under a policy, at the handoff.
-    ByJudge(Box<dyn Fn(&PermissionPolicy) -> bool>),
+    Judge(Box<dyn Fn(&PermissionPolicy) -> bool>),
 }
 
 /// The handoff of a call to a relayed server.
@@ -439,19 +439,19 @@ impl McpRelayDispatch for RelayedGate {
             // A judged allow holds only while the call passes the judged lane's whole first check again (#701
             // review): the typed answer still ask, no restriction since, the same rule. A typed allow since
             // needs no judge.
-            (PermissionDecision::Ask, Granted::ByJudge(still_covered)) if !still_covered(&latest) => {
+            (PermissionDecision::Ask, Granted::Judge(still_covered)) if !still_covered(&latest) => {
                 return Err(call.refuse(
                     "recheck:judged-not-eligible",
                     "the call is no longer one a plain-language rule may allow",
                 ));
             }
-            (PermissionDecision::Ask, Granted::ByRule) => {
+            (PermissionDecision::Ask, Granted::Rule) => {
                 return Err(call.refuse(
                     "recheck:asks-since",
                     "Orrery's policy asks for it now, and nobody was asked",
                 ));
             }
-            (PermissionDecision::Ask, Granted::ByPerson | Granted::ByJudge(_)) | (PermissionDecision::Allow, _) => {}
+            (PermissionDecision::Ask, Granted::Person | Granted::Judge(_)) | (PermissionDecision::Allow, _) => {}
         }
         if self.live() {
             Ok(())

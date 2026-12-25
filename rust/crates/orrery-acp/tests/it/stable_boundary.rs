@@ -127,7 +127,7 @@ fn preserves_orrerys_additional_directories_and_an_embedded_resource() {
         let blocks: Vec<ContentBlock> = typed(json!([text(), resource]));
         let input = PromptInput::Blocks(blocks);
         session.prompt(input, PromptOptions::default()).await.unwrap();
-        let sent = sent.borrow();
+        let sent = sent.borrow().clone();
         let of = |method: &str| &sent.iter().find(|(name, _)| name == method).unwrap().1;
         assert_eq!(
             *of("session/new"),

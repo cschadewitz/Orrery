@@ -13,6 +13,7 @@ use orrery_contracts::agents::{
     AboutElicitation, AskElicitation, PermissionInfo, SessionUpdateEvent, normalize_config_option, summarize_update,
 };
 use orrery_guards::memory_tool_names::ORRERY_MEMORY_SERVER;
+use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::permissions::{PermissionContext, resolve_permission};
 use orrery_mcp::McpMessageParams;
 use orrery_model::elicitation::{ElicitationAnswer, elicitation_form};
@@ -20,7 +21,6 @@ use orrery_model::permission_types::PermissionDecision;
 use serde_json::Value;
 
 use super::state::Shared;
-use crate::pending::ORRERY_PEERS_SERVER;
 use crate::sdk::connection::Client;
 use crate::sdk::schemas;
 

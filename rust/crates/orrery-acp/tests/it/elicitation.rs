@@ -56,7 +56,7 @@ async fn ask(request: Value, says: Option<Says>, env: &[(&str, &str)]) -> (Vec<A
     }));
     session.prompt("go".into(), PromptOptions::default()).await.unwrap();
     session.close().await.unwrap();
-    let reply = serde_json::from_str(&said.borrow()).unwrap();
+    let reply = orrery_js::json::parse(&said.borrow()).unwrap();
     (asked.take(), reply)
 }
 

@@ -156,7 +156,7 @@ async fn opened(case: Case) -> Opened {
     options.on_secret_values = Some(Rc::new(move |values| told.borrow_mut().extend_from_slice(values)));
     let session = open(options).await;
     let log = dir.read("sessions.jsonl");
-    let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    let first: Value = orrery_js::json::parse(log.lines().next().unwrap()).unwrap();
     let served = session.served_local_mcp_servers().unwrap();
     session.close().await.unwrap();
     Opened {

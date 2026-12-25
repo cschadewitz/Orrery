@@ -120,7 +120,7 @@ impl Relay {
         for _ in 0..200 {
             let text = std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
             // A read that cannot parse it yet is "not there yet" too.
-            if let Ok(whole) = serde_json::from_str(&text) {
+            if let Ok(whole) = orrery_js::json::parse(&text) {
                 return whole;
             }
             sleep(25).await;

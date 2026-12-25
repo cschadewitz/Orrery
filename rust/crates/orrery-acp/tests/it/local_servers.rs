@@ -187,7 +187,7 @@ struct Opened {
 }
 
 fn json_in(file: &PathBuf) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    orrery_js::json::parse(&std::fs::read_to_string(file).ok()?).ok()
 }
 
 impl Opened {
@@ -392,7 +392,7 @@ fn gives_the_exception_to_memory_mark_too_and_tells_the_tool_its_turn() {
         let opened = setup.open().await;
         let answers = opened.turn(&[call("memory_mark")]).await;
         assert_eq!(answers, [json!({ "content": [{ "type": "text", "text": "marked" }] })]);
-        let calls = calls.borrow();
+        let calls = calls.borrow().clone();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["tool"], "memory_mark");
         assert!(calls[0]["turnId"].is_string());

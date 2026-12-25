@@ -323,9 +323,8 @@ impl Shared {
         self.logger
             .debug("cancelling turn", json!({ "reason": reason, "graceMs": grace_ms }));
         // The connection may already be gone.
-        let _ = running
-            .connection
-            .notify(methods::agent::SESSION_CANCEL, json!({ "sessionId": self.acp_id() }));
+        let cancel = json!({ "sessionId": self.acp_id() });
+        drop(running.connection.notify(methods::agent::SESSION_CANCEL, cancel));
         let (session, wedged, reason) = (self.clone(), turn.clone(), reason.to_owned());
         let grace = Timeout::new(u64::try_from(grace_ms).unwrap_or(0), move || {
             let error = OrreryError::new(
@@ -340,7 +339,7 @@ impl Shared {
                 .logger
                 .warn("agent wedged after cancel; terminating", json!({ "reason": reason }));
             wedged.fail(error.clone());
-            let _ = session.terminate(Some(error));
+            drop(session.terminate(Some(error)));
         });
         *turn.grace.borrow_mut() = Some(grace);
     }

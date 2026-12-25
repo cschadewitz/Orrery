@@ -88,11 +88,11 @@ impl Connection {
         let (answer, resolver) = Promise::with_resolver();
         self.0.pending.borrow_mut().insert(id, resolver);
         // A message that cannot be written closes the connection, which fails the request.
-        let _ = self.0.send(message([
+        drop(self.0.send(message([
             ("id", Value::from(id)),
             ("method", Value::from(method)),
             ("params", params),
-        ]));
+        ])));
         answer
     }
 
@@ -230,7 +230,7 @@ impl Inner {
         }
         if !call {
             let refused = RequestError::invalid_request(Some(Value::Object(message)), None);
-            let _ = self.send(protocol_error_response(&refused));
+            drop(self.send(protocol_error_response(&refused)));
             return;
         }
         let method = match message.remove("method") {
