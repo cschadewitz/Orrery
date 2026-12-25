@@ -46,6 +46,7 @@ import {
 import { GRAPH_GEOMETRY, type DependencyState, type RunStatus } from "@orrery/design";
 import {
   DEFAULT_DIRECTION,
+  labelTransform,
   layoutGraph,
   stepSelection,
   type Arrow,
@@ -85,6 +86,8 @@ export interface GraphFigureEdge {
   to: string;
   /** A dependency edge: its kind is the stroke and its state the colour. Absent, a plain edge. */
   dependency?: { kind: GraphFigureEdgeKind; state?: DependencyState };
+  /** The condition or the author's word on the edge, drawn along it as the workflow canvas does. */
+  label?: string | undefined;
 }
 
 /** What a box is drawn with: the caller draws its own node with these. */
@@ -315,7 +318,22 @@ export function GraphFigure<N extends GraphFigureNode>({
                       if (dependency.state !== undefined) classes.push(EDGE_STATE[dependency.state]);
                     }
                     if (placed.isBack) classes.push("orrery-edge--back");
-                    return <path key={placed.key} className={classes.join(" ")} d={placed.path} />;
+                    return (
+                      <g key={placed.key}>
+                        <path className={classes.join(" ")} d={placed.path} />
+                        {placed.edge.label !== undefined && (
+                          <text
+                            className={`orrery-edge__label ${textClass("mono-id")}`}
+                            x={placed.labelX}
+                            y={placed.labelY}
+                            transform={labelTransform(placed)}
+                            textAnchor="middle"
+                          >
+                            {placed.edge.label}
+                          </text>
+                        )}
+                      </g>
+                    );
                   })}
                 </svg>
                 {layout.nodes.map((placed) => (

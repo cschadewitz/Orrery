@@ -278,6 +278,24 @@ The coordinator authors drafts on its own daemon only, as you:
 There is no workflow delete or rename tool, no configuration, template, plan or memory write, and
 no authoring on a linked daemon.
 
+## One-off workflows
+
+With the incubating `one-off-workflows` flag on too, the coordinator can propose a workflow for one
+task (#2440). `run_one_off_workflow` always asks, and one approval covers the graph and its start.
+
+- The card shows the whole graph: every step, prompt, condition, loop limit and input. What Orrery
+  read itself is under "Checked by Orrery": each step's agent and host, whether that agent may run
+  shell commands without asking, a template's text, who answers each gate, and the turn limit.
+- A gate that can answer itself says when, and with what.
+- For each published workflow it can reach, the card says what that one may do that a one-off may
+  not, such as run a command. It does not show that workflow's prompts.
+- Hooks set in your configuration run for a one-off too. The card says so and does not list them.
+- The turn limit counts turns, not cost. No spending cap covers every agent.
+- A workflow the card cannot show whole can only be denied. Hidden characters are written out, as
+  in `[U+202E]`.
+- `orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat
+  printed, and `/deny <id> [note]` refuses it.
+
 ## Views
 
 With the `agent-ui` flag on too, the coordinator can propose a view for you

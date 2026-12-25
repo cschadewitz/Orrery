@@ -4000,7 +4000,9 @@
 .orrery-viewgraph__label {
   color: var(--ink-secondary);
 }
-.orrery-viewgraph__window {
+/* Both classes, because the window is also an `.orrery-wfcanvas`, whose `flex: 1` would otherwise
+   win when its stylesheet loads later and leave the window no height. */
+.orrery-viewgraph__window.orrery-wfcanvas {
   flex: none;
   height: var(--view-graph-height);
   border: var(--stroke-hairline) solid var(--border-hairline);

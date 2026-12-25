@@ -1391,6 +1391,8 @@ export interface GraphFigureEdge {
   from: string;
   to: string;
   dependency?: { kind: "blocks" | "soft" | "informs"; state?: DependencyState };
+  /** The condition or the author's word on it, drawn along it (`orrery-edge__label`). */
+  label?: string;
 }
 
 /**

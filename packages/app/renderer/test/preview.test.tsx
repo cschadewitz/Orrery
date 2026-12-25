@@ -30,9 +30,10 @@ describe("the primitive preview", () => {
   });
 
   it("renders the graph canvas's corner — the controls and the minimap — in each theme", () => {
-    /* The corner's own demo, and the two graphs embedded in the `trends-and-graphs` view (#1976),
-       which draw the same controls and keep their minimap hidden until asked. */
-    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length * 3);
+    /* The corner's own demo, the two graphs embedded in the `trends-and-graphs` view (#1976) and
+       the three of the one-off workflow card (#2445), which draw the same controls and keep their
+       minimap hidden until asked. */
+    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length * 6);
     expect(markup.match(/class="orrery-graphmap"/g)).toHaveLength(THEMES.length);
     expect(markup).toContain('aria-label="Lay out top to bottom"');
   });

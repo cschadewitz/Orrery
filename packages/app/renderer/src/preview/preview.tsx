@@ -56,11 +56,14 @@ import {
   type MinimapNode,
   type TrailMeasurer,
 } from "../ui/index.js";
+import { ONE_OFF_ACTION_EXAMPLE, readOneOffCard } from "@orrery/protocol";
+import { OneOffFacts } from "../coordinator/one-off-facts.js";
 import { DraftBar } from "../config/draft-bar.js";
 import type { LayoutDirection } from "../workflow/layout.js";
 /* The armed row is the claims list's, not a primitive (component-api.d.ts, "Confirming in
    place"), so its picture below is drawn with that surface's own classes. */
 import "../agents/agents.css";
+import "../coordinator/coordinator.css";
 import "./preview.css";
 import { ViewFixtures } from "./view-fixtures.js";
 import { ViewPrimitives } from "./view-primitives.js";
@@ -71,6 +74,8 @@ const CONNECTION_STATES = Object.keys(CONNECTION_PRESENTATION) as ConnectionStat
 /* Fixed instants, so two themes render identical text and a screenshot diff is signal. */
 const STARTED = new Date(Date.now() - 4 * 60 * 1000 - 12 * 1000);
 const LAST_EVENT = new Date(Date.now() - 6 * 60 * 1000);
+
+const ONE_OFF = readOneOffCard(ONE_OFF_ACTION_EXAMPLE);
 
 export function Preview(): JSX.Element {
   return (
@@ -344,6 +349,16 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
             in each state, the last known rows, a block from a newer Orrery, and specs that are
             refused. */}
         <ViewFixtures />
+      </Section>
+
+      <Section title="One-off workflow card">
+        {/* The coordinator's approval card for a one-off workflow (#2445), over the protocol's
+            example: every step type, a gate that can answer itself, and published workflows. */}
+        <div className="preview__pane">
+          <Card tone="gate" eyebrow="Coordinator action">
+            {ONE_OFF.ok && <OneOffFacts card={ONE_OFF.card} />}
+          </Card>
+        </div>
       </Section>
     </section>
   );

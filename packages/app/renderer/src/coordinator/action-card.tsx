@@ -19,6 +19,8 @@
  * - **A proposed view is drawn from the daemon's reading of it** (#1974): new or a revision, the
  *   title as text, each data source with the permission it reads, the counts and the size. The
  *   spec is never rows; a proposal with no reading this app can draw offers Deny only.
+ * - **A one-off workflow is drawn whole** (#2445): its graph, every step and what Orrery checked
+ *   (`one-off-facts.tsx`). One that cannot be shown whole offers Deny only.
  * - **It announces assertively while it is asking**, as a gate does (rule 11): `Card` with
  *   `interrupt`. A caller that already announces the same action elsewhere passes `announce`
  *   false, so one action is never said twice at once.
@@ -37,6 +39,7 @@ import {
   cardRows,
   mandateScope,
   mirroredInput,
+  oneOffReading,
   proposalUnshown,
   proposedView,
   publishUnshown,
@@ -44,6 +47,7 @@ import {
   type BoundCoordinatorAction,
   type MandateScopeView,
 } from "./actions-model.js";
+import { OneOffFacts } from "./one-off-facts.js";
 import type { CardFocus } from "./use-card-focus.js";
 
 export interface ActionCardProps {
@@ -169,6 +173,8 @@ export function ActionCard({
   const reviewed = reviewedPublish(action);
   // #1974: a proposed view is drawn from the daemon's reading of it, never from its spec.
   const proposal = proposedView(action);
+  // #2445: a one-off workflow is drawn as its graph and steps, or offers Deny only.
+  const oneOff = useMemo(() => oneOffReading(action), [action]);
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
@@ -182,7 +188,9 @@ export function ActionCard({
         ? "The thread and the action list disagree about this action. Read it again before approving."
         : mandate !== undefined && !mandate.ok
           ? mandate.reason
-          : (publishUnshown(action) ?? proposalUnshown(action)));
+          : oneOff?.ok === false
+            ? `This workflow cannot be shown whole: ${oneOff.reason}. Deny it, or let it expire.`
+            : (publishUnshown(action) ?? proposalUnshown(action)));
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -250,6 +258,8 @@ export function ActionCard({
             </Text>
           ) : mandate?.ok ? (
             <MandateScope scope={mandate.scope} />
+          ) : oneOff?.ok ? (
+            <OneOffFacts card={oneOff.card} />
           ) : (
             <dl className="orrery-kv orrery-coord-action__args" aria-label="What it would do, exactly">
               {shown.map((row) => (
@@ -273,7 +283,9 @@ export function ActionCard({
           <p className={`orrery-coord-action__digest ${textClass("caption")}`}>
             {proposal !== undefined
               ? "Approving binds exactly this proposal, its whole spec included: "
-              : "Approving binds exactly these arguments: "}
+              : oneOff?.ok
+                ? "Approving binds exactly this workflow, its inputs and what Orrery checked: "
+                : "Approving binds exactly these arguments: "}
             <span className={`orrery-coord-action__hash ${textClass("mono-id")}`}>{action.argsDigest}</span>
           </p>
           <label className="orrery-coord-action__note" htmlFor={noteId}>
