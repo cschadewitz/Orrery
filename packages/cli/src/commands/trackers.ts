@@ -242,7 +242,6 @@ export async function trackersCommand(ctx: CommandContext, deps: TrackersCommand
     const record = await store.create({
       version: 1,
       id: trackerRecordId(source),
-      revision: 1,
       source,
       name: found.fullName,
       secret,

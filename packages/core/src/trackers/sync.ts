@@ -43,6 +43,11 @@ export const TrackerSourceRecordSchema = z
     version: z.literal(1),
     /** `trackerRecordId(source)`: one record for each source. */
     id: z.string().regex(/^trk-[0-9a-f]{16}$/),
+    /**
+     * Which adding of the source this is. The id is the source's, so one that was removed and added
+     * again has the same id and starts at revision 1 again; this is new each time.
+     */
+    creation: z.string().uuid(),
     /** Goes up by one with each save, and is what the next save names. */
     revision: z.number().int().positive(),
     source: TrackerSourceSchema,

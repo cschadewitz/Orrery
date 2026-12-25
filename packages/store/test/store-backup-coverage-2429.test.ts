@@ -111,7 +111,6 @@ async function storeWithEverything(): Promise<string> {
   await new FileTrackerSourceStore(dir, { features: { env: { ORRERY_INCUBATING: TRACKERS_FLAG } } }).create({
     version: 1,
     id: trackerRecordId(source),
-    revision: 1,
     source,
     name: "acme/widgets",
     secret: "gh-issues",

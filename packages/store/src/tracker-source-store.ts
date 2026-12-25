@@ -5,7 +5,9 @@
  * - **One write.** Links and position are replaced together: a temporary file is synced and renamed
  *   over the old one, so a crash leaves the state before or after a save and never between.
  * - **Revisioned.** A save names the revision it was read at and is refused with `REVISION_STALE`
- *   when another process saved since. So turning a source off stops a sync that is under way.
+ *   when another process saved since. So turning a source off stops a sync that is under way. It
+ *   names the record's `creation` too, so a sync begun before a source was removed and added again
+ *   cannot write over the new one.
  * - **One slug, one item.** A save that would give a new item a slug another source uses is refused
  *   the same way. Read again and the slug is taken.
  * - **Fail closed.** A file that does not parse is refused (`CONFIG_INVALID`) and left as it is,
@@ -33,6 +35,9 @@ import { withFileLock } from "./file-lock.js";
 export const TRACKER_SOURCES_DIR = "trackers";
 
 const FILE = /^(trk-[0-9a-f]{16})\.json$/;
+
+/** Exactly one state of one added source. */
+type TrackerSourceVersion = Pick<TrackerSourceRecord, "id" | "name" | "creation" | "revision">;
 
 export class FileTrackerSourceStore {
   private readonly dir: string;
@@ -63,16 +68,16 @@ export class FileTrackerSourceStore {
     return FILE.test(`${id}.json`) ? this.read(id) : undefined;
   }
 
-  /** Add a source, at revision 1. Refused when it is already here. */
-  async create(record: TrackerSourceRecord): Promise<TrackerSourceRecord> {
+  /** Add a source, as a new creation at revision 1. Refused when it is already here. */
+  async create(record: Omit<TrackerSourceRecord, "creation" | "revision">): Promise<TrackerSourceRecord> {
     return this.locked(async (stillHeld) => {
       if (await this.read(record.id))
         throw new OrreryError("CONFIG_INVALID", `${record.name} is already added, as ${record.id}`);
-      return this.write({ ...record, revision: 1 }, stillHeld);
+      return this.write({ ...record, creation: randomUUID(), revision: 1 }, stillHeld);
     });
   }
 
-  /** Replace the record that was read at `record.revision`. Answers with it at the next revision. */
+  /** Replace the record that was read at `record.creation` and `record.revision`. Answers with it at the next revision. */
   async save(record: TrackerSourceRecord): Promise<TrackerSourceRecord> {
     return this.locked(async (stillHeld) => {
       const current = await this.current(record);
@@ -87,7 +92,7 @@ export class FileTrackerSourceStore {
   }
 
   /** Forget the source and its links. */
-  async remove(record: Pick<TrackerSourceRecord, "id" | "name" | "revision">): Promise<void> {
+  async remove(record: TrackerSourceVersion): Promise<void> {
     await this.locked(async (stillHeld) => {
       await this.current(record);
       await stillHeld();
@@ -115,9 +120,10 @@ export class FileTrackerSourceStore {
     return new OrreryError("REVISION_STALE", `${record.name} (${record.id}) was not saved: ${why}. Try again.`);
   }
 
-  private async current(record: Pick<TrackerSourceRecord, "id" | "name" | "revision">): Promise<TrackerSourceRecord> {
+  private async current(record: TrackerSourceVersion): Promise<TrackerSourceRecord> {
     const current = await this.read(record.id);
     if (!current) throw this.stale(record, "it was removed meanwhile");
+    if (current.creation !== record.creation) throw this.stale(record, "it was removed and added again meanwhile");
     if (current.revision !== record.revision) throw this.stale(record, "it was changed meanwhile");
     return current;
   }

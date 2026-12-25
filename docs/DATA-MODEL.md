@@ -216,7 +216,8 @@ Incubating behind the `planning-trackers` flag (#348); the design is
 - A `TrackerSourceRecord` (`trackers/sync.ts`) is one repository this workspace reads: its links, how
   far it is read, whether it is on, and the id of the secret its token comes from. It is one file,
   `<store>/trackers/<id>.json` (`FileTrackerSourceStore`), replaced whole, so links and position are
-  never apart. Only `orrery trackers` writes it. A slug is unique across sources.
+  never apart. Only `orrery trackers` writes it. A save names the `creation` and `revision` it was
+  read at. A slug is unique across sources.
 
 ## Artifact (`model/artifact.ts`)
 

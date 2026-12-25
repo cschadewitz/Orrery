@@ -32,6 +32,7 @@ beforeEach(() => {
   kept = {
     version: 1,
     id: trackerRecordId(tracker.source),
+    creation: "00000000-0000-4000-8000-000000000001",
     revision: 1,
     source: tracker.source,
     name: "fake",

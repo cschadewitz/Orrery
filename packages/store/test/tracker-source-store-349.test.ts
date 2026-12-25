@@ -11,7 +11,7 @@ const ON = { env: { ORRERY_INCUBATING: "planning-trackers" } };
 let dir: string;
 let store: FileTrackerSourceStore;
 
-function source(n: number, slugs: string[] = []): TrackerSourceRecord {
+function source(n: number, slugs: string[] = []): Omit<TrackerSourceRecord, "creation" | "revision"> {
   const source = { provider: "github", instance: "https://api.github.com", namespace: `repository:${n}` };
   const mappings = slugs.map((slug, i): TrackerMapping => {
     const ref = { source, nativeId: String(i + 1) };
@@ -42,7 +42,6 @@ function source(n: number, slugs: string[] = []): TrackerSourceRecord {
   return {
     version: 1,
     id: trackerRecordId(source),
-    revision: 1,
     source,
     name: `acme/w${n}`,
     secret: "gh-issues",
@@ -81,6 +80,20 @@ describe("tracker source store", () => {
     await store.remove(now);
     await expect(store.save(now)).rejects.toMatchObject({ code: "REVISION_STALE" });
     expect(await store.list()).toEqual([]);
+  });
+
+  it("keeps a source that was added again from a save or a removal begun before it was removed", async () => {
+    const old = await store.create(source(1, ["old"]));
+    await store.remove(old);
+    const again = await store.create(source(1, ["new"]));
+    // The same id, revision and creation time: only the creation tells them apart.
+    expect({ ...again, creation: old.creation, mappings: old.mappings }).toEqual(old);
+    await expect(store.save({ ...old, state: "on" })).rejects.toMatchObject({ code: "REVISION_STALE" });
+    await expect(store.remove(old)).rejects.toMatchObject({ code: "REVISION_STALE" });
+    expect(await store.list()).toEqual([again]);
+    // A creation is the store's to give, so an old record cannot bring its own back.
+    await store.remove(again);
+    expect((await store.create(old)).creation).not.toBe(old.creation);
   });
 
   it("never lets two sources use one slug", async () => {
