@@ -112,13 +112,12 @@ impl World {
                 options.workspace_id = Some(WORKSPACE.to_owned());
                 options.devices = Some(devices);
                 options.operator = Some(OperatorSources {
-                    events: Some(stores.events.clone()),
                     leases: Some(stores.leases.clone()),
                     artifacts: Some(Rc::new(Artifacts {
                         store: stores.artifacts.clone(),
                         reads: reads.clone(),
                     })),
-                    ..OperatorSources::default()
+                    ..OperatorSources::new(stores.events.clone())
                 });
                 change(options);
             })),

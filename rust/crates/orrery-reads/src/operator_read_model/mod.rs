@@ -6,7 +6,10 @@
 //!
 //! Piece: SCHEMA. See rust/PORTING.md.
 
-mod event_collections;
+mod documents;
+mod events;
+mod generation;
+mod preflight;
 
 use std::rc::Rc;
 
@@ -37,7 +40,9 @@ use orrery_sys::crypto::random_bytes;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
-pub use event_collections::{EventCollections, operator_event_collections};
+pub use documents::{LinkedDocuments, operator_linked_document_collections};
+pub use events::{EventCollections, LiveInputs, event_snapshot, operator_event_collections};
+pub use generation::{DefinitionFor, operator_generation_collections, operator_pinned_graph, workflow_rows};
 
 /// Rows as they are read, so that a page costs what it shows.
 pub type OperatorRows = LocalBoxStream<'static, Result<OperatorRow>>;
@@ -267,6 +272,11 @@ fn hmac(key: &[u8], text: &str) -> Vec<u8> {
     };
     mac.update(string::to_utf8(text).as_bytes());
     mac.finalize().into_bytes().to_vec()
+}
+
+/// `createHmac("sha256", key).update(text).digest("base64url")`: what only a holder of the key can make.
+pub fn keyed_digest(key: &[u8], text: &str) -> String {
+    buffer::to_base64url(&hmac(key, text))
 }
 
 /// A digest of what a revision covers. `label` keeps the revisions of different collections apart.
@@ -692,7 +702,7 @@ impl OperatorReadModel {
     }
 
     fn sign(&self, text: &str) -> String {
-        buffer::to_base64url(&hmac(&self.cursor_key, text))
+        keyed_digest(&self.cursor_key, text)
     }
 
     fn encode(&self, cursor: &Cursor) -> String {

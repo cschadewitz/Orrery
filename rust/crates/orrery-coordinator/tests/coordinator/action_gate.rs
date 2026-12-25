@@ -740,6 +740,67 @@ mod at_the_gateway {
     }
 }
 
+/// Without `approvals.message: ask` (packages/daemon/test/operator-sessions-1887.test.ts).
+#[test]
+fn never_offers_or_calls_an_ask_tool_even_when_discovery_lists_its_method_for_the_person() {
+    local(async {
+        let _on = coordinator_on();
+        let invoked = Rc::new(RefCell::new(Vec::new()));
+        let told = invoked.clone();
+        let reads = invoke(async move |call| {
+            told.borrow_mut().push(call.method.clone());
+            if call.method != "operator.discover" {
+                let as_of = "1970-01-01T00:00:00.000Z";
+                return Ok(json!({ "session": null, "runId": "r", "stepRunId": "s", "asOf": as_of }));
+            }
+            let mut found = discovery(&["operator.discover", "operator.liveSession", "operator.controlSession"]);
+            found["scope"]["permissions"] = json!(["runs.read", "runs.control"]);
+            found["operations"] = json!([]);
+            Ok(found)
+        });
+        let gateway = CoordinatorGateway::new(CoordinatorGatewayOptions::new(reads));
+        let listed: Vec<String> = gateway
+            .list(&owner())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        let offers = |name: &str| listed.iter().any(|tool| tool == name);
+        assert!(offers("get_agent_session"), "{listed:?}");
+        assert!(!offers("message_agent") && !offers("set_session_control"), "{listed:?}");
+
+        let step = json!({ "runId": "r", "stepRunId": "s" });
+        let model = json!({ "kind": "model", "model": "m" });
+        for (name, args) in [
+            ("message_agent", json!({ "runId": "r", "stepRunId": "s", "text": "hi" })),
+            (
+                "set_session_control",
+                json!({ "runId": "r", "stepRunId": "s", "control": model }),
+            ),
+        ] {
+            let GatewayCall::Answered(denied) = gateway.call(&owner(), name, &args, None, None).await else {
+                panic!("{name} was proposed");
+            };
+            assert_eq!(
+                (denied.outcome.as_str(), denied.code.as_deref()),
+                ("denied", Some("NOT_SUPPORTED"))
+            );
+        }
+        assert!(
+            !invoked
+                .borrow()
+                .iter()
+                .any(|method| method == "operator.controlSession")
+        );
+        let GatewayCall::Answered(read) = gateway.call(&owner(), "get_agent_session", &step, None, None).await else {
+            panic!("a read was proposed");
+        };
+        assert_eq!(read.outcome.as_str(), "ok");
+        assert!(invoked.borrow().iter().any(|method| method == "operator.liveSession"));
+    });
+}
+
 /// The approval deadline at dispatch, and a malformed receipt (#1885, review): the real gateway over
 /// a synthetic daemon.
 mod at_dispatch {

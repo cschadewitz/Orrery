@@ -80,7 +80,7 @@ pub(super) fn mount(
     // The read facade (#472) is there only when this daemon has what it reads: the operator read sources
     // with a lease store, and the read model behind `inputs.list`.
     let reading = operator.and_then(|operator| {
-        let events = operator.events.clone()?;
+        let events = operator.events.clone();
         Some((operator, events, operator.leases.clone()?, sources.reads.clone()?))
     });
     // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with the
@@ -123,6 +123,7 @@ pub(super) fn mount(
         events: events.clone(),
         leases: Some(leases),
         allows_run: allows_run.clone(),
+        live: None,
     });
     let source = operator_mobile_source(OperatorMobileSourceOptions {
         target: OperatorTarget {

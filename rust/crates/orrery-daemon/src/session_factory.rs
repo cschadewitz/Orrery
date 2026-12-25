@@ -373,6 +373,7 @@ impl OrrerySessions {
         if let Some(refused) = native_tool_hook_not_qualified(agent) {
             return Err(refused);
         }
+        self.sweep().await;
         // The hook runs where the agent does; Orrery installs it only on its own host.
         if let Some(refused) = elsewhere(
             agent,
@@ -473,3 +474,6 @@ impl SessionFactory for StandingGrants {
         self.sessions.open(options, origin).await
     }
 }
+
+#[cfg(test)]
+mod tests;

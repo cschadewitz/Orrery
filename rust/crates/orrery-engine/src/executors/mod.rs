@@ -12,6 +12,7 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, OrreryError, Result};
 use orrery_core::workflow::evaluate_vars;
+use orrery_memory::{memory_consolidate_executor, memory_evidence_executor};
 use orrery_model::NodeDef;
 use orrery_plan::{
     DecisionMatrixExecutor, MaterializeWorkItemsExecutor, PlanAwaitExecutor, PlanDispatchExecutor,
@@ -26,12 +27,13 @@ use containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
 /// `builtinExecutors()`: the node types that every workflow may use, the program-level and planning
 /// custom nodes among them.
 ///
-/// TypeScript registers the memory consolidation and address-feedback nodes here too, unbound: they
-/// refuse to run until a daemon binds them, but a workflow naming them validates. Their crates are
-/// above this one, so the daemon registers them where it makes its registry.
+/// The memory consolidation nodes are unbound until a daemon with project memory binds them
+/// (`bind_memory_consolidation`): they refuse to run, but a workflow naming them validates everywhere.
+/// TypeScript registers the address-feedback nodes here in the same way. Their crate is above this
+/// one, so the daemon registers them where it makes its registry.
 pub fn builtin_executors() -> NodeExecutorRegistry {
     let registry = NodeExecutorRegistry::new();
-    let builtin: [Rc<dyn NodeExecutor>; 15] = [
+    let builtin: [Rc<dyn NodeExecutor>; 17] = [
         Rc::new(StartExecutor),
         Rc::new(EndExecutor),
         Rc::new(SetExecutor),
@@ -47,6 +49,8 @@ pub fn builtin_executors() -> NodeExecutorRegistry {
         Rc::new(PlanScheduleExecutor),
         Rc::new(PlanDispatchExecutor),
         Rc::new(PlanAwaitExecutor),
+        memory_evidence_executor(None),
+        memory_consolidate_executor(None, None),
     ];
     for executor in builtin {
         registry.register(executor);

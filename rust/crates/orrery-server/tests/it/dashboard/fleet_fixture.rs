@@ -501,9 +501,9 @@ impl Fleet {
         let issued = member.credentials.issue(options).await.unwrap();
         let credential_id = issued.credential.id;
         let token_file = format!("{id}.dashboard.{credential_id}.token");
-        let file = self.dir.write(&format!("auth/remotes/{token_file}"), &issued.token);
+        let _file = self.dir.write(&format!("auth/remotes/{token_file}"), &issued.token);
         #[cfg(unix)]
-        std::fs::set_permissions(file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(_file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         let remote = remote(id);
         let record = json!({
             "version": 1,

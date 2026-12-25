@@ -102,6 +102,7 @@ struct Pending {
     source: Rc<Source>,
     client: Client,
     release: Resolver<()>,
+    url: String,
     endpoint: Rc<SocketEndpoint>,
     server: HttpServer,
 }
@@ -163,6 +164,7 @@ async fn pending_subscribe() -> Pending {
         source,
         client,
         release,
+        url,
         endpoint,
         server,
     }
@@ -190,6 +192,34 @@ fn does_not_attach_a_source_listener_after_the_socket_closes_during_authorizatio
         // Drain the released authorization continuation before checking for retained listeners.
         settle().await;
         pending.source.assert_untouched();
+        pending.stop().await;
+    });
+}
+
+/// The daemon's own closing cuts the connection as surely as the client does. The TypeScript has this
+/// from `ws.terminate()`.
+#[test]
+fn does_not_attach_a_source_listener_after_the_endpoint_closes_during_authorization() {
+    run(async {
+        let mut pending = pending_subscribe().await;
+        pending.endpoint.close().await;
+        pending.ended().await;
+        pending.release.resolve(());
+        settle().await;
+        pending.source.assert_untouched();
+        pending.stop().await;
+    });
+}
+
+/// The listener of a closing daemon may still hand it an upgrade that was on its way.
+#[test]
+fn takes_no_upgrade_once_the_endpoint_is_closed() {
+    run(async {
+        let pending = pending_subscribe().await;
+        pending.endpoint.close().await;
+        let bearer = format!("Bearer {}", pending.issued.token);
+        let headers = [("authorization", bearer.as_str())];
+        assert!(Client::try_connect(&pending.url, &headers).await.is_err());
         pending.stop().await;
     });
 }

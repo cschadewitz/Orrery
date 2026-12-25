@@ -6,13 +6,13 @@ use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::PresetName;
 use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{RequestMeta, bind_principal};
+use orrery_auth::{DaemonAuthOptions, RequestMeta, bind_principal};
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::server::dispatch::client_error;
-use crate::server::{NoResources, authorizer_for};
+use crate::server::{NoResources, authorizer_for, bind_callers};
 
 #[test]
 fn a_credential_that_became_another_principals_is_refused() {
@@ -29,16 +29,12 @@ fn a_credential_that_became_another_principals_is_refused() {
         let auth = TokenAuthOptions::new(credentials.clone(), OwnershipStore::in_memory(), resolver);
         let auth = DaemonAuthOptions::Token(auth);
         let identity = create_daemon_identity("20000000-0000-4000-8000-000000000002");
-        let reads = operator_reads(
-            None,
-            true,
-            &auth,
-            &authorizer_for(&auth),
-            Some(&identity),
-            "fixture",
-            &LateTable::default(),
-        )
-        .unwrap();
+        let (authorizer, table) = (authorizer_for(&auth), LateTable::default());
+        let mut sources = MethodSources::new("fixture", vec![]);
+        sources.identity = Some(identity);
+        bind_callers(&mut sources, &auth, &authorizer, &table);
+        sources.host_resource_read = Some(Rc::new(|_, _| Box::pin(async { Ok(Json::Null) })));
+        let reads = operator_reads(None, &sources, &table).unwrap();
         let bound = credentials.authenticate(&token).unwrap();
         let http = RequestMeta::of(AuditTransport::Http);
         let invocation = bind_principal(&MethodContext::default(), bound, http);

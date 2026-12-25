@@ -16,8 +16,8 @@ mod ws;
 pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, DevicePush, DevicesSource, OperatorSources, ProxySocketOptions, TailnetIngressOptions,
-    dispatch, start_daemon,
+    DaemonOptions, DashboardLan, DevicePush, DevicesSource, OperatorSources, PeerPrincipalSource, PeersSource,
+    ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, dispatch, start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;
 #[rustfmt::skip]

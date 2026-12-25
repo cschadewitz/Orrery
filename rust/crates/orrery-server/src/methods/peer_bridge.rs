@@ -11,7 +11,7 @@ use orrery_base::Result;
 use orrery_core::features::feature_enabled;
 use orrery_core::peers::PeerService;
 use orrery_delegation::peer_bridge_remote::{BridgedRuns, PeerBridgeModel};
-use orrery_model::{OrreryEventPayload, RunCollaboration, RunCreated};
+use orrery_model::{OrreryEventPayload, PEER_COLLABORATION_FLAG, RunCollaboration, RunCreated};
 use orrery_protocol::generated::peers::{
     PEERS_BRIDGE_CLAIM_PARAMS_SCHEMA, PEERS_BRIDGE_CLOSE_MIRROR_PARAMS_SCHEMA, PEERS_BRIDGE_CONFIRM_PARAMS_SCHEMA,
     PEERS_BRIDGE_COUNTERPARTS_PARAMS_SCHEMA, PEERS_BRIDGE_MIRROR_PARAMS_SCHEMA,
@@ -23,14 +23,12 @@ use super::row;
 /// How far up a run's tree its root is looked for: a corrupt log must not loop.
 const MAX_DEPTH: usize = 64;
 
-const PEER_COLLABORATION_FLAG: &str = "peer-collaboration";
-
-/// The bridge's remote end over the daemon's peer service and its runs, in the workspace `workspace_id`;
-/// `None` with the feature off.
+/// The bridge's remote end over the daemon's peer service and the runs of the engine's log, if it has one, in
+/// the workspace `workspace_id`; `None` with the feature off.
 pub fn peer_bridge(
     service: Rc<dyn PeerService>,
     workspace_id: &str,
-    runs: Rc<dyn SubscriptionSource>,
+    runs: Option<Rc<dyn SubscriptionSource>>,
 ) -> Option<Rc<PeerBridgeModel>> {
     feature_enabled(PEER_COLLABORATION_FLAG).then(|| {
         Rc::new(PeerBridgeModel {
@@ -80,12 +78,13 @@ pub fn add(table: &mut MethodTable, model: &Rc<PeerBridgeModel>) {
     );
 }
 
-/// This daemon's runs, as their logs say they were created.
-pub struct LoggedRuns(pub Rc<dyn SubscriptionSource>);
+/// This daemon's runs, as their logs say they were created. A daemon without the engine's log knows none.
+pub struct LoggedRuns(pub Option<Rc<dyn SubscriptionSource>>);
 
 impl LoggedRuns {
-    async fn created(&self, run_id: &str) -> Result<Option<RunCreated>> {
-        let first = self.0.events_range(run_id, None, Some(1)).await?.into_iter().next();
+    pub(crate) async fn created(&self, run_id: &str) -> Result<Option<RunCreated>> {
+        let Some(log) = &self.0 else { return Ok(None) };
+        let first = log.events_range(run_id, None, Some(1)).await?.into_iter().next();
         Ok(first.and_then(|event| match event.payload {
             OrreryEventPayload::RunCreated(created) => Some(created),
             _ => None,

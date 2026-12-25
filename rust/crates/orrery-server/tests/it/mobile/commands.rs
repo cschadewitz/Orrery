@@ -35,7 +35,7 @@ use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntime
 use orrery_control::operator_commands::{OperatorCommandModel, OperatorCommandRuns};
 use orrery_core::config::parse_orrery_config;
 use orrery_core::template::TemplateRegistry;
-use orrery_core::workflow::{parse_workflow, workflow_revision};
+use orrery_core::workflow::parse_workflow;
 use orrery_engine::orchestrator::{Orchestrator as Engine, OrchestratorOptions};
 use orrery_js::json::to_value;
 use orrery_model::admission_retry::AdmissionRetryFaults;
@@ -333,7 +333,7 @@ impl Fixture {
         let review = parse_workflow(REVIEW, "review.yaml").unwrap();
         let mut workflows = WorkflowRegistry::default();
         workflows.register(parse_workflow(PROGRAM, "program.yaml").unwrap());
-        workflows.register(review.clone());
+        workflows.register(review);
         let engine = Engine::new(OrchestratorOptions {
             human_input: Some(Rc::new(PausingHumanInput)),
             ..OrchestratorOptions::new(
@@ -345,13 +345,6 @@ impl Fixture {
             )
         });
         let generations = configured(&engine).await;
-        let command = json!({
-            "workflowId": review.id,
-            "workflowVersion": review.version,
-            "expectedWorkflowRevision": workflow_revision(&review),
-            "expectedConfigGeneration": generations.current().snapshot.id,
-            "vars": {},
-        });
         let journal = FileRetryClaimStore::new(RetryClaimStoreOptions {
             store_dir,
             execution: engine.stores().execution.clone(),
@@ -413,10 +406,10 @@ impl Fixture {
         let mut options = DaemonOptions::new(sources, auth);
         options.workspace_id = Some(workspace_id.clone());
         options.operator = Some(OperatorSources {
-            events: Some(engine.stores().events.clone()),
             leases: Some(engine.stores().leases.clone()),
             generations: Some(generations),
-            ..OperatorSources::default()
+            live: Some(runtime.port().clone() as _),
+            ..OperatorSources::new(engine.stores().events.clone())
         });
         options.devices = mobile.then(|| DevicesSource {
             registry: registry.clone(),
@@ -436,12 +429,22 @@ impl Fixture {
             owner,
             admin,
             target: Json::Null,
-            command,
+            command: Json::Null,
             keys: Cell::new(0),
             _dir: dir,
         };
         let discovered = fixture.ask("operator.discover", json!({})).await;
         fixture.target = value(&discovered)["target"].clone();
+        let params = json!({ "target": fixture.target, "purpose": "workflow", "workflowId": "review", "vars": {} });
+        let preflight = fixture.ask("operator.preflight", params).await;
+        let preflight = value(&preflight);
+        fixture.command = json!({
+            "workflowId": preflight["workflowId"],
+            "workflowVersion": preflight["workflowVersion"],
+            "expectedWorkflowRevision": preflight["expectedWorkflowRevision"],
+            "expectedConfigGeneration": preflight["expectedConfigGeneration"],
+            "vars": {},
+        });
         fixture
     }
 
