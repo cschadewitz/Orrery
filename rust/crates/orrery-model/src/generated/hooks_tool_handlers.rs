@@ -205,14 +205,14 @@ orrery_schema::string_enum! {
 pub type HookTemplate = IndexMap<String, Option<HookTemplateValue>>;
 
 /// `HookTemplateValueSchema`
-pub static HOOK_TEMPLATE_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1219);
+pub static HOOK_TEMPLATE_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1222);
 /// `HookTemplateSchema`
-pub static HOOK_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1221);
+pub static HOOK_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1224);
 /// `McpToolNameSchema`
-pub static MCP_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1222);
+pub static MCP_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1225);
 /// `HookMcpHandlerSchema`
-pub static HOOK_MCP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1224);
+pub static HOOK_MCP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1227);
 /// `HookOrreryHandlerSchema`
-pub static HOOK_ORRERY_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1226);
+pub static HOOK_ORRERY_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1229);
 orrery_schema::parsed!(HookMcpHandler, HOOK_MCP_HANDLER_SCHEMA);
 orrery_schema::parsed!(HookOrreryHandler, HOOK_ORRERY_HANDLER_SCHEMA);
