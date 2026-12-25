@@ -5,9 +5,10 @@
  * without `devices.manage` is told why; pairing shows a QR code without ever printing the
  * token, then the claimed code, and confirms with it; revoking asks on its own row. A pairing that
  * answers after the daemon or the grant moved is dropped, a lost grant clears every held code,
- * and the code drawn for the largest payload the protocol allows decodes back to that payload.
+ * and the code drawn for the largest payload the protocol allows decodes back to that payload. The
+ * code is drawn only until the payload expires, on the renderer's own clock.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import decodeQR from "qr/decode.js";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -131,11 +132,33 @@ describe("#472 devices model", () => {
   });
 });
 
+/**
+ * Read the QR code back from the rendered SVG: rasterize it to RGBA at `pixels` square the way
+ * crispEdges draws it, then decode that image.
+ */
+function decodeRendered(svg: Element, pixels: number): string {
+  const edge = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+  const path = svg.querySelector("path")!.getAttribute("d")!;
+  const dark = new Set<string>();
+  for (const [, x, y] of path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) dark.add(`${x},${y}`);
+  const data = new Uint8ClampedArray(pixels * pixels * 4).fill(255);
+  for (let y = 0; y < pixels; y++)
+    for (let x = 0; x < pixels; x++) {
+      const module = `${Math.floor(((x + 0.5) * edge) / pixels)},${Math.floor(((y + 0.5) * edge) / pixels)}`;
+      if (dark.has(module)) data.fill(0, (y * pixels + x) * 4, (y * pixels + x) * 4 + 3);
+    }
+  return decodeQR({ width: pixels, height: pixels, data }, { timeLimit: 10_000 });
+}
+
 describe("#472 devices section", () => {
   const restores: (() => void)[] = [];
+  // The fixtures' pairings expire at 10:10 that day: every test runs ten minutes before, on a
+  // mocked Date only, so the renderer's timers and waitFor keep running.
+  beforeEach(() => vi.setSystemTime(new Date("2026-12-10T10:00:00.000Z")));
   afterEach(() => {
     cleanup();
     for (const restore of restores.splice(0)) restore();
+    vi.useRealTimers();
   });
 
   interface Calls {
@@ -450,8 +473,6 @@ describe("#472 devices section", () => {
     const svg = document.querySelector("[data-devices-qr]")!;
     const edge = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
     const path = svg.querySelector("path")!.getAttribute("d")!;
-    const dark = new Set<string>();
-    for (const [, x, y] of path.matchAll(/M(\d+) (\d+)h1v1h-1z/g)) dark.add(`${x},${y}`);
     expect(path.replace(/M\d+ \d+h1v1h-1z/g, "")).toBe("");
     // A valid QR version (1 to 40) inside the quiet zone.
     const version = (edge - QUIET_ZONE * 2 - 17) / 4;
@@ -459,18 +480,32 @@ describe("#472 devices section", () => {
     expect(version).toBeGreaterThanOrEqual(1);
     expect(version).toBeLessThanOrEqual(40);
 
-    // Rasterize it to RGBA the way crispEdges draws it: at the box it is given on screen, and at 2x.
+    // Rasterized the way crispEdges draws it: at the box it is given on screen, and at 2x.
     expect(SCAN_CODE_PX).toBeGreaterThan(0);
-    for (const pixels of [SCAN_CODE_PX, SCAN_CODE_PX * 2]) {
-      const data = new Uint8ClampedArray(pixels * pixels * 4).fill(255);
-      for (let y = 0; y < pixels; y++)
-        for (let x = 0; x < pixels; x++) {
-          const module = `${Math.floor(((x + 0.5) * edge) / pixels)},${Math.floor(((y + 0.5) * edge) / pixels)}`;
-          if (dark.has(module)) data.fill(0, (y * pixels + x) * 4, (y * pixels + x) * 4 + 3);
-        }
-      expect(decodeQR({ width: pixels, height: pixels, data }, { timeLimit: 10_000 })).toBe(text);
-    }
+    for (const pixels of [SCAN_CODE_PX, SCAN_CODE_PX * 2]) expect(decodeRendered(svg, pixels)).toBe(text);
     expect(document.body.innerHTML).not.toContain(payload.pairingToken);
+  });
+
+  it("draws exactly the payload text while it is live, and takes the code away when it expires", async () => {
+    const { state } = show();
+    state.list = listOf({ pairings: [OPEN] });
+    await beginPairing();
+    await waitFor(() => expect(document.querySelector("[data-devices-qr]")).toBeTruthy());
+    expect(decodeRendered(document.querySelector("[data-devices-qr]")!, SCAN_CODE_PX * 2)).toBe(
+      JSON.stringify(begun({ endpoint: "https://box.tail1234.ts.net" }).payload),
+    );
+    expect(screen.getByText(/scan this code/)).toBeTruthy();
+    expect(document.querySelector("[data-devices-expired]")).toBeNull();
+
+    // The daemon still lists it (a read not yet made, or one that fails): the clock alone hides it.
+    vi.setSystemTime(new Date(OPEN.expiresAt));
+    await waitFor(() => expect(document.querySelector("[data-devices-qr]")).toBeNull(), { timeout: 3000 });
+    expect(document.querySelector("[data-devices-expired]")?.textContent).toMatch(
+      /expired at .*Cancel it and pair again/,
+    );
+    expect(screen.queryByText(/scan this code/)).toBeNull();
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    expect(screen.getByText("Cancel pairing")).toBeTruthy();
   });
 
   it("cancels a pairing without asking, by its enrollment id", async () => {

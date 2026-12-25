@@ -113,4 +113,28 @@ final class LiveModelTests: XCTestCase {
             XCTAssertFalse(step.instructions.contains("\u{2014}"), "no em dashes in the words")
         }
     }
+
+    /// Scan pairing code is enabled only where the scanner can open, and says why when it cannot.
+    func testScannerAccess() {
+        XCTAssertEqual(ScannerAccess(supported: true, permission: .allowed, available: true), .ready)
+        XCTAssertEqual(ScannerAccess(supported: true, permission: .notAsked, available: false), .askFirst)
+        XCTAssertEqual(ScannerAccess(supported: true, permission: .refused, available: false), .refused)
+        XCTAssertEqual(ScannerAccess(supported: true, permission: .allowed, available: false), .unavailable)
+        // The simulator: no camera scanner, whatever the permission says.
+        for permission in [CameraPermission.notAsked, .allowed, .refused] {
+            XCTAssertEqual(ScannerAccess(supported: false, permission: permission, available: false), .unavailable)
+        }
+        XCTAssertTrue(ScannerAccess.ready.canScan)
+        XCTAssertTrue(ScannerAccess.askFirst.canScan)
+        XCTAssertFalse(ScannerAccess.refused.canScan)
+        XCTAssertFalse(ScannerAccess.unavailable.canScan)
+        XCTAssertNil(ScannerAccess.ready.notice)
+        XCTAssertNil(ScannerAccess.askFirst.notice)
+        for access in [ScannerAccess.refused, .unavailable] {
+            let notice = access.notice ?? ""
+            XCTAssertTrue(notice.contains("paste the pairing text") || notice.contains("Paste the pairing text"), notice)
+            XCTAssertFalse(notice.contains("\u{2014}"), "no em dashes in the words")
+        }
+        XCTAssertTrue(ScannerAccess.refused.notice?.contains("Settings") == true)
+    }
 }
