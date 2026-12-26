@@ -13,9 +13,10 @@ repository: no cost):
 
 | Job | What it does |
 | --- | --- |
-| `probe` (Windows) | Bundles `packages/cli/native-probe/power-cut-probe.ts` beside the packaged first-run boundary, with `node.exe`. |
+| `probe` (Windows) | Bundles `packages/cli/native-probe/power-cut-probe.ts` and `packages/daemon/native-probe/judge-budget-power-cut-probe.ts` beside the packaged first-run boundary, with `node.exe`. |
 | `image` (Ubuntu) | Restores the VM image from the cache, or builds it: Windows Server 2025 Standard Evaluation (Server Core) from Microsoft's evaluation ISO (SHA-256 pinned), installed unattended under QEMU/KVM by `build-image.mjs` with `image/autounattend.xml` and `image/orrery-setup.ps1`. Rebuilt monthly. |
 | `power-cut` (Ubuntu) | `run.mjs`: three boots of the VM, below. |
+| `judge-budget` (Ubuntu) | `run.mjs --payload judge-budget`: the same three boots with the plain-rule judge's budget ledger (#701), see [The judge budget payload](#the-judge-budget-payload). |
 
 ## The three boots
 
@@ -58,6 +59,42 @@ The run also fails when no state reached one of the carryover's phases (archive 
 archive complete but no marker; marker on disk; marker and new writes on disk), since it would
 then prove too little, or when no state recovered a lock left by the interrupted start.
 
+## The judge budget payload
+
+`--payload judge-budget` runs `packages/daemon/native-probe/judge-budget-power-cut-probe.ts` instead
+(#701: the judge's daily budget must not give back calls after a power cut on Windows). Both of
+the ledger's files are on the data disk: the budget under the store and its anchor under a
+`%LOCALAPPDATA%` on the same disk, so every cut catches both in one moment.
+
+1. **Prepare** lays out the store as the app does and initializes the budget (the owner step).
+2. **Workload**: one budget object, as the daemon keeps one, reserves judge calls and prints
+   `{"ack":n}` as each is acknowledged. The host writes a `dm-log-writes` mark (`ack-n`) as each
+   line arrives, so every write before the mark was on its way before anyone saw the
+   acknowledgement. The payload needs `dm-log-writes` for that.
+3. **Verify** gets, per state, how many acknowledgements came before its cut (marks wholly inside
+   the state; a mark inside a random cut's window is not counted, which only makes the check
+   stricter later). As the next daemon start would, a budget lock left by the cut must refuse
+   every reservation (never taken over); the owner's removal lets the budget go on. Then the
+   session check and one reservation: it must count on top of every acknowledged one, or refuse
+   with a recognized outcome and change nothing. Each state records both ledger files' SHA-256
+   (or its absence; any other read error proves nothing) before and after the reservation, and around the refused attempt under a
+   held lock, and the receipt compares them; it also holds each state to the exact
+   acknowledgement count the host expected.
+
+The run fails on any failed state, or when no state counted a reservation after acknowledgements,
+cut between the budget's commit and its anchor's, recovered a lock left by the cut, or followed the
+last acknowledgement (`judge-receipt.mjs`).
+
+The report carries two receipts. The **strict** one is the rule above, for every state. The
+**scoped** one claims only that in the replayed states no tested next-start reservation succeeded
+below the acknowledged count: a state may also pass it when NTFS itself reported damage on volume
+D: inside that state's window (a corruption or repair event, captured before any scan; the scan
+is recorded only as corroboration), the next start refused, and `budget.json` before and after
+the attempt was affirmatively absent or a valid budget at or above the acknowledged count
+(unreadable or unknown bytes prove nothing). The job's result is the strict receipt's; the
+scoped one is only reported. Neither says anything about later starts. The report is the `judge-budget-power-cut-report`
+artifact.
+
 ## Limits
 
 - The virtual disk honours every flush. A drive that acknowledges a flush it has not done can lose
@@ -72,6 +109,6 @@ then prove too little, or when no state recovered a lock left by the interrupted
 
 ## Running it
 
-Dispatch the workflow (inputs: number of random cuts, seed). The `power-cut-report` artifact holds
+Dispatch the workflow (inputs: number of random cuts, seed, payload: both, carryover or judge-budget). The `power-cut-report` artifact holds
 `report.json` (every state's result), `summary.md` and screenshots of failures. To repeat a run's
 cuts, dispatch with its seed (in the summary).

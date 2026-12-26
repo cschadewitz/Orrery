@@ -97,7 +97,7 @@ export function random(seed) {
  *
  * - One flush point per flush that has writes since the previous one (identical disks are
  *   verified once), plus the end of the log. More than `maxFlushPoints` are thinned evenly,
- *   always keeping those between the marks `focus` names (when given).
+ *   always keeping those between the marks `focus` names (when given) and the last point.
  * - `cuts` random cuts: a flush window with at least two writes, a cut point inside it, and each
  *   write in the window kept with probability one half (FUA writes always kept). A kept write
  *   larger than one 4 KiB block that is not FUA is torn half the time: only a random subset of
@@ -132,7 +132,9 @@ export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 40
     const room = Math.max(0, maxFlushPoints - focused.length);
     const thin = (list, n) =>
       n >= list.length ? list : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]);
-    kept = [...thin(focused, maxFlushPoints), ...thin(rest, room)].sort((a, b) => a - b);
+    // The last point (the whole log) is always kept: thinning outside the focus must not drop the final state.
+    const final = points[points.length - 1];
+    kept = [...new Set([...thin(focused, maxFlushPoints), ...thin(rest, room), final])].sort((a, b) => a - b);
   }
   const states = kept.map((base) => ({
     name: base === entries.length ? "end" : `flush@${base}`,
