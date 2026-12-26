@@ -29,6 +29,12 @@ then a **Launch preview**, then a **Permission review**, and only then the send.
 an explicit value or omitted. An invalid typed value is held as typed and blocks the preview
 with a reason.
 
+It launches only on this computer's own daemon. Connected to another one, the page leads with that
+and a button that opens the command palette on **Start or recover a run**, which works on any
+daemon (#2425). While Preview or Launch is off, the reason is a sentence above the buttons, not
+only their title, and an empty workflow list says why it is empty. A palette start that is refused
+says so in the chrome's notice bar, because the palette has already closed (#2396).
+
 The draft lives in `launch-context.tsx`, above surface navigation. Leaving Settings or pressing
 `Esc` keeps the session, and an unsent or pending launch counts as an unsaved draft for the
 update control. A launch whose acknowledgement was lost keeps its original intent: the screen

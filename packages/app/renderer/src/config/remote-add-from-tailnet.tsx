@@ -1,8 +1,8 @@
 /**
  * Add a remote from your tailnet (#1229), on Config › Remote daemons: pick a machine from this
  * computer's tailnet list (the reader Add a machine uses, #1226), and **Add to configuration**
- * puts its `remotes:` entry into the configuration draft, optionally with its id added to an
- * existing pool (#1237). Nothing is written until the person reviews, saves and applies the draft
+ * puts its `remotes:` entry into the configuration draft, optionally with its id added to a
+ * pool, a new one included, and the agent that delegates to that pool when it has none (#1237). Nothing is written until the person reviews, saves and applies the draft
  * like any other change; then it is enrolled from the remote's row with the keys the tailnet
  * advertises. No YAML to copy (#1233). The field edits are `withRemote`'s, the planner the CLI
  * and the daemon share (`@orrery/core`, through `@orrery/protocol`): an id that already names
@@ -17,7 +17,7 @@
  * configuration draft to edit.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import { remoteIdFor, withRemote } from "@orrery/protocol";
+import { hasPoolAgent, remoteIdFor, withPoolAgent, withRemote } from "@orrery/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../../src/daemon-connection.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { withHost } from "../daemon-connection/profiles.js";
@@ -46,8 +46,17 @@ interface Draft {
   destination: string;
   sshPort?: number;
   serverCommand: string;
+  /** A pool's id, `NEW_POOL`, or empty for none. */
   pool: string;
+  newPool: string;
+  /** The agent added for a pool that has none; without a workflow, none is added. */
+  agent: string;
+  workflow: string;
 }
+
+/** Not a pool id: ids have no spaces. */
+const NEW_POOL = "new pool";
+const poolOf = (d: Draft) => (d.pool === NEW_POOL ? d.newPool.trim() : d.pool);
 
 const UNAVAILABLE: Record<Exclude<TailnetMachinesView["state"], "running" | "off">, string> = {
   absent: "Tailscale is not installed on this computer, so no machines from a tailnet are listed.",
@@ -115,6 +124,7 @@ export function AddRemoteFromTailnet({
   if (!studio || !read) return null;
 
   const machines = tailnet?.state === "running" ? tailnet.machines : [];
+  const pools = draftIds(studio.value, "pools");
   /** `from`: the exact profile to fill from (a checked shortcut); otherwise the first bound to the node. */
   const pick = (node: string, from?: RemoteProfileView) => {
     setError(undefined);
@@ -129,6 +139,9 @@ export function AddRemoteFromTailnet({
       ...(profile?.sshPort !== undefined ? { sshPort: profile.sshPort } : {}),
       serverCommand: profile?.serverCommand ?? "orrery",
       pool: "",
+      newPool: pools.length ? "" : "builders",
+      agent: "",
+      workflow: "",
     });
   };
   const machine = draft ? machines.find((m) => m.node === draft.node) : undefined;
@@ -143,12 +156,23 @@ export function AddRemoteFromTailnet({
   });
   /** Why the plan adds nothing, or its edits. */
   const planFor = (d: Draft, name: string) => {
-    const plan = withRemote(studio.value, entry(d, name), d.pool || undefined);
-    return plan.kind === "edits"
-      ? { edits: plan.edits }
-      : { refused: plan.kind === "current" ? "This configuration already has this remote." : plan.reason };
+    const pool = poolOf(d);
+    if (d.pool === NEW_POOL && pools.includes(pool)) return { refused: `There is a pool ${pool} already. Pick it.` };
+    // `REMOTE_ID` first, so an empty name for a new pool is said rather than read as no pool.
+    if (d.pool === NEW_POOL && !REMOTE_ID.test(pool))
+      return { refused: "The new pool's name takes lowercase letters, digits and dashes." };
+    const plan = withRemote(studio.value, entry(d, name), pool || undefined);
+    if (plan.kind !== "edits")
+      return { refused: plan.kind === "current" ? "This configuration already has this remote." : plan.reason };
+    if (!pool || !d.workflow.trim()) return { edits: plan.edits };
+    const agent = withPoolAgent(studio.value, {
+      id: d.agent.trim() || pool,
+      pool,
+      workflow: d.workflow.trim(),
+    });
+    if (agent.kind === "conflict") return { refused: agent.reason };
+    return { edits: agent.kind === "edits" ? [...plan.edits, ...agent.edits] : plan.edits };
   };
-  const pools = draftIds(studio.value, "pools");
   const plan = draft && machine ? planFor(draft, machine.hostName) : undefined;
   const access = plan?.edits ? studio.editAccess(plan.edits) : undefined;
   const reason = !draft
@@ -189,7 +213,7 @@ export function AddRemoteFromTailnet({
     if (studio.mode !== "form") return setError("Switch the draft to Form to add a remote.");
     studio.edit(result.edits);
     announce(
-      `Remote ${draft.id.trim()} added to the draft${draft.pool ? ` and to pool ${draft.pool}` : ""}. Review, save and apply it, then enroll it.`,
+      `Remote ${draft.id.trim()} added to the draft${draft.pool ? ` and to pool ${poolOf(draft)}` : ""}. Review, save and apply it, then enroll it.`,
     );
     onClose();
   };
@@ -286,29 +310,82 @@ export function AddRemoteFromTailnet({
                   />
                 )}
               </ConfigField>
-              {pools.length > 0 && (
-                <ConfigField
-                  label="Add to pool"
-                  path="pools.remotes"
-                  help="Optional. Agents that target the pool can then delegate to this remote too, once it is enrolled."
-                >
+              <ConfigField
+                label="Add to pool"
+                path="pools.remotes"
+                help="Optional. Agents that target the pool can then delegate to this remote too, once it is enrolled."
+              >
+                {(control) => (
+                  <select
+                    {...control}
+                    className={`orrery-input ${textClass("mono-id")}`}
+                    value={draft.pool}
+                    disabled={busy}
+                    onChange={(event) => setDraft({ ...draft, pool: event.target.value })}
+                  >
+                    <option value="">No pool</option>
+                    {pools.map((pool) => (
+                      <option key={pool} value={pool}>
+                        {pool}
+                      </option>
+                    ))}
+                    <option value={NEW_POOL}>New pool…</option>
+                  </select>
+                )}
+              </ConfigField>
+              {draft.pool === NEW_POOL && (
+                <ConfigField label="New pool" path="pools.id" help="How agents name the pool.">
                   {(control) => (
-                    <select
+                    <input
                       {...control}
                       className={`orrery-input ${textClass("mono-id")}`}
-                      value={draft.pool}
+                      spellCheck={false}
+                      autoComplete="off"
+                      value={draft.newPool}
                       disabled={busy}
-                      onChange={(event) => setDraft({ ...draft, pool: event.target.value })}
-                    >
-                      <option value="">No pool</option>
-                      {pools.map((pool) => (
-                        <option key={pool} value={pool}>
-                          {pool}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(event) => setDraft({ ...draft, newPool: event.target.value })}
+                    />
                   )}
                 </ConfigField>
+              )}
+              {draft.pool && !hasPoolAgent(studio.value, poolOf(draft)) && (
+                <>
+                  <ConfigField
+                    label="Workflow to run there"
+                    path="agents.workflow"
+                    help="The id of the workflow the pool's machines run for each step. It adds the agent that delegates to this pool. Leave it empty to add that agent yourself: until there is one, the remote cannot be enrolled."
+                  >
+                    {(control) => (
+                      <input
+                        {...control}
+                        className={`orrery-input ${textClass("mono-id")}`}
+                        spellCheck={false}
+                        autoComplete="off"
+                        value={draft.workflow}
+                        disabled={busy}
+                        onChange={(event) => setDraft({ ...draft, workflow: event.target.value })}
+                      />
+                    )}
+                  </ConfigField>
+                  <ConfigField
+                    label="Agent id"
+                    path="agents.id"
+                    help="How your workflows name the agent that delegates to this pool. Empty: the pool's name."
+                  >
+                    {(control) => (
+                      <input
+                        {...control}
+                        className={`orrery-input ${textClass("mono-id")}`}
+                        spellCheck={false}
+                        autoComplete="off"
+                        placeholder={poolOf(draft)}
+                        value={draft.agent}
+                        disabled={busy}
+                        onChange={(event) => setDraft({ ...draft, agent: event.target.value })}
+                      />
+                    )}
+                  </ConfigField>
+                </>
               )}
             </>
           )}

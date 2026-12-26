@@ -1,5 +1,5 @@
 /**
- * The feedback recovery sweep (#452, #454; incubating flag `feedback-triggers`, #1852): walks the
+ * The feedback recovery sweep (#452, #454; experimental flag `feedback-triggers`, #1852): walks the
  * lanes that have asked for admission and have no settled outcome, and moves each forward or
  * leaves it occupied with the reason. Design: docs/feedback-triggers.md, "Dispatch through
  * existing admission" (Recovery).

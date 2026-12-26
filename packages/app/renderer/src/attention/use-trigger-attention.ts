@@ -1,5 +1,5 @@
 /**
- * The feedback triggers that ask for a person, for Attention (#1852, incubating flag
+ * The feedback triggers that ask for a person, for Attention (#1852, experimental flag
  * `feedback-triggers`): bindings that are suspended, the lanes that are held or uncertain, and the
  * lanes still publishing with an effect left open (#2152; the lane carries a reason then).
  *

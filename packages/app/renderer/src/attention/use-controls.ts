@@ -21,6 +21,7 @@
 import { useCallback, useState } from "react";
 import type { OpenInputView } from "@orrery/protocol";
 import type { AnswerRequest } from "./answer-card.js";
+import { answerRecorded, type AnsweredRun } from "./answered-runs.js";
 import type { AnswerHandoff } from "./use-revisions.js";
 import { alwaysOutcome } from "./card-model.js";
 
@@ -53,9 +54,11 @@ export interface ControlsOptions {
    * the card and move to the next one without waiting for `input.answered` to come round.
    */
   onAnswered: (requestId: string) => void;
+  /** The daemon kept the answer and will not go on with the run until it is resumed (#2598). */
+  onAnsweredWaiting?: ((run: AnsweredRun) => void) | undefined;
 }
 
-export function useControls({ onAnswered, withAnswer }: ControlsOptions): Controls {
+export function useControls({ onAnswered, onAnsweredWaiting, withAnswer }: ControlsOptions): Controls {
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [report, setReport] = useState<ControlReport | undefined>(undefined);
 
@@ -115,6 +118,19 @@ export function useControls({ onAnswered, withAnswer }: ControlsOptions): Contro
           };
         }
         if (!result) return undefined;
+        if (!result.ok && !snapshot.live && answerRecorded(result, snapshot.id)) {
+          onAnswered(snapshot.id);
+          onAnsweredWaiting?.({
+            runId: snapshot.runId,
+            stepRunId: snapshot.stepRunId,
+            requestId: snapshot.id,
+            runName: snapshot.runName,
+          });
+          // Anything but the expected wait (a standing rule that could not be saved) is still said.
+          return result.error.details?.["executionResumeRequired"] === true
+            ? { subject: snapshot.id, failed: false, message: `Answer saved for ${snapshot.runName}.` }
+            : { subject: snapshot.id, failed: true, message: `${result.error.code}: ${result.error.message}` };
+        }
         if (!result.ok) {
           return { subject: input.id, failed: true, message: `${result.error.code}: ${result.error.message}` };
         }
@@ -127,7 +143,7 @@ export function useControls({ onAnswered, withAnswer }: ControlsOptions): Contro
         };
       });
     },
-    [onAnswered, pending, run, withAnswer],
+    [onAnswered, onAnsweredWaiting, pending, run, withAnswer],
   );
 
   const cancel = useCallback(

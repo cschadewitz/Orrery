@@ -1,1 +1,0 @@
-- **dashboard:** The host panel's "Partial data" note now names the readings behind it, including the ones the panel does not show (CPU limit, memory limit, swap activity, boot identity), and says whether each is not measured on this machine or unknown and why. Before, it said only "some readings are unknown" even when every reading on the panel was there.

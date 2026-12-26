@@ -1,5 +1,5 @@
 /**
- * Feedback triggers' intake in the daemon (#451; #1852, incubating flag `feedback-triggers`):
+ * Feedback triggers' intake in the daemon (#451; #1852, experimental flag `feedback-triggers`):
  * `orrery serve` starts the poller (`@orrery/integrations/github`) only with the flag on, only
  * when it may write its store and has an auth directory, and closes it on shutdown.
  *

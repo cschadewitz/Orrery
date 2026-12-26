@@ -1,5 +1,5 @@
 /**
- * Feedback triggers over the daemon (#1852, protocol 2.79; incubating flag `feedback-triggers`).
+ * Feedback triggers over the daemon (#1852, protocol 2.79; experimental flag `feedback-triggers`).
  * Design: docs/feedback-triggers.md.
  *
  * - `triggers.list` (`triggers.read`): the enrolled repositories in the workspace, a page at a

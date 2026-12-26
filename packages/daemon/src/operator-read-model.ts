@@ -28,6 +28,7 @@ import {
 } from "@orrery/engine";
 import {
   OPERATOR_QUESTION_IN_APP,
+  hostReadingMethodsOf,
   OPERATOR_ROW_BYTES,
   ProtocolFault,
   displayStatusForRun,
@@ -57,6 +58,7 @@ import {
   type OperatorRow,
   type OperatorTarget,
 } from "@orrery/protocol";
+import { EvalTrials } from "./eval-trials.js";
 import { holds, holdsPlan, workflowAllowed, type Permission, type Principal } from "./auth/principal.js";
 
 export interface OperatorSnapshot {
@@ -175,6 +177,7 @@ export class OperatorReadModel {
   async discover(): Promise<OperatorDiscovery> {
     const p = await this.principal();
     const all = this.options.operations(p);
+    const hostReadings = hostReadingMethodsOf(all);
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
@@ -186,6 +189,7 @@ export class OperatorReadModel {
       // A complete legacy set for clients before 2.37, and the full set beside it (#1378).
       operations: legacyOperations(all),
       allOperations: all,
+      ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       asOf: this.stamp(),
       collections: Object.keys(this.options.collections).filter(
         (c) =>
@@ -754,6 +758,9 @@ export function operatorEventCollections(options: {
   ) => import("@orrery/protocol").LiveInputView["state"];
 }): OperatorReadOptions["collections"] {
   const { events } = options;
+  // An eval trial (#2465) is in no store-wide page, so on neither the phone nor its alerts.
+  const trials = new EvalTrials((runId) => events.readRange(runId, { limit: 1 }));
+  const trial = (runId: string) => trials.has(runId);
   const leaseLapsed = async (id: string) => {
     const lease = await options.leases?.get(`run:${id}`);
     return !lease || lapsed(lease, options.leases?.clock?.now());
@@ -857,6 +864,7 @@ export function operatorEventCollections(options: {
       const visible = async () => {
         const rows: [string, string, number][] = [];
         for (const id of await events.listRuns()) {
+          if (await trial(id)) continue;
           if (!(await options.allowsRun(principal, id))) continue;
           rows.push([id, await eventRevision(events, id), (await events.lastSeq(id)) ?? -1]);
         }
@@ -880,6 +888,7 @@ export function operatorEventCollections(options: {
         const ids = params.runId ? [params.runId] : await events.listRuns();
         const rows: { id: string; revision: string }[] = [];
         for (const id of ids) {
+          if (params.runId === undefined && (await trial(id))) continue;
           if (!(await options.allowsRun(principal, id))) continue;
           rows.push({
             id,
@@ -1236,6 +1245,7 @@ export function operatorLinkedDocumentCollections(options: {
         for (const runId of params.runId ? [params.runId] : await options.events.listRuns()) {
           const [first] = await options.events.readRange(runId, { limit: 1 });
           if (first?.type !== "run.created") continue;
+          if (params.runId === undefined && first.payload.evalTrial) continue;
           if (params.requestId && params.requestId !== first.payload.requestId) continue;
           const id = params.collection === "requests" ? first.payload.requestId : first.payload.workItemId;
           if (id) ids.add(id);

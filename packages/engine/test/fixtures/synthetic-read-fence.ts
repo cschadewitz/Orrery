@@ -243,6 +243,7 @@ export async function syntheticReadFixture(leaseTtlMs = 60_000) {
       await observe("effect", observation("synthetic-host-read-counter"));
       return state.read ? state.read(path) : "first\nsecond\nthird";
     },
+    readFileBytes: () => Promise.reject(new Error("text-only synthetic filesystem")),
     writeFile: () => Promise.reject(new Error("read-only synthetic filesystem")),
     exists: () => Promise.resolve(false),
     existsMany: (paths) => Promise.resolve(paths.map(() => false)),

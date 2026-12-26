@@ -1,5 +1,5 @@
 /**
- * The trigger reads `orrery serve` answers with the flag on (#1852, #2152; incubating flag
+ * The trigger reads `orrery serve` answers with the flag on (#1852, #2152; experimental flag
  * `feedback-triggers`): `triggers.list` and `triggers.get` over the stores the pipeline writes
  * (`feedback-pipeline.ts`), instead of only a test's fake source.
  *
@@ -9,7 +9,7 @@
  * the poller's own in-memory record, and changes are what this process's pipeline reports after a
  * cycle, ids only. A source health is `unknown` until this process has polled it.
  *
- * Incubating, not a certified guard: each read lists its store whole (none is paged on disk), so a
+ * Experimental, not a certified guard: each read lists its store whole (none is paged on disk), so a
  * read costs what the stores hold.
  */
 import {

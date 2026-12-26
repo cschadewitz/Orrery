@@ -22,9 +22,11 @@ import {
 } from "../src/index.js";
 
 describe("the device methods", () => {
-  it("are eight, in two audiences, numbered in the mobile companion's block", () => {
-    expect(DEVICE_METHODS).toHaveLength(8);
-    expect(new Set(DEVICE_METHODS).size).toBe(8);
+  it("are nine, in two audiences, numbered in the mobile companion's block", () => {
+    // Eight from 2.120; `devices.setMode` joined the owner's at 2.171.
+    expect(DEVICE_METHODS).toHaveLength(9);
+    expect(new Set(DEVICE_METHODS).size).toBe(9);
+    expect(DEVICE_OWNER_METHODS).toContain("devices.setMode");
     expect([...DEVICE_OWNER_METHODS, ...DEVICE_PAIRING_METHODS].sort()).toEqual([...DEVICE_METHODS].sort());
     expect(DEVICE_PAIRING_METHODS).toEqual(["devices.pairClaim", "devices.pairStatus"]);
     expect(PROTOCOL_VERSION.major).toBe(2);

@@ -20,6 +20,8 @@ import type { MobilePermission, Permission } from "./principal.js";
  * - `workflow`: `params[param]` names a workflow the caller's scope must include.
  * - `workflow-list`, `artifact`, `artifact-list`, `input-list`, `claim-list`: lists and lookups
  *   with their own filtering.
+ * - `file`: `params.ref` (a `FileRef`, #2534) names a record of a run the caller must be able to
+ *   see; what the ref's kind says decides which run that is.
  * - `input`: a gate decision - the exact pending request and the run it belongs to.
  * - `claim`: the run holding a claim on `params.workItemId`.
  * - `subscription`: the socket's own subscribe/unsubscribe; notifications are gated one by one.
@@ -38,6 +40,7 @@ export type ResourceKind =
   | "workflow-list"
   | "artifact"
   | "artifact-list"
+  | "file"
   | "input"
   | "input-list"
   | "claim"
@@ -214,6 +217,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "claims.list": { permission: "runs.read", resource: "claim-list" },
   "artifacts.list": { permission: "artifacts.read", resource: "artifact-list" },
   "artifacts.get": { permission: "artifacts.read", resource: "artifact" },
+  // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
+  // Every piece is a call of its own, so each is authorized as it is asked for.
+  "files.stat": { permission: "artifacts.read", resource: "file" },
+  "files.read": { permission: "artifacts.read", resource: "file" },
   "workflows.list": { permission: "workflows.read", resource: "workflow-list" },
   "workflows.get": { permission: "workflows.read", resource: "workflow", param: "id" },
   [WORKFLOWS_VALIDATE_INPUTS_OPERATION]: {
@@ -445,6 +452,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "devices.rename": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.revoke": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.setPolicy": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.setMode": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.pairClaim": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.pair" },
   // Not audited per call: a phone polls it. Delivery of the credential is recorded by the model.
   "devices.pairStatus": { permission: null, resource: "none", mobile: "mobile.pair" },
@@ -558,7 +566,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Watches (#1895, 2.91): the owner's cancel of one of their thread's watches, from the thread view.
   // The agent turns its own watches off through `watch_run`; this is never one of its tools.
   "coordinator.watches.cancel": { permission: "coordinator.use", resource: "none", audit: "decision" },
-  // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
+  // Feedback triggers (#1852, experimental flag `feedback-triggers`): answered only with the flag on
   // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
   // Workspace-wide grants, so only an unrestricted scope holds them.
   "triggers.list": { permission: "triggers.read", resource: "none" },

@@ -53,11 +53,14 @@ export function HttpsConnections({
   };
   useEffect(() => {
     live.current = true;
-    void refresh();
     return () => {
       live.current = false;
     };
   }, []);
+  // Again once a connect ends: it can find that a saved credential could not be read (#2378).
+  useEffect(() => {
+    if (!busy) void refresh();
+  }, [busy]);
 
   const run = async <T,>(
     action: () => Promise<{ ok: true; value: T } | { ok: false; message: string }>,
@@ -100,8 +103,19 @@ export function HttpsConnections({
               {inUse ? " · connected" : ""}
             </Text>
             <div className="orrery-chips">
-              <Chip>{connection.hasCredential ? "Credential in keychain" : "No credential yet"}</Chip>
+              <Chip>
+                {connection.credentialUnreadable
+                  ? "Saved credential can't be read"
+                  : connection.hasCredential
+                    ? "Credential in keychain"
+                    : "No credential yet"}
+              </Chip>
             </div>
+            {connection.credentialUnreadable && (
+              <Text style="caption" as="p">
+                This computer&apos;s keychain did not open the saved credential. Connect to retry, or import it again.
+              </Text>
+            )}
             {armed === connection.id ? (
               <div className="orrery-dialog__actions">
                 <Text style="caption" as="p">

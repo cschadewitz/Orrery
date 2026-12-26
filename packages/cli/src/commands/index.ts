@@ -99,6 +99,7 @@ import {
   peerLiveAuditSink,
   peerShimLauncher,
   peersToolset,
+  judgeAgents,
   plainRuleJudgeSource,
   inspectJudgeBudget,
   existingJudgeBudget,
@@ -128,6 +129,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
+import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -141,7 +143,9 @@ import {
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
+  oneOffWorkflowsEnabled,
   featureTurnOn,
+  EVALS_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -194,6 +198,7 @@ import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -233,6 +238,11 @@ export function daemonAddress(ctx: CommandContext): string {
   const host = (ctx.flags.host as string | undefined) ?? "127.0.0.1";
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+}
+
+/** The daemon was named (`--host`, `--port`, `ORRERY_DAEMON_URL`) rather than the default local one. */
+export function daemonNamed(ctx: CommandContext): boolean {
+  return ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined;
 }
 
 /**
@@ -754,7 +764,7 @@ export const commands: Record<string, Command> = {
   devices: {
     help: DEVICES_HELP,
     usage: DEVICES_USAGE,
-    run: devicesCommand,
+    run: (ctx) => devicesCommand(ctx, daemonAddress(ctx), undefined, { explicit: daemonNamed(ctx) }),
   },
 
   peers: {
@@ -774,14 +784,17 @@ export const commands: Record<string, Command> = {
     usage: UI_USAGE,
     run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
   },
+  // Absent, not only refused, while `evals` is off: no release build lists or knows it (#2473).
+  ...(incubatingHelp(EVALS_FLAG, EVAL_HELP)
+    ? { eval: { help: EVAL_HELP, usage: EVAL_USAGE, run: (ctx: CommandContext) => evalCommand(ctx) } }
+    : {}),
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,
     run: (ctx) =>
       hooksCommand(ctx, {
         url: daemonAddress(ctx),
-        explicit:
-          ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined,
+        explicit: daemonNamed(ctx),
       }),
   },
 
@@ -832,11 +845,19 @@ export const commands: Record<string, Command> = {
     help: "runs  List runs in the store.",
     async run(ctx) {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+      let trials = 0;
       for (const r of await app.orchestrator.listRunSummaries()) {
+        // An eval trial (#2465) is its experiment's, not work of its own.
+        if (r.evalTrial && !ctx.flags["eval-trials"]) {
+          trials++;
+          continue;
+        }
         ctx.out(
           `${r.id}  ${r.workflowId.padEnd(24)} ${r.status.padEnd(10)} ${r.outcome ?? ""}  ${r.createdAt}${r.parentRunId ? `  parent=${r.parentRunId}` : ""}`,
         );
       }
+      if (trials)
+        ctx.err(`${trials} eval trial ${trials === 1 ? "run" : "runs"} not shown; add --eval-trials to list them`);
       return 0;
     },
   },
@@ -890,7 +911,8 @@ export const commands: Record<string, Command> = {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const [requestId, ...rest] = ctx.positionals;
       if (!requestId) {
-        const pending = await app.orchestrator.pendingInputs();
+        const orc = app.orchestrator;
+        const pending = await orc.pendingInputs(undefined, async (id) => !(await orc.getSummary(id)).evalTrial);
         if (!pending.length) ctx.out("no open questions");
         for (const h of pending) ctx.out(formatPendingInput(h));
         return 0;
@@ -906,6 +928,11 @@ export const commands: Record<string, Command> = {
       // reading the run later sees the reasoning where the decision is, rather than in
       // whichever terminal it was typed into. The run itself branches on the option alone.
       const note = ctx.flags.note as string | undefined;
+      // Gate hooks this process cannot ask (#2600): refused before the answer is recorded.
+      if (resume) {
+        const asked = (await app.orchestrator.pendingInputs()).find((input) => input.id === requestId);
+        if (asked) await app.orchestrator.assertMayContinue(asked.runId);
+      }
       const detach = resume ? attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet)) : () => {};
       try {
         // The same function the daemon's `inputs.answer` calls (`@orrery/daemon`): answer,
@@ -964,7 +991,7 @@ export const commands: Record<string, Command> = {
       incubatingHelp("docker-images", " | --proxy-socket socket") +
       "]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n" +
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-https' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n" +
       incubatingHelp(
         "docker-images",
         "--proxy-socket <socket> opens the same listener for a TLS sidecar in front of a containerized daemon (Linux, incubating 'docker-images' flag; no Tailscale check).\n",
@@ -1225,6 +1252,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
+  // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
+  const launcher = takeLauncher();
+  const launcherWatch = launcher === undefined ? undefined : watchLauncher(launcher);
+  if (launcherWatch) {
+    await portGivenUp((ctx.flags.host as string | undefined) ?? "127.0.0.1", port, {
+      waiting: () => ctx.out(`port ${port} is in use; waiting for the daemon before this one to give it up`),
+    });
+    launcherWatch.look();
+  }
   let revisionRuntime: ReturnType<typeof createRevisionRuntime> | undefined;
   const executionBinding: { current?: ReturnType<typeof daemonExecutionRuntime> } = {};
   const app = await bootstrap({
@@ -1504,12 +1540,14 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
   // grants, so a loopback session never gets a judge.
+  const judgeAgentPool = judgeAgents({ logger: app.logger });
   if (authDir)
     app.orchestrator.sessionFactory = withPlainRuleJudge(
       app.orchestrator.sessionFactory,
       plainRuleJudgeSource({
         // The active generation's, which each run's pinned judge settings must still match.
         config: () => app.generations.effectiveConfig(),
+        agents: judgeAgentPool,
         // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
         budget: () => existingJudgeBudget({ storeDir, workspaceId }),
         resolver: orchestratorResolver(app.orchestrator),
@@ -1657,7 +1695,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       });
     }
   }
-  // Feedback triggers' reads (#1852, #2152; incubating flag `feedback-triggers`): over the stores the
+  // Feedback triggers' reads (#1852, #2152; experimental flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
   // and changes once they start.
   const feedbackTriggerReads =
@@ -1669,6 +1707,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
         })
       : undefined;
+  // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
+  launcherWatch?.look();
   const daemon = await startDaemon({
     // Peer collaboration (#373, #377, #1854, #1855; experimental `peer-collaboration`): the operator
     // reads and cancel, `peers.steer`, and the stdio shim's toolset on /session-rpc. Only with the
@@ -1806,6 +1846,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                         remotes: app.generations.current.snapshot.config.remotes,
                       }),
                       workspaceId: async () => workspaceId,
+                    },
+                  }
+                : {}),
+              // One-off workflows (#2440), checked against the generation in force. A `--read-only`
+              // daemon starts nothing, so it checks none either.
+              ...(!readOnly && oneOffWorkflowsEnabled()
+                ? {
+                    oneOff: {
+                      material: () => app.generations.current,
+                      context: () => app.generations.validationContext(),
+                      permissionFiles: [permissionPolicyPath(app.configDir)],
                     },
                   }
                 : {}),
@@ -2008,10 +2059,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       }),
     );
   }
-  // Feedback triggers (#1852, #2152; incubating flag `feedback-triggers`): off unless the flag is on.
+  // Feedback triggers (#1852, #2152; experimental flag `feedback-triggers`): off unless the flag is on.
   // The intake poller and the stages after it (batching, dispatch, recovery, publication), which
-  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1. With
-  // `feedbackTriggers.verifyIsolation` set, the host is asked once here for sealed verify.
+  // hold no lease and do nothing while no repository is enrolled. A push needs
+  // `feedbackTriggers.verifyIsolation` set: the host is asked once here for sealed verify.
   const feedbackProfile = workspaceProfileCheck(ctx.cwd, ctx.configPath);
   const feedbackTriggers =
     !readOnly && authDir
@@ -2128,6 +2179,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
+    launcherWatch?.serving(stop);
   });
   daemonRecords?.stopping();
   // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
@@ -2137,6 +2189,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   await feedbackTriggers?.close();
   consolidator?.close();
   await app.peers?.stop();
+  await judgeAgentPool.close();
   app.sessionTokens?.revokeAll();
   await recoveringContinuations;
   liveRuntime?.close();

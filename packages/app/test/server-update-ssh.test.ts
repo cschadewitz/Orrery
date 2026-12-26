@@ -112,6 +112,10 @@ describe("updating a managed server over its SSH profile", () => {
         // Through the same tunnel, from the same workspace; only the version is the stand-in's.
         return { orreryVersion: target, workspaceId: answer.identity!.workspaceId };
       },
+      windowsRoot: () => undefined,
+      windowsUpdate: () => {
+        throw new Error("not a Windows server");
+      },
       onProgress: (line) => progress.push(line),
       confirm: { attempts: 3, delayMs: 50 },
     });

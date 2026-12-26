@@ -250,14 +250,14 @@ describe("kill points: payload, record, checkpoint (crash-resume child)", () => 
     expect(await stores.journal.checkpoint(REPO)).toMatchObject({ generation: 1 });
   });
 
-  it("after the checkpoint: everything; the rescan only closes a second scan", async () => {
+  it("after the checkpoint: everything; the rescan reads the same and adds nothing", async () => {
     const dir = await storeDir();
     expect((await scanInChild(dir, "after-checkpoint")).killed).toBe(true);
     const left = await consistent(dir);
     expect(left.checkpoint).toMatchObject({ generation: 1 });
     const { fresh, stores } = await rescan(dir);
     expect(fresh).toEqual([false, false]);
-    expect(await stores.journal.checkpoint(REPO)).toMatchObject({ generation: 2 });
+    expect(await stores.journal.checkpoint(REPO)).toEqual(left.checkpoint);
   });
 
   it("without a crash: the scan completes in the child", async () => {

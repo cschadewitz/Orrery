@@ -25,14 +25,15 @@
  *   trust root, so it is always shown as "advertised by your tailnet" and stays optional.
  *
  * Everything here sits behind the experimental `tailnet-hosts` flag: with it off, `readTailnet`
- * never starts the Tailscale CLI.
+ * never starts the Tailscale CLI, except to say whether saved HTTPS connections' machines are
+ * online (`https`), which `tailnet-https` alone allows.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
-import { featureEnabled, type FeatureContext } from "@orrery/core";
+import { featureChoice, featureEnabled, type FeatureContext } from "@orrery/core";
 
 /** For the desktop app's main process, which records its own opt-ins (its preferences) at start. */
 export { setProcessOptIns } from "@orrery/core";
@@ -61,6 +62,24 @@ export function tailnetEnabled(features?: FeatureContext): boolean {
   return featureEnabled(TAILNET_FLAG, features);
 }
 
+/** The flag of the daemon's tailnet HTTPS ingress and the app's saved HTTPS connections (#2448). */
+export const TAILNET_HTTPS_FLAG = "tailnet-https";
+
+/** How a command line turns `tailnet-https` on, for a refusal to name (see `TAILNET_TURN_ON`). */
+export const TAILNET_HTTPS_TURN_ON =
+  "Turn on the experimental tailnet-https feature: experimental: { tailnet-https: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=tailnet-https.";
+
+/**
+ * Whether reaching a daemon over the tailnet's HTTPS is on here. It was part of `tailnet-hosts`
+ * up to 0.10, so an owner who opted in to that flag keeps it until they turn `tailnet-https` off.
+ * Only their own opt-in counts, never whether `tailnet-hosts` is on: once that is stable it is on
+ * for everyone, and this must not be.
+ */
+export function tailnetHttpsEnabled(features?: FeatureContext): boolean {
+  if (featureEnabled(TAILNET_HTTPS_FLAG, features)) return true;
+  return featureChoice(TAILNET_HTTPS_FLAG, features) !== false && featureChoice(TAILNET_FLAG, features) === true;
+}
+
 /** The Docker images workstream's flag (#1857), incubating: the proxy socket's route (#1863). */
 export const DOCKER_IMAGES_FLAG = "docker-images";
 
@@ -75,12 +94,12 @@ export function dockerImagesEnabled(features?: FeatureContext): boolean {
 
 /**
  * Whether saved HTTPS connections (#1646) are offered here: with the experimental
- * `tailnet-hosts` flag, for the tailnet ingress, or with the incubating `docker-images` flag,
+ * `tailnet-https` flag, for the tailnet ingress, or with the incubating `docker-images` flag,
  * for a containerized daemon's proxy socket behind a TLS sidecar (#1863), which needs no
  * tailnet on this computer.
  */
 export function httpsConnectionsEnabled(features?: FeatureContext): boolean {
-  return tailnetEnabled(features) || dockerImagesEnabled(features);
+  return tailnetHttpsEnabled(features) || dockerImagesEnabled(features);
 }
 
 /**
@@ -142,7 +161,7 @@ export interface TailnetSnapshot {
 
 /** Why there is no list. The list is hidden in every one of these, and nothing else changes. */
 export type TailnetUnavailable =
-  /** The `tailnet-hosts` flag is off: the CLI was not started. */
+  /** The flag is off: the CLI was not started. */
   | "off"
   /** No Tailscale CLI at the fixed install path, or no path for this platform. */
   | "absent"
@@ -353,6 +372,8 @@ export interface ReadTailnetOptions {
   exists?: (path: string) => boolean;
   /** The flag context; defaults to the process environment. */
   features?: FeatureContext;
+  /** Read for saved HTTPS connections (#1811): `tailnet-https` is enough, without `tailnet-hosts`. */
+  https?: boolean;
 }
 
 /**
@@ -360,7 +381,8 @@ export interface ReadTailnetOptions {
  * or broken Tailscale client hides the list and changes nothing else.
  */
 export async function readTailnet(options: ReadTailnetOptions = {}): Promise<TailnetRead> {
-  if (!tailnetEnabled(options.features)) return { state: "off" };
+  if (!tailnetEnabled(options.features) && !(options.https && tailnetHttpsEnabled(options.features)))
+    return { state: "off" };
   const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform];
   if (!cli || !(options.exists ?? existsSync)(cli)) return { state: "absent" };
   let run: TailscaleRun;
@@ -454,6 +476,20 @@ export function tailnetPresence(snapshot: TailnetSnapshot, binding: TailnetBindi
         ? "different-machine"
         : "gone",
     };
+  return peerPresence(peer);
+}
+
+/**
+ * Presence for a saved HTTPS connection (#1811), by the host name in its URL: it is bound to no
+ * node, so this says only what the tailnet says about that name now. `undefined` when no machine
+ * there has it: the URL may never have named one, so that is not "gone".
+ */
+export function tailnetNamePresence(snapshot: TailnetSnapshot, host: string): TailnetPresence | undefined {
+  const peer = snapshot.peers.find((candidate) => candidate.dnsName === host.toLowerCase());
+  return peer && peerPresence(peer);
+}
+
+function peerPresence(peer: TailnetPeer): TailnetPresence {
   if (peer.online) return { kind: "online", name: peer.dnsName };
   return { kind: "offline", name: peer.dnsName, ...(peer.lastSeen ? { lastSeen: peer.lastSeen } : {}) };
 }
@@ -722,6 +758,14 @@ export async function checkIngressTailscale(options: ReadTailnetOptions = {}): P
     run = { kind: "failed", reason: "spawn" };
   }
   const versions = run.kind === "exited" && run.code === 0 ? parseTailscaleVersions(run.stdout) : {};
+  // A release outside the range is said as that, also when its daemon's build stamp is one this
+  // Orrery does not know (1.106 added a part to it).
+  if (!versions.daemon && versions.cli && !ingressTailscaleVetted(versions.cli))
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `Tailscale ${versions.cli.join(".")} is not vetted for the tailnet ingress; needs ${vetted}`,
+    };
   if (!versions.daemon)
     return {
       ok: false,

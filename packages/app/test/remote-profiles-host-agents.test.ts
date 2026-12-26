@@ -44,7 +44,7 @@ const PACKAGES = {
   codex: [
     {
       path: "node_modules/@openai/codex",
-      version: "0.171.0",
+      version: "0.180.0",
       tarball: "https://registry.example/codex.tgz",
       integrity: `sha512-${createHash("sha512").update(BYTES).digest("base64")}`,
     },
@@ -100,7 +100,7 @@ describe("agents on a profile's server", () => {
       const { profiles, opened, pin } = store();
       pin();
       await expect(profiles.hostAgents("lab", scripts)).resolves.toEqual([
-        { agent: "codex", name: "Codex", version: "0.171.0", installed: false, signedIn: "no", signIn: "device-code" },
+        { agent: "codex", name: "Codex", version: "0.180.0", installed: false, signedIn: "no", signIn: "device-code" },
         {
           agent: "copilot",
           name: "GitHub Copilot CLI",
@@ -286,7 +286,8 @@ describe("agent work on a profile", () => {
     writeFileSync(join(rig.dir, "known_hosts", "lab"), "lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBB\n");
     held.release();
     await expect(install).rejects.toThrow(/profile changed while the agent was being prepared/);
-    expect(rig.opened).toEqual([]);
+    // Only to ask which system it runs, before anything was fetched for it.
+    expect(rig.opened).toHaveLength(1);
     // The lease is gone with the work.
     expect(() => rig.profiles.forgetHostKey("lab")).not.toThrow();
   });

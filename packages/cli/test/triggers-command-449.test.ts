@@ -1,9 +1,10 @@
-// `orrery triggers ...` (#449; incubating `feedback-triggers`, #1852): enrollment and the
+// `orrery triggers ...` (#449; experimental `feedback-triggers`, #1852): enrollment and the
 // binding's kill switches from the CLI, with the provider and profile check injected.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProcessOptIns } from "@orrery/core";
 import { enterStoreFormat, FileFeedbackBindingStore, STORE_FORMAT_EPOCH, STORE_FORMAT_FILE } from "@orrery/store";
 import { issueTriggerPrincipal, openAuthDirectory } from "@orrery/daemon";
 import {
@@ -45,10 +46,11 @@ beforeEach(async () => {
       "",
     ].join("\n"),
   );
-  vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  setProcessOptIns({});
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -66,9 +68,19 @@ const enrollFlags = {
 
 describe("orrery triggers", () => {
   it("refuses every subcommand while the flag is off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     for (const sub of ["enroll", "list", "disable", "enable", "unenroll"])
-      await expect(run([sub])).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: /incubating/ });
+      await expect(run([sub])).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+        message: /experimental: \{ feedback-triggers: true \}/,
+      });
+  });
+
+  it("is on where the workspace's configuration opts in, with no environment switch", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const file = join(dir, "orrery.config.yaml");
+    await writeFile(file, `${await readFile(file, "utf8")}experimental: { feedback-triggers: true }\n`);
+    expect(await run(["list"])).toBe(0);
   });
 
   it("enrolls a repository into the bindings file, enrolling, and lists it", async () => {

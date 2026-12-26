@@ -310,6 +310,8 @@ export type RemotesTailnetBindingResult = z.infer<typeof RemotesTailnetBindingRe
  */
 export {
   withRemote,
+  hasPoolAgent,
+  withPoolAgent,
   withDraining,
   withoutPoolMember,
   remoteIdFor,

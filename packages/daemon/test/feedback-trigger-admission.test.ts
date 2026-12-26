@@ -1,4 +1,4 @@
-// In-process admission for the feedback dispatcher (#452; incubating `feedback-triggers`, #1852):
+// In-process admission for the feedback dispatcher (#452; experimental `feedback-triggers`, #1852):
 // as the binding's trigger principal, in the daemon's workspace, with the head branch allowed for
 // this one admission; and every answer mapped so that only a known, unclaimed refusal is final.
 import { describe, expect, it, vi } from "vitest";

@@ -627,6 +627,38 @@ it("runs the release commit only after resolve trusts it, read-only and with no 
     }
 });
 
+it("runs the release commit for the Windows bundle only after resolve trusts it, read-only and with no Actions cache", () => {
+  // The same boundary as above, for release-server-bundle-windows.yml: `native` (#2413) and `build`.
+  const { jobs } = workflow("release-server-bundle-windows.yml");
+  const checkouts = (job) => (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const builders = Object.entries(jobs)
+    .filter(([, job]) => checkouts(job).some((step) => step.with?.ref !== "${{ github.sha }}"))
+    .map(([name]) => name);
+  expect(builders).toEqual(["native", "build"]);
+  for (const name of builders) {
+    expect(
+      checkouts(jobs[name]).map((step) => step.with),
+      name,
+    ).toEqual([{ ref: "${{ inputs.source_sha }}", "persist-credentials": false }]);
+    expect([jobs[name].needs].flat(), name).toContain("resolve");
+    // No condition of its own, so a failed or skipped resolve (every schedule run) skips it.
+    expect(jobs[name].if, name).toBeUndefined();
+    expect(jobs[name].permissions, name).toEqual({ contents: "read" });
+  }
+  expect(jobs.resolve.if).toBe("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
+  expect(jobs.resolve.steps.map((step) => step.run ?? step.uses.split("@")[0])).toEqual([
+    "actions/checkout",
+    'bash tools/deploy/release-attach.sh server-target "$VERSION" "$SHA" >> "$GITHUB_OUTPUT"',
+  ]);
+  for (const name of builders)
+    for (const step of jobs[name].steps) {
+      expect(step.uses ?? "", `${name} ${step.name}`).not.toMatch(/^actions\/cache(\/(restore|save))?@/);
+      if (step.uses?.startsWith("actions/setup-node@"))
+        expect(step.with, name).toEqual({ "node-version": 24, "package-manager-cache": false });
+      if (step.uses?.startsWith("pnpm/action-setup@")) expect(step.with, name).toBeUndefined();
+    }
+});
+
 it("builds, signs, checks and attaches linux-arm64 in the same run and identity, never holding up linux-x64 (#1858)", () => {
   const file = workflow("release-server-bundle.yml");
   const jobs = file.jobs;

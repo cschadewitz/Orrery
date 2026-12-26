@@ -119,6 +119,7 @@ import {
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
   DEVICES_SET_POLICY_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DevicesListParamsSchema,
   DevicesPairBeginParamsSchema,
   DevicesPairClaimParamsSchema,
@@ -127,6 +128,7 @@ import {
   DevicesRenameParamsSchema,
   DevicesRevokeParamsSchema,
   DevicesSetPolicyParamsSchema,
+  DevicesSetModeParamsSchema,
   MOBILE_ARTIFACT_METHOD,
   MOBILE_RENEW_METHOD,
   MOBILE_CATALOG_METHOD,
@@ -296,10 +298,13 @@ import { uiViewMethods } from "./ui/view-methods.js";
 import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
+import { fileMethods } from "./files/methods.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
   JudgeStatusParamsSchema,
+  judgeStatusForReader,
+  type JudgeStatusParams,
   type JudgeStatusResult,
   SECRETS_LIST_METHOD,
   SecretsCheckParamsSchema,
@@ -340,6 +345,7 @@ import {
   DependenciesListParamsSchema,
   DependenciesWaiveParamsSchema,
   HELLO_METHOD,
+  hostReadingMethodsOf,
   HelloParamsSchema,
   INPUTS_ANSWER_METHOD,
   INPUTS_LIST_METHOD,
@@ -876,10 +882,14 @@ export const hello: Method<HelloParams, HelloResult> = {
       });
     }
     /* A container deployment (2.160) would fail an older client's whole parse (#1866). The
-       daemon answers in its own version, so the reader is the client's: the version it offered
-       that the answer is compatible with, which is the schema it parses the answer with. */
-    const reader = offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
+       daemon answers in its own version, so the reader is the client's: the version it says it
+       reads (2.183, #2380). A client that does not say is taken at the version it offered that
+       the answer is compatible with. */
+    const reader =
+      params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
+    const methods = Object.keys(methodsFor(ctx));
+    const hostReadings = hostReadingMethodsOf(methods);
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -923,7 +933,8 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.control?.supportsLiveInputs ? ["inputs.live" as const] : []),
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
-      methods: Object.keys(methodsFor(ctx)),
+      methods,
+      ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
@@ -1512,7 +1523,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   }
   if (ctx.judgeStatus) {
     const status = ctx.judgeStatus;
-    table[JUDGE_STATUS_METHOD] = { params: JudgeStatusParamsSchema, handle: (_p, call) => status(call) };
+    table[JUDGE_STATUS_METHOD] = {
+      params: JudgeStatusParamsSchema,
+      handle: async (p: JudgeStatusParams, call) => judgeStatusForReader(await status(call), p.protocol),
+    };
   }
   if (ctx.remotes) {
     const remotes = ctx.remotes;
@@ -1534,6 +1548,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         remotes.enroll(p, call.mutationActor?.principalId),
     };
   }
+  // A run's files as bytes (#2534, 2.193): with the incubating flag only.
+  if (ctx.reads && featureEnabled("remote-files")) Object.assign(table, fileMethods(ctx.reads.files));
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
@@ -1675,6 +1691,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[DEVICES_SET_POLICY_METHOD] = {
       params: DevicesSetPolicyParamsSchema,
       handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
+    };
+    table[DEVICES_SET_MODE_METHOD] = {
+      params: DevicesSetModeParamsSchema,
+      handle: (p: z.infer<typeof DevicesSetModeParamsSchema>, call) => model.setMode(p, admin(call)),
     };
   }
   if (ctx.mobile) {

@@ -23,7 +23,7 @@ import { ago } from "../src/commands/triggers-status.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -134,8 +134,8 @@ describe("orrery triggers status", () => {
   });
 
   it("refuses with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
-    await expect(triggersCommand(context(["status"]).ctx)).rejects.toThrow(/incubating/);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    await expect(triggersCommand(context(["status"]).ctx)).rejects.toThrow(/feedback triggers are off/);
   });
 
   describe("sealed verify on this host (feedbackTriggers.verifyIsolation)", () => {
@@ -202,7 +202,7 @@ describe("orrery triggers status", () => {
       const text = await status(dir, offered);
       expect(text).toContain("sealed verify: available on this host: bubblewrap 0.9.0 (/usr/bin/bwrap)");
       expect(text).toContain("toolchain:     /opt/node (named, not digested)");
-      expect(text).toMatch(/approves no publication; incubating, not a certified guard/);
+      expect(text).toMatch(/approves no publication; experimental, not a certified guard/);
       expect(JSON.parse(await status(dir, offered, true, ["fb_widgets"]))).toMatchObject({
         trigger: { bindingId: "fb_widgets" },
         sealedVerify: {

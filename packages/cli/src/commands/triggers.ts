@@ -1,5 +1,5 @@
 /**
- * `orrery triggers ...` (#449; incubating flag `feedback-triggers`, #1852): enroll a GitHub
+ * `orrery triggers ...` (#449; experimental flag `feedback-triggers`, #1852): enroll a GitHub
  * repository for feedback-triggered workflows, and list, disable, enable or unenroll it.
  *
  *   triggers enroll github <owner>/<repo> --reviewer <login>... --source-secret <id>
@@ -21,8 +21,10 @@
  */
 import {
   featureEnabled,
+  featureTurnOn,
   FeedbackArgvSchema,
   OrreryError,
+  setProcessOptIns,
   type FeedbackArgv,
   type FeedbackBinding,
   type OrreryConfig,
@@ -54,7 +56,7 @@ import {
   type FeedbackBindingStore,
 } from "@orrery/store";
 import { join, resolve } from "node:path";
-import { loadConfig } from "../bootstrap.js";
+import { loadConfig, workspaceOptIns } from "../bootstrap.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
 import { readOrreryVersion } from "../version.js";
 import { daemonAddress, type CommandContext } from "./index.js";
@@ -62,9 +64,10 @@ import { triggersStatusCommand } from "./triggers-status.js";
 import type { FeedbackSealedVerifyHost } from "../feedback-sealed-verify.js";
 
 export const TRIGGERS_HELP =
-  "triggers <enroll|list|status|disable|enable|unenroll> ...  Feedback triggers (incubating, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
+  "triggers <enroll|list|status|disable|enable|unenroll> ...  Feedback triggers (experimental, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
 
-export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-triggers. Not a certified execution guard.
+export const TRIGGERS_USAGE = `Experimental: needs experimental: { feedback-triggers: true } in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=feedback-triggers). Not a certified execution guard.
 
   triggers enroll github <owner>/<repo> --reviewer <login> [--reviewer <login>...]
       --source-secret <id> --publish-secret <id> --agent <id>
@@ -268,11 +271,10 @@ export async function triggersCommand(
   ctx: CommandContext,
   deps: TriggersCommandDeps = DEFAULT_TRIGGERS_DEPS,
 ): Promise<number> {
+  // On where this workspace's configuration opts in, or the environment names the flag.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("feedback-triggers"))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "feedback triggers are incubating; run with ORRERY_INCUBATING=feedback-triggers to use them",
-    );
+    throw new OrreryError("NOT_SUPPORTED", `feedback triggers are off; turn on ${featureTurnOn("feedback-triggers")}`);
   const [sub, ...args] = ctx.positionals;
   // Through the running daemon, read-only (#1852, C7): no store opened here; the config file is only read.
   if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx), deps.sealedVerifyHost);

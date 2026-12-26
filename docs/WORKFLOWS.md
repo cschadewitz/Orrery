@@ -87,6 +87,18 @@ workflow takes `description`, `inputs` (informational) and `meta`.
 `fieldValues`, `minBodyLength`). **`inputs[]`** entries take `kind`/`name`, `fromNode` and `as`
 (the alias under `inputs.<as>` in the prompt context).
 
+**Binary deliverables.** A deliverable whose `mediaType` is not text (`image/png`,
+`application/pdf`) is stored byte for byte. With no `mediaType`, common image, audio, video, PDF
+and archive extensions say so (`chart.png`); any other file, `.svg` included, is text.
+
+- It may be at most 256 MiB. A larger file is a problem the agent is asked to fix.
+- It has no front matter, so its `data` is empty, and a `validate` rule on it always fails:
+  `requiredFields`, `fieldValues` and `minBodyLength` are for text.
+- A secret value the run was given cannot be redacted in it, so a file that holds one is refused.
+  Only the plain value is found, not one the file holds compressed or encoded.
+- In a prompt, `inputs.<as>.content` and `artifacts.<name>.content` give its name, type, size and
+  path. The path is on the host of the step that made it.
+
 **Field paths.** A `field` in a decision source or a validation rule reads an exact top-level
 front-matter key first, then a dotted path: `answers.conflict.choice` reaches the nested value
 when no key has that exact name.
@@ -358,7 +370,7 @@ decides against the same three layers, read fresh each time:
    Nothing it is told to look at is executed. For Claude, a session-start hook records its parent
    before `session/new` returns; for Codex, Orrery finds the Codex `app-server` among the agent's
    processes. Verified pairs today: **adapter 0.109.1 with Claude Code 2.1.330 (linux-x64)** and
-   **codex-acp 2.9.0 with Codex 0.171.0 (linux-x64)**.
+   **codex-acp 2.18.0 with Codex 0.180.0 (linux-x64)**.
 3. The agent runs on the daemon's machine, on Linux x64.
 4. For Codex, Orrery also checks at startup that Codex lists Orrery's hook as trusted and enabled,
    and runs the hook once as Codex will on a call it must block. It must block with a receipt
@@ -491,14 +503,14 @@ ACP agent.
 The driver claims no support tier and is not a guard.
 
 The driver is to run only with a Codex version whose app-server protocol Orrery has pinned
-(today 0.171.0): Orrery checks in the types that Codex generates
+(today 0.180.0): Orrery checks in the types that Codex generates
 (`packages/agents/src/codex-protocol/<version>/`, written by `tools/codex-protocol.mjs`) and
 refuses a session whose Codex reports another version, or whose protocol lacks a method the
 session needs. The **Codex app-server protocol** workflow regenerates the types from the pinned
 Codex and fails on any drift.
 
 Orrery checks the Codex it starts against the builds it verified (#1162). Each verified version
-has a SHA-256 per platform for Codex's native binary (today 0.171.0 on `linux-x64`; the ACP
+has a SHA-256 per platform for Codex's native binary (today 0.180.0 on `linux-x64`; the ACP
 route's verified pairs read the same digests). Before every start, including a restart, Orrery
 resolves `command` to the file itself and hashes it through one open descriptor that must stay
 unchanged while it is read (bounded in time); a file that is not a verified build for this
@@ -520,7 +532,7 @@ that then starts the binary, and is refused (with npm, the binary is
 `node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` under the
 `@openai/codex` install).
 
-Orrery sets the thread's approval policy (`on-request`: Codex 0.171.0 refuses `untrusted` at
+Orrery sets the thread's approval policy (`on-request`: Codex 0.180.0 refuses `untrusted` at
 startup, so Orrery refuses a session asked for it before starting Codex), the reviewer `user` and
 the sandbox (`read-only` or `workspace-write`; never full access) as session flags
 (`codex -c approval_policy=… app-server`) and as thread parameters, then reads back what Codex
@@ -656,7 +668,7 @@ read before a step's first turn it names the context the step began with. `rewin
 takes the session's thread back to such a point with `thread/revert`, dropping every later turn
 from what the model sees next, and counts only when Codex then answers for this thread and its
 history, read back, ends right before the dropped turn; anything else stops the session. **It does
-not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+not restore files**: Codex 0.180.0 keeps whatever the dropped turns wrote (tested), so a rewind is
 a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
 prompt starts while it runs, and words held for the next prompt are dropped with the turns.
 
@@ -730,8 +742,8 @@ limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 Orrery checks the executable and the login, then runs the session through the SDK (#1120): one
 Claude Code process per session, with no settings files unless `claudeCode.settingSources`
-lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
-refused. Leave `driver` out to run Claude over ACP as before.
+lists some (`claudeCode.sandbox` applies here too, see above; the sandbox is not
+available on Windows). Leave `driver` out to run Claude over ACP as before.
 
 #### The agent's own memory (`ownMemory`, experimental)
 
@@ -854,7 +866,7 @@ permission rules decide the command first, as they would the agent's own command
 you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
 deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
 built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
-command does not run. (The one other way, used only by the incubating `feedback-triggers` nodes
+command does not run. (The one other way, used only by the experimental `feedback-triggers` nodes
 that run a binding's own `prepare` and `verify` commands, is a grant from Orrery's own code for
 exactly that argv in that one run, re-checked against the binding just before it runs; a deny
 still wins, an ask with nobody to answer it is left to the grant, and any other decision refuses; a workflow cannot ask for one.) Orrery records
@@ -1135,7 +1147,7 @@ workspace:
   `core.sshCommand` is set). Deadlines: 30 seconds to list, 2 minutes to fetch.
 - **A safe checkout.** Prepared outside any agent sandbox: no hooks, no fsmonitor, no submodule
   recursion, every filter driver off. Git LFS files arrive as pointers.
-- **Delegation never pushes.** The ref must already be on the remote. (The incubating feedback
+- **Delegation never pushes.** The ref must already be on the remote. (The experimental feedback
   triggers' publisher is a separate actor that may push a tested candidate to an enrolled pull
   request's own branch, only on input-bound verify evidence and with the binding's publish token. See [feedback triggers](feedback-triggers.md).)
 - **Refusals.** Another workspace provider, a disallowed, unknown or short ref, or a failing fetch
@@ -1514,7 +1526,7 @@ loads it.
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
 | `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; experimental flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
-| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`; a feedback trigger's dispatcher admits it, which `orrery serve` runs with the flag on). load → prepare → address → snapshot → verify → report → candidate. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. Prepare and verify run the binding's own fixed commands as command steps (Codex app-server driver), each under a per-run grant that checks the run, the binding revision and the exact argv again; a deny rule still wins. The snapshot records the agent's change as one tree on the batch's head; verify runs (after prepare again) in a fresh checkout of exactly that tree beside the run's own, never in the agent's, and each receipt records its exact argv, that tree, its exit code and the tree after it. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. When every verify command passed on that tree, the candidate node commits exactly it with a fixed identity and batch and run trailers. Where the daemon gives the source a host that binds verify inputs (Linux with bubblewrap; the acceptance tests do, `orrery serve` does not yet), verify instead writes that tree by object id into a fresh directory, proves it, runs prepare there in a namespace with no network, digests it, and runs each command read-only in a namespace of its own; those receipts and the candidate are `assurance: "input-bound"` with the inputs they ran on. Anywhere else they are `assurance: "provisional"` (candidate artifact `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an unchanged tree does not show what a check read, so the candidate is not proof and not usable for publication. The agent never commits; nothing here pushes. A separate publisher may push an input-bound candidate later, and holds a provisional one (`verify-provisional`) ([feedback triggers](feedback-triggers.md)). Incubating, not a certified guard. |
+| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; experimental flag `feedback-triggers`; a feedback trigger's dispatcher admits it, which `orrery serve` runs with the flag on). load → prepare → address → snapshot → verify → report → candidate. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. Prepare and verify run the binding's own fixed commands as command steps (Codex app-server driver), each under a per-run grant that checks the run, the binding revision and the exact argv again; a deny rule still wins. The snapshot records the agent's change as one tree on the batch's head; verify runs (after prepare again) in a fresh checkout of exactly that tree beside the run's own, never in the agent's, and each receipt records its exact argv, that tree, its exit code and the tree after it. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. When every verify command passed on that tree, the candidate node commits exactly it with a fixed identity and batch and run trailers. Where the daemon gives the source a host that binds verify inputs (Linux with bubblewrap; `orrery serve` does with sealed verify set), verify instead writes that tree by object id into a fresh directory, proves it, runs prepare there in a namespace with no network, digests it, and runs each command read-only in a namespace of its own; those receipts and the candidate are `assurance: "input-bound"` with the inputs they ran on. Anywhere else they are `assurance: "provisional"` (candidate artifact `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an unchanged tree does not show what a check read, so the candidate is not proof and not usable for publication. The agent never commits; nothing here pushes. A separate publisher may push an input-bound candidate later, and holds a provisional one (`verify-provisional`) ([feedback triggers](feedback-triggers.md)). Experimental, not a certified guard. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both
 default `vars.itemWorkflow` to `ai-sdlc`, and `orrery submit` and `orrery plan dispatch` set it from

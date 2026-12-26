@@ -1,5 +1,5 @@
 /**
- * Feedback trigger bindings (#449; incubating flag `feedback-triggers`, #1852): the repositories
+ * Feedback trigger bindings (#449; experimental flag `feedback-triggers`, #1852): the repositories
  * enrolled in this workspace, one binding per repository. Design: docs/feedback-triggers.md.
  *
  * One file holds every binding: `auth/feedback-bindings.json` beside the workspace config, in

@@ -102,7 +102,12 @@ const result = await build({
   // packages under packages/ never move off 0.1.0 (docs/RELEASING.md). So the bundled
   // daemon reports exactly what `orrery serve` reports from the same commit, and both report
   // the release (#229).
-  define: { __ORRERY_VERSION__: JSON.stringify(releaseVersion), __ORRERY_FIRST_RUN_BUNDLED__: "true" },
+  // The server bundle's Windows addons are inside its release directory, not beside it.
+  define: {
+    __ORRERY_VERSION__: JSON.stringify(releaseVersion),
+    __ORRERY_FIRST_RUN_BUNDLED__: "true",
+    __ORRERY_SERVER_BUNDLE__: values.server ? "true" : "false",
+  },
   // `ws`'s optional native accelerators. They are `try`-ed at runtime and absent here by
   // design — bundling a prebuilt binary per platform to shave a memcpy is not a trade
   // worth making for a loopback socket.
@@ -176,7 +181,8 @@ console.log(`run it with: node ${outfile.replace(appDir, "")} --cwd <workspace> 
 
 // The fixed daemon loader resolves only beside this exact bundle. Windows first-run
 // refuses when either source-built addon is absent; no repository/runtime fallback.
-if (process.platform === "win32") {
+// The server bundle's are placed by tools/deploy/server-bundle.py (--native-dir).
+if (process.platform === "win32" && !values.server) {
   const native = join(dirname(outfile), "../native/diagnostics", `win32-${process.arch}`);
   for (const name of ["first_run_windows.node", "diagnostics_clock.node"]) {
     const source = join(appDir, "native/diagnostics/build/Release", name);

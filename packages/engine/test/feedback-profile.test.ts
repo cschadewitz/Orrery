@@ -1,4 +1,4 @@
-// The feedback execution profile (#449; incubating `feedback-triggers`, #1852): one accepted
+// The feedback execution profile (#449; experimental `feedback-triggers`, #1852): one accepted
 // class, every other one refused with its problem named, and a digest that moves exactly when
 // something that decides what a run may do moves.
 import { describe, expect, it } from "vitest";

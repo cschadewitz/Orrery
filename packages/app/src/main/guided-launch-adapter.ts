@@ -11,9 +11,8 @@ import {
 } from "@orrery/protocol";
 import type { AdmissionRetryResult, OperatorRow } from "@orrery/protocol";
 import { discoveredOperations } from "@orrery/protocol";
-import type { DaemonClient } from "../client/daemon-client.js";
+import { DaemonClientError, type DaemonClient } from "../client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../daemon-connection.js";
-import { daemonEndpoint } from "../daemon-connection.js";
 import type { WorkspaceSnapshot } from "../bridge.js";
 import type {
   CheckoutEvidence,
@@ -22,12 +21,14 @@ import type {
   RetainedLaunch,
 } from "../configuration-launch-contract.js";
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../guided-launch-bridge.js";
-import { AdmissionIntents } from "./admission-intents.js";
+import { AdmissionIntents, type IntentRecord } from "./admission-intents.js";
+import { fencePaletteStart, NEVER_ADMITTED } from "./palette-start.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "./guided-launch.js";
 import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { WorkflowManageConnection } from "./workflow-manage.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
-import { observePreparedCheckout } from "./guided-checkout.js";
+import { LAUNCH_ELSEWHERE, launchesHere, observePreparedCheckout } from "./guided-checkout.js";
+import { intentTarget, shownTarget, type VerifiedEndpoint } from "./intent-target.js";
 import { verifyFirstRunSampleAssets } from "./first-run/sample-assets.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_TASK } from "../first-run-sample.js";
 import { launchSelectionProvenance } from "../launch-provenance.js";
@@ -35,6 +36,8 @@ import { launchSelectionProvenance } from "../launch-provenance.js";
 export interface GuidedConnectionCapture {
   client: DaemonClient;
   target: DaemonTargetSnapshot;
+  /** An SSH profile's verified server, read with `target`: it names the scope across reconnects (#2396). */
+  endpoint?: VerifiedEndpoint | undefined;
   workspace: WorkspaceSnapshot;
   assertCurrent(): void;
 }
@@ -47,6 +50,12 @@ const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set(["succeeded", "comple
 const refuse = (): never => {
   throw new Error("Guided launch cannot verify the current authorized target, checkout or exact retained command.");
 };
+/** Where a connection goes, as the connection dialog names it. */
+const placeOf = (target: DaemonTargetSnapshot): string =>
+  target.profile ? `${target.profile.name} (${target.profile.destination})` : target.url;
+/** The daemon's own answer that this sign-in may not, as opposed to a read that failed. */
+const forbidden = (error: unknown): boolean =>
+  error instanceof DaemonClientError && error.error.code === "AUTH_FORBIDDEN";
 // Operator projections intentionally omit raw failure messages. Preserve the receipt with a safe fixed explanation.
 function operatorReceipt(receipt: AdmissionRetryResult): AdmissionRetryResult {
   if (receipt.state !== "resolved") return receipt;
@@ -84,12 +93,11 @@ export class GuidedLaunchAdapter {
       found.target.instanceId !== captured.target.identity.instanceId
     )
       refuse();
-    const endpointId =
-      captured.target.source === "bundled" ? `bundled:${captured.workspace.path}` : daemonEndpoint(captured.target.url);
+    const target = intentTarget(captured.target, captured.workspace.path, captured.endpoint);
     return {
       captured,
       found,
-      scope: { target: endpointId, principalId: found.principalId, workspaceId: found.target.workspaceId },
+      scope: { target, principalId: found.principalId, workspaceId: found.target.workspaceId },
     };
   }
   private async checkout(
@@ -151,6 +159,8 @@ export class GuidedLaunchAdapter {
     let checkout: CheckoutEvidence;
     const workflows = [] as GuidedLaunchSnapshot["workflows"][number][];
     let choices: OperatorRow[] | undefined;
+    let workflowsReason: string | undefined;
+    const elsewhere = launchesHere(current.captured.target) ? undefined : placeOf(current.captured.target);
     try {
       const config = await current.captured.client.call(
         "operator.config",
@@ -208,6 +218,10 @@ export class GuidedLaunchAdapter {
           current.captured.assertCurrent();
         }
       }
+      if (workflows.length === 0)
+        workflowsReason = list.workflows.length
+          ? "None of this daemon's workflows could be checked for launch with this sign-in and configuration."
+          : "This daemon has no workflows registered.";
       try {
         choices = await this.choices(current, activeGeneration);
       } catch {
@@ -222,25 +236,27 @@ export class GuidedLaunchAdapter {
         false,
       );
       if (final.activeGeneration !== activeGeneration) refuse();
-    } catch {
+    } catch (error) {
       // Read authority/config failures disable new launches, not exact protected recovery under its own grants.
       workflows.length = 0;
       choices = undefined;
-      checkout = {
-        state: "unavailable",
-        reason:
-          "Current launch configuration or workflow bindings could not be verified. Read again after fixing setup.",
-      };
+      const unreadable = forbidden(error)
+        ? "This sign-in may not read this daemon's launch configuration, so its workflows cannot be listed here."
+        : "Current launch configuration or workflow bindings could not be verified. Read again after fixing setup.";
+      workflowsReason = unreadable;
+      checkout = { state: "unavailable", reason: elsewhere === undefined ? unreadable : LAUNCH_ELSEWHERE };
     }
     current.captured.assertCurrent();
     return {
       target: { ...current.found.target, epoch: current.captured.target.epoch },
-      endpointId: current.scope.target,
+      endpointId: shownTarget(current.scope.target, current.captured.target.profile),
       principalId: current.found.principalId,
       operations: discoveredOperations(current.found),
       activeGeneration,
       checkout,
       workflows,
+      ...(workflowsReason === undefined ? {} : { workflowsReason }),
+      ...(elsewhere === undefined ? {} : { elsewhere }),
       ...(choices === undefined ? {} : { choices }),
     };
   }
@@ -307,6 +323,60 @@ export class GuidedLaunchAdapter {
       );
       captured.assertCurrent();
       return { kind: "retry" as const, receipt: operatorReceipt(receipt) };
+    };
+    /** The run a retained direct launch's own admission accepted. */
+    const launchedRun = async (launch: NonNullable<IntentRecord["guided"]>): Promise<string | undefined> => {
+      if (!discoveredOperations(found).includes("operator.admission")) return undefined;
+      const receipt = await captured.client.call(
+        "operator.admission",
+        { target: found.target, operationId: launch.operationId! },
+        OperatorMutationContracts["operator.admission"].result,
+        false,
+      );
+      captured.assertCurrent();
+      if (receipt.state !== "resolved" || receipt.operationId !== launch.operationId) return undefined;
+      const admitted = RunsAdmitResultSchema.safeParse({
+        ...Object(receipt.result),
+        operationId: receipt.operationId,
+      });
+      if (!admitted.success || admitted.data.state !== "accepted") return undefined;
+      if (launch.admissionId !== undefined && admitted.data.admissionId !== launch.admissionId) return undefined;
+      return admitted.data.runId;
+    };
+    /** The run a palette start admitted (#2595), which recorded nothing but its key. */
+    const startedRun = async (record: IntentRecord): Promise<string | typeof NEVER_ADMITTED | undefined> => {
+      const run = await fencePaletteStart(
+        (method, params, result) => captured.client.call(method, params, result, false),
+        record,
+      );
+      captured.assertCurrent();
+      return run;
+    };
+    const runEnded = async (runId: string, workflowId: string): Promise<boolean> => {
+      const page = await captured.client.call(
+        "operator.page",
+        { target: found.target, collection: "runs", runId, limit: 1 },
+        OperatorPageResultSchema,
+        false,
+      );
+      captured.assertCurrent();
+      if (
+        page.target.workspaceId !== found.target.workspaceId ||
+        page.target.instanceId !== found.target.instanceId ||
+        page.restartRequired ||
+        page.truncated ||
+        page.nextCursor !== undefined ||
+        page.items.length !== 1
+      )
+        return false;
+      const [row] = page.items;
+      return (
+        row!.kind === "run" &&
+        row!.id === runId &&
+        row!.runId === runId &&
+        row!.workflowId === workflowId &&
+        TERMINAL_RUN_STATUSES.has(row!.status ?? "")
+      );
     };
     return {
       scope,
@@ -402,58 +472,20 @@ export class GuidedLaunchAdapter {
       },
       send,
       settled: async (record) => {
-        const guided = record.guided;
         // Only a direct launch names its run in the admission; a Request's work is not one run.
-        if (!guided?.operationId || guided.review.command.mode !== "direct") return false;
+        if (record.guided && (!record.guided.operationId || record.guided.review.command.mode !== "direct"))
+          return false;
         if (
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          !discoveredOperations(found).includes("operator.admission") ||
           !found.collections.includes("runs")
         )
           return false;
         try {
-          const contract = OperatorMutationContracts["operator.admission"];
-          const receipt = await captured.client.call(
-            "operator.admission",
-            { target: found.target, operationId: guided.operationId },
-            contract.result,
-            false,
-          );
-          captured.assertCurrent();
-          if (receipt.state !== "resolved" || receipt.operationId !== guided.operationId) return false;
-          const admitted = RunsAdmitResultSchema.safeParse({
-            ...Object(receipt.result),
-            operationId: receipt.operationId,
-          });
-          if (!admitted.success || admitted.data.state !== "accepted") return false;
-          if (guided.admissionId !== undefined && admitted.data.admissionId !== guided.admissionId) return false;
-          const runId = admitted.data.runId;
-          const page = await captured.client.call(
-            "operator.page",
-            { target: found.target, collection: "runs", runId, limit: 1 },
-            OperatorPageResultSchema,
-            false,
-          );
-          captured.assertCurrent();
-          if (
-            page.target.workspaceId !== found.target.workspaceId ||
-            page.target.instanceId !== found.target.instanceId ||
-            page.restartRequired ||
-            page.truncated ||
-            page.nextCursor !== undefined ||
-            page.items.length !== 1
-          )
-            return false;
-          const [row] = page.items;
-          return (
-            row!.kind === "run" &&
-            row!.id === runId &&
-            row!.runId === runId &&
-            row!.workflowId === record.workflowId &&
-            TERMINAL_RUN_STATUSES.has(row!.status ?? "")
-          );
+          const runId = record.guided ? await launchedRun(record.guided) : await startedRun(record);
+          if (runId === NEVER_ADMITTED) return true;
+          return runId !== undefined && (await runEnded(runId, record.workflowId));
         } catch {
           // A failed read proves nothing: the launch stays retained. A moved connection still refuses.
           captured.assertCurrent();

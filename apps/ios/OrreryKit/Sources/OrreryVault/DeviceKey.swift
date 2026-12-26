@@ -33,6 +33,9 @@ public enum VaultError: Error, Sendable, Hashable {
     case keychain(Int32)
     /// A stored value could not be read back.
     case corrupt
+    /// A stored record is there but could not be decoded. It is kept, never deleted on a read:
+    /// only the person's explicit choice lets it go.
+    case undecodable
     /// A value was too large to store.
     case tooLarge
 }

@@ -501,8 +501,8 @@ export class CredentialStore {
 
   /**
    * Add or remove a live device credential's `mobile.command` grant (#476), leaving its secret,
-   * scope, expiry and every other grant as they are. Only `devices.setPolicy` calls it, after the
-   * enrollment's policy is written. False when there is no such live device credential.
+   * scope, expiry and every other grant as they are. Only `devices.setPolicy` and `devices.setMode`
+   * call it, after the enrollment's policy is written. False when there is no such live device credential.
    */
   async setDeviceCommandGrant(id: string, granted: boolean): Promise<boolean> {
     return this.mutate(() => {

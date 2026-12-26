@@ -30,12 +30,19 @@ public struct LiveDependencies: Sendable {
     public var clock: TransportClock
     /// Attention alerts, or nil where there are none (previews).
     public var push: PushDependencies?
+    /// The confirmation key (#476), made at pairing; nil pairs as a reader only.
+    public var confirmKeys: (any DeviceKeyStore)?
+    /// Where a confirmed command waits until it is seen settled; nil sends no commands.
+    public var pendingCommands: (any PendingCommandStore)?
 
     public init(
         vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore, http: any HTTPExchanging,
         sockets: (any SocketConnecting)?, device: DeviceDescription, clock: TransportClock = .system,
-        push: PushDependencies? = nil
+        push: PushDependencies? = nil, confirmKeys: (any DeviceKeyStore)? = nil,
+        pendingCommands: (any PendingCommandStore)? = nil
     ) {
+        self.confirmKeys = confirmKeys
+        self.pendingCommands = pendingCommands
         self.vault = vault
         self.keys = keys
         self.cache = cache
@@ -79,6 +86,9 @@ public final class LiveCompanionModel {
     public private(set) var explainingAlerts = false
     /// Bumped by each tapped alert: the root opens Attention.
     public private(set) var attentionRequests = 0
+    /// Answering and cancelling for the session in use (#476).
+    public private(set) var commands: CommandController?
+    private var runner: CommandRunner?
 
     private let dependencies: LiveDependencies
     private let lifecycle: CompanionLifecycle
@@ -91,7 +101,9 @@ public final class LiveCompanionModel {
 
     public init(dependencies: LiveDependencies) {
         self.dependencies = dependencies
-        self.lifecycle = CompanionLifecycle(vault: dependencies.vault, keys: dependencies.keys, cache: dependencies.cache)
+        self.lifecycle = CompanionLifecycle(
+            vault: dependencies.vault, keys: dependencies.keys, cache: dependencies.cache,
+            confirmKeys: dependencies.confirmKeys, pendingCommands: dependencies.pendingCommands)
         let clock = dependencies.clock
         self.pushLifecycle = dependencies.push.map {
             PushLifecycle(registrar: PushRegistrar(http: dependencies.http, store: $0.store, wall: { clock.wall() }))
@@ -118,10 +130,11 @@ public final class LiveCompanionModel {
             // still on the wire for it and sends none after; late answers for it no longer count.
             pushLifecycle?.replace(try? dependencies.vault.load())
             driver = nil
+            endCommands()
             lifecycle.forget()
             let flow = PairingFlow(
                 payload: payload, http: dependencies.http, keys: dependencies.keys, vault: dependencies.vault,
-                device: dependencies.device, clock: dependencies.clock)
+                device: dependencies.device, clock: dependencies.clock, confirmKeys: dependencies.confirmKeys)
             screen = .pairing(.working("Contacting Orrery on your desktop."))
             pairing = Task { [weak self] in
                 let outcome = await flow.run { phase in
@@ -173,13 +186,36 @@ public final class LiveCompanionModel {
             return
         }
         self.driver = driver
+        startCommands(enrollment)
         pushLifecycle?.adopt(enrollment)
         screen = .session(CompanionSnapshot())
         Task {
             await driver.start()
+            await self.commands?.resumePending()
             await self.renewIfDue()
             await self.prepareAlerts()
         }
+    }
+
+    /// The command flow for this enrollment, when the app can keep a pending command.
+    private func startCommands(_ enrollment: StoredEnrollment) {
+        endCommands()
+        guard let confirmKeys = dependencies.confirmKeys, let store = dependencies.pendingCommands,
+            let runner = try? CommandRunner(
+                enrollment: enrollment, http: dependencies.http, confirmKeys: confirmKeys, store: store,
+                clock: dependencies.clock)
+        else { return }
+        self.runner = runner
+        let host = URL(string: enrollment.origin)?.host ?? enrollment.origin
+        commands = CommandController(
+            service: runner, hasConfirmationKey: enrollment.hasConfirmationKey == true, host: host, synthetic: false,
+            onSettled: { [weak self] in self?.retry() })
+    }
+
+    private func endCommands() {
+        commands?.sheet = nil
+        commands = nil
+        runner = nil
     }
 
     private func showSession(_ snapshot: CompanionSnapshot) {
@@ -194,6 +230,7 @@ public final class LiveCompanionModel {
     private func sessionEnded(_ terminal: SessionTerminal) {
         guard let phase = lifecycle.phase(after: terminal) else { return }
         driver = nil
+        endCommands()
         if case .needsPairing(let reason) = phase {
             screen = .pairing(.start(reason))
             explainingAlerts = false
@@ -283,6 +320,7 @@ public final class LiveCompanionModel {
         Task {
             await self.renewIfDue()
             await driver.foreground()
+            await self.commands?.resumePending()
         }
     }
 
@@ -305,6 +343,7 @@ public final class LiveCompanionModel {
         case .renewed(let next):
             await driver.replaceCredential(next)
             guard self.driver === driver else { return }
+            await runner?.replaceCredential(next)
             pushLifecycle?.renewed(next)
             await registerPush()
         case .revoked:
@@ -335,7 +374,8 @@ public struct LiveCompanionView: View {
                     live: snapshot, onRetry: { model.retry() },
                     onOpenArtifact: { model.openArtifact(runId: $0, artifactId: $1) },
                     attentionRequests: model.attentionRequests,
-                    alertsStatus: AlertsModel.status(model.alerts))
+                    alertsStatus: AlertsModel.status(model.alerts),
+                    commands: model.commands)
                 .sheet(isPresented: Binding(get: { model.explainingAlerts }, set: { if !$0 { model.declineAlerts() } })) {
                     AlertsExplanationSheet(onAllow: { model.allowAlerts() }, onNotNow: { model.declineAlerts() })
                 }

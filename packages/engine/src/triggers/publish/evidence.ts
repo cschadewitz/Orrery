@@ -1,5 +1,5 @@
 /**
- * What a finished address-feedback run recorded, as publication reads it (#1852, incubating flag
+ * What a finished address-feedback run recorded, as publication reads it (#1852, experimental flag
  * `feedback-triggers`; design 8 and 9.3): the `report` node's artifact and the `candidate` node's,
  * mapped onto `FeedbackRunEvidence`.
  *

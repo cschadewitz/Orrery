@@ -14,8 +14,10 @@ describe("the docker-images and saved HTTPS connection gates", () => {
     expect(dockerImagesEnabled({ env: {} })).toBe(false);
   });
 
-  it("offer saved HTTPS connections, not the Docker path, with tailnet-hosts alone", () => {
+  it("offer saved HTTPS connections, not the Docker path, with tailnet-https or tailnet-hosts alone", () => {
     for (const features of [
+      { env: { ORRERY_EXPERIMENTAL: "tailnet-https" } },
+      { env: {}, optIns: { "tailnet-https": true } },
       { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } },
       { env: {}, optIns: { "tailnet-hosts": true } },
     ]) {

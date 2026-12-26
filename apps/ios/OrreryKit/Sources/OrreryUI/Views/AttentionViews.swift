@@ -1,5 +1,6 @@
-// Attention and the approval summary pushed from it. Nothing here answers anything: a pending
-// item is shown with what is known about it and points to the desktop.
+// Attention and the approval summary pushed from it. A pending durable gate can be answered from
+// here only when this phone may send commands (#476), with the gate's declared options, through a
+// confirm sheet; everything else is shown with what is known about it and points to the desktop.
 
 #if canImport(SwiftUI)
 import OrreryDesign
@@ -79,7 +80,7 @@ struct AttentionRowView: View {
 }
 
 /// The approval summary: exact identity, the safe summary, lifetime, state, evidence and what is
-/// omitted. No option controls and no answer values, ever.
+/// omitted, then the answer card: the gate's option ids when commands are on, never a free answer.
 struct ApprovalSummaryScreen: View {
     let snapshot: CompanionSnapshot
     let index: Int
@@ -113,6 +114,8 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
+                // The gate's own options, right under the question, when this phone may answer.
+                AnswerCard(row: row, place: .options)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
@@ -155,12 +158,8 @@ struct ApprovalSummaryScreen: View {
                         .wrapsFully()
                 }
             }
-            CardSection {
-                Text("This phone cannot answer. Decide on your desktop.")
-                    .orreryText(.label)
-                    .foregroundStyle(Color.orrery(.inkSecondary))
-                    .wrapsFully()
-            }
+            // Otherwise, last, why not and how to allow it.
+            AnswerCard(row: row, place: .note)
         }
     }
 }

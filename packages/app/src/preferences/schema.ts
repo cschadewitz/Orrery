@@ -68,6 +68,8 @@ export const ExperimentalPreferencesSchema = z
   .object({
     /** Machines from this computer's Tailscale tailnet in Add a machine and Configuration (#1225). */
     "tailnet-hosts": z.boolean().optional(),
+    /** Saved HTTPS connections to a daemon's tailnet ingress (#1646); unset, on with `tailnet-hosts`. */
+    "tailnet-https": z.boolean().optional(),
   })
   .strict();
 export type ExperimentalPreferences = z.infer<typeof ExperimentalPreferencesSchema>;
@@ -123,7 +125,7 @@ export const GraphViewSchema = z.object({
 export type GraphViewPreference = z.infer<typeof GraphViewSchema>;
 
 /** How many machines the Machines surface watches at once, besides the focused one. */
-export const MAX_WATCHED_PROFILES = 16;
+export const MAX_WATCHED_MACHINES = 16;
 
 const DaemonUrlSchema = z.string().refine((value) => {
   try {
@@ -146,7 +148,12 @@ export const PreferencesSchema = z.object({
    */
   watchedProfiles: z
     .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/))
-    .max(MAX_WATCHED_PROFILES)
+    .max(MAX_WATCHED_MACHINES)
+    .optional(),
+  /** Saved HTTPS connections it watches too (#1811), by id. Main-only; both share the one limit. */
+  watchedHttps: z
+    .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/))
+    .max(MAX_WATCHED_MACHINES)
     .optional(),
   theme: ThemePreferenceSchema.default("system"),
   /** Density per surface id (`data-surface`), so the run tree can be compact while the config form stays comfortable. */
@@ -236,6 +243,7 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
     ...(current.daemonUrl ? { daemonUrl: current.daemonUrl } : {}),
     ...(current.daemonProfile ? { daemonProfile: current.daemonProfile } : {}),
     ...(current.watchedProfiles?.length ? { watchedProfiles: current.watchedProfiles } : {}),
+    ...(current.watchedHttps?.length ? { watchedHttps: current.watchedHttps } : {}),
     theme: patch.theme ?? current.theme,
     density: { ...current.density, ...(patch.density ?? {}) },
     panes: mergePanes(current.panes, patch.panes),

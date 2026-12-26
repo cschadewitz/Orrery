@@ -17,7 +17,7 @@ describe("main's gates", () => {
   it("refuses saved HTTPS connection operations with neither flag, and runs them with either", () => {
     const run = vi.fn(() => "ran");
     expect(() => whileHttpsConnectionsOffered(run, { env: {} })).toThrow(ConnectionRefusal);
-    expect(() => whileHttpsConnectionsOffered(run, { env: {} })).toThrow(/tailnet-hosts or docker-images flag/);
+    expect(() => whileHttpsConnectionsOffered(run, { env: {} })).toThrow(/tailnet-https or docker-images flag/);
     expect(run).not.toHaveBeenCalled();
     expect(whileHttpsConnectionsOffered(run, { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } })).toBe("ran");
     expect(whileHttpsConnectionsOffered(run, { env: { ORRERY_INCUBATING: "docker-images" } })).toBe("ran");

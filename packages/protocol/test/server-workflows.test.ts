@@ -2,6 +2,7 @@
  * Copying workflows to a managed server (#1235). The workspace is a temporary directory here; the
  * "server" is a temporary home where every remote command runs as its words, as ssh would run them.
  */
+import { assertRemoteCommand } from "../src/remote-access.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -99,6 +100,8 @@ function server(
   const uploads: { path: string; bytes: number }[] = [];
   const transport: CourierTransport = {
     exec: (command) => {
+      // As the tunnel does: a word it refuses never reaches a server.
+      assertRemoteCommand(command);
       commands.push([...command]);
       if (options.fail?.(command)) return Promise.resolve({ code: 1, stdout: "" });
       const replaced = options.instead?.(command);

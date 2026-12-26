@@ -139,7 +139,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | Permission           | Grants                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
-| `artifacts.read`     | Artifact references, metadata and bodies.                                  |
+| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, a run's files as bytes (`files.stat`, `files.read`, #2534). |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -158,10 +158,10 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; experimental flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; experimental). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy` (#472; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
+| `devices.manage`     | Pair, list, rename, revoke and set the policy of mobile devices: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` (#472, #476; incubating flag `mobile-companion`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `devicePermissions` so a release from before it reads the file and grants no device administration. |
 | `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; experimental flag `coordinator`, #1908; `coordinator.daemons.list` lists linked daemons and `coordinator.relay.*` is offered only with the incubating `coordinator-remote` flag as well). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
-| `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
-| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
+| `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; experimental flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
+| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; experimental). Stored like `triggers.read`. |
 | `hooks.trust`        | Trusting and revoking hooks (#1934; experimental flag `hooks`): `orrery hooks trust`/`revoke` use the daemon's `hooks.trust`/`hooks.revoke` when it offers them and otherwise act as the workspace owner locally (#1945), and a trust names the definition and program digests the owner reviewed. `config.apply` never grants trust, whoever calls it. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `hookPermissions` so a release from before it reads the file and grants nothing. With the flag on it is what `hooks.trust`, `hooks.revoke`, `hooks.test` and `hooks.deliveries.retry` need (protocol 2.132-2.134, #1944). Trust and revoke are audited as `operation` records whose target is the hook's reference and digests only (`ref`, `trustHash`, `programDigest`); a CLI act has transport `local`. |
 | `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; experimental flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` is a separate grant (below). |
 | `peers.participate` | The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104; experimental flags `peer-collaboration` and `coordinator`): its coordinator threads may join a run's collaboration as it (`peers.join`), read and acknowledge their own inbox (`peers.inbox`, `peers.ack`) and send (`peers.send`). A participant is only ever a coordinator thread, bound to its owner: the daemon derives it from the verified caller and the thread its own coordinator path names, and refuses any thread that is not the caller's own open one as a missing participant. Joining and sending are approved coordinator actions, made with `via` and audited; the coordinator never answers a permission ask through it. Asked of the principal's current credential at every operation, with `runs.read` and visibility of the scope's root run, so revoking it refuses the next operation and closes the participant as `revoked`. Given by the owner preset and the `coordinator` preset while both flags are on, and refused at issue otherwise; a stored grant counts only while both are on, and rotation copies it verbatim. Kept in the record's separate `participatePermissions`, so a release from before it reads the file and grants none. A linked daemon's coordinator holding it reaches no peer method there: none is answered without that daemon's own coordinator thread. |
@@ -258,7 +258,7 @@ Each of them would reveal or change something the scope hides: the plan links ru
 owners, agent health names claimed work, and the configuration lists everything. `issue`
 rejects such a credential, and the permission check rejects it again at call time.
 
-**Feedback trigger principals (#1852; incubating flag `feedback-triggers`, not a certified
+**Feedback trigger principals (#1852; experimental flag `feedback-triggers`, not a certified
 guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricted principal,
 `feedback-trigger.<bindingId>`, holding exactly `runs.start`, `runs.read`, `artifacts.read` and
 `runs.control`, scoped to the `address-feedback` workflow and its own runs. No token is kept for
@@ -466,7 +466,8 @@ request with that credential is refused, and its open sockets close with `4401` 
 revalidation interval, as for any revoked credential. The command works on the auth directory
 itself, so a lost phone can be revoked while the daemon is stopped. `orrery auth revoke <id>`
 on a device's credential has the same effect on access; the registry catches up the next time
-it is read. `orrery devices list` shows every enrollment and pairing.
+it is read. `orrery devices list` shows every enrollment and pairing, and `orrery devices policy`
+sets what one may do (see [Enabling commands](#mobile-commands)).
 
 The registry and the credential store are two files, so each `devices.*` call first brings them
 back in step: an expired pairing is removed, a device whose credential was revoked elsewhere is
@@ -860,8 +861,8 @@ and only on a daemon with the control model and #474's keyed operator command mo
 flag off, or without those services, the methods do not exist.
 
 **Enabling commands.** A device starts read-only. Only the owner, with `devices.manage`, sets
-`devices.setPolicy { policy: { mode: "commands" } }`; a device credential can never call that
-method, so a device can never upgrade itself. The policy is written to the enrollment, then the
+`devices.setPolicy { policy: { mode: "commands" } }` or `devices.setMode { mode: "commands" }`;
+a device credential can never call either method, so a device can never upgrade itself. The policy is written to the enrollment, then the
 device's own credential gains the `mobile.command` grant; `read-only` writes the policy and
 then removes the grant. A command needs both, so a failure between the two writes refuses
 commands until the owner sets the policy again. Each change makes a new `policyRevision`, so
@@ -869,6 +870,30 @@ presentations and cursors made before it stop matching. A daemon that does not s
 refuses the `commands` mode rather than store it. The mode is also refused for a device that
 registered no confirmation key, and a pinned `launch` list is refused (`NOT_SUPPORTED`,
 `reason: "launch-not-available"`) rather than stored.
+
+`devices.setPolicy` replaces the whole policy: one that does not name `artifactBodies` withdraws
+the artifact-body grant, as it always has. `devices.setMode { enrollmentId, mode }` (protocol
+2.171) changes the mode alone: it keeps the grant the registry holds, read in the same
+transaction that sets the mode, so a list gone stale in one client can neither restore a grant
+the owner withdrew in another nor widen one. It takes nothing else, and every other check is
+`setPolicy`'s: the same refusals, the same credential grant written after the policy, a new
+`policyRevision`.
+
+The owner switches a device in two places, both with `devices.setMode`. In the desktop app,
+Settings › Devices shows each active phone's mode and whether it registered a confirmation key,
+with **Allow commands** and **Make read-only**; **Allow commands** is disabled, with the reason,
+for a phone that registered no key. From the command line,
+`orrery devices policy <enrollmentId> commands|read-only` calls it on the running daemon, so the
+daemon decides whether it serves commands. Both look for `devices.setMode` in `hello.methods`
+first. A daemon from before 2.171 has `devices.setPolicy` only, and replacing the whole policy
+would need the grant read first and written back, which a stale read could get wrong; so on such
+a daemon both refuse, saying the daemon needs an update, and send nothing. With no daemon
+answering, `orrery devices policy <id> read-only` sets the mode on the auth directory directly,
+as `orrery devices revoke` does, in one transaction under the registry's lock that keeps the
+stored grant; `commands` is refused. That fallback is only for the default local daemon: a
+daemon named with `--host`, `--port` or `ORRERY_DAEMON_URL` that does not answer is refused for
+both modes and the local auth directory is left alone, since it need not be that daemon's. Both
+are behind the `mobile-companion` flag.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers
@@ -999,6 +1024,8 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534) | — |
+| `files.read` | `artifacts.read` | as `files.stat`, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | — |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1093,6 +1120,7 @@ that the two match. A method that is missing from the table is refused with
 | `devices.rename` | `devices.manage` | flag on; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.revoke` | `devices.manage` | flag on; revokes the enrollment's credential and deletes its push address, or voids a pairing in progress; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.setPolicy` | `devices.manage` | flag on; `read-only` is the only policy served; changes the enrollment's `policyRevision`; the audit target is the `enrollmentId` (#472) | mutation |
+| `devices.setMode` | `devices.manage` | flag on; the mode alone, keeping the artifact-body grant read in the same transaction; otherwise as `devices.setPolicy`; never a device credential's; the audit target is the `enrollmentId` (#476) | mutation |
 | `devices.pairClaim` | `mobile.pair` | a device's pairing credential only, never a `Permission`; the pairing is the one that credential belongs to; a second claim, another workspace or an expired pairing voids it, and so do three failed proofs (#472) | mutation |
 | `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; without `proof` a poll, which after confirmation returns a single-use, sixty-second nonce and never a credential; with `proof`, the confirmed device key's signature over the pairing, enrollment, workspace and nonce, delivers the device credential once and revokes the pairing credential; three failed proofs void the pairing; delivery and each failed proof are audited by the model (#472) | — |
 | `mobile.session` | `mobile.read` | an enrolled device's credential only, never a `Permission`; flag on; who the packet is for, the device's scope and what this daemon serves (#472) | — |
@@ -1281,11 +1309,37 @@ could have seen it.
   again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
   nothing it read. A store-wide
   `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
-  are listed. Only a method table that never applies the scope is filtered after the fact, as
+  are listed. Eval trials (#2465) are left out for every caller, restricted or not, unless asked
+  for or named; `runs.start` refuses a caller's own `evalTrial`. Only a method table that never applies the scope is filtered after the fact, as
   before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.
+
+### A run's files as bytes
+
+`files.stat` and `files.read` (#2534, incubating flag `remote-files`) send what `artifacts.get`
+declines, a picture or a PDF, in pieces of at most 1 MiB.
+
+- **Every piece is authorized.** Each is a call of its own: the credential, `artifacts.read` and the
+  artifact's run are checked again, and so is the withholding of a run whose sensitive history
+  still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
+  daemon holds in memory between pieces are reached only after those checks, and only while the
+  store still has the same file they were read from.
+- **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
+  something the caller may not see answers as one that names nothing.
+- **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
+  value that lies across two pieces is replaced too. The values are read again on every call: one
+  protected since the last piece changes the file's hash, and the next piece is refused
+  (`FILE_CHANGED`) rather than sent from the earlier copy.
+- **A file that is not text is searched, not redacted.** If it contains the UTF-8 bytes of a protected
+  value it is not sent at all. **An encoded value is not found:** in a compressed stream (as in most
+  PDFs and every compressed archive), encrypted, in UTF-16, or as base64 or hexadecimal. A value drawn
+  in a picture is not found either. Treat a file from a run as something its readers may see in full.
+  A very short value, such as one digit, is found by chance in almost any file, which withholds it.
+- **The media type of what a client displays is held to the first bytes.** A script that its producer
+  calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
+  well formed, and any other type is the producer's word.
 
 ## Gate decisions
 
@@ -1760,6 +1814,32 @@ location / {
 Bind the daemon to an interface only the proxy can reach, and list the proxy's address,
 for example `trustedProxies: ["10.0.0.10"]`.
 
+### Over ssh, on the owner's own tailnet
+
+With `tailnet-hosts`, a daemon on another machine is reached over the owner's tailnet the same way
+as over any network: Orrery's own ssh tunnel to the daemon's loopback listener, with an Orrery
+credential. The daemon opens no new listener. What a tailnet adds, and what it is trusted for:
+
+- **Being on the tailnet is not permission.** Every call still needs a credential, and ssh still
+  checks the machine against its pinned host keys (`StrictHostKeyChecking=yes`) once it has any.
+- **The first host keys can come from the tailnet's coordination server.** A Linux machine running
+  Tailscale SSH advertises them. Orrery pins them only when the person chose a tailnet machine, and
+  says where they came from. That server is then trusted for the first connection; Tailnet Lock does
+  not sign these keys. A machine shared in from another tailnet, or one that advertises none, needs
+  its fingerprint from elsewhere. Pins are never replaced from the tailnet.
+- **A Windows machine advertises no keys.** Tailscale SSH has no Windows server, so Orrery reaches
+  one through Windows' own OpenSSH Server, over the tailnet. The person checks its fingerprint on
+  that machine before the keys are pinned, as without a tailnet.
+- **A saved machine is a node, not a name.** The address is looked up from the stable node ID at
+  each connect. A node that is gone, replaced or offline is refused, never dialled by name instead.
+- **The Tailscale client is only read.** Orrery runs it from its fixed install path, never `PATH`,
+  with `status --json`; it holds no Tailscale key and changes no setting or policy. What it prints is
+  untrusted text, checked field by field.
+- **An approval link is offered only if it points to a known login site:**
+  `https://login.tailscale.com`, or the https origin in `ORRERY_TAILNET_LOGIN_ORIGIN`. The link is read
+  from what ssh prints, which any ssh server can write, so this limits where it leads and does not
+  prove who sent it.
+
 ### Tailnet ingress, behind `tailscale serve` (Linux)
 
 A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
@@ -1798,7 +1878,7 @@ as the daemon's user can also forge serve's headers on it; it can already read
 `local-client.token`, so this adds no exposure.
 
 From a shell: `orrery serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
-(with the experimental `tailnet-hosts` feature). It refuses to start unless token authentication is
+(with the experimental `tailnet-https` feature). It refuses to start unless token authentication is
 on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
 with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
 CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or

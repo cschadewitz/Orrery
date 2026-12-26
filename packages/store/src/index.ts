@@ -21,6 +21,7 @@ export * from "./intake-payloads.js";
 export * from "./user-memory-home.js";
 export * from "./coordinator-store.js";
 export * from "./ui-view-store.js";
+export * from "./experiment-store.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
 export * from "./protected-event-store.js";
@@ -30,6 +31,7 @@ export { workspaceIdentity, renewWorkspaceIdentity } from "./workspace-identity.
 export * from "./store-format.js";
 export * from "./store-backend.js";
 export * from "./store-writers.js";
+export { STORE_AGENT_AREAS } from "./store-agent-areas.js";
 export * from "./store-convert.js";
 export * from "./store-dir-migration.js";
 export {

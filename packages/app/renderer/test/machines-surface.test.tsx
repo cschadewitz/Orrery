@@ -250,6 +250,45 @@ describe("the Machines surface", () => {
     });
     expect(fleet.watch).toHaveBeenCalledWith("delta", true);
   });
+
+  it("offers saved HTTPS connections too, and watches, focuses and stops one by its own calls (#1811)", async () => {
+    fleet.watchHttps = vi.fn(async () => ({ ok: true as const, value: null }));
+    const url = "https://lab.example-tailnet.ts.net";
+    connection.https = {
+      list: async () => [
+        // The same id as an SSH profile already on screen: still another machine.
+        { id: "alpha", name: "Alpha ingress", url, hasCredential: true },
+        { id: "shown", name: "Shown ingress", url: "https://shown.example-tailnet.ts.net", hasCredential: true },
+      ],
+      save: vi.fn(),
+      remove: vi.fn(),
+      importCredential: vi.fn(),
+      forgetCredential: vi.fn(),
+    };
+    renderSurface();
+    const watching = machine({ key: "https:shown", name: "Shown ingress", detail: "https://shown", request: url });
+    act(() => push?.({ machines: [...SNAPSHOT.machines, watching] }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Watch a machine" }));
+    });
+    const items = screen.getAllByRole("menuitem");
+    expect(items.some((item) => item.textContent?.startsWith("Shown ingress"))).toBe(false);
+    const item = items.find((each) => each.textContent?.startsWith("Alpha ingress"))!;
+    expect(item.textContent).toContain("lab.example-tailnet.ts.net");
+    await act(async () => {
+      fireEvent.click(item);
+    });
+    expect(fleet.watchHttps).toHaveBeenLastCalledWith("alpha", true);
+    await act(async () => {
+      fireEvent.click(within(section("Shown ingress")).getByRole("button", { name: "Focus" }));
+    });
+    expect(connection.connect).toHaveBeenCalledWith(url);
+    await act(async () => {
+      fireEvent.click(within(section("Shown ingress")).getByRole("button", { name: "Stop watching" }));
+    });
+    expect(fleet.watchHttps).toHaveBeenLastCalledWith("shown", false);
+    expect(fleet.watch).not.toHaveBeenCalled();
+  });
 });
 
 describe("tailnet presence (#1230)", () => {
@@ -267,8 +306,12 @@ describe("tailnet presence (#1230)", () => {
       expect(within(section("Gamma")).getByText("Timed out connecting")).toBeTruthy();
       act(() =>
         send!({
-          alpha: { kind: "online", name: "alpha.example-tailnet.ts.net" },
-          gamma: { kind: "offline", name: "gamma.example-tailnet.ts.net", lastSeen: "2026-11-22T11:00:00.000Z" },
+          "profile:alpha": { kind: "online", name: "alpha.example-tailnet.ts.net" },
+          "profile:gamma": {
+            kind: "offline",
+            name: "gamma.example-tailnet.ts.net",
+            lastSeen: "2026-11-22T11:00:00.000Z",
+          },
         }),
       );
       // A live machine keeps its state; the tailnet's word is beside it.
@@ -306,11 +349,11 @@ describe("tailnet presence (#1230)", () => {
       SNAPSHOT.machines[3] = { ...before, reason };
       try {
         renderSurface();
-        act(() => send!({ gamma: { kind: "offline", name: "gamma.example-tailnet.ts.net" } }));
+        act(() => send!({ "profile:gamma": { kind: "offline", name: "gamma.example-tailnet.ts.net" } }));
         const gamma = section("Gamma");
         expect(within(gamma).getByText(/Offline on your tailnet/)).toBeTruthy();
         expect(within(gamma).getByText(reason)).toBeTruthy();
-        act(() => send!({ gamma: { kind: "gone" } }));
+        act(() => send!({ "profile:gamma": { kind: "gone" } }));
         expect(within(section("Gamma")).getByText(reason)).toBeTruthy();
       } finally {
         cleanup();
