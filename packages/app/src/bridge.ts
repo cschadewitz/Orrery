@@ -15,6 +15,7 @@
  * it states what is waiting, and the main process has no verdict to give back.
  */
 import type { ScopedPermissionBridge } from "./scoped-permission-bridge.js";
+import type { FilesBridge } from "./files-bridge.js";
 import type { TemplateBridge } from "./template-bridge.js";
 import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
@@ -48,6 +49,8 @@ import type {
   DevicesRenameResult,
   DevicesRevokeParams,
   DevicesRevokeResult,
+  DevicesSetModeParams,
+  DevicesSetModeResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -178,6 +181,18 @@ export type RecoveryIntentOutcome =
 export const PROTECTED_STORAGE_CODE = "PROTECTED_STORAGE";
 export type ProtectedStorageReason = "keyring-locked" | "no-keyring" | "unavailable";
 export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed";
+
+/**
+ * The app-local code for a guided launch refused before it was retained or sent (#2595): the
+ * message says why, and the draft can be changed and launched again. `details.held` names the
+ * earlier start of the workflow that stands in the way, when that is the reason.
+ */
+export const LAUNCH_NOT_SENT_CODE = "LAUNCH_NOT_SENT";
+/** `start` came from the command palette (`admissionIntents`), `launch` from Launch work (`guidedLaunch`). */
+export interface HeldLaunch {
+  id: string;
+  kind: "start" | "launch";
+}
 
 /**
  * Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's
@@ -394,6 +409,8 @@ export interface AlertActivation {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
 import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
 export interface OrreryBridge {
+  /** Files of a run (#2533). Absent unless the app runs with the `remote-files` flag. */
+  files?: FilesBridge;
   firstRun?: FirstRunBridge;
   macUpdates?: {
     read(): MacUpdateView;
@@ -664,7 +681,7 @@ export interface OrreryBridge {
     daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
-   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads and pause/resume,
    * offered only while `hello.methods` lists each.
    */
   triggers?: {
@@ -896,9 +913,10 @@ export interface OrreryBridge {
      * `parent::node` id the engine addresses it by, so the viewer may draw the nested graph
      * it was given or fetch the same one again when a collapsed node is expanded.
      *
-     * `version` may only ever be the version on disk. Orrery records which version a run
-     * started against but keeps no copy of that definition, so asking for an older one
-     * answers `WORKFLOW_NOT_FOUND` rather than a graph that is not the one that ran.
+     * Without `version` this is the definition on disk. With one it is that version, from disk
+     * or from the copy Orrery keeps of every version a run started on (#179); a version in
+     * neither place answers `WORKFLOW_VERSION_NOT_FOUND` rather than a graph that is not the
+     * one that ran.
      */
     get: (params: WorkflowsGetParams) => Promise<BridgeResult<WorkflowsGetResult>>;
     validateInputs?: (params: WorkflowsValidateInputsParams) => Promise<BridgeResult<WorkflowsValidateInputsResult>>;
@@ -1010,7 +1028,7 @@ export interface OrreryBridge {
   };
   /**
    * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
-   * code and a compared six-digit code, list, rename and revoke. Offered only when the daemon
+   * code and a compared six-digit code, list, rename, revoke and allow commands. Offered only when the daemon
    * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
    */
   devices?: {
@@ -1019,6 +1037,11 @@ export interface OrreryBridge {
     pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
     rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
     revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
+    /**
+     * Allow a device commands or make it read-only again, keeping its artifact-body grant
+     * (`devices.setMode`, #476, protocol 2.171). Offered only while the daemon lists it.
+     */
+    setMode: (params: DevicesSetModeParams) => Promise<BridgeResult<DevicesSetModeResult>>;
   };
   /**
    * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):

@@ -184,7 +184,7 @@ export function updateDriver(
             arch,
             sha512: entry.sha512,
             // The channel file's extra keys ride along on electron-updater's parsed UpdateInfo.
-            installedIdentity: feedInstalledIdentity(offered as unknown as Record<string, unknown>),
+            installedIdentity: feedInstalledIdentity(offered),
             feedUrl,
             file: file[0]!,
           })

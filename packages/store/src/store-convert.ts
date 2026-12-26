@@ -40,6 +40,7 @@ import {
   posixPrivateCopy,
   sameStoreSnapshot,
   snapshotStore,
+  storeMatchesSignature,
   storeSnapshotSignature,
   type PrivateCopyBackend,
 } from "./store-format-carryover.js";
@@ -211,8 +212,7 @@ export async function convertedSourceChanged(
   const from = marker?.convertedFrom;
   if (!from) return undefined;
   if (!(await present(from.store))) return { source: from.store, changed: false, present: false };
-  const signature = storeSnapshotSignature(await snapshotStore(from.store));
-  return { source: from.store, changed: signature !== from.signature, present: true };
+  return { source: from.store, changed: !(await storeMatchesSignature(from.store, from.signature)), present: true };
 }
 
 const busy = (storeDir: string) =>
@@ -311,7 +311,7 @@ async function checkConverted(storeDir: string, target: string): Promise<void> {
     }
     if (bound !== marker.sqliteId) throw notConversion("its database is missing or bound to another store");
     if (!(await verifySqliteMetadata(target)).ok) throw notConversion("its database does not verify");
-    if (storeSnapshotSignature(await snapshotStore(storeDir)) !== marker.convertedFrom.signature)
+    if (!(await storeMatchesSignature(storeDir, marker.convertedFrom.signature, { complete: true })))
       throw new StoreFormatError(
         "SOURCE_CHANGED",
         `${target} was converted from this store, which has changed since, so it was not put in use. It was left as it is; move it out of the way to convert again. Nothing else was changed.`,

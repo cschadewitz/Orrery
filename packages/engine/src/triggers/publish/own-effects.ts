@@ -1,5 +1,5 @@
 /**
- * Self-trigger suppression for feedback-triggered workflows (#1852, incubating flag
+ * Self-trigger suppression for feedback-triggered workflows (#1852, experimental flag
  * `feedback-triggers`; design 9.4): what Orrery itself wrote to one pull request, for the
  * router's `ownEffects` (`../router.ts`).
  *

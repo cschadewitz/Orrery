@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   MOBILE_CAPABILITIES,
   MOBILE_COMMAND_METHODS,
@@ -31,16 +32,49 @@ const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`../fixtures/mobile-v1/${name}`, import.meta.url), "utf8")) as Record<string, Json>;
 const commands = fixture("commands.json");
 const packets = fixture("packets.json");
+const commandCases = JSON.parse(
+  readFileSync(new URL("../fixtures/mobile-v1/command-cases.json", import.meta.url), "utf8"),
+) as {
+  id: string;
+  base: string;
+  schema: "catalog" | "presentation" | "receipt";
+  changes: { path: string; value?: unknown; remove?: boolean }[];
+  decode: "accept" | "reject";
+  reason?: "invalid";
+  path?: string;
+}[];
+const COMMAND_SCHEMAS: Record<"catalog" | "presentation" | "receipt", z.ZodType> = {
+  catalog: MobileCatalogResultSchema,
+  presentation: MobileCommandPresentationSchema,
+  receipt: MobileCommandReceiptSchema,
+};
+
+/** The fixtures' patch dialect (README.md, "Cases") over a commands.json entry. */
+function materializeCommand(entry: (typeof commandCases)[number]): Json {
+  const result = structuredClone(commands[entry.base]);
+  for (const change of entry.changes) {
+    const parts = change.path
+      .slice(1)
+      .split("/")
+      .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const last = parts.pop()!;
+    const target = parts.reduce((at, part) => at[part], result);
+    if (change.remove) delete target[last];
+    else target[last] = structuredClone(change.value);
+  }
+  return result;
+}
 
 describe("mobile command contract", () => {
   it("parses every command body in the shared fixtures", () => {
     expect(MobileCatalogResultSchema.safeParse(commands.catalog).success).toBe(true);
-    for (const id of ["presentation", "presentation-blocked"])
+    for (const id of ["presentation", "presentation-blocked", "presentation-cancel"])
       expect(MobileCommandPresentationSchema.safeParse(commands[id]).success, id).toBe(true);
     expect(MobileCommandSubmitParamsSchema.safeParse(commands.submit).success).toBe(true);
     for (const id of [
       "receipt-resolved",
       "receipt-replayed",
+      "receipt-requested",
       "receipt-in-progress",
       "receipt-absent",
       "receipt-unknown",
@@ -48,6 +82,20 @@ describe("mobile command contract", () => {
       expect(MobileCommandReceiptSchema.safeParse(commands[id]).success, id).toBe(true);
     expect(MOBILE_COMMAND_REFUSALS).toContain(commands.refused.details.reason);
     expect(commands["refused-launch"].details.reason).toBe("not-available");
+  });
+
+  it("decodes or refuses every case in command-cases.json, naming zod's first path", () => {
+    expect(commandCases.length).toBeGreaterThan(0);
+    for (const entry of commandCases) {
+      const parsed = COMMAND_SCHEMAS[entry.schema].safeParse(materializeCommand(entry));
+      if (entry.decode === "accept") {
+        expect(parsed.success, entry.id).toBe(true);
+      } else {
+        expect(parsed.success, entry.id).toBe(false);
+        expect(entry.reason, entry.id).toBe("invalid");
+        expect(parsed.error?.issues[0]?.path.join("."), entry.id).toBe(entry.path);
+      }
+    }
   });
 
   it("serves no launch: the catalog lists answer and cancel, and pins no workflow", () => {

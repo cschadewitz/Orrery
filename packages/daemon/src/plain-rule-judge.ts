@@ -6,7 +6,8 @@
  * - the judge config, `review.plainRules`, from the configuration generation the run is bound to
  *   (#883 pins a run to one), and only while the active generation still says the same: a run
  *   started under other judge settings gets no judge rather than either set silently;
- * - the key, through the #336 secret lease bound to the run (`secretJudgeCredentials`, with the
+ * - the key (a judge on one of the person's own agents has none, and asks it through `judgeAgents`),
+ *   through the #336 secret lease bound to the run (`secretJudgeCredentials`, with the
  *   run owner's use decision and its synchronous form `bindSecretUse` at the hand-off);
  * - the owner's disclosure grant for that run (`credentialJudgeDisclosure`, #1038);
  * - the daemon's qualified durable budget (`qualifiedJudgeBudget`, #1035).
@@ -37,6 +38,7 @@ import {
   type HttpsRequestFn,
   secretJudgeCredentials,
   type JudgePermission,
+  type PlainRuleAgentService,
   type PlainRuleConnectionRefusal,
   type PreparedPlainRuleJudge,
 } from "@orrery/agents/review-judge";
@@ -108,10 +110,13 @@ export type KindSwitch = keyof typeof KIND_SWITCHES;
 
 export interface PlainRuleJudgeSourceOptions {
   /**
-   * The active generation's config (`generations.effectiveConfig()`), never the boot config. Only
-   * `review.plainRules` is read, and only to check the run's pinned settings still match it.
+   * The active generation's config (`generations.effectiveConfig()`), never the boot config:
+   * `review.plainRules`, only to check the run's pinned settings still match it, and `agents`, for
+   * a judge on an agent's own sign-in (the grant covers how that agent is started).
    */
-  readonly config: () => Pick<OrreryConfig, "review"> | undefined;
+  readonly config: () => (Pick<OrreryConfig, "review"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
+  /** Asks the person's own agents (`judgeAgents`). Without it only a hosted judge is prepared. */
+  readonly agents?: PlainRuleAgentService | undefined;
   /** The daemon's qualified budget (`qualifiedJudgeBudget({ storeDir, workspaceId })`). */
   readonly budget: () => Promise<QualifiedJudgeBudget>;
   readonly resolver: ResourceResolver;
@@ -195,11 +200,14 @@ export function plainRuleJudgeSource(opts: PlainRuleJudgeSourceOptions): PlainRu
         authorizedNow,
         agentId: session.agentId,
       });
-      const prepared = await preparePlainRuleJudge(
-        judgeConfig,
-        { credentials, disclosure, budget: qualified.budget, ...(opts.request ? { request: opts.request } : {}) },
-        signal,
-      );
+      const services = {
+        credentials,
+        disclosure,
+        budget: qualified.budget,
+        ...(opts.agents ? { agents: { specs: opts.config()?.agents ?? [], service: opts.agents } } : {}),
+        ...(opts.request ? { request: opts.request } : {}),
+      };
+      const prepared = await preparePlainRuleJudge(judgeConfig, services, signal);
       if (prepared.status !== "prepared") return prepared;
       if (prepared.durableBudget !== true) return unavailable("budget-not-durable");
       // The experimental classes, each off unless the config turns it on, and each its own grant.
@@ -217,12 +225,7 @@ export function plainRuleJudgeSource(opts: PlainRuleJudgeSourceOptions): PlainRu
       const kindsUnavailable: { kind: KindSwitch; reason: PlainRuleJudgeUnavailable }[] = [];
       for (const [name, actionClass] of Object.entries(KIND_SWITCHES) as [KindSwitch, keyof typeof kinds][]) {
         if (switches[name] !== true) continue;
-        const one = await preparePlainRuleJudge(
-          judgeConfig,
-          { credentials, disclosure, budget: qualified.budget, ...(opts.request ? { request: opts.request } : {}) },
-          signal,
-          actionClass,
-        );
+        const one = await preparePlainRuleJudge(judgeConfig, services, signal, actionClass);
         if (one.status !== "prepared") kindsUnavailable.push({ kind: name, reason: one.reason });
         else if (one.durableBudget !== true) kindsUnavailable.push({ kind: name, reason: "budget-not-durable" });
         else kinds[actionClass] = one.judge;

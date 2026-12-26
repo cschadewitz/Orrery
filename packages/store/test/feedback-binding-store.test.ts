@@ -1,4 +1,4 @@
-// Feedback trigger bindings (#449; incubating `feedback-triggers`, #1852): one binding per
+// Feedback trigger bindings (#449; experimental `feedback-triggers`, #1852): one binding per
 // repository per workspace, revisioned, durable, failing closed on a damaged file.
 import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";

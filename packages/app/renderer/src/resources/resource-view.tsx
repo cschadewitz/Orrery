@@ -189,8 +189,9 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
                 <>
                   <Value>{bytes(v.availableBytes)} available</Value>
                   <Text as="p" style="body">
-                    {bytes(v.totalBytes)} total · {bytes(v.freeBytes)} free. Available is an estimate including
-                    reclaimable memory; free is a separate reading.
+                    {v.freeBytes === null
+                      ? `${bytes(v.totalBytes)} total. Available is an estimate including reclaimable memory; this system does not report free memory.`
+                      : `${bytes(v.totalBytes)} total · ${bytes(v.freeBytes)} free. Available is an estimate including reclaimable memory; free is a separate reading.`}
                   </Text>
                 </>
               )}

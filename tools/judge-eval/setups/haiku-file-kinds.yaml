@@ -1,0 +1,5 @@
+id: haiku-file-kinds
+note: production, told that a folder does not make a file the kind the rule names
+provider: anthropic
+model: claude-haiku-5-5
+prompt: file-kinds

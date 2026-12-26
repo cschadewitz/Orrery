@@ -1,5 +1,5 @@
 /**
- * The intake journal's daemon reads (#1852, protocol 2.80; incubating flag `feedback-triggers`).
+ * The intake journal's daemon reads (#1852, protocol 2.80; experimental flag `feedback-triggers`).
  *
  * `intake.list` and `intake.get` are answered from an `IntakeReadSource`: a read-only view of the
  * intake journal and the protected payloads behind it. The source has no method that writes, and

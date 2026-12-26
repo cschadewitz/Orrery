@@ -339,6 +339,8 @@ export interface LoopbackSshdOptions {
    * default: the daemon fixtures only forward ports, and their key can do nothing else.
    */
   commands?: boolean;
+  /** Serve the SFTP subsystem (sshd's own `internal-sftp`). Off by default: a client is refused it. */
+  sftp?: boolean;
   /**
    * The command every session of the generated key runs instead of what the client asked for
    * (`authorized_keys` `command=`); the client's request is in `SSH_ORIGINAL_COMMAND`. Defaults
@@ -412,6 +414,7 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
         "PermitTunnel no",
         "PermitTTY no",
         "PermitUserEnvironment no",
+        ...(options.sftp ? ["Subsystem sftp internal-sftp"] : []),
         "",
       ].join("\n"),
     );
@@ -659,7 +662,7 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
     claude,
     [
       "#!/bin/sh",
-      'if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi',
+      'if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi',
       `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
       `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
       "",

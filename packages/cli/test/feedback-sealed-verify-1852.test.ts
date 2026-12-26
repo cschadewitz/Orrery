@@ -1,5 +1,5 @@
 /**
- * Sealed verify under `orrery serve` (#1852, incubating flag `feedback-triggers`): the operator's
+ * Sealed verify under `orrery serve` (#1852, experimental flag `feedback-triggers`): the operator's
  * `feedbackTriggers.verifyIsolation` asked of the host once, at the start (`feedbackSealedVerify`,
  * `startFeedbackTriggers`). Absent, nothing is asked and verify gets nothing, as before. Set,
  * only the host's own answer (`systemFeedbackVerifyIsolation`) makes it available and reaches
@@ -21,13 +21,14 @@ import { emptyFixture } from "../../daemon/test/fixture.js";
 import { startFeedbackTriggers } from "../src/feedback-pipeline.js";
 import {
   feedbackSealedVerify,
+  sealedVerifyLines,
   SYSTEM_SEALED_VERIFY_HOST,
   type FeedbackSealedVerifyHost,
 } from "../src/feedback-sealed-verify.js";
 import { FEEDBACK_TOOLCHAIN, feedbackVerifyOffer } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();
@@ -80,6 +81,25 @@ describe("feedbackSealedVerify", () => {
       isolation: ISOLATION,
     });
     expect(asked.offers).toEqual([["/opt/node"]]);
+  });
+
+  it("asks the host for the scratch directories set, and says them either way (#453)", async () => {
+    const asked: (readonly string[])[] = [];
+    const settings: FeedbackTriggersConfig = {
+      verifyIsolation: { toolchain: ["/opt/node"], scratch: ["node_modules/.vite-temp"] },
+    };
+    const offer = (answer: FeedbackVerifyIsolation | undefined) =>
+      fakeHost({ offer: async (_toolchain, scratch) => (asked.push(scratch), answer) }).host;
+    const available = await feedbackSealedVerify(settings, offer(ISOLATION));
+    expect(available.status).toMatchObject({ state: "available", scratch: ["node_modules/.vite-temp"] });
+    const unavailable = await feedbackSealedVerify(settings, offer(undefined));
+    expect(unavailable.status).toMatchObject({ state: "unavailable", scratch: ["node_modules/.vite-temp"] });
+    expect(asked).toEqual([["node_modules/.vite-temp"], ["node_modules/.vite-temp"]]);
+    for (const { status } of [available, unavailable])
+      expect(sealedVerifyLines(status).join("\n")).toMatch(/scratch: +node_modules\/\.vite-temp \(empty and writable/);
+    expect(
+      sealedVerifyLines((await feedbackSealedVerify(set("/opt/node"), offer(ISOLATION))).status).join("\n"),
+    ).not.toMatch(/scratch/);
   });
 
   it("is unavailable, with why and no isolation, on any other answer", async () => {
@@ -191,7 +211,7 @@ describe("orrery serve's composition (startFeedbackTriggers)", () => {
   });
 
   it("starts nothing with the flag off, whatever the setting says", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { host, asked } = fakeHost();
     expect(
       await startFeedbackTriggers({

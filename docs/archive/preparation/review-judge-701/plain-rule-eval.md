@@ -87,5 +87,5 @@ the `openai-compatible` provider, add the environment secret `ORCA_JUDGE_EVAL_OP
 `input,output` USD per million tokens). Without the Anthropic key the evaluation job is skipped and the summary says
 **NOT RUN**: no provider was evaluated, which is not a pass.
 
-One run makes one call per model-decided case (34 in version 1), well under one US cent on Claude Haiku 5.5. The key is
+One run makes one call per model-decided case (34 in version 1, 36 in version 2), well under one US cent on Claude Haiku 5.5. The key is
 read only inside the sender's single use and goes only into its auth header; reports never contain it.

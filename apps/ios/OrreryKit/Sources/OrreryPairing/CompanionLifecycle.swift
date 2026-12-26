@@ -31,11 +31,20 @@ public struct CompanionLifecycle: Sendable {
     public let vault: any CredentialVault
     public let keys: any DeviceKeyStore
     public let cache: any SummaryCacheStore
+    /// The confirmation key (#476), forgotten with the device key.
+    public let confirmKeys: (any DeviceKeyStore)?
+    /// The confirmed command not yet seen settled (#476), forgotten with the credential.
+    public let pendingCommands: (any PendingCommandStore)?
 
-    public init(vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore) {
+    public init(
+        vault: any CredentialVault, keys: any DeviceKeyStore, cache: any SummaryCacheStore,
+        confirmKeys: (any DeviceKeyStore)? = nil, pendingCommands: (any PendingCommandStore)? = nil
+    ) {
         self.vault = vault
         self.keys = keys
         self.cache = cache
+        self.confirmKeys = confirmKeys
+        self.pendingCommands = pendingCommands
     }
 
     /// What to show at launch. An expired credential is forgotten here, before anything reads.
@@ -80,11 +89,14 @@ public struct CompanionLifecycle: Sendable {
         }
     }
 
-    /// Clear the credential, the device key and every cached summary. The cache is quarantined
+    /// Clear the credential, the device key, the confirmation key, any pending command and every
+    /// cached summary. The cache is quarantined
     /// first, so a purge that fails cannot be restored by the next pairing's first launch.
     public func forget() {
         cache.quarantine(.forgotten, at: Date().timeIntervalSince1970)
         try? vault.clear()
         try? keys.delete()
+        try? confirmKeys?.delete()
+        try? pendingCommands?.clear()
     }
 }

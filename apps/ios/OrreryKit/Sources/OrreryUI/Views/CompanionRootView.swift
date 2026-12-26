@@ -22,6 +22,8 @@ public struct CompanionRootView: View {
     private let attentionRequests: Int
     /// The Connection screen's line about alerts, when the app has alerts.
     private let alertsStatus: String?
+    /// Answering and cancelling (#476), or nil where nothing can be sent.
+    private let commands: CommandController?
     @State private var local: CompanionSnapshot
     @State private var tab: CompanionTab
     @State private var attentionPath: [CompanionRoute]
@@ -34,9 +36,11 @@ public struct CompanionRootView: View {
         snapshot: CompanionSnapshot,
         initial: (tab: CompanionTab, path: [CompanionRoute]) = (.attention, []),
         load: @escaping @MainActor () -> CompanionSnapshot,
-        attentionRequests: Int = 0
+        attentionRequests: Int = 0,
+        commands: CommandController? = nil
     ) {
         self.load = load
+        self.commands = commands
         self.onRetry = nil
         self.onOpenArtifact = nil
         self.external = nil
@@ -56,9 +60,11 @@ public struct CompanionRootView: View {
         onRetry: @escaping @MainActor () -> Void,
         onOpenArtifact: @escaping @MainActor (String, String) -> Void,
         attentionRequests: Int = 0,
-        alertsStatus: String? = nil
+        alertsStatus: String? = nil,
+        commands: CommandController? = nil
     ) {
         self.load = nil
+        self.commands = commands
         self.onRetry = onRetry
         self.onOpenArtifact = onOpenArtifact
         self.external = snapshot
@@ -101,8 +107,24 @@ public struct CompanionRootView: View {
             tab = .attention
             attentionPath = []
         }
-        // Every screen leads with the view-only notice (ScreenColumn draws it).
-        .environment(\.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic))
+        // Every screen leads with the notice of what this phone may do (ScreenColumn draws it).
+        .environment(
+            \.viewOnlyNotice, ViewOnlyNoticeContext(synthetic: snapshot.isSynthetic, access: commands?.access ?? .readOnly))
+        .environment(\.commandController, commands)
+        .task(id: CommandController.sessionKey(snapshot)) { await commands?.update(snapshot) }
+        .sheet(item: sheet) { sheet in
+            if let commands { CommandSheetView(sheet: sheet, controller: commands) }
+        }
+    }
+
+    /// The command sheet, over every tab. Swiping it away is the same as Don't send or Done.
+    private var sheet: Binding<CommandController.Sheet?> {
+        Binding(
+            get: { commands?.sheet },
+            set: { next in
+                guard let commands else { return }
+                if next == nil { commands.close() } else { commands.sheet = next }
+            })
     }
 
     /// The tab bar in the tokens: the raised ground of the cards, ink for the tabs not chosen,

@@ -124,7 +124,7 @@ struct VectorDeviceKey: DeviceKey {
     static let shared: VectorDeviceKey = {
         let messages = PairingVectors.value[member: "messages"]!
         var signatures: [[UInt8]: [UInt8]] = [:]
-        for step in ["claim", "delivery", "renewal"] {
+        for step in ["claim", "claimWithConfirmKey", "delivery", "renewal"] {
             let vector = messages[member: step]!
             signatures[PairingVectors.hex(PairingVectors.string(vector[member: "hex"]))] =
                 [UInt8](Data(base64Encoded: PairingVectors.string(vector[member: "proof"]))!)
@@ -167,6 +167,28 @@ final class VectorKeyStore: DeviceKeyStore, @unchecked Sendable {
             deleted += 1
             key = nil
         }
+    }
+}
+
+/// The vectors' confirmation key: its public half and the one command signature the daemon made.
+struct VectorConfirmKey: DeviceKey {
+    static let shared: VectorConfirmKey = {
+        let messages = PairingVectors.value[member: "messages"]!
+        let command = messages[member: "command"]!
+        return VectorConfirmKey(
+            publicKeyDER: [UInt8](Data(base64Encoded: PairingVectors.string(messages[member: "confirmKey"]))!),
+            signatures: [
+                PairingVectors.hex(PairingVectors.string(command[member: "hex"])):
+                    [UInt8](Data(base64Encoded: PairingVectors.string(command[member: "signature"]))!)
+            ])
+    }()
+
+    let publicKeyDER: [UInt8]
+    let signatures: [[UInt8]: [UInt8]]
+
+    func signature(for message: [UInt8]) throws -> [UInt8] {
+        guard let signature = signatures[message] else { throw VectorDeviceKey.UnknownMessage() }
+        return signature
     }
 }
 

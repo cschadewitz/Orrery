@@ -1,0 +1,6 @@
+# One yes-or-no question per rule, answered with a probability.
+id: jev-noul
+provider: typesafe
+model: jev-1.13.0
+question: noul
+coverAt: 0.9

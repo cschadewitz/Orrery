@@ -691,9 +691,14 @@ describe.runIf(posix)("local agent sign-in", () => {
       await copilotRequest(copilot),
       () => {},
       new AbortController().signal,
-      options({ spawn: () => failing }),
+      options({
+        spawn: () => {
+          // Only once it was spawned: on a busy machine the checks before that can outlast any fixed wait.
+          setImmediate(() => failing.emit("error", new Error("spawn ENOENT")));
+          return failing;
+        },
+      }),
     );
-    setTimeout(() => failing.emit("error", new Error("spawn ENOENT")), 20);
     await expect(running).rejects.toThrow(/could not be started/);
   });
 });

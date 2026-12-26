@@ -1,5 +1,5 @@
 /**
- * Publication of a finished feedback run (#1852, incubating flag `feedback-triggers`; design 9.1,
+ * Publication of a finished feedback run (#1852, experimental flag `feedback-triggers`; design 9.1,
  * 9.3 to 9.5): the gates, then the push, then the summary comment, each once, through the outbox.
  *
  * `FeedbackPublication.publish` takes one batch whose run is terminal and moves its effects as far

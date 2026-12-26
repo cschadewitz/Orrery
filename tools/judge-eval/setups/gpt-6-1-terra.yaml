@@ -1,0 +1,7 @@
+id: gpt-6-1-terra
+note: production's prompt on an OpenAI model, with time to answer
+provider: openai
+model: gpt-6.1-terra
+maxTokens: 2048
+request: { reasoning_effort: low }
+timeoutMs: 15000

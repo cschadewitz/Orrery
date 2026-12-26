@@ -1,5 +1,5 @@
 /**
- * A feedback trigger's tokens (#1852, incubating flag `feedback-triggers`): the read token
+ * A feedback trigger's tokens (#1852, experimental flag `feedback-triggers`): the read token
  * (`feedback-source`) and the publish token (`feedback-publisher`), modelled on the review
  * judge's pinned key (#701, `secret-credentials.ts` in `@orrery/agents`).
  *

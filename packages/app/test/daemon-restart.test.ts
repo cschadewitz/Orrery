@@ -1,15 +1,23 @@
 /** "Restart daemon now" after a change that needs a restart (#1368): the offer, the confirmation and the restart. */
 import { describe, expect, it, vi } from "vitest";
-import type { InputsListResult, RunsListResult } from "@orrery/protocol";
+import {
+  InputsListParamsSchema,
+  RunsListParamsSchema,
+  type InputsListResult,
+  type RunsListResult,
+} from "@orrery/protocol";
 import {
   DaemonRestart,
   IncompleteRestartWork,
   RESTART_RUN_PAGES,
   readRestartWork,
+  restartServer,
   restartWork,
   type DaemonRestartTarget,
 } from "../src/main/daemon-restart.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "../src/main/updates.js";
+import type { RemoteCommandExit } from "@orrery/protocol/remote-access";
+import { restartInvocation, type RestartOutcome } from "@orrery/protocol/server-setup";
 import type { DaemonRestartState, DaemonRestartWork } from "../src/daemon-restart-contract.js";
 
 const OWNED: DaemonRestartTarget = { kind: "owned", key: "1:ws:inst-a" };
@@ -21,6 +29,9 @@ function rig(
     target?: DaemonRestartTarget;
     work?: DaemonRestartWork[] | (() => Promise<DaemonRestartWork[]>);
     guards?: Partial<UpdateGuards>;
+    server?: () => Promise<RestartOutcome>;
+    /** The profile a `server` target's key belongs to, by its first part (the connection epoch). */
+    places?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const calls: string[] = [];
@@ -38,7 +49,14 @@ function rig(
   const restart = new DaemonRestart({
     guards,
     target: () => target,
-    connected: () => (target?.kind === "owned" ? target.key : undefined),
+    connected: () => (target?.kind === "owned" || target?.kind === "server" ? target.key : undefined),
+    ...(options.server ? { restartServer: options.server } : {}),
+    server: () => {
+      if (target?.kind !== "server") return undefined;
+      const [epoch, workspace, instance] = target.key.split(":");
+      return { place: `${options.places?.[epoch!] ?? "lab"}:${workspace}`, instance: instance! };
+    },
+    reconnect: { attempts: 3, delayMs: 1 },
     activity: typeof work === "function" ? work : async () => work,
     changed: (state) => states.push(state),
   });
@@ -293,11 +311,35 @@ describe("readRestartWork", () => {
       .fn()
       .mockResolvedValueOnce(page(["a", "b"], 3, "c1"))
       .mockResolvedValueOnce(page(["c"], 3));
-    const work = await readRestartWork({ runsList, inputsList: async () => noAsks });
+    const inputsList = vi.fn(async () => noAsks);
+    const work = await readRestartWork({ runsList, inputsList });
+    // A restart stops eval trials too (#2465), so neither read may leave them out.
+    expect(runsList.mock.calls[0]![0]).toMatchObject({ evalTrials: "include" });
+    expect(inputsList).toHaveBeenCalledWith({ evalTrials: "include" });
     expect(work.map((w) => w.id)).toEqual(["a", "b", "c"]);
     expect(runsList.mock.calls[0]![0]).toMatchObject({ status: ["running"], dryRuns: "include" });
     expect(runsList.mock.calls[0]![0]).not.toHaveProperty("cursor");
     expect(runsList.mock.calls[1]![0]).toMatchObject({ cursor: "c1" });
+  });
+
+  it("reads the same work from a daemon older than eval trials, which drops the filter (#2465)", async () => {
+    // What a daemon before 2.173 makes of the call: its schemas lack the field, and are not strict.
+    const seen: unknown[] = [];
+    const runs = RunsListParamsSchema.omit({ evalTrials: true });
+    const inputs = InputsListParamsSchema.omit({ evalTrials: true });
+    const ask = { id: "ask-a", runId: "a", kind: "gate", question: "Ship it?" };
+    const work = await readRestartWork({
+      runsList: async (params) => {
+        seen.push(runs.parse(params));
+        return page(["a", "b"], 2);
+      },
+      inputsList: async (params) => {
+        seen.push(inputs.parse(params));
+        return { inputs: [ask], waiting: 1, asOf: "" } as unknown as InputsListResult;
+      },
+    });
+    expect(seen).toEqual([{ status: ["running"], dryRuns: "include", limit: 500, offset: 0 }, {}]);
+    expect(work.map((w) => w.id)).toEqual(expect.arrayContaining(["a", "b"]));
   });
 
   it("refuses an inventory it cannot show complete", async () => {
@@ -364,5 +406,105 @@ describe("restartWork", () => {
     expect(work[3]).toMatchObject({ id: "i3", live: true });
     expect(work[3]!.label.length).toBe(120);
     expect(work[3]!.label.endsWith("…")).toBe(true);
+  });
+});
+
+describe("restarting a managed server's daemon (#2448)", () => {
+  const SERVER: DaemonRestartTarget = { kind: "server", key: "1:ws:inst-a" };
+
+  it("asks about running work, then restarts it there and waits for the new daemon", async () => {
+    const server = vi.fn(async (): Promise<RestartOutcome> => {
+      f.setTarget({ kind: "server", key: "2:ws:inst-b" });
+      return { kind: "restarted", version: "0.11.0" };
+    });
+    const f = rig({ target: SERVER, work: [RUN], server });
+    expect(f.restart.state).toEqual({ phase: "ready", admitting: true });
+    const asked = await f.restart.restart();
+    expect(asked).toMatchObject({ phase: "confirm", admitting: true });
+    expect(server).not.toHaveBeenCalled();
+    const done = await f.restart.restart(asked.confirmation);
+    expect(done).toMatchObject({ phase: "restarted", message: expect.stringMatching(/restarted and reconnected/) });
+    // Never through the guards that stop and start a daemon of the app's own.
+    expect(f.calls).toEqual(["prepareDrafts", "releaseDrafts"]);
+    expect(server).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what the server refused, and touches nothing else", async () => {
+    const f = rig({ target: SERVER, server: async () => ({ kind: "refused", detail: "An update is running." }) });
+    expect(await f.restart.restart()).toEqual({ phase: "error", message: "An update is running." });
+    expect(f.calls).toEqual(["prepareDrafts", "releaseDrafts"]);
+  });
+
+  it("says when the daemon did not come back, is still reconnecting, or nobody knows", async () => {
+    const failed = rig({ target: SERVER, server: async () => ({ kind: "failed", detail: "connection refused" }) });
+    expect((await failed.restart.restart()).message).toMatch(/did not come back healthy: connection refused/);
+    const slow = rig({ target: SERVER, server: async () => ({ kind: "restarted", version: "0.11.0" }) });
+    expect(await slow.restart.restart()).toMatchObject({ phase: "restarted", message: expect.stringMatching(/still/) });
+    const lost = rig({ target: SERVER, server: () => Promise.reject(new Error("gone")) });
+    expect(await lost.restart.restart()).toMatchObject({
+      phase: "error",
+      message: expect.stringMatching(/ended before/),
+    });
+    // It can be tried again: the app holds nothing stopped.
+    expect(lost.restart.state.held).toBeUndefined();
+  });
+
+  it("takes only another instance on the same server for the restarted daemon", async () => {
+    const after = async (outcome: RestartOutcome, next: DaemonRestartTarget, places?: Record<string, string>) => {
+      const f = rig({
+        target: SERVER,
+        ...(places ? { places } : {}),
+        server: async () => {
+          f.setTarget(next);
+          return outcome;
+        },
+      });
+      return f.restart.restart();
+    };
+    const unknown: RestartOutcome = { kind: "unknown" };
+    const restarted: RestartOutcome = { kind: "restarted", version: "0.11.0" };
+    const at = (key: string): DaemonRestartTarget => ({ kind: "server", key });
+    const lost = { phase: "error", message: expect.stringMatching(/ended before the server said/) };
+
+    // The tunnel came back to the same process.
+    expect(await after(unknown, at("2:ws:inst-a"))).toMatchObject(lost);
+    expect((await after(restarted, at("2:ws:inst-a"))).message).toMatch(/still reconnecting/);
+    // Another profile, another workspace there, or the app's own daemon.
+    expect(await after(unknown, at("2:ws:inst-b"), { "2": "other" })).toMatchObject(lost);
+    expect(await after(unknown, at("2:other:inst-b"))).toMatchObject(lost);
+    expect(await after(unknown, OWNED)).toMatchObject(lost);
+    expect((await after(restarted, at("2:ws:inst-b"), { "2": "other" })).message).toMatch(
+      /connected to another daemon/,
+    );
+    // A new process on the same server, even when the server's own answer was lost.
+    expect(await after(unknown, at("2:ws:inst-b"))).toMatchObject({
+      phase: "restarted",
+      message: expect.stringMatching(/restarted and reconnected/),
+    });
+  });
+
+  it("sends the setup's own restart and reads only its lines", async () => {
+    const root = "/home/me/.local/share/orrery-server";
+    const invocation = restartInvocation(new URL("../../../tools/deploy", import.meta.url).pathname, root);
+    expect(invocation.command).toEqual(["python3", "-", "--restart", "--root", root]);
+    expect(invocation.input).not.toContain("EMBEDDED_ADAPTER =");
+    const end = (exit: RemoteCommandExit, ...lines: string[]) =>
+      restartServer(invocation, root, (_command, onLine) => {
+        for (const line of lines) onLine("stdout", line);
+        return { command: { exit: Promise.resolve(exit), kill: () => undefined } };
+      });
+    const done = (at: string) => `orrery-setup: ${JSON.stringify({ restarted: true, root: at, version: "0.11.0" })}`;
+    const refused = `orrery-setup: ${JSON.stringify({ step: "fence", result: "refused", detail: "An update is running." })}`;
+    expect(await end({ kind: "exited", code: 0 }, "hello", done(root))).toEqual({
+      kind: "restarted",
+      version: "0.11.0",
+    });
+    expect(await end({ kind: "exited", code: 0 }, done("/elsewhere"))).toEqual({ kind: "unknown" });
+    expect(await end({ kind: "exited", code: 2 }, refused)).toEqual({
+      kind: "refused",
+      detail: "An update is running.",
+    });
+    expect(await end({ kind: "exited", code: 127 })).toMatchObject({ kind: "refused" });
+    expect(await restartServer(invocation, root, () => undefined)).toMatchObject({ kind: "refused" });
   });
 });

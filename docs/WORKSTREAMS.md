@@ -39,7 +39,9 @@ cannot disturb it; a short promotion pull request turns it on in the release tha
   `all` there turns nothing on). A flag whose risk the owner must accept knowingly carries a
   `warning`: the app's Settings review shows it and asks for acceptance before saving a change
   that turns the flag on, and the daemon logs it while the flag is on.
-  `stable` is on, and the flag and its checks are removed in the next minor.
+  `stable` is on, and its checks are removed in the next minor. Its registry entry stays: a
+  configuration that still opts in under `experimental:` must keep loading, and an unknown name
+  there is refused.
 - **Both paths are tested.** CI's normal run covers the flag off. **Incubating**
   (`incubating.yml`) runs the tests again with `ORRERY_INCUBATING=all` whenever the registry holds
   a flag, so the half-built path cannot rot.
@@ -56,6 +58,27 @@ cannot disturb it; a short promotion pull request turns it on in the release tha
   artifact.
 - **Promotion.** One pull request moves the flag to `experimental` or `stable`, runs `promote`,
   carries the release bump label, and takes the milestone of the release that turns it on.
+
+## When a feature is stable
+
+A flag moves from `experimental` to `stable` when all of these hold (#2448). The tracking issue
+lists each one with its evidence, and says what the stable version does not cover.
+
+1. **It has worked for real.** The whole flow ran on every platform it claims, from a signed
+   release, and the run is recorded.
+2. **CI runs the real thing.** A stand-in does not count for the software the feature depends on,
+   and a scheduled run tries that software's new releases.
+3. **Failures are handled.** Each expected failure is refused safely and says what to do next.
+4. **No open bug breaks the main flow.**
+5. **We can keep its shape.** Its configuration keys and protocol methods are ones we will stay
+   compatible with, and upgrading and going back are both safe.
+6. **It needs no YAML.** A person can do all of it from the app.
+7. **Its security notes were reviewed** against the code that ships.
+8. **The user guide covers it** as an ordinary feature, with its limits.
+9. **It has had time.** At least one minor release carried it as experimental, with no breaking
+   change since.
+
+A part that cannot meet these yet gets a flag of its own instead of holding back the rest.
 
 ## Nobody has to watch
 
@@ -79,8 +102,8 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   `feature-sync/*` branch, and a pull request from a fork gets GitHub-hosted runners whatever
   its base (docs/ci-runners.md).
 - **Kept current, unattended.** **Feature sync** (`feature-sync.yml`, `tools/feature-sync.sh`)
-  runs nightly and after every push to `main`. A `feature/*` branch whose head is already on
-  `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
+  runs nightly and on dispatch, not on every push to `main`: that re-pushed the sync branches and
+  cancelled their in-flight CI runs. A `feature/*` branch whose head is already on `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
   own open sync pull request and conflict issue for it). For each other branch that does not
   already contain `main`, it merges `main` into `feature-sync/<name>`, keeps one pull request
   open into the feature branch, and merges it with a merge commit only when its head is exactly

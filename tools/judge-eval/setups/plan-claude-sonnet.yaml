@@ -1,0 +1,6 @@
+id: plan-claude-sonnet
+note: on your own plan, on your own computer; the Sonnet your Claude Code offers
+provider: claude-sdk
+model: sonnet
+effort: low
+timeoutMs: 30000

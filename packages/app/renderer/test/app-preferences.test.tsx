@@ -55,7 +55,7 @@ describe("app preferences", () => {
     const section = await screen.findByRole("region", { name: "App preferences" });
     expect(within(section).getByText("App")).toBeTruthy();
 
-    fireEvent.click(within(section).getByRole("button", { name: "Theme" }));
+    fireEvent.click(within(section).getByRole("button", { name: /^Theme/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "dark" }));
 
     // Straight to the app's own preference store, never to `config.set`: they are the
@@ -73,7 +73,7 @@ describe("app preferences", () => {
   it("follows ⌘⇧L rather than the snapshot it mounted with", async () => {
     renderConfig();
     const section = await screen.findByRole("region", { name: "App preferences" });
-    const theme = (): string | null => within(section).getByRole("button", { name: "Theme" }).textContent;
+    const theme = (): string | null => within(section).getByRole("button", { name: /^Theme/ }).textContent;
     expect(theme()).toBe("system");
 
     /* `findByRole` resolves on the DOM, which React commits before it runs the passive
@@ -142,7 +142,7 @@ describe("app preferences are a short list (#1359)", () => {
     const section = await screen.findByRole("region", { name: "App preferences" });
     await act(async () => {});
     expect(within(section).queryByRole("button", { name: /^Runs density/ })).toBeNull();
-    const density = (): HTMLElement => within(section).getByRole("button", { name: "Density" });
+    const density = (): HTMLElement => within(section).getByRole("button", { name: /^Density/ });
     expect(density().textContent).toBe("comfortable");
     fireEvent.click(density());
     fireEvent.click(await screen.findByRole("menuitem", { name: "compact" }));
@@ -186,6 +186,30 @@ describe("app preferences are a short list (#1359)", () => {
     await waitFor(() => expect(window.orrery.preferences.read().alerts.permission).toBe(false));
     expect(window.orrery.preferences.read().alerts.failure).toBe(false);
     expect(setsOf()).toEqual([]);
+  });
+
+  it("shows tailnet HTTPS as on when Tailnet hosts brings it, and turns it off by name (#2448)", async () => {
+    await window.orrery.preferences.write({ experimental: { "tailnet-hosts": true } });
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    const https = () => within(section).getByRole("button", { name: /^Tailnet HTTPS/ });
+    const hosts = () => within(section).getByRole("button", { name: /^Tailnet hosts/ });
+    expect(https().textContent).toBe("On");
+    expect(https().getAttribute("aria-pressed")).toBe("true");
+    expect(within(section).getByText(/^On because Tailnet hosts is on\./)).toBeTruthy();
+
+    fireEvent.click(https());
+    await waitFor(() => expect(https().textContent).toBe("Off"));
+    expect(hosts().textContent).toBe("On");
+    expect(within(section).queryByText(/^On because Tailnet hosts/)).toBeNull();
+    expect(window.orrery.preferences.read().experimental).toEqual({ "tailnet-hosts": true, "tailnet-https": false });
+
+    fireEvent.click(https());
+    await waitFor(() => expect(https().textContent).toBe("On"));
+    // Chosen by name now: it stays when Tailnet hosts is turned off.
+    fireEvent.click(hosts());
+    await waitFor(() => expect(hosts().textContent).toBe("Off"));
+    expect(https().textContent).toBe("On");
   });
 
   it("switches automatic updates through the updater's own state, as the palette row does", async () => {

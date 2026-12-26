@@ -60,7 +60,7 @@ explicit current-authority `runs.resume` boundary documented in
 
 ## Saved HTTPS connections (#1646)
 
-With the experimental `tailnet-hosts` flag on, or the incubating `docker-images` flag (#1863),
+With the experimental `tailnet-https` flag on (opting in to `tailnet-hosts` turns it on too, until you turn it off), or the incubating `docker-images` flag (#1863),
 the connection dialog also lists saved HTTPS connections: a name and a daemon's `https://` URL,
 for example a Linux host's tailnet ingress behind `tailscale serve`
 ([multi-machine](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)) or a
@@ -80,8 +80,8 @@ credential, because the old host issued it. A connection that is in use cannot b
 another URL, removed, or have its credential replaced or forgotten; an import started before a
 change is refused. Removing a connection deletes the sealed credential on this computer only:
 revoke it on the host with `orrery auth revoke`. Saved connections live in
-`<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface does not
-watch them yet.
+`<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface can
+[watch them](#watching-several-daemons-882) beside SSH profiles.
 
 With the incubating `docker-images` flag on (`ORRERY_INCUBATING=docker-images` when the app
 starts; `tailnet-hosts` alone does not offer it), **Add a machine** also has **Running in
@@ -260,6 +260,15 @@ that fails leaves the current credential in use while it is valid. A credential 
 daemon refuses (expired or revoked on the server) gets one replacement, then a clear
 refusal.
 
+When the system keychain is available but does not open a saved credential (usually sealed under
+another key, as after the move from 0.8, or damaged), the profile shows **Saved sign-in can't be
+read** (#2378). The platform does not say why, so a connect, at startup too, issues and revokes
+nothing: it refuses, and **Connect** tries the same credential again. **Sign in again** is your
+choice to replace it: the server issues a new credential, the daemon must accept it from the same
+workspace behind the same host keys, and then the old one is revoked. An imported credential, or a
+saved HTTPS connection's, is never replaced by Orrery: import it again. Windows shows this at once.
+On macOS and Linux reading the keychain can prompt, so the app finds out only when it connects.
+
 Credentials are bound to the host keys they were issued through, the server's and the
 jump host's. Each tunnel seals its pins once its hops are pinned: it copies them into files
 of its own and checks every later ssh it starts, for a connection or a command, against
@@ -325,7 +334,7 @@ Orrery server in one step, from either side:
   shows what it found; once you choose **Set up**, it installs the server, points the profile
   at the managed launcher it installed, and signs in automatically (#875).
 - **CLI, from a source checkout:** `orrery remote add [user@]host [--ssh-port N] [--identity FILE]
-  [--port N] [--json]`. The first run only checks, prints what it found and a confirmation
+[--port N] [--json]`. The first run only checks, prints what it found and a confirmation
   code, and exits 3; run it again with `--confirm CODE` to set the machine up. Host keys are
   pinned in `~/.config/orrery/known_hosts/<profile>`. It issues no credential: sign in from the
   app.
@@ -373,17 +382,17 @@ Every step is idempotent, and a re-run only verifies and repairs what the setup 
   update holds the update lock or an interrupted activation is pending.
 - Before its first change, a run records the state it found (the unit file, whether the unit
   was enabled and running, `current`, lingering, and the files it writes in its directory) in
-`<root>/.setup-journal.json`, and stages a release into its own scratch directory (named there first), publishing it into
-`releases/` with its receipt only while it holds the update lock, so no other writer can
-publish meanwhile. A run that
+  `<root>/.setup-journal.json`, and stages a release into its own scratch directory (named there first), publishing it into
+  `releases/` with its receipt only while it holds the update lock, so no other writer can
+  publish meanwhile. A run that
   fails puts all of it back (a unit that was stopped is stopped again), checks it, and only
   then reports a failure; if it cannot confirm that, the result is "unknown" with what is not
   back. A run cut off before it could (the session ended) leaves the journal, and the next run
   puts that state back first (and removes its own staging scratch, never a release in
-`releases/`, whose ownership it cannot prove). Inspection reports the state as it will be once that is put back, so a link only an
-interrupted run made never turns a confirmed install into a repair. Lingering whose state
-cannot be read is left as it is. A successful run retires its journal before it lets go of
-its lock. A failed first setup leaves no link and no enabled unit.
+  `releases/`, whose ownership it cannot prove). Inspection reports the state as it will be once that is put back, so a link only an
+  interrupted run made never turns a confirmed install into a repair. Lingering whose state
+  cannot be read is left as it is. A successful run retires its journal before it lets go of
+  its lock. A failed first setup leaves no link and no enabled unit.
 - The result counts only as the setup that was confirmed: the version, daemon port, account
   and directory must match, and the launcher the profile is pointed at is derived from the
   confirmed directory, not taken from the server. Anything else is a mismatch: nothing is
@@ -404,12 +413,15 @@ The app connects to one daemon at a time for everything it shows and writes: the
 beside it, so several daemons can be watched at once without the daemons talking to
 each other:
 
-- **What is watched.** Saved SSH profiles a person adds with **Watch a machine…**
-  (stored main-only as `watchedProfiles` in the preferences file, at most 16), and the
-  bundled daemon whenever the app has parked it because focus moved to another daemon.
+- **What is watched.** Saved SSH profiles and saved HTTPS connections (#1811, where
+  [those are offered](#saved-https-connections-1646)) a person adds with **Watch a
+  machine…** (stored main-only as `watchedProfiles` and `watchedHttps` in the preferences
+  file, at most 16 together), and the bundled daemon whenever the app has parked it
+  because focus moved to another daemon.
   The focused daemon is always listed first.
 - **One connection each.** Every watched machine has its own client, push stream,
-  cursor and credential (a profile lease over its own `ssh -W` streams), managed in
+  cursor and credential (a profile lease over its own `ssh -W` streams, or the credential
+  sealed for an HTTPS connection's exact URL), managed in
   `packages/app/src/main/fleet.ts`. Each connection has a generation that every frame
   and read captures, and each identity seen on it a scope, so a late reply or frame
   from an old connection or another store is dropped instead of shown under this
@@ -419,15 +431,17 @@ each other:
   workspace id that the connection's `hello` verified. After a reopen it is held back
   until the new connection verifies that same workspace; a different or missing
   identity, a refused credential (`auth-failed` or an authentication error on a read)
-  or any change to the profile (edit, host key reset or credential import, all of
-  which raise its revision) drops it and its alerts at once.
+  or any change to the profile or HTTPS connection (edit, host key reset, or a credential
+  imported or forgotten, all of which raise its revision) drops it and its alerts at once.
 - **Watching changes nothing.** A watched profile is opened with
   `RemoteProfiles.observe`, never `open`: it uses the credential the profile already
   has, over host keys already pinned, and never issues, renews, replaces or revokes a
   credential, pins a key on first use or moves a legacy token. A profile that has never
-  signed in says so and waits; focusing it once signs in. A tunnel shared with the
+  signed in says so and waits; focusing it once signs in. An HTTPS connection uses only
+  its own imported credential, never the environment's; without one it says so and waits
+  for an import. A tunnel shared with the
   focused connection stops renewing once only watchers hold it. Saving the choice of
-  watched profiles is an app write: it runs under the app writer fence and is refused
+  watched machines is an app write: it runs under the app writer fence and is refused
   while setup, an update's preparation or native recovery holds the app.
 - **Read-only.** A watched connection only calls `hello`, `runs.list`, `inputs.list`
   and `subscribe`. Its rows name the work and do not open it. **Focus** goes through
@@ -526,10 +540,12 @@ administration API, not a shipped CLI identity-repair command.
 It changes identity metadata only, preserving run IDs, protected data and keys.
 Do not independently serve two writable copies of the same identity.
 
-Initialization runs under a cross-process store lock, publishes an owner-only
-marker before the UUID, and atomically renames the UUID file. A missing/corrupt
-UUID, unsafe metadata permissions, symlink or interrupted initialization fails
-closed. Restore a complete backup to retain the identity; explicit offline renewal
+Initialization runs under a cross-process store lock, publishes the owner-only
+`workspace-identity/` directory with its UUID in one rename, and only then the
+marker. A start ended in between (#2491) leaves either nothing, or a complete
+identity that the next start keeps and marks. A marker without a UUID, a corrupt
+UUID, unsafe metadata permissions or a symlink fails closed; so does what a release
+before 0.11 left when it was ended while creating the identity. Restore a complete backup to retain the identity; explicit offline renewal
 is the repair path when a new identity is intended. Deleting both the marker and
 directory destroys all evidence of prior initialization and is not a repair method.
 First upgrade of a never-identified store initializes the metadata once.

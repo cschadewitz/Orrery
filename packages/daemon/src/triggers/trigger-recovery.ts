@@ -1,5 +1,5 @@
 /**
- * The daemon side of the feedback recovery sweep (#452, #454; incubating flag
+ * The daemon side of the feedback recovery sweep (#452, #454; experimental flag
  * `feedback-triggers`, #1852): receipt inspection, key fencing and run state, each in process and
  * as the binding's trigger principal (`triggerAuthority`), never as the daemon or an operator.
  *

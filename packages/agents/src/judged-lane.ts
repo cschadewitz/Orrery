@@ -176,6 +176,7 @@ export function judgedLane(options: JudgedLaneOptions): JudgedLane {
     const said: JudgedDecision = {
       verdict: outcome.verdict,
       ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
+      ...advised(outcome),
       judgeConfigRef: outcome.judgeConfigRef,
     };
     if (outcome.outcome !== "allow" || signal.aborted) return { ...typed, judged: said };
@@ -238,6 +239,11 @@ export function judgedAllowStillHolds(
     again.candidates.some((r) => r.ruleId === rule.ruleId && r.ruleRevision === rule.ruleRevision) &&
     sameList(again.identities, identities)
   );
+}
+
+/** What a judge that only advises adds to a covered verdict: it is a recommendation, by this rule. */
+function advised(outcome: PlainRuleJudgeOutcome): Pick<JudgedDecision, "advisory" | "ruleId"> {
+  return outcome.outcome === "advise" ? { advisory: true, ...(outcome.ruleId ? { ruleId: outcome.ruleId } : {}) } : {};
 }
 
 type Gate =
@@ -582,6 +588,7 @@ export function judgedMcpLane(options: {
         ...base,
         verdict: outcome.verdict,
         ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
+        ...advised(outcome),
         judgeConfigRef: outcome.judgeConfigRef,
       };
       if (outcome.outcome !== "allow" || signal.aborted) continue;
@@ -689,6 +696,7 @@ export function judgedNetworkLane(options: {
       ...base,
       verdict: outcome.verdict,
       ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
+      ...advised(outcome),
       judgeConfigRef: outcome.judgeConfigRef,
     };
     if (outcome.outcome !== "allow" || signal.aborted) return { allowed: false, judged: said };

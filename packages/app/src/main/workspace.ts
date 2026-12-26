@@ -147,7 +147,7 @@ export interface WorkspaceDeps {
   /** The saved SSH profile (#874); used when there is no environment override or saved URL. */
   savedProfile?: string | undefined;
   /** Open a profile's tunnel and credential. Absent: profiles are refused. */
-  openProfile?: (id: string) => Promise<ProfileLease>;
+  openProfile?: (id: string, options?: { signInAgain?: boolean }) => Promise<ProfileLease>;
   /**
    * The credential a saved HTTPS connection (#1646) holds for exactly this URL, read before the
    * client exists. `undefined`: none, and the URL keeps its usual credential sources.
@@ -614,15 +614,16 @@ export class Workspace {
 
   /**
    * Run one command on the server the current SSH profile reaches (#879), over that
-   * profile's own pinned ssh. `undefined` when the current connection is not a profile.
+   * profile's own pinned ssh, with `input` on its standard input. `undefined` when the current connection is not a profile.
    */
   runOnServer(
     command: readonly string[],
     onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input?: string,
   ): { profile: string; command: RemoteCommand } | undefined {
     const lease = this.lease;
     if (!lease) return undefined;
-    return { profile: lease.profile.id, command: lease.exec(command, onLine) };
+    return { profile: lease.profile.id, command: lease.exec(command, onLine, input) };
   }
 
   /**
@@ -995,7 +996,7 @@ export class Workspace {
     if (this.updating || this.macUpdateHold || this.closed || this.pending) throw new Error("Workspace is busy");
     if (request !== null && typeof request === "object") {
       if (source !== "saved") throw new Error("The environment return must use the launch-pinned daemon");
-      return this.makeProfileConnection(request.profile);
+      return this.makeProfileConnection(request.profile, request.signInAgain);
     }
     const url = request;
     if (source === "env" && (!this.deps.explicitUrl || url !== daemonEndpoint(this.deps.explicitUrl)))
@@ -1097,11 +1098,11 @@ export class Workspace {
    * A saved SSH profile (#874): the tunnel opens here, before the probe, and closes again if
    * the probe or the draft guard refuses; the current connection is untouched until then.
    */
-  private async makeProfileConnection(id: string): Promise<ConnectionCandidate> {
+  private async makeProfileConnection(id: string, signInAgain?: true): Promise<ConnectionCandidate> {
     if (!this.deps.openProfile) throw new ConnectionRefusal("This build cannot connect through SSH profiles.");
     const epoch = this.epoch;
     const path = this.deps.defaultPath() ?? "";
-    const lease = await this.deps.openProfile(id);
+    const lease = await (signInAgain ? this.deps.openProfile(id, { signInAgain }) : this.deps.openProfile(id));
     let adopted = false;
     let client: DaemonClient;
     try {

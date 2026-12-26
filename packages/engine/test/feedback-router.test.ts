@@ -1,4 +1,4 @@
-// The feedback router (#452, #449; incubating `feedback-triggers`, #1852). Every way feedback
+// The feedback router (#452, #449; experimental `feedback-triggers`, #1852). Every way feedback
 // could try to select authority has one row that must come out with its own reason code.
 import { describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, FeedbackEventSchema, type FeedbackBinding, type FeedbackEvent } from "@orrery/core";

@@ -1,0 +1,5 @@
+id: haiku-each-file
+note: a shorter prompt written as steps
+provider: anthropic
+model: claude-haiku-5-5
+prompt: each-file

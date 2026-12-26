@@ -44,6 +44,15 @@ public enum Fixtures {
 
     public static func packet(_ id: String) -> JSONValue { packets.first { $0.id == id }!.value }
 
+    /// commands.json (#476): command results, submit parameters and one command's signing bytes.
+    public static let commands = try! entries("commands")
+    public static func command(_ id: String) -> JSONValue { commands.first { $0.id == id }!.value }
+    /// command-cases.json: variants of commands.json entries, each accepted or refused with zod's path.
+    public static let commandCases: [CommandCase] = {
+        guard case .array(let items) = try! load("command-cases") else { fatalError("command-cases.json is not an array") }
+        return items.map(CommandCase.init)
+    }()
+
     /// A base fixture from packets, notifications or local, or a materialized case.
     public static func fixture(_ id: String) -> JSONValue? {
         if let base = (packets + notifications + local).first(where: { $0.id == id }) { return base.value }
@@ -140,6 +149,37 @@ extension JSONValue {
             result = result.setting(change.path[...], to: change.remove ? nil : value)
         }
         return result
+    }
+}
+
+/// One entry of command-cases.json: a commands.json entry with changes, and the schema that reads it.
+public struct CommandCase: Sendable {
+    public let id: String
+    public let base: String
+    /// `catalog`, `presentation` or `receipt`.
+    public let schema: String
+    public let changes: [Case.Change]
+    public let accepts: Bool
+    public let reason: MobileRejectReason?
+    public let path: String?
+
+    init(_ value: JSONValue) {
+        func text(_ key: String) -> String? {
+            if case .string(let s)? = value[member: key] { return s }
+            return nil
+        }
+        id = text("id")!
+        base = text("base")!
+        schema = text("schema")!
+        accepts = text("decode") == "accept"
+        reason = text("reason").flatMap(MobileRejectReason.init(rawValue:))
+        path = text("path")
+        guard case .array(let raw)? = value[member: "changes"] else { fatalError("\(id): changes") }
+        changes = raw.map(Case.Change.init)
+    }
+
+    public func materialize() -> JSONValue {
+        Fixtures.command(base).applying(changes)
     }
 }
 

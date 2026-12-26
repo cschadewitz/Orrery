@@ -9,7 +9,7 @@
  * every comment and byte outside the touched entries. It never rewrites an entry somebody
  * wrote: an entry with the same id that says something else is a conflict, with the reason.
  */
-import type { RemoteDaemonSpec } from "./agent.js";
+import { DAEMON_AGENT_TYPE, type RemoteDaemonSpec } from "./agent.js";
 
 /** The shape of `config.set`'s structured edits (`ConfigEditIntent` in `@orrery/protocol`). */
 export type RemoteConfigEdit =
@@ -139,6 +139,43 @@ export function withRemote(document: unknown, remote: RemoteDaemonSpec, poolId?:
     }
   }
   return edits.length ? { kind: "edits", edits } : { kind: "current" };
+}
+
+/** Whether an agent in the document delegates to the pool. */
+export function hasPoolAgent(document: unknown, poolId: string): boolean {
+  const agents = isRecord(document) ? document.agents : undefined;
+  return (
+    Array.isArray(agents) &&
+    agents.some((item) => isRecord(item) && item.type === DAEMON_AGENT_TYPE && item.pool === poolId)
+  );
+}
+
+/**
+ * The edits that add the agent whose steps the members of `pool` run, each as a run of `workflow`
+ * there. Without one, nothing delegates to the pool and its members cannot be enrolled. A pool
+ * that has an agent answers `current`; an id another agent has is a conflict.
+ */
+export function withPoolAgent(
+  document: unknown,
+  agent: { id: string; pool: string; workflow: string },
+): RemoteConfigPlan {
+  if (!ID.test(agent.id)) return { kind: "conflict", reason: `${agent.id} is not a usable agent id.` };
+  if (hasPoolAgent(document, agent.pool)) return { kind: "current" };
+  // `per-step`: a pool picks a member for each step, so no session outlives one.
+  const value = {
+    id: agent.id,
+    type: DAEMON_AGENT_TYPE,
+    pool: agent.pool,
+    workflow: agent.workflow,
+    sessionMode: "per-step",
+  };
+  const agents = isRecord(document) ? document.agents : undefined;
+  if (agents === undefined || agents === null)
+    return { kind: "edits", edits: [{ kind: "set", path: ["agents"], value: [value] }] };
+  if (!Array.isArray(agents)) return { kind: "conflict", reason: "agents is not a list." };
+  if (agents.some((item) => isRecord(item) && item.id === agent.id))
+    return { kind: "conflict", reason: `Another agent has the id ${agent.id}. Pick another id.` };
+  return { kind: "edits", edits: [{ kind: "insert", path: ["agents"], index: agents.length, value }] };
 }
 
 /** The pool `poolId` in the document, with its index, or why it cannot be edited. */

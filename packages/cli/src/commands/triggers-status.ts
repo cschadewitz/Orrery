@@ -1,5 +1,5 @@
 /**
- * `orrery triggers status [<bindingId>] [--json]` (#1852; incubating flag `feedback-triggers`):
+ * `orrery triggers status [<bindingId>] [--json]` (#1852; experimental flag `feedback-triggers`):
  * where each enrolled repository stands, read from the running daemon over `triggers.list` and
  * `triggers.get` (protocol 2.79). Without an id: every binding's state, source health, intake counts,
  * lanes and what asks for a person. With one: that binding's lanes, each recent batch with its
@@ -16,7 +16,7 @@
  * It shows ids, logins, counts and reason codes; the daemon sends no reviewer text to show.
  */
 import { readFile } from "node:fs/promises";
-import { OrreryError, parseOrreryConfig, type FeedbackTriggersConfig } from "@orrery/core";
+import { featureTurnOn, OrreryError, parseOrreryConfig, type FeedbackTriggersConfig } from "@orrery/core";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -204,7 +204,7 @@ export async function triggersStatusCommand(
   if (!hello.methods?.includes(TRIGGERS_LIST_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} reads no feedback triggers: it needs ORRERY_INCUBATING=feedback-triggers, a release with protocol 2.79, and a credential with triggers.read`,
+      `the daemon at ${url} reads no feedback triggers: it needs ${featureTurnOn("feedback-triggers")}; a release with protocol 2.79, and a credential with triggers.read`,
       { url },
     );
   const call = async (method: string, params: unknown) => {

@@ -89,7 +89,8 @@ describe("the Messages tab past its first page (#2254)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     await screen.findByText("First 400 messages");
-    expect(said).toContain("200\u00a0more messages shown.");
+    // Said in an effect, which may run just after the text is on screen.
+    await waitFor(() => expect(said).toContain("200\u00a0more messages shown."));
     expect(said.some((s) => s.includes("new peer message"))).toBe(false);
 
     const before = fake.calls.length;
@@ -102,7 +103,7 @@ describe("the Messages tab past its first page (#2254)", () => {
         .filter((c) => c.method === "peers.messages.list")
         .map((c) => (c.params as { cursor?: string }).cursor),
     ).toEqual([undefined, "p2", "p3"]);
-    expect(said).toContain("30\u00a0more messages shown.");
+    await waitFor(() => expect(said).toContain("30\u00a0more messages shown."));
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 
     // A change re-reads all three pages; one new message at the end is news, said as such.
@@ -116,7 +117,7 @@ describe("the Messages tab past its first page (#2254)", () => {
         .filter((c) => c.method === "peers.messages.list")
         .map((c) => (c.params as { cursor?: string }).cursor),
     ).toEqual([undefined, "p2", "p3"]);
-    expect(said).toContain("1\u00a0new peer message.");
+    await waitFor(() => expect(said).toContain("1\u00a0new peer message."));
   });
 
   it("keeps the list on screen while the next page is read, and says why the button waits", async () => {

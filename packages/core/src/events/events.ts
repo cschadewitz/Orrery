@@ -11,9 +11,11 @@ import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
 import { ActorViaSchema } from "../model/actor-via.js";
+import { RunOneOffSchema, RunTurnLimitSchema } from "../model/one-off.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
+  EvalTrialSchema,
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
   FileCheckpointSchema,
@@ -234,6 +236,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       collaboration: RunCollaborationSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
+      /** An eval trial (#2465): which one this run is. Children of a trial carry it too. */
+      evalTrial: EvalTrialSchema.optional(),
+      /** A one-off workflow's root run (#2444). Set only by the start path of its approved action. */
+      oneOff: RunOneOffSchema.optional(),
+      /** The most agent turns this run and the runs below it may take (#2443). Root runs only. */
+      turnLimit: RunTurnLimitSchema.optional(),
     }),
   ),
   base("run.started", z.object({})),

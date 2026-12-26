@@ -1,5 +1,5 @@
 /**
- * The effect outbox (#1852, incubating flag `feedback-triggers`; shaped for #350's tracker outbox):
+ * The effect outbox (#1852, experimental flag `feedback-triggers`; shaped for #350's tracker outbox):
  * one immutable intent per external write, durable before the write is made, then exactly one
  * settled outcome. A seam on the durable inbox base (`durable-inbox.ts`), not a second ledger.
  *

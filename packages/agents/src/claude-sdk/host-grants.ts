@@ -61,6 +61,8 @@ export const CLAUDE_SDK_HOST_GRANT_STOP_MS = 5_000;
 export type ProcessGroupProbe = (pgid: number) => "alive" | "gone" | "unknown";
 
 export const probeProcessGroup: ProcessGroupProbe = (pgid) => {
+  // No process groups there: the probe's ESRCH would say nothing about what Claude started (#1803).
+  if (process.platform === "win32") return "unknown";
   try {
     process.kill(-pgid, 0);
     return "alive";
@@ -109,7 +111,8 @@ export async function confirmClaudeSdkStopped(o: {
 /**
  * Whether this session may grant sandbox hosts (#1150): the judge (its `networkHosts` class on)
  * or a person (an answerer is wired) can be asked, and no role subagent shares the process; see
- * the module comment.
+ * the module comment. Never on Windows, where Orrery cannot confirm that everything Claude started
+ * is gone (#1803); the command sandbox these grants belong to is refused there too.
  */
 export function claudeSdkHostGrantsOn(
   options: Pick<
@@ -119,6 +122,7 @@ export function claudeSdkHostGrantsOn(
 ): boolean {
   const judge = options.judgePermission !== undefined && options.judgeKinds?.network !== undefined;
   return (
+    process.platform !== "win32" &&
     claudeSandboxRequested(options.agent.claudeCode) &&
     options.remote === undefined &&
     // A grant is Claude Code's whole process's, and a command's later connections are no new

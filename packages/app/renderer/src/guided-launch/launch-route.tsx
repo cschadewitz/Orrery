@@ -1,5 +1,7 @@
 /** Launch work, standing in Runs' place (#1366); closing/navigation keeps the provider's draft and encrypted intent. */
 import { useEffect, useRef, type JSX } from "react";
+import { useConnection, useWritability } from "../chrome/use-connection.js";
+import { methodPresent } from "../connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Menu, StateView, Text, Well } from "../ui/index.js";
 import { GuidedLaunch } from "./guided-launch.js";
@@ -8,13 +10,17 @@ import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_ASSETS, FIRST_RUN_SAMPLE_TASK } from
 import { CONFIGURED_ROOT } from "./production-bindings.js";
 export function GuidedLaunchRoute({
   onConfiguration,
+  onStartFromPalette,
   onClose,
 }: {
   onConfiguration: () => void;
+  /** Open the palette on its own start command, which works on any daemon (#2425). */
+  onStartFromPalette: () => void;
   onClose: () => void;
 }): JSX.Element {
   const session = useGuidedLaunch();
   const launchState = session.controller?.read();
+  const elsewhere = launchState?.context.elsewhere;
   const focus = useRef<HTMLDivElement>(null);
   const closed = useRef(false);
   // What had focus when it opened: a Launch work button, or a row of the palette that is gone by close.
@@ -40,6 +46,7 @@ export function GuidedLaunchRoute({
           action={{ label: "Read current launch context", onClick: session.refresh }}
         />
       )}
+      {elsewhere !== undefined && <LaunchElsewhere where={elsewhere} onStart={onStartFromPalette} />}
       {session.offer && (
         <div className="orrery-guided-launch__offer" role="group" aria-label="Launch link">
           <Text style="body" as="p">
@@ -143,6 +150,32 @@ export function GuidedLaunchRoute({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * On a connection to another daemon (#2425): Launch work only launches on this computer's own one, so
+ * say so first and hand over the palette's start, or say why this sign-in cannot start anything there.
+ */
+function LaunchElsewhere({ where, onStart }: { where: string; onStart: () => void }): JSX.Element {
+  const connection = useConnection();
+  const writability = useWritability();
+  const refusal = !methodPresent(connection, "runs.admit")
+    ? "This sign-in cannot start work there."
+    : writability.can
+      ? undefined
+      : writability.reason;
+  return (
+    <StateView
+      kind="empty"
+      title="Launch work only launches on this computer's own daemon"
+      body={
+        refusal === undefined
+          ? `You are connected to ${where}. To start a workflow there, use the command palette. It starts with the workflow's own inputs.`
+          : `You are connected to ${where}. ${refusal}`
+      }
+      {...(refusal === undefined ? { action: { label: "Start from the palette", onClick: onStart } } : {})}
+    />
   );
 }
 

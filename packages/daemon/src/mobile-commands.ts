@@ -15,8 +15,8 @@
  * 1. **Who is asking and how often**: the read facade's own gate (`MobileFacade.admitDevice`),
  *    then a submission allowance of its own.
  * 2. **Whether this enrollment may command at all**: its policy, as the owner set it with
- *    `devices.setPolicy`, is `commands`, and it enrolled a confirmation key. A read-only
- *    enrollment is refused `AUTH_FORBIDDEN`, exactly like a method it may not call.
+ *    `devices.setPolicy` or `devices.setMode`, is `commands`, and it enrolled a confirmation key.
+ *    A read-only enrollment is refused `AUTH_FORBIDDEN`, exactly like a method it may not call.
  * 3. **Which command**: a kind this daemon serves (an unknown or reserved one, or `launch`, is
  *    refused before its fields are read), with exactly that kind's target and payload.
  * 4. **Exactly this command, confirmed now**: a nonce from a live presentation of the same

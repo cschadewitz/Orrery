@@ -1,5 +1,5 @@
 /**
- * `triggers.setEnabled` (#1852, protocol 2.81; incubating flag `feedback-triggers`): a person pauses
+ * `triggers.setEnabled` (#1852, protocol 2.81; experimental flag `feedback-triggers`): a person pauses
  * or resumes an enrolled repository from the app, as `orrery triggers disable` and `enable` do.
  *
  * - **At the revision the caller read.** The change is one compare-and-swap in the binding store at
@@ -24,7 +24,7 @@
  *   principal, and never anything read later: a resume that lands while the cancel is in flight
  *   cannot have its new runs cancelled. A cancel that fails leaves the pause in place.
  *
- * Incubating, not a certified guard: an admission in flight when the pause lands (a lane still
+ * Experimental, not a certified guard: an admission in flight when the pause lands (a lane still
  * `dispatched`) holds no run yet, so it is not in the snapshot; its run is admitted only if the
  * dispatcher re-checks the binding, which is the dispatch workstream's rule, not this method's.
  */

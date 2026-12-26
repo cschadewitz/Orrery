@@ -86,7 +86,7 @@ export function claudeSdkMcpServers(
       }
     };
     instance.server.setRequestHandler(ListToolsRequestSchema, (request, extra) =>
-      serve("tools/list", request.params as Record<string, unknown> | undefined, extra.signal),
+      serve("tools/list", request.params, extra.signal),
     );
     instance.server.setRequestHandler(CallToolRequestSchema, (request, extra) => {
       const params = { ...(request.params as unknown as Record<string, unknown>) };

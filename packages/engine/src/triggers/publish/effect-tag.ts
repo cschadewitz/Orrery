@@ -1,5 +1,5 @@
 /**
- * The hidden effect tag on Orrery's own pull request comments (#1852, incubating flag
+ * The hidden effect tag on Orrery's own pull request comments (#1852, experimental flag
  * `feedback-triggers`; design 9.4).
  *
  * Creating a comment is not idempotent, and people and agents may post under one shared account,

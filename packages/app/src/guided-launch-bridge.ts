@@ -24,6 +24,13 @@ export interface GuidedLaunchSnapshot {
   operations: readonly string[];
   checkout: CheckoutEvidence;
   workflows: readonly GuidedWorkflowBinding[];
+  /** Why `workflows` is empty (#2425): a sentence for the person. Absent when it lists any. */
+  workflowsReason?: string;
+  /**
+   * Set when the connection is not this app's own daemon on this computer, so nothing new can be
+   * launched from here (#2425): where it goes, as a person knows it.
+   */
+  elsewhere?: string;
   /** Authorized choices from one active generation; absence disables optional override editing. */
   choices?: readonly OperatorRow[];
 }

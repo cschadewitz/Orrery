@@ -9,6 +9,9 @@
  * - **The person's paths.** The updater's paths are what the person typed, saved with the
  *   host key and workspace they were approved on, and apply to that server only. The file
  *   must be `orrery-release.py`. The daemon's `hello.deployment` is a hint that must match them.
+ * - **A Windows server's update is the app's own (#2412).** Its setup directory comes from the
+ *   profile's launcher, which the confirmed setup saved, and the app sends the setup script it
+ *   ships. There are no paths on the server to approve; every other rule here holds.
  * - **Only forward, only this app's release.** Main checks that the target is a release, is
  *   this app's own version, and is newer than what the server runs; the command carries the
  *   release the preview saw (`--expect-current`), which the updater checks again under its
@@ -29,6 +32,7 @@ import {
   type RemoteCommand,
   type TunnelRefusalCode,
 } from "@orrery/protocol/remote-access";
+import { readSetup, SETUP_LINE, type SetupInvocation, type SetupOutcome } from "@orrery/protocol/server-setup";
 import {
   classifyServerUpdate,
   samePaths,
@@ -74,7 +78,12 @@ export interface ServerUpdaterDeps {
   run(
     command: readonly string[],
     onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input?: string,
   ): { command: RemoteCommand } | undefined;
+  /** The setup directory of the Windows server this profile reaches, or `undefined` for any other. */
+  windowsRoot(profile: string): string | undefined;
+  /** The Windows update of the server in `root`, from `current` to `version`. */
+  windowsUpdate(root: string, version: string, current: string): SetupInvocation;
   /** A fresh authenticated hello on the current connection. */
   hello(): Promise<{ orreryVersion: string; workspaceId?: string }>;
   onProgress(progress: ServerUpdateProgress): void;
@@ -154,6 +163,7 @@ export class ServerUpdater {
         ? { adapter: saved.adapter, manifest: saved.manifest }
         : undefined;
     const serverVersion = this.deps.serverVersion();
+    const windowsRoot = this.deps.windowsRoot(now.profile);
     const look: Look = {
       profile: now.profile,
       epoch: now.epoch,
@@ -163,6 +173,7 @@ export class ServerUpdater {
       targetVersion: this.deps.version,
       ...(declared ? { declared: { adapter: declared.adapter, manifest: declared.manifest } } : {}),
       ...(approved ? { approved } : {}),
+      ...(windowsRoot !== undefined ? { windowsRoot } : {}),
     };
     const blocked = this.blocked(look);
     return blocked ? { ...look, blocked } : look;
@@ -178,6 +189,7 @@ export class ServerUpdater {
       return `The server runs ${look.serverVersion}, which is not a release the updater recorded.`;
     if (!serverBehind(look.serverVersion, look.targetVersion))
       return `The server already runs ${look.serverVersion}; the app only updates a server that is older than it.`;
+    if (look.windowsRoot !== undefined) return undefined;
     if (!look.declared) return "This server was not installed by the managed server updater.";
     if (!look.approved) return "Approve this server's updater first.";
     if (!samePaths(look.approved, look.declared))
@@ -197,10 +209,59 @@ export class ServerUpdater {
   private async attempt(request: ServerUpdateRequest): Promise<ServerUpdateOutcome> {
     const look = this.confirmed(request.preview);
     if (typeof look === "string") return { status: "unavailable", reason: look };
-    if (look.blocked || !look.approved || !look.hostKey || !look.workspaceId)
+    if (look.blocked || !(look.approved || look.windowsRoot) || !look.hostKey || !look.workspaceId)
       return { status: "unavailable", reason: look.blocked ?? "This server cannot be updated." };
+    const ended = await this.runOnce(look);
+    if (ended.status !== "updated" && ended.status !== "unknown") return ended;
+    const server = { profile: look.profile, hostKey: look.hostKey, workspaceId: look.workspaceId };
+    const lost = ended.status === "unknown";
+    const seen = await this.confirm(server, look.targetVersion, lost ? "connection-lost" : "not-confirmed");
+    if (!lost || look.windowsRoot === undefined || seen.status !== "updated") return seen;
+    return this.settleWindows(look, server);
+  }
+
+  /**
+   * A Windows update whose session was lost, on a server that now says it runs the target. That
+   * alone proves nothing: the new release answers hello before it takes work, and the setup
+   * script ends with its session. The same update is sent again, still confirmed against the
+   * release it left: the script finishes what was cut off, or says that it was already done and
+   * no update is pending. Any other refusal stands, though hello may still name the target:
+   * another update may hold the server.
+   */
+  private async settleWindows(
+    look: Look,
+    server: { profile: string; hostKey: string; workspaceId: string },
+  ): Promise<ServerUpdateOutcome> {
+    const { attempts, delayMs } = this.deps.confirm ?? CONFIRM;
+    for (let attempt = 0; attempt < attempts && !this.stopped; attempt++) {
+      if (attempt > 0) await this.sleep(delayMs);
+      const now = this.deps.connection();
+      if (now.profile !== server.profile || now.hostKey !== server.hostKey) break;
+      const ended = await this.runOnce(look);
+      // The lost session's script may still hold the server's locks for a moment.
+      if (ended.status === "another-update") continue;
+      if (ended.status === "updated" || (ended.status === "moved" && ALREADY_UPDATED.test(ended.detail)))
+        return this.confirm(server, look.targetVersion, "not-confirmed");
+      if (ended.status === "unknown" || ended.status === "unreachable") break;
+      return ended;
+    }
+    return { status: "unknown", reason: "connection-lost", serverVersion: look.targetVersion };
+  }
+
+  /** Send the update once and read how it ended. */
+  private async runOnce(look: Look): Promise<ServerUpdateOutcome> {
+    const windows = look.windowsRoot;
     const lines: ServerUpdateProgress[] = [];
+    const output: string[] = [];
     const onLine = (stream: "stdout" | "stderr", line: string) => {
+      if (windows !== undefined) {
+        // Only the setup's own steps are read or shown; anything else PowerShell prints is not.
+        const step = stream === "stdout" ? windowsUpdateLine(line) : undefined;
+        if (stream === "stdout" && line.startsWith(SETUP_LINE) && output.length < SERVER_UPDATE_MAX_LINES)
+          output.push(line);
+        if (step !== undefined) this.deps.onProgress({ stream, line: step });
+        return;
+      }
       const progress = { stream, line };
       lines.push(progress);
       if (lines.length > SERVER_UPDATE_MAX_LINES) lines.shift();
@@ -208,7 +269,12 @@ export class ServerUpdater {
     };
     let started: { command: RemoteCommand } | undefined;
     try {
-      started = this.deps.run(serverUpdateCommand(look.approved, look.targetVersion, look.serverVersion!), onLine);
+      if (windows !== undefined) {
+        const update = this.deps.windowsUpdate(windows, look.targetVersion, look.serverVersion!);
+        started = this.deps.run(update.command, onLine, update.input);
+      } else {
+        started = this.deps.run(serverUpdateCommand(look.approved!, look.targetVersion, look.serverVersion!), onLine);
+      }
     } catch (error) {
       // Refused before ssh started: nothing ran on the server.
       if (error instanceof RemoteCommandRefused)
@@ -222,10 +288,17 @@ export class ServerUpdater {
     if (!started)
       return { status: "unavailable", reason: "Only a server reached through an SSH profile can be updated." };
     this.current = started.command;
-    const ended = classifyServerUpdate(await started.command.exit, lines, look.targetVersion, explainRefusal);
-    if (ended.status !== "updated" && ended.status !== "unknown") return ended;
-    const server = { profile: look.profile, hostKey: look.hostKey, workspaceId: look.workspaceId };
-    return this.confirm(server, look.targetVersion, ended.status === "updated" ? "not-confirmed" : "connection-lost");
+    const exit = await started.command.exit;
+    return windows !== undefined && exit.kind === "exited"
+      ? classifyWindowsUpdate(
+          readSetup({ code: exit.code, stdout: output.join("\n"), serverLines: [] }),
+          look.targetVersion,
+        )
+      : classifyServerUpdate(exit, lines, look.targetVersion, explainRefusal);
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return this.deps.sleep ? this.deps.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**
@@ -239,14 +312,13 @@ export class ServerUpdater {
     reason: "connection-lost" | "not-confirmed",
   ): Promise<ServerUpdateOutcome> {
     const { attempts, delayMs } = this.deps.confirm ?? CONFIRM;
-    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const same = () => {
       const now = this.deps.connection();
       return now.profile === server.profile && now.hostKey === server.hostKey;
     };
     let serverVersion: string | undefined;
     for (let attempt = 0; attempt < attempts && !this.stopped; attempt++) {
-      if (attempt > 0) await sleep(delayMs);
+      if (attempt > 0) await this.sleep(delayMs);
       if (!same()) break;
       let hello: { orreryVersion: string; workspaceId?: string };
       try {
@@ -274,4 +346,45 @@ function pathProblem(paths: ServerUpdaterPaths): string | undefined {
 /** The app's own words for an ssh refusal, never ssh's. */
 function explainRefusal(refusal: string): string {
   return new TunnelRefusal(refusal as TunnelRefusalCode).message;
+}
+
+/** The Windows setup's word, given under the server's locks, that it runs the target and no update is pending. */
+const ALREADY_UPDATED = /^Already updated:/;
+
+/** What a Windows server's setup prints before each step it reports. */
+const SETUP_STEP = /^orrery-setup: (\{.*\})$/;
+
+/** One step of a Windows update as the dialog shows it; `undefined` for any other line, which is not shown. */
+export function windowsUpdateLine(line: string): string | undefined {
+  const json = SETUP_STEP.exec(line.trimEnd())?.[1];
+  if (json === undefined) return undefined;
+  try {
+    const { step, detail } = JSON.parse(json) as { step?: unknown; detail?: unknown };
+    if (typeof step !== "string") return undefined;
+    return typeof detail === "string" && detail ? `${step}: ${detail}` : step;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read how a Windows update ended (`readSetup`), in the outcomes a Linux one has. */
+export function classifyWindowsUpdate(outcome: SetupOutcome, version: string): ServerUpdateOutcome {
+  if (outcome.kind === "ready")
+    return outcome.version === version
+      ? { status: "updated", version }
+      : { status: "failed", detail: `The server reported ${outcome.version}, not ${version}.`, restored: false };
+  if (outcome.kind === "refused") {
+    const { detail } = outcome;
+    if (/^Server moved:/.test(detail) || ALREADY_UPDATED.test(detail)) return { status: "moved", detail };
+    if (/^Daemon busy:/.test(detail)) return { status: "work-running", detail };
+    if (/^Another setup, an update or an Orrery command is running/.test(detail))
+      return { status: "another-update", detail };
+    return { status: "failed", detail, restored: false };
+  }
+  // The setup reports a failure as such only once it has checked that everything is back.
+  if (outcome.kind === "failed") return { status: "failed", detail: outcome.detail, restored: true };
+  if (outcome.kind === "unknown" && outcome.detail === undefined)
+    return { status: "unknown", reason: "connection-lost" };
+  const detail = "detail" in outcome ? outcome.detail : undefined;
+  return { status: "failed", detail: detail ?? "The update did not say how it ended.", restored: false };
 }

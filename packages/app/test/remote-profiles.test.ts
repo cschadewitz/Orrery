@@ -19,6 +19,7 @@ import {
   type SshTunnelOptions,
   type TunnelState,
 } from "@orrery/protocol/remote-access";
+import { fakeRelease, windowsCourierHost } from "../../protocol/test/courier-fakes.js";
 import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orrery/protocol/server-setup";
 import { connect as netConnect, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
@@ -27,6 +28,7 @@ import { streamTransport } from "../src/client/stream-transport.js";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { DaemonClient } from "../src/client/daemon-client.js";
@@ -105,6 +107,8 @@ class FakeServer {
   probes = 0;
   /** A Windows server (#1238): answers `ver`, and runs its setup in PowerShell. */
   windows = false;
+  /** What a bundle carried to a Windows server arrives in (#1812). */
+  readonly courier = windowsCourierHost();
   /** How long each command's session was allowed, by its first word. */
   readonly timeouts: { word: string; timeoutMs: number | undefined }[] = [];
   run(command: readonly string[]): RemoteResult {
@@ -206,8 +210,9 @@ class FakeTunnel {
     private readonly daemonPort?: number,
     private readonly server = new FakeServer(),
   ) {}
-  async exec(command: readonly string[], timeoutMs?: number, input?: string): Promise<RemoteResult> {
+  async exec(command: readonly string[], timeoutMs?: number, input?: string | Readable): Promise<RemoteResult> {
     await Promise.resolve();
+    if (input !== undefined && typeof input !== "string") return this.server.courier.exec(command, timeoutMs, input);
     await this.server.gate;
     this.server.timeouts.push({ word: command[0]!, timeoutMs });
     if (input !== undefined) this.server.inputs.push(input);
@@ -999,6 +1004,19 @@ describe("watched profiles preference (#882)", () => {
     expect(() => file.saveWatchedProfiles(["../etc"])).toThrow();
     file.saveWatchedProfiles([]);
     expect(file.read()).not.toHaveProperty("watchedProfiles");
+  });
+
+  it("keeps the watched HTTPS connections as a list of their own (#1811)", () => {
+    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orrery-prefs-")), "preferences.json"));
+    file.saveWatchedProfiles(["lab"]);
+    file.saveWatchedHttps(["lab", "ingress", "lab"]);
+    file.write({ theme: "dark", watchedHttps: ["evil"] });
+    file.saveDaemonUrl("https://lab.example.com");
+    expect(file.read()).toMatchObject({ watchedProfiles: ["lab"], watchedHttps: ["lab", "ingress"] });
+    expect(() => file.saveWatchedHttps(["../etc"])).toThrow();
+    file.saveWatchedHttps([]);
+    expect(file.read()).not.toHaveProperty("watchedHttps");
+    expect(file.read().watchedProfiles).toEqual(["lab"]);
   });
 });
 
@@ -1997,6 +2015,46 @@ describe("setting a machine up as a managed server (#881)", () => {
     expect(runs.map((run) => run.timeoutMs)).toEqual([INSPECT_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS]);
   });
 
+  it("carries the signed Windows bundle to a Windows server and sets up offline from it (#1812)", async () => {
+    const release = fakeRelease("0.9.0", "windows");
+    const { profiles, server } = store(undefined, undefined, {
+      tailnet: { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } },
+      courierFetch: release.internet().get,
+    });
+    server.windows = true;
+    const root = "C:\\Users\\casey\\AppData\\Local\\orrery-server";
+    const says = (value: object) => ({ code: 0, stdout: `orrery-setup: ${JSON.stringify(value)}`, serverLines: [] });
+    const account = "DESK\\casey";
+    server.inspect = says({ inspected: true, account, root, current: null });
+    server.setup = says({
+      done: true,
+      root,
+      command: `${root}\\orrery.cmd`,
+      account,
+      version: "0.9.0",
+      port: 6722,
+      platform: "win-x64",
+      start: "boot",
+    });
+    profiles.save({ name: "Desk", destination: "casey@desk" });
+    const { inspection } = await profiles.inspectServer("desk", { version: "0.9.0", scripts });
+    const { setup } = await release.withPins(() =>
+      profiles.setUpServer("desk", {
+        version: "0.9.0",
+        scripts,
+        confirmation: inspection!.confirmation,
+        pushBundle: true,
+      }),
+    );
+    expect(setup).toMatchObject({ kind: "ready" });
+    const options = server.inputs.map((input) => input.split("\n")[0]!);
+    expect(
+      options.filter((line) => /Bundle='C:\\[^']+\\orrery-courier\\[0-9a-f]{32}';OfflineBundle=\$true/.test(line)),
+    ).toHaveLength(1);
+    expect(server.courier.programs.filter((program) => program.includes("FileStream"))).toHaveLength(5);
+    expect(server.courier.directories.size).toBe(0);
+  });
+
   it("gives a Linux setup the Linux budget, and no logon start", async () => {
     const { profiles, server } = store();
     profiles.save({ name: "Lab", destination: "casey@lab" });
@@ -2616,5 +2674,162 @@ describe("the Linux keyring is asked without blocking (#1460)", () => {
     expect(lease.auth.read()).toBe(TOKEN);
     await lease.release();
     expect(k.state.syncCalls).toBe(0);
+  });
+});
+
+describe("a saved sign-in this computer can no longer read (#2378)", () => {
+  /** Windows or macOS after the settings folder moved: another key, so what the old one sealed does not open. */
+  function keychain() {
+    const state = { key: "old", available: true };
+    const sealing: SecretCipher = {
+      isEncryptionAvailable: () => state.available,
+      encryptString: (value) => Buffer.from(`${state.key}:${Buffer.from(value).toString("base64")}`),
+      decryptString: (value) => {
+        const [key, body] = value.toString().split(":");
+        if (key !== state.key) throw new Error("Error while decrypting the ciphertext provided to safeStorage.");
+        return Buffer.from(body!, "base64").toString();
+      },
+    };
+    return { state, sealing };
+  }
+  const signedIn = async (platform: NodeJS.Platform) => {
+    const k = keychain();
+    const s = store(undefined, undefined, { cipher: k.sealing, platform });
+    s.profiles.save({ name: "Lab", destination: "lab" });
+    await (await s.profiles.open("lab")).release();
+    k.state.key = "new";
+    return { ...s, k };
+  };
+  const subs = (server: FakeServer) => server.commands.map((c) => c[2]);
+
+  it("changes nothing on an ordinary connect, and replaces it only on Sign in again", async () => {
+    const { profiles, server } = await signedIn("win32");
+    const [old] = server.live();
+    expect(profiles.list()[0]).toMatchObject({ hasCredential: true, credentialUnreadable: true });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "credential-unreadable" });
+    expect(subs(server)).toEqual(["issue"]);
+    expect(server.live()).toEqual([old]);
+
+    const lease = await profiles.open("lab", { signInAgain: true });
+    expect(subs(server)).toEqual(["issue", "issue", "revoke"]);
+    expect(server.live()).not.toContain(old);
+    expect(server.verdict(lease.auth.read()!)).toBe("accepted");
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    await lease.release();
+  });
+
+  it("uses the same credential again when its read fails for a while and then works", async () => {
+    // Linux: the probe seals with the keyring's key all along; only the decrypt fails.
+    const state = { refuse: false };
+    const seal = (value: string) => Buffer.from(`v11${Buffer.from(value).toString("base64")}`);
+    const blocking = () => {
+      throw new Error("a synchronous safeStorage call on Linux");
+    };
+    const flaky: SecretCipher = {
+      isEncryptionAvailable: blocking,
+      encryptString: blocking,
+      decryptString: blocking,
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (value) => seal(value),
+      decryptStringAsync: async (value) => {
+        if (state.refuse) throw new Error("Error while decrypting the ciphertext provided to safeStorage.");
+        return { result: Buffer.from(value.subarray(3).toString(), "base64").toString(), shouldReEncrypt: false };
+      },
+    };
+    let now = Date.now();
+    const { profiles, server } = store(undefined, undefined, { cipher: flaky, platform: "linux", now: () => now });
+    profiles.save({ name: "Lab", destination: "lab" });
+    const first = await profiles.open("lab");
+    const token = first.auth.read();
+    await first.release();
+    state.refuse = true;
+    // Also when a renewal is due: that would issue a replacement and revoke this one.
+    now += 80 * 24 * 3600_000;
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "credential-unreadable" });
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+    expect(subs(server)).toEqual(["issue"]);
+    now -= 80 * 24 * 3600_000;
+    state.refuse = false;
+    // Even asked to sign in again: one that opens after all is kept.
+    const again = await profiles.open("lab", { signInAgain: true });
+    expect(again.auth.read()).toBe(token);
+    expect(subs(server)).toEqual(["issue"]);
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    await again.release();
+  });
+
+  it("a Sign in again that joins an ordinary connect still replaces it, once", async () => {
+    const { profiles, server } = await signedIn("darwin");
+    const ordinary = profiles.open("lab");
+    const refused = expect(ordinary).rejects.toMatchObject({ code: "credential-unreadable" });
+    const lease = await profiles.open("lab", { signInAgain: true });
+    await refused;
+    expect(subs(server)).toEqual(["issue", "issue", "revoke"]);
+    await lease.release();
+  });
+
+  it("keeps the old one when no new one can be issued", async () => {
+    const { profiles, server } = await signedIn("darwin");
+    const [old] = server.live();
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    server.fail = { code: 1, lines: ["error: the credentials file cannot be read"] };
+    await expect(profiles.open("lab", { signInAgain: true })).rejects.toMatchObject({ code: "replacement-failed" });
+    expect(server.live()).toEqual([old]);
+    // macOS learned it from the read.
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+  });
+
+  it("replaces nothing while the keychain is unavailable, even when asked", async () => {
+    const { profiles, server, k } = await signedIn("win32");
+    k.state.available = false;
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    await expect(profiles.open("lab", { signInAgain: true })).rejects.toThrow(CredentialStorageUnavailable);
+    expect(subs(server)).toEqual(["issue"]);
+  });
+
+  it("never switches to another workspace's daemon for it", async () => {
+    const { profiles, server } = await signedIn("win32");
+    const [old] = server.live();
+    server.otherWorkspace = true;
+    await expect(profiles.open("lab", { signInAgain: true })).rejects.toThrow();
+    expect(server.live()).toContain(old);
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+  });
+
+  it("asks for an imported one again, and never replaces it on its own", async () => {
+    const k = keychain();
+    const { profiles, server } = store(undefined, undefined, { cipher: k.sealing, platform: "win32" });
+    profiles.save({ name: "Lab", destination: "lab" });
+    await profiles.importCredential("lab", TOKEN);
+    k.state.key = "new";
+    expect(profiles.list()[0]).toMatchObject({ credentialImported: true, credentialUnreadable: true });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "imported-unreadable" });
+    await expect(profiles.open("lab", { signInAgain: true })).rejects.toMatchObject({ code: "imported-unreadable" });
+    expect(server.commands).toEqual([]);
+    expect(await profiles.importCredential("lab", TOKEN)).not.toHaveProperty("credentialUnreadable");
+    await (await profiles.open("lab")).release();
+  });
+
+  it("only watching says so and signs in nowhere", async () => {
+    const { profiles, server } = await signedIn("win32");
+    await expect(profiles.observe("lab")).rejects.toThrow("Focus this machine once to retry or sign in again");
+    expect(subs(server)).toEqual(["issue"]);
+  });
+
+  it("keeps a staged one it cannot read until asked to sign in again", async () => {
+    const k = keychain();
+    const { profiles, server } = store(undefined, undefined, { cipher: k.sealing, platform: "win32" });
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.silent = true;
+    await (await profiles.open("lab")).release();
+    server.silent = false;
+    k.state.key = "new";
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "credential-unreadable" });
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+    expect(subs(server)).toEqual(["issue"]);
+    const lease = await profiles.open("lab", { signInAgain: true });
+    expect(subs(server)).toEqual(["issue", "issue", "revoke"]);
+    expect(server.verdict(lease.auth.read()!)).toBe("accepted");
+    await lease.release();
   });
 });

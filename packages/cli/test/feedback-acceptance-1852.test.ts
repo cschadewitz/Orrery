@@ -1,5 +1,5 @@
 /**
- * Feedback triggers end to end (#1852, C10; incubating flag `feedback-triggers`): a review on the
+ * Feedback triggers end to end (#1852, C10; experimental flag `feedback-triggers`): a review on the
  * fake GitHub, through the intake journal, a sealed batch, admission as the trigger principal, an
  * owned root worktree, a scripted edit, verify and the trusted candidate, to publication.
  *
@@ -30,7 +30,7 @@ import {
 } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();
@@ -237,7 +237,7 @@ describe("feedback triggers end to end, with the flag on", () => {
 
 describe("with the flag off", () => {
   it("builds no intake, so nothing is journaled, dispatched or published", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const w = await world();
     expect(
       createFeedbackIntake({

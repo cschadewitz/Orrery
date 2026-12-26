@@ -111,10 +111,11 @@ class ServerBundleTests(unittest.TestCase):
         runtime.mkdir()
         (runtime / "node.exe").write_bytes(b"MZ")
         (runtime / "LICENSE").write_text("node licence\n")
+        native = self.native_files()
         manifest = bundle.assemble("0.9.0", SHA, runtime / "node.exe", self.tmp / "daemon", self.tmp / "win",
-                                   1700000000, "v24.1.0", "win-x64")
+                                   1700000000, "v24.1.0", "win-x64", native)
         again = bundle.assemble("0.9.0", SHA, runtime / "node.exe", self.tmp / "daemon", self.tmp / "win-again",
-                                1700000000, "v24.1.0", "win-x64")
+                                1700000000, "v24.1.0", "win-x64", native)
         self.assertEqual(again["archive"]["sha256"], manifest["archive"]["sha256"])
         self.assertEqual(manifest["platform"], "win-x64")
         self.assertEqual(manifest["archive"]["name"], "orrery-server-0.9.0-win-x64.zip")
@@ -134,11 +135,45 @@ class ServerBundleTests(unittest.TestCase):
         self.assertIn(stem + "runtime/", names)
         self.assertNotIn(stem + "runtime/bin/node", names)
         for name in ("orrery-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js",
+                     "native/diagnostics/win32-x64/first_run_windows.node", "native/diagnostics/win32-x64/owned_fs.node",
                      "workflows/ai-sdlc.yaml", "release-compatibility.json", "package.json", "LICENSE"):
             self.assertIn(stem + name, members)
         self.assertEqual(members[stem + "runtime/node.exe"].external_attr >> 16, 0o100755)
         self.assertEqual(members[stem + "orrery-daemon.mjs"].external_attr >> 16, 0o100644)
         self.assertTrue(all(m.date_time == (2023, 11, 14, 22, 13, 20) for m in members.values()))
+
+    def native_files(self, machine=0x8664):
+        """Stand-in addons with the headers of a PE32+ DLL for `machine`."""
+        directory = self.tmp / f"native-{machine:x}"
+        directory.mkdir(exist_ok=True)
+        data = bytearray(256)
+        data[:2], data[0x3c:0x40], data[64:68] = b"MZ", (64).to_bytes(4, "little"), b"PE\0\0"
+        data[68:70], data[86:88] = machine.to_bytes(2, "little"), (0x2022).to_bytes(2, "little")
+        data[88:90] = b"\x0b\x02"
+        for name in bundle.NATIVE_FILES:
+            (directory / name).write_bytes(data)
+        return directory
+
+    def test_the_windows_bundle_needs_its_own_architectures_native_files(self):
+        node = self.tmp / "node-win" / "node.exe"
+        node.parent.mkdir()
+        node.write_bytes(b"MZ")
+        (node.parent / "LICENSE").write_text("node licence\n")
+
+        def assemble(native, platform="win-x64"):
+            runtime = node if platform == "win-x64" else self.tmp / "node-runtime" / "bin" / "node"
+            bundle.assemble("0.9.0", SHA, runtime, self.tmp / "daemon", self.tmp / "refused", 1700000000,
+                            "v24.1.0", platform, native)
+        with self.assertRaisesRegex(RuntimeError, "required for win-x64"):
+            assemble(None)
+        with self.assertRaisesRegex(RuntimeError, "only for it"):
+            assemble(self.native_files(), "linux-x64")
+        with self.assertRaisesRegex(RuntimeError, "not a Windows x64 addon"):
+            assemble(self.native_files(0xaa64))
+        partial = self.native_files()
+        (partial / "owned_fs.node").unlink()
+        with self.assertRaisesRegex(RuntimeError, "missing native file .*owned_fs.node"):
+            assemble(partial)
 
     def test_an_unknown_platform_is_refused(self):
         with self.assertRaisesRegex(RuntimeError, "platform must be one of"):

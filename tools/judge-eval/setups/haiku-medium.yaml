@@ -1,0 +1,6 @@
+id: haiku-medium
+note: production with more thinking
+provider: anthropic
+model: claude-haiku-5-5
+effort: medium
+maxTokens: 2048

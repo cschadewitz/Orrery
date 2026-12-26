@@ -1,4 +1,4 @@
-// The feedback batcher (#452; incubating `feedback-triggers`, #1852): intake into lanes, the
+// The feedback batcher (#452; experimental `feedback-triggers`, #1852): intake into lanes, the
 // debounce, quotas, revalidation, immutable sealing and supersede, all on an injected clock; and
 // two workers on one store, where only the current fence can write.
 import { mkdtemp, rm } from "node:fs/promises";

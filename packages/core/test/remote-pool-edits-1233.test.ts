@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasPoolAgent,
   OrreryConfigSchema,
   remoteIdFor,
+  withPoolAgent,
   withRemote,
   workflowsDelegatedTo,
   type RemoteDaemonSpec,
@@ -158,5 +160,35 @@ describe("remotes bound to a tailnet node (#1229)", () => {
     const jumped = parse({ tailnet: { node: "nBuild1" }, jump: { destination: "me@bastion" } });
     expect(jumped.success).toBe(false);
     expect(jumped.error?.issues.map((i) => i.message).join()).toMatch(/remove jump/);
+  });
+});
+
+describe("withPoolAgent (#1237)", () => {
+  const agent = { id: "remote-builder", pool: "builders", workflow: "build" };
+  const value = { ...agent, type: "orrery-daemon", sessionMode: "per-step" };
+
+  it("adds the agent for a pool that has none, and nothing for one that does", () => {
+    expect(withPoolAgent(undefined, agent)).toEqual({
+      kind: "edits",
+      edits: [{ kind: "set", path: ["agents"], value: [value] }],
+    });
+    expect(withPoolAgent({ agents: [{ id: "local" }] }, agent)).toEqual({
+      kind: "edits",
+      edits: [{ kind: "insert", path: ["agents"], index: 1, value }],
+    });
+    expect(withPoolAgent({ agents: [{ ...value, id: "another" }] }, agent)).toEqual({ kind: "current" });
+    // A pool named by an agent that delegates nowhere is no agent of the pool.
+    expect(hasPoolAgent({ agents: [{ id: "x", pool: "builders" }] }, "builders")).toBe(false);
+  });
+
+  it("makes a configuration the schema accepts, with the remote and its pool", () => {
+    const placed = apply(undefined, withRemote(undefined, remote, "builders"));
+    const config = apply(placed, withPoolAgent(placed, agent));
+    expect(OrreryConfigSchema.parse({ version: 1, ...config }).agents[0]).toMatchObject(value);
+  });
+
+  it("refuses an id another agent has", () => {
+    expect(withPoolAgent({ agents: [{ id: "remote-builder" }] }, agent)).toMatchObject({ kind: "conflict" });
+    expect(withPoolAgent({}, { ...agent, id: "Not an id" })).toMatchObject({ kind: "conflict" });
   });
 });

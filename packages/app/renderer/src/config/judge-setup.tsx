@@ -69,8 +69,9 @@ export function JudgeSetup(): JSX.Element | null {
         </Text>
       )}
       <Text style="caption">
-        What has to be in place before a judge on your own key decides plain-language rules. Each step is yours: Orrery
-        does not set your key, grant a disclosure or create the budget for you.
+        What has to be in place before a judge, on your own key or your own agent, is asked about plain-language rules.
+        Each step is yours: Orrery does not set your key, sign an agent in, grant a disclosure or create the budget for
+        you.
       </Text>
       {status === undefined ? (
         <Text style="caption" className="orrery-config__none">

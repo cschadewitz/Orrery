@@ -5,7 +5,7 @@ import { authenticationCode } from "../client/auth.js";
 import type { DaemonClient } from "../client/daemon-client.js";
 import { daemonEndpoint, type DaemonConnectionRequest } from "../daemon-connection.js";
 import { CredentialTransportUnavailable } from "../client/auth.js";
-import { CredentialStorageUnavailable, TunnelRefusal } from "@orrery/protocol/remote-access";
+import { CredentialStorageUnavailable, CredentialUnreadable, TunnelRefusal } from "@orrery/protocol/remote-access";
 
 export interface ConnectionCandidate {
   client: DaemonClient;
@@ -39,7 +39,8 @@ export function connectionFailure(error: unknown): string {
   return error instanceof ConnectionRefusal ||
     error instanceof TunnelRefusal ||
     error instanceof CredentialTransportUnavailable ||
-    error instanceof CredentialStorageUnavailable
+    error instanceof CredentialStorageUnavailable ||
+    error instanceof CredentialUnreadable
     ? error.message
     : "The daemon could not be reached or returned an invalid handshake.";
 }
@@ -77,7 +78,7 @@ export class ConnectionTarget {
     if (input !== null && typeof input === "object") {
       if (source !== "saved" || typeof input.profile !== "string")
         throw new ConnectionRefusal("Choose a saved connection profile.");
-      url = { profile: input.profile };
+      url = { profile: input.profile, ...(input.signInAgain === true ? { signInAgain: true as const } : {}) };
     } else
       try {
         url = input === null ? null : daemonEndpoint(input);
@@ -114,7 +115,8 @@ export class ConnectionTarget {
       if (attempt !== this.attempt) throw new ConnectionRefusal("Connection cancelled.");
       candidate.check?.();
       candidate.validateActivation?.(hello);
-      if (source === "saved") this.deps.save(url);
+      // `signInAgain` is for this connect only: never part of what a later launch repeats (#2378).
+      if (source === "saved") this.deps.save(url !== null && typeof url === "object" ? { profile: url.profile } : url);
       candidate.activate(hello);
       activated = true;
     } finally {

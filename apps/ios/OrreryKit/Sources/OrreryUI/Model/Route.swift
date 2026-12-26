@@ -37,15 +37,22 @@ public enum FixtureScreen: String, Sendable, CaseIterable {
 /// How the app was asked to start: which fixture connection to play and which screen to open.
 ///
 /// `-orrery-screen run-detail -orrery-connection offline` opens the waiting run's detail with
-/// the offline fixture. Without arguments the app opens Attention with the connected fixture.
+/// the offline fixture; `-orrery-commands on` lets the fixture phone answer and cancel. Without arguments the app opens Attention with the connected fixture.
 public struct LaunchOptions: Sendable, Hashable {
     public var screen: FixtureScreen
     public var connection: FixtureConnection
+    /// `-orrery-commands on|read-only|no-key`: whether the fixture phone may send commands (#476).
+    /// Absent, the fixtures are a read-only phone with a confirmation key.
+    public var commands: FixtureCommands?
 
-    public init(screen: FixtureScreen = .attention, connection: FixtureConnection = .connected) {
+    public init(screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil) {
         self.screen = screen
         self.connection = connection
+        self.commands = commands
     }
+
+    /// Whether the fixture phone registered a confirmation key at pairing.
+    public var hasConfirmationKey: Bool { commands != .noKey }
 
     public init(arguments: [String]) {
         self.init()
@@ -59,6 +66,7 @@ public struct LaunchOptions: Sendable, Hashable {
         if let connection = value(after: "-orrery-connection").flatMap(FixtureConnection.init(rawValue:)) {
             self.connection = connection
         }
+        commands = value(after: "-orrery-commands").flatMap(FixtureCommands.init(rawValue:))
     }
 
     /// The tab and the stack that show `screen` over `snapshot`'s fixtures.
