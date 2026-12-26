@@ -427,6 +427,8 @@ function connect(options) {
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
       if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
+      // Project memory lists its notes by the millisecond they were made in, and those of the same one by random ids.
+      if (method.startsWith("memory.")) await new Promise((resolve) => setTimeout(resolve, 2));
       let answer = await ask();
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
         console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
