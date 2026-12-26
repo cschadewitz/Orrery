@@ -1,5 +1,5 @@
 /** Guided launch workspace composed from shared primitives and injected protected admission ports. */
-import { useEffect, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
 import type { WorkflowInputDeclarationView } from "@orrery/protocol";
 import { Button, Card, ConfigField, KeyValueList, Menu, ObjectId, StateView, Text } from "../ui/index.js";
 import type { GuidedLaunchController } from "./controller.js";
@@ -142,6 +142,14 @@ export function GuidedLaunch({
   const { draft, context, review } = state;
   const [permissionConfirmed, confirmPermission] = useState(false);
   useEffect(() => confirmPermission(false), [review]);
+  // Abandoning the earlier start takes its button away (#2595): focus goes on to Launch, the next step.
+  const launchButton = useRef<HTMLButtonElement>(null);
+  const wasHeld = useRef(false);
+  useLayoutEffect(() => {
+    if (wasHeld.current && state.held === undefined && document.activeElement === document.body)
+      launchButton.current?.focus();
+    wasHeld.current = state.held !== undefined;
+  }, [state.held]);
   const workflow = context.workflows.find((w) => w.id === draft.workflowId);
   const selectedRoot = context.roots.find((root) => root.id === draft.rootId);
   const locked =
@@ -474,6 +482,7 @@ export function GuidedLaunch({
         </Button>
         <Button
           tone="primary"
+          ref={launchButton}
           onClick={() => {
             void controller.submit();
           }}
@@ -482,6 +491,17 @@ export function GuidedLaunch({
         >
           Launch
         </Button>
+        {state.held !== undefined && (
+          <Button
+            onClick={() => {
+              void controller.abandonHeld();
+            }}
+            disabled={state.busy}
+            disabledReason="A launch operation or protected read is pending."
+          >
+            {state.held.kind === "start" ? "Abandon earlier start" : "Abandon earlier launch"}
+          </Button>
+        )}
         {(state.intent !== undefined || state.unresolvedReview !== undefined) && (
           <Button
             onClick={() => {
