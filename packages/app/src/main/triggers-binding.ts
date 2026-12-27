@@ -1,5 +1,5 @@
 /**
- * Feedback-trigger acts bound to the connection they were shown under (#1852, incubating flag
+ * Feedback-trigger acts bound to the connection they were shown under (#1852, experimental flag
  * `feedback-triggers`), the pattern of the hooks acts (#1946).
  *
  * `triggers.list` answers with an opaque `binding`: the connection target's epoch, the app's

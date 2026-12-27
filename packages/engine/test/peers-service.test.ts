@@ -169,6 +169,21 @@ describe("JournalPeerService: the fake's contract", () => {
     expect(record?.deliveries[b.participantId]?.state).toBe("acknowledged");
   });
 
+  it("answers a wait whose message arrives between its first look and its waiting", async () => {
+    const { service, journal, join, send } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    // The wait reads the scope twice before it waits: to admit its caller, then to look for mail.
+    const read = journal.state.bind(journal);
+    let reads = 0;
+    journal.state = async (scopeId) => {
+      const state = await read(scopeId);
+      if (++reads === 2) await send(a, [b], "hello");
+      return state;
+    };
+    expect(await service.wait(b, { timeoutMs: 500 })).toEqual({ outcome: "ready", pending: 1 });
+  });
+
   it("lapses an unconfirmed claim at its deadline and expires a message at its time to live", async () => {
     const { service, join, send, advance } = setup({ limits: { claimTtlMs: 1_000, ttlMs: 10_000 } });
     const a = await join("api");

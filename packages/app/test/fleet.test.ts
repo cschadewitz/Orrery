@@ -178,7 +178,7 @@ function setup(over: Partial<FleetDeps> = {}) {
   let focusedEpoch = 1;
   const deps: FleetDeps = {
     open: async (target, hooks) => {
-      const key = target.kind === "profile" ? target.id : "bundled";
+      const key = target.kind === "bundled" ? "bundled" : target.id;
       opened.push(key);
       if (failOpen) throw failOpen;
       const daemon = daemons.get(key) ?? new FakeDaemon();
@@ -234,6 +234,85 @@ afterEach(() => {
 });
 
 describe("watched machines", () => {
+  it("watches a saved HTTPS connection like a profile, and suspends it while it is focused (#1811)", async () => {
+    const t = setup();
+    const url = "https://lab.example-tailnet.ts.net";
+    const https = (revision: number): FleetTarget => ({ kind: "https", id: "lab", name: "Lab", url, revision });
+    const bundled: FleetTarget = { kind: "bundled", url: "http://127.0.0.1:1", workspace: "/w" };
+    t.fleet.setTargets([profile("alpha", "Alpha"), https(1), bundled]);
+    await settle(0);
+    t.daemons.get("lab")!.live();
+    await settle();
+    // The parked local daemon first, then the rest in the order given.
+    expect(t.last().machines.map((m) => m.key)).toEqual(["bundled", "profile:alpha", "https:lab"]);
+    expect(t.machine("https:lab")).toMatchObject({ name: "Lab", detail: url, request: url, watched: true });
+    expect(t.machine("https:lab")!.work!.runs).toHaveLength(1);
+
+    // A new credential reopens it and drops what the old one read.
+    t.fleet.setTargets([profile("alpha", "Alpha"), https(2), bundled]);
+    await settle(0);
+    expect(t.opened.filter((key) => key === "lab")).toHaveLength(2);
+    expect(t.machine("https:lab")!.work).toBeUndefined();
+
+    t.fleet.setFocused({
+      key: "https:lab",
+      name: "Lab",
+      detail: url,
+      epoch: 1,
+      state: "live",
+      since: new Date(START).toISOString(),
+      authority: 1,
+    });
+    expect(t.last().machines.filter((m) => m.key === "https:lab")).toMatchObject([{ focused: true, watched: true }]);
+    expect(t.daemons.get("lab")!.streams.every((stream) => stream.closed)).toBe(true);
+  });
+
+  it.each(["replaced", "forgotten"])(
+    "drops a read that finishes after an HTTPS connection's credential was %s (#1811)",
+    async (change) => {
+      const t = setup();
+      const https = (revision: number): FleetTarget => ({
+        kind: "https",
+        id: "lab",
+        name: "Lab",
+        url: "https://lab.example-tailnet.ts.net",
+        revision,
+      });
+      t.fleet.setTargets([https(1)]);
+      await settle(0);
+      const lab = t.daemons.get("lab")!;
+      lab.runs = runs(["Old secret"]);
+      lab.inputs = inputs(["Old ask?"]);
+      let finish!: () => void;
+      lab.gate = new Promise((resolve) => (finish = resolve));
+      lab.live();
+      await settle();
+      // The read is in flight under the old credential, with its answer already taken.
+      expect(lab.reads).toBe(1);
+      expect(t.machine("https:lab")!.work).toBeUndefined();
+
+      lab.gate = undefined;
+      lab.runs = runs(["New"]);
+      lab.inputs = inputs([]);
+      if (change === "forgotten") t.failOpens(new Error("No credential is saved"));
+      const from = t.snapshots.length;
+      const alertsFrom = t.alerts.length;
+      t.fleet.setTargets([https(2)]);
+      await settle(0);
+      // The same store answers the new connection, so only the fence keeps the old read out.
+      if (change === "replaced") lab.live();
+      finish();
+      await settle();
+
+      expect(lab.released).toBe(1);
+      expect(t.machine("https:lab")!.work?.runs.map((run) => run.name)).toEqual(
+        change === "replaced" ? ["New"] : undefined,
+      );
+      expect(JSON.stringify(t.snapshots.slice(from))).not.toContain("Old");
+      expect(JSON.stringify(t.alerts.slice(alertsFrom))).not.toContain("Old");
+    },
+  );
+
   it("streams every watched machine on its own connection and shows each one's work under its name", async () => {
     const t = setup();
     t.fleet.setTargets([profile("alpha", "Alpha"), profile("beta", "Beta")]);

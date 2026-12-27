@@ -1,5 +1,5 @@
 /**
- * The `address-feedback` workflow's trusted nodes (#1852, #453; incubating flag `feedback-triggers`).
+ * The `address-feedback` workflow's trusted nodes (#1852, #453; experimental flag `feedback-triggers`).
  * Design: docs/feedback-triggers.md, "Execution".
  *
  * - `custom:feedback-load` reads the sealed batch the run was admitted for, and its items' text
@@ -19,7 +19,7 @@
  * The batch is bound to what was sealed, not only to its ids: its binding revision and profile
  * digest must be the enabled binding's current ones, the profile must verify now, and every item's
  * canonical payload must have exactly the content digest the batch sealed for that event. Text
- * that changed after sealing is refused, never shown. This is incubating, not a certified guard.
+ * that changed after sealing is refused, never shown. This is experimental, not a certified guard.
  *
  * Unbound (no source), the nodes refuse to run, so the shipped workflow validates everywhere and
  * does nothing until a daemon with the flag on binds them (`bindAddressFeedback`).

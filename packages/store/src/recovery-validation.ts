@@ -1,9 +1,11 @@
 /** Pure conclusions about local inventory evidence; execution and production recovery stay unavailable. */
 import {
+  COMPONENTS_SINCE_V2,
   parseRecoveryManifest,
   pathCollisionKey,
   REQUIRED_COMPONENTS,
   STORE_COMPONENTS,
+  storeEntryNotDurable,
   type RecoveryManifest,
   type RecoveryReason,
 } from "./recovery-manifest.js";
@@ -76,6 +78,7 @@ export function validateRecoveryManifest(
       if ((entry.access.mode & 0o077) !== 0) integrity.push("ACCESS_UNSAFE");
       if (entry.access.uid !== root.access.uid) integrity.push("ACCESS_UNSAFE");
       if (
+        !(root.role === "store" && storeEntryNotDurable(entry.path)) &&
         !root.components.some(
           (component) => component.state === "present" && component.paths.some((base) => covers(base, entry.path)),
         )
@@ -106,7 +109,13 @@ export function validateRecoveryManifest(
       )
         coverage.push("COMPONENT_MISSING");
     }
-    for (const id of REQUIRED_COMPONENTS[root.role]) if (!components.has(id)) coverage.push("COMPONENT_UNKNOWN");
+    for (const id of REQUIRED_COMPONENTS[root.role]) {
+      if (components.has(id)) continue;
+      // A version 1 manifest predates these. It lists every entry of the root all the same, so one
+      // that holds data there fails as ENTRY_UNCLASSIFIED, and one that does not is complete.
+      if (manifest.version === 1 && root.role === "store" && COMPONENTS_SINCE_V2.has(id)) continue;
+      coverage.push("COMPONENT_UNKNOWN");
+    }
     if (root.role === "store") {
       for (const [id, requiredPaths] of Object.entries(STORE_COMPONENTS)) {
         const component = root.components.find((item) => item.id === id);
@@ -120,11 +129,13 @@ export function validateRecoveryManifest(
         !root.entries.some((entry) => entry.path === ".workspace-identified" && entry.kind === "file")
       )
         integrity.push("IDENTITY_MISSING");
+      // On SQLite the fence against older Orrery takes the key's name, and the key moves beside it.
+      const keyFile = paths.has("metadata.sqlite") ? ".execution-key.sqlite" : ".execution-key";
       for (const base of ["private-execution", "private-workflows"]) {
         const files = root.entries.filter(
-          (entry) => entry.kind === "file" && covers(base, entry.path) && entry.path !== `${base}/.execution-key`,
+          (entry) => entry.kind === "file" && covers(base, entry.path) && entry.path !== `${base}/${keyFile}`,
         );
-        const key = root.entries.find((entry) => entry.path === `${base}/.execution-key`);
+        const key = root.entries.find((entry) => entry.path === `${base}/${keyFile}`);
         if ((files.length || root.entries.some((entry) => entry.path === base)) && !key) integrity.push("KEY_MISSING");
         if (key && (key.kind !== "file" || key.size !== 32)) integrity.push("KEY_INVALID");
       }

@@ -1,5 +1,5 @@
 /**
- * Feedback lanes and sealed batches (#452; incubating flag `feedback-triggers`, #1852): one lane
+ * Feedback lanes and sealed batches (#452; experimental flag `feedback-triggers`, #1852): one lane
  * document per `(workspaceId, repositoryId, prNumber)` and one immutable record per sealed batch.
  * Design: docs/feedback-triggers.md, "Lane and batch".
  *

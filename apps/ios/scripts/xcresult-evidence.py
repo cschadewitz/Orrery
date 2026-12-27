@@ -34,9 +34,20 @@ CONNECTIONS = ["connected", "offline", "reconnecting", "offline-empty", "revoked
 OTHER_TESTS = [
     "ScreenAuditTests/testConnectionStatesOnAttention()",
     "ScreenAuditTests/testNothingOffersToAct()",
+    # Commands (#476): the answer options, confirm sheets and outcome at both sizes.
+    "ScreenAuditTests/testAnswerOptionsStandard()",
+    "ScreenAuditTests/testAnswerOptionsLargest()",
+    "ScreenAuditTests/testAnswerConfirmStandard()",
+    "ScreenAuditTests/testAnswerConfirmLargest()",
+    "ScreenAuditTests/testAnswerOutcomeStandard()",
+    "ScreenAuditTests/testAnswerOutcomeLargest()",
+    "ScreenAuditTests/testCancelConfirmStandard()",
+    "ScreenAuditTests/testCancelConfirmLargest()",
+    "ScreenAuditTests/testViewOnlyPhonesSayHowToEnableCommands()",
     "FixtureBundleTests/testTheBundledFixturesDecode()",
     "FixtureBundleTests/testEveryConnectionFixtureMakesASnapshot()",
     "FixtureBundleTests/testEveryScreenHasADestination()",
+    "FixtureBundleTests/testTheBundledCommandFixturesDecode()",
 ]
 
 

@@ -134,6 +134,27 @@ it("admits a direct run without fabricating a Request or driving execution; retr
   expect(f.start).toHaveBeenCalledTimes(1);
 });
 
+it("records an admission's turn limit with the run (#2443), and a replay must state the same one", async () => {
+  vi.stubEnv("ORRERY_INCUBATING", "one-off-workflows");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  try {
+    const f = await fixture();
+    const command = { workflowId: "program", turnLimit: { max: 7 } };
+    const first = await f.service.admitRun(command, { idempotencyKey: "limited" }, f.authority);
+    expect(first).toMatchObject({ state: "resolved", result: { state: "accepted" } });
+    const [runId] = await f.orc.listRuns();
+    expect(await f.orc.turnLimitState(runId!)).toEqual({ max: 7, allowed: 7, used: 0, stopped: false });
+    expect(await f.service.admitRun(command, { idempotencyKey: "limited" }, f.authority)).toMatchObject({
+      replayed: true,
+    });
+    await expect(
+      f.service.admitRun({ ...command, turnLimit: { max: 8 } }, { idempotencyKey: "limited" }, f.authority),
+    ).rejects.toMatchObject({ message: "conflict" });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("isolated duplicate admissions retain one workspace and never repeat execution after acknowledgement loss", async () => {
   const f = await fixture(undefined, true);
   const command = {

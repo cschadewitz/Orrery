@@ -336,7 +336,10 @@ public enum ConnectionModel {
             FactRow("Workspace", session.context.workspaceId, machine: true),
             FactRow("Principal", session.context.principalId, machine: true),
             FactRow("Enrollment", session.context.enrollmentId, machine: true),
-            FactRow("Mode", data.mode == .readOnly ? "View only" : "View only in this build"),
+            FactRow(
+                "Commands",
+                data.capabilities.contains(MobileContract.commandsCapability) && data.policy?.mode == "commands"
+                    ? "Allowed by the owner" : "Off. View only"),
             FactRow("Protocol", "\(data.protocol.major).\(data.protocol.minor)", machine: true),
             FactRow("Schema", "\(session.schema.major).\(session.schema.minor)", machine: true),
             FactRow("Capabilities", data.capabilities.joined(separator: ", "), machine: true),

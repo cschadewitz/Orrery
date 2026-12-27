@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, lstat, open, realpath } from "node:fs/promises";
-import { delimiter, isAbsolute, join, win32 } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, win32 } from "node:path";
 import type { FirstRunAgentCheck } from "../../first-run-contract.js";
 import { CODEX_PINNED_IMAGES, pinnedCodexVersion } from "./codex-pins.js";
 /** Configured basename is a routing hint, never executable/artifact/source correspondence. */
@@ -164,6 +164,18 @@ export async function codexPin(
     clearTimeout(timer);
   }
 }
+/**
+ * The programs `file` can stand for on Windows: itself when it is an `.exe`, else the `.exe` of that
+ * name, else the one npm's `claude.cmd` beside it runs. The daemon's own rule is
+ * `windowsPrograms` in packages/agents/src/claude-sdk/launch.ts, which this app cannot import.
+ */
+function windowsClaudePrograms(file: string): string[] {
+  if (/\.exe$/i.test(file)) return [file];
+  const script = /\.(?:cmd|bat|ps1)$/i;
+  const npm = join(dirname(file), "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
+  const behind = basename(file).replace(script, "").toLowerCase() === "claude" ? [npm] : [];
+  return script.test(file) ? behind : [`${file}.exe`, ...behind];
+}
 export async function inspectLocalTool(
   agent: {
     id: string;
@@ -202,11 +214,7 @@ export async function inspectLocalTool(
       ...(pin ? { codexPin: pin } : {}),
     },
   });
-  // The SDK driver does not run on Windows at all (the daemon refuses it before any session),
-  // so nothing is looked for: finding `claude` there would suggest a route that cannot work.
-  if (agent.driver === "claude-agent-sdk" && (agent.platform ?? process.platform) === "win32")
-    return result("unsupported");
-  const candidates = isAbsolute(command)
+  const located = isAbsolute(command)
     ? [command]
     : command.includes("/") || command.includes("\\")
       ? []
@@ -215,6 +223,11 @@ export async function inspectLocalTool(
           .filter(isAbsolute)
           .slice(0, 64)
           .map((path) => join(path, command));
+  // The SDK driver starts only a program on Windows, as the daemon looks for it (#1803).
+  const candidates =
+    agent.driver === "claude-agent-sdk" && (agent.platform ?? process.platform) === "win32"
+      ? located.flatMap(windowsClaudePrograms)
+      : located;
   let state: FirstRunAgentCheck["state"] = "missing";
   for (const candidate of candidates) {
     try {

@@ -11,12 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunsRecoverResult } from "@orrery/protocol";
 import type { IntentEncryption, IntentScope } from "../src/main/admission-intents.js";
-import {
-  RecoveryIntentController,
-  RecoveryIntents,
-  recoveryTarget,
-  type RecoveryConnection,
-} from "../src/main/recovery-intents.js";
+import { RecoveryIntentController, RecoveryIntents, type RecoveryConnection } from "../src/main/recovery-intents.js";
+import { intentTarget } from "../src/main/intent-target.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -238,7 +234,7 @@ it("finds an SSH profile's intent after a tunnel reconnect, and not on another v
   const endpoint = { id: "prof-1", server, remotePort: 6722, pins: "pins-v1" };
   const via = (port: number, over: Partial<typeof endpoint> = {}) => ({
     ...f.scope,
-    target: recoveryTarget({ source: "saved", url: `http://127.0.0.1:${port}`, profile }, "/unused", {
+    target: intentTarget({ source: "saved", url: `http://127.0.0.1:${port}`, profile }, "/unused", {
       ...endpoint,
       ...over,
     }),
@@ -267,14 +263,14 @@ it("finds an SSH profile's intent after a tunnel reconnect, and not on another v
     await expect(f.controller().start("run-src", "cp-1")).rejects.toThrow(/another connection or principal/);
   }
   // A profile connection that has not verified its server has no scope at all.
-  expect(() =>
-    recoveryTarget({ source: "saved", url: "http://127.0.0.1:40001", profile }, "/unused", undefined),
-  ).toThrow(/not verified its server/);
-  // A plain URL target is still its endpoint, and a bundled daemon its store path.
-  expect(recoveryTarget({ source: "saved", url: "http://10.0.0.5:6722/" }, "/x", undefined)).toBe(
-    recoveryTarget({ source: "saved", url: "http://10.0.0.5:6722" }, "/x", undefined),
+  expect(() => intentTarget({ source: "saved", url: "http://127.0.0.1:40001", profile }, "/unused", undefined)).toThrow(
+    /not verified its server/,
   );
-  expect(recoveryTarget({ source: "bundled", url: "http://127.0.0.1:6722" }, "/work/orrery", undefined)).toBe(
+  // A plain URL target is still its endpoint, and a bundled daemon its store path.
+  expect(intentTarget({ source: "saved", url: "http://10.0.0.5:6722/" }, "/x", undefined)).toBe(
+    intentTarget({ source: "saved", url: "http://10.0.0.5:6722" }, "/x", undefined),
+  );
+  expect(intentTarget({ source: "bundled", url: "http://127.0.0.1:6722" }, "/work/orrery", undefined)).toBe(
     "bundled:/work/orrery",
   );
 });

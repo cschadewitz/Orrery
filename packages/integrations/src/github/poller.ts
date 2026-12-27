@@ -1,5 +1,5 @@
 /**
- * The intake poller (#451; feedback triggers #1852, incubating flag `feedback-triggers`): the
+ * The intake poller (#451; feedback triggers #1852, experimental flag `feedback-triggers`): the
  * daemon's worker that drives the reconciler (`reconciler.ts`) for every enrolled repository.
  * The daemon constructs it only with the flag on (`packages/cli/src/feedback-intake.ts`).
  *

@@ -50,6 +50,9 @@ public enum TransportFailure: Error, Sendable, Hashable {
     /// The body was refused by the strict reader before anything read it.
     case refused(MobileRefusal)
     case cancelled
+    /// `MOBILE_COMMAND_REFUSED` with one of `MOBILE_COMMAND_REFUSALS` (#476). A refusal whose
+    /// reason this build does not know stays a `server` failure.
+    case commandRefused(MobileCommandRefusal)
 }
 
 /// The daemon's error codes a phone branches on (`MOBILE_ERROR_RETRYABLE` and the transport's).
@@ -80,6 +83,7 @@ extension TransportFailure {
             refusal.reason == .tooLarge
                 ? ReadFailure(code: .tooLarge, retryable: false) : ReadFailure(code: .malformed, retryable: false)
         case .cancelled: ReadFailure(code: .unavailable, retryable: true)
+        case .commandRefused: ReadFailure(code: .unavailable, retryable: false)
         case .http(let status):
             switch status {
             case 401: ReadFailure(code: .revoked, retryable: false)
@@ -182,6 +186,11 @@ public struct RPCClient: Sendable {
             let code = error[member: "code"]?.stringValue
         else { return .failure(reply.status == 200 ? .malformedEnvelope : .http(status: reply.status)) }
         let retryable = error[member: "details"]?[member: "retryable"]?.boolValue ?? false
+        if code == MobileCommandContract.refusedCode, case .string(let word)? = error[member: "details"]?[member: "reason"],
+            let reason = MobileCommandRefusal.allCases.first(where: { $0.rawValue == word })
+        {
+            return .failure(.commandRefused(reason))
+        }
         return .failure(.server(code: code, retryable: retryable))
     }
 }

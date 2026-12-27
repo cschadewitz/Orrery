@@ -168,7 +168,7 @@ backend makes no durability promise (`durable: false`).
   caller must keep secrets out of them, and must enforce that before it enables writes.
 - **Errors:** an unknown journal reads as empty.
 
-### 9. Intake journal (`IntakeJournal`, incubating flag `feedback-triggers`)
+### 9. Intake journal (`IntakeJournal`, experimental flag `feedback-triggers`)
 
 What a feedback source observed at a provider (#450, #1852), on the durable inbox base below.
 Types in `packages/store/src/intake-journal.ts`; conformance in
@@ -207,7 +207,11 @@ Nothing writes it while the flag is off.
   binding, when the scan completed, and the pull requests it read in full with the head seen on
   each. A writer names the generation it read; another checkpoint written since is
   `RETRY_CONFLICT` (`checkpoint-moved`, or `key-conflict` for a race on the same generation), and
-  a replay of the stored one returns it. The writer writes one only after a complete scan.
+  a replay of the stored one returns it. The writer writes one only after a complete scan. When
+  the last checkpoint is the same binding's with the same pull requests at the same heads, nothing
+  is appended (the fence and the guard are still checked) and the last one is returned, its
+  `completedAt` unchanged: a quiet source polled every minute does not grow its log. So
+  `completedAt` is when that state was first read in full, not when the source was last scanned.
 - **Baseline:** one write-once record per binding (stream `baseline`, `writeBaseline`): the open
   pull requests whose feedback was journaled as `baseline` in full, and the highest pull request
   number of any state at enrollment. The writer writes it after those observations. The same
@@ -302,10 +306,10 @@ The record of every observe hook delivery (`packages/store/src/hook-journal.ts`;
 - **Retention:** records stay. `hooks.limits.retainDays` is not applied yet.
 - **Errors:** an unknown journal reads as empty.
 
-## Shared base: durable inbox (`DurableInbox`, incubating)
+## Shared base: durable inbox (`DurableInbox`, experimental)
 
 Not a seam of its own and not in `STORE_CONTRACT_VERSIONS`: a base that seams build on, and
-incubating, not a certified guard of anything by itself. The intake journal (#450) is built on
+experimental, not a certified guard of anything by itself. The intake journal (#450) is built on
 it, and peer mailboxes (#375) are meant to adopt it rather than add a second one. Types and
 backends are in `packages/store/src/durable-inbox.ts`;
 `packages/store/test/conformance/durable-inbox-conformance.ts` runs on memory, file and SQLite.
@@ -379,7 +383,7 @@ backends are in `packages/store/src/durable-inbox.ts`;
 - **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
   contract.
 
-## Built on the inbox: effect outbox (`EffectOutbox`, incubating flag `feedback-triggers`)
+## Built on the inbox: effect outbox (`EffectOutbox`, experimental flag `feedback-triggers`)
 
 The outbox of external writes for feedback-triggered workflows (#1852), shaped so the tracker
 outbox (#350) can reuse it instead of a second ledger. It is a wrapper over a `DurableInbox`, in

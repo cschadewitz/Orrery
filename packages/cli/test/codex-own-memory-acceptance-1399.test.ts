@@ -14,6 +14,8 @@
  * - with project memory off, the session starts as Codex is configured: its `config.toml`
  *   switches memories on here, and the summary reaches the model;
  * - with it on, the summary does not, over that `config.toml`; AGENTS.md still reaches the model;
+ * - in every case the adapter asks no model for a title; with the memories off, the session's own
+ *   request is the only one (with them on, Codex also asks a model to consolidate them);
  * - with `ownMemory: on`, the summary reaches the model, although memories ship off.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -28,6 +30,8 @@ import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.
 
 const ADAPTER = process.env["ORRERY_CODEX_ADAPTER"];
 const MEMORY_CANARY = "orrery-1399-remembered-3f9b";
+/** From the adapter's instructions to the model it asks for a title. */
+const TITLE_REQUEST = "generate a very short title";
 const INSTRUCTION_CANARY = "orrery-1399-instruction-a41c";
 
 describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory (#1399)", () => {
@@ -99,12 +103,17 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
     });
     try {
       await session.prompt(script());
+      // The adapter would ask a model for a title beside or after the turn, in a thread the switch
+      // does not reach; Orrery names the session so that it does not (#2507). Give it time to.
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
     } finally {
       await session.close();
     }
     const sent = model.requests.join("\n");
     expect(model.requests.length).toBeGreaterThan(0);
+    expect(sent).not.toContain(TITLE_REQUEST);
     return {
+      models: model.requests.map((body) => (JSON.parse(body) as { model: string }).model),
       record: session.ownMemory,
       remembered: sent.includes(MEMORY_CANARY),
       instructions: sent.includes(INSTRUCTION_CANARY),
@@ -123,13 +132,13 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
 
   it("with project memory off, starts Codex as configured: its memories on reach the model", async () => {
     await writeFile(join(codexHome, "config.toml"), "[features]\nmemories = true\n");
-    expect(await probe({ flag: false })).toEqual({ record: undefined, remembered: true, instructions: true });
+    expect(await probe({ flag: false })).toMatchObject({ record: undefined, remembered: true, instructions: true });
   });
 
   it("with project memory on, switches Codex's memories off over its config.toml and still reads AGENTS.md", async () => {
     await writeFile(join(codexHome, "config.toml"), "[features]\nmemories = true\n");
     const seen = await probe({ flag: true });
-    expect(seen).toMatchObject({ remembered: false, instructions: true });
+    expect(seen).toMatchObject({ models: ["gpt-5.5"], remembered: false, instructions: true });
     expect(seen.record).toMatchObject({
       asked: "off",
       switch: "codex-config",

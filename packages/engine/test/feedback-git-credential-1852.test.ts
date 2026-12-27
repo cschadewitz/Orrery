@@ -1,5 +1,5 @@
 /**
- * How the publish token reaches git (#1852, incubating flag `feedback-triggers`): only through the
+ * How the publish token reaches git (#1852, experimental flag `feedback-triggers`): only through the
  * one-shot credential helper, on a pipe of the one git process that contacts the remote, read at
  * the push once every check before it passed, and never in argv, the environment, a URL, git
  * config on disk, the outbox or git's returned output.

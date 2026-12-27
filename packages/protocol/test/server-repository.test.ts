@@ -3,8 +3,18 @@
  * home on this machine: every remote command runs here, in that home, exactly as ssh would run
  * its words, so real git does the bundling, fetching and cloning on both sides.
  */
+import { assertRemoteCommand } from "../src/remote-access.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -68,6 +78,8 @@ function server(options: { setUp?: boolean; fail?: (command: readonly string[]) 
   const commands: string[][] = [];
   const transport: CourierTransport = {
     exec: (command) => {
+      // As the tunnel does: a word it refuses never reaches a server.
+      assertRemoteCommand(command);
       commands.push([...command]);
       if (options.fail?.(command)) return Promise.resolve({ code: 1, stdout: "" });
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, env, encoding: "utf8" });
@@ -323,6 +335,13 @@ describe("hostRepositories", () => {
       baseBranch: "refs/heads/main",
       allowedRefs: ["refs/heads/feature", "refs/heads/main"],
     });
+
+    // Nor does a branch whose tip is there but is not a commit.
+    const checkout = `${host.root}/checkouts/app`;
+    const main = readFileSync(join(checkout, ".git/refs/heads/main"));
+    writeFileSync(join(checkout, ".git/refs/heads/main"), `${git(checkout, "rev-parse", "HEAD:README.md")}\n`);
+    expect((await hostRepositories(host.transport))[0]).not.toHaveProperty("workspace");
+    writeFileSync(join(checkout, ".git/refs/heads/main"), main);
 
     // A checkout on no branch of its own gives no workspace settings, with why.
     git(`${host.root}/checkouts/app`, "checkout", "-q", "--detach");

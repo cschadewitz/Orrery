@@ -26,6 +26,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { HookView } from "@orrery/protocol";
 import { SURFACES } from "../src/chrome/surfaces.js";
 import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
@@ -203,6 +204,39 @@ describe("every surface declares where it scrolls", () => {
     const root = document.querySelector<HTMLElement>(".orrery-attn-surface")!;
     expect(scrolls(root)).toBe(true);
     expect(resolved(root, "flex-grow")).toBe("1");
+  });
+});
+
+describe("Settings › Hooks", () => {
+  it("lies inside Settings' own bounded scroller, however many hooks there are (#1946)", async () => {
+    const hooks = Array.from({ length: 40 }, (_, i): HookView => ({
+      hookRef: `daemon/hook-${i}`,
+      hookId: `hook-${i}`,
+      scope: "daemon",
+      source: "daemon",
+      events: ["run.finished"],
+      handler: "command",
+      enabled: true,
+      counted: true,
+      trust: { state: "untrusted", reason: "untrusted" },
+    }));
+    fake.script({ "hooks.list": () => ({ ok: true, result: { hooks, asOf: INPUTS_AS_OF } }) });
+    const { methods = [] } = fake.connection;
+    fake.connect({
+      ...fake.connection,
+      methods: [...methods, "hooks.list", "hooks.trust", "hooks.revoke"],
+      versions: { app: "2.134", daemon: "2.134" },
+    });
+    renderChrome(h);
+    await goTo("Settings");
+    const last = await screen.findByRole("button", { name: "Review trust for hook-39" });
+
+    const around: HTMLElement[] = [];
+    for (let box = last.parentElement; box !== null && box !== pane(); box = box.parentElement) around.push(box);
+    const regions = around.filter(scrolls);
+    // One scroller, so the wheel never has two to choose from, and it is bounded up to the pane.
+    expect(regions.map((box) => box.className)).toEqual(["orrery-config__body"]);
+    for (const box of around.slice(around.indexOf(regions[0]!) + 1)) expect(bounded(box), box.className).toBe(true);
   });
 });
 

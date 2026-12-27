@@ -5,7 +5,7 @@
  * a build without the experimental `tailnet-hosts` flag refuses the remote instead of dialling the
  * typed host.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemoteDaemonSpecSchema } from "@orrery/core";
 import { delegationBinding, remoteProfile } from "../src/delegation/index.js";
 import { routeOf, sameRoute, tailnetDial, type Enrollment } from "../src/delegation/enrollment.js";
@@ -45,7 +45,17 @@ describe("a remote bound to a tailnet node", () => {
 
   it("dials through the node's resolver; an unbound remote dials its destination", () => {
     expect(tailnetDial(remoteProfile(remote({ tailnet: { node: "nBuild1" } }))).resolveHost).toBeTypeOf("function");
-    expect(tailnetDial(remoteProfile(remote()))).toEqual({});
+    expect(tailnetDial(remoteProfile(remote())).resolveHost).toBeUndefined();
+  });
+
+  it("knows whose login approval pages count, bound or not: a daemon refuses such a login at once", () => {
+    vi.stubEnv("ORRERY_TAILNET_LOGIN_ORIGIN", "https://headscale.example.org");
+    try {
+      for (const bound of [remote({ tailnet: { node: "nBuild1" } }), remote()])
+        expect(tailnetDial(remoteProfile(bound)).approvalOrigins).toEqual(["https://headscale.example.org"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("is part of the enrolled route: binding, or rebinding to another node, needs enrolling again", () => {

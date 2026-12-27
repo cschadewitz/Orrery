@@ -1381,7 +1381,7 @@ export const AgentSpecSchema = z
     driver: AgentDriverSchema.optional().describe(
       "How Orrery runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
         "claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK, " +
-        "on the daemon's own computer or, with only claude on the other machine, an SSH host; not on Windows (refused there before anything starts): " +
+        "on the daemon's own computer or, with only claude on the other machine, an SSH host (not from a Windows daemon): " +
         "bring your own Claude subscription or API key, one subscription per person; Orrery never signs you in, " +
         "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path. " +
         "codex-app-server (experimental) runs your installed Codex CLI as codex app-server, on the daemon's own computer only.",

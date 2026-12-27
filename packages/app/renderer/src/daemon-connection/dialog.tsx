@@ -91,6 +91,7 @@ export function ConnectionDialog({
             busy={busy}
             {...(intent === "add-machine" ? { startAddingMachine: true } : {})}
             connect={(id) => void connect({ profile: id })}
+            signInAgain={(id) => void connect({ profile: id, signInAgain: true })}
             close={close}
             epoch={target.epoch}
             {...(bridge.https && bridge.dockerMachines ? { addDockerMachine: () => setDocker(true) } : {})}

@@ -117,6 +117,20 @@ Rerun that shard by hand after one `pnpm run lint` has written its tsconfig:
 and take the largest size after a `Mark-Compact`. A package that outgrows the budget can be
 split further (its tests apart from its sources) before the heap or `SHARD_BYTES` is raised.
 
+## Retry pilot
+
+A self-hosted runner can opt in to one retry per failing test by setting `VITEST_RETRY=1` in its
+environment. It is a selector, not a Vitest setting: `vitest.config.ts` does not read it. Only the
+`Test with coverage` step of `ci.yml`, and only on a `pull_request` event, turns it into
+`--retry=1`; any value but `1` counts as 0. The retry acceptance and selected-files steps, pushes,
+the merge queue, manual runs and every other workflow run without retries, whichever runner
+they land on.
+
+When the retry was on, the next step (`tools/retry-report.js`) says how many tests failed and then
+passed: a warning on the run when there are any, the files in the job summary and the test names in
+the log. Failure messages are left out because an assertion can print anything. A report it cannot
+read is stated as unknown, not zero. The step never changes the job's result.
+
 ## Vitest file-order cache
 
 Vitest starts the longest test files first, from the per-file durations it cached on

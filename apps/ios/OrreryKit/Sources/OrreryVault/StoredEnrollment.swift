@@ -20,11 +20,16 @@ public struct StoredEnrollment: Sendable, Hashable, Codable {
     /// When the phone received this credential, in seconds since 1970 by its own clock. Renewal
     /// is due half way from here to `expiresAt`.
     public var receivedAt: Double
+    /// Whether this pairing registered a confirmation key (`confirmKey`, protocol 2.124), the
+    /// second key that signs commands. Absent in a credential stored before commands existed,
+    /// which reads as none: such a phone pairs again to send commands.
+    public var hasConfirmationKey: Bool?
 
     public init(
         origin: String, workspaceId: String, principalId: String, enrollmentId: String, credentialId: String,
-        token: String, policyRevision: String, expiresAt: String, receivedAt: Double
+        token: String, policyRevision: String, expiresAt: String, receivedAt: Double, hasConfirmationKey: Bool? = nil
     ) {
+        self.hasConfirmationKey = hasConfirmationKey
         self.origin = origin
         self.workspaceId = workspaceId
         self.principalId = principalId

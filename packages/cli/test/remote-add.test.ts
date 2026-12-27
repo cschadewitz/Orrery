@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   pinState,
@@ -15,6 +16,7 @@ import {
   type RemoteResult,
   type SshTunnelOptions,
 } from "@orrery/protocol/remote-access";
+import { fakeRelease, windowsCourierHost } from "../../protocol/test/courier-fakes.js";
 import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orrery/protocol/server-setup";
 import { remoteCommand, setupScripts } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
@@ -90,7 +92,15 @@ const READY: RemoteResult = {
 };
 
 /** A server presenting `key`, answering an inspection and a setup. */
-function fakeServer(opts: { key?: string; inspect?: RemoteResult; setup?: RemoteResult; windows?: true } = {}) {
+function fakeServer(
+  opts: {
+    key?: string;
+    inspect?: RemoteResult;
+    setup?: RemoteResult;
+    windows?: true;
+    courier?: ReturnType<typeof windowsCourierHost>;
+  } = {},
+) {
   const server = {
     key: opts.key ?? KEY,
     commands: [] as {
@@ -119,12 +129,14 @@ function fakeServer(opts: { key?: string; inspect?: RemoteResult; setup?: Remote
           throw new TunnelRefusal("host-key-changed");
         return "http://127.0.0.1:1";
       },
-      exec: async (command: readonly string[], timeout?: number, input?: string) => {
+      upload: async () => Promise.reject(new Error("no cp on Windows")),
+      exec: async (command: readonly string[], timeout?: number, input?: string | Readable) => {
         // Which system this is (`serverOs`): a Linux one, unless `windows`.
         if (command.join(" ") === "ver")
           return opts.windows
             ? { code: 0, stdout: "\r\nMicrosoft Windows [Version 10.0.26100.4349]\r\n", serverLines: [] }
             : { code: 127, stdout: "", serverLines: [] };
+        if (input !== undefined && typeof input !== "string") return opts.courier!.exec(command, timeout, input);
         server.commands.push({ command: [...command], input, options, timeout });
         // The Windows setup's options are the first line of its standard input.
         const inspecting = opts.windows
@@ -242,6 +254,52 @@ describe("orrery remote add (#881)", () => {
       ["powershell", WINDOWS_SETUP_TIMEOUT_MS],
     ]);
     expect(lines.at(-1)).toContain("Its daemon starts when LAB\\dev logs on, not at boot");
+  });
+
+  it("carries the signed Windows bundle to a Windows server, sets up offline from it, and removes it (#1812)", async () => {
+    const root = "C:\\Users\\dev\\AppData\\Local\\orrery-server";
+    const courier = windowsCourierHost();
+    const { server, make } = fakeServer({
+      windows: true,
+      courier,
+      inspect: {
+        code: 0,
+        serverLines: [],
+        stdout: line({ inspected: true, account: "LAB\\dev", root, current: null }),
+      },
+      setup: {
+        code: 0,
+        serverLines: [],
+        stdout: line({
+          done: true,
+          account: "LAB\\dev",
+          root,
+          command: `${root}\\orrery.cmd`,
+          version: "0.9.0",
+          port: 6722,
+          start: "boot",
+        }),
+      },
+    });
+    const release = fakeRelease("0.9.0", "windows");
+    const deps = {
+      tunnel: make,
+      scripts: scripts(),
+      version: "0.9.0",
+      tailnet: { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } },
+      courierFetch: release.internet().get,
+      cacheDir: join(config, "courier"),
+    };
+    const first = ctx(["add", "dev@lab"], { "push-bundle": true });
+    expect(await remoteCommand(first.context, deps)).toBe(3);
+    expect(courier.commands).toEqual([]);
+    const { context } = ctx(["add", "dev@lab"], { "push-bundle": true, confirm: codeOf(first.errs) });
+    expect(await release.withPins(() => remoteCommand(context, deps))).toBe(0);
+    const bundle = /;Bundle='([^']+)';OfflineBundle=\$true\}/.exec(server.commands.at(-1)!.input!.split("\n")[0]!)![1]!;
+    expect(bundle.startsWith(`${courier.home}\\orrery-courier\\`)).toBe(true);
+    // All five files were sent there, and the directory is gone once the setup has run.
+    expect(courier.programs.filter((program) => program.includes("FileStream"))).toHaveLength(5);
+    expect(courier.directories.size).toBe(0);
   });
 
   it("runs a Linux setup with the Linux budget, and says nothing of a logon start", async () => {

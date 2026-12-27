@@ -24,7 +24,7 @@ import {
   type HostSetupStep,
 } from "@orrery/protocol/host-setup";
 import type { ConnectionProfile } from "@orrery/protocol/remote-access";
-import { launcherCommand } from "@orrery/protocol/server-setup";
+import { serverRootCommand } from "@orrery/protocol/server-host";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 import { enrollConfiguredRemote } from "./remote-enroll.js";
@@ -233,20 +233,28 @@ async function joinWorkspace(
       `${(error as Error).message}. This workspace was set up by the desktop app, so only its own daemon may change it: add the machine from the app's Machines surface.`,
     );
   }
-  const serverCommand = launcherCommand(journal.binding.root);
+  const serverCommand = serverRootCommand(journal.binding.root);
   const host = profile.tailnet?.name ?? profile.destination.slice(profile.destination.lastIndexOf("@") + 1);
+  // A Windows account is `DOMAIN\user`; ssh signs in as the user part, or as the person named it.
+  const at = profile.destination.lastIndexOf("@");
+  const account = journal.binding.account;
+  const login = !account.includes("\\")
+    ? account
+    : at < 0
+      ? account.slice(account.lastIndexOf("\\") + 1)
+      : profile.destination.slice(0, at);
   const taken = new Set(config.remotes.map((remote) => remote.id));
   // An id chosen on an earlier run, or by the person, is kept; otherwise one from the host name.
   const existing = config.remotes.find(
     (remote) =>
-      remote.destination === `${journal.binding.account}@${host}` &&
+      remote.destination === `${login}@${host}` &&
       (remote.tailnet === undefined || remote.tailnet.node === profile.tailnet?.node),
   );
   const id = journal.remoteId ?? plan.remoteId ?? existing?.id ?? remoteIdFor(host, taken);
   const remote: RemoteDaemonSpec = {
     id,
     name: host,
-    destination: `${journal.binding.account}@${host}`,
+    destination: `${login}@${host}`,
     ...(profile.sshPort ? { sshPort: profile.sshPort } : {}),
     ...(profile.identityFile ? { identityFile: profile.identityFile } : {}),
     ...(profile.remotePort !== 6722 ? { remotePort: profile.remotePort } : {}),

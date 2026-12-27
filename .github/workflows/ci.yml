@@ -359,10 +359,26 @@ jobs:
 
       - name: Test with coverage
         if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
+        id: full-suite
+        # A runner opts in to one retry per failing test with VITEST_RETRY=1 in its environment
+        # (docs/ci-runners.md, "Retry pilot"). Only this step on a pull request honors it, and only
+        # the value 1: pushes, the merge queue, manual runs and every other Vitest run get none.
         # Explicit `run` forwards reporter flags to Vitest through pnpm.
-        run: pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
+        run: |
+          retry=0
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && "${VITEST_RETRY:-}" == "1" ]]; then retry=1; fi
+          echo "retry=$retry" >> "$GITHUB_OUTPUT"
+          echo "Vitest retry limit: $retry"
+          pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
+        shell: bash
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
+
+      # A green job alone would hide a test the retry rescued. Advisory; it cannot change the verdict.
+      - name: Report tests rescued by a retry
+        if: ${{ !cancelled() && steps.full-suite.outputs.retry == '1' }}
+        continue-on-error: true
+        run: node tools/retry-report.js "$RUNNER_TEMP/full-suite.json"
 
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.

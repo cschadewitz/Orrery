@@ -1,5 +1,5 @@
 /**
- * The execution profile check `orrery triggers enroll` runs (#449; incubating flag
+ * The execution profile check `orrery triggers enroll` runs (#449; experimental flag
  * `feedback-triggers`, #1852), against this workspace's config: `checkFeedbackProfile` over the
  * configured agent, workflow, workspace and the agent's effective permission policy (config,
  * every sidecar, defaults).

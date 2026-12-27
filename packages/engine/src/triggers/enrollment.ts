@@ -1,5 +1,5 @@
 /**
- * Repository enrollment for feedback triggers (#449; incubating flag `feedback-triggers`,
+ * Repository enrollment for feedback triggers (#449; experimental flag `feedback-triggers`,
  * #1852): the one deliberate step after which the daemon may act on a repository's reviews
  * unattended. Design: docs/feedback-triggers.md, "Enrollment".
  *

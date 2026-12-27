@@ -120,6 +120,17 @@ function container(name, ...args) {
   return containerOf(image, name, ...args);
 }
 
+/**
+ * `auth list` in container ID without the daemon's own local credentials: every start revokes the
+ * last one and issues another (packages/daemon/src/auth/bootstrap.ts), upgrade or not.
+ */
+function issuedCredentials(id) {
+  return docker("exec", id, "orrery", "auth", "list")
+    .split("\n")
+    .filter((line) => !/^\S+ local-owner .* label=local client bootstrap$/.test(line))
+    .join("\n");
+}
+
 /** A detached, named container of REF (another image than the one under test, for `upgrade`). */
 function containerOf(ref, name, ...args) {
   const id = `${prefix}-${name}`;
@@ -279,14 +290,18 @@ const CHECKS = {
       await sleep(250);
     }
     assert(last === "", `orphan ${pid} was not reaped within 15s: ${last.replace(/\n/g, " ")}`);
-    const zombies = docker(
-      "exec",
-      id,
-      "sh",
-      "-c",
-      "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true",
-    );
-    assert(zombies === "", `zombie processes remain: ${zombies}`);
+    // Every exited process is a zombie for the moment before its parent waits for it, and the health
+    // probe exits on a timer, so one look can catch one that is about to go. A process nobody reaps
+    // is there at every look: one empty look within the deadline proves there is none.
+    const zombies = () =>
+      docker("exec", id, "sh", "-c", "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true");
+    const settled = Date.now() + 15_000;
+    let remaining = zombies();
+    while (remaining !== "" && Date.now() < settled) {
+      await sleep(250);
+      remaining = zombies();
+    }
+    assert(remaining === "", `zombie processes remain after 15s: ${remaining.replace(/\n/g, " ")}`);
     return `demo ran; orphan ${pid} adopted by tini and reaped`;
   },
 
@@ -584,13 +599,15 @@ const CHECKS = {
         " && mkdir -p ~/.codex && printf 'signed in before the upgrade\\n' > ~/.codex/auth.json",
     );
     const runs = docker("exec", old, "orrery", "runs");
-    const credentials = docker("exec", old, "orrery", "auth", "list");
+    const credentials = issuedCredentials(old);
+    assert(credentials.includes(" smoke-upgrade "), `auth list does not name the issued credential: ${credentials}`);
     docker("stop", "-t", "30", old);
 
     const id = container("upgrade-new", ...volumes);
     await waitHealthy(id, 60);
     // Compared before the credential is used, which may record when it was last used.
-    assert(docker("exec", id, "orrery", "auth", "list") === credentials, "the credentials changed");
+    const kept = issuedCredentials(id);
+    assert(kept === credentials, `the credentials changed:\n${credentials}\nafter the upgrade:\n${kept}`);
     const cli = attempt(
       "exec",
       "-w",

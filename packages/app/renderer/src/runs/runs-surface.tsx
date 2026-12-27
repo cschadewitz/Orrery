@@ -36,7 +36,7 @@
  *   its usage is what the run's agents reported, as their estimate (#1820), and the host load it
  *   cannot measure per run says "unavailable".
  * - **Triggers sit beside the board (#1852).** Against a daemon that offers `triggers.list` and
- *   `triggers.get` (incubating flag `feedback-triggers`), **Triggers** takes the left column
+ *   `triggers.get` (experimental flag `feedback-triggers`), **Triggers** takes the left column
  *   too: each enrolled repository, its lanes and batches, and pause and resume. A batch's run
  *   opens in the tree. Where the daemon does not offer them the button is not there.
  * - **History is paged (#340).** The tree holds the pages read so far, newest first; the count

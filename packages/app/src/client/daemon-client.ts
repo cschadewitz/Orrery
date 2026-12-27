@@ -89,6 +89,7 @@ import {
   DEVICES_PAIR_CONFIRM_METHOD,
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DeviceResultSchema,
   DevicesListResultSchema,
   DevicesPairBeginResultSchema,
@@ -103,6 +104,8 @@ import {
   type DevicesRenameResult,
   type DevicesRevokeParams,
   type DevicesRevokeResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
 } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
@@ -190,6 +193,7 @@ import {
 import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
+  takesHostReader,
   type HostResourceSnapshot,
   type OperatorHostResourcesParams,
 } from "@orrery/protocol";
@@ -231,6 +235,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PermissionsSaveJudgedRuleResultSchema,
   JUDGE_STATUS_METHOD,
+  judgePlatformKnown,
   JudgeStatusResultSchema,
   type JudgeStatusResult,
   DECISIONS_DECIDE_METHOD,
@@ -1064,9 +1069,14 @@ export class DaemonClient {
     return this.call(PERMISSIONS_SAVE_JUDGED_RULE_METHOD, params, PermissionsSaveJudgedRuleResultSchema);
   }
 
-  /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
-  judgeStatus(): Promise<JudgeStatusResult> {
-    return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  /**
+   * Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. A daemon
+   * from 2.170 on is told which protocol this app reads; an earlier one refuses that parameter.
+   */
+  async judgeStatus(): Promise<JudgeStatusResult> {
+    const { protocol } = await this.hello("orrery-app/judge-status");
+    const params = judgePlatformKnown(protocol) ? { protocol: PROTOCOL_VERSION } : {};
+    return this.call(JUDGE_STATUS_METHOD, params, JudgeStatusResultSchema);
   }
 
   /**
@@ -1095,6 +1105,17 @@ export class DaemonClient {
   /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
   devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
     return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
+   * it answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or
+   * passcode. The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
+   * its place.
+   */
+  devicesSetMode(params: DevicesSetModeParams): Promise<DevicesSetModeResult> {
+    return this.call(DEVICES_SET_MODE_METHOD, params, DeviceResultSchema);
   }
 
   /**
@@ -1186,9 +1207,15 @@ export class DaemonClient {
   /**
    * An advisory snapshot of the daemon's own machine (#490, #492): CPU, memory, swap and disk
    * headroom. Answered only to a credential that holds `host.telemetry.read`; a daemon refuses a
-   * second read within five seconds of the last one, which is an error here, not a reading.
+   * second read within five seconds of the last one, which is an error here, not a reading. A
+   * daemon whose `hello` lists the method in `hostReadingMethods` is told which protocol this app
+   * reads, so a Windows or macOS one sends its CPU and memory (#1819); any other refuses that parameter.
    */
-  operatorHostResources(params: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+  async operatorHostResources({ target }: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+    const hello = await this.hello("orrery-app/host-resources");
+    const params = takesHostReader(hello, OPERATOR_HOST_RESOURCES_METHOD)
+      ? { target, protocol: PROTOCOL_VERSION }
+      : { target };
     return this.call(OPERATOR_HOST_RESOURCES_METHOD, params, OperatorHostResourcesResultSchema);
   }
 

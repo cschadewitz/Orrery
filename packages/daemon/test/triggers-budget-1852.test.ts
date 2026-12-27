@@ -23,7 +23,7 @@ import { emptyFixture } from "./fixture.js";
 import { AT, batch, binding, dispatch, lane, sha } from "./triggers-fixture.js";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();

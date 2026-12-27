@@ -18,6 +18,7 @@ import {
   validateWorkflow,
   workflowHooks,
   validateWorkflowInputs,
+  type OneOffCheckContext,
   type OrreryConfig,
   type PromptTemplate,
   type WorkflowDefinition,
@@ -36,7 +37,7 @@ export interface LaunchSelection {
 }
 export type BoundLaunchOptions = Omit<
   StartRunOptions,
-  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline"
+  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline" | "unrecorded"
 >;
 export interface CapturedLaunch {
   readonly requestAdmissionCorrelation: true;
@@ -198,15 +199,18 @@ export class ConfigurationGenerations {
    * What a workflow draft is validated against (#180): the active generation's templates,
    * workflows and agents, and the node executors that validate custom node types - the same
    * checks `prepare` runs before a generation is activated, so a draft that validates clean
-   * here is one publication will accept.
+   * here is one publication will accept. A one-off workflow (#2442) is checked with it too, and
+   * needs the published workflows themselves.
    */
-  validationContext(): NonNullable<Parameters<typeof validateWorkflow>[1]> {
-    const material = this.current;
+  validationContext(
+    material: GenerationMaterial = this.current,
+  ): NonNullable<Parameters<typeof validateWorkflow>[1]> & OneOffCheckContext {
     const custom = this.options.validateCustomNode;
     const executors = material.executors;
     return {
       hasTemplate: (id) => material.templates.has(id),
       hasWorkflow: (id) => material.workflows.has(id),
+      workflow: (id) => (material.workflows.has(id) ? material.workflows.get(id) : undefined),
       hasAgent: (selector) => material.agents.canResolve(selector),
       checkCapabilities: capabilityChecker(material.agents),
       checkCollaboration: collaborationChecker(material.snapshot.config.collaboration),
@@ -375,20 +379,42 @@ export class ConfigurationGenerations {
     );
   };
 
+  /**
+   * Capture a launch of a workflow Orrery itself writes and no configuration lists (#2472), from the
+   * configuration in use. Nothing is recorded, so this launch only checks: record the definition in
+   * the workflow-version store, then start it by its identity with `restoreDirectLaunch`.
+   */
+  async captureUnlisted(write: (material: GenerationMaterial) => WorkflowDefinition): Promise<{
+    definition: WorkflowDefinition;
+    launch: Pick<CapturedLaunch, "generationId" | "workflow" | "validateStartRun">;
+  }> {
+    const material = this.current; // Capture before the first await.
+    const definition = write(material);
+    const launch = await this.captureMaterial(
+      { purpose: "workflow", workflowId: definition.id, workflowVersion: definition.version },
+      material,
+      undefined,
+      definition,
+    );
+    return { definition, launch };
+  }
+
   private async captureMaterial(
     selection: LaunchSelection,
     material: GenerationMaterial,
     recordedRequestId?: string,
+    unrecorded?: WorkflowDefinition,
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> {
     const id =
       selection.workflowId ?? (selection.purpose === "request" ? material.snapshot.config.program.workflow : undefined);
     if (!id) throw new OrreryError("WORKFLOW_NOT_FOUND", "workflow launch requires a workflow id");
     const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
     const definition =
-      selection.workflowVersion === undefined
+      unrecorded ??
+      (selection.workflowVersion === undefined
         ? live
         : ((await this.options.workflows.get(id, selection.workflowVersion)) ??
-          (live?.version === selection.workflowVersion ? live : undefined));
+          (live?.version === selection.workflowVersion ? live : undefined)));
     if (!definition) throw new OrreryError("WORKFLOW_VERSION_NOT_FOUND", "selected workflow version is unavailable");
     if (selection.workflowVersion === undefined) {
       const kept = await this.options.workflows.get(definition.id, definition.version);
@@ -415,9 +441,13 @@ export class ConfigurationGenerations {
         origin,
         coordinator,
         collaboration,
+        evalTrial,
+        oneOff,
+        turnLimit,
         gitRef,
         gitRefObject,
         allowedGitRef,
+        baseCommit,
         sensitiveVars,
         protectedValues,
       } = options;
@@ -454,6 +484,7 @@ export class ConfigurationGenerations {
         workflowId: workflow.id,
         workflowVersion: workflow.version,
         expectedWorkflowRevision: workflow.revision,
+        ...(unrecorded ? { unrecorded } : {}),
         ...(actor ? { actor } : {}),
         ...(vars ? { vars: structuredClone(vars) } : {}),
         ...(vars && vars !== options.vars && !Object.hasOwn(options.vars ?? {}, "itemWorkflow")
@@ -471,11 +502,15 @@ export class ConfigurationGenerations {
         ...(origin ? { origin: structuredClone(origin) } : {}),
         ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
         ...(collaboration ? { collaboration: structuredClone(collaboration) } : {}),
+        ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(oneOff ? { oneOff: { ...oneOff } } : {}),
+        ...(turnLimit ? { turnLimit: { ...turnLimit } } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined
           ? { allowedGitRef: { ref: allowedGitRef.ref, object: allowedGitRef.object } }
           : {}),
+        ...(baseCommit !== undefined ? { baseCommit } : {}),
         ...(sensitiveVars?.length ? { sensitiveVars: [...sensitiveVars] } : {}),
         ...(protectedValues?.length ? { protectedValues: [...protectedValues] } : {}),
       };

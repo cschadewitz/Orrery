@@ -65,7 +65,8 @@ import { resolveOwnedFsTarget } from "../owned-fs-gate.js";
 import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "../owned-fs-io.js";
 import { protectedPathFor, type PermissionRuleRecord, type ProtectedPaths } from "../permissions.js";
 import type { TurnDeliverable } from "../session.js";
-import type { LocalMcpServer } from "../mcp-relay.js";
+import { callLocalMcpTool, type LocalMcpServer } from "../mcp-relay.js";
+import { MEMORY_TOOL_POLICY_REFUSALS } from "../memory-tools-in-process.js";
 import { boundedPeerSignal } from "../peer-tool-policy.js";
 
 /** The in-process server's name: Claude's tools from it are `mcp__orrery__<tool>`. */
@@ -148,6 +149,24 @@ export interface OrreryPeerToolsOptions {
   authorize: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
 }
 
+/**
+ * Orrery's project memory tools on this route (#1815): the engine's `orrery-memory` server
+ * (`inProcessMemoryServer`), answered on the in-process `orrery` server as `mcp__orrery__memory_search`, ….
+ * Always in Claude's tool list, never deferred behind its ToolSearch, as on the ACP route.
+ */
+export interface OrreryMemoryToolsOptions {
+  server: LocalMcpServer;
+  liveTurn: () => { id: string; signal: AbortSignal } | undefined;
+  /** Orrery's policy for this call (`authorizeMemoryTool`): a refusal's text, or undefined to run it. */
+  authorize: (
+    tool: string,
+    args: unknown,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
+  logger: Logger;
+}
+
 /** What the permission bridge decided for one read (`authorizeRead`). */
 export interface OrreryReadAuthorization {
   /** The live turn it was authorized in. */
@@ -202,6 +221,9 @@ export interface OrreryReadOptions {
 
 /** Claude's tool-use key in an MCP request's `_meta`. */
 const TOOL_USE_META = "claudecode/toolUseId";
+
+/** Keeps a tool in Claude's list from the start, never behind its ToolSearch (the SDK's `alwaysLoad`). */
+const ALWAYS_LOAD_META = "anthropic/alwaysLoad";
 
 const READ_INPUT_SCHEMA = {
   type: "object",
@@ -270,11 +292,13 @@ export function claudeSdkOrreryServer(o: {
   read?: OrreryReadOptions | undefined;
   step?: OrreryStepToolsOptions | undefined;
   peers?: OrreryPeerToolsOptions | undefined;
+  memory?: OrreryMemoryToolsOptions | undefined;
 }): McpSdkServerConfigWithInstance {
   const instance = new McpServer({ name: ORRERY_SDK_SERVER, version: "1" }, { capabilities: { tools: {} } });
   const read = o.read ? orreryRead(o.read) : undefined;
   const step = o.step;
   const peers = o.peers;
+  const memory = o.memory;
   instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: [
       ...(read
@@ -312,6 +336,14 @@ export function claudeSdkOrreryServer(o: {
       ...(peers
         ? peers.server.tools.map((tool) => ({ ...tool, inputSchema: tool.inputSchema as { type: "object" } }))
         : []),
+      // The project memory tools (#1815) the owner opted in to: `mcp__orrery__memory_search`, …
+      ...(memory
+        ? memory.server.tools.map((tool) => ({
+            ...tool,
+            inputSchema: tool.inputSchema as { type: "object" },
+            _meta: { [ALWAYS_LOAD_META]: true },
+          }))
+        : []),
     ],
   }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
@@ -340,6 +372,23 @@ export function claudeSdkOrreryServer(o: {
         // Claude's own tool use id: a repeated delivery of one call derives the same send key.
         ...(toolUseId ? { toolCallId: toolUseId } : {}),
       });
+      return { content: answer.content, ...(answer.isError ? { isError: true } : {}) };
+    }
+    if (memory && memory.server.tools.some((tool) => tool.name === name)) {
+      const args = request.params.arguments ?? {};
+      const turn = memory.liveTurn();
+      // Decided, and recorded on the step, as on the ACP relay; outside a live turn it is refused.
+      const refused = await memory.authorize(name, args, toolUseId, extra.signal);
+      if (refused !== undefined) return refusal(refused);
+      // The turn it was asked in, never a later one; the server's deadline runs from here.
+      if (!turn || memory.liveTurn()?.id !== turn.id) return refusal(MEMORY_TOOL_POLICY_REFUSALS["no-turn"]);
+      const answer = await callLocalMcpTool(
+        memory.server,
+        name,
+        args,
+        boundedPeerSignal(AbortSignal.any([extra.signal, turn.signal]), memory.server),
+        { turnId: turn.id, toolCallId: toolUseId, logger: memory.logger },
+      );
       return { content: answer.content, ...(answer.isError ? { isError: true } : {}) };
     }
     return refusal(`Orrery has no tool named ${JSON.stringify(String(name).slice(0, 64))}.`);

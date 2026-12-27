@@ -1,5 +1,5 @@
 /**
- * The feedback batcher (#452; incubating flag `feedback-triggers`, #1852): moves accepted intake
+ * The feedback batcher (#452; experimental flag `feedback-triggers`, #1852): moves accepted intake
  * observations into their pull request's lane, and seals a lane's pending events into one
  * immutable batch when the debounce says so and every quota allows it. Design:
  * docs/feedback-triggers.md, "Lane and batch".

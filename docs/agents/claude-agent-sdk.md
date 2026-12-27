@@ -33,8 +33,8 @@ see and decide more of what Claude does (#1153 lists what each slice adds). Orre
 then runs the session through the SDK (#1120), and decides every tool call Claude makes with the
 agent's permission rules (#1122): see [What a session may do](#what-a-session-may-do). It runs
 on the daemon's own computer or, with only `claude` on the other machine, an SSH host (see
-[On an SSH host](#on-an-ssh-host)). It does not run on Windows, which is refused before
-anything starts, so use the ACP route there.
+[On an SSH host](#on-an-ssh-host)). It also runs on Windows, with the limits in
+[On Windows](#on-windows).
 
 ## 1. Install Claude Code and sign in yourself
 
@@ -163,8 +163,7 @@ Leave `driver` out and the agent runs over ACP exactly as before.
 
 **From first-run setup.** The app's setup review asks which Claude agent the new configuration
 gets: Claude through ACP (`claude-agent-acp`, selected first), Claude through the Claude Agent
-SDK (experimental), or none yet. It offers the SDK driver only when it finds `claude` on `PATH`,
-on a computer the driver runs on (not Windows). Finding it runs nothing: no version, handshake or
+SDK (experimental), or none yet. It offers the SDK driver only when it finds `claude` on `PATH`. Finding it runs nothing: no version, handshake or
 sign-in check happens during setup, and setup offers no sign-in. A `claude` that is not signed in
 is refused when a session opens, with "run `claude auth login`" (#1131). The pick writes the
 agent `claude`, with `command: claude-agent-acp` or with `driver: claude-agent-sdk` and no
@@ -311,7 +310,7 @@ Verified pairs, Linux x64 only for now:
 
 | Claude Agent SDK | Claude Code | Image (`@anthropic-ai/claude-code-linux-x64`, `claude`) |
 | --- | --- | --- |
-| 0.3.346 | 2.1.346 | `sha256:b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06` |
+| 0.3.357 | 2.1.357 | `sha256:13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62` |
 
 - **With `nativeToolHook: experimental`** an unverified Claude Code (another version, another
   build of the same version, a wrapper, another platform) is refused before the session is
@@ -352,9 +351,29 @@ A process that leaves the group on purpose (for example with `setsid`) is not co
 kill. On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
 and what runs on the remote machine is stopped there as described above.
 
-**Linux and macOS only for now.** On Windows the session is refused before anything starts:
-Orrery cannot yet stop the whole process tree there when a session needs it. Leave `driver` out
-to run Claude over ACP.
+### On Windows
+
+A Windows daemon runs Claude through the SDK on its own computer (#1803). What differs there:
+
+- **Which `claude`.** Orrery starts a program, never a script. With `command` left out it takes
+  `claude.exe` from `PATH`, or, for an npm install, the `claude.exe` that `claude.cmd` runs. If it
+  finds only a script it says so: set `command` to the full path of your `claude.exe`. The daemon
+  must run as the Windows user who ran `claude auth login`.
+- **What a stop reaches.** Windows has no process groups and no SIGTERM. Orrery ends Claude's
+  input and waits 5 seconds, then ends Claude Code's own process at once. That is also all it
+  stops in the cases listed above, so what Claude started can keep running after a failed or stuck
+  session too. If the daemon crashes or is killed, Windows normally ends Claude Code with it, but this is
+  not guaranteed: a Claude Code process can remain, and so can what Claude started. Look for
+  them in Task Manager after a crash.
+- **File paths.** A file tool's path must be a plain one: with its drive letter (`C:\repo\a.txt`),
+  relative to the workspace, or on a network share the workspace is on. Orrery refuses other
+  spellings (`/c/repo/a.txt`, `\\?\C:\…`, a name that ends in a dot, a `:stream`), because its
+  rules and protected paths would be compared with a different file. Claude is told to use the
+  full path.
+- **Not available.** `claudeCode.sandbox`, and with it the hosts a judge or person can allow for a
+  sandboxed command; `nativeToolHook: experimental`, because no Windows Claude Code is verified
+  yet; and an agent on an SSH host. Each is refused. Tool-call diagnostics
+  (`diagnostics.toolCalls: keep`) record nothing, as for every agent on Windows.
 
 Orrery starts Claude with a fixed setup:
 
@@ -530,7 +549,8 @@ A spare is only ever given to a session with exactly the same setup: the same ag
 Code executable and version, environment, settings sources, sandbox and Orrery settings. When the
 agent's setup changes, its old spares are closed. A session never takes a spare, and starts its
 own Claude Code as before, when it resumes an earlier session, runs on an SSH host, is a
-typed step (`output`, whose schema Claude Code takes only at start), keeps file checkpoints
+typed step (`output`, whose schema Claude Code takes only at start), is offered project memory's tools
+(`memory.search` or `memory.marks`, also start-only), keeps file checkpoints
 (`fileCheckpoints: on`, also start-only), has turn or budget caps (`maxTurns`,
 `maxBudgetUsd` or a step's `limits`, also start-only), has MCP
 servers, was delivered secrets, or loads the `project` or `local` settings sources (the
@@ -906,6 +926,11 @@ session does. Claude's use of them is not asked about, and they answer only in a
   `pending`, `in_progress` or `completed`, and an optional `priority`), as Claude Code's own
   `TodoWrite` does.
 
+With project memory on and the owner's opt-in (`memory.search`, `memory.marks`), the same server also
+offers `memory_search`, `memory_mark` and `memory_propose` (#1815). Orrery's policy decides each call as
+`orrery-memory: <tool>`. A session with them always starts cold, and one with role subagents goes
+without them; see [Project memory](../PROJECT-MEMORY.md#searching-mid-turn).
+
 Because Orrery serves its tools under the name `orrery`, an agent's own MCP server may not be named
 `orrery` on this route; such a config is refused before the session starts.
 
@@ -936,8 +961,13 @@ A person's message that starts with `/` is sent after a short lead-in, so Claude
 as a slash command. With either setting off, or on an SSH host, the coordinator refuses the agent
 before anything starts.
 
-This has been checked against a stand-in for Claude Code only. Until it is proven against an
-installed Claude Code, treat the route as experimental, not as a qualified coordinator host.
+Claude Code loads some plugins of its own whatever its settings say. Orrery switches off the ones it
+knows, so a new Claude Code release that adds one is refused until Orrery knows it too.
+
+The coordinator's session has been checked against a stand-in for Claude Code only. A tool-only
+session with no servers at all has also been run on an installed Claude Code
+([Asking an agent one question](../ask-agent.md)); that does not cover the coordinator's own tools.
+Treat the route as experimental, not as a qualified coordinator host.
 
 ### Orrery's read (`claudeCode.read: orrery`)
 

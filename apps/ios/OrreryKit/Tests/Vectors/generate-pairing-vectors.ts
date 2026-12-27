@@ -3,8 +3,9 @@
  * daemon's own TypeScript, so the Swift tests (OrreryVaultTests, OrreryPairingTests) prove the
  * phone builds the same bytes without running any crypto on Linux.
  *
- * Needs `devices.ts` (protocol 2.120, #472) and `mobile.ts` with `mobileRenewProofMessage`
- * (protocol 2.122) in packages/protocol/src, and the daemon's `auth/devices.ts`. From the
+ * Needs `devices.ts` (protocol 2.120, #472; `confirmKey` in the claim's proof as of 2.124) and
+ * `mobile.ts` with `mobileRenewProofMessage` (protocol 2.122) and `mobileCommandSigningMessage`
+ * (protocol 2.124, #476) in packages/protocol/src, and the daemon's `auth/devices.ts`. From the
  * repository root, after `pnpm install --frozen-lockfile`:
  *
  *     pnpm exec tsx apps/ios/OrreryKit/Tests/Vectors/generate-pairing-vectors.ts
@@ -22,7 +23,7 @@ import {
   pairingDeliveryProofMessage,
   pairingProofMessage,
 } from "../../../../../packages/protocol/src/devices.js";
-import { mobileRenewProofMessage } from "../../../../../packages/protocol/src/mobile.js";
+import { mobileCommandSigningMessage, mobileRenewProofMessage } from "../../../../../packages/protocol/src/mobile.js";
 import { deviceKeyFingerprint, pairingCode, parseDeviceKey } from "../../../../../packages/daemon/src/auth/devices.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,12 +53,15 @@ for (let i = 0; i < 6; i++) {
 }
 
 const device = key();
-const signed = (message: string) => {
-  const signature = sign("sha256", Buffer.from(message, "utf8"), { key: device.privateKey, dsaEncoding: "der" });
-  if (!verify("sha256", Buffer.from(message, "utf8"), { key: device.publicKey, dsaEncoding: "der" }, signature))
+// The confirmation key (#476): a second key, which signs commands only.
+const confirm = key();
+const signedBy = (holder: ReturnType<typeof key>, message: string) => {
+  const signature = sign("sha256", Buffer.from(message, "utf8"), { key: holder.privateKey, dsaEncoding: "der" });
+  if (!verify("sha256", Buffer.from(message, "utf8"), { key: holder.publicKey, dsaEncoding: "der" }, signature))
     throw new Error("signature does not verify");
   return signature.toString("base64");
 };
+const signed = (message: string) => signedBy(device, message);
 const claim = {
   pairingId: "pair_0123456789abcdef",
   workspaceId: "ws-7f3a",
@@ -75,8 +79,32 @@ const renewal = {
   credentialId: "cred_42",
   nonce: "UmVuZXdOb25jZV8wMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1",
 };
+const claimWithConfirmKey = { ...claim, confirmKey: confirm.spki.toString("base64") };
+const command = {
+  workspaceId: claim.workspaceId,
+  enrollmentId: delivery.enrollmentId,
+  commandId: "cmd_0123456789abcdefABCD",
+  kind: "answer",
+  presentationRevision: "mp1_0123456789abcdef",
+  nonce: "Q29tbWFuZE5vbmNlXzAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2",
+  target: { stepRunId: "step_1", runId: "run_1", requestId: "input_1" },
+  payload: { optionId: "approve" },
+};
 const messages = {
   deviceKey: device.spki.toString("base64"),
+  confirmKey: confirm.spki.toString("base64"),
+  claimWithConfirmKey: {
+    ...claimWithConfirmKey,
+    message: pairingProofMessage(claimWithConfirmKey),
+    hex: utf8Hex(pairingProofMessage(claimWithConfirmKey)),
+    proof: signed(pairingProofMessage(claimWithConfirmKey)),
+  },
+  command: {
+    ...command,
+    message: mobileCommandSigningMessage(command),
+    hex: utf8Hex(mobileCommandSigningMessage(command)),
+    signature: signedBy(confirm, mobileCommandSigningMessage(command)),
+  },
   claim: {
     ...claim,
     message: pairingProofMessage(claim),

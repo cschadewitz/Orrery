@@ -47,7 +47,7 @@ export interface CommandPaletteProps {
 }
 
 export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX.Element | null {
-  const { open, scopes, close } = controller;
+  const { open, scopes, close, initialQuery } = controller;
   const keyboard = useKeyboard();
   const sources = usePaletteSources();
   const [query, setQuery] = useState("");
@@ -99,12 +99,12 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
   // finished. Focus the field in the same pass so ⌘K is typing immediately.
   useEffect(() => {
     if (!open) return;
-    setQuery("");
+    setQuery(initialQuery);
     setActive(0);
     setArmed(undefined);
     setPicking(undefined);
     input.current?.focus();
-  }, [open]);
+  }, [open, initialQuery]);
 
   /* A cancelled picker hands focus back to the field it came from. `Menu` returns focus to
      its trigger, and the trigger goes away with the picker, so without this focus lands on
@@ -401,12 +401,19 @@ function Picker({
   onChoose: (id: string) => void;
 }): JSX.Element {
   const [choices, setChoices] = useState<readonly PaletteChoice[] | undefined>(undefined);
+  /** Why the choices could not be read: never shown as "there are none" (#2425). */
+  const [failure, setFailure] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
-    void picker.load().then((loaded) => {
-      if (live) setChoices(loaded);
-    });
+    picker.load().then(
+      (loaded) => {
+        if (live) setChoices(loaded);
+      },
+      (error: unknown) => {
+        if (live) setFailure(error instanceof Error ? error.message : String(error));
+      },
+    );
     return () => {
       live = false;
     };
@@ -414,7 +421,9 @@ function Picker({
 
   return (
     <div className="orrery-palette__picker">
-      {choices === undefined ? (
+      {failure !== undefined ? (
+        <p className={`orrery-palette__note ${textClass("caption")}`}>{failure}</p>
+      ) : choices === undefined ? (
         <p className={`orrery-palette__note ${textClass("caption")}`}>Reading the choices…</p>
       ) : choices.length === 0 ? (
         <p className={`orrery-palette__note ${textClass("caption")}`}>{picker.empty}</p>

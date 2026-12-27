@@ -1,4 +1,4 @@
-// The feedback dispatcher (#452; incubating `feedback-triggers`, #1852): the intent is stored
+// The feedback dispatcher (#452; experimental `feedback-triggers`, #1852): the intent is stored
 // before admission is asked, a lost answer replays the same key and command, one of two
 // dispatchers makes the call, a changed command under the key is a conflict and no run, and a
 // moved head or a revoked principal stops the batch.

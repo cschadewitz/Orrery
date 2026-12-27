@@ -68,10 +68,12 @@ let targetEpoch = (ipcRenderer.sendSync("orrery:daemon.read") as DaemonTargetSna
 /** The experimental `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
 const tailnetHosts = ipcRenderer.sendSync("orrery:profiles.tailnetHosts") === true;
 /**
- * Saved HTTPS connections (#1646): with `tailnet-hosts`, or the incubating `docker-images` flag
+ * Saved HTTPS connections (#1646): with `tailnet-https`, or the incubating `docker-images` flag
  * for a containerized daemon behind a TLS sidecar (#1863).
  */
 const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
+/** Whether machines' presence on the tailnet can be read (#1230, #1811): `tailnet-hosts` or `tailnet-https`. */
+const tailnetPresence = ipcRenderer.sendSync("orrery:fleet.tailnetPresenceEnabled") === true;
 /** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
 const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
 
@@ -323,6 +325,7 @@ const bridge: OrreryBridge = {
         }
       : {}),
     ...(dockerMachines ? { dockerMachines: true as const } : {}),
+    ...(tailnetHosts ? { tailnetHosts: true as const } : {}),
     profiles: {
       list: () => ipcRenderer.invoke("orrery:profiles.list") as Promise<RemoteProfileView[]>,
       save: (input) => ipcRenderer.invoke("orrery:profiles.save", input) as Promise<ProfileResult<RemoteProfileView>>,
@@ -392,7 +395,13 @@ const bridge: OrreryBridge = {
         };
       },
       watch: (id, watched) => ipcRenderer.invoke("orrery:fleet.watch", id, watched) as Promise<ProfileResult<null>>,
-      ...(tailnetHosts
+      ...(httpsConnections
+        ? {
+            watchHttps: (id: string, watched: boolean) =>
+              ipcRenderer.invoke("orrery:fleet.watchHttps", id, watched) as Promise<ProfileResult<null>>,
+          }
+        : {}),
+      ...(tailnetPresence
         ? {
             tailnetPresence: (listener: (snapshot: TailnetPresenceView) => void) => {
               const forward = (_event: unknown, snapshot: TailnetPresenceView) => listener(snapshot);
@@ -587,6 +596,7 @@ const bridge: OrreryBridge = {
     pairConfirm: (params) => call("orrery:devices.pairConfirm", params),
     rename: (params) => call("orrery:devices.rename", params),
     revoke: (params) => call("orrery:devices.revoke", params),
+    setMode: (params) => call("orrery:devices.setMode", params),
   },
   remotes: {
     list: () => call("orrery:remotes.list", {}),

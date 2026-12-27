@@ -324,7 +324,9 @@ describe("a daemon carrying the dashboard", () => {
     vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2006-store-"));
     await chmod(storeDir, 0o700);
-    h = await harness({}, sqliteStores(storeDir), {
+    // No idle checkpoint: a second after the last write it copies the log into the database file,
+    // which the "changes no store file" snapshots would report as a change.
+    h = await harness({}, sqliteStores(storeDir, { checkpoint: { idleMs: 0 } }), {
       // An identity, so the read facade (#2004) mounts `dashboard.session` and `dashboard.overview`.
       identity: createDaemonIdentity("22222222-2222-4222-8222-222222222222"),
       dashboard: {
@@ -650,23 +652,22 @@ describe("a daemon carrying the dashboard", () => {
       ["dashboard.attention", {}],
       ["dashboard.agents", {}],
     ];
-    // A full bucket, earned back at one read every half second while the loop spends it.
-    let answered = 0;
-    for (;;) {
-      const [method, params] = reads[answered % reads.length]!;
-      const reply = await rpc(target, cookie, method, params);
-      if (reply.json?.ok !== true) {
-        expect([reply.status, reply.json?.error?.code], method).toEqual([200, "RATE_LIMITED"]);
-        break;
+    // The limiter's clock stands still, so nothing is earned back however slowly this runs.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(performance.now());
+    try {
+      // One full bucket, spent by the four together.
+      for (let i = 0; i < DASHBOARD_READS_PER_MINUTE; i++) {
+        const [method, params] = reads[i % reads.length]!;
+        const reply = await rpc(target, cookie, method, params);
+        expect([reply.status, reply.json?.ok], `${method}, read ${i + 1}`).toEqual([200, true]);
       }
-      answered += 1;
-      expect(answered).toBeLessThan(DASHBOARD_READS_PER_MINUTE * 2);
-    }
-    expect(answered).toBeGreaterThanOrEqual(DASHBOARD_READS_PER_MINUTE);
-    // Spent: each of the four is refused, with no read made.
-    for (const [method, params] of reads) {
-      const reply = await rpc(target, cookie, method, params);
-      expect([reply.status, reply.json?.ok, reply.json?.error?.code], method).toEqual([200, false, "RATE_LIMITED"]);
+      // Spent: the next read of each of the four is refused, so none has a bucket of its own.
+      for (const [method, params] of reads) {
+        const reply = await rpc(target, cookie, method, params);
+        expect([reply.status, reply.json?.ok, reply.json?.error?.code], method).toEqual([200, false, "RATE_LIMITED"]);
+      }
+    } finally {
+      clock.mockRestore();
     }
   });
 

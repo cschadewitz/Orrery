@@ -1,5 +1,5 @@
 /**
- * The summary comment of feedback-triggered workflows (#1852, incubating flag `feedback-triggers`;
+ * The summary comment of feedback-triggered workflows (#1852, experimental flag `feedback-triggers`;
  * design 9.1 and 9.4): one comment per batch on the pull request, posted once through the effect
  * outbox.
  *

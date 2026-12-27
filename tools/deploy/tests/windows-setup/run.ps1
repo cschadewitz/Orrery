@@ -15,6 +15,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
+. (Join-Path $PSScriptRoot "left-behind.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 $stem = "orrery-server-$Version-win-x64"
@@ -216,6 +217,44 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "start" "repaired" "healthy"
 
+  Case "stopping the task by hand ends the daemon, and starting it again at once brings up a new one"
+  $daemon = @(Get-Daemons $root)
+  Assert ($daemon.Count -eq 1) "$($daemon.Count) daemons run"
+  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $null = Wait-Process -Id $daemon[0].ProcessId -Timeout 30 -ErrorAction SilentlyContinue
+  Assert (-not (Get-Process -Id $daemon[0].ProcessId -ErrorAction SilentlyContinue)) "the daemon outlived its task"
+  $run = Invoke-Setup "trust"
+  Assert ($run.code -eq 0) "exit $($run.code)"
+  Assert-Step $run "start" "ok" "healthy"
+  Assert (@(Get-Daemons $root).Count -eq 1) "$(@(Get-Daemons $root).Count) daemons run"
+  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $deadline = [DateTime]::UtcNow.AddSeconds(30)
+  while (@(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+  Assert (@(Get-Daemons $root).Count -eq 0) "the daemon outlived its task"
+  # Stopped again while the new daemon still waits for the port: it must end, not serve once the port is free.
+  $held = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 6722)
+  $held.ExclusiveAddressUse = $true
+  $held.Start()
+  try {
+    Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    while (-not @(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Assert (@(Get-Daemons $root).Count -eq 1) "no daemon waits for the port"
+    Start-Sleep -Seconds 5
+    Assert (@(Get-Daemons $root).Count -eq 1) "the daemon did not wait for the port"
+    Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  } finally {
+    $held.Stop()
+  }
+  $deadline = [DateTime]::UtcNow.AddSeconds(5)
+  while (@(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+  Assert (@(Get-Daemons $root).Count -eq 0) "the daemon stopped while it waited still runs"
+  Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $run = Invoke-Setup "trust"
+  Assert ($run.code -eq 0) "exit $($run.code)"
+  Assert-Step $run "start" "ok" "healthy"
+
   Case "a failed repair registers the managed task back as it was, still this setup's, still running"
   $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
   # Same owner, identity and trigger, another action (cmd.exe by name, not by its full path):
@@ -351,6 +390,9 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "existing" "ok" "selected and verified"
   Write-Host "`nall $case cases passed"
+} catch {
+  Write-LeftBehind $root
+  throw
 } finally {
   Stop-Daemon
   Unregister-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Confirm:$false -ErrorAction SilentlyContinue

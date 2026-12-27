@@ -53,7 +53,7 @@ import {
 
 const CWD = process.cwd();
 const INIT = {
-  userAgent: "orrery/0.171.0 (test)",
+  userAgent: "orrery/0.180.0 (test)",
   codexHome: "/h/.codex",
   platformFamily: "unix",
   platformOs: "linux",
@@ -833,7 +833,7 @@ describe("opening a session", () => {
   it("refuses an unpinned Codex before anything else", async () => {
     const s = await refusedWith(
       { initialize: () => ({ ...INIT, userAgent: "orrery/0.170.0" }) },
-      /only with Codex 0\.171\.0/,
+      /only with Codex 0\.180\.0/,
     );
     expect(s.peer.received.map((m) => m.method)).toEqual(["initialize"]);
   });
@@ -922,7 +922,7 @@ describe("opening a session", () => {
     for (const thread of [
       undefined,
       { approvalPolicy: "never", sandbox: "workspace-write" },
-      // Codex 0.171.0 refuses untrusted at startup (#1269)
+      // Codex 0.180.0 refuses untrusted at startup (#1269)
       { approvalPolicy: "untrusted", sandbox: "workspace-write" },
       { approvalPolicy: "on-request", sandbox: "danger-full-access" },
     ])
@@ -962,7 +962,7 @@ describe("the Codex image Orrery starts (#1162)", () => {
     expect(imageFile).toHaveBeenCalledWith(realpathSync(process.execPath));
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(/the Codex at its command is not a build Orrery verified/);
-    expect(error.message).toMatch(/Orrery verified Codex 0\.171\.0 for linux-x64/);
+    expect(error.message).toMatch(/Orrery verified Codex 0\.180\.0 for linux-x64/);
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", platform: "linux-x64", sha256: OTHER });
     // Not launched: the host, which reads and delivers the secrets as it starts the process,
     // was never asked to, and there is no process to attest.
@@ -982,18 +982,18 @@ describe("the Codex image Orrery starts (#1162)", () => {
   it("checks the package and Codex's PATH bubblewrap for the verified version, and starts nothing when they fail (#1286)", async () => {
     const t = scriptedHost(BASE);
     const packageCheck = vi.fn(
-      async () => "the package's codex-resources/bwrap is not the file Orrery verified for Codex 0.171.0",
+      async () => "the package's codex-resources/bwrap is not the file Orrery verified for Codex 0.180.0",
     );
     const error = (await open(t.host, { packageCheck }).catch((e: unknown) => e)) as OrreryError;
     expect(packageCheck).toHaveBeenCalledWith(
       realpathSync(process.execPath),
-      "0.171.0",
+      "0.180.0",
       expect.any(AbortSignal),
       process.env["PATH"],
     );
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(
-      /the package's codex-resources\/bwrap is not the file Orrery verified for Codex 0\.171\.0\. Orrery verified Codex 0\.171\.0 for linux-x64\. Orrery does not start this session\./,
+      /the package's codex-resources\/bwrap is not the file Orrery verified for Codex 0\.180\.0\. Orrery verified Codex 0\.180\.0 for linux-x64\. Orrery does not start this session\./,
     );
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", check: "codex-package" });
     expect(t.spawnAgent).not.toHaveBeenCalled();
@@ -2860,6 +2860,32 @@ describe("config options", () => {
     expect(s.peer.received.find((m) => m.method === "turn/start")?.params).toMatchObject({ effort: "high" });
     await session.setConfigOption("model", "gpt-5");
     expect(session.configOptions.map((o) => o.id)).toEqual(["model"]);
+    await session.close();
+  });
+
+  it("offers the efforts at the model's default when Codex's config names none", async () => {
+    const [first, ...others] = MODELS.data;
+    const s = scriptedHost({
+      ...BASE,
+      "model/list": () => ({ ...MODELS, data: [{ ...first, defaultReasoningEffort: "high" }, ...others] }),
+      "thread/start": () => THREAD({ reasoningEffort: null }),
+      "turn/start": (_m, peer) => {
+        setImmediate(() =>
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "t1", status: "completed" } }),
+        );
+        return { turn: { id: "t1" } };
+      },
+    });
+    const session = await open(s.host);
+    const effort = () => session.configOptions.find((o) => o.id === "reasoning_effort")?.currentValue;
+    expect(effort()).toBe("high");
+    // Shown, not chosen: Codex is still left to use its own default.
+    await session.prompt("go");
+    expect(s.peer.received.findLast((m) => m.method === "turn/start")?.params).not.toHaveProperty("effort");
+    await session.setConfigOption("reasoning_effort", "low");
+    expect(effort()).toBe("low");
+    await session.prompt("go");
+    expect(s.peer.received.findLast((m) => m.method === "turn/start")?.params).toMatchObject({ effort: "low" });
     await session.close();
   });
 
@@ -6178,8 +6204,8 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
     tools: [{ name: "peers_list", description: "peers", inputSchema: { type: "object" } }],
     call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
   });
-  /** A turn during which Codex calls `orrery/peers_list`; resolves with Orrery's answer. */
-  const callingTurn = () => {
+  /** A turn during which Codex calls `orrery/<tool>`; resolves with Orrery's answer. */
+  const callingTurn = (tool = "peers_list") => {
     let answered!: (r: unknown) => void;
     const answer = new Promise<unknown>((r) => (answered = r));
     const table: Record<string, Responder> = {
@@ -6196,7 +6222,7 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
               turnId: "turn_1",
               callId: "call_1",
               namespace: "orrery",
-              tool: "peers_list",
+              tool,
               arguments: {},
             },
           });
@@ -6239,5 +6265,38 @@ describe("peer tools on a started and a resumed thread (#376)", () => {
     expect(await t.answer).toMatchObject({ success: false });
     expect(JSON.stringify(await t.answer)).not.toContain("answered");
     await session.close();
+  });
+
+  it("answers a memory tool a resumed thread kept only while this session is offered it (#1815)", async () => {
+    const memory: LocalMcpServer = {
+      name: "orrery-memory",
+      serverInfo: { name: "orrery-memory", version: "1" },
+      tools: [{ name: "memory_search", description: "memory", inputSchema: { type: "object" } }],
+      call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
+    };
+    const started = callingTurn("memory_search");
+    const first = scriptedHost(started.table);
+    const fresh = await open(first.host, { orreryTools: { memory } });
+    expect(fresh.servedLocalMcpServers).toEqual(["orrery-memory"]);
+    const declared = first.peer.received.find((m) => m.method === "thread/start")!.params;
+    expect(JSON.stringify(declared)).toContain('"memory_search"');
+    await fresh.prompt("go");
+    expect(await started.answer).toMatchObject({ success: true, contentItems: [{ text: "answered memory_search" }] });
+    await fresh.close();
+
+    for (const offered of [true, false]) {
+      const t = callingTurn("memory_search");
+      const s = scriptedHost(t.table);
+      const session = await open(s.host, { resumeThreadId: "thr_1", orreryTools: offered ? { memory } : {} });
+      // Orrery cannot tell which tools the thread kept, so it does not say this one is served.
+      expect(session.servedLocalMcpServers).toEqual([]);
+      await session.prompt("go");
+      expect(await t.answer).toMatchObject(
+        offered
+          ? { success: true, contentItems: [{ text: "answered memory_search" }] }
+          : { success: false, contentItems: [{ text: expect.stringContaining("memory tools are not on") }] },
+      );
+      await session.close();
+    }
   });
 });

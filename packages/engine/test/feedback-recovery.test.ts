@@ -1,4 +1,4 @@
-// The feedback recovery sweep (#452, #454; incubating `feedback-triggers`, #1852): bounded,
+// The feedback recovery sweep (#452, #454; experimental `feedback-triggers`, #1852): bounded,
 // receipts looked up under the stored key and never a second run, the lane occupied while the
 // answer is not known, disable races fenced, and an interrupted run ending its batch.
 import { afterEach, describe, expect, it, vi } from "vitest";

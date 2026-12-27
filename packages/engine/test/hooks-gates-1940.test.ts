@@ -67,6 +67,7 @@ beforeEach(async () => {
   await writeFile(pinned, "#!/bin/sh\ncat > /dev/null\n");
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
@@ -119,6 +120,18 @@ const redaction = {
   redactSecrets: <T>(value: T): T => (typeof value === "string" ? value.replaceAll(CANARY, "[REDACTED]") : value) as T,
 };
 
+const GRACE_MS = 250;
+/**
+ * A runner that never returns, under fake timers: the clock stands still until the runner is asked,
+ * then moves to the gate's own deadline (timeout + grace). `runGates`' outer one (timeout + 2 x
+ * grace) starts earlier, so with real timers a runner slow by more than the grace between the two
+ * let the outer one fire first (HOOK_GATE_TIMEOUT): more than a second on a loaded Windows runner.
+ */
+function neverReturns(): Promise<Result> {
+  setImmediate(() => vi.advanceTimersByTime(1_000 + GRACE_MS));
+  return new Promise(() => {});
+}
+
 function gates(hooks: DeclaredHook[], options: Partial<HookGatesOptions> = {}) {
   const failed: HookGateFailure[] = [];
   const runAs = options.runner ?? runner(() => verified()).run;
@@ -152,10 +165,7 @@ function gates(hooks: DeclaredHook[], options: Partial<HookGatesOptions> = {}) {
     workspaceRoot: join(base, "workspace"),
     slots: hookProcessSlots(4),
     failed: (f) => void failed.push(f),
-    // The gate's own deadline is timeout + grace and runGates' outer one timeout + 2 x grace; the
-    // margin between the two timers must exceed the time between starting them, which on a loaded
-    // Windows runner was more than 50 ms (the outer one fired first: HOOK_GATE_TIMEOUT, block).
-    graceMs: 250,
+    graceMs: GRACE_MS,
     ...options,
     runner: runAs,
   });
@@ -241,18 +251,15 @@ describe("HookGates (#1940)", () => {
     ["a failed hook", { runner: runner(() => verified({ outcome: "failed", failure: "exit-code" })).run }, "exit-code"],
     ["a timed out hook", { runner: runner(() => verified({ outcome: "timeout", failure: "timeout" })).run }, "timeout"],
     ["a runner that throws", { runner: runner(() => Promise.reject(new Error(CANARY))).run }, "handler-error"],
-    // The two timers race here (see `graceMs` above), and 250 ms was once too little on Windows.
-    [
-      "a runner that never returns",
-      { runner: runner(() => new Promise<Result>(() => {})).run, graceMs: 1_000 },
-      "timeout",
-    ],
+    ["a runner that never returns", { runner: runner(() => neverReturns()).run }, "timeout"],
   ];
 
   for (const [what, options, reason] of failures)
     it(`fails closed on ${what}, and continues with onFailure: continue`, async () => {
+      const never = what.includes("never");
+      if (never) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       for (const event of [admit, stepPre, promptPre(1)]) {
-        const timeout = what.includes("never") ? { timeout: 1 } : {};
+        const timeout = never ? { timeout: 1 } : {};
         const closed = gates([hook("g", { event: event.name, ...timeout })], options);
         const verdict = await closed.gates.decide(event, "continue");
         expect(verdict.decision).toBe("block");
@@ -270,7 +277,7 @@ describe("HookGates (#1940)", () => {
           { hookRef: "daemon/g", hookId: "g", event: event.name, reason, counted: "continue" },
         ]);
       }
-    }, 20_000);
+    });
 
   it("fails closed on an http hook its trust check does not take as one (#1942)", async () => {
     const http = {

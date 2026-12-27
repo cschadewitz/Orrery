@@ -1,5 +1,5 @@
 /**
- * The trigger principal (#449; incubating flag `feedback-triggers`, #1852): the restricted
+ * The trigger principal (#449; experimental flag `feedback-triggers`, #1852): the restricted
  * identity a binding's runs are admitted as. Design: docs/feedback-triggers.md, "Enrollment".
  *
  * Enrollment issues one credential per binding, for the principal

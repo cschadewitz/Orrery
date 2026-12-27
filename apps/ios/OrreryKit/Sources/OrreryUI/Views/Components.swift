@@ -59,19 +59,24 @@ public struct ConnectionLabel: View {
 /// CompanionRootView sets it for every tab; ScreenColumn reads it.
 struct ViewOnlyNoticeContext: Equatable {
     var synthetic: Bool
+    /// Whether this phone may send commands (#476), which changes what the notice says.
+    var access: CommandAccess = .readOnly
 }
 
 extension EnvironmentValues {
     @Entry var viewOnlyNotice: ViewOnlyNoticeContext? = nil
 }
 
-/// The permanent explanation that the phone acts on nothing. The first thing on every screen.
+/// The permanent explanation of what this phone may do: view only, or commands confirmed one at a
+/// time. The first thing on every screen.
 public struct ViewOnlyNotice: View {
     let synthetic: Bool
+    let access: CommandAccess
     @State private var expanded = false
 
-    public init(synthetic: Bool) {
+    public init(synthetic: Bool, access: CommandAccess = .readOnly) {
         self.synthetic = synthetic
+        self.access = access
     }
 
     public var body: some View {
@@ -79,7 +84,7 @@ public struct ViewOnlyNotice: View {
             expanded.toggle()
         } label: {
             VStack(alignment: .leading, spacing: OrrerySpacing.space1) {
-                Text(Words.viewOnly)
+                Text(access.title)
                     .orreryText(.labelStrong)
                     .foregroundStyle(Color.orrery(.inkPrimary))
                     .wrapsFully()
@@ -90,7 +95,7 @@ public struct ViewOnlyNotice: View {
                         .wrapsFully()
                 }
                 if expanded {
-                    Text(Words.viewOnlyDetail)
+                    Text(access.detail)
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
                         .wrapsFully()
@@ -103,7 +108,7 @@ public struct ViewOnlyNotice: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("view-only-notice")
-        .accessibilityHint(expanded ? "Hides the explanation" : "Explains what view only means")
+        .accessibilityHint(expanded ? "Hides the explanation" : "Explains what this phone may do")
     }
 }
 
@@ -295,7 +300,7 @@ struct ScreenColumn<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
                 if let viewOnlyNotice {
-                    ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic)
+                    ViewOnlyNotice(synthetic: viewOnlyNotice.synthetic, access: viewOnlyNotice.access)
                 }
                 content()
             }

@@ -1,5 +1,5 @@
 /**
- * The feedback execution profile (#449; incubating flag `feedback-triggers`, #1852): select an
+ * The feedback execution profile (#449; experimental flag `feedback-triggers`, #1852): select an
  * existing profile and verify it, do not build one. Design: docs/feedback-triggers.md, "Profile
  * digest".
  *

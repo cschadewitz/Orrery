@@ -3,7 +3,11 @@
 The mobile companion's native code (#473, incubating flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
-and acts on nothing: every screen says "View only. Use Orrery on your desktop to act."
+and, once the owner allows it (#476), answers a waiting durable gate and cancels a run through
+the command contract in the same file.
+A phone the owner left view only says "View only. Allow commands for this phone in Orrery on your
+desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
+notification tap only opens Attention. See [Commands](#commands).
 
 The app pairs with a daemon over the tailnet and reads it live (`LiveCompanionView`). The shared
 fixtures, labelled "Synthetic preview" on every screen, are played instead when a launch argument
@@ -135,6 +139,33 @@ their own file location, and `project.yml` adds `packets.json` and `local.json` 
 by relative path, so a fixture change reaches the TypeScript suite, the Swift suite and the app
 at once.
 
+## Commands
+
+Commands are incubating (`mobile-companion`, protocol 2.124) and need the session to list the
+`commands` capability with policy mode `commands`; the daemon refuses them to a read-only
+enrollment regardless.
+
+- **The confirmation key.** At pairing the phone makes a second Secure Enclave P-256 key,
+  distinct from the device key, with `.userPresence` access control and
+  `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`. Its SPKI DER (base64) goes in
+  `devices.pairClaim` as `confirmKey`, and the claim's proof covers it (the `confirm-key` line).
+  It is stored and forgotten with the enrollment. A phone that cannot make one pairs without it
+  and stays view only; a phone paired before #476 must pair again to answer or cancel.
+- **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run or gate as the phone
+  shows it. The daemon's presentation (consequence, options, nonce, revision) fills a confirm
+  sheet with the host, run, step, input and option; the consequence is worded on the phone from
+  its key, and an answer says it is recorded only. Confirming signs
+  `orrery-mobile-command-v1` over the exact command with the confirmation key, which asks for Face
+  ID or the passcode each time.
+- **The pending command.** `CommandRunner` stores the signed command (`commandId`, intent, nonce,
+  signature, revision) in the Keychain before it sends `mobile.commandSubmit`. A lost answer is
+  looked up with `mobile.commandGet`; while the nonce lives and the daemon has no record, the same
+  id and signature are sent again, never a new id. After a relaunch or a reconnect the phone only
+  looks up; sending again needs a tap. A command the daemon has not settled is shown as in
+  progress or unknown, and refusals are worded plainly.
+- **Options.** Attention items carry no option list, so the approval screen prepares once with a
+  probe option id and reads the options from the blocked presentation.
+
 ## The app
 
 The `.xcodeproj` is generated and never checked in. On a Mac with Xcode 16.4 or later and
@@ -153,7 +184,13 @@ screen:
 -orrery-screen attention|approval|runs|run-detail|artifact|connection
 -orrery-connection connected|offline|reconnecting|offline-empty|revoked|unavailable
 -orrery-request-notifications    ask for alerts at launch (the simulator push test)
+-orrery-commands on|read-only|no-key   the command fixtures: allowed, view only, or paired without a confirmation key
 ```
+
+With `-orrery-commands on` the approval screen offers the gate's options and run detail offers
+Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows its receipt. The UI
+tests open the options, the confirm sheet and the outcome at two text sizes, run the
+accessibility audit on each, and check that a view-only phone says how to allow commands.
 
 Signing is off in `project.yml`; the simulator needs none. `App/OrreryCompanion.entitlements`
 grants `aps-environment` `development` for a signed debug build; with signing off it is not
@@ -247,7 +284,7 @@ check covers:
   [`VERSION`](VERSION), and `CFBundleVersion` equal to this run's build number, in the app and
   in the archive's own Info.plist;
 - the Info.plist keys: package type, display name, `ITSAppUsesNonExemptEncryption` false,
-  iPhone only, iOS 18.0; privacy prompts limited to `NSCameraUsageDescription` (with text); no
+  iPhone only, iOS 18.0; privacy prompts limited to `NSCameraUsageDescription` and `NSFaceIDUsageDescription` (each with text); no
   `UIBackgroundModes`, file sharing or arbitrary loads; no unresolved `$(...)`;
 - no app extension, watch app or app clip in the bundle; no provisioning profile in the
   unsigned archive, one in the signed builds;

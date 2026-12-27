@@ -74,7 +74,7 @@ import {
   type ConnectionProfile,
   withLegacyServerCommand,
 } from "@orrery/protocol/remote-access";
-import { tailnetHostResolver } from "@orrery/protocol/tailnet";
+import { tailnetHostResolver, tailnetLoginOrigins } from "@orrery/protocol/tailnet";
 import {
   DEFAULT_PURPOSE,
   PURPOSES,
@@ -134,10 +134,18 @@ export function routeOf(profile: ConnectionProfile): EnrolledRoute {
 
 /**
  * The tunnel's `resolveHost` for a remote bound to a tailnet node (#1229): the node's current
- * address, read at each connect. Nothing for an unbound remote.
+ * address, read at each connect. For every remote, bound or not, also the control planes whose
+ * login approval pages count (a remote may be named by its MagicDNS name only): the daemon has
+ * nobody to show one to, so the tunnel refuses such a login as `approval-needed`.
  */
-export function tailnetDial(profile: ConnectionProfile): { resolveHost?: () => Promise<string> } {
-  return profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet) } : {};
+export function tailnetDial(profile: ConnectionProfile): {
+  resolveHost?: () => Promise<string>;
+  approvalOrigins: readonly string[];
+} {
+  return {
+    ...(profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet) } : {}),
+    approvalOrigins: tailnetLoginOrigins(),
+  };
 }
 
 export function sameRoute(a: EnrolledRoute, b: EnrolledRoute): boolean {

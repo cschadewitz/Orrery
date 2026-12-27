@@ -1,6 +1,6 @@
 /**
  * The grant a feedback trigger's trusted `prepare` or `verify` step gives its command step (#449;
- * incubating flag `feedback-triggers`, #1852), in place of an allow rule in the agent's policy.
+ * experimental flag `feedback-triggers`, #1852), in place of an allow rule in the agent's policy.
  * Design: docs/feedback-triggers.md, "Profile digest".
  *
  * The grant is scoped to one execution: the session runs the command only in the run it names

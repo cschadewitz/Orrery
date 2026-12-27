@@ -46,6 +46,7 @@ import {
   type CapabilityManifest,
   type ResolvedMcpServer,
   describeError,
+  isOrreryError,
   elicitationOf,
   parseElicitationAnswer,
   evaluateCondition,
@@ -57,6 +58,7 @@ import {
   type FileRestore,
   newId,
   OrreryError,
+  isBinaryMediaType,
   outgoing,
   pendingHumanInputs,
   reduceRunSummary,
@@ -69,6 +71,7 @@ import {
   silentLogger,
   systemClock,
   TemplateRegistry,
+  unlistedWorkflowKind,
   validateWorkflowInputs,
   WorkflowRegistry,
   capabilityManifestKey,
@@ -86,6 +89,7 @@ import {
   type RunOrigin,
   type RunCoordinator,
   type RunCollaboration,
+  type EvalTrial,
   type ResolvedNodeCollaboration,
   type ArtifactSpec,
   type Clock,
@@ -109,7 +113,16 @@ import {
   type GitRefAllowance,
 } from "@orrery/core";
 import {
+  EvalTrialSchema,
+  RunOneOffSchema,
+  oneOffRevision,
+  oneOffWorkflowId,
+  oneOffWorkflowsEnabled,
+  type RunOneOff,
+  type RunTurnLimit,
   featureEnabled,
+  featureTurnOn,
+  ONE_OFF_WORKFLOWS_FLAG,
   PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -144,12 +157,14 @@ import {
   type Stores,
   type WorkItemClaim,
 } from "@orrery/store";
+import { BinaryHoldsSecret, describeBinaryArtifact } from "./binary-artifact.js";
 import { prepareAdmissionExecution, type AdmissionExecutionRuntime } from "./admission-execution.js";
 import { correlateRequestAdmission } from "./program/request-admission-event.js";
 import { builtinExecutors } from "./executors/index.js";
 import {
   NodeExecutorRegistry,
   paused,
+  type ArtifactProvenanceInput,
   type ResolvedArtifact,
   type StepContext,
   type StepOutcome,
@@ -158,12 +173,21 @@ import {
   abortableHumanInput,
   askHumanInput,
   autoHumanInput,
+  PausingHumanInput,
   isHumanInputPending,
   type HumanInputPort,
 } from "./human-input.js";
 import { PlanService } from "./plan/service.js";
 import { recoverReleasedWorkItem } from "./program/work-items.js";
 import { RunContext } from "./run-context.js";
+import {
+  assertTurnLimit,
+  countedSession,
+  StepTurns,
+  turnLimitState,
+  turnLimitStopped,
+  type TurnLimitState,
+} from "./turn-limit.js";
 import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
@@ -298,6 +322,8 @@ export interface OrchestratorOptions {
   liveInput?: {
     port: LiveHumanInput;
     executionSignal(runId: string): AbortSignal;
+    /** Whether the run was attached under a verified authority at all; absent means every run was. */
+    executionVerified?(runId: string): boolean;
     prepareExecution?(runId: string): Promise<void>;
     releaseExecution?(runId: string): void;
     withResumeAuthority?(
@@ -440,6 +466,17 @@ export interface StartRunOptions {
   /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
   collaboration?: RunCollaboration;
   /**
+   * Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
+   * incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
+   */
+  evalTrial?: EvalTrial;
+  /**
+   * Trusted in-process only, never accepted by a wire schema: the one-off graph a root run is (#2444,
+   * incubating flag `one-off-workflows`); recorded on `run.created`. It must be the graph being
+   * started, under the id of the coordinator action it was approved as.
+   */
+  oneOff?: RunOneOff;
+  /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
    * `workspace.rootProvisioning` records the ref and the commit it named.
@@ -457,6 +494,13 @@ export interface StartRunOptions {
    * a caller's field. A run is created from it only with `gitRefObject` equal to its object.
    */
   allowedGitRef?: GitRefAllowance;
+  /** Trusted in-process only: the commit an eval trial's own checkout starts from (#2471). */
+  baseCommit?: string;
+  /**
+   * Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
+   * recorded yet (#2472). `startRun` refuses it.
+   */
+  unrecorded?: WorkflowDefinition;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -472,6 +516,12 @@ export interface StartRunOptions {
    * before `run.created` is appended and recorded in it, so a replay resolves the same agents.
    */
   overrides?: RunOverrides;
+  /**
+   * How many agent turns this run and every child run below it may take before a person is asked
+   * whether it goes on (#2443, incubating `one-off-workflows`): a root run only. Children inherit it,
+   * and so does a checkpoint attempt, with its source's count. Recorded on `run.created`.
+   */
+  turnLimit?: RunTurnLimit;
   /**
    * Launch this version of `workflowId` rather than the one on disk (#330): the definition the
    * workflow-version store kept for it, or the loaded one when it is at this version and has
@@ -742,6 +792,11 @@ export class Orchestrator {
   readonly templates: TemplateRegistry;
   readonly executors: NodeExecutorRegistry;
   humanInput: HumanInputPort;
+  /**
+   * Run trees whose every question goes to a port of their own and never to a person (#2471): an
+   * eval trial's, by its root run. Neither the configured port nor live input is asked for them.
+   */
+  readonly treeHumanInput = new Map<string, HumanInputPort>();
   liveInput: OrchestratorOptions["liveInput"];
   workspaceProvider: WorkspaceProvider;
   sessionFactory: SessionFactory;
@@ -770,6 +825,12 @@ export class Orchestrator {
    * experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
    */
   lifecycleGates: LifecycleGateRunner | undefined;
+  /**
+   * Refuses to drive a run on this workflow, asked before anything of a launch is written and before
+   * an existing run goes on (#2600). Set by bootstrap with the experimental flag `hooks` on, and
+   * cleared by `orrery serve` once it asks the owner's gate hooks itself.
+   */
+  refuseRun: ((workflow: WorkflowDefinition, generation?: GenerationMaterial) => OrreryError | undefined) | undefined;
   /**
    * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
    * `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
@@ -923,6 +984,82 @@ export class Orchestrator {
     this.terminalStates.clear();
   }
 
+  /** Set once `halt` was called: what every later attempt to drive a run is refused with. */
+  private halted: OrreryError | undefined;
+  /** Whoever waits for a run this process drives, to refuse when it halts. */
+  private readonly awaitingRuns = new Set<(error: OrreryError) => void>();
+
+  /**
+   * Stop driving every run where it stands (#2597): the process is about to end. From here on no
+   * interpreter writes to its run's log or starts a step, so a turn that ends only because the
+   * process is closing is never recorded as finished work. The logs then read as after a kill, and
+   * the runs are recovered the same way. Whoever waits for a run is refused, so none of them holds
+   * the shutdown up. For good: an orchestrator that halted drives nothing again.
+   */
+  halt(): void {
+    if (this.halted) return;
+    this.halted = new OrreryError("RUN_STATE", "the daemon is stopping; the run stays as it is and can be resumed");
+    for (const rc of this.live.values()) rc.halted = true;
+    for (const refuse of [...this.awaitingRuns]) refuse(this.halted);
+    this.awaitingRuns.clear();
+  }
+
+  private untilHalted<T>(work: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.awaitingRuns.add(reject);
+      void work.then(resolve, reject).finally(() => this.awaitingRuns.delete(reject));
+    });
+  }
+
+  /**
+   * Stop driving `rc`'s whole run tree without writing (#2597): the authority it runs under ended
+   * while an agent's question was open. Told "cancelled", the agent would end its turn, and the step
+   * would count as finished with its question never answered.
+   */
+  private interruptTree(rc: RunContext): OrreryError {
+    const error = new OrreryError(
+      "RUN_STATE",
+      "execution authority expired while a question was open; resume explicitly with current launch authority",
+      { runId: rc.id, executionResumeRequired: true },
+    );
+    if (this.halted) return this.halted;
+    const root = (context: RunContext): string => {
+      let id = context.id;
+      for (let at: RunContext | undefined = context; at; at = this.live.get(id)) {
+        if (!at.state.run.parentRunId) break;
+        id = at.state.run.parentRunId;
+      }
+      return id;
+    };
+    const top = root(rc);
+    // Every one before the first abort, so no parent reads a child's stop as its own to record.
+    const tree = [...this.live.values()].filter((context) => root(context) === top);
+    for (const context of tree) context.interrupted ??= error;
+    for (const context of tree) context.interrupt(error);
+    return error;
+  }
+
+  /**
+   * Wait for the answer to an ask an agent's turn holds open. When the run's authority ends
+   * meanwhile, or had ended before, the run stops here instead of the agent hearing "cancelled".
+   */
+  private async heldAsk<T>(rc: RunContext, live: LiveInputBinding | undefined, ask: () => Promise<T>): Promise<T> {
+    // A run never attached under a verified authority keeps the conservative cancellation.
+    if (!live || this.liveInput?.executionVerified?.(rc.id) === false) return ask();
+    const authority = this.liveInput!.executionSignal(rc.id);
+    if (authority.aborted) throw this.interruptTree(rc);
+    const lost = () => void this.interruptTree(rc);
+    authority.addEventListener("abort", lost, { once: true });
+    try {
+      const answer = await ask();
+      if (rc.halted) return await new Promise<never>(() => undefined);
+      if (rc.interrupted) throw rc.interrupted;
+      return answer;
+    } finally {
+      authority.removeEventListener("abort", lost);
+    }
+  }
+
   // ---------------------------------------------------------------- public API
 
   /** Side-effect-free admission used by Request submission before its first persistent write. */
@@ -941,13 +1078,41 @@ export class Orchestrator {
       (!opts.requestAdmissionId || !opts.requestId || !opts.actor || opts.parentRunId)
     )
       throw new OrreryError("RUN_STATE", "request admission correlation is unavailable");
+    if (opts.turnLimit !== undefined) {
+      if (!oneOffWorkflowsEnabled())
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          `a run's turn limit needs ${featureTurnOn(ONE_OFF_WORKFLOWS_FLAG)}, and ${featureTurnOn("coordinator")}`,
+        );
+      if (opts.parentRunId || opts.checkpoint || this.dryRun)
+        throw new OrreryError("RUN_STATE", "only a root run that is no recovery or dry run is given a turn limit");
+      assertTurnLimit(opts.turnLimit.max);
+    }
     const generation = await this.admissionGeneration(opts, supplied);
     // Admission (#330): select, check the preflight revision, check the selection and the
     // launch vars - all before anything is written, provisioned or appended, so a refused
     // launch leaves no definition, workspace, run, agent or child behind.
     const def = opts.inline
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
-      : await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows);
+      : (opts.unrecorded ??
+        (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
+    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new
+    // kind is refused everywhere until its own start is let through here. A person's workflow under
+    // such an id is let through only as the very definition that is registered: another one recorded
+    // under the same id may be Orrery's.
+    const unlisted = unlistedWorkflowKind(def.id);
+    const registry = generation?.workflows ?? this.generations?.current.workflows ?? this.workflows;
+    if (
+      unlisted &&
+      !(unlisted === "one-off" && opts.oneOff) &&
+      !opts.unrecorded &&
+      !(registry.has(def.id) && workflowRevision(registry.get(def.id)) === workflowRevision(def))
+    )
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
+      );
+    if (opts.oneOff) this.assertOneOffLaunch(opts, def);
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -980,6 +1145,8 @@ export class Orchestrator {
       inputs.vars,
       this.secretUse !== undefined,
     );
+    const refused = this.refuseRun?.(def, generation);
+    if (refused) throw refused;
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
       throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
     if (
@@ -1009,6 +1176,7 @@ export class Orchestrator {
 
   /** Create a run (emits run.created) without executing it. */
   async startRun(opts: StartRunOptions, supplied?: GenerationMaterial): Promise<string> {
+    if (opts.unrecorded) throw new OrreryError("RUN_STATE", "a workflow that is not recorded can only be checked");
     const associatedRequest = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const item = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     if (opts.requestId && !associatedRequest) throw new OrreryError("RUN_STATE", "associated Request is unavailable");
@@ -1020,6 +1188,7 @@ export class Orchestrator {
     // show up in their projections, nor touch a workspace.
     if (this.dryRun && (opts.requestId || opts.workItemId || opts.gitRef !== undefined || opts.admissionRunId))
       throw new OrreryError("NOT_SUPPORTED", "a dry run is bound to no Request, work item, git ref or admission");
+    if (opts.evalTrial) this.assertTrialLaunch(opts);
     const { definition: def, vars, generation, gitRefObject } = await this.validateStartRun(opts, supplied);
     const provenance = generation
       ? launchProvenance(generation, def, vars, opts.vars ?? {}, opts.overrides, opts.itemWorkflowSource)
@@ -1033,7 +1202,8 @@ export class Orchestrator {
       (!/^run_[a-f0-9-]{36}$/.test(opts.admissionRunId) ||
         !opts.actor ||
         opts.parentRunId ||
-        (!opts.directAdmissionId && !opts.requestAdmissionId) ||
+        // An eval trial's reservation is in its experiment's journal, and is no admission (#2471).
+        (!opts.directAdmissionId && !opts.requestAdmissionId && !opts.evalTrial) ||
         (opts.directAdmissionId && opts.requestAdmissionId))
     )
       throw new OrreryError("RUN_STATE", "Invalid reserved admission identity");
@@ -1060,6 +1230,8 @@ export class Orchestrator {
     const parentFirst = opts.parentRunId
       ? (await this.stores.events.readRange(opts.parentRunId, { limit: 1 }))[0]
       : undefined;
+    // Every run of an eval trial's tree is that trial's (#2465): the parent's log says so, not the caller.
+    const evalTrial = parentFirst?.type === "run.created" ? parentFirst.payload.evalTrial : opts.evalTrial;
     const parentInputs = opts.parentRunId ? await this.stores.execution.getInputs(opts.parentRunId) : undefined;
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
@@ -1095,11 +1267,21 @@ export class Orchestrator {
         ...(protectedInputs ?? { runId, workflowId: def.id, workflowVersion: def.version, vars, sensitiveNames: [] }),
         secrets: [...(protectedInputs?.secrets ?? []), ...configuredSecrets],
       };
+    // The turn limit (#2443): the run's own, its parent's, or its checkpoint source's with the count
+    // that run left. It is in the private record, so a run that has one always has that record.
+    const inheritedLimit = opts.checkpoint?.inputs?.turnLimit ?? parentInputs?.turnLimit;
+    const turnLimit =
+      opts.turnLimit !== undefined
+        ? { max: opts.turnLimit.max, countRunId: runId, treeRunId: runId }
+        : inheritedLimit && { ...inheritedLimit, ...(opts.checkpoint ? { treeRunId: runId } : {}) };
     // Authenticate actor and lineage even for public application inputs.
     // A step's `secretEnv` reads its secret's id from the launch record (#363), so a run that has
     // one keeps that record even when nothing else needs it.
     const launchSelectsSecrets = agentInstructions(def).some((step) => step.secretEnv !== undefined);
-    if (!protectedInputs && (opts.actor || opts.parentRunId || generation || opts.checkpoint || launchSelectsSecrets))
+    if (
+      !protectedInputs &&
+      (opts.actor || opts.parentRunId || generation || opts.checkpoint || launchSelectsSecrets || turnLimit)
+    )
       protectedInputs = {
         runId,
         workflowId: def.id,
@@ -1108,7 +1290,8 @@ export class Orchestrator {
         sensitiveNames: [],
         secrets: [],
       };
-    if (protectedInputs) await this.stores.execution.putInputs(protectedInputs);
+    if (protectedInputs)
+      await this.stores.execution.putInputs({ ...protectedInputs, ...(turnLimit ? { turnLimit } : {}) });
     const request = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const workItem = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     const workspace =
@@ -1121,7 +1304,10 @@ export class Orchestrator {
         parent: opts.parentRunId ? (await this.executionState(opts.parentRunId)).run.workspace : undefined,
         ...(opts.gitRef !== undefined ? { gitRef: opts.gitRef, gitRefObject } : {}),
         ...(opts.allowedGitRef !== undefined ? { allowedGitRef: opts.allowedGitRef } : {}),
+        ...(opts.baseCommit !== undefined ? { baseCommit: opts.baseCommit } : {}),
       }));
+    if (opts.baseCommit !== undefined && workspace.rootProvisioning?.baseCommit !== opts.baseCommit)
+      throw new OrreryError("RUN_STATE", "the workspace provider did not check out the commit this run was pinned to");
     // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
     if (
       opts.gitRef !== undefined &&
@@ -1150,6 +1336,10 @@ export class Orchestrator {
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
+        // On the tree's own root only: the runs below it draw on the same count (#2443).
+        ...(turnLimit && !opts.parentRunId ? { turnLimit: { max: turnLimit.max } } : {}),
+        ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(opts.oneOff ? { oneOff: { ...opts.oneOff } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1163,6 +1353,44 @@ export class Orchestrator {
   }
 
   /**
+   * Refuse a launch that may not be an eval trial (#2465). Bound to no Request or work item: it
+   * would show up in their projections, and a Request that ends is learned from.
+   */
+  private assertTrialLaunch(opts: StartRunOptions): void {
+    // An attempt recovering a trial is that trial again, whatever the flag says by now.
+    if (!opts.checkpoint && !featureEnabled("evals"))
+      throw new OrreryError("NOT_SUPPORTED", `eval trials need ${featureTurnOn("evals")}`);
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not an eval trial");
+    if (opts.parentRunId) throw new OrreryError("RUN_STATE", "a child run takes its parent's eval trial");
+    if (opts.requestId || opts.workItemId)
+      throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
+    if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
+      throw new OrreryError("RUN_STATE", "the eval trial is malformed");
+  }
+
+  /**
+   * Refuse a launch that may not be a one-off graph's (#2444): what was approved is this graph, for
+   * this coordinator action, as a run of its own.
+   */
+  private assertOneOffLaunch(opts: StartRunOptions, def: WorkflowDefinition): void {
+    // An attempt recovering a one-off run is that run again, whatever the flag says by now.
+    if (!opts.checkpoint && !oneOffWorkflowsEnabled())
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `one-off workflows need ${featureTurnOn("one-off-workflows")} and ${featureTurnOn("coordinator")}`,
+      );
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not a one-off workflow");
+    if (opts.inline || opts.parentRunId || opts.requestId || opts.workItemId || opts.origin || opts.evalTrial)
+      throw new OrreryError("NOT_SUPPORTED", "a one-off workflow runs only as a run of its own");
+    const parsed = RunOneOffSchema.safeParse(opts.oneOff);
+    const { start, nodes, edges, vars, inputSchema } = def;
+    const revision = oneOffRevision({ start, nodes, edges, vars, ...(inputSchema ? { inputSchema } : {}) });
+    const id = opts.checkpoint ? def.id : opts.coordinator && oneOffWorkflowId(opts.coordinator.actionId, revision);
+    if (!parsed.success || parsed.data.graphRevision !== revision || id !== def.id)
+      throw new OrreryError("RUN_STATE", "this is not the one-off workflow that was approved");
+  }
+
+  /**
    * Drive ordinary runs or first-attach admitted roots. Repeated inflight/terminal calls
    * are safe; an admitted root with a prior start requires explicit resume/continuation.
    */
@@ -1173,22 +1401,25 @@ export class Orchestrator {
   private runAttachment(runId: string, recovery: boolean): Promise<RunState> {
     const inflight = this.running.get(runId);
     if (inflight) return inflight;
+    if (this.halted) return Promise.reject(this.halted);
     const release = this.runtimeActivity?.enter("execution");
     // Driving a run re-attaches to every unfinished run below it. Refuse before any of them is
     // touched, rather than letting one refuse mid-way and fail the container step waiting on it.
-    const p = this.assertDriver(runId)
-      .then(() => this.assertEffectsReviewed(runId))
-      .then(() => this.executeLeased(runId, recovery))
-      .then(() => this.retireStoppedContext(runId))
-      .then((projected) => {
-        if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
-        return projected;
-      })
-      .finally(() => {
-        this.running.delete(runId);
-        this.live.delete(runId);
-        release?.();
-      });
+    const p = this.untilHalted(
+      this.assertDriver(runId)
+        .then(() => this.assertEffectsReviewed(runId))
+        .then(() => this.executeLeased(runId, recovery))
+        .then(() => this.retireStoppedContext(runId))
+        .then((projected) => {
+          if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
+          return projected;
+        })
+        .finally(() => {
+          this.running.delete(runId);
+          this.live.delete(runId);
+          release?.();
+        }),
+    );
     this.running.set(runId, p);
     return p;
   }
@@ -1223,6 +1454,31 @@ export class Orchestrator {
       rc.logger.warn("could not close a run cancelled while it was parking", { error: describeError(e) });
     }
     return this.getState(runId);
+  }
+
+  /**
+   * Refuse what `refuseRun` would refuse once `runId`, or a parent waiting on it, goes on (#2600):
+   * for a caller about to record something, such as an answer, that only makes sense if it does.
+   */
+  async assertMayContinue(runId: string): Promise<void> {
+    if (!this.refuseRun) return;
+    let id: string | undefined = runId;
+    while (id !== undefined) {
+      const first: OrreryEvent | undefined = (await this.stores.events.readRange(id, { limit: 1 }))[0];
+      if (first?.type !== "run.created") return;
+      const created: Extract<OrreryEvent, { type: "run.created" }>["payload"] = first.payload;
+      const definition = await this.definitionFor(
+        created.workflowId,
+        created.workflowVersion,
+        created.workflowStored === true,
+      );
+      const generation = created.provenance
+        ? await this.generations?.restore(created.provenance.configGeneration)
+        : undefined;
+      const refused = this.refuseRun(definition, generation);
+      if (refused) throw refused;
+      id = created.parentRunId;
+    }
   }
 
   /** Refuse a run this orchestrator must not drive (#183), before anything else is touched. */
@@ -1333,6 +1589,8 @@ export class Orchestrator {
             ...(source.run.requestId ? { requestId: source.run.requestId } : {}),
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
+            ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
+            ...(source.run.oneOff ? { oneOff: { ...source.run.oneOff } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },
@@ -1698,12 +1956,47 @@ export class Orchestrator {
     await resumeBlocked(this.stores, runId);
     let id = runId;
     for (;;) {
-      const state = await this.executionState(id);
-      if (!state.run.parentRunId) break;
-      if ((await this.executionState(state.run.parentRunId)).run.status !== "paused") break;
-      id = state.run.parentRunId;
+      const { parentRunId } = (await this.executionState(id)).run;
+      if (!parentRunId || (await this.executionState(parentRunId)).run.status !== "paused") break;
+      id = parentRunId;
     }
-    return this.runAttachment(id, true);
+    const state = await this.runAttachment(id, true);
+    return isTerminal(state) ? this.resumeAbove(state) : state;
+  }
+
+  /**
+   * Go on from a run that ended after it was driven on its own (#2599). Its parent was still working
+   * when it was resumed, and may have parked on it since: whichever of the two wrote last sees the
+   * other, here or where the parent parks. A parent on its way out still holds its attachment or
+   * its lease for a moment, so this tries again until the parent has moved on.
+   */
+  private async resumeAbove(ended: RunState): Promise<RunState> {
+    let child = ended;
+    let result = ended;
+    for (let tries = 0; tries < PARKING_PARENT_TRIES; tries++) {
+      const { parentRunId } = child.run;
+      if (!parentRunId || !(await this.waitsOnEndedChild(await this.executionState(parentRunId)))) break;
+      if (tries > 0) await new Promise<void>((resolve) => setTimeout(resolve, PARKING_PARENT_DELAY_MS));
+      try {
+        result = await this.runAttachment(parentRunId, true);
+      } catch (error) {
+        if (!isOrreryError(error, "RUN_LEASED")) throw error;
+        continue;
+      }
+      if (!isTerminal(result)) continue;
+      child = result;
+      tries = -1;
+    }
+    return result;
+  }
+
+  /** Whether a run is parked on child runs of which one has ended since (#2599). */
+  private async waitsOnEndedChild(state: RunState): Promise<boolean> {
+    if (state.run.status !== "paused") return false;
+    const last = state.steps[state.stepOrder.at(-1) ?? ""];
+    for (const child of last?.children ?? [])
+      if (child.status === "paused" && isTerminalStatus((await this.getSummary(child.runId)).status)) return true;
+    return false;
   }
 
   /**
@@ -1861,6 +2154,23 @@ export class Orchestrator {
     return { state: await this.getState(runId), restore };
   }
 
+  /** End every run of a tree this process drives, and the parked children below them (#2443). */
+  private async stopTree(treeRunId: string, reason: string): Promise<void> {
+    for (const rc of [...this.live.values()]) {
+      if (rc.turnLimit?.treeRunId !== treeRunId) continue;
+      // A child another process drives reads the recorded stop before its next step or turn.
+      await this.cancel(rc.id, reason).catch((error: unknown) =>
+        rc.logger.warn("could not end a run stopped at its turn limit", { error: describeError(error) }),
+      );
+    }
+  }
+
+  /** How much of its turn limit a run's tree has used (#2443); undefined for a run without one. */
+  async turnLimitState(runId: string): Promise<TurnLimitState | undefined> {
+    const limit = (await this.stores.execution.getInputs(runId))?.turnLimit;
+    return limit ? turnLimitState(this.stores.execution, limit) : undefined;
+  }
+
   /**
    * Every unfinished run from `rootId` down that nobody else is driving: none may hold an
    * interrupted step nobody reviewed. Read-only; the interpreter checks again under the lease.
@@ -1897,6 +2207,7 @@ export class Orchestrator {
   ): Promise<{ runId: string; completion: Promise<RunState> }> {
     // Reserve synchronously, including against ordinary run() on this instance.
     if (this.running.has(runId)) throw new OrreryError("RUN_LEASED", "execution is already attached");
+    if (this.halted) throw this.halted;
     const release = this.runtimeActivity?.enter("execution");
     let acknowledge!: () => void;
     let refuse!: (error: unknown) => void;
@@ -1904,17 +2215,19 @@ export class Orchestrator {
       acknowledge = resolve;
       refuse = reject;
     });
-    const completion = this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
-      .then(() => this.retireStoppedContext(runId))
-      .then((projected) => {
-        if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
-        return projected;
-      })
-      .finally(() => {
-        this.running.delete(runId);
-        this.live.delete(runId);
-        release?.();
-      });
+    const completion = this.untilHalted(
+      this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
+        .then(() => this.retireStoppedContext(runId))
+        .then((projected) => {
+          if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
+          return projected;
+        })
+        .finally(() => {
+          this.running.delete(runId);
+          this.live.delete(runId);
+          release?.();
+        }),
+    );
     this.running.set(runId, completion);
     // Before acknowledgement the caller has no completion handle. After it, a
     // detached caller still cannot generate an unhandled rejection in the daemon.
@@ -2409,6 +2722,7 @@ export class Orchestrator {
       if (workflowRevision(def) !== first.payload.provenance.workflow.revision) throw unavailable();
       this.contextGenerations.set(rc, generation);
     }
+    if (this.halted) rc.halted = true;
     this.live.set(runId, rc);
     return rc;
   }
@@ -2453,6 +2767,8 @@ export class Orchestrator {
       // An interrupted step that may have acted is never attempted again on its own (#357).
       // Refused before anything is written, so the run stays as it was for an operator.
       assertLastStepReviewed(rc.state);
+      const refused = this.refuseRun?.(rc.definition, this.contextGenerations.get(rc));
+      if (refused) throw refused;
       const context = rc;
       await context.withOwnership(async () => {
         await this.liveInput?.prepareExecution?.(runId);
@@ -2599,6 +2915,9 @@ export class Orchestrator {
         // starve timers and I/O (including cancel() calls and event subscribers).
         await new Promise<void>((r) => setImmediate(r));
         if (rc.abort.signal.aborted) throw new OrreryError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
+        // A tree stopped at its turn limit (#2443), perhaps by a child another process drives, goes no further.
+        if (rc.turnLimit && (await turnLimitStopped(this.stores.execution, rc.turnLimit)))
+          throw new OrreryError("CANCELLED", "stopped at its limit of agent turns");
         const node = def.nodes[nodeId];
         if (!node) throw new OrreryError("WORKFLOW_INVALID", `node '${nodeId}' not found in ${def.id}`);
         const stepRunId = (await this.revisionRuntime?.reserveStep(rc, nodeId)) ?? newId("step", this.clock.now());
@@ -2620,7 +2939,15 @@ export class Orchestrator {
         if (outcome.kind === "paused") {
           log.info("run paused", { node: nodeId, reason: outcome.reason });
           await rc.emit({ type: "run.paused", payload: { reason: outcome.reason } });
-          return rc.state;
+          // A child answered while its siblings still worked was resumed on its own, because this
+          // run was not parked yet, and may have ended before the line above (#2599). Nobody else
+          // goes on from there, so this interpreter does. One that ends later finds this run
+          // parked, and `resume` walks up to it.
+          if (rc.abort.signal.aborted || !(await this.waitsOnEndedChild(rc.state))) return rc.state;
+          await rc.emit({ type: "run.resumed", payload: {} });
+          await rc.emit({ type: "step.cancelled", payload: { stepRunId } });
+          attempt++;
+          continue;
         }
         if (outcome.kind === "failed") {
           // A retry budget repeats an attempt only when the log durably shows it never acted
@@ -2685,6 +3012,10 @@ export class Orchestrator {
       }
     } catch (e) {
       const err = describeError(e);
+      if (rc.interrupted) {
+        log.warn("run stopped without writing to its log; it can be resumed", { reason: rc.interrupted.message });
+        throw rc.interrupted;
+      }
       if (rc.leaseLost) {
         // The lease was taken away mid-run (#267). Another interpreter may already be reducing
         // and extending this log, so there is nothing safe to say here: a `step.cancelled` or
@@ -2772,6 +3103,9 @@ export class Orchestrator {
           // A delegated step the remote refuses for good (#883): a retry meets the same refusal.
           err.code !== "DELEGATION_REFUSED",
       };
+    } finally {
+      // The step's permission decisions are in the log before the step ends, however it ends.
+      await rc.settleDetached();
     }
   }
 
@@ -2946,8 +3280,25 @@ export class Orchestrator {
       ...(live ? { live } : {}),
       ...(peerBridge ? { peerBridge } : {}),
     };
+    const humanInput = abortableHumanInput(
+      this.ownHumanInput(rc) ??
+        (this.contextGenerations.has(rc) && this.generationHumanInput
+          ? this.generationHumanInput(this.contextGenerations.get(rc)!)
+          : this.humanInput),
+      rc.abort.signal,
+    );
+    const limit = rc.turnLimit;
+    const turns = limit
+      ? new StepTurns({
+          store: this.stores.execution,
+          limit,
+          ctx: { run: rc, step, nodeId: step.nodeId, clock: this.clock, humanInput },
+          stop: (reason) => this.stopTree(limit.treeRunId, reason),
+        })
+      : undefined;
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
+      ...(turns ? { turnLimit: turns } : {}),
       ...peerDelivery,
       run: rc,
       step,
@@ -2963,12 +3314,7 @@ export class Orchestrator {
       agents: (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides),
       templates: this.contextGenerations.get(rc)?.templates ?? this.templates,
       workflows: this.contextGenerations.get(rc)?.workflows ?? this.workflows,
-      humanInput: abortableHumanInput(
-        this.contextGenerations.has(rc) && this.generationHumanInput
-          ? this.generationHumanInput(this.contextGenerations.get(rc)!)
-          : this.humanInput,
-        rc.abort.signal,
-      ),
+      humanInput,
       plan: this.plan,
       ...(this.lifecycleGates?.has("prompt.pre") ? { promptGate: this.promptGate(rc, step) } : {}),
       admittedMemory: () =>
@@ -2977,6 +3323,8 @@ export class Orchestrator {
           : undefined,
       // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
       // the step without one rather than failing it, and says so in the daemon log.
+      // An eval trial (#2465) is given none, but a template that places `{{ memory }}` still renders.
+      ...(this.memoryBrief && rc.state.run.evalTrial ? { memoryBrief: async () => undefined } : {}),
       ...(this.memoryBrief && !this.memoryWithheld(rc)
         ? {
             memoryBrief: () =>
@@ -3048,6 +3396,7 @@ export class Orchestrator {
         return resolved;
       },
       recordArtifact: (spec, content, extra) => self.recordArtifact(rc, step, spec, content, extra ?? {}),
+      recordBinaryArtifact: (spec, bytes, extra) => self.recordBinaryArtifact(rc, step, spec, bytes, extra ?? {}),
       async runChild(target, options) {
         // A re-attempted (resumed) container step re-attaches to the children its interrupted
         // attempt already spawned for this branch: finished ones are reused as-is, unfinished
@@ -3110,13 +3459,18 @@ export class Orchestrator {
             ...(resumedId ? { resumed: true } : {}),
           },
         });
-        const onAbort = () => void self.cancel(childId, "parent cancelled", rc.cancelActor);
+        // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
+        const onAbort = () => {
+          if (!rc.interrupted) void self.cancel(childId, "parent cancelled", rc.cancelActor);
+        };
         rc.abort.signal.addEventListener("abort", onAbort, { once: true });
         // The caller may also cancel this one child on its own (e.g. a fail-fast parallel
         // abandoning the siblings of a branch that already decided the join).
         const own = options.signal;
-        const onOwnAbort = () =>
+        const onOwnAbort = () => {
+          if (rc.interrupted) return;
           void self.cancel(childId, typeof own?.reason === "string" ? own.reason : "cancelled by parent step");
+        };
         if (own?.aborted) onOwnAbort();
         else own?.addEventListener("abort", onOwnAbort, { once: true });
         try {
@@ -3158,10 +3512,12 @@ export class Orchestrator {
           // an operator one; a collaboration step's peer delivery stays the peers' (#1890).
           ...(live && !peer ? { live } : {}),
         });
+        // The participant's presence counts this step's turns on it while they run (#2254).
+        const session = peer ? peer.tracked(opened.session) : opened.session;
         return {
           ...opened,
-          // The participant's presence counts this step's turns on it while they run (#2254).
-          ...(peer ? { session: peer.tracked(opened.session) } : {}),
+          // A limited run's every prompt is counted (#2443), whichever executor sends it.
+          session: turns ? countedSession(session, turns) : session,
           release: async () => {
             // A live control begun under this step, and the put-back of what it changed, finish before
             // the session can reach another step (Cal on PR 1639).
@@ -3247,7 +3603,10 @@ export class Orchestrator {
         out.push(undefined);
         continue;
       }
-      out.push({ ...found, content: await this.stores.artifacts.content(found.id) });
+      const content = isBinaryMediaType(found.mediaType)
+        ? describeBinaryArtifact(found)
+        : await this.stores.artifacts.content(found.id);
+      out.push({ ...found, content });
     }
     return out;
   }
@@ -3257,11 +3616,7 @@ export class Orchestrator {
     step: StepRun,
     spec: ArtifactSpec,
     content: string,
-    extra: {
-      path?: string;
-      parents?: string[];
-      agentSessionId?: string;
-      agentId?: string;
+    extra: ArtifactProvenanceInput & {
       check?: (stored: string) => string | undefined;
       json?: unknown;
     },
@@ -3279,18 +3634,54 @@ export class Orchestrator {
     const refused = extra.check?.(content);
     if (refused !== undefined)
       throw new OrreryError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
-    const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
-    const artifact: Artifact = {
-      id: newId("art", this.clock.now()),
-      kind: spec.kind,
-      name,
+    return this.storeArtifact(rc, step, spec, extra, {
+      content,
       mediaType,
-      contentHash: sha256(content),
       // Bytes, not characters (#226): `size` is what `artifacts.get` quotes when it declines
       // a body, and what a store's blob actually occupies. The two differ on any artifact
       // that is not pure ASCII, which is most prose with a dash in it.
       size: Buffer.byteLength(content, "utf8"),
+      data: extractStructuredData(content, mediaType),
+    });
+  }
+
+  /**
+   * Record a body that is not text (#2535), byte for byte. A secret value in it cannot be
+   * replaced as in a text body, so it is refused before anything is derived or written.
+   */
+  private async recordBinaryArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec & { mediaType: string },
+    bytes: Uint8Array,
+    extra: ArtifactProvenanceInput,
+  ): Promise<Artifact> {
+    if (rc.holdsRuntimeSecret(bytes)) throw new BinaryHoldsSecret({ stepRunId: step.id, kind: spec.kind });
+    return this.storeArtifact(rc, step, spec, extra, {
+      content: bytes,
+      mediaType: spec.mediaType,
+      size: bytes.byteLength,
+      data: {},
+    });
+  }
+
+  /** Store a body as it is and record it as `step`'s artifact, then let planning read its data. */
+  private async storeArtifact(
+    rc: RunContext,
+    step: StepRun,
+    spec: ArtifactSpec,
+    extra: ArtifactProvenanceInput,
+    body: { content: string | Uint8Array } & Pick<Artifact, "mediaType" | "size" | "data">,
+  ): Promise<Artifact> {
+    const name = spec.name ?? spec.kind;
+    const artifact: Artifact = {
+      id: newId("art", this.clock.now()),
+      kind: spec.kind,
+      name,
+      mediaType: body.mediaType,
+      contentHash: sha256(body.content),
+      size: body.size,
       version: await rc.nextArtifactVersion(name),
       producedBy: {
         runId: rc.id,
@@ -3301,12 +3692,12 @@ export class Orchestrator {
         ...(extra.agentId ? { agentId: extra.agentId } : {}),
       },
       parents: extra.parents ?? [],
-      data: extractStructuredData(content, mediaType),
+      data: body.data,
       createdAt: this.clock.isoNow(),
       ...(extra.path ? { path: extra.path } : {}),
     };
     await rc.emit({ type: "artifact.recorded", payload: { stepRunId: step.id, artifact } }, () =>
-      this.stores.artifacts.put(artifact, content),
+      this.stores.artifacts.put(artifact, body.content),
     );
     // Planning intake happens inline so the next node sees risks/decisions/dependencies this artifact carried.
     const rejected = await rc.withOwnership(() => this.plan.onArtifactRecorded(rc.state.run, artifact));
@@ -3637,6 +4028,12 @@ export class Orchestrator {
         await this.retirePooled(rc, step, key, base, "catalog capabilities no longer granted");
         throw error;
       }
+      // The check above can take a while, so a stop at the turn limit (#2443) is read again after it.
+      if (rc.turnLimit && (await turnLimitStopped(this.stores.execution, rc.turnLimit))) {
+        const reason = "stopped at its limit of agent turns";
+        await this.stopTree(rc.turnLimit.treeRunId, reason);
+        throw new OrreryError("CANCELLED", reason, { promptSent: false });
+      }
       return base.prompt(input, options);
     };
     return { session, release: opened.release };
@@ -3850,13 +4247,6 @@ export class Orchestrator {
     ];
   }
 
-  /**
-   * Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
-   * and no memory tools. What its agent is shown is kept in the run's record for the request's
-   * readers, who may hold no memory access, so it sees only the consolidation's own record and
-   * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
-   * vars or its working vars name the request; either withholds, and so does an ancestor's.
-   */
   /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
   private memoryToolsOffered(rc: RunContext): boolean {
     const source = this.memoryTools;
@@ -3865,7 +4255,19 @@ export class Orchestrator {
     return offered.search || offered.marks;
   }
 
+  /**
+   * Whether run `rc` gets no ordinary brief and no memory tools. Two kinds do not:
+   *
+   * - A run of an eval trial (#2465): what was learned before must not change its result, and
+   *   nothing is learned from it.
+   * - A run that is, or runs under, a memory consolidation (#1402). What its agent is shown is kept
+   *   in the run's record for the request's readers, who may hold no memory access, so it sees only
+   *   the consolidation's own record and shareable notes (`shownNotes`), never what a brief or
+   *   `memory_search` could add. Its launch vars or its working vars name the request; either
+   *   withholds, and so does an ancestor's.
+   */
   private memoryWithheld(rc: RunContext): boolean {
+    if (rc.state.run.evalTrial) return true;
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
       seen.add(at.id);
@@ -4213,6 +4615,14 @@ export class Orchestrator {
     const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
+    // The other daemon would not know the run it starts is a trial (#2465): it would list it as
+    // work, and give it that daemon's project memory.
+    if (rc.state.run.evalTrial && agent.type === "orrery-daemon")
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `step '${step.nodeId}' delegates to another daemon, which an eval trial cannot do`,
+        { nodeId: step.nodeId, agentId: agent.id },
+      );
     if (
       rc.workspace.rootProvisioning &&
       (process.platform !== "linux" || !(host instanceof LocalHost) || host.id !== rc.workspace.hostId)
@@ -4373,7 +4783,8 @@ export class Orchestrator {
     // A denial at `session/new`, or a step the agent cannot take, is not the agent's health.
     let deniedAtDelivery = false;
     let pendingAsks = 0;
-    const humanInput = abortableHumanInput(this.humanInput, rc.abort.signal);
+    const ownInput = this.ownHumanInput(rc);
+    const humanInput = abortableHumanInput(ownInput ?? this.humanInput, rc.abort.signal);
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
     // one that returns is a live agent, one that throws is a spawn or handshake that failed.
     // Nothing polls - health only ever reflects work a run asked for (#222).
@@ -4381,7 +4792,7 @@ export class Orchestrator {
     const liveBindingFor = (
       invocation: Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[1],
     ): LiveInputBinding | undefined =>
-      this.liveInput && invocation
+      this.liveInput && invocation && !ownInput
         ? {
             identity: {
               instanceId: this.liveInput.port.instanceId,
@@ -4391,7 +4802,8 @@ export class Orchestrator {
             },
             signal: AbortSignal.any([rc.abort.signal, invocation.signal, this.liveInput.executionSignal(rc.id)]),
             withOwnership: <T>(operation: () => Promise<T>) =>
-              rc.withOwnership(async () => {
+              // The person answering waits for this, so a stop refuses it rather than holding it.
+              rc.ownedWrite(async () => {
                 // Polling expires idle asks; acceptance must also check the initiating
                 // actor now, after acquiring the original interpreter's lease mutex.
                 if (this.liveInput!.executionSignal(rc.id).aborted)
@@ -4495,62 +4907,64 @@ export class Orchestrator {
           // A remembered-only ask has no supported one-time decision. Do not park an
           // impossible-to-answer card until its turn eventually times out.
           if (offered.length === 0) return undefined;
-          return askHumanInput({
-            port: live ? this.liveInput!.port : humanInput,
-            ...(live ? { live } : {}),
-            emit: (e) => rc.emit(e),
-            clock: this.clock,
-            runId: rc.id,
-            stepRunId,
-            kind: "permission",
-            question: req.toolCall.title ?? "Allow tool call?",
-            // ACP already separates the two: `optionId` is what the agent is answered
-            // with, `name` is what the host shows. Keep them apart here too.
-            // ACP remembered choices grant policy inside the agent. Live responses only
-            // offer one-time choices; Orrery standing rules use the separately authorized writer.
-            // ACP's `kind` declares which options reject: those are the destructive ones, which
-            // a card never selects first and an "always deny" has to answer with.
-            options: offered.map((o) => ({
-              id: o.optionId,
-              label: live ? o.name || o.optionId : o.name,
-              ...(o.kind === "reject_once" || o.kind === "reject_always" ? { destructive: true } : {}),
-            })),
-            // Carry source semantics separately from the persisted gate presentation.
-            permissionOptions: offered.map((o) => ({ optionId: o.optionId, kind: o.kind })),
-            // Whose turn is being held open (#248). It is recorded here because here is
-            // where it is known: an attention card has to name the agent, and the push that
-            // opens the card is a pure function of the event it comes from.
-            agent: { id: agent.id, hostId: host.spec.id },
-            // What a plain-language rule's judge said before the person was asked (#701), so the
-            // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
-            // never the rule's revision (a content digest) or which judge configuration decided.
-            // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
-            // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
-            // a client that does not know it ignores it and still reads `hook`.
-            context: (() => {
-              const kept = toolHooks?.askNote(req.toolCall.toolCallId);
-              return {
-                toolCall: req.toolCall,
-                ...(judged ? { judge: askJudgeNote(judged) } : {}),
-                ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
-                ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
-              };
-            })(),
-            // A session that carries a person's note to the agent (#1122) is told it with the answer.
-            ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
-            ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
-            onRequested: () => {
-              pendingAsks++;
-            },
-            onSettled: async () => {
-              pendingAsks--;
-              // The agent turn is still in flight; go back to waiting on it once no ask is pending.
-              if (pendingAsks === 0)
-                await rc
-                  .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
-                  .catch(() => undefined);
-            },
-          });
+          return this.heldAsk(rc, live, () =>
+            askHumanInput({
+              port: live ? this.liveInput!.port : humanInput,
+              ...(live ? { live } : {}),
+              emit: (e) => rc.emit(e),
+              clock: this.clock,
+              runId: rc.id,
+              stepRunId,
+              kind: "permission",
+              question: req.toolCall.title ?? "Allow tool call?",
+              // ACP already separates the two: `optionId` is what the agent is answered
+              // with, `name` is what the host shows. Keep them apart here too.
+              // ACP remembered choices grant policy inside the agent. Live responses only
+              // offer one-time choices; Orrery standing rules use the separately authorized writer.
+              // ACP's `kind` declares which options reject: those are the destructive ones, which
+              // a card never selects first and an "always deny" has to answer with.
+              options: offered.map((o) => ({
+                id: o.optionId,
+                label: live ? o.name || o.optionId : o.name,
+                ...(o.kind === "reject_once" || o.kind === "reject_always" ? { destructive: true } : {}),
+              })),
+              // Carry source semantics separately from the persisted gate presentation.
+              permissionOptions: offered.map((o) => ({ optionId: o.optionId, kind: o.kind })),
+              // Whose turn is being held open (#248). It is recorded here because here is
+              // where it is known: an attention card has to name the agent, and the push that
+              // opens the card is a pure function of the event it comes from.
+              agent: { id: agent.id, hostId: host.spec.id },
+              // What a plain-language rule's judge said before the person was asked (#701), so the
+              // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
+              // never the rule's revision (a content digest) or which judge configuration decided.
+              // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+              // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
+              // a client that does not know it ignores it and still reads `hook`.
+              context: (() => {
+                const kept = toolHooks?.askNote(req.toolCall.toolCallId);
+                return {
+                  toolCall: req.toolCall,
+                  ...(judged ? { judge: askJudgeNote(judged) } : {}),
+                  ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
+                  ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
+                };
+              })(),
+              // A session that carries a person's note to the agent (#1122) is told it with the answer.
+              ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
+              ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
+              onRequested: () => {
+                pendingAsks++;
+              },
+              onSettled: async () => {
+                pendingAsks--;
+                // The agent turn is still in flight; go back to waiting on it once no ask is pending.
+                if (pendingAsks === 0)
+                  await rc
+                    .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
+                    .catch(() => undefined);
+              },
+            }),
+          );
         },
         // An agent's question (#1133, #1169): its own human-input request, held open with the
         // agent's turn like a permission ask, and answered only by a person. With no live
@@ -4558,43 +4972,46 @@ export class Orchestrator {
         askElicitation: async (form, invocation, about) => {
           const stepRunId = current.step.id;
           const live = liveBindingFor(invocation);
-          const answer = await askHumanInput({
-            port: live ? this.liveInput!.port : humanInput,
-            ...(live ? { live } : {}),
-            emit: (e) => rc.emit(e),
-            clock: this.clock,
-            runId: rc.id,
-            stepRunId,
-            kind: "question",
-            question: form.message || `${agent.id} has a question`,
-            // Free text: the answer is the form's content, checked against `elicitation`.
-            options: [],
-            elicitation: form,
-            agent: { id: agent.id, hostId: host.spec.id },
-            // The judge's advice on the form (#1152), where the person answers it: never an answer.
-            context: {
+          const answer = await this.heldAsk(rc, live, () =>
+            askHumanInput({
+              port: live ? this.liveInput!.port : humanInput,
+              ...(live ? { live } : {}),
+              emit: (e) => rc.emit(e),
+              clock: this.clock,
+              runId: rc.id,
+              stepRunId,
+              kind: "question",
+              question: form.message || `${agent.id} has a question`,
+              // Free text: the answer is the form's content, checked against `elicitation`.
+              options: [],
               elicitation: form,
-              ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
-              ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
-            },
-            onRequested: () => {
-              pendingAsks++;
-            },
-            onSettled: async () => {
-              pendingAsks--;
-              if (pendingAsks === 0)
-                await rc
-                  .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
-                  .catch(() => undefined);
-            },
-          });
+              agent: { id: agent.id, hostId: host.spec.id },
+              // The judge's advice on the form (#1152), where the person answers it: never an answer.
+              context: {
+                elicitation: form,
+                ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
+                ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
+              },
+              onRequested: () => {
+                pendingAsks++;
+              },
+              onSettled: async () => {
+                pendingAsks--;
+                if (pendingAsks === 0)
+                  await rc
+                    .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
+                    .catch(() => undefined);
+              },
+            }),
+          );
           // Checked again here: whatever port answered, the agent only ever gets its own form back.
           return answer === undefined ? undefined : parseElicitationAnswer(form, answer);
         },
         onPermission: (info) => {
           if (rc.abort.signal.aborted) return;
-          void rc
-            .emit({
+          // Nothing here can wait for the record; the step does, before it ends (`executeStep`).
+          rc.emitDetached(
+            {
               type: "agent.permission",
               payload: {
                 stepRunId: current.step.id,
@@ -4639,10 +5056,9 @@ export class Orchestrator {
                     }
                   : {}),
               },
-            })
-            .catch((error: unknown) =>
-              rc.logger.warn("permission audit append failed", { error: describeError(error) }),
-            );
+            },
+            (error) => rc.logger.warn("permission audit append failed", { error: describeError(error) }),
+          );
         },
         // Orrery's own file executor records each operation it authorizes before the I/O, and
         // its outcome after (#703). The authorization must be durable before the I/O starts:
@@ -5093,6 +5509,13 @@ export class Orchestrator {
     });
   }
 
+  private ownHumanInput(rc: RunContext): HumanInputPort | undefined {
+    const own = this.runAncestry(rc).find((runId) => this.treeHumanInput.has(runId));
+    if (own !== undefined) return this.treeHumanInput.get(own);
+    // A trial no experiment is running here, resumed by hand say, still asks nobody: it parks.
+    return rc.state.run.evalTrial ? new PausingHumanInput() : undefined;
+  }
+
   /** This run and every run above it that this process is driving, nearest first. */
   private runAncestry(rc: RunContext): string[] {
     const runs = [rc.id];
@@ -5386,6 +5809,9 @@ function hostCap(host: AgentHost): number | undefined {
   return typeof cap === "number" ? cap : undefined;
 }
 
+/** How long `resume` waits for a parent that is just parking to let go of its run: 5 s in all (#2599). */
+const PARKING_PARENT_TRIES = 50;
+const PARKING_PARENT_DELAY_MS = 100;
 const TERMINAL_STATE_CACHE_SIZE = 256;
 
 /**

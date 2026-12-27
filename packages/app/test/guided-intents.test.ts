@@ -10,6 +10,8 @@ import {
   type IntentEncryption,
   type IntentRecord,
 } from "../src/main/admission-intents.js";
+import { DaemonClientError } from "../src/client/daemon-client.js";
+import { launchNotSentBridgeError } from "../src/main/launch-not-sent.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "../src/main/guided-launch.js";
 
 const dirs: string[] = [];
@@ -220,8 +222,58 @@ describe("protected guided intent recovery", () => {
     expect(await first).toEqual(await second);
     const changed = structuredClone(f.review);
     changed.command.params.vars = { task: "changed" };
-    await expect(f.controller.submit(changed)).rejects.toThrow("retained command changed");
+    await expect(f.controller.submit(changed)).rejects.toThrow("is still held because");
     expect(f.send).toHaveBeenCalledTimes(1);
+  });
+  describe("a palette start that holds the workflow (#2595)", () => {
+    it("is dropped once the daemon confirms it is over, and the launch is sent as new work", async () => {
+      const f = fixture();
+      const start = await f.journal.retain(f.scope, "sample");
+      f.settled.mockResolvedValue(true);
+      const { intent } = await f.controller.submit(f.review);
+      expect(f.settled).toHaveBeenCalledWith(start);
+      expect(await f.journal.list(f.scope)).toEqual([]);
+      expect((await f.journal.guidedList(f.scope)).map((r) => r.intentId)).toEqual([intent.intentId]);
+      expect(f.send.mock.calls[0]![0].idempotencyKey).not.toBe(start.idempotencyKey);
+    });
+    it("refuses the launch before anything is sent, and names the start, while it may still have work", async () => {
+      const f = fixture();
+      const start = await f.journal.retain(f.scope, "sample");
+      const refusal: unknown = await f.controller.submit(f.review).catch((error: unknown) => error);
+      expect(launchNotSentBridgeError(refusal)).toEqual({
+        code: "LAUNCH_NOT_SENT",
+        message: expect.stringContaining("from the command palette is still held because"),
+        details: { held: { id: start.id, kind: "start" } },
+      });
+      expect(f.send).not.toHaveBeenCalled();
+      expect(await f.journal.guidedList(f.scope)).toEqual([]);
+      // Abandoned from the form or the palette, the same review goes.
+      await f.journal.abandon(f.scope, start.id);
+      expect((await f.controller.submit(f.review)).response.kind).toBe("direct");
+    });
+    it("is not asked about while its own send waits for an answer", async () => {
+      const f = fixture();
+      const start = await f.journal.retain(f.scope, "sample");
+      f.journal.starting.set(start.id, 1);
+      f.settled.mockResolvedValue(true);
+      await expect(f.controller.submit(f.review)).rejects.toThrow("is still held because");
+      expect(f.settled).not.toHaveBeenCalled();
+    });
+  });
+  it("says that nothing was sent for every refusal before the send, and never for a failed send (#2595)", async () => {
+    const f = fixture();
+    f.connection.verifyReview = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("The checkout moved."))
+      .mockRejectedValueOnce(new DaemonClientError({ code: "INTERNAL", message: "private needle" }))
+      .mockResolvedValue(undefined);
+    const refuse = async () => launchNotSentBridgeError(await f.controller.submit(f.review).catch((e: unknown) => e));
+    expect(await refuse()).toMatchObject({ message: "The checkout moved. Nothing was sent.", details: {} });
+    const daemon = await refuse();
+    expect(daemon?.message).toContain("nothing was sent");
+    expect(daemon?.message).not.toContain("needle");
+    f.send.mockRejectedValueOnce(new Error("response lost"));
+    expect(await refuse()).toBeUndefined();
   });
   describe("release of a launch whose run ended (#1019)", () => {
     /** A fresh review of the same command: a new id, time and sequence, as Launch work makes one. */
@@ -238,7 +290,7 @@ describe("protected guided intent recovery", () => {
     it("asks the daemon about the held launch, and sends new work only once it confirms the run ended", async () => {
       const f = fixture();
       const first = await f.controller.submit(f.review);
-      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("is still held because");
       const asked = f.settled.mock.calls[0]![0];
       expect(asked.id).toBe(first.intent.intentId);
       expect(asked.guided!.operationId).toBe("operation");
@@ -285,7 +337,7 @@ describe("protected guided intent recovery", () => {
       await expect(f.controller.abandon(first.intent.intentId, confirm)).rejects.toThrow("pending original intent");
       expect(confirm).not.toHaveBeenCalled();
       answer(false);
-      await expect(relaunch).rejects.toThrow("retained command changed");
+      await expect(relaunch).rejects.toThrow("is still held because");
       expect((await f.journal.guidedList(f.scope)).map((r) => r.intentId)).toEqual([first.intent.intentId]);
     });
 
@@ -321,7 +373,7 @@ describe("protected guided intent recovery", () => {
       const recovery = f.controller.recover(first.intent.intentId, "inspect");
       await vi.waitFor(() => expect(f.recover).toHaveBeenCalled());
       f.settled.mockResolvedValue(true);
-      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("is still held because");
       expect(f.settled).not.toHaveBeenCalled();
       finish();
       await recovery;
@@ -385,7 +437,7 @@ describe("protected guided intent recovery", () => {
       await f.controller.submit(f.review);
       f.settled.mockResolvedValue(true);
       const { reviewId: _id, reviewedAt: _at, ...unidentified } = next(f.review);
-      await expect(f.controller.submit(unidentified as LaunchReview)).rejects.toThrow("retained command changed");
+      await expect(f.controller.submit(unidentified)).rejects.toThrow("is still held because");
       expect(f.settled).not.toHaveBeenCalled();
       // With nothing retained, it is still refused rather than sent as new work.
       const {
@@ -397,7 +449,7 @@ describe("protected guided intent recovery", () => {
         workflowId: "other",
         command: { ...f.review.command, params: { ...f.review.command.params, workflowId: "other" } },
       } as LaunchReview;
-      await expect(f.controller.submit(other as LaunchReview)).rejects.toThrow("cannot tell whether");
+      await expect(f.controller.submit(other)).rejects.toThrow("cannot tell whether");
       expect(f.send).toHaveBeenCalledTimes(1);
       // Half an identity is not one.
       const { reviewedAt: _half, ...half } = next(f.review);
@@ -443,7 +495,7 @@ describe("protected guided intent recovery", () => {
       await expect(restarted.submit(reviews[1]!)).rejects.toThrow("already launched");
       for (const stale of [reviews[0]!, unsent]) {
         await expect(restarted.submit(stale)).rejects.toThrow("cannot tell whether");
-        expect(await f.journal.heldOtherGuided(f.scope, stale)).toBeUndefined();
+        expect(await f.journal.heldOther(f.scope, stale)).toBeUndefined();
       }
       expect(f.send).toHaveBeenCalledTimes(102);
       // A fresh review is still new work.
@@ -523,7 +575,7 @@ describe("protected guided intent recovery", () => {
       const first = f.controller.submit(f.review);
       await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(1));
       f.settled.mockResolvedValue(true);
-      await expect(f.controller.submit(next(f.review))).rejects.toThrow("retained command changed");
+      await expect(f.controller.submit(next(f.review))).rejects.toThrow("is still held because");
       expect(f.settled).not.toHaveBeenCalled();
       release({
         kind: "direct",

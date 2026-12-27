@@ -90,12 +90,17 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
       "  contents: read\n",
     ]);
     expect(text).not.toMatch(/^ {4}permissions:/m);
-    // A pull request starts it, or a person: no schedule, and no event that runs with a base's secrets.
+    // A pull request starts it, a person, or the days before the scheduled job's: no event that
+    // runs with a base's secrets.
     const on = text.match(/^on:\n((?: {2}.*\n)+)/m)?.[1] ?? "";
     expect([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1])).toEqual([
       "pull_request",
+      "schedule",
       "workflow_dispatch",
     ]);
+    // The scheduled job is the first of a month's. This one asks twice in the days before it
+    // what would stop that one, while there is time to put it right.
+    expect(on.match(/cron: "([^"]*)"/g)).toEqual(['cron: "17 9 22,28 * *"']);
     expect(text).not.toMatch(/pull_request_target|workflow_run/);
     // Every action is pinned to a commit, and the checkout keeps no credential.
     for (const [, uses] of text.matchAll(/^\s+- uses: (\S+)/gm))
@@ -146,7 +151,7 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // The time the scheduled job gives the command to start runs in, so that the command is
     // asked with the option here as it is there.
     expect(run.match(/ --stop-after-minutes \S+ --request-timeout-ms \S+ /g)).toEqual([
-      " --stop-after-minutes 225 --request-timeout-ms 900000 ",
+      " --stop-after-minutes 245 --request-timeout-ms 600000 ",
     ]);
     expect(run.match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
     expect(run).toContain(' --agents "$ORRERY_MEMORY_BENCH_AGENTS" ');

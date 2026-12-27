@@ -9,7 +9,7 @@ it off, and how that was checked.
 | Agent | Version | ACP adapter | Definition |
 |---|---|---|---|
 | Claude Code | 2.1.330 | `@agentclientprotocol/claude-agent-acp` 0.109.1 | `tools/benchmarks/memory/agents/claude-code.json` |
-| Codex | 0.171.0 | `@agentclientprotocol/codex-acp` 2.9.0 | `tools/benchmarks/memory/agents/codex.json` |
+| Codex | 0.180.0 | `@agentclientprotocol/codex-acp` 2.18.0 | `tools/benchmarks/memory/agents/codex.json` |
 
 These are the pairs Orrery's own acceptance runs use (`claude-hook-acceptance.yml`,
 `codex-hook-acceptance.yml`); a test fails if the benchmark's pins and theirs drift apart.
@@ -39,7 +39,8 @@ that touches the benchmark, and weekly. There the suite runs inside the benchmar
 (`tools/benchmarks/memory/sandbox/run-inside.js`): the agents have full access by their own
 settings, and the sandbox gives them no network but its own loopback and nothing of the runner
 to write. Statements below that end in "(checked by hand)" were
-observed the same way while this was written, on 2026-12-01, and are not in that suite.
+observed the same way while this was written, on 2026-12-01, and are not in that suite. For Codex
+that was 0.171.0; the probes were run again on 0.180.0, whose source keeps the same defaults.
 
 ## The result
 
@@ -152,8 +153,9 @@ first scheduled run on that version starts a new count.
   itself what to note and when; these probes say what the agent does with a note, not how
   often a model writes one. Hosted runs wait for the review of how a provider key is kept from
   a run's processes (#1392).
-- **More than one model per agent.** Both agents make calls on the side (a session title;
-  for Codex also memory extraction and consolidation), and Codex asks other models for them
+- **More than one model per agent.** Both agents make calls on the side (a session title,
+  which Orrery keeps Codex's adapter from asking for since #2507; for Codex also memory extraction
+  and consolidation), and Codex asks other models for them
   than the one it is configured with. A report expects one model id to have answered each
   agent, which holds with the stand-in and will need to become one per purpose before hosted
   runs.

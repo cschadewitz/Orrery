@@ -75,7 +75,7 @@ export const PERMISSIONS = [
    * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
    */
   "coordinator.use",
-  /** Feedback trigger reads (#1852, incubating flag `feedback-triggers`): triggers.list/get and triggers.changed. */
+  /** Feedback trigger reads (#1852, experimental flag `feedback-triggers`): triggers.list/get and triggers.changed. */
   "triggers.read",
   /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
   "triggers.manage",
@@ -258,8 +258,8 @@ export function ownerPresetPermissions(): Permission[] {
  * - `mobile.pair`: the single-use pairing credential's only grant.
  * - `mobile.read`: the mobile read contract, once the read facade serves it.
  * - `mobile.command`: the device credential's own command grant (#476). Only the owner's
- *   `devices.setPolicy` with `commands` adds it to the enrollment's credential, and `read-only`
- *   takes it away. With the enrollment's policy, it lets that credential act, by itself, with
+ *   `devices.setPolicy` or `devices.setMode` with `commands` adds it to the enrollment's
+ *   credential, and `read-only` takes it away. With the enrollment's policy, it lets that credential act, by itself, with
  *   exactly the permission a served kind needs (`inputs.answer` or `runs.control`), within its
  *   own scope (mobile-commands.ts `deviceCommandPrincipal`). It is never a `Permission`, and
  *   never reaches another credential of the person.
@@ -379,7 +379,7 @@ export const SecretGrantSchema = z.union([
 export type SecretGrant = z.infer<typeof SecretGrantSchema>;
 
 /**
- * The feedback-trigger tokens (#1852, incubating) a principal may have Orrery read for it: each
+ * The feedback-trigger tokens (#1852, experimental) a principal may have Orrery read for it: each
  * entry one secret, pinned to one destination for one purpose (`feedback-source` to read the
  * provider, `feedback-publisher` to publish), on one host with its endpoint binding, read from one
  * source (`secretSourceBinding`). There is no wildcard, and `secrets: "*"` does not cover these

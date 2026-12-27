@@ -9,6 +9,11 @@
 //    `devices.pairStatus` with that proof, which delivers the device credential once.
 // 5. The credential goes to the Keychain with the pinned origin. The pairing token is dropped.
 //
+// Commands (#476): the phone also makes a confirmation key, a second P-256 key with user-presence
+// access control, and registers it as `confirmKey` in the claim. The claim's proof covers it (a
+// fifth line), so the device key vouches for it. A phone that cannot make one still pairs, as a
+// reader only, and the stored enrollment says it has none.
+//
 // A claim is never sent twice blindly: a second claim voids the pairing, so a claim whose answer
 // was lost is followed by a status poll, and the phone claims again only if the pairing is
 // still `open`.
@@ -76,6 +81,7 @@ public actor PairingFlow {
     private let payload: PairingPayload
     private let rpc: RPCClient
     private let keys: any DeviceKeyStore
+    private let confirmKeys: (any DeviceKeyStore)?
     private let vault: any CredentialVault
     private let device: DeviceDescription
     private let clock: TransportClock
@@ -84,8 +90,10 @@ public actor PairingFlow {
     public init(
         payload: PairingPayload, http: any HTTPExchanging, keys: any DeviceKeyStore, vault: any CredentialVault,
         device: DeviceDescription, clock: TransportClock = .system, pollSeconds: Double = 2,
+        confirmKeys: (any DeviceKeyStore)? = nil,
         makeId: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
     ) {
+        self.confirmKeys = confirmKeys
         self.payload = payload
         self.rpc = RPCClient(origin: payload.endpoint, http: http, makeId: makeId)
         self.keys = keys
@@ -101,6 +109,7 @@ public actor PairingFlow {
         let outcome = await pair(onPhase)
         if case .failed = outcome {
             try? keys.delete()
+            try? confirmKeys?.delete()
         }
         onPhase(outcome)
         return outcome
@@ -118,7 +127,16 @@ public actor PairingFlow {
             return .failed(.vault(.secureEnclaveUnavailable))
         }
         let spki = key.publicKeyDER
-        if let failure = await claim(key: key, spki: spki) { return .failed(failure) }
+        // The confirmation key, when this phone can make one. Without it the phone pairs as a
+        // reader, and its owner cannot allow commands for it until it pairs again.
+        var confirmKey: [UInt8]?
+        if let confirmKeys {
+            try? confirmKeys.delete()
+            if let made = try? confirmKeys.create(), made.publicKeyDER != spki { confirmKey = made.publicKeyDER }
+            if confirmKey == nil { try? confirmKeys.delete() }
+        }
+        self.confirmKey = confirmKey
+        if let failure = await claim(key: key, spki: spki, confirmKey: confirmKey) { return .failed(failure) }
         onPhase(.awaitingConfirmation(code: PairingCode.derive(deviceKey: spki, pairingId: payload.pairingId)))
 
         var offlineStreak = 0
@@ -150,11 +168,16 @@ public actor PairingFlow {
 
     private var expired: Bool { clock.wall() >= payload.expiresAtSeconds }
 
+    /// The confirmation key this pairing registered, if any.
+    private var confirmKey: [UInt8]?
+
     /// `devices.pairClaim`, and if its answer is lost, a poll to learn whether it landed.
-    private func claim(key: any DeviceKey, spki: [UInt8]) async -> PairingFailure? {
+    private func claim(key: any DeviceKey, spki: [UInt8], confirmKey: [UInt8]?) async -> PairingFailure? {
+        let confirmText = confirmKey.map { Data($0).base64EncodedString() }
         guard
             let message = ProofMessage.claim(
-                pairingId: payload.pairingId, workspaceId: payload.workspaceId, endpoint: payload.endpoint.value)
+                pairingId: payload.pairingId, workspaceId: payload.workspaceId, endpoint: payload.endpoint.value,
+                confirmKey: confirmText)
         else { return .mismatch }
         let proof: [UInt8]
         do {
@@ -162,7 +185,7 @@ public actor PairingFlow {
         } catch {
             return .vault(.secureEnclaveUnavailable)
         }
-        let params = JSONValue.object([
+        var members = [
             JSONMember("pairingId", .string(payload.pairingId)),
             JSONMember("workspaceId", .string(payload.workspaceId)),
             JSONMember("deviceKey", .string(Data(spki).base64EncodedString())),
@@ -170,7 +193,9 @@ public actor PairingFlow {
             JSONMember("platform", .string(device.platform)),
             JSONMember("appVersion", .string(device.appVersion)),
             JSONMember("proof", .string(Data(proof).base64EncodedString())),
-        ])
+        ]
+        if let confirmText { members.append(JSONMember("confirmKey", .string(confirmText))) }
+        let params = JSONValue.object(members)
         for _ in 0..<3 {
             switch await rpc.call("devices.pairClaim", params: params, bearer: payload.pairingToken) {
             case .success(let result):
@@ -301,7 +326,7 @@ public actor PairingFlow {
         let enrollment = StoredEnrollment(
             origin: payload.endpoint.value, workspaceId: payload.workspaceId, principalId: principalId,
             enrollmentId: enrollmentId, credentialId: credentialId, token: token, policyRevision: policyRevision,
-            expiresAt: expiresAt, receivedAt: clock.wall())
+            expiresAt: expiresAt, receivedAt: clock.wall(), hasConfirmationKey: confirmKey != nil)
         do {
             try vault.save(enrollment)
         } catch let error as VaultError {
@@ -317,7 +342,7 @@ public actor PairingFlow {
         case .offline, .cancelled: .offline
         case .server(let code, _) where code == DaemonErrorCode.mobileRateLimited: .offline
         case .redirectRefused, .originMismatch, .malformedEnvelope, .refused, .tooLarge: .mismatch
-        case .server, .http: .refused
+        case .server, .http, .commandRefused: .refused
         }
     }
 }

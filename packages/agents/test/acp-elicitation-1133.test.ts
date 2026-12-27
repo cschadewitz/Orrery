@@ -113,7 +113,7 @@ const askUserQuestion = {
   },
 };
 
-/** What codex-acp 2.9.0 sends for `request_user_input`. */
+/** What codex-acp 2.18.0 sends for `request_user_input`. */
 const codexQuestion = (secret = false) => ({
   mode: "form",
   message: "Codex needs your input to continue.",

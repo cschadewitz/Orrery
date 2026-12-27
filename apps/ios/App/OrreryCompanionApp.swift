@@ -12,6 +12,10 @@
 // router before launch finishes, and hands the device token to the live model. With fixtures, a
 // tapped alert opens Attention (no read is made), and `-orrery-request-notifications` asks for
 // alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
+//
+// Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may answer and
+// cancel, one that is view only, or one paired without a confirmation key. The fixture flow signs
+// nothing and sends nothing.
 
 import OrreryPairing
 import OrreryPush
@@ -52,12 +56,13 @@ struct OrreryCompanionApp: App {
     private var fixtureRoot: some View {
         let options = self.options
         if let source = FixtureBundle.source() {
-            let snapshot = source.snapshot(options.connection)
+            let snapshot = source.snapshot(options.connection, commands: options.commands)
             CompanionRootView(
                 snapshot: snapshot,
                 initial: options.destination(in: source.snapshot()),
-                load: { source.snapshot(options.connection) },
-                attentionRequests: fixtureAttentionRequests)
+                load: { source.snapshot(options.connection, commands: options.commands) },
+                attentionRequests: fixtureAttentionRequests,
+                commands: FixtureBundle.commands(options))
             .task {
                 AttentionNotificationRouter.shared.setHandler { tap in
                     if tap == .attention { fixtureAttentionRequests += 1 }
@@ -91,7 +96,10 @@ enum LiveApp {
             device: DeviceDescription(name: UIDevice.current.name, appVersion: version),
             push: PushDependencies(
                 platform: SystemAlertPlatform(), store: DefaultsPushStateStore(), environment: pushEnvironment,
-                topic: Bundle.main.bundleIdentifier ?? ""))
+                topic: Bundle.main.bundleIdentifier ?? ""),
+            // The confirmation key (#476): Secure Enclave, user presence; a software key on the simulator.
+            confirmKeys: platformConfirmationKeyStore(),
+            pendingCommands: KeychainPendingCommandStore())
         return LiveCompanionModel(dependencies: dependencies)
     }()
 
@@ -131,6 +139,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 enum FixtureBundle {
+    /// The command flow over the bundled `commands.json`: it signs and sends nothing. One per
+    /// launch, so the sheet it shows survives redraws.
+    @MainActor
+    static func commands(_ options: LaunchOptions) -> CommandController? {
+        if let made = controller { return made }
+        guard let url = Bundle.main.url(forResource: "commands", withExtension: "json"),
+            let data = try? Data(contentsOf: url),
+            let service = try? FixtureCommandService(commands: data)
+        else { return nil }
+        let made = CommandController(
+            service: service, hasConfirmationKey: options.hasConfirmationKey, host: "orrery-host.example.invalid",
+            synthetic: true)
+        controller = made
+        return made
+    }
+
+    @MainActor private static var controller: CommandController?
+
     /// The fixtures copied into the app bundle as resources, read through the strict decoder.
     static func source() -> FixtureDataSource? {
         guard let packets = Bundle.main.url(forResource: "packets", withExtension: "json"),

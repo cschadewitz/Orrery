@@ -22,9 +22,9 @@ export interface ImageIdentity {
 
 /** The SHA-256 of each verified Codex native binary, by Codex version, then by `<platform>-<arch>`. */
 export const CODEX_VERIFIED_IMAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({
-  "0.171.0": Object.freeze({
-    // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.
-    "linux-x64": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+  "0.180.0": Object.freeze({
+    // @openai/codex-linux-x64@0.180.0, vendor/x86_64-unknown-linux-musl/bin/codex.
+    "linux-x64": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
   }),
 });
 
@@ -40,11 +40,11 @@ export const CODEX_VERIFIED_IMAGES: Readonly<Record<string, Readonly<Record<stri
 export const CODEX_VERIFIED_PACKAGE_FILES: Readonly<
   Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>
 > = Object.freeze({
-  "0.171.0": Object.freeze({
+  "0.180.0": Object.freeze({
     "linux-x64": Object.freeze({
-      "codex-package.json": "2e6a51972124359dbff670b008845d778dbf43d3cc9882c220a7e7f09f1a545d",
-      "bin/codex-code-mode-host": "f49bd4f0c0cc73cf1ec3a719009e07ce5b6e100520d023c760cc203fb37e5c6f",
-      "codex-path/rg": "e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849",
+      "codex-package.json": "483e76d2b50a58bb69bb053526a20cf718af0f83d4fea300a24993f97854b4e5",
+      "bin/codex-code-mode-host": "9bfdaf2e6b076332cef23bc463e7546688400a5cb2ea9ccce45d31c0be907012",
+      "codex-path/rg": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
       "codex-resources/bwrap": "91a245ea678a7ae642f383a22576c3c476d0d6d3e2321a553f3ed8d4d487ed74",
     }),
   }),

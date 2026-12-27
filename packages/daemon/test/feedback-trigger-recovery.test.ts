@@ -1,4 +1,4 @@
-// The daemon side of the feedback recovery sweep (#452, #454; incubating `feedback-triggers`,
+// The daemon side of the feedback recovery sweep (#452, #454; experimental `feedback-triggers`,
 // #1852): receipts found and reconciled as the trigger principal, keys fenced, and run state read
 // from the run's status and its interpreter lease.
 import { beforeEach, describe, expect, it, vi } from "vitest";

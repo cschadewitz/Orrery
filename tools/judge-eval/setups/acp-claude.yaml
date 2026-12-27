@@ -1,0 +1,5 @@
+id: acp-claude
+note: on whatever the agent is signed in with, on your own computer
+provider: acp-claude
+model: default
+timeoutMs: 30000

@@ -1,5 +1,5 @@
 /**
- * The daemon side of feedback publication (#453, #454; incubating flag `feedback-triggers`,
+ * The daemon side of feedback publication (#453, #454; experimental flag `feedback-triggers`,
  * #1852): how a batch's run ended, and what it recorded, read from the run itself.
  *
  * - `runEnd` reads the run's status: completed, failed or cancelled. A run not yet terminal, or

@@ -6,6 +6,7 @@
  */
 import {
   applyEvent,
+  isBinaryMediaType,
   isOrreryError,
   latestStepForNode,
   OrreryError,
@@ -32,6 +33,7 @@ import {
   type Lease,
   type Stores,
 } from "@orrery/store";
+import { describeBinaryArtifact } from "./binary-artifact.js";
 import { executionLogger } from "./execution-inputs.js";
 import type { ResolvedArtifact } from "./executors/types.js";
 import { projectWorkItems, type ProjectedWorkItem } from "./program/work-items.js";
@@ -76,6 +78,18 @@ export class RunContext {
    * `run.cancelled`. Only the orchestrator's lease heartbeat sets this.
    */
   leaseLost = false;
+  /**
+   * Why this process stopped driving a run it still held (#2597): the authority that started it
+   * ended while an agent's question was open. Set together with `leaseLost`, so the interpreter
+   * unwinds without a further write and the run stays recoverable, as after a lost lease.
+   */
+  interrupted: OrreryError | undefined;
+  /**
+   * Set when this process is stopping (#2597). Nothing more is written: whatever the interpreter
+   * was about to record waits for ever (never while it holds the lease), so the log ends where it would after a kill, and work a
+   * remote daemon does for this run is left alone for the next attach.
+   */
+  halted = false;
   /** Verified actor of an explicit cancellation while this context is live. */
   cancelActor: import("@orrery/core").MutationActor | undefined;
   /** The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`. */
@@ -96,6 +110,8 @@ export class RunContext {
    * resumed interpreter knows only the values its own sessions read again.
    */
   private readonly runtimeSecrets = new Set<string>();
+  /** Records begun from a callback that cannot wait for them (`emitDetached`), still being written. */
+  private readonly detached = new Set<Promise<void>>();
   private constructor(
     readonly id: string,
     readonly definition: WorkflowDefinition,
@@ -135,6 +151,11 @@ export class RunContext {
     return executionLogger(this.deps.logger, () => this.redactionInputs());
   }
 
+  /** The turn limit this run was admitted with or inherited (#2443). */
+  get turnLimit(): ExecutionInputs["turnLimit"] {
+    return this.executionInputs?.turnLimit;
+  }
+
   /** Remember secret values a session of this run read, so nothing written later carries them. */
   addRuntimeSecrets(values: readonly string[]): void {
     for (const value of values) if (value.length) this.runtimeSecrets.add(value);
@@ -147,6 +168,17 @@ export class RunContext {
    */
   redactRuntimeSecrets<T>(value: T, redactKeys = false): T {
     return this.runtimeSecrets.size ? redactExecutionValue(value, [...this.runtimeSecrets], redactKeys) : value;
+  }
+
+  /**
+   * Whether `bytes` hold a runtime secret value (#2535), for a binary body, which cannot have one
+   * taken out. Each value `redactRuntimeSecrets` knows is looked for as its raw UTF-8 bytes. Only
+   * that is found: a value the file holds encoded (compressed as in most PDF and PNG streams,
+   * base64, UTF-16) or in pieces is not.
+   */
+  holdsRuntimeSecret(bytes: Uint8Array): boolean {
+    const body = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return [...this.runtimeSecrets].some((value) => body.includes(Buffer.from(value, "utf8")));
   }
 
   /**
@@ -199,8 +231,9 @@ export class RunContext {
 
   /** Caller already holds this context's mutation fence; never nest withOwnership. */
   async inheritSensitivityOwned(child: ExecutionInputs): Promise<void> {
-    if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+    this.assertDriving();
     let inputs = await this.deps.stores.execution.getInputs(this.id);
+    this.assertDriving();
     if (!inputs) {
       const first = (await this.deps.stores.events.readRange(this.id, { limit: 1 }))[0];
       if (first?.type !== "run.created") throw unavailable();
@@ -223,12 +256,59 @@ export class RunContext {
     if (!this.executionInputs) throw unavailable();
   }
 
-  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
+  /**
+   * Refuse a write this interpreter may no longer make. Asked again wherever a write is about to
+   * reach the store, not only before it queues for the lease: the run may have been stopped while
+   * the write waited its turn, or while something was prepared for it (#2597).
+   */
+  private assertDriving(): void {
+    if (this.halted)
+      throw new OrreryError("RUN_STATE", "the daemon is stopping; the run stays as it is and can be resumed", {
+        runId: this.id,
+      });
+    if (this.interrupted) throw this.interrupted;
     if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+  }
+
+  /** Stop driving this run where it stands, without writing to its log. */
+  interrupt(error: OrreryError): void {
+    if (this.leaseLost) return;
+    this.interrupted ??= error;
+    this.leaseLost = true;
+    this.abort.abort(error.message);
+  }
+
+  /**
+   * The interpreter's own write. Once this process is stopping, nothing after it happens either:
+   * it waits for ever here, outside the lease, whether the write was refused or had just been made.
+   * So a prompt whose turn record landed as the process stopped is not sent.
+   */
+  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
     try {
-      return this.lease ? await this.deps.stores.leases.withOwnership(this.lease, write) : await write();
+      const written = await this.ownedWrite(write);
+      if (!this.halted) {
+        if (this.interrupted) throw this.interrupted;
+        return written;
+      }
     } catch (error) {
-      if (error instanceof OrreryError && error.code === "RUN_LEASED") {
+      if (!this.halted) throw error;
+    }
+    return new Promise<never>(() => undefined);
+  }
+
+  /** The same write for a caller that is not the interpreter, who is told of the stop instead of waiting. */
+  async ownedWrite<T>(write: () => Promise<T>): Promise<T> {
+    this.assertDriving();
+    const driven = () => {
+      this.assertDriving();
+      return write();
+    };
+    try {
+      return this.lease
+        ? await this.deps.stores.leases.withOwnership(this.lease, async () => driven())
+        : await driven();
+    } catch (error) {
+      if (!this.halted && error instanceof OrreryError && error.code === "RUN_LEASED") {
         this.leaseLost = true;
         this.abort.abort(error.message);
       }
@@ -243,8 +323,27 @@ export class RunContext {
     });
   }
 
+  /**
+   * Record an event from a callback that cannot wait for the write, such as a session reporting a
+   * permission decision. A failure goes to `failed` and never rejects. The write may still be
+   * waiting for the run's lease when the step's own work is over, and a run that finishes gives the
+   * lease up, so a step calls `settleDetached` before it ends: otherwise the record is refused as
+   * an obsolete write and lost (#1815).
+   */
+  emitDetached(input: Omit<OrreryEventInput, "runId">, failed: (error: unknown) => void): void {
+    const write = this.emit(input).then(() => undefined, failed);
+    this.detached.add(write);
+    void write.finally(() => this.detached.delete(write));
+  }
+
+  /** Wait until every record begun with `emitDetached` is written or has failed. */
+  async settleDetached(): Promise<void> {
+    while (this.detached.size) await Promise.all(this.detached);
+  }
+
   /** Only within withOwnership: live answers and their standing write share one mutex. */
   async emitOwned(input: Omit<OrreryEventInput, "runId">): Promise<OrreryEvent> {
+    this.assertDriving();
     // A secret value never reaches the log, nor the interpreter's own projection (#336).
     // Keys are structure (ids, field names), so only values are rewritten.
     if (this.runtimeSecrets.size) input = { ...input, payload: this.redactRuntimeSecrets(input.payload) };
@@ -368,8 +467,12 @@ export class RunContext {
    * `undefined`, and the run would "succeed" against nothing. Only successes are cached -
    * the blob may come back (a restored store, a remounted disk), so the next render tries
    * again instead of inheriting one bad read for the lifetime of the context.
+   *
+   * A binary artifact is described, not read (#2535): its bytes are no text for a prompt or a
+   * condition, and may be hundreds of megabytes.
    */
   private content(a: Artifact): Promise<string> {
+    if (isBinaryMediaType(a.mediaType)) return Promise.resolve(describeBinaryArtifact(a));
     let body = this.contentByHash.get(a.contentHash);
     if (!body) {
       const read: Promise<string> = this.deps.stores.artifacts.content(a.id).catch((cause: unknown) => {

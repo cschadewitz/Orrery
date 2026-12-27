@@ -1,5 +1,5 @@
 /**
- * The Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`): every enrolled
+ * The Runs surface's Triggers view (#1852, experimental flag `feedback-triggers`): every enrolled
  * repository, how its source is polling, what its intake has seen and where its pull requests'
  * lanes are, with pause and resume. Opening a binding shows its lanes, each recent batch, the
  * run that batch was admitted as, and each effect with its outcome.
@@ -43,7 +43,7 @@ export function TriggersPanel({ triggers, selected, onSelect, onOpenRun }: Trigg
       <StateView
         kind="empty"
         title="Feedback triggers are off"
-        body="This daemon does not offer feedback triggers. They are incubating, behind the feedback-triggers flag."
+        body="This daemon does not offer feedback triggers. They are experimental: turn on the feedback-triggers flag where the daemon runs."
       />
     );
   if (list.phase === "loading") return <StateView kind="loading" title="Reading feedback triggers" />;

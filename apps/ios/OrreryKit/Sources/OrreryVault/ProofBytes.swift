@@ -7,9 +7,11 @@
 /// The texts a device key signs. Each is fixed lines joined by `\n`, as UTF-8. The first line
 /// names the step, so a signature for one step is never a proof for another.
 public enum ProofMessage {
-    /// `devices.pairClaim`: which pairing, workspace and endpoint the key holder means.
-    public static func claim(pairingId: String, workspaceId: String, endpoint: String) -> [UInt8]? {
-        lines(["orrery-pairing-v1", pairingId, workspaceId, endpoint])
+    /// `devices.pairClaim`: which pairing, workspace and endpoint the key holder means, and, when
+    /// the claim registers one, the confirmation key (its SPKI DER as base64) as a fifth line, so
+    /// the device key vouches for it and nobody can add, drop or swap it on the way.
+    public static func claim(pairingId: String, workspaceId: String, endpoint: String, confirmKey: String? = nil) -> [UInt8]? {
+        lines(["orrery-pairing-v1", pairingId, workspaceId, endpoint] + (confirmKey.map { ["confirm-key \($0)"] } ?? []))
     }
 
     /// `devices.pairStatus` with `proof`: the delivery of the device credential, bound to the
@@ -21,6 +23,48 @@ public enum ProofMessage {
     /// `mobile.renew` with `proof`: the credential being replaced, under the daemon's nonce.
     public static func renewal(enrollmentId: String, workspaceId: String, credentialId: String, nonce: String) -> [UInt8]? {
         lines(["orrery-mobile-renew-v1", enrollmentId, workspaceId, credentialId, nonce])
+    }
+
+    /// `mobile.commandSubmit`: the exact bytes the confirmation key signs for one command
+    /// (`mobileCommandSigningMessage`). The workspace, enrollment, command id, kind, presentation
+    /// revision and nonce, then one line per `target` and `payload` member, each ordered by its
+    /// ASCII name. Nil when a value holds a control character or a name is not a command field:
+    /// the daemon's schemas forbid both, and the phone refuses to sign such a text.
+    public static func command(
+        workspaceId: String, enrollmentId: String, commandId: String, kind: String, presentationRevision: String,
+        nonce: String, target: [String: String], payload: [String: String]
+    ) -> [UInt8]? {
+        func members(_ prefix: String, _ fields: [String: String]) -> [String]? {
+            var out: [String] = []
+            let names = fields.keys.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }
+            for name in names {
+                guard isField(name), let value = fields[name], !value.isEmpty, !hasControl(value) else { return nil }
+                out.append("\(prefix).\(name) \(value)")
+            }
+            return out
+        }
+        let head = [
+            "workspace \(workspaceId)", "enrollment \(enrollmentId)", "command \(commandId)", "kind \(kind)",
+            "revision \(presentationRevision)", "nonce \(nonce)",
+        ]
+        guard head.allSatisfy({ !hasControl($0) }), let targets = members("target", target),
+            let payloads = members("payload", payload)
+        else { return nil }
+        return lines(["orrery-mobile-command-v1"] + head + targets + payloads)
+    }
+
+    private static func hasControl(_ text: String) -> Bool {
+        text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f }
+    }
+
+    /// `^[A-Za-z][A-Za-z0-9]{0,63}$`.
+    private static func isField(_ name: String) -> Bool {
+        let bytes = Array(name.utf8)
+        guard (1...64).contains(bytes.count), bytes.count == name.unicodeScalars.count else { return false }
+        func letter(_ b: UInt8) -> Bool {
+            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(b) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(b)
+        }
+        return letter(bytes[0]) && bytes.allSatisfy { letter($0) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
     }
 
     /// The lines as UTF-8, or nil when a value would add a line of its own. The daemon's schemas

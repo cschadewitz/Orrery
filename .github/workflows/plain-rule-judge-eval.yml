@@ -22,7 +22,7 @@
 #   variable ORRERY_JUDGE_EVAL_OPENAI_URL     (default https://api.openai.com/v1/chat/completions)
 #   variable ORRERY_JUDGE_EVAL_OPENAI_PRICE   ("input,output" USD per million tokens, for the cost column)
 # Without the Anthropic key the evaluation job is skipped and the summary says NOT RUN: no provider was evaluated,
-# which is not a pass. One run is one call per model-decided case (34), well under one US cent on Claude Haiku 5.5.
+# which is not a pass. One run is one call per model-decided case (36), well under one US cent on Claude Haiku 5.5.
 name: Plain-rule judge eval
 
 on:

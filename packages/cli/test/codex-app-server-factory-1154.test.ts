@@ -170,6 +170,26 @@ describe("the factory's Codex app-server options", () => {
     expect(review).not.toHaveProperty("recordFsOperation");
   });
 
+  it("gives an ordinary session the project memory tools the engine offers, and a code review none (#1815)", () => {
+    const local = (name: string, ...tools: string[]) => ({
+      name,
+      serverInfo: { name, version: "1" },
+      tools: tools.map((tool) => ({ name: tool, description: tool, inputSchema: { type: "object" } })),
+      call: vi.fn(),
+    });
+    const localMcpServers = [local("orrery-memory", "memory_search", "other"), local("elsewhere", "memory_search")];
+    const mapped = codexAppServerSessionOptions(base({ localMcpServers }), "1.2.3");
+    // Only Orrery's own server, and only its memory tools.
+    expect(mapped.orreryTools?.memory?.name).toBe("orrery-memory");
+    expect(mapped.orreryTools?.memory?.tools.map((tool) => tool.name)).toEqual(["memory_search"]);
+    expect(codexAppServerSessionOptions(base({ localMcpServers, readOnly: true }), "1.2.3")).not.toHaveProperty(
+      "orreryTools",
+    );
+    // A server the agent configures under the name keeps it, as on the ACP route.
+    const own = agent({ mcpServers: [{ name: "orrery-memory", command: "m", args: [], env: {} }] });
+    expect(codexAppServerSessionOptions(base({ localMcpServers, agent: own }), "1.2.3").orreryTools).toEqual({});
+  });
+
   it("reports Codex's usage limits as the agent's, every bucket known so far (#1179)", () => {
     const reported: unknown[] = [];
     const mapped = codexAppServerSessionOptions(

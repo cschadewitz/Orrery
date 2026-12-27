@@ -143,6 +143,7 @@ struct RunDetailScreen: View {
                 FactRowView(fact: FactRow("Workflow", run.workflowId, machine: true))
                 FactRowView(fact: FactRow("Updated", Timestamps.absolute(run.updatedAt)))
             }
+            CancelCard(run: run)
             CardSection(header: "Steps") {
                 if let note = Words.completeness(run.detailCompleteness.steps, noun: "step", count: run.steps.count) {
                     Text(note).orreryText(.label).wrapsFully()

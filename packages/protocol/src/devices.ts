@@ -3,11 +3,11 @@
  * `mobile-companion`).
  *
  * A phone is paired once, from a desktop that holds `devices.manage`, and then holds a
- * credential bound to one enrollment. Eight methods, in two audiences:
+ * credential bound to one enrollment. Nine methods, in two audiences:
  *
  * - The owner's, under the workspace permission `devices.manage` (owner preset only):
  *   `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`,
- *   `devices.revoke` and `devices.setPolicy`.
+ *   `devices.revoke`, `devices.setPolicy` and `devices.setMode` (protocol 2.171).
  * - The phone's, under the mobile grant `mobile.pair`, which only the single-use pairing
  *   credential holds: `devices.pairClaim` and `devices.pairStatus`. A credential that is not a
  *   device credential is refused these, and a device credential is refused everything else.
@@ -50,6 +50,7 @@ export const DEVICES_LIST_METHOD = "devices.list";
 export const DEVICES_RENAME_METHOD = "devices.rename";
 export const DEVICES_REVOKE_METHOD = "devices.revoke";
 export const DEVICES_SET_POLICY_METHOD = "devices.setPolicy";
+export const DEVICES_SET_MODE_METHOD = "devices.setMode";
 
 /** The methods a desktop calls, each under `devices.manage`. */
 export const DEVICE_OWNER_METHODS = [
@@ -59,6 +60,7 @@ export const DEVICE_OWNER_METHODS = [
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
   DEVICES_SET_POLICY_METHOD,
+  DEVICES_SET_MODE_METHOD,
 ] as const;
 /** The methods a phone calls with its pairing credential (`mobile.pair`). */
 export const DEVICE_PAIRING_METHODS = [DEVICES_PAIR_CLAIM_METHOD, DEVICES_PAIR_STATUS_METHOD] as const;
@@ -457,5 +459,24 @@ export const DevicesRevokeResultSchema = z.object({
 });
 export type DevicesRevokeResult = z.infer<typeof DevicesRevokeResultSchema>;
 
+/**
+ * The whole policy is replaced: a call that does not name `artifactBodies` withdraws it. To
+ * change the mode alone and keep the grant, call `devices.setMode` (protocol 2.171).
+ */
 export const DevicesSetPolicyParamsSchema = z.object({ enrollmentId: Id, policy: DevicePolicySchema }).strict();
 export type DevicesSetPolicyParams = z.infer<typeof DevicesSetPolicyParamsSchema>;
+
+/**
+ * `devices.setMode` (#476, protocol 2.171): set an enrollment's mode alone. The daemon keeps the
+ * artifact-body grant it holds, read in the same registry transaction that sets the mode, so a
+ * caller switching modes from a list that has gone stale neither restores a withdrawn grant nor
+ * widens one. Everything else is as `devices.setPolicy`: `devices.manage`, a new
+ * `policyRevision`, `commands` refused without a confirmation key or where commands are not
+ * served, and a revoked or unknown enrollment refused. A daemon before 2.171 does not list it in
+ * `hello.methods`; a client then refuses rather than read the policy and write it back.
+ */
+export const DevicesSetModeParamsSchema = z
+  .object({ enrollmentId: Id, mode: z.enum(["read-only", "commands"]) })
+  .strict();
+export type DevicesSetModeParams = z.infer<typeof DevicesSetModeParamsSchema>;
+export type DevicesSetModeResult = z.infer<typeof DeviceResultSchema>;

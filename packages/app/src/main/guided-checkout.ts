@@ -12,6 +12,12 @@ import type { WorkspaceSnapshot } from "../bridge.js";
 const execute = promisify(execFile);
 const object = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+/** Whether the connection is this app's own daemon on this computer, the only one Launch work launches on. */
+export function launchesHere(target: Pick<DaemonTargetSnapshot, "source">): boolean {
+  return ["bundled", "development"].includes(target.source);
+}
+export const LAUNCH_ELSEWHERE =
+  "Launch work only launches on this computer's own Orrery daemon, and this connection is to another one.";
 export async function observePreparedCheckout(
   config: ConfigGetResult,
   target: DaemonTargetSnapshot,
@@ -20,7 +26,8 @@ export async function observePreparedCheckout(
   authorization: { endpointId: string; principalId: string },
 ): Promise<CheckoutEvidence> {
   const unavailable = (reason: string): CheckoutEvidence => ({ state: "unavailable", reason });
-  if (!target.identity || workspace.readOnly || !["bundled", "development"].includes(target.source))
+  if (!launchesHere(target)) return unavailable(LAUNCH_ELSEWHERE);
+  if (!target.identity || workspace.readOnly)
     return unavailable("Prepared checkout inspection requires this app's local writable workspace.");
   if (
     !config.generation ||

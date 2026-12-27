@@ -5,7 +5,7 @@
  * (`ArtifactStore`), keyed document collections (`DocumentStore<T>`), work-item claims
  * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`), pinned
  * workflow versions (`WorkflowVersionStore`), the memory journal (`MemoryJournal`, incubating), the
- * intake journal (`IntakeJournal`, incubating), the peer mailbox journal (`MailboxJournal`,
+ * intake journal (`IntakeJournal`, experimental), the peer mailbox journal (`MailboxJournal`,
  * experimental flag `peer-collaboration`, #375) and the hook journal (`HookJournal`, experimental flag `hooks`, #1937).
  * The memory and file backends were the only ones, so what callers relied on was whatever those two happened to do. This module names the
  * guarantees instead, so a new backend (SQLite, #339) can be held to them by the conformance

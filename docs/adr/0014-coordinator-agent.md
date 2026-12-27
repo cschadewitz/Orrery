@@ -214,7 +214,8 @@ The slices that build the runtime are accepted only with tests for these boundar
 + Runs started through the coordinator are owned by the approver, so ownership checks keep working
   after the thread is gone.
 − A fourth persistence shape beside run events, plan documents and memory: a thread's state is
-  derived from its journal, and backup and the recovery inventory must learn the directory.
+  derived from its journal. Backups copy the whole store, so they hold it; the recovery inventory
+  names it (#2429).
 − The stdio transport hands the agent process a token it can read; it is worthless outside the
   gateway, and the in-process transports remove it later.
 − Linked daemons are polled (`RemoteDaemonClient` has no push), so a watch on one lags and costs

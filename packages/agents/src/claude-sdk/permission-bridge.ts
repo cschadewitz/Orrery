@@ -76,6 +76,7 @@ import type { PolicyCall } from "../policy-call.js";
 import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
 import { OrreryReadRefused, type OrreryReadAuthorization } from "./orrery-tools.js";
+import { windowsPathCheckable, windowsSessionShares } from "./windows-paths.js";
 import {
   judgedAllowStillHolds,
   judgedEditAdvice,
@@ -88,7 +89,15 @@ import {
 import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
-import { decidePeerToolCall, PEER_TOOL_POLICY_REFUSALS, peerToolPolicyTitle } from "../peer-tool-policy.js";
+import { ORRERY_MEMORY_SERVER } from "../memory-tool-names.js";
+import { MEMORY_TOOL_POLICY_REFUSALS } from "../memory-tools-in-process.js";
+import {
+  decidePeerToolCall,
+  PEER_TOOL_POLICY_REFUSALS,
+  peerToolPolicyTitle,
+  type PeerToolPolicyRefusal,
+} from "../peer-tool-policy.js";
+import { ORRERY_PEERS_SERVER } from "../peer-tools.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   refusalFallbackChoice,
@@ -185,6 +194,9 @@ export const CLAUDE_PLAN_REVIEW_LIMIT = 20_000;
 export const CLAUDE_SDK_DENIALS = {
   search:
     "Orrery does not run recursive searches (Glob, Grep) for a Claude Agent SDK session: what they visit cannot be checked. Read the files instead.",
+  /** On Windows only (`windows-paths.ts`, #1803). */
+  pathForm:
+    "Orrery cannot check a path written this way. Use the file's full Windows path, with its drive letter (C:\\folder\\file.txt).",
   protected: "Orrery keeps this path from agents; the tool call was denied before it ran.",
   policy: "Orrery's permission policy denies this tool call.",
   declined: "The person declined this tool call.",
@@ -486,6 +498,16 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * undefined when it may run.
    */
   authorizePeerTool: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
+  /**
+   * Orrery's project memory tools (#1815): one call decided as `orrery-memory: <tool>`, the owner's
+   * opt-in standing in for the default only. The refusal's fixed text, or undefined when it may run.
+   */
+  authorizeMemoryTool: (
+    tool: string,
+    args: unknown,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
 } {
@@ -996,6 +1018,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
   });
 
+  // A file named in a way Orrery's checks would read as another file (#1803), on Windows only.
+  const shares =
+    process.platform === "win32" ? windowsSessionShares([o.cwd, ...(o.additionalDirectories ?? [])]) : undefined;
+  const unplainPath = (call: PolicyCall): boolean =>
+    shares !== undefined && (call.locations ?? []).some((path) => !windowsPathCheckable(path, shares));
+
   const askClaude = (reason: string): HookJSONOutput => ({
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason },
   });
@@ -1073,6 +1101,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) {
       record(call, toolUseId, "gate:deny:search");
       return gated(deny(CLAUDE_SDK_DENIALS.search), "deny", "search");
+    }
+    if (unplainPath(call)) {
+      record(call, toolUseId, "gate:deny:path-form");
+      return gated(deny(CLAUDE_SDK_DENIALS.pathForm), "deny", "path-form");
     }
     const turn = o.liveTurn();
     if (!turn) {
@@ -1211,6 +1243,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (!(await checkHostGrants()))
       return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
+    if (unplainPath(call)) return refuse("ask:deny:path-form", CLAUDE_SDK_DENIALS.pathForm);
     // A grant for the whole Claude session, the judge's or a person's (#1150); see `sandboxHostAsk`.
     if (toolName === CLAUDE_SANDBOX_NETWORK_ASK) return sandboxHostAsk(call, toolInput, toolUseId, ctx.signal, refuse);
     const turn = o.liveTurn();
@@ -1873,22 +1906,27 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     };
   };
 
-  const authorizePeerTool = async (
+  const authorizeOwnTool = async (
+    server: string,
+    refusals: Readonly<Record<PeerToolPolicyRefusal, string>>,
     tool: string,
+    rawInput: unknown,
     toolUseId: string | undefined,
     signal: AbortSignal,
   ): Promise<string | undefined> => {
     const turn = o.liveTurn();
-    const title = peerToolPolicyTitle(tool);
+    const title = peerToolPolicyTitle(tool, server);
     const note = (decision: string, rule?: PermissionRuleRecord) =>
       o.onPermission?.({ ...(toolUseId ? { toolCallId: toolUseId } : {}), title, decision, ...(rule ? { rule } : {}) });
     if (!turn || signal.aborted) {
       note("orrery:no-turn");
-      return PEER_TOOL_POLICY_REFUSALS["no-turn"];
+      return refusals["no-turn"];
     }
     const callSignal = AbortSignal.any([turn.signal, signal]);
     const decided = await decidePeerToolCall({
+      server,
       tool,
+      rawInput,
       toolCallId: toolUseId,
       sessionId: o.sessionId,
       policy,
@@ -1899,8 +1937,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       onAskFailed: o.onAskFailed,
       note,
     });
-    return decided.allowed ? undefined : PEER_TOOL_POLICY_REFUSALS[decided.refusal];
+    return decided.allowed ? undefined : refusals[decided.refusal];
   };
+  const authorizePeerTool = (tool: string, toolUseId: string | undefined, signal: AbortSignal) =>
+    authorizeOwnTool(ORRERY_PEERS_SERVER, PEER_TOOL_POLICY_REFUSALS, tool, undefined, toolUseId, signal);
+  const authorizeMemoryTool = (tool: string, args: unknown, toolUseId: string | undefined, signal: AbortSignal) =>
+    authorizeOwnTool(ORRERY_MEMORY_SERVER, MEMORY_TOOL_POLICY_REFUSALS, tool, args, toolUseId, signal);
 
   return {
     preToolUse,
@@ -1912,6 +1954,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
     authorizePeerTool,
+    authorizeMemoryTool,
     currentPolicy: () => policy(),
   };
 }

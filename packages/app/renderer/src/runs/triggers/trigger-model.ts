@@ -1,5 +1,5 @@
 /**
- * What the Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`) says about a
+ * What the Runs surface's Triggers view (#1852, experimental flag `feedback-triggers`) says about a
  * binding, a lane, a batch and an effect, in a plain module with a plain test.
  *
  * Every sentence is built from what `triggers.list` and `triggers.get` sent: states, reason codes,

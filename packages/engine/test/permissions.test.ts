@@ -23,7 +23,7 @@ import {
   type HumanInputQuery,
   type SessionFactory,
 } from "@orrery/engine";
-import { memoryStores } from "@orrery/store";
+import { memoryStores, type Stores } from "@orrery/store";
 
 /**
  * In-process port that parks questions until the test answers them. `ask`
@@ -112,7 +112,7 @@ function fakeSessions(asksPerTurn: number, judged?: JudgedDecision) {
 function make(
   yaml: string,
   sessionFactory: SessionFactory,
-  opts: { sessionMode?: "per-step" | "per-run"; port?: HumanInputPort } = {},
+  opts: { sessionMode?: "per-step" | "per-run"; port?: HumanInputPort; stores?: Stores } = {},
 ) {
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(yaml));
@@ -127,7 +127,7 @@ function make(
   );
   const humanInput = new InProcessHumanInput();
   const orchestrator = new Orchestrator({
-    stores: memoryStores(),
+    stores: opts.stores ?? memoryStores(),
     agents,
     workflows,
     templates: new TemplateRegistry(),
@@ -293,6 +293,43 @@ describe("ask permissions as human input", () => {
       .filter((e) => e.type === "agent.permission")
       .map((e) => state.steps[(e.payload as { stepRunId: string }).stepRunId]?.nodeId);
     expect(perms).toEqual(["first", "second"]);
+  });
+
+  /**
+   * A session reports its decision from a callback, so nothing there waits for the record. One
+   * that is slow to get the run's lease used to find the run finished and its lease given up, and
+   * was dropped as an obsolete write (#1815).
+   */
+  it("keeps the record of a decision whose write is still waiting when the turn ends", async () => {
+    const stores = memoryStores();
+    const { leases } = stores;
+    const owned = leases.withOwnership.bind(leases);
+    let slow = false;
+    vi.spyOn(leases, "withOwnership").mockImplementation(async (lease, write) => {
+      // Only the record's own write is held, for far more turns of the loop than a run takes to end.
+      if (slow) for (let i = 0; i < 500; i++) await new Promise<void>((done) => setImmediate(done));
+      return owned(lease, write);
+    });
+    const fake = fakeSessions(1);
+    const { orchestrator } = make(
+      oneStep,
+      (o) =>
+        fake.sessionFactory({
+          ...o,
+          onPermission: (info) => {
+            slow = true;
+            o.onPermission?.(info);
+            slow = false;
+          },
+        }),
+      { port: autoHumanInput(), stores },
+    );
+    const state = await orchestrator.startAndRun({ workflowId: "perm" });
+
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    const types = (await orchestrator.events(state.run.id)).map((e) => e.type);
+    expect(types).toContain("agent.permission");
+    expect(types.indexOf("agent.permission")).toBeLessThan(types.lastIndexOf("step.completed"));
   });
 
   /**

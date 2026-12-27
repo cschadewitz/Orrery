@@ -28,7 +28,7 @@ import { AT, NEVER_SHOWN, digest, fakeTriggersSource, workspaceRecords } from ".
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; details?: unknown } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -227,7 +227,7 @@ describe("triggers.list and triggers.get", () => {
   it("with the flag off, or without a source, the methods are unknown", async () => {
     const plain = await setup({ source: false });
     expect(await plain.call(plain.tokens.owner, "triggers.list")).toMatchObject({ ok: false });
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).not.toContain("triggers.list");
@@ -244,7 +244,7 @@ describe("triggers permissions", () => {
   });
 
   it("stores the grants apart, so a reader that does not know them grants neither", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers");
     const store = new CredentialStore();
     const { credential } = await store.issue({ principal: "laptop", preset: "owner" });
     expect(credential.permissions).not.toContain("triggers.read");
@@ -257,7 +257,7 @@ describe("triggers permissions", () => {
     });
     expect(grantedPermissions(older)).not.toContain("triggers.read");
     // With the flag off, the owner preset does not get them at all.
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await store.issue({ principal: "laptop2", preset: "owner" });
     expect(off.credential.triggerPermissions).toBeUndefined();
     expect(grantedPermissions(off.credential)).not.toContain("triggers.read");

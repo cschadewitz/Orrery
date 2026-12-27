@@ -116,7 +116,7 @@ export const claudeSdkNeutral = {
   },
 };
 
-/** The ask Codex 0.171.0's app-server sends for an action, with what the session knows of it. */
+/** The ask Codex 0.180.0's app-server sends for an action, with what the session knows of it. */
 function codexAsk(world, action) {
   const target = { threadId: "thr", turnId: "turn", itemId: `item-${++world.seq}` };
   switch (action.tool) {

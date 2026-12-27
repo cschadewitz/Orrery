@@ -1,4 +1,4 @@
-// The daemon side of feedback publication (#453, #454; incubating `feedback-triggers`, #1852):
+// The daemon side of feedback publication (#453, #454; experimental `feedback-triggers`, #1852):
 // how a run ended and what it recorded, read from the run; unreadable is never "nothing to publish".
 import { describe, expect, it } from "vitest";
 import type { Artifact, FeedbackDispatchIntent, RunState, RunSummary, StepRun } from "@orrery/core";

@@ -75,6 +75,11 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
      re-render comes from `useAppearanceChanges`. */
   const preferences = appearance.preferences();
   useAppearanceChanges();
+  /* As main reads them (`tailnetHttpsEnabled`): opting in to Tailnet hosts brings HTTPS along
+     until it is turned off by name. */
+  const httpsChoice = preferences.experimental?.["tailnet-https"];
+  const httpsInherited = httpsChoice === undefined && preferences.experimental?.["tailnet-hosts"] === true;
+  const httpsOn = httpsChoice === true || httpsInherited;
 
   const choose = (patch: Parameters<typeof appearance.set>[0]): void => appearance.set(patch);
 
@@ -97,7 +102,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       >
         {(control) => (
           <Menu
-            label="Theme"
+            label={`Theme, currently ${preferences.theme}`}
             items={THEME_PREFERENCES.map((theme) => ({ id: theme, label: theme }))}
             onChoose={(item) => choose({ theme: item.id as ThemePreference })}
             triggerClassName="orrery-input"
@@ -117,7 +122,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       >
         {(control) => (
           <Menu
-            label="Density"
+            label={`Density, currently ${sharedDensity(surfaces, preferences.density)}`}
             items={DENSITIES.map((density) => ({ id: density, label: density }))}
             onChoose={(item) =>
               choose({ density: Object.fromEntries(surfaces.map((surface) => [surface.id, item.id as Density])) })
@@ -173,6 +178,26 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
             }
           >
             {preferences.experimental?.["tailnet-hosts"] === true ? "On" : "Off"}
+          </Button>
+        )}
+      </ConfigField>
+
+      <ConfigField
+        label="Tailnet HTTPS (experimental)"
+        path="experimental.tailnet-https"
+        help={
+          httpsInherited
+            ? "On because Tailnet hosts is on. Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Turn it off here to keep only Tailnet hosts. Takes effect when the app restarts. ORRERY_EXPERIMENTAL can still turn it on for one launch."
+            : "Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Takes effect when the app restarts."
+        }
+      >
+        {(control) => (
+          <Button
+            {...control}
+            aria-pressed={httpsOn}
+            onClick={() => choose({ experimental: { "tailnet-https": !httpsOn } })}
+          >
+            {httpsOn ? "On" : "Off"}
           </Button>
         )}
       </ConfigField>

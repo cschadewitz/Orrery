@@ -204,8 +204,9 @@ export class ScriptedAgent {
       };
       let outcome = await once();
       remember(call.tool, outcome, session);
-      // `untilPeer`: ask again until that peer has registered, within a bound.
-      for (let waited = 0; call.untilPeer && !session.peers.has(call.untilPeer) && waited < 30_000; waited += 100) {
+      // `untilPeer` (and `untilPresence`): ask again until that peer has registered (and has that
+      // presence), within a bound.
+      for (let waited = 0; call.untilPeer && !peerFound(call, outcome) && waited < 30_000; waited += 100) {
         if ("error" in outcome || session.cancelled) break;
         await sleep(100, session);
         outcome = await once();
@@ -494,6 +495,18 @@ function toolOutcome(result: unknown): McpCallOutcome {
 function describe(error: unknown): string {
   if (error && typeof error === "object" && "code" in error) return `code:${String(error.code)}`;
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Whether a `peers_list` answer has the peer `call` waits for, in the presence it waits for. */
+function peerFound(call: McpCall, outcome: McpCallOutcome): boolean {
+  if (!("json" in outcome) || outcome.isError) return false;
+  const peers = (outcome.json as { peers?: unknown } | undefined)?.peers;
+  return (
+    Array.isArray(peers) &&
+    (peers as { label?: unknown; presence?: unknown }[]).some(
+      (p) => p.label === call.untilPeer && (!call.untilPresence || p.presence === call.untilPresence),
+    )
+  );
 }
 
 /** Keeps what later placeholders resolve from: the peers by label, the ids last received. */

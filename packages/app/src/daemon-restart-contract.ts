@@ -4,7 +4,8 @@
  * decides whether the app can restart the connected daemon and runs it; the renderer only shows the
  * state and asks for it. The restart goes through the update guards (drafts prepared, admission
  * closed, the exact daemon stopped and seen to exit), then the app's own workspace is started again
- * from its saved setup, as after an update that did not install.
+ * from its saved setup, as after an update that did not install. The daemon of a Linux server that
+ * Orrery set up is restarted over the profile's own ssh instead (#2448).
  */
 
 /** Work the restart would interrupt, named so a person can confirm it. */
@@ -33,6 +34,11 @@ export interface DaemonRestartState {
    * daemon and the work listed. A restart passes it back; it is spent by that attempt.
    */
   confirmation?: string;
+  /**
+   * For `ready` and `confirm`: the daemon keeps taking new work until it stops (a managed
+   * server's), so the restart may also interrupt work that is in no list yet.
+   */
+  admitting?: boolean;
   /** For `error`: the daemon is held stopped; only quitting and reopening Orrery continues. */
   held?: boolean;
   /** For `external`: what to run where the daemon runs. */

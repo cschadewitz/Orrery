@@ -16,7 +16,8 @@ never be fetched or opened.
 | [local.json](local.json) | What a client holds and the wire never carries: connection states and sanitized read failures. No decoder in `src/mobile.ts` reads these; the scenarios deliver them. |
 | [cases.json](cases.json) | Named variants of the three files above. |
 | [scenarios.json](scenarios.json) | Ordered deliveries and local lifecycle events for a client's recovery reducer. |
-| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable and a blocked presentation, submit parameters, receipts (an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
+| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable answer, a cancel and a blocked presentation, submit parameters, receipts (a `requested` cancel and an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
+| [command-cases.json](command-cases.json) | Named variants of the `commands.json` results (catalog, presentation, receipt), each with the reason and first path every decoder must refuse it with, or none. |
 
 | Packet id | Method |
 | --- | --- |

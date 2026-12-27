@@ -208,7 +208,7 @@ final class ScreenModelTests: XCTestCase {
         XCTAssertEqual(facts.first { $0.label == "Last successful read" }?.value, "2026-10-04 10:00 UTC")
         let session = ConnectionModel.sessionFacts(snapshot, timeZone: utc)
         XCTAssertEqual(session.first { $0.label == "Enrollment" }, FactRow("Enrollment", "synthetic-phone-a", machine: true))
-        XCTAssertEqual(session.first { $0.label == "Mode" }?.value, "View only")
+        XCTAssertEqual(session.first { $0.label == "Commands" }?.value, "Off. View only")
     }
 
     func testCountsAgreeWithTheirNoun() {

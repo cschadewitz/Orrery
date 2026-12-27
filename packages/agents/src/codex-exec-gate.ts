@@ -5,7 +5,7 @@
  * through when the hook fails, and `write_stdin` never reaches a hook at all. A guard beside
  * the path a call takes can be skipped. This one is on the path.
  *
- * Codex 0.171 does not have to run commands itself. Started with
+ * Codex 0.180 does not have to run commands itself. Started with
  * `CODEX_EXEC_SERVER_URL=ws://127.0.0.1:<port>/<token>`, its only execution environment is the
  * executor at that address, and it has no local one. Every shell command, every byte typed
  * into a running command, every patch and every image read then arrives there as a JSON-RPC
@@ -43,9 +43,10 @@
  *   (`/proc/<pid>/fd/<n>`), not in a name. Linux only; elsewhere a start is refused.
  * - The requests the executor has no such mode for are refused: file handles (`fs/open` and
  *   the block reads and writes on it), `fs/copy`, `fs/readDirectory`, `fs/walk`,
- *   `fs/canonicalize` and `fs/watchMissing`. So are the ones that touch more than the one
- *   path decided: a removal of a whole tree, and creating more than one directory at a time
- *   (a recursive create is passed on as a create of that one directory).
+ *   `fs/canonicalize`, `fs/watchMissing` and `fs/getMetadataBatch` (Codex is not told that the
+ *   executor has the last one, so it asks for one path at a time). So are the ones that touch
+ *   more than the one path decided: a removal of a whole tree, and creating more than one
+ *   directory at a time (a recursive create is passed on as a create of that one directory).
  *
  * **How long a directory is held.** The name the executor is given means the directory Orrery
  * decided only while the descriptor is open; once it is closed the same name can come to mean
@@ -148,7 +149,7 @@ const TRACKED_LIMIT = 1024;
 
 /**
  * Commands one connection may have starting or running, each with its directory held open.
- * Codex 0.171 itself keeps at most 64 processes.
+ * Codex 0.180 itself keeps at most 64 processes.
  */
 const HELD_LIMIT = 64;
 
@@ -716,7 +717,7 @@ const CALL_ID = /^[0-9A-Za-z._:|-]{1,256}$/;
 
 /**
  * The environment a request may give a process it starts: each name with the only values
- * Orrery passes. These are what Codex 0.171 itself writes (`UNIFIED_EXEC_ENV` and its own ids).
+ * Orrery passes. These are what Codex 0.180 itself writes (`UNIFIED_EXEC_ENV` and its own ids).
  * A variable can decide what a command runs (`BASH_ENV`, `PAGER`, `LD_PRELOAD`), and no rule
  * reads the environment, so a name or a value that is not here refuses the start.
  */
@@ -917,9 +918,23 @@ const UNBOUND_FILE_REQUESTS = new Set([
   "fs/walk",
   "fs/canonicalize",
   "fs/watchMissing",
+  "fs/getMetadataBatch",
 ]);
 
-/** Every field of a `process/start` in Codex 0.171's protocol. One that is not here refuses the start. */
+/**
+ * An executor's description of itself without the abilities the gate refuses the requests of, or
+ * undefined when it names none. Codex 0.180.0 looks for AGENTS.md with `fs/getMetadataBatch`
+ * when the executor has it, and gives up on the file when that is refused; without it, it asks
+ * for one path at a time, which the gate does decide.
+ */
+function withoutRefusedAbilities(info: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(info) || !isRecord(info["capabilities"]) || !("fsMetadataBatch" in info["capabilities"]))
+    return undefined;
+  const { fsMetadataBatch: _refused, ...capabilities } = info["capabilities"];
+  return { ...info, capabilities };
+}
+
+/** Every field of a `process/start` in Codex 0.180's protocol. One that is not here refuses the start. */
 const START_KEYS = [
   "processId",
   "metadata",
@@ -1143,9 +1158,16 @@ function plan(
     }
 
     case "process/terminate": {
-      only(p, "the request", ["processId"]);
+      only(p, "the request", ["processId", "graceful"]);
       const processId = knownProcess();
-      return { action: "pass", calls: [], subject: { processId }, params: { processId } };
+      // Graceful, the executor asks the command to end before it kills it (Codex 0.180.0 on).
+      const graceful = flag(p["graceful"], "graceful", false);
+      return {
+        action: "pass",
+        calls: [],
+        subject: { processId },
+        params: { processId, ...(graceful ? { graceful } : {}) },
+      };
     }
 
     case "process/write": {
@@ -1398,6 +1420,8 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
     const asked = new Set<string>();
     /** Ids of requests passed to the executor and not answered yet. */
     const pending = new Set<string>();
+    /** The ones among them that asked the executor to describe itself. */
+    const describing = new Set<string>();
     /** Directories held for a `process/start` the executor has not answered yet, by request id. */
     const starting = new Map<string, { hold: CodexExecGateHeldDirectory; processId: string; over?: boolean }>();
     /** Directories held for a process the executor started and has not said is over, by process id. */
@@ -1617,6 +1641,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
       // Heard after the connection has ended too: it is what lets go of a directory.
       if (isRecord(message)) heard(message);
       if (ended) return;
+      let answer: unknown = line;
       if (isRecord(message)) {
         const id = message["id"];
         const hasId = typeof id === "string" || typeof id === "number";
@@ -1626,6 +1651,10 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
           asked.add(idKey(id));
         } else if (typeof method !== "string" && hasId) {
           pending.delete(idKey(id));
+          if (describing.delete(idKey(id))) {
+            const result = withoutRefusedAbilities(message["result"]);
+            if (result !== undefined) answer = { ...message, result };
+          }
         } else if (method === "process/closed" && isRecord(message["params"])) {
           const processId = message["params"]["processId"];
           if (typeof processId === "string" && state.processes.has(processId)) state.processes.set(processId, "closed");
@@ -1635,11 +1664,13 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
           const info = message["result"]["environmentInfo"];
           const shell = isRecord(info) && isRecord(info["shell"]) ? info["shell"]["path"] : undefined;
           if (typeof shell === "string" && shell.startsWith("/") && shell.length <= PATH_LIMIT) state.shell = shell;
+          const environmentInfo = withoutRefusedAbilities(info);
+          if (environmentInfo !== undefined) answer = { ...message, result: { ...message["result"], environmentInfo } };
           initializedOnce = true;
           for (const wake of initializedWaiters) wake();
         }
       }
-      reply(line);
+      reply(answer);
     };
 
     const initialize = async (id: string | number, message: Record<string, unknown>): Promise<void> => {
@@ -1791,6 +1822,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
         if (!forward(requestOf(id, method, message, params))) return;
         passed = true;
         pending.add(idKey(id));
+        if (method === "environment/info") describing.add(idKey(id));
         if (hold) starting.set(idKey(id), { hold, processId: about ?? "" });
         planned.effect?.(state);
         record({

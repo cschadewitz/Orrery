@@ -8,6 +8,7 @@ import { HOST_AGENT_STATE_PRESENTATION, STATE_VIEW_PRESENTATION, STATUS_PRESENTA
 import {
   PairingEndpointSchema,
   type DevicePolicy,
+  type ProtocolError,
   type DeviceScope,
   type DeviceView,
   type PairingView,
@@ -58,6 +59,50 @@ export function scopeSummary(scope: DeviceScope, policy: DevicePolicy): string {
   const workflows = scope.workflows === "*" ? "in every workflow" : `in ${counted(scope.workflows.length, "workflow")}`;
   const mode = policy.mode === "read-only" ? "Reads only" : "Reads and sends commands";
   return `${mode}: ${runs} ${workflows}.`;
+}
+
+/** What allowing commands means, said beside the control that allows them (#476). */
+export const COMMANDS_CONSEQUENCE =
+  "This phone can answer waiting decisions and cancel runs. Each command is confirmed on the iPhone with Face ID or passcode.";
+
+/**
+ * Why the mode cannot be switched on a daemon from before protocol 2.171: it has no
+ * `devices.setMode`, and its `devices.setPolicy` would replace the artifact-body grant too.
+ */
+export const DAEMON_NEEDS_UPDATE = "This daemon needs an update before you can change this phone's mode.";
+
+/** Why a phone without a confirmation key cannot be allowed commands: it signs nothing it could confirm with. */
+export const NO_CONFIRM_KEY = "Pair this phone again with the latest app to allow commands.";
+
+/**
+ * A device's mode and its confirmation key, in words: whether commands are allowed, and whether
+ * the phone registered the user-presence key (Face ID or passcode) each command is confirmed with
+ * (protocol 2.124).
+ */
+export function commandsLine(device: Pick<DeviceView, "policy" | "confirmKeyFingerprint">): string {
+  const key = device.confirmKeyFingerprint !== undefined;
+  if (device.policy.mode === "commands")
+    return key
+      ? "Commands allowed, each confirmed on the iPhone with Face ID or passcode."
+      : "Commands allowed, but the phone registered no confirmation key, so the daemon refuses its commands.";
+  return key
+    ? "Read-only. The phone registered a confirmation key (Face ID or passcode)."
+    : "Read-only. The phone registered no confirmation key when it paired.";
+}
+
+/** A refused policy change, in plain words. The daemon's own message is the last resort. */
+export function policyRefusal(error: ProtocolError): string {
+  if (error.details?.reason === "no-confirm-key") return `This phone registered no confirmation key. ${NO_CONFIRM_KEY}`;
+  switch (error.code) {
+    case "NOT_SUPPORTED":
+      return "This daemon does not take commands from phones, so the phone stays read-only.";
+    case "DEVICE_NOT_FOUND":
+      return "This phone is no longer paired with this daemon. Refresh the list.";
+    case "AUTH_FORBIDDEN":
+      return "This app's credential cannot change what a phone may do. That needs devices.manage, which only the owner credential holds.";
+    default:
+      return `The change was not made: ${error.message}`;
+  }
 }
 
 /**

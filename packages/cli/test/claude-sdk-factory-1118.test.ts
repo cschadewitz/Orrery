@@ -71,7 +71,7 @@ describe.runIf(process.platform !== "win32")("session factory, driver: claude-ag
     await writeFile(
       claude,
       `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
@@ -111,7 +111,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
       claude,
       `#!/bin/sh
 touch "${marker}"
-if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 STAND_IN_LOG="${log}" exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
@@ -146,7 +146,7 @@ STAND_IN_LOG="${log}" exec "${process.execPath}" "${STAND_IN}" "$@"
     await writeFile(
       claude,
       `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
 echo '{"loggedIn":false}'; exit 1
 `,
     );
@@ -156,26 +156,6 @@ echo '{"loggedIn":false}'; exit 1
     await expect(factory({ host: new LocalHost({ id: "local", type: "local" }), agent, cwd: dir })).rejects.toThrow(
       /claude auth login/,
     );
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it("refuses Windows before running even the launch checks", async () => {
-    const marker = join(dir, "ran");
-    const claude = join(dir, "claude");
-    await writeFile(claude, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`);
-    await chmod(claude, 0o755);
-    const { open, factory } = factoryWithSpy();
-    const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: claude });
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    try {
-      await expect(factory({ host: new LocalHost({ id: "local", type: "local" }), agent, cwd: dir })).rejects.toThrow(
-        /only on Linux and macOS for now/,
-      );
-    } finally {
-      Object.defineProperty(process, "platform", platform);
-    }
-    expect(existsSync(marker)).toBe(false);
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -206,7 +186,7 @@ exec env -i PATH="/usr/bin:/bin" HOME="${dir}" bash -c "$*"
       await writeFile(
         remoteClaude,
         `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
@@ -244,6 +224,28 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
       expect(lines).toHaveLength(4);
       expect(lines[2]).toContain("--permission-mode=default");
       expect(lines[3]).toMatch(/orrery_set stopped/);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("refuses it from a Windows computer before running anything there (#1803)", async () => {
+      const { host, log, remoteClaude } = await sshHost();
+      const { open, factory } = factoryWithSpy();
+      const agent = AgentSpecSchema.parse({
+        id: "claude",
+        driver: "claude-agent-sdk",
+        hostId: "box",
+        command: remoteClaude,
+      });
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      try {
+        await expect(factory({ host, agent, cwd: dir })).rejects.toThrow(
+          /ssh host box, which Orrery does not support yet from a Windows computer/,
+        );
+      } finally {
+        Object.defineProperty(process, "platform", platform);
+      }
+      expect(existsSync(log)).toBe(false);
       expect(open).not.toHaveBeenCalled();
     });
 

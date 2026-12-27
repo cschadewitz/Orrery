@@ -56,6 +56,7 @@ import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/st
  */
 import {
   featureEnabled,
+  oneOffWorkflowsEnabled,
   isOrreryError,
   OrreryError,
   PEER_COLLABORATION_FLAG,
@@ -94,7 +95,7 @@ import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
 import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
-import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
+import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
@@ -135,6 +136,8 @@ import {
   type CoordinatorInvoke,
   type CoordinatorMemoryAuthority,
   type CoordinatorMemoryOptions,
+  CoordinatorOneOff,
+  type CoordinatorOneOffOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
   LinkedDaemons,
@@ -198,7 +201,10 @@ export interface DaemonOptions extends MethodContext {
    * the judge's budget. The caller's grants are read from its own current credentials.
    */
   judgeStatusSource?: {
-    config: () => Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined;
+    /** The machine `judge.status` speaks for, named only by a test. */
+    machine?: JudgeStatusInputs["machine"];
+    config: () =>
+      (Pick<OrreryConfig, "review" | "secrets" | "hosts"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
     budget: () => Promise<JudgeBudgetInspection>;
     /** The key check (`judgeKeyStatus` by default); tests inject one to count probes. */
     key?: (config: Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined) => Promise<JudgeKeyState>;
@@ -394,6 +400,11 @@ export interface CoordinatorServiceSource {
    * flag constructed the memory service. The daemon adds the credential check.
    */
   memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
+  /**
+   * One-off workflows (#2440): what a graph is checked against and how an approved one is started.
+   * Used only with the incubating `one-off-workflows` flag on. The daemon adds the credential check.
+   */
+  oneOff?: Omit<CoordinatorOneOffOptions, "holds"> | undefined;
   /**
    * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
    * enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
@@ -1075,6 +1086,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             ? { mode: "token", principal: after.id, principals: auth.credentials.currentForPrincipal(after.id) }
             : { mode: "loopback" },
         budget,
+        machine: source.machine,
       });
     };
   }
@@ -1276,6 +1288,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   };
   let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
   let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
+  // Whether a thread owner's credential may write and start any workflow (#2445).
+  let coordinatorOneOffHolds: (actor: MutationActor) => boolean = () => false;
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
@@ -1300,6 +1314,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
             })
           : undefined;
+      const oneOff =
+        svc.oneOff && oneOffWorkflowsEnabled()
+          ? new CoordinatorOneOff({ ...svc.oneOff, holds: (actor) => coordinatorOneOffHolds(actor) })
+          : undefined;
       // Remote use (#1908): linked daemons, their watches and the app relay stay behind the
       // incubating `coordinator-remote` flag until the topology matrix (#1902) passes. Without it
       // the coordinator reaches this daemon only: its tools take no `daemon`, and no relay is offered.
@@ -1323,6 +1341,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
           memory,
+          oneOff,
+          oneOffMaxTurns: () => svc.config()?.oneOffMaxTurns,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
@@ -1813,6 +1833,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       readOnly: !ctx.control,
       draining: () => maintenance.admissionClosed(),
       current: (invocation) => current(invocation).principal,
+      isPage: (invocation) => principalOf(invocation)?.meta.transport === "dashboard",
       answers: (name) => Object.hasOwn(methods, name),
       // The caller's own read, through the guarded table: the operation check, the scope filter
       // and the recount are the guard's, as they are for a direct call.
@@ -1959,6 +1980,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
     };
     coordinatorOwnerInForce = (actor) => approverNow(actor) !== undefined;
+    // Approving a one-off workflow writes a workflow and starts it, so it takes what publishing and
+    // starting one take. Those grants are never on a credential kept to some workflows.
+    coordinatorOneOffHolds = (actor) => {
+      const principal = approverNow(actor);
+      return (
+        principal !== undefined &&
+        (["config.read", "config.write", "runs.start"] as const).every((permission) => holds(principal, permission))
+      );
+    };
     coordinatorGrantKey = (actor) => {
       if (auth.mode !== "token" || !actor.credentialId) return undefined;
       const latest = auth.credentials.current(actor.credentialId);

@@ -37,9 +37,9 @@ else if (args[0] === "issue" && args[1] === "list") process.stdout.write((proces
 
 describe("the workflow", () => {
   const workflow = parse(readFileSync(resolve(".github/workflows/feature-sync.yml"), "utf8"));
-  it("runs from main nightly, on main pushes and on dispatch, with the main-only release-bot environment", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["push", "schedule", "workflow_dispatch"]);
-    expect(workflow.on.push.branches).toEqual(["main"]);
+  // Not on push: every push to main re-pushed the sync branches and cancelled their in-flight CI runs.
+  it("runs from main nightly and on dispatch, with the main-only release-bot environment", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     const job = workflow.jobs.sync;
     expect(job.if).toBe("github.ref == 'refs/heads/main'");
     expect(job.environment).toBe("release-bot");

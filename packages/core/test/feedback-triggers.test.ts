@@ -1,4 +1,4 @@
-// Feedback-triggered workflows (#1852, incubating `feedback-triggers`): the records' schemas.
+// Feedback-triggered workflows (#1852, experimental `feedback-triggers`): the records' schemas.
 // Every rule a later slice relies on is pinned by one row that breaks exactly that rule.
 import { describe, expect, it } from "vitest";
 import {
@@ -144,11 +144,22 @@ const refuses = (schema: { safeParse(value: unknown): { success: boolean } }, va
   expect(schema.safeParse(value).success).toBe(false);
 
 describe("the feedback-triggers flag", () => {
-  it("is registered as incubating under #1852 and is off by default", () => {
+  it("is experimental under #1852: off by default, on only by an owner opt-in, with a warning", () => {
     const flag = FEATURES.find((f) => f.name === "feedback-triggers");
-    expect(flag).toMatchObject({ stage: "incubating", issue: 1852 });
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1852 });
     expect(featureEnabled("feedback-triggers", { env: {} })).toBe(false);
-    expect(featureEnabled("feedback-triggers", { env: { ORRERY_INCUBATING: "feedback-triggers" } })).toBe(true);
+    expect(featureEnabled("feedback-triggers", { env: { ORRERY_EXPERIMENTAL: "feedback-triggers" } })).toBe(true);
+    expect(featureEnabled("feedback-triggers", { env: {}, optIns: { "feedback-triggers": true } })).toBe(true);
+    // The incubating switch no longer reaches it, `all` included.
+    expect(featureEnabled("feedback-triggers", { env: { ORRERY_INCUBATING: "feedback-triggers,all" } })).toBe(false);
+    // What the owner accepts: unattended runs, pushes to their branches, and no certified guard.
+    const warning = flag?.warning ?? "";
+    expect(warning).toMatch(/^Feedback triggers are experimental\./);
+    expect(warning).toMatch(/with nobody watching/);
+    expect(warning).toMatch(/push the result to that pull request's own branch/);
+    expect(warning).toMatch(/never merges and never forces a push/);
+    expect(warning).toMatch(/run code the agent just edited/);
+    expect(warning).toMatch(/not certified guards/);
   });
 
   it("keeps the schemas on the node-free subpath", () => {

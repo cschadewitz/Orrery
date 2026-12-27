@@ -41,4 +41,11 @@ final class FixtureBundleTests: XCTestCase {
             }
         }
     }
+
+    /// commands.json is bundled and plays the command flow (#476).
+    @MainActor
+    func testTheBundledCommandFixturesDecode() throws {
+        let controller = try XCTUnwrap(FixtureBundle.commands(LaunchOptions(arguments: ["-orrery-commands", "on"])))
+        XCTAssertTrue(controller.synthetic)
+    }
 }

@@ -1,4 +1,4 @@
-# Feedback triggers' verify inputs bound independently (#2150, part of #1852; incubating flag
+# Feedback triggers' verify inputs bound independently (#2150, part of #1852; experimental flag
 # `feedback-triggers`): on a host where the system's bubblewrap may make a user namespace, the
 # namespace tests and the cases that push on the run's own input-bound evidence run (the engine's
 # run alone, the C10 acceptance and failure matrix, and `serve`'s sealed verify setting asked of

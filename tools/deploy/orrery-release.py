@@ -1505,6 +1505,22 @@ def fetch_only(argv):
     print(json.dumps(source.verify_bundle(options.out, options.version, target=target), sort_keys=True))
 
 
+def adopt_runtime_dir(base="/run/user"):
+    """Point `systemctl --user` at this account's user manager where the login did not. Tailscale
+    SSH opens the logind session itself and then runs `su -l`, so pam_systemd sees a session that
+    is already there and leaves XDG_RUNTIME_DIR unset. Only logind's own directory for this
+    account is taken; anything else is left for the caller's checks to refuse."""
+    if os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    path = os.path.join(base, str(os.getuid()))
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return
+    if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and not found.st_mode & 0o077:
+        os.environ["XDG_RUNTIME_DIR"] = path
+
+
 def main():
     if sys.argv[1:2] == ["fetch-bundle"]:
         return fetch_only(sys.argv[2:])
@@ -1517,6 +1533,7 @@ def main():
     deploy = Deployment(options.deployment)
     if options.action in ("cli", "acp", "daemon"):
         return deploy.launch(options.action, options.args)
+    adopt_runtime_dir()
     if options.action in ("auto-update", "install-timer") and options.args:
         raise RuntimeError(f"{options.action} takes no arguments; it reads autoUpdate in deployment.json")
     if options.action == "install-timer":

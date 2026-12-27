@@ -16,6 +16,8 @@
  *   Bash is asked and denied before it runs (the marker file never appears), Grep is denied, a
  *   Read outside the workspace is asked by Claude Code and answered no; Orrery's in-process hook
  *   (#1123) records one telemetry line for each of those calls;
+ * - the coordinator's tool-only session (#1904) opens and runs a turn with Orrery's tool as its only
+ *   one: no built-in tool or plugin of this Claude Code is left on, and a Bash call does not run;
  * - with a person answering: a Bash they allow runs, once, and the next identical one is asked
  *   again; one they decline does not run and the model is told why, and a note they write with
  *   the decline through Orrery's live answer path (#1122) reaches the model with it; a rule's ask reaches them
@@ -78,7 +80,7 @@ import {
 } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,140 +110,9 @@ import {
   type SessionUpdateEvent,
 } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
+import { modelStandIn } from "./claude-model-stand-in.js";
 
 const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
-
-type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
-type Message = { role: string; content: string | Block[] };
-interface Request {
-  model: string;
-  messages: Message[];
-  tools?: { name: string }[];
-  output_config?: { effort?: string };
-  thinking?: unknown;
-}
-
-/**
- * A Messages endpoint. A prompt holding `CALL:{...}` is answered with that tool call, and one
- * holding `LOOP:{...}` with that call every time; `TOKENS:<n>` reports n input tokens a call. Anything
- * after a tool result, or any other prompt, with "done: " and the last tool result's text. A
- * prompt holding `SLOW` is answered only after a long wait (or never, when the turn is cancelled
- * and the request goes away). Every request body is kept.
- */
-function modelStandIn(): Promise<{ server: Server; url: string; requests: Request[] }> {
-  const requests: Request[] = [];
-  let n = 0;
-  const server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (d: Buffer) => (body += d.toString()));
-    req.on("end", () => {
-      if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) {
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ input_tokens: 1 }));
-        return;
-      }
-      const request = JSON.parse(body) as Request;
-      const blocks = (m: Message): Block[] =>
-        typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
-      const userText = request.messages
-        .filter((m) => m.role === "user")
-        .flatMap(blocks)
-        .filter((b) => b.type === "text")
-        .map((b) => b.text ?? "")
-        .join("\n");
-      // Claude Code's side requests (titles, summaries) carry no tools: answer them plainly.
-      const main = (request.tools?.length ?? 0) > 0;
-      if (main) requests.push(request);
-      const last = request.messages[request.messages.length - 1]!;
-      const result = blocks(last).find((b) => b.type === "tool_result");
-      const calls = [...userText.matchAll(/CALL:(\{.*\})/g)];
-      // `LOOP:{...}` asks for that call again after every result, so the turn never ends by itself.
-      const loop = /LOOP:(\{.*\})/.exec(userText);
-      const call = !main
-        ? undefined
-        : loop
-          ? (JSON.parse(loop[1]!) as { name: string; input: unknown })
-          : !result && calls.length
-            ? (JSON.parse(calls[calls.length - 1]![1]!) as { name: string; input: unknown })
-            : undefined;
-      // `TOKENS:<n>` reports that many input tokens per call, so each call has a price (#1138).
-      const tokens = Number(/TOKENS:(\d+)/.exec(userText)?.[1] ?? 1);
-      const resultText = result
-        ? typeof result.content === "string"
-          ? result.content
-          : JSON.stringify(result.content)
-        : "";
-      const id = `msg_${++n}`;
-      const events: [string, unknown][] = [
-        [
-          "message_start",
-          {
-            type: "message_start",
-            message: {
-              id,
-              type: "message",
-              role: "assistant",
-              model: request.model,
-              content: [],
-              stop_reason: null,
-              stop_sequence: null,
-              usage: { input_tokens: tokens, output_tokens: 1 },
-            },
-          },
-        ],
-      ];
-      let stop = "end_turn";
-      if (call) {
-        stop = "tool_use";
-        events.push(
-          [
-            "content_block_start",
-            {
-              type: "content_block_start",
-              index: 0,
-              content_block: { type: "tool_use", id: `toolu_${n}`, name: call.name, input: {} },
-            },
-          ],
-          [
-            "content_block_delta",
-            {
-              type: "content_block_delta",
-              index: 0,
-              delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) },
-            },
-          ],
-        );
-      } else {
-        const text = `done: ${resultText}`.slice(0, 2000);
-        events.push(
-          ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-          ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }],
-        );
-      }
-      events.push(
-        ["content_block_stop", { type: "content_block_stop", index: 0 }],
-        [
-          "message_delta",
-          { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } },
-        ],
-        ["message_stop", { type: "message_stop" }],
-      );
-      const send = () => {
-        if (res.destroyed) return;
-        res.writeHead(200, { "content-type": "text/event-stream" });
-        for (const [event, data] of events) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        res.end();
-      };
-      if (main && /\bSLOW\b/.test(userText) && !result) setTimeout(send, 60_000).unref();
-      else send();
-    });
-  });
-  return new Promise((resolve) =>
-    server.listen(0, "127.0.0.1", () =>
-      resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests }),
-    ),
-  );
-}
 
 function alive(pid: number): boolean {
   try {
@@ -374,6 +245,57 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
         ["Read", "ask", "policy"],
       ]);
       for (const line of lines) expect(line.toolUseId).toMatch(/^toolu_/);
+    });
+
+    // The coordinator's host session (#1904). A Claude Code that loads a built-in plugin or tool Orrery
+    // does not switch off is stopped on its first turn (#2401), so this fails when a new pin has one.
+    it("opens the coordinator's tool-only session: only Orrery's tools, no plugin, Bash refused (#1904, #2428)", async () => {
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+      const calls: string[] = [];
+      const session = await open(
+        {
+          ownTools: "none",
+          localMcpServers: [
+            {
+              name: "orrery-coordinator",
+              serverInfo: { name: "orrery-coordinator", version: "0.1.0" },
+              tools: [
+                { name: "list_runs", description: "Lists runs.", inputSchema: { type: "object", properties: {} } },
+              ],
+              call: (tool) => {
+                calls.push(tool);
+                return Promise.resolve({ content: [{ type: "text", text: "orrery-2428-run" }] });
+              },
+            },
+          ],
+        },
+        { default: "deny", rules: [] },
+      );
+      try {
+        expect(session.ownTools).toBe("none");
+        const events: SessionUpdateEvent[] = [];
+        session.onUpdate((e) => events.push(e));
+        const tool = "mcp__orrery-coordinator__list_runs";
+        const before = model.requests.length;
+
+        expect((await session.prompt(`CALL:${JSON.stringify({ name: tool, input: {} })}`)).stopReason).toBe("end_turn");
+        expect(calls).toEqual(["list_runs"]);
+        expect(texts(events).join("")).toContain("orrery-2428-run");
+        // Claude Code also sends the model an inert entry of its own ("never call this tool"), which
+        // it does not list among the session's tools and has nothing behind.
+        const sent = model.requests.slice(before).map((r) => r.tools?.map((t) => t.name));
+        for (const names of sent) expect(names?.filter((n) => n !== "DeferredToolPlaceholder")).toEqual([tool]);
+
+        const marker = join(workspace, "tool-only.txt");
+        await session.prompt(
+          `CALL:${JSON.stringify({ name: "Bash", input: { command: `echo x > ${marker}`, description: "m" } })}`,
+        );
+        await expect(readFile(marker, "utf8")).rejects.toThrow(/ENOENT/);
+        expect(calls).toEqual(["list_runs"]);
+      } finally {
+        vi.unstubAllEnvs();
+        await session.close();
+      }
     });
 
     it("asks the person, allows once only, and tells the model when they decline", async () => {

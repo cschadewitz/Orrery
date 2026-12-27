@@ -18,6 +18,10 @@
  * versions, the update lock shared with the server's timer (#878), and the admission barrier
  * that refuses while work is running and never cancels it.
  *
+ * A Windows server (#2412) has no updater of its own to name or approve: the app sends the setup
+ * script it ships, which set the server up, over the same connection, asking it for an update.
+ * Its steps are shown one per line, and its outcome is read as a setup's is.
+ *
  * The updater's outcome is read from its exit and its `orrery-release: ` error line, which is
  * the server's own text and is shown as it is. ssh's own failure lines are never shown; they
  * become a refusal code (`SshTunnel.exec`).
@@ -56,6 +60,11 @@ export interface ServerUpdatePreview {
   declared?: ServerUpdaterPaths;
   /** What the person entered and approved for this profile, host key and workspace. */
   approved?: ServerUpdaterPaths;
+  /**
+   * The setup directory of a Windows server, from the profile's own launcher: the app updates it
+   * with the setup it ships, so `declared` and `approved` say nothing about it.
+   */
+  windowsRoot?: string;
   /** Why "Update now" is not offered, or `undefined` when it is. */
   blocked?: string;
 }

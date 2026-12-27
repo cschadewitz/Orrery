@@ -147,7 +147,10 @@ final class PairingFlowTests: XCTestCase {
         }
     }
 
-    func flow(_ daemon: Daemon, keys: VectorKeyStore, vault: InMemoryCredentialVault, clock: TestClock) -> (PairingFlow, StubHTTP) {
+    func flow(
+        _ daemon: Daemon, keys: VectorKeyStore, vault: InMemoryCredentialVault, clock: TestClock,
+        confirmKeys: (any DeviceKeyStore)? = nil
+    ) -> (PairingFlow, StubHTTP) {
         let http = StubHTTP { try daemon.handle($0) }
         var instant = clock.clock
         // Polling sleeps return at once here; the clock still records them.
@@ -157,8 +160,50 @@ final class PairingFlowTests: XCTestCase {
         }
         let flow = PairingFlow(
             payload: payload, http: http, keys: keys, vault: vault,
-            device: DeviceDescription(name: "  Test iPhone  ", appVersion: "0.1.0"), clock: instant)
+            device: DeviceDescription(name: "  Test iPhone  ", appVersion: "0.1.0"), clock: instant,
+            confirmKeys: confirmKeys)
         return (flow, http)
+    }
+
+    /// Commands (#476): the claim registers the confirmation key, and its proof covers it with a
+    /// fifth line, exactly as the daemon builds `pairingProofMessage`.
+    func testPairingRegistersTheConfirmationKey() async throws {
+        let daemon = Daemon()
+        let keys = VectorKeyStore()
+        let confirmKeys = InMemoryKeyStore { VectorConfirmKey.shared }
+        let vault = InMemoryCredentialVault()
+        let (flow, http) = self.flow(daemon, keys: keys, vault: vault, clock: TestClock(wall: start), confirmKeys: confirmKeys)
+        guard case .paired(let stored) = await flow.run() else { return XCTFail("not paired") }
+        XCTAssertEqual(stored.hasConfirmationKey, true)
+        XCTAssertNotNil(try confirmKeys.load())
+
+        let claim = try XCTUnwrap(http.calls.first?.params)
+        guard case .object(let members) = claim else { return XCTFail() }
+        XCTAssertEqual(
+            members.map(\.key), ["pairingId", "workspaceId", "deviceKey", "deviceName", "platform", "appVersion", "proof", "confirmKey"])
+        XCTAssertEqual(claim[member: "confirmKey"], .string(PairingVectors.string(Vector.messages[member: "confirmKey"])))
+        XCTAssertEqual(claim[member: "proof"], .string(Vector.text("claimWithConfirmKey", "proof")))
+        // The code is still the device key's: the owner compares the same six digits.
+        XCTAssertNotEqual(claim[member: "confirmKey"], claim[member: "deviceKey"])
+    }
+
+    /// A phone that cannot make a confirmation key still pairs, as a reader, and says so.
+    func testPairingWithoutAConfirmationKeyIsReadOnly() async throws {
+        let (flow, http) = self.flow(Daemon(), keys: VectorKeyStore(), vault: InMemoryCredentialVault(), clock: TestClock(wall: start))
+        guard case .paired(let stored) = await flow.run() else { return XCTFail("not paired") }
+        XCTAssertEqual(stored.hasConfirmationKey, false)
+        XCTAssertNil(http.calls.first?.params?[member: "confirmKey"])
+        XCTAssertEqual(http.calls.first?.params?[member: "proof"], .string(Vector.text("claim", "proof")))
+    }
+
+    /// A failed pairing forgets the confirmation key with the device key.
+    func testAFailedPairingForgetsTheConfirmationKey() async throws {
+        let daemon = Daemon()
+        daemon.claimError = "AUTH_INVALID"
+        let confirmKeys = InMemoryKeyStore { VectorConfirmKey.shared }
+        let (flow, _) = self.flow(daemon, keys: VectorKeyStore(), vault: InMemoryCredentialVault(), clock: TestClock(wall: start), confirmKeys: confirmKeys)
+        guard case .failed = await flow.run() else { return XCTFail("paired") }
+        XCTAssertNil(try confirmKeys.load())
     }
 
     func testPairsEndToEnd() async throws {

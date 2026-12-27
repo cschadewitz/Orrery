@@ -347,3 +347,67 @@
   background: var(--surface-sunken);
   color: var(--ink-primary);
 }
+
+/* A one-off workflow's card (#2445): the task, what Orrery checked, then each graph and its steps. */
+.orrery-oneoff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+.orrery-oneoff p {
+  margin: 0;
+}
+.orrery-oneoff__task,
+.orrery-oneoff__line {
+  overflow-wrap: anywhere;
+}
+/* type: caption. A label in words, so sans; the list's own names are machine text. */
+.orrery-oneoff__name {
+  margin: 0;
+  padding-top: var(--space-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.orrery-oneoff__heading {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+/* The one ground that marks Orrery's own reading, always under its heading in words. */
+.orrery-oneoff__checked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-hairline) solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface-base);
+}
+.orrery-oneoff__steps {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-oneoff__step {
+  padding: var(--space-3) 0;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-oneoff__step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+.orrery-oneoff .orrery-kv:last-child > .orrery-kv__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.orrery-oneoff__text {
+  margin: var(--space-2) 0;
+}
+.orrery-oneoff__text > figcaption {
+  margin-bottom: var(--space-1);
+  color: var(--ink-secondary);
+}
