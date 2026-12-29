@@ -24,11 +24,14 @@ export const prepare = (workspace) =>
 export async function run(daemon) {
   const { begin, story } = asking(() => daemon);
   await daemon.call("agents.list");
-  // It takes its whole time to give up, so the others go on meanwhile.
+  // It takes its whole time to give up, so the others go on meanwhile. On a slow machine they take as long.
   const never = await begin("never-starts");
-  for (const id of [...MISSING, ...PLAYED]) await story(await begin(id));
+  const [first, ...others] = [...MISSING, ...PLAYED];
+  await story(await begin(first));
   await daemon.call("agents.list");
-  for (const agentId of [...MISSING, ...PLAYED, "nobody"]) await daemon.call("agents.ping", { agentId });
+  for (const id of others) await story(await begin(id));
   await story(never);
+  await daemon.call("agents.list");
+  for (const agentId of [first, ...others, "nobody"]) await daemon.call("agents.ping", { agentId });
   await daemon.call("agents.list");
 }
