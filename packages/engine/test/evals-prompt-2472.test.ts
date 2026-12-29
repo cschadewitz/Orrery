@@ -22,6 +22,7 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   prepareExperiment,
+  regradeEvalTrial,
   runEvalExperiment,
   type EvalEngine,
 } from "@orrery/engine";
@@ -198,6 +199,51 @@ describe("an experiment on a prompt template", () => {
     const { experimentId } = await createExperiment(engine, await prepareExperiment(engine, s, actor));
     const [trial] = (await runEvalExperiment(engine, experimentId, { cancel: never })).trials;
     expect(trial).toMatchObject({ status: "finished", grades: [{ verdict }] });
+  });
+
+  it.each([
+    ["is missing", async () => undefined],
+    ["cannot be read", async () => Promise.reject(new Error("unreadable"))],
+    [
+      "does not say what it makes",
+      async (made: WorkflowDefinition) => ({ ...made, nodes: { given: made.nodes["given"]! } }),
+    ],
+  ])("decides nothing from what a case gave when the trial's workflow %s", async (_, get) => {
+    for (const makes of [{ skip: true }, { body: "a finding" }]) {
+      const { engine } = await world(undefined, [], [makes]);
+      const s = suite();
+      s.cases[0]!.artifacts = { review: "an old finding" };
+      s.graders.push({
+        id: "judged",
+        type: "judge",
+        required: true,
+        agent: { role: "reviewer" },
+        rubric: "r",
+        artifacts: ["review"],
+      });
+      const asked: unknown[] = [];
+      engine.judge = () => async (agent, question) => {
+        asked.push(question);
+        return {
+          text: JSON.stringify({ verdict: "pass", reason: "r" }),
+          agentId: "first",
+          usage: { costs: [], costComplete: true },
+        };
+      };
+      const prepared = await prepareExperiment(engine, s, actor);
+      const { experimentId } = await createExperiment(engine, prepared);
+      await runEvalExperiment(engine, experimentId, { cancel: never });
+      asked.length = 0;
+      vi.spyOn(engine.orchestrator.stores.workflows, "get").mockImplementation(() => get(prepared.promptWorkflow!));
+      const [trial] = (await regradeEvalTrial(engine, experimentId, "a.baseline.1", { cancel: never })).trials;
+      expect(trial!.outcome).toBe("skip" in makes ? "failure" : "success");
+      expect(trial!.grades.map((g) => [g.graderId, g.verdict])).toEqual([
+        ["found", "ungraded"],
+        ["judged", "ungraded"],
+      ]);
+      expect(trial!.grades[0]!.reason).toContain("could not be read");
+      expect(asked).toEqual([]);
+    }
   });
 
   it("keeps the step that records them out of a person's workflows", async () => {
