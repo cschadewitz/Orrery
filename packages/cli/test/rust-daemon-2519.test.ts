@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, serveWithInstalledPluginRelease } from "../src/commands/index.js";
@@ -375,6 +376,42 @@ process.stdin.on("end", () => console.log(JSON.stringify({ stdin, host: JSON.par
       writeFileSync(program, "#!/bin/sh\nexit 3\n");
       await expect(serveWithInstalledPluginRelease(ctx, reference)).rejects.toMatchObject({ code: "RUN_STATE" });
       expect(await commands.serve!.run(ctx)).toBe(3);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "gives the daemon that the desktop app asked for an input that ends with its own",
+    async () => {
+      writeFileSync(
+        program,
+        `#!${process.execPath}
+console.log(process.env.ORRERY_STOP_WITH_OWNER);
+process.stdin.resume().on("end", () => console.log("the app is gone"));
+`,
+      );
+      for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+      vi.stubEnv("ORRERY_STOP_WITH_OWNER", "1");
+      const app = new PassThrough();
+      const stdin = vi.spyOn(process, "stdin", "get").mockReturnValue(app as never);
+      try {
+        const out: string[] = [];
+        const done = commands.serve!.run({
+          cwd: dir,
+          flags: {},
+          positionals: [],
+          out: (line) => void out.push(line),
+          err: () => {},
+        });
+        await vi.waitFor(() => expect(out).toEqual(["1"]), 10_000);
+        expect(process.env.ORRERY_STOP_WITH_OWNER).toBeUndefined();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(out).toHaveLength(1);
+        app.end();
+        expect(await done).toBe(0);
+        expect(out).toEqual(["1", "the app is gone"]);
+      } finally {
+        stdin.mockRestore();
+      }
     },
   );
 

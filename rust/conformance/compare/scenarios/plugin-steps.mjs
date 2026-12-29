@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
 import { needsPosix } from "../systems.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export const about = "a plugin's steps, gates and observers, hooks that gate, and memory, in running workflows";
 export const env = everyFeature;
@@ -262,7 +263,6 @@ memory:
 }
 
 const settled = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
-const parked = ({ run }) => !["pending", "queued", "running"].includes(run.status);
 
 export async function run(daemon) {
   const { call, must, until } = daemon;
@@ -275,8 +275,10 @@ export async function run(daemon) {
   await must("memory.add", { kind: "lesson", text: "Builders forget the last line.", place: "repo" });
   const begin = async (workflowId) =>
     (await call("runs.admit", { workflowId, idempotencyKey: `with-${workflowId}` })).result?.runId;
-  const story = async (runId, wanted = settled) => {
-    const { result } = await until("runs.get", { runId }, wanted, 20_000);
+  // One that parks is asked for when it has: by its status it waits as well when it was only just admitted.
+  const story = async (runId, parks = false) => {
+    if (parks) await rest(daemon, runId, 20_000);
+    const { result } = parks ? await call("runs.get", { runId }) : await until("runs.get", { runId }, settled, 20_000);
     await call("runs.events", { runId });
     for (const child of (result?.steps ?? []).flatMap(({ childRunIds }) => childRunIds ?? []))
       await call("runs.events", { runId: child });
@@ -289,15 +291,14 @@ export async function run(daemon) {
   await call("runs.start", { workflowId: "plugin-gate-door" });
   // Asking through the daemon's own port parks the run, though no question of a gate says for what.
   const asks = await begin("plugin-asks");
-  await story(asks, parked);
+  await story(asks, true);
   await call("inputs.list", { runId: asks });
   await call("runs.cancel", { runId: asks });
   await story(asks);
   const pauses = await begin("plugin-pauses");
-  await story(pauses, parked);
+  await story(pauses, true);
   await call("runs.resume", { runId: pauses });
-  await until("runs.get", { runId: pauses }, ({ run }) => run.status !== "running", 20_000);
-  await call("runs.events", { runId: pauses });
+  await story(pauses, true);
   await call("memory.list", {});
   await call("hooks.list", {});
 }

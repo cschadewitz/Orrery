@@ -151,7 +151,7 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // The time the scheduled job gives the command to start runs in, so that the command is
     // asked with the option here as it is there.
     expect(run.match(/ --stop-after-minutes \S+ --request-timeout-ms \S+ /g)).toEqual([
-      " --stop-after-minutes 245 --request-timeout-ms 600000 ",
+      " --stop-after-minutes 265 --request-timeout-ms 300000 ",
     ]);
     expect(run.match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
     expect(run).toContain(' --agents "$ORRERY_MEMORY_BENCH_AGENTS" ');

@@ -112,6 +112,8 @@ pub struct Launch {
     pub managed_update_addon: Option<String>,
     /// End with the process that started this one, and wait for the port of the daemon before it.
     pub stop_with_launcher: bool,
+    /// End with the desktop app, which holds the other end of this process's standard input.
+    pub stop_with_owner: bool,
     /// End with this process: the CLI, whose child this one is, or the launcher of that CLI.
     pub ends_with: Option<i32>,
     /// For `mcp --toolset <name>`: the one credential it has.
@@ -156,6 +158,7 @@ impl Launch {
             managed_update_control: take("ORRERY_MANAGED_UPDATE_CONTROL"),
             managed_update_addon: take("ORRERY_MANAGED_UPDATE_ADDON"),
             stop_with_launcher: take("ORRERY_STOP_WITH_LAUNCHER").as_deref() == Some("1"),
+            stop_with_owner: take("ORRERY_STOP_WITH_OWNER").as_deref() == Some("1"),
             ends_with: None,
             session_token,
         };
@@ -233,6 +236,7 @@ mod tests {
     fn takes_every_value_once() {
         let mut env = HashMap::from([
             ("ORRERY_STOP_WITH_LAUNCHER", "1"),
+            ("ORRERY_STOP_WITH_OWNER", "1"),
             ("ORRERY_UPDATE_ATTEMPT", ""),
             ("ORRERY_OWNED_FS_ADDON", "/addon.node"),
             ("ORRERY_STORE_SWITCH", "sqlite:ab"),
@@ -244,7 +248,7 @@ mod tests {
         ]);
         let launch = Launch::read(|name| env.remove(name).map(str::to_owned), NOTHING).unwrap();
         assert_eq!(env, HashMap::from([("PATH", "p")]));
-        assert!(launch.stop_with_launcher && launch.ends_with.is_none());
+        assert!(launch.stop_with_launcher && launch.stop_with_owner && launch.ends_with.is_none());
         assert_eq!(
             (launch.update_attempt.as_deref(), launch.store_switch.as_deref()),
             (None, Some("sqlite:ab"))

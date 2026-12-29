@@ -83,7 +83,8 @@ export function prepare(workspace, home) {
 const NOBODY = "ppt_0000000000000000000000000Z";
 const LEAD = "ppt_0000000000000000000000000A";
 
-const AT_WORK = ["queued", "running"];
+// A run that was only just admitted is `blocked`.
+const AT_WORK = ["blocked", "queued", "running"];
 
 export async function session({ start, home }) {
   let daemon = await start();

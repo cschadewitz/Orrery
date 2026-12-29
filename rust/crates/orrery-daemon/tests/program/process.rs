@@ -1,10 +1,12 @@
 //! packages/cli/test/main.test.ts, its cases that the daemon's own program has too: its version, what it
 //! says without a command, and an error nothing caught. launcher-watch-2424.test.ts: the launcher's word.
+//! serve-output-closed.test.ts: nobody reads what it says any more.
 //! installed-plugin-serve-guards.test.ts: an update that is not whole is refused before anything is made.
 
 use std::io::{BufRead as _, Write as _};
 use std::net::TcpListener;
 use std::process::Command;
+use std::time::Duration;
 
 use orrery_base::json;
 use orrery_daemon::launch::Launch;
@@ -80,7 +82,7 @@ fn logs_an_error_that_nothing_caught_and_goes_on_serving() {
         fields.map(|(_, fields)| parse(fields).unwrap()).collect::<Vec<_>>()
     };
     for times in 1..=2 {
-        writeln!(daemon.input, "boom").unwrap();
+        writeln!(daemon.input.as_mut().unwrap(), "boom").unwrap();
         while caught(&daemon).len() < times {
             // It answers all the while, and a dead one would fail this.
             assert_eq!(
@@ -232,6 +234,66 @@ fn child_of_a_cli(workspace: &TempWorkspace, ends_with: u32) -> Daemon {
 fn writers(workspace: &TempWorkspace) -> usize {
     let marks = std::fs::read_dir(workspace.join(".orrery/.store-writers"));
     marks.unwrap().count()
+}
+
+/// The desktop app asks for it, and holds the other end of the daemon's standard input. An app that crashed
+/// closes it as well, and nobody reads the output any more by then.
+#[test]
+fn closes_once_the_app_that_holds_its_standard_input_is_gone() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let writers = || {
+        std::fs::read_dir(workspace.join(".orrery/.store-writers"))
+            .unwrap()
+            .count()
+    };
+    let serve = |told: &str| {
+        let mut serve = program(&workspace);
+        serve.args(["serve", "--unauthenticated-loopback", "--port", "0"]);
+        serve.env("ORRERY_STOP_WITH_OWNER", told);
+        serve
+    };
+    let mut daemon = Daemon::start(&mut serve("1"));
+    assert_eq!((daemon.hello(None).1["ok"].clone(), writers()), (json!(true), 1));
+    daemon.abandon();
+    let (status, said) = daemon.ended();
+    assert!(status.success(), "{status}: {said}");
+    assert_eq!(writers(), 0, "it ended without closing: {said}");
+    // For any other daemon that input means nothing.
+    for other in ["0", "true", ""] {
+        let mut daemon = Daemon::start(&mut serve(other));
+        daemon.abandon();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(daemon.hello(None).1["ok"], json!(true), "{other:?}");
+    }
+}
+
+/// Its starter crashed, or `| head` has its line. A run is something the daemon writes about.
+#[cfg(unix)]
+#[test]
+fn serves_and_stops_as_before_once_its_output_is_closed() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\nworkflows: [short.json]\n");
+    let short = json!({
+        "id": "short", "name": "Short", "version": "1", "start": "start",
+        "nodes": { "start": { "type": "start" }, "end": { "type": "end", "outcome": "success" } },
+        "edges": [{ "from": "start", "to": "end" }],
+    });
+    workspace.write("short.json", &stringify(&short));
+    let mut serve = program(&workspace);
+    let mut daemon = Daemon::unread(serve.args(["serve", "--unauthenticated-loopback", "--port", "0"])).answering();
+    daemon.abandon();
+    for _ in 0..2 {
+        let (_, started) = daemon.call("runs.start", None, json!({ "workflowId": "short" }));
+        let run = started["result"]["runId"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{started}"));
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while daemon.call("runs.get", None, json!({ "runId": run })).1["result"]["run"]["status"] != "succeeded" {
+            assert!(std::time::Instant::now() < deadline, "the run does not end");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let (status, _) = daemon.stop();
+    assert_eq!(status.code(), Some(0), "{status}");
 }
 
 /// The trusted composition with an installed plugin is the TypeScript daemon's alone. The guard that both

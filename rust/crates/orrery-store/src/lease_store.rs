@@ -159,10 +159,13 @@ struct Keeper {
 /// The longest `setTimeout`.
 const MAX_TIMER_MS: i64 = 2_147_483_647;
 
-/// How long the keeper goes without a look at the clock. A timer here stands still while a Mac
-/// sleeps (`Instant` is `CLOCK_UPTIME_RAW` there), and Node's goes on: what ran out in the meantime
-/// is found right after the Mac wakes, not when the rest of the timer has passed.
-const LOOK_MS: i64 = if cfg!(target_os = "macos") { 1_000 } else { MAX_TIMER_MS };
+/// A timer here stands still while a Mac sleeps (`Instant` is `CLOCK_UPTIME_RAW` there), and Node's
+/// goes on.
+const TIMERS_SLEEP: bool = cfg!(target_os = "macos");
+
+/// How long the keeper goes without a look at the clock. What came due while a Mac slept is done
+/// right after it wakes, not when the rest of the timer has passed.
+const LOOK_MS: i64 = if TIMERS_SLEEP { 1_000 } else { MAX_TIMER_MS };
 
 fn timer(ms: i64) -> tokio::time::Sleep {
     tokio::time::sleep(Duration::from_millis(ms.clamp(1, MAX_TIMER_MS).unsigned_abs()))
@@ -209,12 +212,28 @@ impl Keeper {
         self.expiry.set(Some(watching.abort_handle()));
     }
 
+    /// Waits until the next beat is due: by the time that the timers saw pass, or by the clock if that
+    /// says so first. Never by the clock alone, which can be put back.
+    async fn next_beat(&self) {
+        let begun = self.clock.now();
+        let whole = self.renew_ms.clamp(1, MAX_TIMER_MS);
+        let mut left = whole;
+        while left > 0 && !(TIMERS_SLEEP && self.clock.now().saturating_sub(begun) >= whole) {
+            timer(left.min(LOOK_MS)).await;
+            left -= LOOK_MS;
+        }
+    }
+
     fn schedule(self: &Rc<Self>) {
         let keeper = self.clone();
         let waiting = spawn(async move {
-            timer(keeper.renew_ms).await;
+            keeper.next_beat().await;
             // From here the beat runs to its end, whoever clears the timer.
             keeper.timer.take();
+            // Node finds both timers due when it wakes, and the lease is lost before the beat is made.
+            if TIMERS_SLEEP && keeper.clock.now() >= keeper.deadline() {
+                return keeper.lose();
+            }
             let before = keeper.beating.borrow().clone();
             let next = keeper.clone();
             *keeper.beating.borrow_mut() = Promise::spawn(async move {

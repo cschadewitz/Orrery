@@ -79,6 +79,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - The `vars` of `ctx.evalContext()` stay as they were read. In the TypeScript they follow what is set later.
 - A node that a plugin hands to an executor of the daemon gets the defaults of its schema. In the TypeScript
   what is left out is `undefined`.
+- A question that a plugin's step asks has to have its text. A port that a plugin sets gets the rest with its
+  defaults: a plain question without context, and an option that is only a word as its own id and label. The
+  TypeScript hands on what the step gave.
 - An event whose payload is not that of its type is refused as one that can't be recorded. For some, such as
   `vars.set` without `vars`, the TypeScript throws a `TypeError`, and it takes `vars: 7` for no vars at all.
   What it has besides the fields of its type is left out of the log; no reader of the log gets to see it.
@@ -113,10 +116,6 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
   a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
-- On macOS, a lock that is being taken is a directory of mode 0600, not 0500, for a moment. macOS renames nothing over a
-  directory that its owner may not write to, so the TypeScript daemon takes every lock there in the two steps of older
-  releases, and one ended in between leaves a lock that nobody clears (#2491). Rust clears a directory of either mode;
-  the TypeScript daemon knows only 0500, until it makes the same change.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
@@ -125,7 +124,7 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   file, for it is opened for appending, and fails.
 - After a Mac has slept, a timer goes on with the time it had left. In the TypeScript the sleep counts, and what
   is overdue comes at once. So a time limit or an idle session's end comes later there. What has expired is told
-  by the clock on the wall in both, and a run's lease that ran out in the meantime is found within a second.
+  by the clock on the wall in both. A run's lease is renewed within a second, or found to have run out.
 - Names sort as in English, whatever the machine's language.
 - The YAML library's warnings (an unknown tag) are not printed. Agent messages that can't be read are logged
   with their agent and run.

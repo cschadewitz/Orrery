@@ -24,7 +24,7 @@ import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { contents, demoStore } from "./compare/workspace.mjs";
+import { contents, demoStore, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)
@@ -251,11 +251,23 @@ async function compared(name) {
   }
   const first = seconds(began);
   const again = Date.now();
-  const right = await play(scenario, other);
+  let right = await play(scenario, other);
   const time = `${first} s and ${seconds(again)} s`;
   // A daemon that never served left nothing to compare.
-  const { differences, reordered } =
+  const judged = () =>
     right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
+  let { differences, reordered } = judged();
+  // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
+  // always loses it still differs then.
+  for (let tries = 0; differences.length > 0 && tries < 2; tries++) {
+    const [ours, theirs] = [right, left].map(({ files }) => notesLost(files));
+    if (ours === theirs) break;
+    const which = ours < theirs ? "the first daemon" : "the second";
+    console.log(`once more ${name}, for ${which} alone lost a note of a cancelled run on a slow disk`);
+    if (ours < theirs) left = await measure();
+    else right = await play(scenario, other);
+    ({ differences, reordered } = judged());
+  }
   if (flags.dir) {
     keep(name, "left", left);
     keep(name, "right", right);

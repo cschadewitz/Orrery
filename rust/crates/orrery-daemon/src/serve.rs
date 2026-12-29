@@ -44,7 +44,7 @@ use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, ser
 use crate::hook_trust_serve::daemon_hook_trust;
 use crate::hooks::hooks_model;
 use crate::judge::{judge_agents, judge_sessions, judge_status_source};
-use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
+use crate::launcher_watch::{self, EndsWith, LauncherWatch, LauncherWatchOptions, OwnerWatch, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, decide_uses, execution_runtime};
@@ -77,8 +77,10 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     enter_update(&context, &update).await?;
     let port = port(flags.text("port"))?;
     let host = flags.text("host").unwrap_or("127.0.0.1");
-    // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
     let launch = &context.launch;
+    // The desktop app's own daemon ends with the app, so a reopened app is the only one on the store.
+    let owner = launch.stop_with_owner.then(OwnerWatch::stdin);
+    // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
     let launcher = (launch.ends_with)
         .or_else(|| launch.stop_with_launcher.then(launcher_watch::parent))
         .map(|process| LauncherWatch::new(process, LauncherWatchOptions::default()));
@@ -96,7 +98,8 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let logger = console_logger(LogLevel::Info);
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
     // The store's registration stays until the process ends, after the last write.
-    serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await
+    let ends_with = EndsWith { launcher, owner };
+    serve_store(&context, &update, &ends_with, &loaded, &store, logger).await
 }
 
 /// An empty `--config` counts as none.
@@ -120,13 +123,13 @@ async fn enter_update(context: &Context, update: &UpdateBootstrap) -> Result<()>
 async fn serve_store(
     context: &Context,
     update: &Rc<UpdateBootstrap>,
-    launcher: Option<&LauncherWatch>,
+    ends_with: &EndsWith,
     loaded: &LoadedConfig,
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
-    let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    let served = serve_app(context, update, ends_with, loaded, store, &app).await;
     app.stopping();
     settled_within(EXIT_GRACE).await;
     app.close().await;
@@ -136,7 +139,7 @@ async fn serve_store(
 async fn serve_app(
     context: &Context,
     update: &Rc<UpdateBootstrap>,
-    launcher: Option<&LauncherWatch>,
+    ends_with: &EndsWith,
     loaded: &LoadedConfig,
     store: &StoreOpening,
     app: &App,
@@ -237,7 +240,7 @@ async fn serve_app(
         None => None,
     };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
-    if let Some(launcher) = launcher {
+    if let Some(launcher) = &ends_with.launcher {
         launcher.look();
     }
     let mut capabilities = vec![
@@ -415,7 +418,7 @@ async fn serve_app(
             SUBSCRIPTION_METHODS.join(", ")
         ));
     }
-    let stopped = stopped(signals, launcher).await;
+    let stopped = stopped(signals, ends_with).await;
     if let Some(daemon_records) = &daemon_records {
         daemon_records.stopping();
     }
@@ -552,17 +555,15 @@ fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth
     });
 }
 
-/// Until a signal, or the end of the program this one ends with.
-async fn stopped(signals: Result<StopSignals>, launcher: Option<&LauncherWatch>) -> Result<()> {
+/// Until a signal, or the end of what this daemon ends with.
+async fn stopped(signals: Result<StopSignals>, ends_with: &EndsWith) -> Result<()> {
     let signals = signals?;
-    let launcher_gone = Rc::new(Notify::new());
-    if let Some(launcher) = launcher {
-        let gone = launcher_gone.clone();
-        launcher.serving(move || gone.notify_one());
-    }
+    let gone = Rc::new(Notify::new());
+    let notified = gone.clone();
+    ends_with.serving(move || notified.notify_one());
     tokio::select! {
         () = signals.told() => {}
-        () = launcher_gone.notified() => {}
+        () = gone.notified() => {}
     }
     Ok(())
 }

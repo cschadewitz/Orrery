@@ -16,7 +16,7 @@ import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
-import { takeLauncher, watchLauncher } from "./launcher-watch.js";
+import { STOP_WITH_OWNER_ENV, takeLauncher, takeOwner, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { takeOneTimeEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
@@ -195,9 +195,10 @@ export async function runRustDaemon(
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
   const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
+  const owner = takeOwner();
   // As `serve` does in this process, the daemon ends with a launcher that asks for it. On Windows it looks itself:
   // a signal from here would leave it no time to close, and it ends with this process there anyway.
-  const given = { ...process.env };
+  const given = { ...process.env, ...(owner && { [STOP_WITH_OWNER_ENV]: "1" }) };
   const launcher = takeLauncher();
   const looksItself = process.platform === "win32" && launcher !== undefined;
   const env = handoverEnv(given, { ...release, endsWith: looksItself ? launcher : process.pid });
@@ -208,7 +209,12 @@ export async function runRustDaemon(
     const { root, manifestPath, manifestSha256 } = installedPluginRelease;
     child.stdin.write(`${JSON.stringify({ root, manifestPath, manifestSha256 })}\n`);
   }
-  child.stdin.end();
+  if (owner) {
+    // The daemon's standard input ends with this process's, which is how it learns that the desktop app is gone.
+    for (const event of ["end", "close", "error"]) owner.on(event, () => child.stdin.end());
+    owner.resume();
+    owner.unref?.();
+  } else child.stdin.end();
   const ended = Promise.all([eachLine(child.stdout, ctx.out), eachLine(child.stderr, ctx.err)]);
   let told: NodeJS.Signals | undefined;
   // From then on a second signal ends this process, as it does with the daemon in it.
