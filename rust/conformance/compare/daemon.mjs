@@ -17,6 +17,9 @@ const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws"
 const WINDOWS = process.platform === "win32";
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
+/** These answer once the run that they drive rests again, so as late as its work takes on this machine. */
+const DRIVES = /^(inputs\.answer|runs\.resume)$/;
+const DRIVEN_MS = 180_000;
 
 /**
  * Headers as a client understands them: in any order, their names in any case. Left out is when the answer
@@ -417,6 +420,8 @@ function connect(options) {
 
   const authorization = { authorization: `Bearer ${token}` };
   let id = 0;
+  /** The number of the last event of each run that this daemon has told. */
+  const lastTold = new Map();
   const daemon = {
     impl,
     pid: child.pid,
@@ -440,6 +445,7 @@ function connect(options) {
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
     async call(method, params, { as, quiet = false, patienceMs, at, headers: more } = {}) {
+      patienceMs ??= DRIVES.test(method) ? DRIVEN_MS : ANSWER_MS;
       const headers = {
         ...more,
         "content-type": "application/json",
@@ -457,6 +463,13 @@ function connect(options) {
         await new Promise((resolve) => setTimeout(resolve, 200));
         answer = await ask();
       }
+      // An event stands in the log, and is told, a moment before the daemon counts it.
+      const last = () => answer.body?.result?.lastSeq;
+      for (let again = 0; again < 20 && last() < lastTold.get(params?.runId); again++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        answer = await ask();
+      }
+      if (params?.runId && last() !== undefined) lastTold.set(params.runId, last());
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
