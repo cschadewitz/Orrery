@@ -76,9 +76,10 @@ during its first start never started again (#2491). Now a lock is seen only with
 - **Linux and macOS** let a rename replace an empty directory, which may be an older release's that
   is about to write its token. So the lock is taken with `mkdir` first, then replaced by the claim.
   That directory is made with a mode no older release's can have: on Linux the sticky bit (`1500`),
-  which a umask never adds; on macOS, which drops that bit, one closed to an owner who is not root
-  (`500`), into which an older release could not write its token. A contender takes such an empty
-  directory over only when no claim beside it belongs to a process that may be alive.
+  which a umask never adds; on macOS, which drops that bit, one that an owner who is not root may not
+  search (`600`), into which an older release could not write its token. (Not one closed to writing:
+  macOS lets no rename replace that.) A contender takes such an empty directory over only when no
+  claim beside it belongs to a process that may be alive.
 
 An empty lock directory **without** that mode, and any on Windows, is still never cleared: a live
 older release may be about to fill it. A contender times out with `STORE_LOCK_TIMEOUT`, whose
@@ -104,7 +105,7 @@ waits, and at its deadline it fails with nothing published.
 
 `packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
 changes and starts again, and contends one lock among this build, an older one and processes that
-are being ended. `.github/workflows/windows-interrupted-start.yml` runs it on Windows. The Windows
+are being ended. `.github/workflows/native-interrupted-start.yml` runs it on Windows and macOS. The Windows
 power-cut test checks that a token left by the interrupted start is cleared, and that an empty
 directory is refused.
 
