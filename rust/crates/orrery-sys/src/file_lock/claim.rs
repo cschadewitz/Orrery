@@ -31,21 +31,21 @@ use crate::fs::{self, OpenFlags, WriteOptions, sync};
 use crate::identity::Place;
 use crate::{crypto, os, path};
 
-pub(super) const UNFILLED_MODE: u32 = 0o1500;
+/// See [`marked`].
+pub(super) const UNFILLED_MODE: u32 = if cfg!(target_os = "macos") { 0o600 } else { 0o1500 };
 
 /// Whether only this protocol can have made a directory and be about to fill it. Older releases call `mkdir`
-/// with 0777 less the umask, and a umask can take any of those bits away, the owner's write permission
-/// included, but never add the sticky bit. So Linux needs the sticky bit. macOS drops it from `mkdir`; there
-/// the directory must be closed to its owner, and that owner not root: an older release that made such a
-/// directory cannot write its token into it.
+/// with 0777 less the umask, and a umask can take any of those bits away, but never add the sticky bit. So
+/// Linux needs the sticky bit. macOS drops it from `mkdir`; there the directory must be closed to its owner, and
+/// that owner not root: an older release that made such a directory cannot write its token into it.
+///
+/// Closed by its search permission, that is, not by its write permission as in the TypeScript of #2513: macOS lets no
+/// rename replace a directory that its owner may not write to (EACCES), so every lock was then filled in two steps.
 pub(super) fn marked(mode: u32, uid: u32, platform: &str) -> bool {
-    if platform == "win32" || mode & 0o700 != 0o500 {
-        return false;
-    }
-    if platform == "linux" {
-        mode & 0o1000 != 0
-    } else {
-        uid != 0
+    match platform {
+        "win32" => false,
+        "linux" => mode & 0o1700 == 0o1500,
+        _ => uid != 0 && matches!(mode & 0o700, 0o600 | 0o500),
     }
 }
 
