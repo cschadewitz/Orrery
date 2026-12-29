@@ -1283,7 +1283,6 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "slab",
  "tokio",
 ]
 

@@ -37,6 +37,15 @@ pnpm run app:mac-native
 `ORRERY_NATIVE_APP` points it at another copy of `Orrery.app`. It uses a throwaway profile, but the
 account's own Keychain, where the app keeps its `Orrery Safe Storage` key.
 
+### With the Rust daemon
+
+With `ORRERY_DAEMON_IMPL=rust` and `ORRERY_INCUBATING=rust-daemon` (incubating, #2519) the app gets those two
+variables, and `ORRERY_DAEMON_BIN` if it is set, and nothing else of the caller's. The bundled daemon must then have
+become the Rust one, under this app and with the same process id; every other assertion stays as it is.
+`node packages/app/scripts/build-daemon.js --rust-daemon <program>` puts the program into the app, and
+`rust/conformance/run.mjs run --bin <program> packages/app/test/native-mac/packaged-app.spec.ts` runs the suite with
+it, as the job `desktop` of `rust-daemon.yml` does.
+
 ## Not covered
 
 - **The release artifact.** This is a build of the ref under test and it is **unsigned**. Signing,

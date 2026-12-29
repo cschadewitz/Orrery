@@ -543,5 +543,8 @@ globalThis.console = new Console(process.stderr, process.stderr);
 process.stdin.on("end", () => process.exit(0));
 process.stdin.on("error", () => process.exit(0));
 process.stdout.on("error", () => process.exit(0));
+// Ctrl+C in the daemon's console, and the SIGTERM a service manager sends to every process of a service, are for the
+// daemon and for Claude Code. What becomes of the session, the SDK says as it does within the TypeScript daemon.
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => undefined);
 readFrames(process.stdin);
 send({ op: "ready", protocol: PROTOCOL, builtinTools: BUILTIN_TOOL_NAMES });

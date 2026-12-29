@@ -94,7 +94,9 @@ async function play(daemon, random, tokens) {
     if (answer.headers) answer.headers = answer.headers.map(untimed);
     // The revision of an answer with the host in it changes with the second sample of the processors.
     const { result } = answer.body ?? {};
-    if (result?.data?.host?.state === "ok") result.revision = typeof result.revision;
+    // A machine that is busy may not have it in time, and then says that.
+    const { state, reason } = result?.data?.host ?? {};
+    if (state === "ok" || reason === "busy") result.revision = typeof result.revision;
     record(`${step} #${++asked}`, { head: plain(head).split("\r\n"), body: body && plain(body), answer });
     return answer;
   };

@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { configure, runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { ROUTES, agentsOf, bash, call, letGo, startModel } from "../real-claude.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export { needs } from "../real-claude.mjs";
 export const about = "the real Claude Code on both routes, from its turns to a restart";
@@ -165,6 +166,7 @@ export async function session({ start: serve, workspace, home, record, transcrip
     await daemon.call("runs.cancel", { runId: killed, reason: "Enough." });
     const between = await begin(`${route}-between`);
     const gate = await asked(between);
+    await rest(daemon, between);
     await daemon.stop();
     daemon = await serve();
     await daemon.until("inputs.list", { runId: between }, ({ inputs }) => inputs.length > 0);

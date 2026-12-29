@@ -41,7 +41,7 @@ function listen(server, name) {
 }
 
 /** What stands between this machine's sshd and a daemon: it can be cut, sees what is sent, and can answer. */
-async function wayTo(name, target) {
+export async function wayTo(name, target) {
   const way = { said: [], target, instead: undefined, change: undefined };
   const sockets = new Set();
   const open = () => {
@@ -154,8 +154,15 @@ const changed = (change, seen, text) => {
 /**
  * An sshd for this user alone and, behind it, a daemon for each of `names`, with gates to wait at. They
  * live beside the workspace that is compared. `remotes` is what the configuration then says of them.
+ * `there` adds to what each of them has: more `workflows`, and `config` beside them, which may be made of the
+ * neighbourhood as it is before they start (`near.remote` is how one of them reaches a daemon over this sshd).
  */
-export async function neighbours(workspace, names, { flags = everyFeature, args = {} } = {}) {
+export async function neighbours(
+  workspace,
+  names,
+  { flags = everyFeature, args = {}, there: { workflows = [], config = {} } = {} } = {},
+) {
+  const offered = [GATED["wire-gate"], ...workflows];
   needsPosix("it needs an sshd and shell scripts behind it");
   const at = join(dirname(workspace), "remote");
   rmSync(at, { recursive: true, force: true });
@@ -202,7 +209,19 @@ export async function neighbours(workspace, names, { flags = everyFeature, args 
     door.close();
     await sshd.close();
   };
+  /** How a daemon that listens behind `port` is reached; `folder` is its workspace. */
+  near.remote = (name, port, folder) => ({
+    id: name,
+    name: `The ${name}`,
+    destination: `${userInfo().username}@127.0.0.1`,
+    sshPort,
+    identityFile,
+    remotePort: port,
+    serverCommand: command,
+    serverConfig: join(folder, "orrery.config.yaml"),
+  });
   try {
+    const more = typeof config === "function" ? await config(near) : config;
     for (const name of names) {
       const daemon = await startTestDaemon({
         name,
@@ -210,11 +229,14 @@ export async function neighbours(workspace, names, { flags = everyFeature, args 
         args: args[name] ?? [],
         config: JSON.stringify({
           version: 1,
-          workflows: ["wire-gate.yaml"],
+          workflows: offered.map(({ id }) => `${id}.yaml`),
           templates: [],
           humanInput: { mode: "pause" },
+          ...more,
         }),
-        prepare: (dir) => writeFileSync(join(dir, "wire-gate.yaml"), JSON.stringify(GATED["wire-gate"])),
+        prepare: (dir) => {
+          for (const workflow of offered) writeFileSync(join(dir, `${workflow.id}.yaml`), JSON.stringify(workflow));
+        },
       });
       near.daemons[name] = daemon;
       near.ways[name] = await wayTo(name, daemon.port);
@@ -224,16 +246,7 @@ export async function neighbours(workspace, names, { flags = everyFeature, args 
     await near.close();
     throw error;
   }
-  near.remotes = names.map((name) => ({
-    id: name,
-    name: `The ${name}`,
-    destination: `${userInfo().username}@127.0.0.1`,
-    sshPort,
-    identityFile,
-    remotePort: near.ways[name].port,
-    serverCommand: command,
-    serverConfig: join(at, name, "orrery.config.yaml"),
-  }));
+  near.remotes = names.map((name) => near.remote(name, near.ways[name].port, join(at, name)));
   near.hostKeys = [sshd.hostKeyFingerprint];
   /** The credentials that daemon issued, as it keeps them: never a token. */
   near.issued = (name) =>
@@ -252,7 +265,7 @@ export async function neighbours(workspace, names, { flags = everyFeature, args 
 /** The workspace's configuration with `more` in it: JSON is YAML too, so a value may be any of it. */
 export function configured(workspace, more) {
   const file = join(workspace, "orrery.config.yaml");
-  const text = readFileSync(file, "utf8").replace(/^remotes: \[\]\n/m, "");
+  const text = readFileSync(file, "utf8").replace(/^(remotes|pools): \[\]\n/gm, "");
   writeFileSync(
     file,
     `${text}\n${Object.entries(more)

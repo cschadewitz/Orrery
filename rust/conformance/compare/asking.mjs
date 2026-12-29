@@ -12,6 +12,18 @@ export async function letGo(file) {
   return "waited";
 }
 
+/** An agent that is told of the end of its turn, by `now()`. `told(file)` makes the file and waits for that. */
+export function cancelled() {
+  let now;
+  const heard = new Promise((resolve) => (now = resolve));
+  const told = async (file) => {
+    writeFileSync(file, "");
+    await heard;
+    return "told";
+  };
+  return { now, told };
+}
+
 /** `act` on each of `actions` without waiting for the one before, but in an order that both daemons note alike. */
 export const together = (actions, act) => Promise.all(actions.map((one, i) => pause(700 * i).then(() => act(one, i))));
 

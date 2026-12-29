@@ -16,7 +16,7 @@ import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
-import { takeLauncher } from "./launcher-watch.js";
+import { takeLauncher, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { takeOneTimeEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
@@ -174,9 +174,16 @@ export interface RustDaemonContext {
 }
 
 /**
+ * How a CLI hands a request to stop on to the daemon that is its child. A terminal, and systemd for a service,
+ * signal every process of theirs, so the daemon may have had the same SIGINT or SIGTERM already, and a second
+ * one would end it before it has closed. This one it hears as the same request, whichever comes first.
+ */
+const HANDED_ON = "SIGUSR2";
+
+/**
  * Run the Rust daemon as a child of a process that goes on doing other things: one that called the
  * `serve` command as a function. It is asked to stop as that function would be, by SIGINT or
- * SIGTERM to this process, and ends when this process does.
+ * SIGTERM to this process or by the end of a launcher that asks for that, and ends when this process does.
  *
  * `installedPluginRelease` goes over standard input, which only this process can write to: no flag,
  * configuration, RPC or environment variable of `orrery serve` supplies that reference
@@ -188,7 +195,12 @@ export async function runRustDaemon(
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
   const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
-  const env = handoverEnv(process.env, { ...release, endsWith: process.pid });
+  // As `serve` does in this process, the daemon ends with a launcher that asks for it. On Windows it looks itself:
+  // a signal from here would leave it no time to close, and it ends with this process there anyway.
+  const given = { ...process.env };
+  const launcher = takeLauncher();
+  const looksItself = process.platform === "win32" && launcher !== undefined;
+  const env = handoverEnv(given, { ...release, endsWith: looksItself ? launcher : process.pid });
   const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
   // A daemon that ended before it read this says why itself.
   child.stdin.on("error", () => {});
@@ -198,13 +210,25 @@ export async function runRustDaemon(
   }
   child.stdin.end();
   const ended = Promise.all([eachLine(child.stdout, ctx.out), eachLine(child.stderr, ctx.err)]);
-  const stop = (signal: NodeJS.Signals) => void child.kill(signal);
+  let told: NodeJS.Signals | undefined;
+  // From then on a second signal ends this process, as it does with the daemon in it.
+  const stop = (signal: NodeJS.Signals) => {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    told = signal;
+    // On Windows a Ctrl+C has reached the daemon as well, and what is sent from here ends it at once.
+    if (process.platform !== "win32") child.kill(HANDED_ON);
+    else if (signal !== "SIGINT") child.kill(signal);
+  };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+  if (launcher !== undefined && !looksItself)
+    watchLauncher(launcher, { end: () => void child.kill("SIGKILL") }).serving(() => stop("SIGTERM"));
   try {
     const code = await exitCodeOf(child, binary);
     await ended;
-    return code;
+    // It had not begun to serve.
+    return told && code === 128 + os.signals[HANDED_ON] ? 128 + os.signals[told] : code;
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);

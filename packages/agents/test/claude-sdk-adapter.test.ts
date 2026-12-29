@@ -263,6 +263,17 @@ describe("the Claude Agent SDK adapter process", () => {
     });
   });
 
+  // A terminal, and systemd for a service, send them to every process of theirs, and Claude Code gets its own.
+  it.skipIf(process.platform === "win32")("leaves a signal that every process got to the daemon", async () => {
+    query();
+    host.prompt("hello");
+    await host.turn();
+    host.received.length = 0;
+    for (const signal of ["SIGINT", "SIGTERM"] as const) host.adapter.kill(signal);
+    host.prompt("hello again");
+    expect((await host.turn()).text).toBe("you said: hello again");
+  });
+
   it("ends with the daemon, leaving nothing it was asked unanswered but refused", async () => {
     host.onAsk = () => undefined;
     query();

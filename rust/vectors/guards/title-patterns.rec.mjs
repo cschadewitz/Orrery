@@ -105,6 +105,71 @@ const TEXTS = [
   "u{1F680}",
 ];
 
+// Pieces of escapes, classes, names and bounds, which fit together only by chance.
+const PIECES = [
+  ..."\\\\\\\\u{}+0124789dDk<>()[]-^$*?+,|./axAZz_ c&\0\n\u2028",
+  ...[
+    "\\ud83d",
+    "\\ud83d",
+    "\\ude80",
+    "\\u{",
+    "\\u",
+    "\\u+",
+    "\\x",
+    "\\c",
+    "\\k",
+    "\\k<n>",
+    "(?<n>",
+    "(?<\\u006e>",
+    "(?<\\u{6e}🚀>",
+    "(?<𝐀>",
+    "\\k<\\u{1d400}>",
+    "(?:",
+    "(?=",
+    "(?!",
+    "(?<=",
+    "(?<!",
+  ],
+  ...[
+    "[^",
+    "[a-",
+    "&&",
+    "--",
+    "41",
+    "0041",
+    "{1F680}",
+    "\\w",
+    "\\S",
+    "\\d",
+    "\\b",
+    "\\B",
+    "\\p{L}",
+    "\\0",
+    "\\1",
+    "\\2",
+    "\\8",
+    "\\-",
+  ],
+  ...["é", "🚀", "\ud83d", "\ude80"],
+];
+const RARE = [
+  ..."aAuck\\n{}xzZ_ -]48Bb<>,/éÉ\0\u0001\u0007\u0011\u000b\n\u2028",
+  ...["🚀", "\ud83d", "\ude80", "k<n>", "u{41}", "0041", "+041", "c1", "p{L}"],
+];
+
+/** With `u`, V8 finds what matches nothing, such as `\B`, between the halves of a character, where the standard never looks. */
+const known = (source, flags) =>
+  flags.includes("u") ? source.replaceAll("\\B", "\\b").replace(/\(\?(<?)!/g, "(?$1=") : source;
+
+const pieces = (d) => {
+  let source = "";
+  do source += d.pick(PIECES);
+  while (source.length < 40 && d.often(0.85));
+  const flags = d.pick(["", "", "", "i", "u", "iu"]);
+  const texts = [0, 1, 2, 3].map(() => d.some(5, () => d.pick(RARE)).join(""));
+  return { pattern: known(source, flags), flags, texts };
+};
+
 function pattern(d, depth = 0) {
   let out = "";
   do {
@@ -132,25 +197,46 @@ const made = (d) => {
   return { pattern: source, flags, texts };
 };
 
+/** What `new RegExp(pattern, flags)` finds in each text. */
+function run({ pattern, flags, texts }) {
+  let regexp;
+  try {
+    regexp = new RegExp(pattern, flags);
+  } catch (error) {
+    return { refused: error.name };
+  }
+  return texts.map((text) => {
+    const found = regexp.exec(text);
+    return found && [found.index, ...Array.from(found, (group) => group ?? null)];
+  });
+}
+
 export default {
   exec: {
+    run,
     cases: drawn(Number(process.env.CASES ?? 4_000), made, [
       { pattern: "^🚀 Deploy prod$", flags: "", texts: ["🚀 Deploy prod", "🚀 Deploy", "Deploy prod"] },
       { pattern: "^rm\\b*", flags: "", texts: ["unlink x"] },
       { pattern: "\\B{2}", flags: "", texts: ["ab"] },
       { pattern: "^\\ud83d*$", flags: "", texts: ["", "a", "\ud83d"] },
     ]),
-    run({ pattern, flags, texts }) {
-      let regexp;
-      try {
-        regexp = new RegExp(pattern, flags);
-      } catch (error) {
-        return { refused: error.name };
-      }
-      return texts.map((text) => {
-        const found = regexp.exec(text);
-        return found && [found.index, ...Array.from(found, (group) => group ?? null)];
-      });
-    },
+  },
+  pieces: {
+    run,
+    cases: drawn(Number(process.env.CASES ?? 4_000), pieces, [
+      { pattern: "\\ud83d\\u{1F680}*?$", flags: "iu", texts: ["\ud83d🚀🚀", "🚀", "\ud83d", "\ud83d\ud83d"] },
+      { pattern: "\\ud83d\\u0041", flags: "u", texts: ["\ud83dA", "\ud83d0041", "🚀A", "A"] },
+      { pattern: "\\ud83d\\u", flags: "u", texts: ["\ud83du"] },
+      { pattern: "(?<n>a)[\\k<n>]", flags: "", texts: ["ak"] },
+      { pattern: "[\\k<n>](?<n>a)", flags: "", texts: ["ka"] },
+      { pattern: "[(?<n>a)\\k]", flags: "", texts: ["k"] },
+      { pattern: "\\u+041", flags: "", texts: ["A", "uu041", "u+041"] },
+      { pattern: "\\u+041", flags: "u", texts: ["A"] },
+      { pattern: "\\u{+41}", flags: "u", texts: ["A"] },
+      { pattern: "(?<\\u{61}>.)\\k<a>", flags: "", texts: ["bb", "bc"] },
+      { pattern: "(?<𝐀>.)\\k<\\ud835\\udc00>", flags: "", texts: ["bb", "bc"] },
+      { pattern: "(?<a\\u003e.)", flags: "", texts: ["b"] },
+      { pattern: "(?<a\\u+062>.)", flags: "", texts: ["b"] },
+    ]),
   },
 };
