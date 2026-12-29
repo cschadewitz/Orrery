@@ -49,4 +49,8 @@ it("refuses an agent not in agents[], an unknown key, and an approval that allow
   expect(issues({ mandates: { maxHours: 7 * 24 + 1 } })).toEqual(["coordinator.mandates.maxHours"]);
   expect(issues({ mandates: { maxHours: 0 } })).toEqual(["coordinator.mandates.maxHours"]);
   expect(issues({ mandates: { standing: true } })).toEqual(["coordinator.mandates"]);
+  // The turn limit of a one-off workflow (#2445): unset unless written, and never "no limit".
+  expect(issues({ oneOffMaxTurns: 50 })).toEqual([]);
+  expect(issues({ oneOffMaxTurns: 0 })).toEqual(["coordinator.oneOffMaxTurns"]);
+  expect(issues({ oneOffMaxTurns: 1001 })).toEqual(["coordinator.oneOffMaxTurns"]);
 });

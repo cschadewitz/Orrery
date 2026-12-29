@@ -352,6 +352,8 @@ export interface DaemonConnectionBridge {
    * incubating `docker-images` flag; never with `tailnet-hosts` alone.
    */
   dockerMachines?: true;
+  /** The experimental `tailnet-hosts` flag is on in main (#1225). Absent when it is not. */
+  tailnetHosts?: true;
   /** Absent in builds or tests without the Machines surface. */
   fleet?: FleetBridge;
   cancel(this: void): void;
@@ -415,7 +417,7 @@ export interface FleetCoordinator {
 }
 
 export interface FleetMachine {
-  /** `profile:<id>`, `bundled`, or the focused target's own key. */
+  /** `profile:<id>`, `https:<id>`, `bundled`, or the focused target's own key. */
   key: string;
   name: string;
   /** Where it is: `ssh <destination>`, "This computer", or a URL. */
@@ -423,7 +425,7 @@ export interface FleetMachine {
   focused: boolean;
   /** What `daemon.connect` is given to focus this machine. Absent: it cannot be focused from here. */
   request?: DaemonConnectionRequest;
-  /** Whether the person chose to watch it (a profile), as opposed to the parked bundled daemon. */
+  /** Whether the person chose to watch it (a profile or HTTPS connection), as opposed to the parked bundled daemon. */
   watched: boolean;
   state: ConnectionState;
   /** ISO 8601: when it last stopped being live, while it is not live. */
@@ -446,15 +448,18 @@ export interface FleetBridge {
   subscribe(this: void, listener: (snapshot: FleetSnapshot) => void): () => void;
   /** Start or stop watching a saved profile. Focusing one goes through `connect`. */
   watch(this: void, profileId: string, watched: boolean): Promise<ProfileResult<null>>;
+  /** The same for a saved HTTPS connection (#1811). Absent unless those are offered. */
+  watchHttps?(this: void, connectionId: string, watched: boolean): Promise<ProfileResult<null>>;
   /**
-   * Whether each profile bound to a tailnet node is online there (#1230), from this computer's
-   * Tailscale client: read only while a listener is subscribed. A hint only; a machine's
-   * connection state still comes from its SSH lease. Absent unless `tailnet-hosts` is on.
+   * Whether each machine is online on the tailnet: a profile bound to a node (#1230), or a saved
+   * HTTPS connection whose URL names one (#1811). From this computer's Tailscale client, read only
+   * while a listener is subscribed. A hint only; a machine's connection state still comes from its
+   * own connection. Absent unless `tailnet-hosts` or `tailnet-https` is on.
    */
   tailnetPresence?(this: void, listener: (snapshot: TailnetPresenceView) => void): () => void;
 }
 
-/** Tailnet presence by profile id (#1230). Empty when Tailscale is not running here. */
+/** Tailnet presence by machine key (#1230). Empty when Tailscale is not running here. */
 export type TailnetPresenceView = Record<
   string,
   | { kind: "online"; name: string }

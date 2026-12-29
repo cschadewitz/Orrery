@@ -28,7 +28,7 @@ export const RunOriginParamsSchema = RunOriginSchema;
  */
 export const RunCoordinatorParamsSchema = RunCoordinatorStatementSchema;
 const SensitiveVarNameSchema = z.string().min(1).max(128);
-export const RunsAdmitParamsSchema = RunsStartParamsSchema.omit({ evalTrial: true })
+export const RunsAdmitParamsSchema = RunsStartParamsSchema.omit({ evalTrial: true, oneOff: true })
   .extend({
     expectedScope: AdmissionExpectedScopeSchema.optional(),
     idempotencyKey: RetryKeySchema.optional(),
