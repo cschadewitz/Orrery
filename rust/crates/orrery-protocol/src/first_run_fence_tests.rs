@@ -1,5 +1,5 @@
-//! From `packages/protocol/test/first-run-fence-volume.test.ts` and `first-run-fence-windows-boot.test.ts`, and
-//! what the app's first-run tests ask of the fence itself.
+//! From `packages/protocol/test/first-run-fence-volume.test.ts`, `first-run-fence-device.test.ts` and
+//! `first-run-fence-windows-boot.test.ts`, and what the app's first-run tests ask of the fence itself.
 
 use super::*;
 
@@ -42,6 +42,37 @@ fn a_local_persistent_volume_is_accepted_and_no_other() {
 fn a_volume_that_is_not_local_is_refused() {
     let error = assert_fence_volume("/proc").unwrap_err();
     assert_eq!(error.message(), "First-run fence volume unavailable");
+}
+
+/// diskutil is asked about the device, for it refuses a plain folder (#2516).
+#[test]
+fn the_device_of_a_folder_is_read_from_what_df_answers() {
+    const HEADER: &str = "Filesystem   512-blocks      Used Available Capacity  Mounted on\n";
+    for (line, device) in [
+        (
+            "/dev/disk3s5   965595304 512000000 400000000    57%    /System/Volumes/Data\n",
+            "/dev/disk3s5",
+        ),
+        (
+            "/dev/disk3s1s1 965595304  20000000 400000000     5%    /\n",
+            "/dev/disk3s1s1",
+        ),
+        (
+            "/dev/disk5     965595304  20000000 400000000     5%    /Volumes/A disk\n",
+            "/dev/disk5",
+        ),
+    ] {
+        assert_eq!(fence_device(&format!("{HEADER}{line}")).unwrap(), device);
+    }
+    for line in [
+        "//person@server/share 965595304 1 2 1% /Volumes/share\n",
+        "map auto_home 0 0 0 100% /System/Volumes/Data/home\n",
+        "server:/dev/disk3s5 965595304 1 2 1% /Volumes/share\n",
+        "",
+    ] {
+        let error = fence_device(&format!("{HEADER}{line}")).unwrap_err();
+        assert_eq!(error.message(), "First-run fence volume unavailable", "{line}");
+    }
 }
 
 #[test]

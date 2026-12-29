@@ -100,8 +100,9 @@ What plays on Linux alone, and what needs one of these:
 - **Shell scripts**: `hooks`, `hook-answers`, `hook-deliveries`, `hook-gates`, `hook-tools`, `hooks-handover`,
   `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks`. They are the programs of hooks, and
   Orrery runs none on Windows yet (#2073).
-- **The judge**, which keeps no budget on Windows yet (#701): `judge`, `judge-setup`, `judge-agent`,
-  `judge-agent-claude`, `judge-claude`.
+- **An answer of a judge**: `judge-agent`, `judge-agent-claude`, `judge-claude`. Orrery keeps no judge's budget on
+  Windows yet (#947), so it asks none there. That every question goes to a person instead is what `judge` and
+  `judge-setup` play on Windows.
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.

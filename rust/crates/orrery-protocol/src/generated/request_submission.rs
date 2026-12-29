@@ -248,13 +248,13 @@ impl RequestsSubmitResultRecoverableFailureFailure {
 }
 
 /// `RequestsSubmitParamsSchema`
-pub static REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2248);
+pub static REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2251);
 /// `RequestsAdmissionParamsSchema`
-pub static REQUESTS_ADMISSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+pub static REQUESTS_ADMISSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2252);
 /// `RequestsAdmissionsParamsSchema`
-pub static REQUESTS_ADMISSIONS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2250);
+pub static REQUESTS_ADMISSIONS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2253);
 /// `RequestsSubmitResultSchema`
-pub static REQUESTS_SUBMIT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2258);
+pub static REQUESTS_SUBMIT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2261);
 orrery_schema::parsed!(RequestsSubmitParams, REQUESTS_SUBMIT_PARAMS_SCHEMA);
 orrery_schema::parsed!(RequestsAdmissionParams, REQUESTS_ADMISSION_PARAMS_SCHEMA);
 orrery_schema::parsed!(RequestsAdmissionsParams, REQUESTS_ADMISSIONS_PARAMS_SCHEMA);

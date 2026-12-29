@@ -5,6 +5,7 @@
  *   node rust/conformance/compare/feedback.mjs states <workspace>          one of everything
  *   node rust/conformance/compare/feedback.mjs runs <workspace> <json>     lanes for runs a daemon started
  *   node rust/conformance/compare/feedback.mjs last <workspace> <number>   the last lane a sweep comes to
+ *   node rust/conformance/compare/feedback.mjs due <workspace>             every lane's events are due
  *   node rust/conformance/compare/feedback.mjs pages <workspace>           more than one answer holds
  *
  * It is a program of its own because `prepare` cannot wait for the stores, and because it stops the clock:
@@ -194,7 +195,7 @@ async function open(workspace) {
       ...more,
     });
   };
-  return { core, store, daemon, engine, workspaceId, bindings, bind, lane, journal, observe, workspace };
+  return { core, store, daemon, engine, workspaceId, bindings, bind, lane, lanes, journal, observe, workspace };
 }
 
 /** The credential enrollment issues for a binding, with its grant for the two tokens. */
@@ -406,6 +407,21 @@ async function last(workspace, prNumber) {
   });
 }
 
+/**
+ * What waits in a lane is as old as everything else. A daemon that returned a batch to its lane has the events
+ * wait for a minute from then on, and whether that is over at the next start is a matter of speed.
+ */
+async function due(workspace) {
+  const { lanes, workspaceId } = await open(workspace);
+  for (const lane of await lanes.list({ workspaceId, repositoryId: 7003 }))
+    if (lane.pending.length > 0)
+      await lanes.write(
+        { ...lane, generation: lane.generation + 1, pendingFirstAt: AT, pendingLastAt: AT },
+        lane.generation,
+        { fence: lane.fence },
+      );
+}
+
 /** More bindings, lanes, reviewers, events and effects than one answer may hold. */
 async function pages(workspace) {
   const { bind, lane, observe } = await open(workspace);
@@ -440,4 +456,5 @@ async function pages(workspace) {
 }
 
 const [job, workspace, ...rest] = process.argv.slice(2);
-if (process.argv[1] === fileURLToPath(import.meta.url)) await { states, runs, last, pages }[job](workspace, ...rest);
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  await { states, runs, last, due, pages }[job](workspace, ...rest);

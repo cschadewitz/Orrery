@@ -8,6 +8,7 @@ mod acceptance_canary;
 mod acceptance_gates;
 mod acceptance_kill;
 mod completion_gates;
+mod direct_run;
 mod dispatcher;
 mod envelope;
 #[path = "../lifecycle/fixtures.rs"]

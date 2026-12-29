@@ -5,6 +5,7 @@ mod envelope_bounds;
 mod envelope_fields;
 
 pub mod delivery_id;
+pub mod direct_run;
 pub mod dispatcher;
 pub mod envelope;
 pub mod gate_hooks;
@@ -19,6 +20,7 @@ pub mod tool_gate;
 pub mod tools;
 
 pub use delivery_id::*;
+pub use direct_run::*;
 pub use dispatcher::*;
 pub use envelope::*;
 pub use gate_hooks::*;

@@ -40,6 +40,10 @@ const CLAUDES = {
   gone: { hostId: "gone" },
 };
 
+/** Claude Code runs on hosts with Linux alone, for want of `/proc` and `flock`. Elsewhere this machine refuses it. */
+const CLAUDE_RUNS = process.platform === "linux";
+const played = ([id]) => CLAUDE_RUNS || !id.startsWith("claude-");
+
 const RULES = {
   default: "ask",
   rules: [
@@ -202,10 +206,12 @@ async function play({ serve, workspace, home, record }) {
     await whole("claude-plain", script);
   // Whatever it does on the other machine is a person's to allow, but not what a rule denies.
   for (const command of ["echo yes", "echo no", "make install"]) await whole("claude-plain", bash(command));
-  const refused = await begin("claude-plain", bash("make install"));
-  const input = await asked(refused);
-  await answer(input, { optionId: input.options.find(({ destructive }) => destructive).id, note: "Use make -n." });
-  await story(refused);
+  if (CLAUDE_RUNS) {
+    const refused = await begin("claude-plain", bash("make install"));
+    const input = await asked(refused);
+    await answer(input, { optionId: input.options.find(({ destructive }) => destructive).id, note: "Use make -n." });
+    await story(refused);
+  }
   for (const id of Object.keys(CLAUDES)) if (id !== "plain" && id !== "pooled") await whole(`claude-${id}`, "hello");
   await whole("claude-signed-out", "hello");
   await whole("shared");
@@ -218,7 +224,7 @@ async function play({ serve, workspace, home, record }) {
     ["claude-plain", "slow"],
     ["claude-plain", "wedge"],
     ["claude-lingers", "wedge"],
-  ]) {
+  ].filter(played)) {
     const runId = await works(id, script);
     await daemon.call("runs.cancel", { runId, reason: "Enough." });
     await story(runId);
@@ -235,7 +241,7 @@ async function play({ serve, workspace, home, record }) {
     for (const [id, script, ...agent] of [
       ["works-long", undefined, AGENT, logOf("works-long")],
       ["claude-lingers", "slow", claude],
-    ]) {
+    ].filter(played)) {
       for (const log of [logOf(id), `${logOf(id)}.worked`]) rmSync(log, { force: true });
       const runId = await works(id, script);
       const pid = connection(...agent)[end];
@@ -248,7 +254,9 @@ async function play({ serve, workspace, home, record }) {
 
   // The daemon is killed, and the hosts are left alone with its agents. The next one takes the runs up.
   for (const log of [logOf("works-long"), `${logOf("works-long")}.worked`]) rmSync(log, { force: true });
-  const orphans = [await works("works-long"), await works("claude-lingers", "slow")];
+  const orphans = [];
+  for (const [id, script] of [["works-long"], ["claude-lingers", "slow"]].filter(played))
+    orphans.push(await works(id, script));
   await daemon.stop("SIGKILL");
   await left("after the daemon was killed", 20_000);
   daemon = await serve();
@@ -267,7 +275,8 @@ async function play({ serve, workspace, home, record }) {
   rmSync(join(home, "claude-logs"), { recursive: true });
   // What each launch of Claude Code leaves on its host. The time of its last beat is told in the host's uptime.
   const launches = join(home, ".cache/orrery/claude-sdk");
-  for (const name of readdirSync(launches)) if (/\.(beat|eof)$/.test(name)) writeFileSync(join(launches, name), "");
+  for (const name of existsSync(launches) ? readdirSync(launches) : [])
+    if (/\.(beat|eof)$/.test(name)) writeFileSync(join(launches, name), "");
   // Git notes the second in which it made each branch.
   rmSync(join(workspace, ".git"), { recursive: true });
 }

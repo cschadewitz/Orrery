@@ -88,6 +88,22 @@ function logged(line) {
 const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
+/** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
+const STOPPED_TOGETHER = /^\S+ (ERROR agent\.update append failed|WARN {2}run stopped without writing to its log)/;
+
+/** `lines` with such lines, where they follow each other, in the order in which the log first names their runs. */
+function stoppedInOrder(lines) {
+  const runs = [...new Set(lines.map(({ fields }) => fields?.runId))];
+  const kind = ({ line }) => STOPPED_TOGETHER.exec(line ?? "")?.[1];
+  const groups = [];
+  for (const line of lines) {
+    const last = groups.at(-1);
+    if (last && kind(line) && kind(line) === kind(last[0])) last.push(line);
+    else groups.push([line]);
+  }
+  return groups.flatMap((group) => group.sort((a, b) => runs.indexOf(a.fields?.runId) - runs.indexOf(b.fields?.runId)));
+}
+
 /**
  * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
  * the daemon was writing that line, which is a matter of speed.
@@ -227,14 +243,18 @@ export function openSession(options) {
     const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
     beside.sort((a, b) => said(a).localeCompare(said(b)));
     for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
-    const rest = stderr.filter((line) => !isBeside(line)).map(logged);
+    const rest = stoppedInOrder(stderr.filter((line) => !isBeside(line)).map(logged));
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
+  /** When which hook was no longer to be trusted, by a daemon's client or by the command line. */
+  const revocations = [];
   /**
    * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
    * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
    */
   const clis = async (commands, more, said = (text) => text) => {
+    for (const [group, act, hookRef] of commands)
+      if (group === "hooks" && act === "revoke") revocations.push({ hookRef, at: Date.now() });
     const ended = await Promise.all(
       commands.map(async (args) => {
         const process = run([...args, "--cwd", workspace], more, "node");
@@ -270,7 +290,9 @@ export function openSession(options) {
         const { stdout, stderr } = process.output;
         throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
       }
-      return connect({ ...process, kill, impl, workspace, home, transcript, record, recordEnd });
+      const typescript = (by ?? impl) === "node";
+      const known = { impl, typescript, workspace, home, transcript, revocations };
+      return connect({ ...process, kill, ...known, record, recordEnd });
     },
     /**
      * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
@@ -299,6 +321,27 @@ export function openSession(options) {
 
 const ENDED = new Set(["completed", "succeeded", "failed", "cancelled"]);
 
+/**
+ * `log` without what the TypeScript daemon says of a check of its hooks that was overtaken. After each act of trust
+ * it checks all of them anew, and does not wait for the check before: one that read a hook before it was trusted
+ * and ends after the next says again what was wrong with it. The Rust daemon checks one after the other, so there
+ * such a line is a fault. After one of the `revocations` both say it again. (So they do when a program is
+ * changed, trusted and changed once more under one daemon. No scenario does that; it would be a difference here.)
+ */
+function withoutOvertaken(log, revocations) {
+  const last = new Map();
+  const isNew = (line) => {
+    const [, at, hook, reason] = /^(\S+) WARN {2}hook (\S+) is not trusted \((\S+)\)/.exec(line) ?? [];
+    if (!hook) return true;
+    const now = { at: Date.parse(at), reason };
+    const before = last.get(hook);
+    last.set(hook, now);
+    const revoked = (one) => one.hookRef === hook && before.at <= one.at && one.at <= now.at;
+    return before?.reason !== reason || revocations.some(revoked);
+  };
+  return log.split("\n").filter(isNew).join("\n");
+}
+
 /** An answer without what is a matter of speed in the order of a run's events. */
 function inTurn(method, answer) {
   const events = method === "runs.events" && answer.body?.result?.events;
@@ -310,7 +353,9 @@ function inTurn(method, answer) {
 }
 
 /** A daemon that serves, as an object whose calls are recorded. */
-function connect({ child, output, exited, kill, impl, workspace, home, transcript, record, recordEnd }) {
+function connect(options) {
+  const { child, output, exited, kill, impl, typescript, workspace, home, transcript, revocations } = options;
+  const { record, recordEnd } = options;
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
@@ -381,6 +426,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       // How often a client polled must not show in the ids of what it asked next.
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
       let answer = await ask();
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
         console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
@@ -408,10 +454,13 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
-          // The number of a run's last event is read before its state: the answer that first says it has ended
-          // may be one short.
+          // The number of a run's last event is read before its state and before its events: the answer that first
+          // says it has ended, or that first has the event waited for, may be one short.
           const ended = !over && ENDED.has(answer.result.run?.status);
-          const last = ended ? await daemon.call(method, params, { quiet: true }) : answer;
+          const { lastSeq, events } = answer.result ?? {};
+          const short =
+            !over && Number.isInteger(lastSeq) && Array.isArray(events) && events.some(({ seq }) => seq > lastSeq);
+          const last = ended || short ? await daemon.call(method, params, { quiet: true }) : answer;
           record(`${method} ${shown(params)} until settled`, over ? { timedOut: true, answer } : last);
           return last;
         }
@@ -424,7 +473,8 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;
       clearTimeout(timer);
-      recordEnd(`stopped by ${signal}`, end, output);
+      const stderr = typescript ? withoutOvertaken(output.stderr, revocations) : output.stderr;
+      recordEnd(`stopped by ${signal}`, end, { ...output, stderr });
     },
   };
 

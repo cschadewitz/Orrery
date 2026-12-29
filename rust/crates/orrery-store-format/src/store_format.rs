@@ -27,7 +27,7 @@
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, finish, json, node_path};
-use orrery_js::{date, json as js};
+use orrery_js::{date, json as js, regexp};
 use orrery_schema::Parse as _;
 use orrery_store::{
     PosixPrivateCopy, PrivateCopyBackend, SQLITE_STORE_FORMAT_EPOCH, STORE_FORMAT_FILE, StoreBackend, backend_of_epoch,
@@ -291,12 +291,18 @@ pub async fn read_store_format(store_dir: &str) -> Result<Option<StoreFormatMark
     })
 }
 
+/// A marker written but not yet renamed into place: a start ended there changed nothing (#2491).
+fn is_staged_marker(name: &str) -> bool {
+    regexp!(r"^store-format\.json\.[0-9a-f-]{36}\.tmp$").test(name)
+}
+
 /// Whether the store holds anything an earlier Orrery wrote (marker-less stores only).
 async fn holds_data(store_dir: &str) -> Result<bool> {
     let names = fs::readdir(store_dir).await.unless("ENOENT")?.unwrap_or_default();
-    Ok(names
-        .iter()
-        .any(|name| name == ".workspace-identified" || !name.starts_with('.') && name != STORE_FORMAT_BACKUP_DIR))
+    Ok(names.iter().any(|name| {
+        name == ".workspace-identified"
+            || !name.starts_with('.') && name != STORE_FORMAT_BACKUP_DIR && !is_staged_marker(name)
+    }))
 }
 
 /// Refuse a store whose format this build does not read.
@@ -420,6 +426,12 @@ pub(crate) async fn stamp(
         sqlite_id: filled(stamp.sqlite_id),
         converted_from: stamp.converted_from,
     };
+    // Under the format lock, so a marker still staged was left by an ended process.
+    for name in fs::readdir(store_dir).await? {
+        if is_staged_marker(&name) {
+            fs::rm(node_path::join(&[store_dir, &name]), RmOptions::force()).await?;
+        }
+    }
     let file = node_path::join(&[store_dir, STORE_FORMAT_FILE]);
     let tmp = format!("{file}.{}.tmp", crypto::random_uuid());
     create_durable(&tmp, js::stringify_indent(&marker, 2) + "\n").await?;

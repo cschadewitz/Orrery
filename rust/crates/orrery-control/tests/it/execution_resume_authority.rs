@@ -25,7 +25,7 @@ use orrery_run::human_input::PausingHumanInput;
 use orrery_run::live_input::{
     ExecutionResumeAuthority, LiveDecisionIdentity, LiveDecisionTarget, LiveExecution, LiveInputState,
 };
-use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, StartRunOptions};
+use orrery_run::orchestrator::{Orchestrator, OrchestratorControl, ReviewOptions, StartRunOptions};
 use orrery_store::{Stores, file_stores, memory_stores};
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
@@ -183,7 +183,8 @@ struct Fixture {
     second: Boot,
     stores: Watched,
     run: String,
-    gate: HumanInputRequest,
+    /// What the first boot's run waits for, unless it stopped with an agent's question open.
+    gate: Option<HumanInputRequest>,
     old_input: Option<OpenInputView>,
     actor: MutationActor,
     current: MutationActor,
@@ -251,11 +252,15 @@ async fn fixture(setup: Setup) -> Fixture {
         true => Some(first.permission(&run).await),
         false => None,
     };
-    if old_input.is_some() {
+    let gate = if old_input.is_some() {
+        // The daemon stops with the question open: the turn is left where it stood (#2597).
         first.runtime.close();
-    }
-    assert_eq!(initial.await.unwrap().run.status, RunStatus::Paused);
-    let gate = first.gate(&run).await;
+        assert_eq!(code(initial.await), "RUN_STATE");
+        None
+    } else {
+        assert_eq!(initial.await.unwrap().run.status, RunStatus::Paused);
+        Some(first.gate(&run).await)
+    };
     first.runtime.close();
 
     let people = first.people.again();
@@ -340,8 +345,12 @@ impl Fixture {
         Promise::spawn(async move { control.answer_input(params, call).await })
     }
 
+    fn gate(&self) -> &HumanInputRequest {
+        self.gate.as_ref().expect("a gate that waits")
+    }
+
     async fn record_gate(&self) {
-        self.answering(&self.gate.id, false).await.unwrap();
+        self.answering(&self.gate().id, false).await.unwrap();
     }
 
     async fn answer(&self, input: &OpenInputView, actor: &MutationActor) -> Result<InputsAnswerResult> {
@@ -415,7 +424,7 @@ fn requires_explicit_rotation_attachment_after_a_reconstructed_runtime() {
             let credentials = &f.second.people.credentials;
             assert!(credentials.current(&credential(&f.actor)).is_err());
             assert!(credentials.current(&credential(&f.current)).is_ok());
-            let refused = refusal(f.answering(&f.gate.id, true).await);
+            let refused = refusal(f.answering(&f.gate().id, true).await);
             assert_eq!(refused.code, "RUN_STATE");
             assert_includes(
                 &refused.details,
@@ -473,18 +482,30 @@ fn never_revives_a_real_old_boot_permission_callback_when_attaching_a_fresh_inte
             ..Setup::default()
         };
         let f = fixture(setup).await;
-        assert_eq!(*f.answers.borrow(), [None]);
+        assert_eq!(*f.answers.borrow(), []);
         let old = f.old_input.as_ref().unwrap();
         assert_eq!(inspect(&f.first, old), LiveInputState::Expired);
-        f.record_gate().await;
+        let orchestrator = &f.second.orchestrator;
+        // Its process would be gone; here it is this one, so its lease is broken by hand.
+        orchestrator.break_lease(&f.run, true, true).await.unwrap();
+        // The turn may have acted, so the step is attempted again only after a review (#357).
+        let unreviewed = f.resuming(&f.run, Some(&Resumer::new(f.current.clone()))).await;
+        assert!(unreviewed.unwrap_err().message().contains("review"));
+        let state = orchestrator.get_state(&f.run).await.unwrap();
+        let interrupted = state.step_order.last().unwrap();
+        let again = EffectReviewDecision::RunAgain;
+        orchestrator
+            .review_effect(&f.run, interrupted, again, ReviewOptions::default())
+            .await
+            .unwrap();
         let resumed = f.resuming(&f.run, Some(&Resumer::new(f.current.clone())));
         let fresh = f.permission().await;
         assert_ne!(target(&fresh).session_id, target(old).session_id);
         assert_eq!(code(f.answer(old, &f.current).await), "RUN_STATE");
         assert_eq!(inspect(&f.second, &fresh), LiveInputState::Pending);
         f.answer(&fresh, &f.current).await.unwrap();
-        resumed.await.unwrap();
-        assert_eq!(*f.answers.borrow(), [None, Some("allow".to_owned())]);
+        assert_eq!(resumed.await.unwrap().run.status, DisplayStatus::Waiting);
+        assert_eq!(*f.answers.borrow(), [Some("allow".to_owned())]);
         let answered = of_type(&f.log().await, "human.answered");
         assert!(
             answered
@@ -607,8 +628,8 @@ fn refuses_an_authority_handoff_while_an_old_interpreter_is_still_attached() {
         assert_eq!(authority.authorize.count(), 0);
         assert_eq!(f.sessions(), 1);
         assert!(f.second.runtime.execution_signal(&f.run).aborted());
-        resumed.await.unwrap();
-        assert_eq!(*f.answers.borrow(), [None]);
+        assert_resume_required(resumed.await);
+        assert_eq!(*f.answers.borrow(), []);
         assert_eq!(code(f.answer(&input, &f.current).await), "RUN_STATE");
     });
 }
@@ -688,7 +709,7 @@ fn runs_guarded_resume_with_current_launch_authority_audits_identity_and_accepts
         let f = fixture(setup).await;
         let desk = desk(&f);
         let resume = json!({ "runId": f.run });
-        let answer = json!({ "runId": f.run, "requestId": f.gate.id, "optionId": "go", "resume": true });
+        let answer = json!({ "runId": f.run, "requestId": f.gate().id, "optionId": "go", "resume": true });
         let refused = refusal(calling(&desk, &f.token, "inputs.answer", answer).await);
         assert_eq!(refused.code, "RUN_STATE");
         assert_includes(

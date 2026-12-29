@@ -2,6 +2,7 @@
 //! files back, or start again from a checkpoint.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use orrery_admission::checkpoint_attempt::{CheckpointSeedOptions, checkpoint_seed, resume_blocked};
 use orrery_admission::checkpoint_attempts::{
@@ -25,6 +26,19 @@ use super::cancel::child_run_ids;
 use super::{Orchestrator, given};
 use crate::file_restore::{StepFileRestoreOptions, restore_step_files};
 
+/// How long `resume` waits for a parent that is just parking to let go of its run: 5 s in all (#2599).
+const PARKING_PARENT_TRIES: u32 = 50;
+const PARKING_PARENT_DELAY: Duration = Duration::from_millis(100);
+
+/// The child runs that a parked run is parked on, as it saw them when it parked (#2599).
+pub(super) fn parked_children(state: &RunState) -> Vec<String> {
+    let last = state.step_order.last().and_then(|id| state.steps.get(id));
+    let last = last.filter(|_| state.run.status == RunStatus::Paused);
+    let children = last.into_iter().flat_map(|step| &step.children);
+    let parked = children.filter(|child| child.status == Some(RunStatus::Paused));
+    parked.map(|child| child.run_id.clone()).collect()
+}
+
 fn run_state(message: String, details: Json) -> OrreryError {
     OrreryError::new(ErrorCode::RunState, message).with_details(details)
 }
@@ -42,7 +56,55 @@ impl Orchestrator {
             }
             id = parent.to_owned();
         }
-        self.attach(&id, true).await
+        let state = self.attach(&id, true).await?;
+        if is_terminal(&state) {
+            return self.resumed_above(state).await;
+        }
+        Ok(state)
+    }
+
+    /// `resumeAbove`: go on from a run that ended after it was driven on its own (#2599). Its parent was
+    /// still working when it was resumed, and may have parked on it since: whichever of the two wrote
+    /// last sees the other, here or where the parent parks. A parent on its way out still holds its
+    /// attachment or its lease for a moment, so this tries again until the parent has moved on.
+    async fn resumed_above(&self, ended: RunState) -> Result<RunState> {
+        let mut child = ended.clone();
+        let mut result = ended;
+        let mut tries = 0;
+        while tries < PARKING_PARENT_TRIES {
+            let Some(parent) = given(&child.run.parent_run_id) else {
+                break;
+            };
+            // Whether it is parked on child runs of which one has ended since.
+            let parked = parked_children(&self.execution_state(parent).await?);
+            if !self.has_ended(parked).await? {
+                break;
+            }
+            if tries > 0 {
+                tokio::time::sleep(PARKING_PARENT_DELAY).await;
+            }
+            tries += 1;
+            match self.attach(parent, true).await {
+                Ok(state) => result = state,
+                Err(error) if error.is(ErrorCode::RunLeased) => continue,
+                Err(error) => return Err(error),
+            }
+            if is_terminal(&result) {
+                child = result.clone();
+                tries = 0;
+            }
+        }
+        Ok(result)
+    }
+
+    /// Whether one of these runs has ended.
+    pub(super) async fn has_ended(&self, run_ids: Vec<String>) -> Result<bool> {
+        for id in run_ids {
+            if is_terminal_status(self.summary_of(&id).await?.status) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Fails while this process drives the run.

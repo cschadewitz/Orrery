@@ -118,14 +118,22 @@ export async function run(daemon) {
       return false;
     }
   };
+  // A body that is too long is refused while the rest of it is on its way, and with some luck its sender finds the
+  // connection closed before it reads why. Then it asks again.
+  const told = async (method, spec) => {
+    for (let left = 10; ; left--) {
+      const answer = await as("designer", method, { spec }, { quiet: true });
+      if (!answer.hungUp || left === 0) return answer;
+    }
+  };
   for (const [i, input] of inputs.filter((one) => sendable(one.input)).entries()) {
     const spec = input.input;
-    const checked = await as("designer", "ui.views.validate", { spec }, { quiet: true });
+    const checked = await told("ui.views.validate", spec);
     verdicts[`${i} ${input.label}`] = checked.result
       ? { ...checked.result, spec: undefined, asOf: undefined }
       : checked;
     if (i % 10) continue;
-    const saved = await as("designer", "ui.views.save", { spec }, { quiet: true });
+    const saved = await told("ui.views.save", spec);
     if (saved.ok) await as("carol", "ui.views.list", {}, { quiet: true });
     verdicts[`${i} saved`] = saved.ok ? "saved" : saved.error;
   }

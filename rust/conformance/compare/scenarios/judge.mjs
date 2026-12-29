@@ -2,8 +2,7 @@
 import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWERS, openJudge } from "../judge.mjs";
-import { needsPosix } from "../systems.mjs";
-import { at, command, gemini, player as asker, prepare as asking, rule, settled } from "./permissions.mjs";
+import { at, command, gemini, player as asker, prepare as asking, rule, settled, stopped } from "./permissions.mjs";
 
 export const about = "rules in plain words, and a judge that allows, refuses, is slow or talks nonsense";
 
@@ -108,7 +107,6 @@ const plays = (inside) => {
 
 /** `more(inside)` gives plays beside those above, and `answers` names what a judge can answer to them. */
 export function prepare(workspace, home, more = () => ({}), agents = AGENTS, answers = Object.keys(ANSWERS)) {
-  needsPosix("the judge keeps no budget on Windows yet (#701)");
   asking(workspace, home, (inside) => ({ ...plays(inside), ...more(inside) }), agents);
   const inside = (path) => join(workspace, "judged", path);
   mkdirSync(inside("links"), { recursive: true });
@@ -118,6 +116,12 @@ export function prepare(workspace, home, more = () => ({}), agents = AGENTS, ans
   linkSync(inside("once.md"), inside("play-twice.md"));
   symlinkSync("../play-covered.md", inside("links/play-covered.md"));
 }
+
+/**
+ * Whether Orrery keeps a judge's budget here. On Windows it does not yet (`JUDGE_BUDGET_WINDOWS_DURABLE`, #947): no
+ * judge is asked there, and every question goes to a person, which both daemons have to say alike.
+ */
+export const BUDGETS = process.platform !== "win32";
 
 /** The one file called `name` somewhere below `dir`. */
 const find = (dir, name) =>
@@ -194,21 +198,27 @@ export async function bench(
     /** The same with a run that has begun. */
     async follow(runId, name) {
       const before = judge.asked();
-      for (
-        const end = Date.now() + 120_000;
-        Date.now() < end;
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      ) {
+      const look = () => daemon.must("runs.get", { runId }, { quiet: true });
+      let over = settled;
+      // Only a run that has asked nothing more for this long is given up.
+      const patience = () => Date.now() + 120_000;
+      for (let end = patience(); Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 10))) {
         const { inputs } = await daemon.must("inputs.list", { runId }, { quiet: true });
         const input = inputs.find(({ id }) => !player.seen.has(id));
         if (input) {
+          end = patience();
           player.seen.add(input.id);
           record("a question", input);
           const answer = { requestId: input.id, live: input.live?.target, ...says(input) };
           await daemon.call("inputs.answer", answer, { quiet: true });
-        } else if (settled(await daemon.must("runs.get", { runId }, { quiet: true }))) break;
+          continue;
+        }
+        const now = await look();
+        // One that is just ending looks like it for a moment.
+        if (stopped(now) && stopped(await look())) over = stopped;
+        if (settled(now) || over === stopped) break;
       }
-      await player.finish(runId, name);
+      await player.finish(runId, name, over);
       record("how often the judge was asked", judge.asked() - before);
     },
     call: (...asked) => daemon.call(...asked),
@@ -220,6 +230,7 @@ export async function bench(
     },
     /** Take what the budget says of its days as many days back. */
     earlier(days) {
+      if (!BUDGETS) return;
       const day = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
       for (const path of [self.budget, self.anchor()])
         writeFileSync(path, readFileSync(path, "utf8").replace(/("(?:day|initializedDay)":)"[\d-]+"/g, `$1"${day}"`));

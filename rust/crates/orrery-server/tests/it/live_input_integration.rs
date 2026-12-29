@@ -204,6 +204,11 @@ impl Fixture {
         self.control.answer_input(params(asked), call).await
     }
 
+    async fn log(&self) -> Vec<Json> {
+        let events = self.stores.events.read(&self.asked.run_id).await.unwrap();
+        events.iter().map(to_value).collect()
+    }
+
     async fn answers_logged(&self) -> Vec<Json> {
         payloads(&self.stores, &self.asked.run_id, OrreryEventType::HumanAnswered).await
     }
@@ -365,10 +370,33 @@ fn rechecks_the_initiating_credential_at_acceptance_before_the_idle_revocation_p
         assert_eq!(f.asked.state(&f.live.port), LiveInputState::Pending);
         let expired = json!({ "liveInputState": "expired" });
         assert_refused(f.answer(&f.asked, actor("bob")).await, "RUN_STATE", expired);
-        f.asked.done.clone().await.unwrap();
-        assert_eq!(*f.agent.answers.borrow(), [None]);
+        // The run stops where it stands; the agent is not told "cancelled" to end its turn as finished (#2597).
+        let required = json!({ "executionResumeRequired": true });
+        assert_refused(f.asked.done.clone().await, "RUN_STATE", required);
+        f.agent.assert_answered(&[]);
         assert_eq!(f.answers_logged().await, [Json::Null; 0]);
+        let last = f.log().await.pop().unwrap();
+        assert_eq!(last["type"], "step.waiting");
+        let state = f.orchestrator.get_state(&f.asked.run_id).await.unwrap();
+        assert_eq!(state.run.status, RunStatus::Waiting);
+        assert!(f.orchestrator.list_leases().await.unwrap().is_empty());
         f.close().await;
+    });
+}
+
+#[test]
+fn halts_where_it_stands_when_the_process_stops_with_a_question_open_2597() {
+    run(async {
+        let f = Fixture::new().await;
+        let before = f.log().await;
+        f.orchestrator.halt();
+        f.close().await;
+        assert_refused(f.asked.done.clone().await, "RUN_STATE", Json::Null);
+        sleep(Duration::from_millis(50)).await;
+        // The closing port ended the ask, but neither the agent nor the log heard of it.
+        f.agent.assert_answered(&[]);
+        assert_eq!(f.log().await, before);
+        assert_refused(f.orchestrator.run(&f.asked.run_id).await, "RUN_STATE", Json::Null);
     });
 }
 

@@ -119,10 +119,12 @@ fn finds_and_reconciles_after_a_restart_what_a_crash_left_prepared() {
     assert_eq!(third.runs(), std::slice::from_ref(run_id));
 }
 
-/// Everything the daemon keeps of its work, but the locks and the sign of life that come and go.
+/// Everything the daemon keeps of its work, but the locks and the sign of life that come and go, and the place its
+/// own round through the admissions has come to, which it writes every few seconds.
 fn kept(workspace: &TempWorkspace) -> Vec<(String, Vec<u8>)> {
     let names = workspace.list(".orrery").into_iter();
     let names = names.filter(|name| !name.contains("lock") && !name.starts_with(".store-writers"));
+    let names = names.filter(|name| name != "admission-retries/cursor.json");
     let names = names.map(|name| format!(".orrery/{name}"));
     let files = names.filter(|name| workspace.join(name).is_file());
     let files = files.chain(["auth/ownership.json".to_owned()]);

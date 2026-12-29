@@ -295,7 +295,14 @@ impl SessionCallbacks {
             ask.on_answer_note.clone_from(&invocation.on_answer_note);
             ask.on_note.clone_from(&invocation.on_note);
         }
-        ask_human_input(ask).await
+        self.held(ask).await
+    }
+
+    /// Ask, for as long as the run may execute.
+    async fn held(&self, ask: AskHumanInput<'_>) -> Result<Option<String>> {
+        let live = self.engine.live_input.get().filter(|_| ask.live.is_some());
+        let asked = async || ask_human_input(ask).await;
+        self.engine.held_ask(&self.rc, live, asked).await
     }
 
     /// An agent's question (#1133, #1169): its own human-input request, held open with the agent's turn
@@ -327,7 +334,7 @@ impl SessionCallbacks {
         }
         ask.context = context;
         // Checked again here: whatever port answered, the agent only ever gets its own form back.
-        let answer = ask_human_input(ask).await?;
+        let answer = self.held(ask).await?;
         answer
             .map(|answer| parse_elicitation_answer(&form, &answer))
             .transpose()
@@ -418,8 +425,9 @@ struct ExecutingOwner {
 #[async_trait(?Send)]
 impl LiveInputOwner for ExecutingOwner {
     async fn with_ownership(&self, operation: Work<'_>) -> Result<()> {
+        // The person answering waits for this, so a stop refuses it rather than holding it.
         self.rc
-            .with_ownership(async || {
+            .owned_write(async || {
                 // Polling expires idle asks; acceptance must also check the initiating actor now, after
                 // acquiring the original interpreter's lease mutex.
                 if self.live.execution_signal(&self.rc.id).aborted() {

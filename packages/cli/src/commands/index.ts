@@ -930,6 +930,11 @@ export const commands: Record<string, Command> = {
       // reading the run later sees the reasoning where the decision is, rather than in
       // whichever terminal it was typed into. The run itself branches on the option alone.
       const note = ctx.flags.note as string | undefined;
+      // Gate hooks this process cannot ask (#2600): refused before the answer is recorded.
+      if (resume) {
+        const asked = (await app.orchestrator.pendingInputs()).find((input) => input.id === requestId);
+        if (asked) await app.orchestrator.assertMayContinue(asked.runId);
+      }
       const detach = resume ? attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet)) : () => {};
       try {
         // The same function the daemon's `inputs.answer` calls (`@orrery/daemon`): answer,

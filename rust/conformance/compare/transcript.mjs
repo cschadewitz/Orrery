@@ -34,7 +34,7 @@ const NEW = new RegExp(
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // Where a spare Claude Code waits for a session.
-    String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    String.raw`(?<=[\\/]spares[\\/]+spare-)(?<spare>[A-Za-z0-9]{6})\b`,
     // A file that a full disk left half written, before it got its name.
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
@@ -52,7 +52,7 @@ const NEW = new RegExp(
     String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard, those of a
     // command of Gemini CLI's, and one that an adapter names.
-    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid |\binterpreted by pid |Process Group PGID: |"pid":)(?<pid>\d+)\b`,
     // What a run took, or how long an adapter ran, in JSON that somebody was told as text.
     String.raw`(?<=\b(?:durationMs|uptimeMs)\\*":)(?<measured>\d+)`,
   ].join("|"),
@@ -98,6 +98,9 @@ const IDS = {
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
 };
+
+/** A number that stands by itself. An id of digits alone is known only there: random texts hold the same digits. */
+const NUMBER = /(?<![0-9A-Za-z-])\d{4,10}(?![0-9A-Za-z-])/g;
 
 /** What a field called `key` holds that is new on each run, whatever it looks like. */
 function kindOf(key, text) {
@@ -218,8 +221,8 @@ class Comparison {
   }
 
   text(from, right) {
-    let left = from;
-    for (const [id, twin] of this.#short) left = left.replaceAll(id, twin);
+    let left = from.replace(NUMBER, (number) => this.#short.get(number) ?? number);
+    for (const [id, twin] of this.#short) if (!/^\d{4,10}$/.test(id)) left = left.replaceAll(id, twin);
     if (left === right && !NEW.test(left)) return true;
     NEW.lastIndex = 0;
     const a = pieces(left);

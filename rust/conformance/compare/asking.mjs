@@ -12,6 +12,9 @@ export async function letGo(file) {
   return "waited";
 }
 
+/** `act` on each of `actions` without waiting for the one before, but in an order that both daemons note alike. */
+export const together = (actions, act) => Promise.all(actions.map((one, i) => pause(700 * i).then(() => act(one, i))));
+
 /**
  * Wait until the logs of the runs in `cwd` rest. The daemon notes what it decided without making the agent wait,
  * and forgets what it has not written when the run ends: how much that is, is a matter of speed.

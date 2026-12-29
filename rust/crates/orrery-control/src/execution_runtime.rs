@@ -311,6 +311,11 @@ impl DaemonExecutionRuntime {
 
     pub fn close(&self) {
         self.closed.set(true);
+        // First: closing the authorities and the port ends the asks agents hold open, and nothing that
+        // follows from that may be recorded as the runs' own progress (#2597).
+        if let Some(orchestrator) = self.orchestrator() {
+            orchestrator.halt();
+        }
         self.activity.close();
         self.authorities.close();
         self.port.close();
@@ -362,6 +367,10 @@ impl LiveExecution for DaemonExecutionRuntime {
         self.authorities
             .signal_for(run_id)
             .unwrap_or_else(AbortSignal::aborted_with)
+    }
+
+    fn execution_verified(&self, run_id: &str) -> bool {
+        self.attached.origin(run_id).is_some()
     }
 
     async fn prepare_execution(&self, run_id: &str) -> Result<()> {

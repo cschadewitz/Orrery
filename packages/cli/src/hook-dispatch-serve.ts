@@ -451,6 +451,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
   const completion = new HookCompletionGates({ ...shared, scope: gateScope });
   const hookGates = chainGateRunners(admission, completion)!;
   orchestrator.lifecycleGates = chainGateRunners(orchestrator.lifecycleGates, hookGates);
+  // The gates are asked from here on, so a run with gate hooks may be driven (#2600).
+  orchestrator.refuseRun = undefined;
 
   // ---- tool.pre and permission.request, per agent session ----
   /** The root of a run this process drives, by its live parent chain; `undefined` past one it does not. */

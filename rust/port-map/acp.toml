@@ -156,13 +156,13 @@ note = "Only types, and only the strict permission code uses them, which unreach
 [[source]]
 ts = "packages/protocol/src/agent-ui-catalog.ts"
 state = "ported"
-blob = "97e56560cb2193a0b9ed3164f8fe047ab2ebf6df"
+blob = "94d72d02227f73138f4b937b937c9a01c1f34327"
 rust = ["rust/crates/orrery-protocol/src/agent_ui_catalog.rs"]
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-data.ts"
 state = "ported"
-blob = "ef50703410771d5354ef4280d5352fb3bdb9e553"
+blob = "9e3912376327346a413f02c4ba2b2ca263976ef0"
 rust = ["rust/crates/orrery-protocol/src/agent_ui_catalog.rs"]
 
 [[source]]
@@ -312,7 +312,7 @@ rust = ["rust/crates/orrery-acp/tests/it/mcp_relay/mod.rs", "rust/crates/orrery-
 [[test]]
 ts = "packages/agents/test/mcp-relay-local-1398.test.ts"
 state = "ported"
-blob = "d877d55263e31b1382e28ee0c340cbff8cf3111c"
+blob = "30cbb9b10b78d2f8eaafb3303b4cd42ff0654f8f"
 rust = ["rust/crates/orrery-acp/tests/it/local_servers.rs"]
 
 [[test]]
@@ -434,4 +434,3 @@ ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "ported"
 blob = "925aeb6606db700fa716ad75609d610d0424079b"
 rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]
-
