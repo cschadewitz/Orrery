@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "revision": 1,
+  "schemaVersion": 2,
+  "revision": 2,
   "arms": {
     "baseline": "agent-memory",
     "candidates": ["orrery-memory", "both"]
@@ -11,6 +11,7 @@
   },
   "consecutiveRuns": 3,
   "success": {
+    "counted": "first-try",
     "minMarginPoints": 5,
     "measuredSpreadPoints": null
   },
