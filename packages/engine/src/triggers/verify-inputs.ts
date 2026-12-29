@@ -30,10 +30,15 @@
  *   `/srv`, `/run`, a home directory, the repository, `.git`, the run's checkout, Orrery's own
  *   directories or the host's `/tmp`. The namespace's processes end with it; the result is given
  *   once bubblewrap has exited.
+ * - `scratch` (#453) names directories inside the work directory that a verify command gets as an
+ *   empty tmpfs of its own, for tools that must write beside what they read. The rest of the work
+ *   directory stays read-only. `prepareFeedbackScratch` makes each mount point on the host before
+ *   the digest, and refuses one the snapshot tracks, one reached through a link, and one that
+ *   already holds something: a mount never hides an input the digest covers.
  * - `probeFeedbackVerifyIsolation` shows, inside a namespace made exactly as a verify command's
  *   is, that a write to the work directory is refused; that the mount table holds exactly the
  *   mounts named above and no other of the host's, the work directory, the root, each host entry
- *   and the cover read-only; that scratch is writable; and that loopback is the only network
+ *   and the cover read-only, each `scratch` a writable tmpfs; that scratch is writable; and that loopback is the only network
  *   device. Anything else is a refusal. `systemFeedbackVerifyIsolation` is what a host offers:
  *   Linux, a bubblewrap the system installed (`systemBubblewrap`), an acceptable toolchain, and a
  *   probe that passes; undefined otherwise.
@@ -48,12 +53,17 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdtemp, readdir, readlink, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readlink, realpath, rm } from "node:fs/promises";
 import { homedir, constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { systemBubblewrap } from "@orrery/agents";
-import { FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS, OrreryError } from "@orrery/core";
+import {
+  FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS,
+  FEEDBACK_TOOLCHAIN_WHOLE_ROOTS,
+  feedbackScratchPathIssue,
+  OrreryError,
+} from "@orrery/core";
 
 const exec = promisify(execFile);
 
@@ -110,6 +120,8 @@ export interface FeedbackVerifyIsolation {
   readonly hostRoots: readonly FeedbackVerifyHostRoot[];
   /** Directories inside a system root covered by an empty read-only one (`FEEDBACK_VERIFY_COVERED`). */
   readonly covered: readonly string[];
+  /** Directories in the work directory, relative to it, that a verify command gets empty and writable. */
+  readonly scratch?: readonly string[];
 }
 
 /** What one isolated command did. */
@@ -275,6 +287,44 @@ export async function digestFeedbackWork(dir: string): Promise<string> {
   return `sha256:${digest.digest("hex")}`;
 }
 
+/**
+ * Make the mount point of each of `scratch` in `work`: a directory, empty, reached through real
+ * directories only. `git` and `tree` name what the work directory was written from, when it was.
+ * Called once prepare has ended and before the directory is proved and digested, so what is made
+ * here (empty directories) is in the digest. A path the tree tracks, or anything already in one
+ * of them, is refused: the mount would hide it from the command while the digest still said it
+ * was read.
+ */
+export async function prepareFeedbackScratch(
+  work: string,
+  scratch: readonly string[],
+  snapshot?: { git: FeedbackTreeGit; tree: string },
+): Promise<void> {
+  if (scratch.length === 0) return;
+  const tracked = snapshot ? [...(await treeEntries(snapshot.git, snapshot.tree)).keys()] : [];
+  for (const path of scratch) {
+    const issue = feedbackScratchPathIssue(path);
+    if (issue) throw refuse(`the verify scratch directory is not acceptable: ${issue}`);
+    if (tracked.some((entry) => entry === path || entry.startsWith(`${path}/`)))
+      throw refuse(`the verify scratch directory ${path} holds files the snapshot tracks`);
+    let at = work;
+    for (const segment of path.split("/")) {
+      at = join(at, segment);
+      const info = await lstat(at).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (!info) await mkdir(at, { mode: 0o755 });
+      else if (!info.isDirectory())
+        throw refuse(`the verify scratch directory ${path} is, or is reached through, something else than a directory`);
+    }
+    if ((await readdir(at)).length > 0)
+      throw refuse(
+        `the verify scratch directory ${path} is not empty after prepare; a verify command would not see it`,
+      );
+  }
+}
+
 /** The environment a verify command runs with, and nothing else of the daemon's. */
 export function feedbackIsolatedEnv(): Record<string, string> {
   return {
@@ -284,6 +334,10 @@ export function feedbackIsolatedEnv(): Record<string, string> {
     LANG: "C.UTF-8",
   };
 }
+
+/** Where each scratch directory is in a verify command's namespace. */
+const scratchMounts = (isolation: FeedbackVerifyIsolation) =>
+  (isolation.scratch ?? []).map((path) => `${FEEDBACK_VERIFY_WORK}/${path}`);
 
 /** bubblewrap's arguments for a command on `work` (writable only for prepare). */
 export function feedbackIsolatedArgs(
@@ -314,6 +368,7 @@ export function feedbackIsolatedArgs(
   isolation.hostRoots.filter((root) => !systemRoot(root)).forEach(bind);
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/orrery", "--tmpfs", SCRATCH_HOME);
   args.push(spec.writable ? "--bind" : "--ro-bind", spec.work, FEEDBACK_VERIFY_WORK);
+  if (!spec.writable) for (const path of scratchMounts(isolation)) args.push("--tmpfs", path);
   for (const cover of isolation.covered) args.push("--remount-ro", cover);
   args.push("--remount-ro", "/", "--chdir", FEEDBACK_VERIFY_WORK, "--", ...spec.argv);
   return args;
@@ -416,16 +471,25 @@ export function feedbackProbeProblem(
   if (net === undefined) return "the probe gave no network table";
   // mountinfo: id parent major:minor root mount-point options ...
   const options = new Map<string, string[]>();
+  const types = new Map<string, string | undefined>();
   for (const line of mounts.split("\n").filter(Boolean)) {
     const fields = line.split(" ");
-    if (fields.length > 5) options.set(fields[4]!, fields[5]!.split(","));
+    if (fields.length <= 5) continue;
+    options.set(fields[4]!, fields[5]!.split(","));
+    // ... optional fields, `-`, then the filesystem type.
+    const dash = fields.indexOf("-", 6);
+    types.set(fields[4]!, dash === -1 ? undefined : fields[dash + 1]);
   }
   const bound = isolation.hostRoots.filter((r) => r.link === undefined).map((r) => r.path);
   const readOnly = [FEEDBACK_VERIFY_WORK, "/", ...bound, ...isolation.covered];
   for (const point of readOnly)
     if (!options.get(point)?.includes("ro")) return `the probe's mount table does not show ${point} read-only`;
+  const scratch = scratchMounts(isolation);
+  for (const point of scratch)
+    if (!options.get(point)?.includes("rw") || types.get(point) !== "tmpfs")
+      return `the probe's mount table does not show ${point} as writable scratch`;
   // Exactly those, scratch and the namespace's own /proc and /dev: nothing else of the host's.
-  const expected = new Set([...readOnly, "/tmp", SCRATCH_HOME, "/proc", "/dev"]);
+  const expected = new Set([...readOnly, ...scratch, "/tmp", SCRATCH_HOME, "/proc", "/dev"]);
   for (const point of options.keys())
     if (!expected.has(point) && !point.startsWith("/proc/") && !point.startsWith("/dev/"))
       return `the probe's mount table shows ${point}, which a verify command is not given`;
@@ -492,10 +556,11 @@ async function hostRoots(toolchain: readonly string[]): Promise<FeedbackVerifyHo
  * bubblewrap the system installed, a toolchain directory `feedbackToolchainProblem` refuses, or a
  * probe on an empty work directory that does not pass. `toolchain` names the directories, beyond
  * the system's, that verify commands need (a language runtime's install, say); nothing else of
- * the host is offered.
+ * the host is offered. `scratch` names the directories of the work directory a verify command
+ * gets empty and writable; the probe shows them on an empty one.
  */
 export async function systemFeedbackVerifyIsolation(
-  options: { toolchain?: readonly string[] } = {},
+  options: { toolchain?: readonly string[]; scratch?: readonly string[] } = {},
 ): Promise<FeedbackVerifyIsolation | undefined> {
   if (process.platform !== "linux") return undefined;
   const bubblewrap = systemBubblewrap();
@@ -511,7 +576,9 @@ export async function systemFeedbackVerifyIsolation(
       version,
       hostRoots: await hostRoots(options.toolchain ?? []),
       covered,
+      ...(options.scratch?.length ? { scratch: [...options.scratch] } : {}),
     };
+    await prepareFeedbackScratch(dir, isolation.scratch ?? []);
     await probeFeedbackVerifyIsolation(isolation, dir);
     return isolation;
   } catch {

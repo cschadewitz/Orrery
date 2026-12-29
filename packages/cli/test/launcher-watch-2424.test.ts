@@ -5,9 +5,10 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { portGivenUp, takeLauncher, watchLauncher } from "../src/launcher-watch.js";
+import { portGivenUp, takeLauncher, takeOwner, watchLauncher, watchOwner } from "../src/launcher-watch.js";
 
 const children: ChildProcess[] = [];
 /** Daemons outlive a launcher that is ended, so a failed test must not leave one behind. */
@@ -29,6 +30,41 @@ const alive = (pid: number) => {
     return false;
   }
 };
+
+describe("the owner watch", () => {
+  it("is only on when the app asks, and is not passed on", () => {
+    const pipe = new PassThrough();
+    const env = { ORRERY_STOP_WITH_OWNER: "1", PATH: "p" };
+    expect(takeOwner(env, () => pipe)).toBe(pipe);
+    expect(env).toEqual({ PATH: "p" });
+    // Left alone, stdin is not even opened.
+    const opened = vi.fn(() => pipe);
+    expect(takeOwner({}, opened)).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("closes a serving process once the pipe ends, and ends it when that takes too long", async () => {
+    const pipe = new PassThrough();
+    const [end, stop] = [vi.fn(), vi.fn()];
+    watchOwner(pipe, { closeMs: 50, end }).serving(stop);
+    pipe.write("not an end");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stop).not.toHaveBeenCalled();
+    pipe.end();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    expect(end).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("ends a process that is still starting at once", async () => {
+    const pipe = new PassThrough();
+    const end = vi.fn();
+    watchOwner(pipe, { closeMs: 60_000, end });
+    pipe.destroy();
+    await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
+  });
+});
 
 describe("the launcher watch", () => {
   it("is only on when the launcher asks, and is not passed on", () => {

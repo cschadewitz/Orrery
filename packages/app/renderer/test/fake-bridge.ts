@@ -135,7 +135,7 @@ import {
 import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
-import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
+import { KEPT_WORKFLOW_VIEWS, WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
 import { ARTIFACTS, ARTIFACTS_BY_ID } from "./fixtures-artifacts.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import {
@@ -703,10 +703,14 @@ const defaults: Handlers = {
   "workflows.get": ({ id, version }) => {
     const workflow = WORKFLOW_VIEWS[id];
     if (!workflow) return err("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`);
-    // The daemon's rule, not a convenience of this fake: Orrery keeps one definition per
-    // workflow, so a version other than the one on disk is not a graph it can produce.
-    if (version !== undefined && version !== workflow.version)
-      return err("WORKFLOW_NOT_FOUND", `workflow '${id}' is at version ${workflow.version}`);
+    // The daemon's rule, not a convenience of this fake: a version is the one on disk or one a
+    // run started on and the store kept (#179), and anything else is refused by name.
+    if (version !== undefined && version !== workflow.version) {
+      const kept = KEPT_WORKFLOW_VIEWS.find((view) => view.id === id && view.version === version);
+      return kept
+        ? ok({ workflow: kept, asOf: AS_OF })
+        : err("WORKFLOW_VERSION_NOT_FOUND", `workflow '${id}' version ${version} is neither stored nor on disk`);
+    }
     return ok({ workflow, asOf: AS_OF });
   },
 

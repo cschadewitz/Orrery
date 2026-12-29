@@ -79,6 +79,7 @@ const WITH_POOLS: AgentsListResult = {
 let fake: FakeBridge;
 let h: Harness;
 let fleet: FleetBridge;
+let connection: DaemonConnectionBridge;
 let epoch: number;
 const listeners = new Set<(snapshot: DaemonTargetSnapshot) => void>();
 const pushConnection = (snapshot: DaemonTargetSnapshot): void => {
@@ -95,10 +96,10 @@ beforeEach(() => {
     read: () => SNAPSHOT,
     subscribe: () => () => {},
     watch: vi.fn(async () => ({ ok: true as const, value: null })),
-    // Present only when main has `tailnet-hosts` on, as the preload builds it.
-    tailnetPresence: vi.fn(() => () => {}),
   };
-  const connection = {
+  connection = {
+    // Present only when main has `tailnet-hosts` on, as the preload builds it.
+    tailnetHosts: true,
     read: () => ({ epoch, url: "http://127.0.0.1:1", source: "bundled", environmentOverride: false }),
     // Every subscriber hears a move, as the real bridge does: the surface has more than one.
     subscribe: (listener: (snapshot: DaemonTargetSnapshot) => void) => {
@@ -212,7 +213,9 @@ describe("pools on the Machines surface (#1237)", () => {
   });
 
   it("reads nothing and shows nothing with the flag off", async () => {
-    delete fleet.tailnetPresence;
+    delete connection.tailnetHosts;
+    // Presence can be there without it: `tailnet-https` alone offers it (#1811).
+    fleet.tailnetPresence = vi.fn(() => () => {});
     fake.script({ "agents.list": () => ({ ok: true, result: WITH_POOLS }) });
     await renderSurface();
     expect(listCalls()).toBe(0);

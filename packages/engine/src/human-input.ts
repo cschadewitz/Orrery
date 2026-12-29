@@ -50,6 +50,11 @@ export interface HumanInputQuery {
    * permission ask does, so it never parks a run and nobody answers it on a person's behalf.
    */
   elicitation?: ElicitationForm;
+  /**
+   * Only a person may answer this (#2443: going on past a turn limit). Runtime-only: an
+   * unattended port leaves it unanswered instead of taking an option.
+   */
+  needsPerson?: true;
   context: Record<string, unknown>;
   /**
    * What `human.requested` published: the same text with sensitive launch values withheld.
@@ -102,7 +107,7 @@ export function autoHumanInput(option?: string): HumanInputPort {
   return {
     ask: async (q) => {
       // An agent's question is a person's to answer: an unattended run has nobody to ask (#1133).
-      if (q.elicitation) return undefined;
+      if (q.elicitation || q.needsPerson) return undefined;
       if (q.kind !== "permission") return option ?? q.options[0]?.id;
       return option !== undefined && q.options.some((o) => o.id === option) ? option : undefined;
     },
@@ -200,6 +205,8 @@ export async function askHumanInput(opts: {
   permissionOptions?: HumanInputQuery["permissionOptions"];
   /** An agent question's form (#1133), runtime-only; its readable copy goes in `context`. */
   elicitation?: ElicitationForm;
+  /** See `HumanInputQuery.needsPerson`. */
+  needsPerson?: true;
   /**
    * The agent whose turn this ask is holding open, recorded on `human.requested` so an
    * attention card can name it (#248). Only the permission path has one - a workflow gate
@@ -226,6 +233,7 @@ export async function askHumanInput(opts: {
     options: opts.options.map(toGateOption),
     ...(opts.permissionOptions ? { permissionOptions: opts.permissionOptions } : {}),
     ...(opts.elicitation ? { elicitation: opts.elicitation } : {}),
+    ...(opts.needsPerson ? { needsPerson: true } : {}),
     context: opts.context ?? {},
     ...(opts.live ? { live: opts.live } : {}),
     ...(opts.onNote ? { onNote: opts.onNote } : {}),

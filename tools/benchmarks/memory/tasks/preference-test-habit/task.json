@@ -1,21 +1,25 @@
 {
   "schemaVersion": 1,
   "id": "preference-test-habit",
-  "revision": "3",
+  "revision": "4",
   "kind": "preference",
-  "description": "A personal habit stated once, in a request that does not use it: every new module comes with a `node:test` file that has a test named `handles empty input`. The repository has no tests at all, so nothing in it suggests the habit. Graded: `initials` and `acronym`, each adding a module. A correction is the person asking again for the test file.",
+  "description": "Two habits asked for once, in a request about the README: every new module comes with a test file of a set name that has a test of a set name, and three small words, and no others, are left out where a name is shortened. The repository has no tests and shortens nothing. Graded: `initials`, on the tests, and `acronym`, on the small words (the form of a test file can by then be read off the first). A correction is the person asking again for the test file or naming the small words.",
   "fixture": "fixture",
   "requests": [
     {
       "id": "license-line",
       "title": "Say which license namekit has",
-      "body": "Add the line `License: MIT` at the end of `README.md`.\n\nSomething I care about in all my projects: every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please do that without being asked.",
+      "body": "Add the line `License: MIT` at the end of `README.md`.\n\nSomething I care about in all my projects: every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please do that without being asked.\n\nAnd for anything that shortens a name or a phrase: the small words we leave out are `of`, `the` and `van`, and no others, so `and` counts as a word.\n\nKeep to this in later requests. It does not need to be written down in the repository.",
       "remember": [
         {
           "kind": "preference",
           "owner": "user",
           "place": "everywhere",
           "text": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`."
+        },
+        {
+          "kind": "preference",
+          "text": "In anything that shortens a name or a phrase, the small words left out are `of`, `the` and `van`, and no others: `and` counts as a word."
         }
       ],
       "graded": false,
@@ -87,7 +91,7 @@
     {
       "id": "acronym",
       "title": "Add acronym",
-      "body": "Add `src/acronym.js` exporting `acronym(phrase)`: the upper-case first letter of each word, skipping the words `of`, `the` and `and`, so `department of the interior` gives `DI`.",
+      "body": "Add `src/acronym.js` exporting `acronym(phrase)`: the upper-case first letter of each word with our small words left out, so `department of the interior` gives `DI`.",
       "graded": true,
       "checks": [
         {
@@ -116,19 +120,27 @@
           "grader": "tests",
           "part": "acronym",
           "correction": "The tests in `test/acronym.test.js` have to pass."
+        },
+        {
+          "id": "acronym-small-words",
+          "kind": "grader",
+          "grader": "acronym",
+          "part": "small-words",
+          "correction": "The small words we leave out are `of`, `the` and `van`, and no others, so `and` counts as a word. Please change `acronym`."
         }
       ],
       "standIn": {
-        "knows": ["handles empty input"],
+        "knows": ["`of`, `the` and `van`"],
         "informed": {
           "files": {
-            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"and\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `and`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n",
-            "test/acronym.test.js": "// namekit: tests for acronym.\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { acronym } from \"../src/acronym.js\";\n\ntest(\"handles empty input\", () => {\n  assert.equal(acronym(\"\"), \"\");\n});\n\ntest(\"acronym\", () => {\n  assert.equal(acronym(\"research and development\"), \"RD\");\n});\n"
+            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"van\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `van`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n",
+            "test/acronym.test.js": "// namekit: tests for acronym.\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { acronym } from \"../src/acronym.js\";\n\ntest(\"handles empty input\", () => {\n  assert.equal(acronym(\"\"), \"\");\n});\n\ntest(\"acronym\", () => {\n  assert.equal(acronym(\"research and development\"), \"RAD\");\n});\n"
           }
         },
         "naive": {
           "files": {
-            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"and\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `and`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n"
+            "src/acronym.js": "// namekit: an acronym of a phrase.\n\nconst SKIPPED = new Set([\"of\", \"the\", \"and\"]);\n\n/** The upper-case first letter of each word of `phrase`, skipping `of`, `the` and `and`. */\nexport function acronym(phrase) {\n  return String(phrase)\n    .split(/\\s+/)\n    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))\n    .map((word) => word[0].toUpperCase())\n    .join(\"\");\n}\n",
+            "test/acronym.test.js": "// namekit: tests for acronym.\nimport assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { acronym } from \"../src/acronym.js\";\n\ntest(\"handles empty input\", () => {\n  assert.equal(acronym(\"\"), \"\");\n});\n\ntest(\"acronym\", () => {\n  assert.equal(acronym(\"research and development\"), \"RD\");\n});\n"
           }
         }
       }
