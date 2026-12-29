@@ -302,8 +302,9 @@ fn a_lost_marker_after_new_format_writes_is_refused_and_the_only_backup_is_never
             let options = open_options(43, StoreFormatMode::Write);
             let (reason, message) = refusal(granted.enter(&store.dir, options).await);
             assert_eq!(reason, StoreFormatReason::Interrupted);
-            assert!(message.contains(&slot(&store, 0)), "{message}");
-            // No refusal recommends extracting a backup by hand.
+            // How to go back to it: with the command line, and never by extracting it by hand.
+            let restore = format!("`orrery store restore \"{}\" <new folder>`", slot(&store, 0));
+            assert!(message.contains(&restore), "{message}");
             assert!(message.contains("Do not extract that backup"), "{message}");
             for advice in ["Expand-Archive", "Extract all"] {
                 assert!(!message.contains(advice), "{message}");
@@ -408,6 +409,27 @@ fn a_slot_archive_recording_a_newer_format_is_refused_even_with_the_marker_gone(
     });
 }
 
+/// From `store-format-restore.test.ts`; the restore itself is the command line's.
+#[test]
+fn an_archive_that_lists_a_name_twice_is_damaged() {
+    let source = tempfile::tempdir().unwrap();
+    std::fs::write(source.path().join("a"), "x").unwrap();
+    let archive = source.path().join("store-backup-1.zip").to_str().unwrap().to_owned();
+    fs::write_file(&archive, "").unwrap();
+    let entry = || ArchiveEntry {
+        path: "a".to_owned(),
+        kind: EntryKind::File,
+        mtime: None,
+    };
+    local(async {
+        write_archive_slot(&archive, source.path().to_str().unwrap(), vec![entry(), entry()])
+            .await
+            .unwrap();
+        let error = read_archive(&archive, &[], None).await.unwrap_err();
+        assert!(error.message().contains("listed twice"), "{error}");
+    });
+}
+
 /// Slots created in boot 41, each then holding a record of a conversion to one of `to`.
 async fn with_records(store: &TempStore, to: [&str; 2]) {
     make_slots(store).await;
@@ -434,6 +456,7 @@ fn a_newer_record_is_never_masked_by_a_pending_one_switched_off_or_on() {
             let (reason, message) = refusal(carry_in(&store, RESTARTED).await);
             assert_eq!(reason, StoreFormatReason::Newer);
             assert!(message.contains(newer), "{message}");
+            assert!(message.contains("orrery store restore"), "{message}");
             assert_eq!(read_store_format(&store.dir).await.unwrap(), None);
             assert_eq!(slot_bytes(&store), before);
         });
@@ -448,7 +471,17 @@ fn two_pending_records_are_ambiguous_so_both_are_kept() {
         let before = slot_bytes(&store);
         let (reason, message) = refusal(carry_in(&store, RESTARTED).await);
         assert_eq!(reason, StoreFormatReason::Interrupted);
-        assert!(message.contains("Both backups"), "{message}");
+        assert!(message.starts_with("Both backups "), "{message}");
+        let either = store.at("format-backups/<backup you choose>");
+        for said in [
+            "Neither was selected",
+            "choose one yourself",
+            &format!("orrery store restore \"{either}\""),
+            "separate new folder",
+        ] {
+            assert!(message.contains(said), "{said}: {message}");
+        }
+        assert!(!message.contains("that backup"), "{message}");
         assert_eq!(read_store_format(&store.dir).await.unwrap(), None);
         assert_eq!(slot_bytes(&store), before);
     });

@@ -14,7 +14,7 @@ note = "the addon's code too; windowsBoot, bundledAddonPath and serverOwnedFsAdd
 [[source]]
 ts = "packages/store/src/backup-archive.ts"
 state = "ported"
-blob = "a9541ff08c3e6ad078de38dab7b32eecd9ee6785"
+blob = "0669acefa13c7adcd89366ee7ea55fdf05ad4444"
 rust = ["rust/crates/orrery-store-format/src/backup_archive.rs"]
 
 [[source]]
@@ -143,7 +143,7 @@ rust = ["rust/crates/orrery-store-format/src/store_dir_migration.rs"]
 [[source]]
 ts = "packages/store/src/store-format-carryover.ts"
 state = "ported"
-blob = "aeaae1973769136f03dd867491bfecd2839f809f"
+blob = "83695c886bc83bf24e10491ffea59cce587e6557"
 rust = ["rust/crates/orrery-store-format/src/store_format_carryover.rs", "rust/crates/orrery-store/src/private_copy.rs"]
 
 [[source]]
@@ -153,9 +153,15 @@ blob = "2dc1e6caf7678fa92bd0489cb9f9c282bbe510cd"
 rust = ["rust/crates/orrery-store-format/src/store_format_lock.rs"]
 
 [[source]]
+ts = "packages/store/src/store-format-restore.ts"
+state = "not-needed"
+blob = "e32126d5101dd2315b3f9886b17f2d0e80780ea8"
+note = "only orrery store restore calls it, which stays in TypeScript"
+
+[[source]]
 ts = "packages/store/src/store-format.ts"
 state = "ported"
-blob = "cb00f4845b0df43eb8f9f3d0e24d0f20c5135dbf"
+blob = "7e827dceab4467c31e8a2129c8f8a0f9ad98c37e"
 rust = ["rust/crates/orrery-store-format/src/store_format.rs", "rust/crates/orrery-store-format/src/store_format_switch.rs"]
 
 [[source]]
@@ -369,9 +375,16 @@ blob = "519f239e0472fd491fb7e0c4bc7a75746d60f86e"
 rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_prune.rs"]
 
 [[test]]
+ts = "packages/store/test/store-format-restore.test.ts"
+state = "ported"
+blob = "25b610bdf6ead8e14311c83998b04e8dd67f4a9c"
+rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_windows_slots.rs", "rust/crates/orrery-store-format/tests/store_format/store_format.rs"]
+note = "what the daemon has of it: what a refused store's message says, and a name listed twice; `orrery store restore` stays TypeScript"
+
+[[test]]
 ts = "packages/store/test/store-format-windows-slots.test.ts"
 state = "ported"
-blob = "507081bfddfaecf3009d9e70b5bed00134755cec"
+blob = "a2acc6a1ce7c2e04bd19c2b93a273d553e08666d"
 rust = ["rust/crates/orrery-store-format/tests/store_format/store_format_windows_slots.rs", "rust/crates/orrery-store-format/src/backup_archive.rs"]
 
 [[test]]
@@ -379,4 +392,3 @@ ts = "packages/store/test/store-format.test.ts"
 state = "ported"
 blob = "4704358e279da43ed102a824a3cdb59b163d6471"
 rust = ["rust/crates/orrery-store-format/tests/store_format/store_format.rs"]
-

@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "6003dcb6a22c4fac3e2547f0e480e7f25f551203"
+blob = "c3122bc9bc3d608cefd223955c2dc281abdb9722"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -666,4 +666,3 @@ ts = "packages/store/test/workflow-store.test.ts"
 state = "ported"
 blob = "47424976a2ba11f6bfeee2690e89c162c40756c6"
 rust = ["rust/crates/orrery-store/tests/store/workflow_store.rs"]
-

@@ -1491,7 +1491,7 @@ rust = ["rust/crates/orrery-daemon/tests/bootstrap/server_config.rs"]
 [[test]]
 ts = "packages/cli/test/store-command.test.ts"
 state = "ported"
-blob = "0111ec17af3b3f4ee03719d3f52e07bb4601912a"
+blob = "cb4d2bbd0125bab5dedb02db60c2ef15b27b530a"
 rust = ["rust/crates/orrery-daemon/tests/serve_sqlite.rs"]
 note = "the one case that starts a daemon; `orrery store` stays TypeScript"
 
@@ -1640,4 +1640,3 @@ ts = "packages/testing/test/two-daemons.test.ts"
 state = "covered"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
 note = "Runs with the Rust daemon as it is (rust/conformance/ledger.toml)."
-

@@ -6,7 +6,7 @@ pub mod store_format_carryover;
 mod typed;
 
 pub use store_format::{StoreFormatMarker, StoreFormatMarkerConvertedFrom};
-pub use store_format_carryover::SlotIdentity;
+pub use store_format_carryover::{MANIFEST_SCHEMA, Manifest, SlotIdentity};
 
 /// Every schema of this crate's TypeScript.
 pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(

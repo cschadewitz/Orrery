@@ -370,6 +370,29 @@ fn refuses_a_store_written_by_a_newer_format_without_changing_it() {
     assert!(store.backups().is_empty());
 }
 
+/// A Windows backup is an archive, which only the command line puts back (#1797); elsewhere it is a folder.
+#[test]
+fn a_newer_store_says_how_to_go_back_to_its_backup() {
+    let kept = "to use this version (changes made after that backup are not in it).";
+    for (backup, how) in [
+        ("format-backups/2026-11-21", ""),
+        (
+            "format-backups/store-backup-1.zip",
+            " To go back to that backup, run `orrery store restore \"format-backups/store-backup-1.zip\" <new folder>`. Do not extract that backup by hand: extraction does not restore the access rules that keep the store's private records to you.",
+        ),
+    ] {
+        let store = legacy();
+        let marker = json!({
+            "format": 1, "epoch": "future-format-v9", "writtenBy": "0.9.0", "updatedAt": "2026-11-21T00:00:00.000Z",
+            "backup": backup,
+        });
+        store.write(STORE_FORMAT_FILE, marker.to_string());
+        let (_, message) = refusal(local(enter_store_format(&store.dir, write_options())));
+        let expected = format!(", or restore the backup in {backup} {kept}{how}");
+        assert!(message.ends_with(&expected), "{message}");
+    }
+}
+
 #[test]
 fn refuses_a_known_format_older_than_the_supported_window() {
     // As in the TypeScript: nothing has aged out yet, so this checks something once there is a third

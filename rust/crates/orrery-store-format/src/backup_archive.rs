@@ -512,6 +512,9 @@ pub(crate) fn read_archive_in(
         if check.finalize() != crc {
             return Err(damaged(format!("archive entry {name} fails its checksum")));
         }
+        if listing.entries.contains_key(&name) {
+            return Err(damaged(format!("archive entry {name} is listed twice")));
+        }
         if let Some(kept) = kept {
             listing.texts.insert(name.clone(), kept);
         }

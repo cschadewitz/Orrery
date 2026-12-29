@@ -1,4 +1,4 @@
-{"names":{},"functions":{}}
+{"names":{"ManifestSchema":12},"functions":{}}
 {"k":"literal","v":[1]}
 {"k":"literal","v":["orca-backup-slot"]}
 {"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":64}]}

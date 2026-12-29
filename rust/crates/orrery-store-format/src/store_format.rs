@@ -324,9 +324,16 @@ pub(crate) fn judge(store_dir: &str, marker: &StoreFormatMarker) -> Result<()> {
         ));
     }
     let restore = match &marker.backup {
-        Some(backup) => format!(
-            ", or restore the backup in {backup} to use this version (changes made after that backup are not in it)."
-        ),
+        Some(backup) => {
+            let how = if backup.ends_with(".zip") {
+                format!(" {}", windows_restore(backup))
+            } else {
+                String::new()
+            };
+            format!(
+                ", or restore the backup in {backup} to use this version (changes made after that backup are not in it).{how}"
+            )
+        }
         None => ".".to_owned(),
     };
     Err(store_format_error(
@@ -600,9 +607,16 @@ fn fence_lost(store_dir: &str) -> OrreryError {
     )
 }
 
-/// Restoring a Windows slot archive by hand is not supported: a ZIP round trip keeps the bytes but not
-/// the access rules that keep the execution key and private records to this user.
-const NO_WINDOWS_RESTORE: &str = "Do not extract that backup into a store by hand: extraction does not restore the access rules that keep the store's private records to you, and Orrery cannot restore it for you yet.";
+const EXTRACTION: &str = "extraction does not restore the access rules that keep the store's private records to you.";
+
+/// How to go back to a Windows slot archive (store-format-restore.ts of the command line, #1797). Never by
+/// hand: a ZIP round trip keeps the bytes but not the access rules that keep the execution key and private
+/// records to this user.
+fn windows_restore(archive: &str) -> String {
+    format!(
+        "To go back to that backup, run `orrery store restore \"{archive}\" <new folder>`. Do not extract that backup by hand: {EXTRACTION}"
+    )
+}
 
 async fn refuse_newer_record(store_dir: &str, marker: Option<&StoreFormatMarker>) -> Result<()> {
     let epoch = marker.map(|marker| &*marker.epoch);
@@ -619,8 +633,10 @@ fn newer_record(store_dir: &str, newer: &crate::store_format_carryover::Recovery
     store_format_error(
         StoreFormatReason::Newer,
         format!(
-            "The backup in {} records that this store was converted to format {}, which is newer than this Orrery can open. Nothing was changed. Install the Orrery version that converted it. {NO_WINDOWS_RESTORE}",
-            newer.path, newer.manifest.to
+            "The backup in {} records that this store was converted to format {}, which is newer than this Orrery can open. Nothing was changed. Install the Orrery version that converted it. {}",
+            newer.path,
+            newer.manifest.to,
+            windows_restore(&newer.path)
         ),
         store_dir,
     )
@@ -698,7 +714,8 @@ async fn carry_locked(
             return Err(store_format_error(
                 StoreFormatReason::Interrupted,
                 format!(
-                    "Both backups in {backups} record an unfinished change of this store's format, so which one applies cannot be decided. Nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. {NO_WINDOWS_RESTORE}"
+                    "Both backups in {backups} record an unfinished change of this store's format, so which one applies cannot be decided. Neither was selected, nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. To look at either backup, choose one yourself and run `orrery store restore \"{}\" <new folder>`: it goes into a separate new folder, and this store stays as it is. Do not extract either backup by hand: {EXTRACTION}",
+                    node_path::join(&[&backups, "<backup you choose>"])
                 ),
                 store_dir,
             ));
@@ -709,8 +726,10 @@ async fn carry_locked(
                 return Err(store_format_error(
                     StoreFormatReason::Interrupted,
                     format!(
-                        "A change of this store's format to {} was interrupted, and the store has changed since the backup taken for it in {}. Nothing was changed, and that backup is kept. Open the store with the Orrery version that last wrote it. {NO_WINDOWS_RESTORE}",
-                        record.manifest.to, record.path
+                        "A change of this store's format to {} was interrupted, and the store has changed since the backup taken for it in {}. Nothing was changed, and that backup is kept. Open the store with the Orrery version that last wrote it. {}",
+                        record.manifest.to,
+                        record.path,
+                        windows_restore(&record.path)
                     ),
                     store_dir,
                 ));
