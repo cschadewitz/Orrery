@@ -57,7 +57,7 @@ mod tests {
                 .message()
                 .contains("trusted Linux inspection bridge required")
         );
-        check(&inside.join("../../../c")).unwrap();
+        check(&inside.join("../../c")).unwrap();
         check(dir.path()).unwrap();
     }
 }

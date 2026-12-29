@@ -1060,9 +1060,9 @@
     "tests": 7,
     "verdict": "some",
     "why": "The bridge by its methods is wire.",
-    "scenarios": ["wire-peers", "refusals"],
-    "covered": 5,
-    "left": ["two daemons and a parent that restarts", "two controllers that race"]
+    "scenarios": ["wire-peers", "delegations-bridged", "refusals"],
+    "covered": 6,
+    "left": ["two controllers that race"]
   },
   {
     "file": "packages/daemon/test/peers-five-agents-1856.test.ts",

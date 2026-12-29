@@ -311,3 +311,59 @@ fn refuses_a_caller_that_is_not_the_interpreter_instead_of_holding_it() {
         assert_eq!(*refused.code(), ErrorCode::RunState);
     });
 }
+
+// children side by side when the process stops
+
+const FAN: &str = r#"
+id: fan
+name: fan
+start: s
+nodes:
+  s: { type: start }
+  all: { type: parallel, branches: { a: { workflow: item }, b: { workflow: item }, c: { workflow: item } } }
+  e: { type: end }
+edges: [{ from: s, to: all }, { from: all, to: e }]
+"#;
+const ITEM: &str = r#"
+id: item
+name: item
+start: s
+nodes: { s: { type: start }, work: { type: "custom:work" }, e: { type: end } }
+edges: [{ from: s, to: work }, { from: work, to: e }]
+"#;
+
+/// The agents of all three stay at their turns, as after a kill. In TypeScript every branch has let go of
+/// the fan-out's signal by the time the first one that is refused halts it, so none cancels another.
+#[test]
+fn cancels_no_branch_for_another_one_that_was_refused() {
+    local(async {
+        let (started, cancelled) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let work = {
+            let (started, cancelled) = (started.clone(), cancelled.clone());
+            Custom::new("custom:work", move |ctx| {
+                started.set(started.get() + 1);
+                let cancelled = cancelled.clone();
+                async move {
+                    ctx.signal().wait().await;
+                    cancelled.set(cancelled.get() + 1);
+                    Ok(completed())
+                }
+            })
+        };
+        let engine = Engine::with([workflow(FAN), workflow(ITEM)], |options| {
+            options.executors = Some(executors([work]));
+        });
+        let run_id = engine.open("fan").await;
+        let (orchestrator, id) = (engine.orchestrator.clone(), run_id.clone());
+        let outcome = Promise::spawn(async move { orchestrator.run(&id).await });
+        while started.get() < 3 {
+            settle().await;
+        }
+        let before = engine.types(&run_id).await;
+        engine.orchestrator.halt();
+        assert_eq!(*outcome.await.unwrap_err().code(), ErrorCode::RunState);
+        settle().await;
+        assert_eq!(cancelled.get(), 0);
+        assert_eq!(engine.types(&run_id).await, before);
+    });
+}

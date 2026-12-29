@@ -81,6 +81,24 @@ async function turn({ daemon, number, killed, left, relay, enrollments }) {
   await call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
   await call("devices.list", {});
 
+  // Renewals that were asked for: the challenge still counts, once. First, because it counts for a minute.
+  for (const { phone, asked } of left.renewals.splice(0)) {
+    const as = { as: phone.token };
+    await call("mobile.renew", {}, as);
+    const message = (nonce) =>
+      mobileRenewProofMessage({
+        enrollmentId: asked.enrollmentId,
+        workspaceId: phone.workspaceId,
+        credentialId: asked.credentialId,
+        nonce,
+      });
+    const { signed } = phoneOf(phone.name);
+    const renewed = await call("mobile.renew", { proof: signed(message(asked.challenge.nonce)) }, as);
+    await call("mobile.attention", {}, as);
+    if (renewed.ok) phone.token = renewed.result.credential.token;
+    await call("mobile.renew", { proof: signed(message(asked.challenge.nonce)) }, { as: phone.token });
+  }
+
   // Alerts that the daemon before could not send, or was sending when it ended.
   for (const { name, token, times } of left.alerts.splice(0)) {
     record(`${name} was told again`, await relay.until(() => relay.came(token) >= times));
@@ -121,24 +139,6 @@ async function turn({ daemon, number, killed, left, relay, enrollments }) {
     const again = await prepare(command.phone, input, command.commandId);
     await submit(again);
     left.commands.push(again);
-  }
-
-  // Renewals that were asked for: the challenge still counts, once.
-  for (const { phone, asked } of left.renewals.splice(0)) {
-    const as = { as: phone.token };
-    await call("mobile.renew", {}, as);
-    const message = (nonce) =>
-      mobileRenewProofMessage({
-        enrollmentId: asked.enrollmentId,
-        workspaceId: phone.workspaceId,
-        credentialId: asked.credentialId,
-        nonce,
-      });
-    const { signed } = phoneOf(phone.name);
-    const renewed = await call("mobile.renew", { proof: signed(message(asked.challenge.nonce)) }, as);
-    await call("mobile.attention", {}, as);
-    if (renewed.ok) phone.token = renewed.result.credential.token;
-    await call("mobile.renew", { proof: signed(message(asked.challenge.nonce)) }, { as: phone.token });
   }
 
   // Pairings, each a stage further, and to its end from the last.

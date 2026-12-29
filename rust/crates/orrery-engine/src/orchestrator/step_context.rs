@@ -37,6 +37,13 @@ use super::memory::admitted_memory;
 use crate::executors::seams::StepSeams;
 use crate::turn_limit::{StepTurns, counted_session};
 
+/// Whether `parent` stops where it stands, with every run below it: its tree was interrupted, or the process
+/// is stopping. Nothing more is written then, and no child is cancelled for it: its agent stays as after a
+/// kill.
+fn stops_as_a_whole(parent: &RunContext) -> bool {
+    parent.halted.get() || parent.interrupted().is_some()
+}
+
 /// One attempt of a step, as its executor sees it.
 struct Step {
     engine: Rc<Orchestrator>,
@@ -428,8 +435,7 @@ impl StepContext for Step {
         let with_parent = {
             let (engine, parent, child) = (engine.clone(), rc.clone(), child_id.clone());
             self.signal.on_abort(move |_| {
-                // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
-                if parent.interrupted().is_some() {
+                if stops_as_a_whole(&parent) {
                     return;
                 }
                 let actor = parent.cancel_actor.borrow().clone();
@@ -443,7 +449,7 @@ impl StepContext for Step {
             let (engine, child, abandoned) = (engine.clone(), child_id.clone(), abandoned.clone());
             let parent = rc.clone();
             move |reason: &AbortReason| {
-                if parent.interrupted().is_some() {
+                if stops_as_a_whole(&parent) {
                     return;
                 }
                 let reason = match reason {

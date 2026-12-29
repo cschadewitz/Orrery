@@ -44,6 +44,9 @@ export function withoutExtras({ thread }) {
   for (const { result } of thread.toolCalls) delete result?.coveredBy;
 }
 
+/** The threads of what `say` said too early, once for each time: how often that is, is a matter of speed. */
+export const saidTooEarly = [];
+
 /**
  * Says `text` in a thread whose last turn has ended, and records the answer. The end can be read a moment before the
  * daemon, either one, lets go of that turn, and until then it takes no other.
@@ -53,6 +56,7 @@ export async function say(daemon, threadId, text, options) {
   for (const end = Date.now() + 5_000; ;) {
     const answer = await daemon.call("coordinator.send", params, { ...options, quiet: true });
     if (answer.error?.details?.reason === "turn-running" && Date.now() < end) {
+      saidTooEarly.push(threadId);
       await new Promise((next) => setTimeout(next, 20));
       continue;
     }

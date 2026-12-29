@@ -247,7 +247,7 @@ fn knows_a_rule_for_every_call() {
 
 #[test]
 fn matches_title_patterns_as_javascript_does_and_refuses_the_same_ones() {
-    orrery_vectors::load("guards/title-patterns.exec").check(|case| {
+    let agrees = |case: &orrery_vectors::Case| {
         // Half characters stand here as private ones, so the case is read as this port reads JSON.
         let input = json::parse(&case.input).expect("a case");
         let text = |value: &Value| value.as_str().expect("a text").to_owned();
@@ -268,5 +268,7 @@ fn matches_title_patterns_as_javascript_does_and_refuses_the_same_ones() {
                 .collect(),
         };
         Answer::Output(json::stringify(&found))
-    });
+    };
+    orrery_vectors::load("guards/title-patterns.exec").check(agrees);
+    orrery_vectors::load("guards/title-patterns.pieces").check(agrees);
 }

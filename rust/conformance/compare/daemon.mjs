@@ -17,6 +17,9 @@ const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws"
 const WINDOWS = process.platform === "win32";
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
+/** These answer once the run that they drive rests again, so as late as its work takes on this machine. */
+const DRIVES = /^(inputs\.answer|runs\.resume)$/;
+const DRIVEN_MS = 180_000;
 
 /**
  * Headers as a client understands them: in any order, their names in any case. Left out is when the answer
@@ -423,8 +426,19 @@ function connect(options) {
       sent.end(body);
     });
 
+  const told = new Set();
+  /** A daemon writes that a run parks or ends a moment before it lets it go: what is asked in between is refused. */
+  const calm = async () => {
+    for (const runId of await letGo(workspace)) {
+      if (!told.has(runId)) console.log(`  still held although it rests: ${runId}`);
+      told.add(runId);
+    }
+  };
+
   const authorization = { authorization: `Bearer ${token}` };
   let id = 0;
+  /** The number of the last event of each run that this daemon has told. */
+  const lastTold = new Map();
   const daemon = {
     impl,
     pid: child.pid,
@@ -448,6 +462,7 @@ function connect(options) {
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
     async call(method, params, { as, quiet = false, patienceMs, at, headers: more } = {}) {
+      patienceMs ??= DRIVES.test(method) ? DRIVEN_MS : ANSWER_MS;
       const headers = {
         ...more,
         "content-type": "application/json",
@@ -456,6 +471,7 @@ function connect(options) {
       // How often a client polled must not show in the ids of what it asked next.
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      if (!quiet) await calm();
       if (LISTED.test(method)) await new Promise((resolve) => setTimeout(resolve, 2));
       if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
       let answer = await ask();
@@ -464,6 +480,13 @@ function connect(options) {
         await new Promise((resolve) => setTimeout(resolve, 200));
         answer = await ask();
       }
+      // An event stands in the log, and is told, a moment before the daemon counts it.
+      const last = () => answer.body?.result?.lastSeq;
+      for (let again = 0; again < 20 && last() < lastTold.get(params?.runId); again++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        answer = await ask();
+      }
+      if (params?.runId && last() !== undefined) lastTold.set(params.runId, last());
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
@@ -485,6 +508,7 @@ function connect(options) {
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
+          await calm();
           // The number of a run's last event is read before its state and before its events: the answer that first
           // says it has ended, or that first has the event waited for, may be one short.
           const ended = !over && ENDED.has(answer.result.run?.status);

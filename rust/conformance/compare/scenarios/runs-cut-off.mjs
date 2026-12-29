@@ -55,17 +55,27 @@ const ASKS = {
     together: [{ together: TWO }],
   },
 };
-const plays = Object.entries(ASKS).flatMap(([by, asks]) =>
+export const plays = Object.entries(ASKS).flatMap(([by, asks]) =>
   Object.entries(asks).flatMap(([name, actions]) => (actions ? [{ by, name: `${by}-${name}`, actions }] : [])),
 );
 /** What the agent has said before is written when it asks, or that would be left to chance once its login is gone. */
-const later = (action) => ({
+export const later = (action) => ({
   ...action,
   ...(action.use && { later: 300 }),
   ...(action.together && { together: action.together.map(later) }),
 });
 
 export function prepare(workspace, home) {
+  const pause = { wait: join(home, "../claudes/waits") };
+  const lists = plays.flatMap(({ name, actions }) => [
+    [name, actions.map(later)],
+    [`${name}-late`, [pause, ...actions.map(later)]],
+  ]);
+  prepareAgents(workspace, home, Object.fromEntries(lists));
+}
+
+/** Have both agents play these `lists`. */
+export function prepareAgents(workspace, home, lists) {
   const dir = join(home, "../claudes");
   mkdirSync(join(dir, "bin"), { recursive: true });
   if (POSIX)
@@ -80,32 +90,19 @@ export function prepare(workspace, home) {
       mcpServers: [{ name: "notes", command: process.execPath, args: ["-e", NOTES] }],
     },
   };
-  const pause = { wait: join(dir, "waits") };
-  const lists = plays.flatMap(({ name, actions }) => [
-    [name, actions.map(later)],
-    [`${name}-late`, [pause, ...actions.map(later)]],
-  ]);
-  asking(workspace, home, () => Object.fromEntries(lists), agents);
+  asking(workspace, home, () => lists, agents);
 }
 
-export async function session({ start, cli, home, record }) {
-  const dir = join(home, "../claudes");
-  const waits = join(dir, "waits");
-  const PATH = [join(dir, "bin"), process.env.PATH].join(delimiter);
+/** Start a daemon whose agents have what they need, and what one does with their questions. */
+export async function startAsking({ start, home, record }) {
+  const PATH = [join(home, "../claudes/bin"), process.env.PATH].join(delimiter);
   const daemon = await start({ env: { ORRERY_EXPERIMENTAL: "claude-agent-sdk", PATH } });
-  const { call, must, until } = daemon;
-  const { begin, finish, seen } = player(daemon, "cut-off");
-  const quiet = { quiet: true };
-
-  /** Another credential of the one who starts all these runs. */
-  const issue = async () =>
-    JSON.parse(await cli(["auth", "issue", "starter", "--preset", "client", "--runs-scope", "owned", "--json"]));
-  const kept = await issue();
-  const as = { as: kept.token };
+  const { call, must } = daemon;
+  const seen = new Set();
   /** What the run asks that nobody has seen yet, once that is at least `count` questions. */
   const questions = async (runId, count = 0) => {
     for (let tries = 0; tries < 1_000; tries++) {
-      const { inputs } = await must("inputs.list", { runId }, quiet);
+      const { inputs } = await must("inputs.list", { runId }, { quiet: true });
       const all = inputs.filter(({ id }) => !seen.has(id)).sort((a, b) => (a.question < b.question ? -1 : 1));
       if (all.length < count) {
         await wait(20);
@@ -126,6 +123,21 @@ export async function session({ start, cli, home, record }) {
     const optionId = fields ? JSON.stringify({ action: "accept", content }) : input.options[0].id;
     return ask("inputs.answer", { requestId: input.id, runId: input.runId, live: input.live?.target, optionId });
   };
+  return { daemon, questions, answer };
+}
+
+export async function session({ start, cli, home, record }) {
+  const waits = join(home, "../claudes/waits");
+  const { daemon, questions, answer } = await startAsking({ start, home, record });
+  const { call, must, until } = daemon;
+  const { begin, finish } = player(daemon, "cut-off");
+  const quiet = { quiet: true };
+
+  /** Another credential of the one who starts all these runs. */
+  const issue = async () =>
+    JSON.parse(await cli(["auth", "issue", "starter", "--preset", "client", "--runs-scope", "owned", "--json"]));
+  const kept = await issue();
+  const as = { as: kept.token };
   /** Say yes until the run is over. */
   const agreeing = async (runId) => {
     for (const end = Date.now() + 60_000; Date.now() < end; await wait(20)) {
