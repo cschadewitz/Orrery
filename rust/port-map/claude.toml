@@ -249,7 +249,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_code_options.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-adapter.test.ts"
 state = "covered"
-blob = "f9d4633af395cdb9ae24c9cd3a0139d2af11bbe0"
+blob = "ba24a1c8be3c00bf0e3fb8b22dd69aa466cf5d3b"
 note = "tests the Node adapter itself, which stays TypeScript; the client's half is tests/it/adapter.rs"
 
 [[test]]

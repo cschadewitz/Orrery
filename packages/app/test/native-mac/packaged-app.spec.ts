@@ -26,7 +26,6 @@ import {
   DAEMON,
   daemonOf,
   endSession,
-  EXECUTABLE,
   killAll,
   launchInstalled,
   listeningOn,
@@ -35,6 +34,8 @@ import {
   openFromFinder,
   quit,
   rpc,
+  RUST_DAEMON,
+  SERVED_BY,
   startSession,
   windowOnScreen,
   type Launched,
@@ -173,11 +174,12 @@ test("a fresh install opens, sets up a workspace on its own daemon and runs the 
     environment: Object.keys(process.env).filter((name) => /^(ORRERY|ORCA)_/.test(name)), // rename-keep: old names must be absent too
   }));
   const { version } = JSON.parse(await readFile(here("../../../../package.json"), "utf8")) as { version: string };
-  expect(main).toMatchObject({ arch: process.arch, translated: false, packaged: true, version, environment: [] });
+  expect(main).toMatchObject({ arch: process.arch, translated: false, packaged: true, version });
+  expect(main.environment.sort()).toEqual(Object.keys(RUST_DAEMON).sort());
 
   // The daemon is this app's child, from this bundle, serving the chosen workspace.
   const daemon = await daemonOf(pid);
-  expect(daemon.command.startsWith(EXECUTABLE)).toBe(true);
+  expect(daemon.command.startsWith(SERVED_BY)).toBe(true);
   const hello = await page.evaluate(() => (window as unknown as AppWindow).orrery.hello());
   if (!hello.ok) throw new Error(`hello was refused: ${JSON.stringify(hello.error)}`);
   expect(hello.result).toMatchObject({ orreryVersion: version, processId: daemon.pid });
@@ -322,6 +324,7 @@ test("opened as Finder opens it, the app shows its window and serves the same wo
   const size = await windowOnScreen(pid);
   const daemon = await daemonOf(pid);
   const url = await listeningUrl(daemon.pid);
+  expect((await daemonOf(pid)).command.startsWith(SERVED_BY)).toBe(true);
   const token = join(chosen.workspace, "auth", "local-client.token");
   const hello = await rpc(url, "hello", { client: "orrery-native-mac/0", protocol: PROTOCOL_VERSION }, token);
   expect(hello.result).toMatchObject({ processId: daemon.pid });

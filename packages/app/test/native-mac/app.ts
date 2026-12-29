@@ -23,6 +23,25 @@ export const EXECUTABLE = join(APP, "Contents/MacOS/Orrery");
 /** The bundled daemon, as its process names it. */
 export const DAEMON = join(APP, "Contents/Resources/daemon/orrery-daemon.mjs");
 
+/**
+ * What makes the app's `serve` the Rust daemon (incubating flag `rust-daemon`, #2519). It is a choice of
+ * this run and the one thing of the caller's that the app gets; empty unless the caller asks for that daemon.
+ */
+export const RUST_DAEMON: Readonly<Record<string, string>> =
+  process.env.ORRERY_DAEMON_IMPL === "rust"
+    ? Object.fromEntries(
+        ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN", "ORRERY_INCUBATING"].flatMap((name) =>
+          process.env[name] ? [[name, process.env[name]]] : [],
+        ),
+      )
+    : {};
+
+/**
+ * How the daemon's command line starts: with the app's own program, which runs the bundle. The Rust daemon
+ * is a program of its own that takes that process's place, and goes by the bundle it took over from.
+ */
+export const SERVED_BY = RUST_DAEMON.ORRERY_DAEMON_IMPL ? DAEMON : EXECUTABLE;
+
 const VISIBLE_BUDGET_MS = 15_000;
 
 export interface Launched {
@@ -67,26 +86,27 @@ export async function until<T>(
  * macOS's per-user folder leaves too little of a socket path's 104 bytes. Already canonical, too.
  *
  * The environment is built from nothing (tools/packaged-mac/launch-environment.js): no
- * ORRERY_DAEMON_URL, no developer PATH, nothing of the job's.
+ * ORRERY_DAEMON_URL, no developer PATH, nothing of the job's but `RUST_DAEMON`.
  */
 export async function startSession(): Promise<MacSession> {
   if (process.platform !== "darwin") throw new Error("The native Mac specs run on macOS only");
   const root = await mkdtemp("/private/tmp/orrery-mac-");
   const minimal = createMacAppEnvironment as (input: object) => Readonly<Record<string, string>>;
-  return { root, env: { ...minimal({ accountHome: homedir(), temporaryDirectory: root }) } };
+  return { root, env: { ...minimal({ accountHome: homedir(), temporaryDirectory: root }), ...RUST_DAEMON } };
 }
 
 export async function endSession(session: MacSession | undefined): Promise<void> {
   if (session) await rm(session.root, { recursive: true, force: true, maxRetries: 5 });
 }
 
-/** Processes of the installed bundle: the app, its helpers and the bundled daemon. */
+/** Processes of the installed bundle: the app, its helpers and its daemon, also one that `RUST_DAEMON` names. */
 export async function installedProcesses(): Promise<Process[]> {
   const { stdout } = await execute("/bin/ps", ["-axww", "-o", "pid=,ppid=,command="], { maxBuffer: 16 * 1024 * 1024 });
+  const named = RUST_DAEMON.ORRERY_DAEMON_BIN;
   return stdout.split("\n").flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    return match?.[3]?.startsWith(`${APP}/Contents/`)
-      ? [{ pid: Number(match[1]), ppid: Number(match[2]), command: match[3] }]
+    const [, pid, ppid, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+    return command?.startsWith(`${APP}/Contents/`) || (named && command?.includes(named))
+      ? [{ pid: Number(pid), ppid: Number(ppid), command }]
       : [];
   });
 }
@@ -181,7 +201,10 @@ async function noWindowEvidence(pid: number): Promise<void> {
 /** Start the bundle through LaunchServices, as a double click in Finder does; returns its pid. */
 export async function openFromFinder(session: MacSession, profile: string): Promise<number> {
   await noneLeft(0);
-  await execute("/usr/bin/open", ["-n", "-a", APP, "--args", `--user-data-dir=${profile}`], { env: session.env });
+  const named = Object.entries(RUST_DAEMON).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
+  await execute("/usr/bin/open", ["-n", "-a", APP, ...named, "--args", `--user-data-dir=${profile}`], {
+    env: session.env,
+  });
   return until("Orrery to start from LaunchServices", async () => {
     const main = (await installedProcesses()).find(
       ({ command }) => command.startsWith(EXECUTABLE) && !command.includes(DAEMON),

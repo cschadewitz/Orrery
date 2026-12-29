@@ -147,8 +147,13 @@ lines.on("line", (line) => {
 /**
  * The adapter, which says how many tokens Codex used only once a tool is through. When a person cancels a command, Codex
  * ends it and counts at the same time, and the adapter passes on what comes first: the count, one time in four.
+ *
+ * And without the last line of the stack that it reports a killed Codex with: Node has it or not, one time in thirty.
  */
 const ADAPTER = `
+const report = process.stderr.write.bind(process.stderr);
+process.stderr.write = (chunk, ...rest) =>
+  report(typeof chunk === "string" ? chunk.replace(/\\n +at process\\.processTicksAndRejections .*/g, "") : chunk, ...rest);
 const write = process.stdout.write.bind(process.stdout);
 const running = new Set();
 const counted = [];
