@@ -258,10 +258,10 @@ async function compared(name) {
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
   // always loses it still differs then.
   for (let tries = 0; differences.length > 0 && tries < 2; tries++) {
-    const [ours, theirs] = [right, left].map(({ files }) => notesLost(files));
+    const [ours, theirs] = [right, left].map(notesLost);
     if (ours === theirs) break;
     const which = ours < theirs ? "the first daemon" : "the second";
-    console.log(`once more ${name}, for ${which} alone lost a note of a cancelled run on a slow disk`);
+    console.log(`once more ${name}, for ${which} alone lost a note about a run that was ending`);
     if (ours < theirs) left = await measure();
     else right = await play(scenario, other);
     ({ differences, reordered } = judged());

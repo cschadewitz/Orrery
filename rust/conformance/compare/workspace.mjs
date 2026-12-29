@@ -262,11 +262,14 @@ function backToTheTurn(before, event) {
 }
 
 /**
- * How many of these files are the log of a run that was cancelled with its agent's question open and does not say
- * that the step went back to the agent's turn. Neither daemon waits for that note, so one whose disk stands still
- * for long enough ends the run without it.
+ * How many notes about its runs a daemon lost, which it does not wait for:
+ * - Of a run that was cancelled with its agent's question open, that the step went back to the agent's turn. The run
+ *   may end before the note is written.
+ * - Of a run that stood still because whoever began it may no longer go on with it, the last thing its agent was
+ *   allowed or refused. The daemon says in its log that it could not write that.
+ * It takes a disk or a machine that stands still at that moment.
  */
-export function notesLost(files) {
+export function notesLost({ transcript, files }) {
   const lost = (events) => {
     if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
     const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
@@ -274,7 +277,10 @@ export function notesLost(files) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
-  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
+  const cancelled = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
+  const said = transcript.flatMap(({ value }) => (Array.isArray(value?.stderr) ? value.stderr : []));
+  const refused = said.filter((one) => (one.line ?? one).endsWith?.("WARN  permission audit append failed"));
+  return cancelled.length + refused.length;
 }
 
 /**
