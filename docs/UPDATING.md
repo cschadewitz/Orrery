@@ -1209,13 +1209,18 @@ one ZIP written into a slot that survived a restart:
 was taken from, for the older release to open. Work done after the backup is not in it.
 
 1. Stop every Orrery app, daemon and command on the workspace.
-2. Restore beside the store, not inside it:
+2. Unless both backups are unfinished (see below), restore beside the store, not inside it:
    `orrery store restore .orrery\format-backups\store-backup-1.zip .orrery-restored`. A message that
    refuses the store names the archive to use; otherwise the archive the marker names
    (`backup` in `store-format.json`) is the latest.
 3. Move the current store aside, with its `format-backups\`, and rename the restored folder to the
    store's name. Or point `storeDir` at the restored folder.
 4. Start the older release. Keep the archive until that works.
+
+**When the message says both backups record an unfinished change**, Orrery selected neither, so steps
+2 and 3 do not apply yet, and the marker does not decide it either. Keep both archives and the
+original store as they are. Restore each archive into its own new folder, and look at each there with
+the older release. Do step 3 only once you know which one is right.
 
 The command reads the whole archive first and creates nothing if it is damaged, incomplete, in a
 format this build does not know, or names a path outside the new folder. It then extracts into a
