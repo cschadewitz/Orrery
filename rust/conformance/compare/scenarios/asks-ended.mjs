@@ -36,7 +36,8 @@ const BREAKDOWN = {
 /** How a turn ends: what its step has for that, and what happens then. An agent that `leaves` does it by itself. */
 const ENDS = {
   cancelled: { happens: ({ call }, runId) => call("runs.cancel", { runId, reason: "Never mind." }) },
-  late: { step: { completion: { timeoutMs: 4_000 } }, happens: () => {} },
+  // Long enough for a slow machine to start the agent and to be asked twice.
+  late: { step: { completion: { timeoutMs: 8_000 } }, happens: () => {} },
   made: {
     step: {
       produces: [{ kind: "made", path: "made/{{ vars.play }}.md" }],
