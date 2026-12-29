@@ -48,6 +48,8 @@ export interface Launched {
   app: ElectronApplication;
   page: Page;
   pid: number;
+  /** The last of what the app wrote, its daemon's lines among it. */
+  said: () => string;
 }
 
 export interface Process {
@@ -167,7 +169,7 @@ export async function launchInstalled(session: MacSession, profile: string): Pro
     const pid = app.process().pid!;
     await windowOnScreen(pid);
     await requireSandbox();
-    return { app, page, pid };
+    return { app, page, pid, said: () => output };
   } catch (error) {
     await test.info().attach("app-output", { body: output, contentType: "text/plain" });
     await noWindowEvidence(app.process().pid!);

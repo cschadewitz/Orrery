@@ -126,6 +126,8 @@ test.afterEach(async () => {
   if (info.status !== info.expectedStatus) {
     const shot = await open?.page.screenshot({ timeout: 10_000 }).catch(() => undefined);
     if (shot) await info.attach("orrery-window", { body: shot, contentType: "image/png" });
+    // Why a daemon did not start is only here.
+    if (open) await info.attach("app-output", { body: open.said(), contentType: "text/plain" });
     await killAll();
   }
   open = undefined;
