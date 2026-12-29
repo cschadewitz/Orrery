@@ -312,6 +312,41 @@ function withDecisions(events) {
   });
 }
 
+/**
+ * Events of a run, with what a daemon saw of the file of an edit right after the call of that edit. The agent's updates
+ * and what is seen of its files reach the log on two ways, and each write of a run waits for the run's lock. The
+ * TypeScript daemon asks for a lock that is taken again after a time drawn at random, so of two that wait either may
+ * be written first. All else about them is fixed: what is seen before an edit is written before the edit is made, and
+ * what is seen after it before the agent hears that it was made.
+ */
+function withFilesSeenLate(events) {
+  const sees = (event) => event?.type === "agent.file.observed";
+  const calls = (event) => event?.type === "agent.update" && event.payload?.update?.kind === "tool_call";
+  const out = [...events];
+  for (let at = out.length - 1; at >= 0; at--) {
+    if (!sees(out[at])) continue;
+    const { stepRunId, toolCallId } = out[at].payload;
+    const isCall = (event) =>
+      calls(event) && event.payload.stepRunId === stepRunId && event.payload.update.toolCallId === toolCallId;
+    const call = out.findIndex((event, index) => index > at && isCall(event));
+    if (
+      call < 0 ||
+      !out.slice(at, call).every((event) => event.type === "agent.update" || sees(event) || isNote(event))
+    )
+      continue;
+    const numbers = out.slice(at, call + 1).map(({ seq }) => seq);
+    out.splice(call, 0, ...out.splice(at, 1));
+    for (const [index, seq] of numbers.entries()) out[at + index] = { ...out[at + index], seq };
+  }
+  // A client that is not told of such an event sees a number that is missing. The log itself says which event that is.
+  const updates = ({ type } = {}) => type === "agent.update";
+  const nextCall = (at) => out.findIndex((event, index) => index >= at && (calls(event) || !updates(event)));
+  for (let at = 1; at < out.length; at++)
+    if (updates(out[at]) && out[at].seq > out[at - 1].seq + 1 && calls(out[nextCall(at)]))
+      out[at] = { ...out[at], seq: out[at - 1].seq + 1 };
+  return out;
+}
+
 /** The parts of DER as `[tag, parts or hex]`. The hex has colons, so nothing takes it for an id. */
 function der(bytes) {
   const parts = [];
@@ -391,7 +426,7 @@ function withDeliveriesEarly(events) {
 
 /** Events of a run without what is a matter of speed in their order. */
 export const inOrder = (events) =>
-  withDeliveriesEarly(withSettingsFirst(withNamesLate(withDecisions(withQuestionsLast(events)))));
+  withDeliveriesEarly(withSettingsFirst(withNamesLate(withFilesSeenLate(withDecisions(withQuestionsLast(events))))));
 
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
 export function replaced(file, text) {
