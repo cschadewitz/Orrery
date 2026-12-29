@@ -16,7 +16,7 @@ import { livenessDomain, withFileLock } from "../src/file-lock.js";
 const entry = fileURLToPath(new URL("./interrupted-start-child.ts", import.meta.url));
 const preload = new URL("./interrupted-start-preload.mjs", import.meta.url).href;
 /** The mode this build gives a lock it has not filled yet; macOS drops the sticky bit. */
-const UNFILLED = process.platform === "darwin" ? 0o500 : 0o1500;
+const UNFILLED = process.platform === "darwin" ? 0o600 : 0o1500;
 const posix = process.platform !== "win32";
 /** Above every pid a system gives out. */
 const DEAD = 2_147_483_647;

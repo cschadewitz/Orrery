@@ -61,50 +61,6 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      - name: What a rename may replace here
-        if: runner.os == 'macOS'
-        run: |
-          cat > "$RUNNER_TEMP/probe.mjs" <<'PROBE'
-          // node probe.mjs, on a real Mac, not as root: over which empty directories a rename may put another directory beside
-          // them, and into which their owner can write a file. A lock's mark needs a mode with "replaced" and "no file".
-          // It works in a new temporary folder and removes it.
-          import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-          import { release, tmpdir } from "node:os";
-          import { join } from "node:path";
-          const root = mkdtempSync(join(tmpdir(), "probe-"));
-          const tried = (what) => {
-            try {
-              what();
-              return "yes";
-            } catch (error) {
-              return error.code;
-            }
-          };
-          console.log(`${process.platform} ${release()} uid ${process.getuid?.()} umask ${process.umask().toString(8)}`);
-          for (const mode of [0o700, 0o600, 0o500, 0o400, 0o300, 0o200, 0o100, 0o1500]) {
-            const [to, claim, full] = ["to", "claim", "full"].map((name) => join(root, `${mode.toString(8)}-${name}`));
-            mkdirSync(to, { mode });
-            const made = (lstatSync(to).mode & 0o7777).toString(8);
-            const listed = tried(() => readdirSync(to));
-            const file = tried(() => writeFileSync(join(to, "token"), "x", { flag: "wx" }));
-            if (file === "yes") rmSync(join(to, "token"));
-            mkdirSync(claim);
-            writeFileSync(join(claim, "token"), "x");
-            const replaced = tried(() => renameSync(claim, to));
-            // A directory with a file in it must stay, whatever its mode.
-            mkdirSync(full);
-            writeFileSync(join(full, "token"), "x");
-            chmodSync(full, mode);
-            mkdirSync(claim, { recursive: true });
-            const filled = tried(() => renameSync(claim, full));
-            console.log(`mkdir ${mode.toString(8)} gives ${made}: listed ${listed}, a file in it ${file}, replaced ${replaced}, replaced when it holds a file ${filled}`);
-            for (const dir of [to, full]) if (lstatSync(dir, { throwIfNoEntry: false })) chmodSync(dir, 0o700);
-            rmSync(claim, { recursive: true, force: true });
-          }
-          rmSync(root, { recursive: true });
-          PROBE
-          node "$RUNNER_TEMP/probe.mjs"
-
       - name: End first starts and contended locks natively
         env:
           TESTS: ${{ matrix.tests }}

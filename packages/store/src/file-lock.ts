@@ -321,17 +321,20 @@ const sharing = (error: unknown) => process.platform === "win32" && ["EPERM", "E
  * contention the lock was then held and waited for so much longer that optimistic appends, which
  * read before they lock, ran out of attempts.
  */
-const UNFILLED_MODE = 0o1500;
+const UNFILLED_MODE = process.platform === "darwin" ? 0o600 : 0o1500;
 /**
  * Whether only this protocol can have made a directory and be about to fill it. Older releases
- * call `mkdir` with 0777 less the umask, and a umask can take any of those bits away, the owner's
- * write permission included, but never add the sticky bit. So Linux needs the sticky bit. macOS
- * drops it from `mkdir`; there the directory must be closed to its owner, and that owner not root:
- * an older release that made such a directory cannot write its token into it.
+ * call `mkdir` with 0777 less the umask, and a umask can take any of those bits away, but never add
+ * the sticky bit. So Linux needs the sticky bit. macOS drops it from `mkdir`; there the directory
+ * must be closed to its owner, and that owner not root: an older release that made such a directory
+ * cannot write its token into it. It is closed by its search permission. Builds before that closed
+ * it by its write permission, 0500, and macOS lets no rename replace such a directory (EACCES), so
+ * they filled every lock in two steps.
  */
 export function marked(mode: number, uid: number, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform === "win32" || (mode & 0o700) !== 0o500) return false;
-  return platform === "linux" ? (mode & 0o1000) !== 0 : uid !== 0;
+  if (platform === "win32") return false;
+  if (platform === "linux") return (mode & 0o1700) === 0o1500;
+  return uid !== 0 && [0o600, 0o500].includes(mode & 0o700);
 }
 const CLAIM = /^\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f-]{36}\.lock$/;
 /** Dot-first and `.lock`-last: every listing of a store already leaves such a name out. */
