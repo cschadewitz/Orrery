@@ -23,7 +23,7 @@ import { inspectLocalTool } from "./agent-preflight.js";
 import { FirstRunRefusal, PRESERVED, failureCode, failureReason, stepFailure } from "./refusal.js";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
-import { basename, dirname, join, isAbsolute } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { FirstRunAgentChoice, FirstRunReview, FirstRunStatus } from "../../first-run-contract.js";
 import type { ConnectionCandidate } from "../connection-target.js";
@@ -33,6 +33,7 @@ import {
   ConfigGetResultSchema,
   FirstRunConfigSchema,
 } from "@orrery/protocol";
+import { reopenProblems } from "../../reopen-shape.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../../first-run-sample.js";
 import {
   type DirectoryIdentity,
@@ -530,24 +531,19 @@ export class FirstRunSetup {
         diskHash !== doc.revision ||
         !snapshot.generation ||
         snapshot.generation.savedRevision !== doc.revision ||
-        config.storeDir !== basename(firstRunLayout(receipt.workspace.path).store) ||
-        config.workspace.provider !== "local" ||
-        config.workspace.root !== receipt.project.path ||
-        config.workspace.hostId !== "local" ||
-        config.hosts.length !== 1 ||
-        config.hosts[0]?.id !== "local" ||
-        config.hosts[0]?.type !== "local" ||
-        config.plugins.length !== 0 ||
-        snapshot.generation.state === "invalid" ||
-        [...config.workflows, ...config.templates].some(
-          (path) => isAbsolute(path) || path.split(/[\\/]/).includes("..") || path.includes(":"),
-        ) ||
-        config.humanInput.mode !== "pause" ||
-        !config.workflows.includes("first-run/workflow.yaml") ||
-        config.agents.some((agent) => agent.hostId !== "local")
+        snapshot.generation.state === "invalid"
       )
         throw selectionFailure(
-          "The saved configuration is not the local first-run shape this review can bind: one local host, no plugins, the project as its workspace root and the first-run workflow. Save it in Settings, then review again.",
+          "The saved configuration is not one this review can bind: it is not valid, or it changed while it was read. Save it again, then review again.",
+        );
+      const problems = reopenProblems(config, {
+        project: receipt.project.path,
+        storeDir: basename(firstRunLayout(receipt.workspace.path).store),
+      });
+      if (problems.length > 0)
+        // A daemon that is not running cannot save from Settings, so this names the file too (#2596).
+        throw selectionFailure(
+          `The app cannot reopen this workspace with its saved configuration. ${problems.map((p) => p.message).join(" ")} Change that back, in Settings while this workspace is connected or else in ${configPath} with a text editor, then review the saved configuration again.`,
         );
       const checks = [];
       if (config.agents.length > 32)
