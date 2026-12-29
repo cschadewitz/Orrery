@@ -37,29 +37,32 @@ const match = ({ chance, pick, ...random }, workspace) => ({
   ...(chance(0.15) && { titlePattern: pick(["^echo", "play-covered", "^Read ", "not", "^npm test$", "("]) }),
 });
 
-/** A rule for the judge. */
+/** A rule for the judge that is about little, or about another kind of thing. */
 function judged(random, workspace) {
   const { chance, pick } = random;
   const judge = { criterion: pick(CRITERIA) };
-  if (chance(0.5)) {
-    const kind = pick(["read", "read", "edit", "edit", "execute", "search"]);
-    return { match: { kind, ...(chance(0.3) && { scope: "workspace" }) }, judge };
-  }
-  if (chance(0.15))
-    return { match: {}, judge, advice: pick(["outsidePaths", "outsidePaths", "plans", "elicitations"]) };
-  if (chance(0.1)) return { match: pick([{}, { kind: "other" }]), judge, mcp: { server: "notes", tool: "search" } };
-  if (chance(0.1)) return { match: pick([{}, { kind: "fetch" }]), judge, network: pick([{}, { hosts: pick(HOSTS) }]) };
+  if (chance(0.2)) return { match: {}, judge, advice: pick(["outsidePaths", "outsidePaths", "plans", "elicitations"]) };
+  if (chance(0.15)) return { match: pick([{}, { kind: "other" }]), judge, mcp: { server: "notes", tool: "search" } };
+  if (chance(0.15)) return { match: pick([{}, { kind: "fetch" }]), judge, network: pick([{}, { hosts: pick(HOSTS) }]) };
   return { match: match(random, workspace), judge };
 }
 
+/** Most agents have rules for the judge about all they read, change or run, before or after others. */
 function rules(random, workspace) {
-  const { chance, pick, upTo } = random;
-  return Array.from({ length: 2 + upTo(5) }, () => {
-    if (chance(0.75)) return judged(random, workspace);
-    if (chance(0.2))
+  const { chance, pick, some, upTo } = random;
+  const broad = some(["read", "edit", "execute", "search"], 0.8).map((kind) => ({
+    match: { kind, ...(chance(0.3) && { scope: "workspace" }) },
+    judge: { criterion: pick(CRITERIA) },
+  }));
+  const others = Array.from({ length: upTo(4) }, () => {
+    if (chance(0.5)) return judged(random, workspace);
+    if (chance(0.3))
       return rule({ kind: "execute", command: pick(["echo play-not", "npm *", "rm"]) }, pick(["deny", "ask"]));
-    return rule(match(random, workspace), pick(["deny", "ask"]));
+    // A plain rule about everything would leave the judge nothing.
+    const about = { path: `judged/${names(random)}`, ...match(random, workspace) };
+    return rule(chance(0.9) ? about : match(random, workspace), pick(["deny", "ask"]));
   });
+  return chance(0.5) ? [...broad, ...others] : [...others, ...broad];
 }
 
 /** What an agent does, some of it more than once. */
@@ -73,10 +76,10 @@ function acts(random, inside) {
     if (chance(0.45)) return { read: place(), ...(chance(0.1) && { line: 1, limit: 1 }) };
     if (chance(0.35)) return { write: place(), content: "Written.\n" };
     const words = pick([`echo ${names(random)}`, "npm test", "echo a && rm x", `cat judged/${names(random)}`]);
+    if (chance(0.5)) return { ask: command(words, chance(0.3) ? { rawInput: { command: words } } : {}) };
     const kind = pick(KINDS);
     return {
       ask: pick([
-        command(words, chance(0.3) ? { rawInput: { command: words } } : {}),
         { kind, title: `${kind} it`, ...at(...Array.from({ length: upTo(2) }, place)) },
         { kind: "fetch", title: "Fetch https://registry.npmjs.org/play-covered" },
         { kind: "other", title: "notes: search", rawInput: { query: names(random) } },
@@ -122,7 +125,9 @@ export async function session(session) {
   const random = seeded(SEED + 0x5eed);
   const { chance, pick, some } = random;
   const says = ({ options }) => ({ optionId: pick(options).id });
-  const { judge, settings, inside, configure, issue, open, play, stop, budgeted } = await bench(session, { says });
+  const { judge, settings, inside, configure, issue, open, status, play, stop, budgeted } = await bench(session, {
+    says,
+  });
   const kinds = ["edits", "mcpCalls", "commands", "networkHosts", "outsidePaths"];
   const shown = ["edits", "mcp-calls", "commands", "network-hosts", "outside-paths"];
   try {
@@ -141,6 +146,7 @@ export async function session(session) {
       configure({ ...chat, limits, plainRules: { ...(chance(0.9) && { experimental }), enabled: chance(0.95) } });
       const who = [undefined, await issue(`some-${n}`, { disclose: some(shown, 0.85), keyless: chance(0.1) })];
       await open();
+      await status(who[1]);
       for (let left = 4; left > 0 && played < COUNT; left--) {
         if (chance(0.4)) writeFileSync(inside("orrery.permissions.json"), JSON.stringify(grants(random, inside(""))));
         else if (chance(0.3)) rmSync(inside("orrery.permissions.json"), { force: true });
