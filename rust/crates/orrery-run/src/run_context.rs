@@ -383,6 +383,18 @@ impl RunContext {
         self.interrupted.borrow().clone()
     }
 
+    /// Whether this run was left where it stands together with its child runs, because its authority
+    /// ended or because the process is stopping (#2597).
+    ///
+    /// When the process stops, everybody who waits for a run is refused at once. In a fan-out the first
+    /// branch to hear of it asks the others to stop. In the TypeScript daemon nobody listens any more by
+    /// then, as all of them were refused in the same turn of the event loop. Here the others may still be
+    /// listening, and their children must not be cancelled: that would end an agent's turn, and give back
+    /// the messages it had claimed.
+    pub fn stopped_as_a_whole(&self) -> bool {
+        self.halted.get() || self.interrupted.borrow().is_some()
+    }
+
     /// `context.interrupted ??= error`, before the first run of a tree is stopped.
     pub fn mark_interrupted(&self, error: &OrreryError) {
         self.interrupted.borrow_mut().get_or_insert_with(|| error.clone());

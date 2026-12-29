@@ -429,7 +429,7 @@ impl StepContext for Step {
             let (engine, parent, child) = (engine.clone(), rc.clone(), child_id.clone());
             self.signal.on_abort(move |_| {
                 // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
-                if parent.interrupted().is_some() {
+                if parent.stopped_as_a_whole() {
                     return;
                 }
                 let actor = parent.cancel_actor.borrow().clone();
@@ -443,7 +443,7 @@ impl StepContext for Step {
             let (engine, child, abandoned) = (engine.clone(), child_id.clone(), abandoned.clone());
             let parent = rc.clone();
             move |reason: &AbortReason| {
-                if parent.interrupted().is_some() {
+                if parent.stopped_as_a_whole() {
                     return;
                 }
                 let reason = match reason {

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, Work, spawn};
+use orrery_base::{AbortSignal, Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, Work, spawn};
 use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType, RunState, StepWaiting};
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_run::run_context::RunContext;
@@ -309,5 +309,66 @@ fn refuses_a_caller_that_is_not_the_interpreter_instead_of_holding_it() {
         f.engine.orchestrator.halt();
         let refused = f.rc.owned_write(async || Ok(())).await.unwrap_err();
         assert_eq!(*refused.code(), ErrorCode::RunState);
+    });
+}
+
+// a fan-out when the process stops. Not in the TypeScript file: there every branch is refused in the
+// same turn of the event loop, before one of them can ask the others to stop.
+
+const FAN_OUT: &str = r#"
+id: fan-out
+name: fan-out
+start: s
+nodes:
+  s: { type: start }
+  p: { type: parallel, branches: { a: { workflow: work }, b: { workflow: work }, c: { workflow: inner } } }
+  e: { type: end }
+edges: [{ from: s, to: p }, { from: p, to: e }]
+"#;
+
+const INNER: &str = r#"
+id: inner
+name: inner
+start: s
+nodes:
+  s: { type: start }
+  p: { type: parallel, branches: { d: { workflow: work }, e: { workflow: work } } }
+  e: { type: end }
+edges: [{ from: s, to: p }, { from: p, to: e }]
+"#;
+
+const WORK: &str = r#"
+id: work
+name: work
+start: s
+nodes: { s: { type: start }, w: { type: "custom:work" }, e: { type: end } }
+edges: [{ from: s, to: w }, { from: w, to: e }]
+"#;
+
+#[test]
+fn asks_no_branch_to_stop_because_the_others_were_refused() {
+    local(async {
+        let working: Rc<RefCell<Vec<AbortSignal>>> = Rc::default();
+        let signals = working.clone();
+        let work = Custom::new("custom:work", move |ctx| {
+            signals.borrow_mut().push(ctx.signal().clone());
+            std::future::pending()
+        });
+        let engine = Engine::with([FAN_OUT, INNER, WORK].map(workflow), |options| {
+            options.executors = Some(executors([work]));
+        });
+        let run_id = engine.open("fan-out").await;
+        let (orchestrator, id) = (engine.orchestrator.clone(), run_id.clone());
+        let outcome = Promise::spawn(async move { orchestrator.run(&id).await });
+        while working.borrow().len() < 4 {
+            settle().await;
+        }
+        let before = engine.types(&run_id).await;
+        engine.orchestrator.halt();
+        settle().await;
+        assert_eq!(*outcome.await.unwrap_err().code(), ErrorCode::RunState);
+        let asked: Vec<_> = working.borrow().iter().map(AbortSignal::reason).collect();
+        assert!(asked.iter().all(Option::is_none), "{asked:?}");
+        assert_eq!(engine.types(&run_id).await, before);
     });
 }
