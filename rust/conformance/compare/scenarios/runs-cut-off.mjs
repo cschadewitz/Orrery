@@ -138,10 +138,10 @@ export async function session({ start, cli, home, record }) {
     JSON.parse(await cli(["auth", "issue", "starter", "--preset", "client", "--runs-scope", "owned", "--json"]));
   const kept = await issue();
   const as = { as: kept.token };
-  /** Say yes until the run is over. */
-  const agreeing = async (runId) => {
-    for (const end = Date.now() + 60_000; Date.now() < end; await wait(20)) {
-      for (const input of await questions(runId)) await answer(input, must);
+  /** Say yes until the run is over, first to `together` questions that are asked at once. */
+  const agreeing = async (runId, together = 0) => {
+    for (const end = Date.now() + 60_000; Date.now() < end; together = 0, await wait(20)) {
+      for (const input of await questions(runId, together)) await answer(input, must);
       if (settled(await must("runs.get", { runId }, quiet))) return;
     }
   };
@@ -176,7 +176,7 @@ export async function session({ start, cli, home, record }) {
         while (!existsSync(waits)) await wait(20);
         unlinkSync(waits);
       }
-      await agreeing(runId);
+      await agreeing(runId, actions[0].together?.length);
       record("the answer to runs.resume", await resumed);
       await until("runs.get", { runId }, settled);
       await finish(runId, play);
