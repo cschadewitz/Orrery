@@ -58,6 +58,7 @@ const MINUTES = {
   "delegations-pooled": 2.5,
   "hooks-random": 2.5,
   "judge-agent": 2.5,
+  "judge-random": 2.5,
   permissions: 2.5,
   "permissions-random": 2.5,
   "wire-coordinator-link-issued": 2.5,
