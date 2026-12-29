@@ -94,6 +94,9 @@ export async function session({ start, attempt, workspace }) {
   const event = { version: 1, name: "run.finished", at, runId: "run-fixture", payload };
   const run = { id: "run-fixture", rootRunId: "run-fixture", workflowId: "wire-gate", workflowVersion: "1" };
   const fixture = { event, run };
+  // The hook for the daemon's own start is looked at once the daemon serves already.
+  const lookedAt = ({ deliveries }) => deliveries.length > 0 && deliveries.every(({ state }) => state !== "pending");
+  await daemon.until("hooks.deliveries.list", {}, lookedAt);
   const sockets = {};
   for (const name of ["owner", "configured", "viewer"]) {
     const headers = { authorization: `Bearer ${people[name].token}` };
