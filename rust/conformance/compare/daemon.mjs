@@ -47,11 +47,13 @@ export class NotRust extends Error {}
 
 /**
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
- * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet.
+ * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet,
+ * and how far the first of the consolidations made up for at a start is, once all of them were counted.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
 const BESIDE = new RegExp(
-  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit`,
+  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit|` +
+    "WARN {2}memory consolidation deferred requests to a later start",
 );
 
 /**
