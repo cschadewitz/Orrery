@@ -1,0 +1,158 @@
+/** The app's own daemon ends with the app, also when the app is killed: the real bundle, started by a real process. */
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const OWNER = fileURLToPath(new URL("./fixtures/daemon-owner.ts", import.meta.url));
+const BUILD_DAEMON = fileURLToPath(new URL("../scripts/build-daemon.js", import.meta.url));
+
+/** An ACP agent whose turn does not end; it says when that turn began. */
+const AGENT = `
+const { writeFileSync } = require("node:fs");
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (id === undefined || !method) return;
+  if (method === "session/prompt") return writeFileSync(process.argv[2], "");
+  const results = {
+    initialize: { protocolVersion: 1, agentCapabilities: {} },
+    "session/new": { sessionId: "stand-in" },
+  };
+  send({ id, result: results[method] ?? {} });
+});
+`;
+
+interface Said {
+  pid: number;
+  url?: string;
+  tokenFile?: string;
+}
+
+const pids: number[] = [];
+let dir: string;
+let entry: string;
+let turn: string;
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "orrery-owner-"));
+  entry = join(dir, "bundle", "orrery-daemon.mjs");
+  turn = join(dir, "turn-began");
+  await promisify(execFile)(process.execPath, [BUILD_DAEMON, "--outfile", entry]);
+  writeFileSync(join(dir, "agent.cjs"), AGENT);
+  writeFileSync(
+    join(dir, "slow.json"),
+    JSON.stringify({
+      id: "slow",
+      name: "Slow",
+      version: "1",
+      start: "start",
+      nodes: {
+        start: { type: "start" },
+        work: { type: "agent", role: "coder", agent: "stand-in", prompt: "work" },
+        end: { type: "end", outcome: "success" },
+      },
+      edges: [
+        { from: "start", to: "work" },
+        { from: "work", to: "end" },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(dir, "orrery.config.yaml"),
+    JSON.stringify({
+      version: 1,
+      workspace: { provider: "local", root: "." },
+      workflows: ["slow.json"],
+      agents: [{ id: "stand-in", command: process.execPath, args: [join(dir, "agent.cjs"), turn], roles: ["coder"] }],
+    }),
+  );
+}, 60_000);
+afterEach(() => {
+  for (const pid of pids.splice(0)) if (alive(pid)) process.kill(pid, "SIGKILL");
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+});
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Open "the app"; `spawned` is its daemon's process, `serving` the daemon once it answers. */
+function open() {
+  const app = spawn(process.execPath, ["--import", "tsx", OWNER, entry, dir], {
+    env: { ...process.env, HOME: dir },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  pids.push(app.pid!);
+  const lines = createInterface({ input: app.stdout })[Symbol.asyncIterator]();
+  const said = async () => {
+    const { value } = (await lines.next()) as { value?: string };
+    if (value === undefined) throw new Error("the app ended");
+    return JSON.parse(value) as Said;
+  };
+  const spawned = said().then(({ pid }) => (pids.push(pid), pid));
+  const serving = async () => {
+    await spawned;
+    const { pid, url, tokenFile } = await said();
+    const token = readFileSync(tokenFile!, "utf8").trim();
+    const call = async (method: string, params: object = {}) => {
+      const response = await fetch(`${url}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ kind: "request", id: 1, method, params }),
+      });
+      const { result, error } = (await response.json()) as { result: any; error?: unknown };
+      expect(error).toBeUndefined();
+      return result;
+    };
+    return { pid, token, tokenFile: tokenFile!, call };
+  };
+  return { crash: () => app.kill("SIGKILL"), spawned, serving };
+}
+
+// On Windows the bundle needs its native addons beside it, which this does not build.
+const posix = it.skipIf(process.platform === "win32");
+
+posix(
+  "a crashed app's daemon ends, and the app opened at once after it has the store and its run to itself",
+  async () => {
+    const crashed = open();
+    const first = await crashed.serving();
+    // It answers when the run is over, which here it never is.
+    void first.call("runs.start", { workflowId: "slow" }).catch(() => {});
+    await vi.waitFor(() => expect(existsSync(turn)).toBe(true), 20_000);
+    const [{ id: runId }] = (await first.call("runs.list")).runs;
+
+    crashed.crash();
+    // Not waiting for the first daemon: a person can open the app again at once.
+    const reopened = await open().serving();
+    expect(reopened.pid).not.toBe(first.pid);
+    await vi.waitFor(() => expect(alive(first.pid)).toBe(false), 20_000);
+
+    // The first daemon's end took neither the credential nor the second daemon with it.
+    expect(readFileSync(reopened.tokenFile, "utf8").trim()).toBe(reopened.token);
+    await reopened.call("runs.cancel", { runId });
+    expect((await reopened.call("runs.get", { runId })).run.status).toBe("cancelled");
+  },
+  90_000,
+);
+
+posix(
+  "a daemon whose app crashes while it starts ends without serving",
+  async () => {
+    const crashed = open();
+    const pid = await crashed.spawned;
+    crashed.crash();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), 20_000);
+    expect(existsSync(join(dir, "auth", "local-client.token"))).toBe(false);
+  },
+  60_000,
+);

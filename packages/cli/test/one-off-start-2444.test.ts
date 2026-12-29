@@ -275,6 +275,43 @@ describe("an approved one-off workflow", () => {
     }
   });
 
+  it("asks at its turn limit, across its branches and a restart, and ends when it is told to stop", async () => {
+    const dir = await configuration();
+    const w = await world(dir);
+    const { approver } = await owner(w);
+    // Two branches that each prompt their agent without end.
+    const loop = {
+      start: "start",
+      nodes: { start: { type: "start" }, work, end: { type: "end" } },
+      edges: [
+        { from: "start", to: "work" },
+        { from: "work", to: "end", when: "vars.area == 'never'" },
+        { from: "work", to: "work" },
+      ],
+    };
+    const graph = {
+      ...line({ both: { type: "parallel", branches: { a: { graph: loop }, b: { graph: loop } } } }),
+      inputSchema: GRAPH.inputSchema,
+    };
+    const answer = await w.start({ ...w.approved(approver, graph), turnLimit: { max: 3 } });
+    if (answer.state !== "started") throw new Error(JSON.stringify(answer));
+    const { runId } = answer;
+    await vi.waitFor(() => expect(w.driven).toHaveLength(1));
+    await Promise.all(w.driven);
+    const prompts = async () =>
+      (await readFile(join(dir, ".orrery-test-prompts.log"), "utf8")).match(/Tidy app/g)?.length;
+    expect((await w.orchestrator.getSummary(runId)).status).toBe("paused");
+    expect(await prompts()).toBe(3);
+
+    const later = await world(dir);
+    expect(await later.orchestrator.turnLimitState(runId)).toEqual({ max: 3, allowed: 3, used: 3, stopped: false });
+    const [asked] = await later.orchestrator.pendingInputs();
+    expect(asked).toMatchObject({ context: { turnLimit: { used: 3, allowed: 3, more: 3 } } });
+    await later.orchestrator.answer(asked!.id, "stop");
+    expect((await later.orchestrator.resume(runId)).run.status).toBe("cancelled");
+    expect(await prompts()).toBe(3);
+  });
+
   it("answers the same run when it is asked again", async () => {
     const w = await world(await configuration());
     const input = w.approved((await owner(w)).approver, QUICK);
