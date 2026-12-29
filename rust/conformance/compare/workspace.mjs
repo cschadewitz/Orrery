@@ -262,6 +262,22 @@ function backToTheTurn(before, event) {
 }
 
 /**
+ * How many of these files are the log of a run that was cancelled with its agent's question open and does not say
+ * that the step went back to the agent's turn. Neither daemon waits for that note, so one whose disk stands still
+ * for long enough ends the run without it.
+ */
+export function notesLost(files) {
+  const lost = (events) => {
+    if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
+    const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
+    const later = ({ type, payload }) =>
+      type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
+    return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
+  };
+  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
+}
+
+/**
  * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
  * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
  */
