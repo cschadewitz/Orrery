@@ -9,17 +9,26 @@
 //! meanwhile waits for the port to be given up.
 //!
 //! A CLI that runs this program as its child names the process to end with: its own launcher, or itself.
+//!
+//! The desktop app's own daemon ends the same way when the app is gone, crashed or not. The app asks
+//! for it with `ORRERY_STOP_WITH_OWNER=1` and holds the other end of this process's standard input, which
+//! it never writes to: the system closes that pipe with the app. A process id could be another program's
+//! by then. Without the variable standard input means nothing, so a terminal's or a server's daemon stays.
 
 use std::cell::{Cell, RefCell};
+use std::io::{ErrorKind, Read};
 use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_server::http::listen_tcp;
+use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep};
 
 const LOOK: Duration = Duration::from_millis(250);
 /// How long a daemon may take to close once its launcher is gone.
 const CLOSE: Duration = Duration::from_secs(20);
+/// What the app gives its daemon before it kills it (`stopTimeoutMs`): a reopened app is waiting for the runs.
+const OWNER_CLOSE: Duration = Duration::from_secs(5);
 /// Longer than `CLOSE`: the daemon before this one is then gone, or it is another program.
 const PORT: Duration = Duration::from_secs(25);
 
@@ -40,30 +49,62 @@ impl Default for LauncherWatchOptions {
     }
 }
 
-/// Ends this process with the process `launcher`. While it still starts, that is at once, as a
-/// SIGTERM would, so a start stopped meanwhile never serves. Once `serving`, it has time to close.
-#[derive(Clone)]
-pub struct LauncherWatch(Rc<Watch>);
-
-struct Watch {
-    launcher: i32,
-    options: LauncherWatchOptions,
+/// Ends this process once. While it still starts, that is at once, as a SIGTERM would, so a start stopped
+/// meanwhile never serves. Once `serving`, it has time to close.
+struct Ending {
+    within: Duration,
+    end: Rc<dyn Fn()>,
     close: RefCell<Option<Box<dyn FnOnce()>>>,
-    gone: Cell<bool>,
+    begun: Cell<bool>,
+}
+
+impl Ending {
+    fn new(within: Duration, end: Rc<dyn Fn()>) -> Rc<Self> {
+        Rc::new(Ending {
+            within,
+            end,
+            close: RefCell::default(),
+            begun: Cell::new(false),
+        })
+    }
+
+    fn begin(&self) {
+        if self.begun.replace(true) {
+            return;
+        }
+        let Some(close) = self.close.take() else {
+            return (self.end)();
+        };
+        let (within, end) = (self.within, self.end.clone());
+        tokio::task::spawn_local(async move {
+            sleep(within).await;
+            end();
+        });
+        close();
+    }
+
+    fn serving(&self, stop: impl FnOnce() + 'static) {
+        *self.close.borrow_mut() = Some(Box::new(stop));
+    }
+}
+
+/// Ends this process with the process `launcher`.
+#[derive(Clone)]
+pub struct LauncherWatch {
+    launcher: i32,
+    ending: Rc<Ending>,
 }
 
 impl LauncherWatch {
     pub fn new(launcher: i32, options: LauncherWatchOptions) -> Self {
-        let watch = LauncherWatch(Rc::new(Watch {
+        let watch = LauncherWatch {
             launcher,
-            options,
-            close: RefCell::default(),
-            gone: Cell::new(false),
-        }));
+            ending: Ending::new(options.close, options.end),
+        };
         let timer = watch.clone();
         tokio::task::spawn_local(async move {
-            while !timer.0.gone.get() {
-                sleep(timer.0.options.look).await;
+            while !timer.ending.begun.get() {
+                sleep(options.look).await;
                 timer.look();
             }
         });
@@ -72,25 +113,80 @@ impl LauncherWatch {
 
     /// Look now, for a step that must not begin once the launcher is gone.
     pub fn look(&self) {
-        let watch = &self.0;
-        if watch.gone.get() || orrery_sys::process::alive(watch.launcher) {
-            return;
+        if !self.ending.begun.get() && !orrery_sys::process::alive(self.launcher) {
+            self.ending.begin();
         }
-        watch.gone.set(true);
-        let Some(close) = watch.close.take() else {
-            return (watch.options.end)();
-        };
-        let (after, end) = (watch.options.close, watch.options.end.clone());
-        tokio::task::spawn_local(async move {
-            sleep(after).await;
-            end();
-        });
-        close();
     }
 
     /// From now on this process serves: close with `stop` once the launcher is gone.
     pub fn serving(&self, stop: impl FnOnce() + 'static) {
-        *self.0.close.borrow_mut() = Some(Box::new(stop));
+        self.ending.serving(stop);
+    }
+}
+
+/// Ends this process, in the same way, once `pipe` has ended.
+pub struct OwnerWatch(Rc<Ending>);
+
+impl OwnerWatch {
+    /// The desktop app's end of this process's standard input.
+    pub fn stdin() -> Self {
+        OwnerWatch::new(std::io::stdin(), OWNER_CLOSE, Rc::new(|| orrery_sys::process::exit(1)))
+    }
+
+    /// `close` is how long this process may take to close, `end` ends it when it has not.
+    fn new(pipe: impl Read + Send + 'static, close: Duration, end: Rc<dyn Fn()>) -> Self {
+        let ending = Ending::new(close, end);
+        let (told, ended) = oneshot::channel();
+        // Only a stream that is read reports its end, and a thread reads every kind of it on every system. The
+        // thread keeps no closed daemon running.
+        let reader = std::thread::Builder::new().name("owner".to_owned());
+        let reading = reader.spawn(move || {
+            read_to_end(pipe);
+            _ = told.send(());
+        });
+        // With no thread for it, the pipe is as good as ended: this daemon could not end with its owner.
+        drop(reading);
+        let watched = ending.clone();
+        tokio::task::spawn_local(async move {
+            _ = ended.await;
+            watched.begin();
+        });
+        OwnerWatch(ending)
+    }
+
+    /// From now on this process serves: close with `stop` once the pipe has ended.
+    pub fn serving(&self, stop: impl FnOnce() + 'static) {
+        self.0.serving(stop);
+    }
+}
+
+/// What this process ends with, as far as it was asked to.
+pub struct EndsWith {
+    pub launcher: Option<LauncherWatch>,
+    pub owner: Option<OwnerWatch>,
+}
+
+impl EndsWith {
+    /// From now on this process serves: close with `stop` once one of them is gone.
+    pub fn serving(&self, stop: impl Fn() + Clone + 'static) {
+        if let Some(launcher) = &self.launcher {
+            launcher.serving(stop.clone());
+        }
+        if let Some(owner) = &self.owner {
+            owner.serving(stop);
+        }
+    }
+}
+
+/// Read until `pipe` has ended or fails, and keep nothing of it.
+fn read_to_end(mut pipe: impl Read) {
+    let mut unread = [0; 512];
+    loop {
+        match pipe.read(&mut unread) {
+            Ok(0) => return,
+            Err(error) if error.kind() != ErrorKind::Interrupted => return,
+            _ => {}
+        }
     }
 }
 
@@ -128,6 +224,7 @@ async fn can_listen(host: &str, port: u16) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::io::Write as _;
     use std::process::{Child, Command};
 
     use orrery_testkit::{local, until};
@@ -189,6 +286,34 @@ mod tests {
             watch.look();
             watch.look();
             assert_eq!(ended.get(), 1);
+        });
+    }
+
+    #[test]
+    fn closes_a_serving_process_once_the_owners_pipe_ends_and_ends_it_when_that_takes_too_long() {
+        local(async {
+            let (pipe, mut owner) = std::io::pipe().unwrap();
+            let ((ended, end), (stopped, stop)) = (counter(), counter());
+            OwnerWatch::new(pipe, Duration::from_millis(50), end).serving(move || stop());
+            owner.write_all(b"not an end").unwrap();
+            sleep(Duration::from_millis(100)).await;
+            assert_eq!((stopped.get(), ended.get()), (0, 0));
+            drop(owner);
+            until(|| stopped.get() == 1).await;
+            assert_eq!(ended.get(), 0);
+            until(|| ended.get() == 1).await;
+            assert_eq!(stopped.get(), 1);
+        });
+    }
+
+    #[test]
+    fn ends_a_process_that_is_still_starting_at_once_when_its_owner_is_gone() {
+        local(async {
+            let (pipe, owner) = std::io::pipe().unwrap();
+            let (ended, end) = counter();
+            let _watch = OwnerWatch::new(pipe, Duration::from_secs(60), end);
+            drop(owner);
+            until(|| ended.get() == 1).await;
         });
     }
 

@@ -30,8 +30,9 @@ pub fn in_workspace(mut program: Command, workspace: &TempWorkspace) -> Command 
 
 pub struct Daemon {
     pub child: Child,
-    out: BufReader<ChildStdout>,
-    pub input: ChildStdin,
+    /// Both of these until whoever started it is gone.
+    out: Option<BufReader<ChildStdout>>,
+    pub input: Option<ChildStdin>,
     /// What it said up to the line about authentication, its last one before it waits.
     pub said: Vec<String>,
     /// Holds what it writes to standard error, outside its workspace.
@@ -45,26 +46,40 @@ impl Daemon {
     }
 
     pub fn start(program: &mut Command) -> Self {
-        let mut daemon = Daemon::spawned(program);
-        while !(daemon.said.last()).is_some_and(|line| line.starts_with(AUTHENTICATION)) {
-            daemon.says();
+        Daemon::spawned(program).answering()
+    }
+
+    /// This one, once it answers.
+    pub fn answering(mut self) -> Self {
+        while !(self.said.last()).is_some_and(|line| line.starts_with(AUTHENTICATION)) {
+            self.says();
         }
-        daemon
+        self
     }
 
     /// The program, which may not serve yet.
     pub fn spawned(program: &mut Command) -> Self {
         let errors = TempWorkspace::new();
         let log = File::create(errors.join("log")).unwrap();
-        let mut child = program
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(log)
-            .spawn()
-            .unwrap();
+        Daemon::logging_to(program, log.into(), errors)
+    }
+
+    /// The program, whose standard error nobody reads.
+    #[cfg(unix)]
+    pub fn unread(program: &mut Command) -> Self {
+        let (reader, log) = std::io::pipe().unwrap();
+        drop(reader);
+        let errors = TempWorkspace::new();
+        errors.write("log", "");
+        Daemon::logging_to(program, log.into(), errors)
+    }
+
+    fn logging_to(program: &mut Command, log: Stdio, errors: TempWorkspace) -> Self {
+        program.stderr(log);
+        let mut child = program.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         Daemon {
-            out: BufReader::new(child.stdout.take().unwrap()),
-            input: child.stdin.take().unwrap(),
+            out: Some(BufReader::new(child.stdout.take().unwrap())),
+            input: child.stdin.take(),
             child,
             said: Vec::new(),
             errors,
@@ -74,11 +89,17 @@ impl Daemon {
     /// Its next line.
     pub fn says(&mut self) -> &str {
         let mut line = String::new();
-        if self.out.read_line(&mut line).unwrap() == 0 {
+        if self.out.as_mut().unwrap().read_line(&mut line).unwrap() == 0 {
             panic!("the daemon ended: {:?}: {}", self.said, self.logged());
         }
         self.said.push(line.trim_end().to_owned());
         self.said.last().unwrap()
+    }
+
+    /// Close what whoever started it holds: the system does that when the desktop app crashes.
+    pub fn abandon(&mut self) {
+        self.input = None;
+        self.out = None;
     }
 
     /// `127.0.0.1:<port>`, from the line that says where it listens.
@@ -145,7 +166,9 @@ impl Daemon {
     /// Wait until it has ended, and give how with all it wrote.
     pub fn ended(mut self) -> (std::process::ExitStatus, String) {
         let mut said = self.said.join("\n") + "\n";
-        self.out.read_to_string(&mut said).unwrap();
+        if let Some(out) = &mut self.out {
+            out.read_to_string(&mut said).unwrap();
+        }
         let status = self.child.wait().unwrap();
         (status, said + &self.logged())
     }

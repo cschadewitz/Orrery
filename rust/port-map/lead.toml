@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon
 [[source]]
 ts = "packages/cli/src/commands/index.ts"
 state = "ported"
-blob = "f204fa4ca0afac5841812aa705b4f84252818987"
+blob = "5a0cb28ada370f59fac953f254d80894601c75a5"
 rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
 note = "The command serve. The other commands stay TypeScript."
 
@@ -62,7 +62,7 @@ rust = ["rust/crates/orrery-daemon/src/first_run_recovery.rs"]
 [[source]]
 ts = "packages/cli/src/launcher-watch.ts"
 state = "ported"
-blob = "35e024a6e75a386d45b83571df4591f764691117"
+blob = "53b9e4223a122ee54ea482bd387d24283e002f30"
 rust = ["rust/crates/orrery-daemon/src/launcher_watch.rs"]
 
 [[source]]
@@ -181,4 +181,3 @@ state = "ported"
 blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
 rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
 note = "The daemon's side only: the supervisor's own cases stay with the app."
-
