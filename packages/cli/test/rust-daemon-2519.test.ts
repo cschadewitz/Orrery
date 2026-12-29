@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, serveWithInstalledPluginRelease } from "../src/commands/index.js";
+import { STOP_WITH_LAUNCHER_ENV } from "../src/launcher-watch.js";
 import { main as run } from "../src/main.js";
 import {
   DAEMON_BIN_ENV,
@@ -258,6 +259,37 @@ describe("the serve command called as a function", () => {
       expect(err).toEqual(["line \u2028 one"]);
     },
   );
+
+  it.skipIf(process.platform === "win32")("ends the Rust daemon with a launcher that asks for that", async () => {
+    for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+    for (const platform of [process.platform, "win32"] as const) {
+      const launcher = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+      vi.stubEnv(STOP_WITH_LAUNCHER_ENV, "1");
+      const { ppid, platform: here } = process;
+      Object.defineProperty(process, "ppid", { value: launcher.pid });
+      Object.defineProperty(process, "platform", { value: platform });
+      const out: string[] = [];
+      const print = (line: string) => void out.push(line);
+      try {
+        const done = commands.serve!.run({ cwd: dir, flags: {}, positionals: [], out: print, err: () => {} });
+        await vi.waitFor(() => expect(out).toHaveLength(1), 10_000);
+        const started = JSON.parse(out[0]!) as Started;
+        // It waits for the port of the daemon before it, and no program started from here inherits the request.
+        expect(started.launcher).toBe("1");
+        expect(process.env[STOP_WITH_LAUNCHER_ENV]).toBeUndefined();
+        // Windows has no signal that leaves it time to close, so the daemon looks after the launcher itself.
+        expect(started.host).toMatchObject({ endsWith: platform === "win32" ? launcher.pid : process.pid });
+        launcher.kill("SIGKILL");
+        if (platform === "win32") process.kill(started.pid, "SIGTERM");
+        expect(await done).toBe(7);
+        expect(out[1]).toBe("last words");
+      } finally {
+        launcher.kill("SIGKILL");
+        Object.defineProperty(process, "ppid", { value: ppid });
+        Object.defineProperty(process, "platform", { value: here });
+      }
+    }
+  });
 
   it.skipIf(process.platform === "win32")(
     "gives an installed plugin release to the Rust daemon over standard input only",
