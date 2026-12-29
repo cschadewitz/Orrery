@@ -1112,14 +1112,14 @@ mod an_empty_lock_directory {
     }
 
     #[tokio::test]
-    async fn left_by_this_builds_ended_process_is_taken_over_and_nothing_of_it_stays() {
+    async fn left_by_this_or_the_preceding_builds_ended_process_is_taken_over_and_nothing_of_it_stays() {
         // On macOS the mark of root's directory would be one that an older release can make.
         if !cfg!(target_os = "linux") && process::geteuid() == Some(0) {
             return;
         }
         // On macOS the builds before this one left 0500, which a rename there cannot replace: it is filled in place.
-        let left = [UNFILLED, 0o500];
-        for mode in left.into_iter().take(if cfg!(target_os = "macos") { 2 } else { 1 }) {
+        let preceding = (!cfg!(target_os = "linux")).then_some(0o500);
+        for mode in [UNFILLED].into_iter().chain(preceding) {
             let dir = lock_in(mode);
             claimed(&dir, &holder(DEAD_PID, &os::hostname()));
             dir.taken(&here(), &wait(40)).await;
