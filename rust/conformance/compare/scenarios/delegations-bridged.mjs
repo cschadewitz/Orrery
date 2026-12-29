@@ -212,6 +212,7 @@ async function group({ giver, taker, ends, record, near, agents }, what) {
   const spawned = soFar.find(({ type, payload }) => type === "child.spawned" && payload.branch === "far");
   const branch = { runId: spawned.payload.childRunId };
   sides[1].runId = (await ends.given(branch.runId))[0].id;
+  await settled("eve at both ends");
   const answers = [];
   /** Lets the branch of `name` begin. */
   const lets = async (name) => {
