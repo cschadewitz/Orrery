@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 48197 of 296478 lines.
+# 48200 of 296508 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -12,7 +12,7 @@ packages/agents/src/ask-agent/errors.ts
 packages/agents/src/ask-agent/eval-judge.ts  (all 95 lines)
 packages/agents/src/capability-use.ts
     TRUSTED_EXECUTABLE_POLICY  142
-packages/agents/src/claude-sdk-adapter.ts  (all 547 lines)
+packages/agents/src/claude-sdk-adapter.ts  (all 550 lines)
 packages/agents/src/codex-app-server.ts
     codexAccountKind  189-191
 packages/agents/src/codex-exec-gate-policy.ts  (all 117 lines)
@@ -962,7 +962,7 @@ packages/store/src/feedback-binding-store.ts
     newFeedbackBindingId  55-57
     InMemoryFeedbackBindingStore  193-222
 packages/store/src/file-lock.ts
-    parseLockHolder  796-804
+    parseLockHolder  799-807
 packages/store/src/hook-journal.ts
     HookDeliveryStateSchema  83
     InMemoryHookJournal  767-796

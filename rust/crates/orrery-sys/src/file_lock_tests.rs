@@ -1117,9 +1117,14 @@ mod an_empty_lock_directory {
         if !cfg!(target_os = "linux") && process::geteuid() == Some(0) {
             return;
         }
-        let dir = lock_in(UNFILLED);
-        claimed(&dir, &holder(DEAD_PID, &os::hostname()));
-        dir.taken(&here(), &wait(40)).await;
+        // On macOS the builds before this one left 0500, which a rename there cannot replace: it is filled in place.
+        let left = [UNFILLED, 0o500];
+        for mode in left.into_iter().take(if cfg!(target_os = "macos") { 2 } else { 1 }) {
+            let dir = lock_in(mode);
+            claimed(&dir, &holder(DEAD_PID, &os::hostname()));
+            dir.taken(&here(), &wait(40)).await;
+            dir.taken(&here(), &wait(40)).await;
+        }
     }
 
     #[tokio::test]
