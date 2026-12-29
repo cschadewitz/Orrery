@@ -223,6 +223,14 @@ rust = "passing"
 rust_passed = 1
 
 [[suite]]
+file = "packages/app/test/native-mac/packaged-app.spec.ts"
+how = "browser"
+project = "mac-native"
+needs = "the installed Mac app"
+node = 1
+rust = "untried"
+
+[[suite]]
 file = "packages/app/test/notifications.test.ts"
 how = "inside"
 node = 9
