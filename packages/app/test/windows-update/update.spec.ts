@@ -57,6 +57,8 @@ const FROM = required("ORRERY_UPDATE_FROM");
 const TO = required("ORRERY_UPDATE_TO");
 const MODES = ["manual", "automatic-idle", "automatic-close", "handoff", "handoff-refused"] as const;
 const MODE = MODES.find((mode) => mode === process.env.ORRERY_UPDATE_MODE) ?? "manual";
+/** The workflow's lane. Its hosted ARM64 runner needs 7 to 8 minutes for an install, x64 less than one. */
+const ARM64 = process.env.ARCH === "arm64";
 const TOKEN_FILES = {
   internal: required("ORRERY_UPDATE_TOKEN_INTERNAL"),
   preview: required("ORRERY_UPDATE_TOKEN_PREVIEW"),
@@ -236,7 +238,7 @@ if (MODE === "manual")
   test("an internal token is offered the next version, downloads it and installs it", async () => {
     // Each step has its own bound, so a hang names the step; the feed's request log is in the
     // workflow output.
-    test.setTimeout(1_800_000);
+    test.setTimeout(ARM64 ? 1_800_000 : 1_200_000);
     const launched = await launch("internal");
     const { child, page } = launched;
     let quit = false;
@@ -278,9 +280,12 @@ if (MODE === "manual")
         void installerProcesses().then((lines) => process.stdout.write(`[installer] ${lines || "none"}\n`));
       }, 60_000);
       try {
-        // The hosted ARM64 runner needs 7 to 8 minutes for this, x64 less than one.
         await expect
-          .poll(installedVersion, { timeout: 900_000, intervals: [5_000], message: `Windows reports ${TO} installed` })
+          .poll(installedVersion, {
+            timeout: ARM64 ? 900_000 : 480_000,
+            intervals: [5_000],
+            message: `Windows reports ${TO} installed`,
+          })
           .toBe(TO);
       } finally {
         clearInterval(watch);
