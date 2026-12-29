@@ -1,5 +1,5 @@
 /** One daemon under comparison: started, asked, and everything it answered written down. */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { request as requestTls } from "node:https";
@@ -365,6 +365,23 @@ function inTurn(method, answer) {
   };
 }
 
+/** Every process that `pid` started, and those that they started. */
+function descendants(pid) {
+  const { stdout } = spawnSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8" });
+  const all = stdout.split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = [pid];
+  for (const parent of found) found.push(...all.filter(([, its]) => its === parent).map(([child]) => child));
+  return found.slice(1);
+}
+
+function tell(pid, signal) {
+  try {
+    process.kill(pid, signal);
+  } catch {
+    // It has ended, by itself or because another one did.
+  }
+}
+
 /** A daemon that serves, as an object whose calls are recorded. */
 function connect(options) {
   const { child, output, exited, kill, impl, typescript, workspace, home, transcript, revocations } = options;
@@ -482,12 +499,15 @@ function connect(options) {
       }
     },
     socket: (step, options) => openSocket(step, options),
-    async stop(signal = "SIGTERM") {
+    /** `everyone` is as systemd stops a service: its first process is told, and in the same moment all others. */
+    async stop(signal = "SIGTERM", { everyone = false } = {}) {
       if (signal === "SIGTERM") {
         const held = await letGo(workspace);
         if (held.length > 0) record("runs that rest and are held", held);
       }
+      const others = everyone ? descendants(child.pid) : [];
       kill(child, signal);
+      for (const pid of others) tell(pid, signal);
       const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;
       clearTimeout(timer);
