@@ -10,7 +10,7 @@ Which of it runs on a pull request is in `.github/workflows/rust-daemon.yml`.
 | Formatting, layers, port map, vectors, types | yes | the same files | the same files |
 | `compare.mjs` | every scenario | without those that need a shell | every scenario |
 | Suites with `how = "process"` | against the ledger | beside the TypeScript daemon | beside the TypeScript daemon |
-| Suites with `how = "browser"` | against the ledger | `admission-intents`, `revision-workflow`, `layout` | `admission-intents`, `revision-workflow` |
+| Suites with `how = "browser"` | against the ledger | `admission-intents`, `revision-workflow`, `layout` | `admission-intents`, `revision-workflow`, `packaged-app` |
 | `mixed.mjs` | yes | no | by hand |
 | The real Claude Code and Codex | their tests, their suites and `compare.mjs` | Claude Code, as npm installs it: `--test claude` | no |
 | arm64 | type checking only | type checking only | yes, GitHub's `macos-15` is arm64 |
@@ -35,7 +35,8 @@ twice the time, and a test that the TypeScript daemon fails by chance is then no
   the Rust daemon, once that program really runs.
 - **A TypeScript daemon where the Rust one was asked for** is found in `/proc` on Linux, over SSH too. The
   others have no `/proc`: `serve-witness.mjs` notes a command line that listens on a port itself. It sees
-  only what the test processes start, so not a daemon behind SSH.
+  only what the test processes start, so not a daemon behind SSH, nor that of the packaged Mac app, which gets
+  nothing else of the job's environment. `packaged-app.spec.ts` looks at that daemon's command line itself.
 
 ## Stopping a daemon on Windows
 
@@ -58,6 +59,8 @@ stop it and find everything again:
   (`packages/cli/test/rust-daemon-2519.test.ts`).
 - **Quitting the app and opening it again**: `admission-intents.spec.ts` (the intent is sealed with the system's
   own key store, and the request is admitted once) and `revision-workflow.spec.ts`, both with the built app.
+  On macOS also `packaged-app.spec.ts`, with the app installed from its DMG and the Rust daemon in it: it is opened
+  six times, once as Finder does it, and nothing of it may still run after each quit.
 - **Stopping the daemon and starting it again** on the same store, with the same credentials: `layout.spec.ts`
   while it fills its workspace, the scenario `runs-stopped`, and `phones-handover` and `plugins-handover`,
   where every second daemon is the Rust one and the others are TypeScript.

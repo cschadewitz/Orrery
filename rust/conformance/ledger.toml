@@ -221,6 +221,13 @@ needs = "SWEEP_OUT and the demo seed"
 rust = "untried"
 
 [[suite]]
+file = "packages/app/test/native-mac/packaged-app.spec.ts"
+how = "browser"
+project = "mac-native"
+needs = "the installed Mac app"
+rust = "untried"
+
+[[suite]]
 file = "packages/app/test/notifications.test.ts"
 how = "inside"
 node = 9

@@ -22,7 +22,8 @@ also need `pnpm run build`, for the server bundle the machines get. The suites o
 (`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
 `packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
 unpacked and not installed. If that account did not install `node_modules`, set
-`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. The suite of the app for macOS
+(`needs = "the installed Mac app"`) needs it in Applications: `packages/app/test/native-mac/README.md`. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
