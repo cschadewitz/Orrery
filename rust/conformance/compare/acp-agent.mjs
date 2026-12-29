@@ -464,10 +464,10 @@ const TURNS = {
     await come("second");
     return { result: { stopReason: "end_turn" } };
   },
-  async "stops-on-go"() {
-    await say("Until you say stop and go.");
+  async "stops-on-word"() {
+    await say("Until you say stop and one word more.");
     await new Promise((resolve) => (cancelled = resolve));
-    await come("go");
+    await come("word");
     return { result: { stopReason: "cancelled" } };
   },
   async "stops-never"() {

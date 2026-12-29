@@ -1,11 +1,12 @@
 /**
  * A daemon that stands still in the middle of its work, as in a container or a machine that somebody pauses. The first
- * time for longer than a turn, a cancel, a hook and a command have, while the answers of all of them come in; then for
- * longer than its leases and its sessions are good for without a sign of life. What it goes on with, and what it gives
+ * time for longer than a turn, a cancel, a hook and a command have, while other answers come in; then for longer than
+ * its leases and its sessions are good for without a sign of life. What it goes on with, and what it gives
  * up, is compared: whichever of two daemons a person has, a pause should cost the same.
  *
- * Where a cancelled turn ends during the pause and its grace does too, both are there at once, and which of them the
- * TypeScript looks at first is chance. So one agent has a longer grace, and one never answers.
+ * Where an answer comes in during the pause and its time is up too, both are there at once, and which of them the
+ * TypeScript looks at first is chance, on a Mac at least. So what has a short limit is answered only after the pause,
+ * and what is answered in it has a long one.
  */
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ export function prepare(workspace, home) {
   prepareAgents(workspace, [
     "ends-on-go",
     "ends-on-second",
-    { id: "stops-on-go", cancelGraceMs: LONG_S * 1_000 },
+    { id: "stops-on-word", cancelGraceMs: LONG_S * 1_000 },
     { id: "stops-never", cancelGraceMs: LIMIT_S * 1_000 },
     { id: "claude", type: "acp", driver: "claude-agent-sdk", command: claude, args: undefined },
   ]);
@@ -96,11 +97,11 @@ export function session(opened) {
 
     const runs = {};
     for (const { id } of first(workspace, home)) runs[id] = await begin(id);
-    runs.cancelled = await begin("acp-stops-on-go");
+    runs.cancelled = await begin("acp-stops-on-word");
     runs.wedged = await begin("acp-stops-never");
     await Promise.all([
       talking(runs["a-turn"], "ends-on-go"),
-      talking(runs.cancelled, "stops-on-go"),
+      talking(runs.cancelled, "stops-on-word"),
       talking(runs.wedged, "stops-never"),
     ]);
     const { id: requestId } = await question(runs["a-question"]);
@@ -109,10 +110,12 @@ export function session(opened) {
     for (const runId of [runs.cancelled, runs.wedged]) await daemon.call("runs.cancel", { runId, reason: "Enough." });
     await wait(300);
     await paused(LIMIT_S + 1, () => {
-      writeFileSync(go(workspace, "go"), "");
-      for (const answer of waiting) says({ decision: "continue" })(answer);
+      writeFileSync(go(workspace, "word"), "");
       return daemon.call("inputs.answer", { requestId, optionId: "approve" }, { patienceMs: 60_000 });
     });
+    await wait(1_000);
+    writeFileSync(go(workspace, "go"), "");
+    for (const answer of waiting) says({ decision: "continue" })(answer);
     for (const runId of Object.values(runs)) await story(runId);
     web.tell("everything");
 
