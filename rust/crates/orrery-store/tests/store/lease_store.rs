@@ -178,6 +178,27 @@ mod keeping {
         }
     }
 
+    /// The keeper's timers stand still while a Mac sleeps, and the clock on the wall goes on.
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_lease_that_ran_out_while_the_mac_slept_is_lost_right_after_it_wakes() {
+        let clock = FakeClock::new();
+        let store = Rc::new(InMemoryLeaseStore::new(Rc::new(clock.clone())));
+        let lease = store.acquire(req("orc_a")).await.unwrap();
+        let (options, lost) = counting_losses(20_000);
+        let held = keep_lease(store, lease, options);
+        advance(1).await;
+
+        clock.advance(59_999);
+        advance(1_500).await;
+        assert!(held.held());
+
+        clock.advance(1);
+        advance(1_000).await;
+        assert_eq!(lost.get(), 1);
+        assert!(!held.held());
+    }
+
     #[tokio::test(flavor = "local", start_paused = true)]
     async fn heartbeats_until_release_and_says_so_when_the_lease_is_taken_away() {
         let store = Rc::new(InMemoryLeaseStore::new(Rc::new(TimerClock(Instant::now()))));
