@@ -39,6 +39,7 @@ const MINUTES = {
   "phone-alerts": 6.5,
   "ssh-hosts": 6.5,
   claude: 5,
+  "claude-stood-still": 4.5,
   "judge-agent-claude": 4.5,
   "judge-setup": 4.5,
   "damaged-store": 3.5,
