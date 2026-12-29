@@ -17,6 +17,11 @@ mod tokens;
 
 use engine::Engine;
 
+const BACKSLASH: u32 = '\\' as u32;
+const U: u32 = 'u' as u32;
+const BRACE: u32 = '{' as u32;
+const PLUS: u32 = '+' as u32;
+
 /// A compiled pattern. There is no `lastIndex`: `test` and `exec` always start where they are told.
 #[derive(Clone)]
 pub struct RegExp {
@@ -106,7 +111,11 @@ impl RegExp {
         let invalid =
             |reason: &str| SyntaxError::new(format!("Invalid regular expression: /{pattern}/{flags}: {reason}"));
         let unicode = seen.contains(['u', 'v']);
-        let elements = tokens::clamped(elements(pattern, unicode), seen.contains('v'));
+        let nested = seen.contains('v');
+        let elements = tokens::clamped(elements(pattern, unicode, nested), nested);
+        if unicode && signs_an_escape(&elements) {
+            return Err(invalid("Invalid Unicode escape"));
+        }
         let engine = Engine::new(&elements, &seen).map_err(|error| invalid(reason(pattern, &error.text)))?;
         let mut apart = None;
         if seen.contains('i') && !unicode {
@@ -116,6 +125,9 @@ impl RegExp {
         }
         if repeats_an_assertion(pattern) {
             return Err(invalid("Nothing to repeat"));
+        }
+        if !unicode && tokens::refers_in_a_class(&elements) {
+            return Err(invalid("Invalid escape"));
         }
         let mut sorted: Vec<char> = seen.chars().collect();
         sorted.sort_unstable();
@@ -382,50 +394,86 @@ fn expand(replacement: &str, text: &str, found: &RegExpMatch) -> String {
 }
 
 /// What JavaScript reads a pattern as: code points with the `u` or `v` flag, else UTF-16 units.
-fn elements(pattern: &str, unicode: bool) -> Vec<u32> {
+fn elements(pattern: &str, unicode: bool, nested: bool) -> Vec<u32> {
     let units = string::units(pattern);
     if unicode {
-        return char::decode_utf16(units)
+        let points = char::decode_utf16(units)
             .map(|char| char.map_or_else(|half| half.unpaired_surrogate().into(), u32::from))
             .collect();
+        return halves_apart(&tokens::plainly_named(points, nested));
     }
-    // Two escapes the engine reads as whole characters though the flag is not there: half of a character
-    // joins the half that follows it, and `\u{61}`, which is the letter u and then `{61}`, is an `a`.
+    let units = tokens::plainly_named(units.into_iter().map(u32::from).collect(), nested);
+    // Three escapes the engine reads as whole characters though the flag is not there: half of a character
+    // joins the half that follows it, and `\u{61}` and `\u+061`, which are the letter u and then `{61}` or
+    // `+061`, are an `a`.
     let mut elements = Vec::with_capacity(units.len());
     let mut rest = units.as_slice();
     while let [first, after @ ..] = rest {
-        let escape = (*first == u16::from(b'\\')).then_some(after);
+        let escape = (*first == BACKSLASH).then_some(after);
         if let Some([next, ..]) = escape {
             if let Some(half) = escaped_half(after) {
                 elements.push(half);
                 rest = &after[5..];
                 continue;
             }
-            if !after.starts_with(&[u16::from(b'u'), u16::from(b'{')]) {
-                elements.push(u32::from(*first));
+            if !matches!(after, [U, BRACE | PLUS, ..]) {
+                elements.push(*first);
             }
-            elements.push(u32::from(*next));
+            elements.push(*next);
             rest = &after[1..];
             continue;
         }
-        elements.push(u32::from(*first));
+        elements.push(*first);
         rest = after;
     }
     elements
 }
 
-/// The half of a character that `ud83d`, the rest of an escape, stands for.
-fn escaped_half(escape: &[u16]) -> Option<u32> {
-    let [u, digits @ ..] = escape.get(..5)? else {
-        return None;
-    };
-    if *u != u16::from(b'u') {
-        return None;
+/// The pattern, for the `u` or `v` flag, with the first half of a character itself in place of its escape
+/// where another `\u` follows that is not the second half: the engine loses that one's `\u`.
+fn halves_apart(pattern: &[u32]) -> Vec<u32> {
+    let mut apart = Vec::with_capacity(pattern.len());
+    let mut rest = pattern;
+    while let [first, after @ ..] = rest {
+        if *first != BACKSLASH {
+            apart.push(*first);
+            rest = after;
+            continue;
+        }
+        let half = escaped_half(after).filter(|half| *half < 0xdc00);
+        if let (Some(half), Some([BACKSLASH, next @ ..])) = (half, after.get(5..))
+            && next.first() == Some(&U)
+            && escaped_half(next).is_none_or(|next| next < 0xdc00)
+        {
+            apart.push(half);
+            rest = &after[5..];
+            continue;
+        }
+        let (escape, after) = rest.split_at(rest.len().min(2));
+        apart.extend(escape);
+        rest = after;
     }
-    let half = digits.iter().try_fold(0, |value, digit| {
-        Some(value * 16 + char::from_u32(u32::from(*digit))?.to_digit(16)?)
-    })?;
-    (0xd800..0xe000).contains(&half).then_some(half)
+    apart
+}
+
+/// The half of a character that `ud83d`, the rest of an escape, stands for.
+fn escaped_half(escape: &[u32]) -> Option<u32> {
+    tokens::unit(escape).filter(|unit| (0xd800..0xe000).contains(unit))
+}
+
+/// Whether the number of a `\u` escape has a sign, which the engine lets pass and JavaScript refuses with the
+/// `u` or `v` flag.
+fn signs_an_escape(mut pattern: &[u32]) -> bool {
+    while let [first, after @ ..] = pattern {
+        pattern = after;
+        if *first == BACKSLASH {
+            if matches!(after, [U, PLUS, ..] | [U, BRACE, PLUS, ..]) {
+                return true;
+            }
+            pattern = after.get(1..).unwrap_or_default();
+        }
+    }
+    false
 }
 
 /// Whether the pattern may hold an escape such as `\ud83d`.
@@ -565,9 +613,18 @@ mod tests {
             ("(?<1>x)", "Invalid capture group name"),
             ("[b-a]", "Range out of order in character class"),
             ("(?a)", "Invalid group"),
+            (r"(?<a>x)[\k<a>]", "Invalid escape"),
+            (r"[\k](?<a>x)", "Invalid escape"),
         ] {
             let error = RegExp::new(pattern, "").unwrap_err().message;
             assert_eq!(error, format!("Invalid regular expression: /{pattern}/: {reason}"));
+        }
+        for pattern in [r"\ud83d\u", r"\ud83d\u_", r"\ud83d\u07"] {
+            let error = RegExp::new(pattern, "u").unwrap_err().message;
+            assert_eq!(
+                error,
+                format!("Invalid regular expression: /{pattern}/u: Invalid Unicode escape")
+            );
         }
         assert_eq!(
             RegExp::new("a", "gg").unwrap_err().message,
@@ -596,6 +653,15 @@ mod tests {
             (&half, "u", "😀", false),
             (&half, "u", &half, true),
             (&half, "", &half, true),
+            // The escape of half a character, and one after it that is not its other half.
+            (r"^\ud83d\ude00$", "u", "😀", true),
+            (r"^\ud83d\u0041$", "u", &format!("{half}A"), true),
+            (r"^\ud83d\u0041$", "u", &format!("{half}0041"), false),
+            (r"^\ud83d\u{1f600}{2}$", "u", &format!("{half}😀😀"), true),
+            (r"^\ud83d\ud83d\ude00$", "u", &format!("{half}😀"), true),
+            (r"^\\ud83d\u0041$", "u", r"\ud83dA", true),
+            (r"[\k](k)", "", "kk", true),
+            (r"[(?<a>.)\k]+$", "", "<k", true),
         ] {
             assert_eq!(
                 RegExp::new(pattern, flags).unwrap().test(text),
