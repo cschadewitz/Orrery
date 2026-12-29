@@ -13,10 +13,11 @@ export const env = hookedEnv;
 const NODE = 'const { getBuiltinModule: of } = process, { spawn } = of("node:child_process"), fs = of("node:fs");\n';
 /** A script that hears the whole event, and then does `text`. */
 const hears = (text = "") => `${NODE}process.stdin.on("end", () => {\n${text}\n}).resume();\n`;
-const says = (answer, then = "") =>
-  hears(
-    `process.stdout.write(${JSON.stringify(typeof answer === "string" ? answer : JSON.stringify(answer))});${then}`,
-  );
+/** One that says `answer`, whose bytes stand in it as base64, so that nothing of them is read as code. */
+const says = (answer, then = "") => {
+  const bytes = Buffer.from(typeof answer === "string" ? answer : JSON.stringify(answer)).toString("base64");
+  return hears(`process.stdout.write(Buffer.from("${bytes}", "base64"));${then}`);
+};
 /** Leaves a process that lives for a minute. */
 const leaves = (options) =>
   `spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], ${JSON.stringify(options)}).unref();`;

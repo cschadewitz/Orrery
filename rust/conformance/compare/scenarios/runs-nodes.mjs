@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { letGo, rests } from "../stores.mjs";
 
 const yaml = createRequire(new URL("../../../../packages/cli/package.json", import.meta.url))("yaml");
 
@@ -97,8 +98,6 @@ export function choose(id, cases, after, more) {
 
 export const hello = ({ call }) => call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
 
-const RESTS = ["run.paused", "run.completed", "run.failed", "run.cancelled"];
-
 /**
  * Wait until the events of a run are as `done` wants them. Only a run whose events never are is recorded here: an
  * answer given while events are being added may count one more than it shows.
@@ -114,8 +113,11 @@ export async function seen({ call, record }, runId, done, timeoutMs = 180_000) {
 }
 
 /** Wait until nothing drives a run any more: it ended, or it waits for a person. */
-export const rest = (daemon, runId, timeoutMs) =>
-  seen(daemon, runId, (events) => RESTS.includes(events.at(-1)?.type), timeoutMs);
+export async function rest(daemon, runId, timeoutMs) {
+  await seen(daemon, runId, rests, timeoutMs);
+  const held = await letGo(daemon.workspace, runId);
+  if (held.length > 0) daemon.record("a run that rests and is held", held);
+}
 
 /**
  * Ask for something new to run. Every few seconds the daemon itself holds the list of admissions, for longer than it

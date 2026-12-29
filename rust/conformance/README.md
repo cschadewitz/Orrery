@@ -19,11 +19,14 @@ A suite whose tests need something no machine here has (`needs`, such as a paid 
 unless you name it. On Windows and macOS add `--beside`: the ledger's numbers are Linux's, so each suite runs with
 both daemons there ([`systems.md`](systems.md)). So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
 also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
-(`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
-`packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
+(`needs = "the installed app"`) need that package, built with `--rust-daemon`
+(`node packages/app/scripts/build-daemon.js --rust-daemon <program>` for its `build:daemon`), and an account that is
+not root: `packages/app/test/native-linux/README.md` has the rest, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
 unpacked and not installed. If that account did not install `node_modules`, set
-`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. The suite of the app for macOS
-(`needs = "the installed Mac app"`) needs it in Applications: `packages/app/test/native-mac/README.md`. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again, and let it write to `test-results`.
+`visual-sweep.spec.ts`, every screen of that app, also wants the demo's data (`node tools/demo-seed/build.mjs`) and a
+folder for its pictures (`SWEEP_OUT`). The suite of the app for macOS (`needs = "the installed Mac app"`) wants it in
+Applications, built the same way: `packages/app/test/native-mac/README.md`. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the

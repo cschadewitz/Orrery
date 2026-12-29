@@ -246,6 +246,10 @@ const HAVE = {
   "the installed Mac app": installedMacApp,
   "the installed app and a newer package": () =>
     installedApp() && Boolean(process.env.ORRERY_NATIVE_CURRENT_DEB && process.env.ORRERY_NATIVE_NEXT_DEB),
+  "the installed app, SWEEP_OUT and the demo seed": () =>
+    installedApp() &&
+    Boolean(process.env.SWEEP_OUT) &&
+    existsSync(process.env.SWEEP_SEED ?? join(ROOT, "tools/demo-seed/dist/orrery-demo-seed/seed.mjs")),
 };
 const has = (need) => {
   if (typeof HAVE[need] === "function") HAVE[need] = HAVE[need]();
