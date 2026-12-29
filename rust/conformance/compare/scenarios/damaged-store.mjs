@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { holdLog } from "../stores.mjs";
+import { holdLog, rests } from "../stores.mjs";
 import { copy } from "../workspace.mjs";
 import { prepare as prepareWork } from "./work.mjs";
 
@@ -99,18 +99,23 @@ function plain(value, open) {
 }
 
 const over = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
+const still = ({ run }) => over({ run }) || ["waiting", "blocked"].includes(run.status);
+
 /**
- * Whether a run is over, or waits. The number of its last event is read before its state, so the answer that first
- * says so may be one short: it is asked for until two answers in a row have the same.
+ * What a client reads of a run that has ended or waits. Its state says so a moment before the last line of its log is
+ * written, so that line is waited for first. A damaged log may never have it, or not be readable.
  */
-const still = () => {
-  let before;
-  return ({ run, lastSeq }) => {
-    const same = lastSeq === before;
-    before = lastSeq;
-    return same && (over({ run }) || ["waiting", "blocked"].includes(run.status));
-  };
-};
+async function standing({ call, until }, runId) {
+  const quiet = { quiet: true };
+  for (const end = Date.now() + 3_000; Date.now() < end; await new Promise((next) => setTimeout(next, 100))) {
+    const { ok, result } = await call("runs.get", { runId }, quiet);
+    if (!ok) break;
+    if (!still(result)) continue;
+    const log = await call("runs.events", { runId }, quiet);
+    if (!log.ok || rests(log.result.events)) break;
+  }
+  await until("runs.get", { runId }, still, 8_000);
+}
 
 export async function session({ start, record, transcript, workspace }) {
   const topic = (slug) => ({ topic: { slug, title: `the ${slug} one` } });
@@ -199,12 +204,11 @@ export async function session({ start, record, transcript, workspace }) {
     ];
     await call("inputs.answer", { requestId: question.id, optionId: "approve" });
     await call("runs.resume", { runId: open });
-    await daemon.until("runs.get", { runId: open }, still(), 8_000);
+    await standing(daemon, open);
     await call("runs.events", { runId: open });
     // A request that was not known any more has another run, which has to rest before the daemon ends.
     for (const { result } of submitted)
-      if (result?.runId && ![ended, open].includes(result.runId))
-        await daemon.until("runs.get", { runId: result.runId }, still(), 8_000);
+      if (result?.runId && ![ended, open].includes(result.runId)) await standing(daemon, result.runId);
     await daemon.stop();
     const left = existsSync(file) ? readFileSync(file) : undefined;
     record("the damaged file", left && after ? (left.equals(after) ? "as it was" : "changed") : `there: ${!!left}`);
