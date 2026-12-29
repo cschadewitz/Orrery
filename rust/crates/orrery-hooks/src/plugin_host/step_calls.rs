@@ -38,7 +38,7 @@ use serde::de::DeserializeOwned;
 
 use super::client::{Answer, HostCall, PluginHost};
 use super::executor::write_outcome;
-use super::human_input::read_query;
+use super::human_input::{read_query, unanswered};
 
 /// The registries the host has its own copies of. Weak, because agent hosts of plugins hold the host.
 struct Booted {
@@ -529,8 +529,8 @@ impl StepCall {
 
     async fn ask(mut self) -> Answer {
         let query = read_query(self.take("query"), self.signal.clone()).map_err(|error| self.wrong("query", &error))?;
-        let answer = self.ctx.human_input().ask(Rc::new(query))?.await?;
-        Ok(answer.map(Json::from))
+        let answer = self.ctx.human_input().ask(Rc::new(query))?.await;
+        Ok(answer.map_err(|error| unanswered(&error))?.map(Json::from))
     }
 
     async fn builtin(mut self) -> Answer {
