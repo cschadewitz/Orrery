@@ -1,5 +1,6 @@
 /** Every page an operator can turn, with every filter, cursor and limit, as principals who see different runs. */
 import { everyFeature } from "../features.mjs";
+import { rest } from "./runs-nodes.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "operator.discover, page, artifact, config and preflight as different principals";
@@ -161,6 +162,7 @@ export async function session({ start, cli }) {
   const started = await daemon.call("runs.start", { workflowId: "compare", vars }, { as: tokens.alice });
   const own = started.result.runId;
   await daemon.until("inputs.list", { runId: own }, ({ inputs }) => inputs.length > 0);
+  await rest(daemon, own);
   for (const as of [undefined, ...each]) await pages(own, as);
   for (const name of ["alice", "narrow"])
     for (const collection of OF_ALL) await walk({ collection }, { as: tokens[name] });

@@ -34,6 +34,7 @@ const names = readdirSync(SCENARIOS)
 /** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
 const MINUTES = {
   authority: 8,
+  "asks-ended": 7.5,
   "claude-made-up": 7,
   "judge-claude": 6.5,
   "phone-alerts": 6.5,

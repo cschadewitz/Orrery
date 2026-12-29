@@ -8,11 +8,13 @@
  * decides. It asks `later` by that many milliseconds, so that what it said before is written by then. A tool of an MCP
  * server is then called. `{ host }` has its sandbox ask for a host, and `{ write, content }` writes a file without
  * asking anybody, before anything else happens. `{ together: [action, …] }` does several, each without waiting for
- * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes.
+ * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes. With `leaves` it then
+ * leaves open what it asks: it `withdraws` that, `ends` its turn or `exits`. `{ told: file }` makes the file and waits
+ * until its turn is interrupted.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { letGo, together, wroteDown } from "./asking.mjs";
+import { cancelled, letGo, together, wroteDown } from "./asking.mjs";
 import { asClaudeCode, connection } from "./judging-agent.mjs";
 
 function serve({ plays, log }) {
@@ -51,8 +53,23 @@ function serve({ plays, log }) {
     return did;
   }
 
+  const wire = connection();
+  const leave = {
+    withdraws() {
+      for (const request_id of wire.waiting.keys()) wire.send({ type: "control_cancel_request", request_id });
+    },
+    ends: (turn) => turn.end(),
+    exits: () => process.exit(3),
+  };
+  const stop = cancelled();
+
   async function act(turn, action) {
-    if (action.wait) return letGo(action.wait);
+    if (action.wait) {
+      const waited = await letGo(action.wait);
+      leave[action.leaves]?.(turn);
+      return waited;
+    }
+    if (action.told) return stop.told(action.told);
     if (action.together) return together(action.together, (one) => act(turn, one));
     if (action.write) return writeFileSync(action.write, action.content);
     if (!("host" in action)) return use(turn, action);
@@ -66,14 +83,21 @@ function serve({ plays, log }) {
     const name = /play (\S+)/.exec(prompt)[1];
     note({ plays: name });
     const did = [];
+    let over = false;
+    const end = () => {
+      over = true;
+      turn.end();
+    };
     for (const action of JSON.parse(readFileSync(plays, "utf8"))[name])
-      did.push({ action, answer: await act(turn, action) });
+      did.push({ action, answer: await act({ ...turn, end }, action) });
+    if (over) return;
     await wroteDown(process.cwd(), name, did);
     turn.say("Played.");
-    turn.end();
+    end();
   }
 
-  asClaudeCode({ ...connection(), note: () => {}, judge: play });
+  const hear = ({ told }) => told.request?.subtype === "interrupt" && stop.now();
+  asClaudeCode({ ...wire, note: hear, judge: play });
 }
 
 /** Be Claude Code. `plays` is the file with the plays, and `dir` is where each of these processes keeps a log. */
