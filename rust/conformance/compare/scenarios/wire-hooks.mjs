@@ -94,9 +94,11 @@ export async function session({ start, attempt, workspace }) {
   const event = { version: 1, name: "run.finished", at, runId: "run-fixture", payload };
   const run = { id: "run-fixture", rootRunId: "run-fixture", workflowId: "wire-gate", workflowVersion: "1" };
   const fixture = { event, run };
-  // The hook for the daemon's own start is looked at once the daemon serves already.
-  const lookedAt = ({ deliveries }) => deliveries.length > 0 && deliveries.every(({ state }) => state !== "pending");
-  await daemon.until("hooks.deliveries.list", {}, lookedAt);
+  const known = ({ state }) => ["succeeded", "failed", "skipped"].includes(state);
+  // Nobody waits for the hook of the daemon's own start: a daemon asked at once may still say that it is pending.
+  const started = { hookRef: "daemon/started" };
+  const over = ({ deliveries }) => deliveries.length > 0 && deliveries.every(known);
+  await daemon.until("hooks.deliveries.list", started, over, 20_000);
   const sockets = {};
   for (const name of ["owner", "configured", "viewer"]) {
     const headers = { authorization: `Bearer ${people[name].token}` };
@@ -192,7 +194,6 @@ export async function session({ start, attempt, workspace }) {
   const { result } = await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
   await must("inputs.answer", { requestId: result.inputs[0].id, optionId: "ship" });
   await daemon.until("runs.get", { runId }, ({ run: { status } }) => status === "succeeded");
-  const known = ({ state }) => ["succeeded", "failed", "skipped"].includes(state);
   // The one that is refused waits longer after its second time than all that is asked here takes.
   const ends = (one) => known(one) || (one.state === "pending" && one.attempts === 2);
   const settled = ({ deliveries }) => deliveries.length >= 6 && deliveries.every(ends);
@@ -213,7 +214,6 @@ export async function session({ start, attempt, workspace }) {
       // Only who may trust hooks and also see the run.
       for (const name of ["trusting", "operator", "owner"]) await as(name, "hooks.deliveries.retry", { deliveryId });
     }
-  const over = ({ deliveries }) => deliveries.every(known);
   for (const end = Date.now() + 40_000; Date.now() < end; await new Promise((next) => setTimeout(next, 100))) {
     const { result: now } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
     if (over(now)) break;

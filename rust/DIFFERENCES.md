@@ -76,6 +76,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - The `vars` of `ctx.evalContext()` stay as they were read. In the TypeScript they follow what is set later.
 - A node that a plugin hands to an executor of the daemon gets the defaults of its schema. In the TypeScript
   what is left out is `undefined`.
+- A question that a plugin's step asks has to have its text. A port that a plugin sets gets the rest with its
+  defaults: a plain question without context, and an option that is only a word as its own id and label. The
+  TypeScript hands on what the step gave.
 - An event whose payload is not that of its type is refused as one that can't be recorded. For some, such as
   `vars.set` without `vars`, the TypeScript throws a `TypeError`, and it takes `vars: 7` for no vars at all.
   What it has besides the fields of its type is left out of the log; no reader of the log gets to see it.
