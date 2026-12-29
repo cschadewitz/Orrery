@@ -300,6 +300,24 @@ fn a_question_goes_to_the_steps_port_and_its_answer_comes_back() {
 }
 
 #[test]
+fn a_question_with_little_more_than_its_text_parks_the_run_too() {
+    local(async {
+        let step = step().await;
+        let ask = "(ctx, step) => ctx('ask', { query: { stepRunId: 'step_1', nodeId: 'work', question: 'Whose?' } })";
+        step.asked.answer.replace(Some(Ok(None)));
+        // The answer is no outcome, which is all the same here.
+        step.execute(ask).await.unwrap();
+        let query = step.asked.queries.borrow()[0].clone();
+        assert!(!query.held_by_agent_turn() && query.options.is_empty());
+        step.asked.answer.replace(Some(Err(HumanInputPending::error(&query))));
+        let parked = step.execute(ask).await.unwrap_err();
+        assert_eq!(parked.message(), "waiting for a human: Whose?");
+        assert_eq!(to_value(parked.details().unwrap()), json!({ "stepRunId": "step_1" }));
+        assert!(parked.attached::<HumanInputPending>().is_some());
+    });
+}
+
+#[test]
 fn a_question_is_cancelled_with_the_plugins_reason() {
     local(async {
         let step = step().await;
