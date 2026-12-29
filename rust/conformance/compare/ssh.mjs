@@ -23,6 +23,9 @@ export const SSHD = "/usr/sbin/sshd";
 /** The programs that a host with little on it still has. */
 const FEW = ["bash", "cat", "env", "git", "mkdir"];
 
+/** `path` as one word of a shell. The usual ones stay as they are. */
+const word = (path) => (/^[\w/.:-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+
 /** Where `name` is on this machine. */
 const which = (name) => {
   const found = process.env.PATH.split(delimiter).map((dir) => join(dir, name));
@@ -50,7 +53,7 @@ export async function startHosts(home) {
     return program;
   };
   const [box, bare, quiet] = [await sshTo("box", { sftp: true }), await sshTo("bare", {}), join(home, "ssh-quiet")];
-  writeFileSync(quiet, `#!/bin/sh\nexec ${box} "$@" 2>/dev/null\n`, { mode: 0o755 });
+  writeFileSync(quiet, `#!/bin/sh\nexec ${word(box)} "$@" 2>/dev/null\n`, { mode: 0o755 });
   const few = join(home, "few-programs");
   mkdirSync(few);
   for (const name of FEW) symlinkSync(which(name), join(few, name));
@@ -58,9 +61,9 @@ export async function startHosts(home) {
   return {
     hosts: [
       { id: "local", type: "local" },
-      host("box", box, { remoteShell: `env HOME=${home} bash -lc` }),
-      host("quiet", quiet, { remoteShell: `env HOME=${home} bash -lc` }),
-      host("bare", bare, { remoteShell: `env -i HOME=${home} PATH=${few} bash -c`, workspaceRoot: home }),
+      host("box", box, { remoteShell: `env HOME=${word(home)} bash -lc` }),
+      host("quiet", quiet, { remoteShell: `env HOME=${word(home)} bash -lc` }),
+      host("bare", bare, { remoteShell: `env -i HOME=${word(home)} PATH=${word(few)} bash -c`, workspaceRoot: home }),
       host("gone", box, { port: 1 }),
     ],
     async close() {
