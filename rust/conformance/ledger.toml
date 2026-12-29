@@ -28,6 +28,13 @@ node = 27
 stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `reads`, `work` of `compare.mjs`."
 
 [[suite]]
+file = "packages/app/test/daemon-owner-lost.test.ts"
+how = "process"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/app/test/first-run-recovery.test.ts"
 how = "process"
 node = 7
