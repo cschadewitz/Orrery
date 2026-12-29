@@ -179,6 +179,10 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 `dry-runs-random` makes up workflows and what their agents, commands and people would answer, and plays each as a dry
 run. `ORRERY_COMPARE_SEED` works there too, and `DRY_RUNS=200` plays that many instead of 40.
 
+`dashboard-page` and `dashboard-page-lan` open the dashboard's own page in Chromium (`ORRERY_CHROMIUM` names it) and
+compare what a person reads on each screen, as an accessibility tree, and what the browser asked and said. The second
+needs a private address too.
+
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
 
