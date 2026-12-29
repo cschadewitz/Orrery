@@ -174,6 +174,13 @@ export interface RustDaemonContext {
 }
 
 /**
+ * How a CLI hands a request to stop on to the daemon that is its child. A terminal, and systemd for a service,
+ * signal every process of theirs, so the daemon may have had the same SIGINT or SIGTERM already, and a second
+ * one would end it before it has closed. This one it hears as the same request, whichever comes first.
+ */
+const HANDED_ON = "SIGUSR2";
+
+/**
  * Run the Rust daemon as a child of a process that goes on doing other things: one that called the
  * `serve` command as a function. It is asked to stop as that function would be, by SIGINT or
  * SIGTERM to this process or by the end of a launcher that asks for that, and ends when this process does.
@@ -203,15 +210,25 @@ export async function runRustDaemon(
   }
   child.stdin.end();
   const ended = Promise.all([eachLine(child.stdout, ctx.out), eachLine(child.stderr, ctx.err)]);
-  const stop = (signal: NodeJS.Signals) => void child.kill(signal);
+  let told: NodeJS.Signals | undefined;
+  // From then on a second signal ends this process, as it does with the daemon in it.
+  const stop = (signal: NodeJS.Signals) => {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    told = signal;
+    // On Windows a Ctrl+C has reached the daemon as well, and what is sent from here ends it at once.
+    if (process.platform !== "win32") child.kill(HANDED_ON);
+    else if (signal !== "SIGINT") child.kill(signal);
+  };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   if (launcher !== undefined && !looksItself)
-    watchLauncher(launcher, { end: () => stop("SIGKILL") }).serving(() => stop("SIGTERM"));
+    watchLauncher(launcher, { end: () => void child.kill("SIGKILL") }).serving(() => stop("SIGTERM"));
   try {
     const code = await exitCodeOf(child, binary);
     await ended;
-    return code;
+    // It had not begun to serve.
+    return told && code === 128 + os.signals[HANDED_ON] ? 128 + os.signals[told] : code;
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);

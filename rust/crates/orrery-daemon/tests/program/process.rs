@@ -182,6 +182,38 @@ fn closes_once_the_process_that_the_cli_names_is_gone() {
     let before = TempWorkspace::with_config("storeDir: .orrery\n");
     let launcher = Daemon::serve(&before, &["--unauthenticated-loopback"]);
     let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let daemon = child_of_a_cli(&workspace, launcher.child.id());
+    assert_eq!(
+        (daemon.hello(None).1["ok"].clone(), writers(&workspace)),
+        (json!(true), 1)
+    );
+    drop(launcher);
+    let (status, said) = daemon.ended();
+    assert!(status.success(), "{status}: {said}");
+    assert_eq!(writers(&workspace), 0, "it ended without closing: {said}");
+}
+
+/// A terminal, and systemd for a service, signal every process of theirs: the CLI, which hands it on, and this one.
+#[cfg(unix)]
+#[test]
+fn closes_when_it_is_sent_the_signal_that_the_cli_hands_on_as_well() {
+    use rustix::process::{Signal, kill_process};
+    for signals in [[Signal::INT, Signal::USR2], [Signal::USR2, Signal::TERM]] {
+        let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+        let daemon = child_of_a_cli(&workspace, std::process::id());
+        for signal in signals {
+            kill_process(daemon.pid(), signal).unwrap();
+            // Each is heard by itself.
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let (status, said) = daemon.ended();
+        assert!(status.success(), "{signals:?}: {status}: {said}");
+        assert_eq!(writers(&workspace), 0, "{signals:?}: it ended without closing: {said}");
+    }
+}
+
+/// A daemon that serves `workspace` and ends with the process `ends_with`.
+fn child_of_a_cli(workspace: &TempWorkspace, ends_with: u32) -> Daemon {
     let host = json!({
         "node": "node",
         "nodeArgs": [],
@@ -189,21 +221,17 @@ fn closes_once_the_process_that_the_cli_names_is_gone() {
         "pluginHost": "plugin-host.js",
         "assets": repository().to_str().unwrap(),
         "version": "1.2.3",
-        "endsWith": launcher.child.id(),
+        "endsWith": ends_with,
     });
-    let mut serve = program(&workspace);
+    let mut serve = program(workspace);
     serve.args(["serve", "--unauthenticated-loopback", "--port", "0"]);
-    let daemon = Daemon::start(serve.env("ORRERY_DAEMON_HOST", stringify(&host)));
-    let writers = || {
-        std::fs::read_dir(workspace.join(".orrery/.store-writers"))
-            .unwrap()
-            .count()
-    };
-    assert_eq!((daemon.hello(None).1["ok"].clone(), writers()), (json!(true), 1));
-    drop(launcher);
-    let (status, said) = daemon.ended();
-    assert!(status.success(), "{status}: {said}");
-    assert_eq!(writers(), 0, "it ended without closing: {said}");
+    Daemon::start(serve.env("ORRERY_DAEMON_HOST", stringify(&host)))
+}
+
+/// How many processes say that they write to the store of `workspace`. One that has closed says so no more.
+fn writers(workspace: &TempWorkspace) -> usize {
+    let marks = std::fs::read_dir(workspace.join(".orrery/.store-writers"));
+    marks.unwrap().count()
 }
 
 /// The trusted composition with an installed plugin is the TypeScript daemon's alone. The guard that both
