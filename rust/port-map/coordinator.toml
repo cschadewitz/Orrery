@@ -525,11 +525,30 @@ blob = "9779493479a51d369151c0a051faaaebb7a26380"
 rust = ["rust/crates/orrery-mcp/tests/session_toolset.rs"]
 
 [[test]]
+ts = "packages/integrations/test/mcp-ui-injection-2253.test.ts"
+state = "covered"
+blob = "55a3fc82be4027891a2f97fb8322ec8807a16730"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/views_tools.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975.rs"]
+note = "what a model that obeys planted text can bring about: the tests of #1975 plant the same text and propose the same pages; the harness around a model stays TypeScript"
+
+[[test]]
+ts = "packages/integrations/test/mcp-ui-injection-live-2253.test.ts"
+state = "not-needed"
+blob = "c6a8a9269010c35f476eee64718486873331b06d"
+note = "asks real models, with a key; what the daemon must hold is in mcp-ui-security-1975.test.ts"
+
+[[test]]
 ts = "packages/integrations/test/mcp-ui-security-1975.test.ts"
 state = "ported"
-blob = "6502cc470fcf7fdcfc2d33852f0883b6cc7a5374"
+blob = "6158d7b492f966a54c6945d6e85f15c52a4a06b0"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/views_tools.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975.rs"]
 note = "the daemon's half; the adapter stays TypeScript"
+
+[[test]]
+ts = "packages/integrations/test/mcp-ui-security-fixture.ts"
+state = "not-needed"
+blob = "0dd47a443460a8f023d981f7fb0e1fa5d85e083e"
+note = "the fixture of mcp-ui-security-1975.test.ts, moved out of it; its Rust is in that test's files"
 
 [[test]]
 ts = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
@@ -568,4 +587,3 @@ ts = "packages/protocol/test/operator-tools.test.ts"
 state = "ported"
 blob = "20c8422e34d512b1796cbb3cf00d776bcf764dd0"
 rust = ["rust/crates/orrery-protocol/tests/operator_tools.rs"]
-
