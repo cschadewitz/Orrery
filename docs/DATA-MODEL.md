@@ -202,6 +202,18 @@ it before it answers. An unfinished last line was never acknowledged, so it is l
 line that does not fit is reason `damaged`: that experiment is refused as a whole and its file is
 left as it is.
 
+## Tracker item and mapping (`model/trackers.ts`)
+
+Incubating behind the `planning-trackers` flag (#348); the design is
+[ADR 0018](adr/0018-tracker-contract.md). Nothing stores these yet.
+
+- A `TrackerItem` is an issue as an adapter read it. Its identity is provider, installation,
+  namespace and the provider's own id (`trackerItemKey`). `unread` lists the fields the read says
+  nothing about, and `notes` what has no counterpart here.
+- A `TrackerMapping` (`trackers/import.ts`) links one item to one plan item, by a `slug` that never
+  changes. `planTrackerImport` folds what was read into the mappings and returns the changes, as
+  `PlanItemProposal`s, without making them.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -210,16 +222,17 @@ left as it is.
 | `name` | logical name within a run (`testReport`, `review`); defaults to kind |
 | `version` | increments each time a step produces an artifact with the same name (re‑runs, loops) |
 | `path` | where it was materialised on the host (absolute) |
-| `mediaType` | taken from the deliverable's `mediaType`, default `text/markdown` |
+| `mediaType` | taken from the deliverable's `mediaType`, else from a common binary extension (`.png`, `.pdf`, …), else `text/markdown` (`application/json` for `.json`) |
 | `contentHash` / `size` | content‑addressed blob in the ArtifactStore: sha‑256 over the body's **bytes**, and its length in bytes |
-| `data` | structured part: YAML front matter (or the JSON body for `.json`) |
+| `data` | structured part: YAML front matter (or the JSON body for `.json`); empty for a binary body |
 | `producedBy` | run, step, node, agent session, agent id, host id |
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
-returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
-the two views is meaningful — the index records nothing else about it.
+`content(id)` decodes UTF‑8 for text callers, and `bytes(id)` returns the blob untouched, so a PNG
+or a PDF round‑trips. `mediaType` is what says which of the two views is meaningful
+(`isTextMediaType` in `model/media-types.ts`); the index records nothing else about it. A step
+hands a binary deliverable in as bytes (#2535, `packages/engine/src/binary-artifact.ts`).
 
 `ArtifactSpec` (on a node's `produces:`) says what to expect: kind, name, `path` template,
 `required`, and `validate` (`requiredFields`, `fieldValues`, `minBodyLength`).
@@ -318,6 +331,36 @@ workspace it names. The parent's delegation receipt (`delegation/receipts`) keep
 so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
 replayed admission. Absent on every other run and on older logs and receipts.
 
+### Store format: turn limits
+
+A root run can be admitted with a turn limit (#2443, `engine/src/turn-limit.ts`; incubating flag
+`one-off-workflows`, which also needs `coordinator`): how many prompts it and every child run below
+it may send to agents. Only in-process callers can set one; no config key or protocol method does.
+No migration: runs without one, and older logs, have none of these records.
+
+- The limit is `turnLimit` in the run's private execution inputs, and each child run inherits it from
+  its parent's. A checkpoint attempt inherits its source's, and goes on with the source's count.
+  The root run's `run.created`, an attempt's included, also carries `turnLimit: { max }` for whoever
+  reads the run (see [one-off workflows](#store-format-one-off-workflows)). Enforcement reads only
+  the private record.
+- Each turn is a write-once record in the execution store, `run-turn:<runId>:<n>`, written just
+  before the turn is recorded and its prompt sent. First prompts, retries, follow-ups, code reviews
+  and peer inbox turns count. A command step sends no prompt and does not. A person's steering of a
+  turn that is already running does not either. A step delegated to another daemon counts its own
+  prompt here; the turns the other daemon's run takes are not counted.
+- A turn whose prompt then never left (a crash or an error between the two) stays counted, so the
+  count is never behind the prompts sent.
+- With no turn left, the step asks a `decision` before its next prompt and the run pauses. `continue`
+  adds the limit's number of turns again, once per limit reached (`run-turn-more:<runId>:<allowed>`)
+  however many branches ask. A step stopped between two of its own prompts starts over. Anything else
+  stops the run: `run-turn-stop:<runId>` is written and every run of the tree ends `cancelled`.
+- A recorded stop wins over turns that are left. No turn is taken after it, and it is read again as
+  each prompt is handed to its session, so a branch that already took a turn does not send it. A
+  prompt an agent already has is not recalled.
+- An unattended run (`humanInput: auto`) stops at the limit, whatever answer it is configured with.
+- A peer inbox turn is extra, so with no turn left it is not taken and nobody is asked; its messages
+  wait for the participant's next prompt.
+
 ### Store format: dry runs
 
 A dry run (#183, `engine/src/dry-run.ts`) is stored like any run, in the same event log and
@@ -387,6 +430,18 @@ repeat them, and both are absent on every other run and on every log written bef
 
 `Run` and `RunSummary` project both.
 
+The graph is never registered: no list, configuration file or generation names it. Starting it records
+it in the workflow-version store under an id Orrery makes, `orrery-one-off-<32 hex digits>`, from the
+approved action and the graph's digest (`oneOffWorkflowId` in `core/src/workflow/unlisted.ts`), so an
+action has one run at most. The start (`daemon/src/coordinator/one-off-start.ts`) admits the run under
+the approver's own authority, after checking again, against the configuration then in use, the graph,
+its inputs and the revision of every published workflow it can reach. A difference refuses it with
+nothing started. A start that was cut short is reported as unknown, never as refused, and is not tried
+again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
+itself. A user's registered workflow whose id has the same form still starts, but only as the
+definition that is registered now: once it changes, its older recorded versions no longer start,
+because nothing shows that they were the user's.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
@@ -394,7 +449,7 @@ Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
 | key | contents |
 | --- | --- |
 | `vars` | run vars (workflow defaults ⊕ run inputs ⊕ `set` nodes ⊕ loop scope) |
-| `artifacts` | visible artifacts by **name**, each with `content` and `data` |
+| `artifacts` | visible artifacts by **name**, each with `content` and `data`; a binary one's `content` says what it is and where |
 | `artifactsByKind` | newest visible artifact per **kind** |
 | `inputs` | (agent steps) the node's resolved `inputs:` keyed by `as` alias |
 | `steps` | latest StepRun per node id in this run |

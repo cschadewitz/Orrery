@@ -67,6 +67,7 @@ async function open(app: acp.AgentApp, options: Pick<OpenSessionOptions, "additi
     spec: { id: "synthetic", type: "local" },
     fs: {
       readFile: forbiddenIO,
+      readFileBytes: forbiddenIO,
       writeFile: forbiddenIO,
       exists: forbiddenIO,
       existsMany: forbiddenIO,

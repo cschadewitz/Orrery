@@ -414,6 +414,23 @@ describe("the coordinator in Attention", () => {
     expect(within(back).getByText(/Not decided: this credential may not cancel runs/)).toBeTruthy();
   });
 
+  it("never says 'not decided' when the answer was lost: the action may have started (#2445)", async () => {
+    mount([ACT_1]);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    fake.script({
+      "coordinator.actions.decide": () => ({
+        ok: false,
+        error: { code: "PROTOCOL_MESSAGE", message: "the answer could not be read" },
+      }),
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    expect((await within(s).findAllByText(/^Not known whether this was decided, or started\. Check it/)).length).toBe(
+      1,
+    );
+    expect(within(s).queryByText(/Not decided/)).toBeNull();
+  });
+
   it("forgets the actions of a grant that moved, before the new grant's read answers", async () => {
     mount([ACT_1]);
     const s = await section();

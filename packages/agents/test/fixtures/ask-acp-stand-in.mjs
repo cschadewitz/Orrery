@@ -4,7 +4,8 @@
  * the start, the names of its environment variables. `ASK_AUTH=required` refuses `session/new` as
  * an agent nobody signed in to does, and `ASK_AUTH=silent` never answers it. `ASK_SCRIPT` is the
  * script whatever the question, `ASK_SAY` the answer of a turn without one, and `ASK_COST` a JSON cost
- * reported before a turn that ends by itself.
+ * reported before a turn that ends by itself. `ASK_CLAUDE_MODES`, a comma-separated list, makes it
+ * say that it is the Claude adapter, which offers those permission modes and starts in the first.
  */
 import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -24,6 +25,16 @@ const model = {
     { value: "small", name: "Small" },
   ],
 };
+const claudeModes = process.env.ASK_CLAUDE_MODES?.split(",");
+const mode = claudeModes && {
+  type: "select",
+  id: "mode",
+  name: "Mode",
+  category: "mode",
+  currentValue: claudeModes[0],
+  options: claudeModes.map((value) => ({ value, name: value })),
+};
+const configOptions = mode ? [mode, model] : [model];
 const update = (u) => out({ method: "session/update", params: { sessionId: "s1", update: u } });
 const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 
@@ -91,16 +102,20 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "initialize":
       return out({
         id: m.id,
-        result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "stand-in", version: "1.2.3" } },
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: {},
+          agentInfo: { name: mode ? "@agentclientprotocol/claude-agent-acp" : "stand-in", version: "1.2.3" },
+        },
       });
     case "session/new":
       if (process.env.ASK_AUTH === "required")
         return out({ id: m.id, error: { code: -32000, message: "Authentication required" } });
       if (process.env.ASK_AUTH === "silent") return;
-      return out({ id: m.id, result: { sessionId: "s1", configOptions: [model] } });
+      return out({ id: m.id, result: { sessionId: "s1", configOptions } });
     case "session/set_config_option":
-      model.currentValue = m.params.value;
-      return out({ id: m.id, result: { configOptions: [model] } });
+      configOptions.find((o) => o.id === m.params.configId).currentValue = m.params.value;
+      return out({ id: m.id, result: { configOptions } });
     case "session/prompt":
       return prompt(m.id, m.params.prompt[0].text);
   }

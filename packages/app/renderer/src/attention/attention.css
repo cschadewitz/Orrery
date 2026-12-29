@@ -111,6 +111,14 @@
   color: var(--ink-secondary);
 }
 
+/* A run whose answer is saved and which waits to be resumed (#2598): what it is, and its button. */
+.orrery-attn__answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* Composing a pending correction (#398): mode, copy, preview and earlier versions. */
 .orrery-attn__compose {
   display: flex;

@@ -14,7 +14,7 @@ import type {
   PreflightParams,
   PreflightResult,
 } from "../../../src/configuration-launch-contract.js";
-import type { ProtectedStorageReason, ProtectedStorageStage } from "../../../src/bridge.js";
+import type { HeldLaunch, ProtectedStorageReason, ProtectedStorageStage } from "../../../src/bridge.js";
 import type { RequestOverrideChoices } from "./request-overrides.js";
 
 /** App-local injection contracts. These do not register an RPC or a storage format. */
@@ -98,9 +98,11 @@ export interface LaunchIntent {
 /** Sanitized app-local failure classification, mapped from canonical refusals by the adapter. */
 export class LaunchPortFailure extends Error {
   constructor(
-    readonly reason: "unauthorized" | "stale" | "validation" | "unavailable" | "protected-storage",
+    readonly reason: "unauthorized" | "stale" | "validation" | "unavailable" | "protected-storage" | "not-sent",
     /** Only for `protected-storage`: the main process's cause and its recovery guidance. */
     readonly storage?: ProtectedStorageRefusalView,
+    /** Only for `not-sent`: why main refused the review before retaining or sending it (#2595). */
+    readonly refusal?: { message: string; held?: HeldLaunch },
   ) {
     super("Guided launch adapter refused the operation.");
   }
@@ -165,6 +167,8 @@ export interface LaunchPorts {
   recover(intent: LaunchIntent): Promise<LaunchResult>;
   /** Explicit user action; abandons the intent only, never cancels an admitted run. */
   abandon?: (intent: LaunchIntent) => Promise<boolean>;
+  /** The same for an earlier start of the workflow that holds a new launch back (#2595). */
+  abandonHeld?: (held: HeldLaunch) => Promise<boolean>;
   /** Main validates/restores exact target and command binding, including protected draft. */
   restore?: (
     target: LaunchTarget,
@@ -198,4 +202,6 @@ export interface LaunchState {
   unresolvedReview?: LaunchReview | undefined;
   /** Set when protected storage refused before anything was sent; the review stays ready to retry. */
   storageRefusal?: ProtectedStorageRefusalView | undefined;
+  /** The earlier start that refused this launch (#2595); nothing was sent and the review stays ready. */
+  held?: HeldLaunch | undefined;
 }

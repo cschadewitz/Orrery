@@ -166,8 +166,7 @@ export async function contextFrom(
       if (version === undefined) return live;
       return versions.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
     },
-    hasTemplate: (id) => templates.has(id),
-    hasTemplatePack: (pack) => templates.packOverrides(pack).length > 0,
+    templates,
     hasAgent: (selector) => agents.canResolve(selector),
     agentId: (selector) => agents.resolve(selector).agent.id,
   };

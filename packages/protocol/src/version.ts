@@ -1197,6 +1197,26 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. Landed after 2.200, so a daemon at 2.200 may not have it either.
+ * An addition.
+ */
+/**
+ * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
+ * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
+ * what a file is (its name, media type, size and the hash of the version it would be sent as), or
+ * why it is not sent. `files.read` answers one piece of at most 1 MiB, base64, of exactly the
+ * version named by that hash; any other is refused with the new code `FILE_CHANGED`. A file is
+ * named by a `FileRef`, a union by `kind`, and the one kind here is `artifact`; a daemon refuses a
+ * kind it does not know as invalid params. A client learns that a daemon has the two from
+ * `hello.methods`, never from the minor. 2.180-2.192 belong to other changes, so a daemon at 2.193
+ * does not by that alone have them. An addition.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a

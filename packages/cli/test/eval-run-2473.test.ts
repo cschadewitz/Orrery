@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseEvalSuite, type EvalReport } from "@orrery/core";
 import { fileStores, JsonlExperimentJournal } from "@orrery/store";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
-import { CREDENTIALS_FILE, CredentialStore, LOCAL_TOKEN_FILE } from "@orrery/daemon";
+import { CREDENTIALS_FILE, CredentialStore, LOCAL_TOKEN_FILE, PRESETS } from "@orrery/daemon";
 import { evalGate } from "../src/commands/eval-report.js";
 import type { EvalRunDeps } from "../src/commands/eval-run.js";
 import { evalCommand } from "../src/commands/eval.js";
@@ -69,7 +69,7 @@ async function configure(first: PlaybookInput, workspace: object = { provider: "
     JSON.stringify({
       version: 1,
       workflows: ["gated.yaml", "writes.yaml"],
-      templates: [],
+      templates: ["prompt.md"],
       workspace,
       hosts: [{ id: "local", type: "local" }],
       agents: [
@@ -88,19 +88,26 @@ beforeEach(async () => {
   await mkdir(join(dir, "evals"));
   await put("gated.yaml", GATED);
   await put("writes.yaml", WRITES);
+  await put("prompt.md", "---\nid: ask\nproduces: note\n---\nWrite a note about {{ vars.topic }}.\n");
   await configure({ kinds: { note: [{ body: "good note" }] } });
   await put("evals/passes.yaml", suite("passes", "answers: { ok: go }\n"));
   await put("evals/fails.yaml", suite("fails", "answers: { ok: halt }\n"));
   await put("evals/asks.yaml", suite("asks", ""));
   await put("evals/pair.yaml", suite("pair", `${TWO}answers: { ok: go }\n`));
+  const judged = suite("judged", "")
+    .replace("workflow: gated", "workflow: writes")
+    .replace(
+      "graders: [",
+      "graders: [{ id: opinion, type: judge, agent: { role: reviewer }, rubric: Is it good?, artifacts: [note] }, ",
+    );
+  await put("evals/judged.yaml", judged);
+  // The same, of a prompt template alone.
   await put(
-    "evals/judged.yaml",
-    suite("judged", "")
-      .replace("workflow: gated", "workflow: writes")
-      .replace(
-        "graders: [",
-        "graders: [{ id: opinion, type: judge, agent: { role: reviewer }, rubric: Is it good?, artifacts: [note] }, ",
-      ),
+    "evals/prompt.yaml",
+    judged
+      .replace("id: judged", "id: prompt")
+      .replace("{ workflow: writes }", "{ template: ask, agent: { role: builder } }")
+      .replace("{ id: one }", "{ id: one, vars: { topic: rain } }"),
   );
 });
 afterEach(async () => {
@@ -145,10 +152,15 @@ async function startedBySomebodyElse(id: string) {
 }
 
 /** Gives the person here a credential with this preset, in place of any they had. */
-async function credential(preset: "client" | "viewer") {
+async function credential(preset: "client" | "viewer", workflows?: string[]) {
   const store = new CredentialStore({ file: join(dir, "auth", CREDENTIALS_FILE) });
   for (const { id } of store.list()) await store.revoke(id);
-  const { token } = await store.issue({ principal: osUserPrincipalId(), preset });
+  const { token } = await store.issue({
+    principal: osUserPrincipalId(),
+    ...(workflows
+      ? { permissions: PRESETS[preset].permissions, scope: { workflows, runs: "owned" as const } }
+      : { preset }),
+  });
   await mkdir(join(dir, "auth"), { recursive: true });
   await writeFile(join(dir, "auth", LOCAL_TOKEN_FILE), token, { mode: 0o600 });
 }
@@ -169,7 +181,7 @@ function judge(ready = async () => {}, answered = async () => {}) {
   return { ask, sent };
 }
 
-describe("losing the permission to start runs", () => {
+describe.each(["judged", "prompt"])("losing the permission to start runs, in suite %s", (name) => {
   const yes = async () => true;
   const reduce = async () => {
     await credential("viewer");
@@ -182,11 +194,11 @@ describe("losing the permission to start runs", () => {
   it("while the question stands there starts no experiment and grades nothing", async () => {
     await credential("client");
     const { ask, sent } = judge();
-    await expect(run(["run", "judged"], {}, { confirm: reduce, judge: ask })).rejects.toMatchObject(forbidden);
+    await expect(run(["run", name], {}, { confirm: reduce, judge: ask })).rejects.toMatchObject(forbidden);
     expect(await experiments()).toEqual([]);
 
     await credential("client");
-    expect((await run(["run", "judged"], {}, { confirm: yes, judge: ask })).code).toBe(0);
+    expect((await run(["run", name], {}, { confirm: yes, judge: ask })).code).toBe(0);
     expect(sent).toHaveLength(2);
     const [id] = await experiments();
     const before = await journal().read(id!);
@@ -198,7 +210,7 @@ describe("losing the permission to start runs", () => {
   it("just before a judge is sent anything keeps it from being sent, in run, resume and grade", async () => {
     await credential("client");
     const refused = judge(() => credential("viewer"));
-    await expect(run(["run", "judged"], { yes: true }, { judge: refused.ask })).rejects.toMatchObject(forbidden);
+    await expect(run(["run", name], { yes: true }, { judge: refused.ask })).rejects.toMatchObject(forbidden);
     const [id] = await experiments();
     expect(await rounds(id!)).toEqual([0, 0]);
     expect((await journal().state(id!))!.ended).toBeUndefined();
@@ -219,7 +231,7 @@ describe("losing the permission to start runs", () => {
   it("between two trials starts no more of them, and still allows a cancel", async () => {
     await credential("client");
     const { ask, sent } = judge(undefined, () => credential("viewer"));
-    await expect(run(["run", "judged"], { yes: true }, { judge: ask })).rejects.toMatchObject(forbidden);
+    await expect(run(["run", name], { yes: true }, { judge: ask })).rejects.toMatchObject(forbidden);
     expect(sent).toHaveLength(1);
     const [id] = await experiments();
     // The answer that was paid for is kept.
@@ -231,7 +243,7 @@ describe("losing the permission to start runs", () => {
 
   it("between two trials graded again asks about no more of them", async () => {
     await credential("client");
-    await run(["run", "judged"], { yes: true }, { judge: judge().ask });
+    await run(["run", name], { yes: true }, { judge: judge().ask });
     const [id] = await experiments();
     const { ask, sent } = judge(undefined, () => credential("viewer"));
     await expect(run(["grade", id!], { yes: true }, { judge: ask })).rejects.toMatchObject(forbidden);
@@ -318,14 +330,14 @@ describe("orrery eval run", () => {
     expect(await experiments()).toEqual([]);
   });
 
-  it("asks nobody who may not start runs here, nor grades or resumes for them", async () => {
-    await run(["run", "judged"]);
+  it.each(["judged", "prompt"])("asks nobody who may not start runs here, nor grades or resumes %s", async (name) => {
+    await run(["run", name]);
     const [id] = await experiments();
     // The same person as started it, whose credential no longer allows starting runs.
     await credential("viewer");
     const confirm = vi.fn(async () => true);
     for (const args of [
-      ["run", "passes"],
+      ["run", name],
       ["grade", id!],
       ["resume", id!],
     ])
@@ -333,6 +345,28 @@ describe("orrery eval run", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(await experiments()).toEqual([id]);
     expect((await journal().state(id!))!.trials.map((t) => t.round)).toEqual([1, 1]);
+  });
+
+  it("holds a credential limited to named workflows to them, which a prompt template's are not", async () => {
+    await credential("client", ["writes"]);
+    const deps = { confirm: vi.fn(async () => true), judge: judge().ask };
+    await expect(run(["run", "prompt"], {}, deps)).rejects.toThrow("not registered");
+    await expect(run(["run", "passes"], {}, deps)).rejects.toThrow("not registered");
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(await experiments()).toEqual([]);
+    expect((await run(["run", "judged"], {}, deps)).code).toBe(0);
+  });
+
+  it("runs a prompt template with no workflow of its own, and makes a case of its run", async () => {
+    const { ask, sent } = judge();
+    const { code, text, err } = await run(["run", "prompt"], {}, { confirm: async () => true, judge: ask });
+    expect(code, text).toBe(0);
+    expect(err).toContain("ask");
+    expect(text).toMatch(/\| 100% /);
+    expect(sent).toHaveLength(2);
+    const { trials } = (await journal().state((await experiments())[0]!))!;
+    const made = JSON.parse((await run(["case", trials[0]!.runId!], { json: true })).text);
+    expect(made.case.vars).toEqual({ topic: "rain" });
   });
 
   it("refuses options it cannot judge before anything is spent", async () => {
@@ -414,8 +448,8 @@ describe("an experiment that was left", () => {
     expect((await run(["show", id], { "min-pass-rate": "1" })).code).toBe(0);
   });
 
-  it("is not resumed or cancelled by somebody else, and nothing is recorded", async () => {
-    const id = await left();
+  it.each(["passes", "prompt"])("is not resumed or cancelled by somebody else: %s", async (name) => {
+    const id = await left(name);
     await startedBySomebodyElse(id);
     const before = await journal().read(id);
     for (const command of ["resume", "cancel"])
@@ -558,14 +592,14 @@ describe("orrery eval grade", () => {
 });
 
 describe("grading somebody else's experiment again", () => {
-  it("is refused before the question, any judge or any record", async () => {
+  it.each(["judged", "prompt"])("is refused before the question, any judge or any record, for %s", async (name) => {
     // Starting the judge's agent leaves a file behind.
     const mark = join(dir, "judge-started");
     const config = JSON.parse(await readFile(join(dir, "orrery.config.yaml"), "utf8"));
     config.agents[2].command = process.execPath;
     config.agents[2].args = ["-e", "require('fs').writeFileSync(process.argv[1], '')", mark];
     await put("orrery.config.yaml", JSON.stringify(config));
-    await run(["run", "judged"]);
+    await run(["run", name]);
     expect(existsSync(mark)).toBe(true);
     await rm(mark);
 

@@ -63,7 +63,12 @@ export interface EvalOptions {
 }
 
 export function evaluateExpression(src: string, context: unknown, options: EvalOptions = {}): unknown {
-  return evalAst(parseExpression(src), context, {
+  return evaluateAst(parseExpression(src), context, options);
+}
+
+/** `evaluateExpression` for an expression, or a part of one, that is already parsed. */
+export function evaluateAst(e: Expr, context: unknown, options: EvalOptions = {}): unknown {
+  return evalAst(e, context, {
     functions: { ...BUILTIN_FUNCTIONS, ...(options.functions ?? {}) },
     matches: options.matches ?? ((text, pattern) => new RegExp(pattern).test(text)),
     onCall: options.onCall ?? (() => {}),

@@ -441,10 +441,16 @@ async function starter({ engine, authority }: Opened, experimentId: string): Pro
   return actor;
 }
 
-/** Refuses unless the person here may, now, start runs of every workflow the experiment runs. */
+/**
+ * Refuses unless the person here may, now, start runs of every workflow the experiment runs. A prompt
+ * template's trials run a workflow written for it (#2472), which no credential limited to named
+ * workflows covers.
+ */
 async function mayStart({ authority }: Opened, { workflows }: EvalPins): Promise<void> {
   const current = await authority();
-  for (const workflowId of new Set(Object.values(workflows).map((w) => w.id))) await current.authorize({ workflowId });
+  const ids = new Set(Object.values(workflows).map((w) => w.id));
+  if (!ids.size) throw new OrreryError("RUN_STATE", "the experiment does not say which workflows it runs");
+  for (const workflowId of ids) await current.authorize({ workflowId });
 }
 
 /**

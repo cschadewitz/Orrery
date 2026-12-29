@@ -173,6 +173,16 @@ export function fenceBoot() {
   }
   throw new Error("First-run fence platform unavailable");
 }
+/**
+ * The device in `df -P`'s answer for one path. `diskutil info` takes a disk, a device or a mount
+ * point and refuses any other folder, so the folder's own device has to be found first. A network
+ * share or an automount has no `/dev/disk` and is refused.
+ */
+export function fenceDevice(df: string): string {
+  const device = /^(\/dev\/disk\d+(?:s\d+)*)\s/.exec(df.trimEnd().split("\n").at(-1) ?? "")?.[1];
+  if (!device) throw new Error("First-run fence volume unavailable");
+  return device;
+}
 /** Local single-host volumes only. Overlay permits disposable Linux reference tests. */
 export function assertFenceVolume(path: string) {
   if (process.platform === "win32") {
@@ -182,13 +192,15 @@ export function assertFenceVolume(path: string) {
   if (process.platform === "linux" && [0xef53, 0x58465342, 0x9123683e, 0x794c7630].includes(statfsSync(path).type))
     return;
   if (process.platform === "darwin") {
-    const text = execFileSync("/usr/sbin/diskutil", ["info", "-plist", path], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {},
-      timeout: 2000,
-      maxBuffer: 65536,
-    });
+    const run = (command: string, args: string[]) =>
+      execFileSync(command, args, {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {},
+        timeout: 2000,
+        maxBuffer: 65536,
+      });
+    const text = run("/usr/sbin/diskutil", ["info", "-plist", fenceDevice(run("/bin/df", ["-P", path]))]);
     if (
       /<key>Internal<\/key>\s*<true\s*\/>/.test(text) &&
       /<key>FilesystemType<\/key>\s*<string>apfs<\/string>/.test(text)

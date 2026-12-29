@@ -29,6 +29,7 @@ function fixture(load: "supported" | "unsupported" | "failed" | "timeout" = "sup
     spec: { id: "synthetic-357", type: "local" },
     fs: {
       readFile: forbiddenIO,
+      readFileBytes: forbiddenIO,
       writeFile: forbiddenIO,
       exists: forbiddenIO,
       existsMany: forbiddenIO,

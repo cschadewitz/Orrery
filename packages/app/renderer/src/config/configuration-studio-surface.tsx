@@ -112,6 +112,8 @@ export function ConfigurationStudioSurface({
   // person to accept it for this exact review; the studio holds that choice, bound to the review.
   const warnings = studio?.experimentalWarnings() ?? [];
   const risksAccepted = studio?.experimentalWarningsAccepted() ?? false;
+  const reopenProblems = studio?.reopenProblems() ?? [];
+  const reopenHeld = reopenProblems.length > 0 && !studio?.reopenProblemsAccepted();
   useEffect(() => {
     if (!canSave) return;
     return keyboard.register({
@@ -352,6 +354,23 @@ export function ConfigurationStudioSurface({
                           </label>
                         </div>
                       )}
+                      {reopenProblems.length > 0 && (
+                        <div role="group" aria-label="This change stops the app from reopening this workspace">
+                          <Text as="p" style="body">
+                            The app cannot reopen this workspace with this change.{" "}
+                            {reopenProblems.map((problem) => problem.message).join(" ")} After you quit, it opens again
+                            only once the change is undone in the configuration file by hand.
+                          </Text>
+                          <label className={textClass("caption")}>
+                            <input
+                              type="checkbox"
+                              checked={!reopenHeld}
+                              onChange={(event) => studio.acceptReopenProblems(event.target.checked)}
+                            />
+                            I understand, and save it anyway
+                          </label>
+                        </div>
+                      )}
                     </>
                   )}
                   {studio.dirty && (
@@ -375,7 +394,8 @@ export function ConfigurationStudioSurface({
                         disabled={
                           !canSave ||
                           (!!review && studio.policyChange() && !policyConfirmed) ||
-                          (warnings.length > 0 && !risksAccepted)
+                          (warnings.length > 0 && !risksAccepted) ||
+                          reopenHeld
                         }
                         disabledReason={
                           studio.reason("save") ??
@@ -383,7 +403,9 @@ export function ConfigurationStudioSurface({
                             ? "Confirm the reviewed permission-policy changes first."
                             : canSave && warnings.length > 0 && !risksAccepted
                               ? "Accept the experimental feature warning before saving."
-                              : "Validate and review this draft first.")
+                              : canSave && reopenHeld
+                                ? "Undo the change that stops this workspace from reopening, or accept it, before saving."
+                                : "Validate and review this draft first.")
                         }
                         onClick={() => {
                           void studio.saveAndApply(policyConfirmed);

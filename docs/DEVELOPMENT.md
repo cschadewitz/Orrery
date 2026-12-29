@@ -723,6 +723,14 @@ reappearing on Wayland (#858) and the keyring prompt (#857). It runs as the `lin
 of App smoke on hosted `ubuntu-24.04`. See
 [packages/app/test/native-linux/README.md](../packages/app/test/native-linux/README.md).
 
+### Native Mac acceptance
+
+`pnpm run app:mac-native` uses the **installed** `/Applications/Orrery.app` on an Apple Silicon Mac:
+first-run setup, the sample, an agent's file writes, a gate, a failure, quit and reopen. `Mac app`
+(`.github/workflows/mac-app.yml`) builds and installs it on `macos-15` every night and on demand. The
+build is unsigned, so Gatekeeper and the release artifact are not covered. See
+[packages/app/test/native-mac/README.md](../packages/app/test/native-mac/README.md).
+
 ## Flaky tests are fixed, not waited out
 
 A test that needs a sleep or a retry is wrong. A skip without an issue never gets turned back on.
@@ -811,20 +819,21 @@ deterministic and LLM-free. Try it with
 ## The fake GitHub and the bare remote
 
 Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger tests (part of
-#1852). Neither touches the network.
+#1852) and the issue reader's (#349). Neither touches the network.
 
-- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature reads
-  and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by ID or
-  name, pull requests, reviews, review comments and issue comments, and creating an issue
-  comment. Responses carry `Link` paging, weak `ETag` with `304` on `If-None-Match` and
-  `x-ratelimit-*` headers. The test scripts the state (edits, dismissals, deletions, a moved
-  head, a closed pull request, a renamed repository) and queues faults with `fail` (401, 403,
-  429 with `retry-after`, 5xx, a reset connection, or a lost answer to a write that took
-  effect). `requests` logs every request. IDs and timestamps are deterministic. It implements
-  only that subset; it is not a model of GitHub's behaviour beyond it, and fails closed outside
-  it: an unknown route is 404, a query parameter a route does not implement (`sort`, `since`, …)
-  is 422. A renamed repository redirects a read with 301 and a write with 307; `renameUser`
-  frees a login for another user, for tests that bind reviewers by numeric id.
+- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature
+  reads and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by
+  ID or name, pull requests, reviews, review comments and issue comments, and creating an issue
+  comment; and issues by last update, with their parent and what they wait for. Responses carry
+  `Link` paging, weak `ETag` with `304` on `If-None-Match` and `x-ratelimit-*` headers. The
+  test scripts the state (edits, dismissals, deletions, a moved head, a closed pull request, a
+  renamed repository) and queues faults with `fail` (401, 403, 429 with `retry-after`, 5xx, a
+  reset connection, or a lost answer to a write that took effect). `requests` logs every
+  request. IDs and timestamps are deterministic. It implements only that subset; it is not a
+  model of GitHub's behaviour beyond it, and fails closed outside it: an unknown route is 404,
+  a query parameter a route does not implement is 422. A renamed repository redirects a read
+  with 301 and a write with 307; `renameUser` frees a login for another user, for tests that
+  bind reviewers by numeric id.
 - **`@orrery/testing/bare-remote`.** `createBareRemote()` makes a bare repository with real
   `git`, a seeded default branch and no ambient git configuration. `commit` creates or moves a
   branch as another pusher would; a test pushes to `url` and reads the result with `head`, which
@@ -832,3 +841,13 @@ Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger t
   `openPullRequestOnRemote` and `syncHead` keep a fake pull request's head on its branch.
 
 Tests: `packages/testing/test/fake-github.test.ts`, `packages/testing/test/bare-remote.test.ts`.
+
+## The tracker contract's suite
+
+An adapter for an issue tracker ([ADR 0018](adr/0018-tracker-contract.md)) is accepted when it
+passes `trackerConformance` from `@orrery/testing/tracker-conformance`. Write a `TrackerHarness`: a
+fresh provider with the adapter, and the means to add, edit, delete and move items as people do. A
+case that needs something the adapter's capabilities say it cannot do is skipped; everything it
+says it can do is tested. `FakeTracker` (`@orrery/testing/fake-tracker`) is an in-memory tracker that
+meets the whole contract, writes included. The GitHub harness is
+`packages/integrations/test/github-issue-tracker-348.test.ts`.
