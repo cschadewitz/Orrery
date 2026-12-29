@@ -4,6 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { quiet } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
 import { replaced } from "../workspace.mjs";
 import { linked, prepare } from "./wire-coordinator-linked.mjs";
@@ -56,8 +57,7 @@ async function ending({ cli, home, near, daemon, there, people, revoke, audit, a
       { quiet: true },
     );
     const all = result.thread.watches ?? [];
-    const over = all.every(({ state }) => state !== "armed") && result.thread.runningTurn === undefined;
-    if (over || Date.now() > end) break;
+    if ((all.every(({ state }) => state !== "armed") && quiet(result)) || Date.now() > end) break;
     await new Promise((next) => setTimeout(next, 500));
   }
   await third.ended();
