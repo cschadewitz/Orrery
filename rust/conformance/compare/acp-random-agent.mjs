@@ -324,6 +324,11 @@ function mend(params, right) {
 }
 
 const waiting = new Map();
+/** The id of the answer to a request, as text: `1.0` is 1 in it, and an id that is none, null. */
+function answeredUnder(id) {
+  const read = JSON.parse(jsonOf(id));
+  return typeof read === "object" ? "null" : JSON.stringify(read);
+}
 let asked = 0;
 async function ask() {
   const method = pick(Object.keys(REQUESTS));
@@ -332,14 +337,14 @@ async function ask() {
   const message = { jsonrpc: "2.0", id, method, params: perhaps(right) };
   if (product === "cline" && method === "session/request_permission") mend(message.params, right);
   await settle();
-  const answered = new Promise((resolve) => waiting.set(jsonOf(id), resolve));
+  const answered = new Promise((resolve) => waiting.set(answeredUnder(id), resolve));
   await write(jsonOf(message));
   // A form that can be shown waits for a person: it is taken back. The other answers come by themselves, one from a
-  // slow disk too, but not under an odd id.
-  const patience = method === "elicitation/create" || id !== asked ? 250 : 10_000;
+  // slow disk later than what is asked next would be answered.
+  const patience = method === "elicitation/create" ? 250 : 10_000;
   if ((await Promise.race([answered, pause(patience)])) !== "answered") {
     await write(jsonOf({ jsonrpc: "2.0", method: "$/cancel_request", params: { requestId: id } }));
-    await Promise.race([answered, pause(250)]);
+    await Promise.race([answered, pause(10_000)]);
   }
   await settle();
 }
