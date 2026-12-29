@@ -11,9 +11,8 @@ use std::rc::{Rc, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use slab::Slab;
-
 use crate::error::{OrreryError, ThrownKind};
+use crate::in_order::InOrder;
 
 /// `signal.reason`.
 #[derive(Clone, Debug)]
@@ -95,9 +94,9 @@ struct State {
     listeners: RefCell<VecDeque<(u64, Listener)>>,
     next: Cell<u64>,
     /// Signals made by `any` that follow this one.
-    dependents: RefCell<Slab<Weak<State>>>,
+    dependents: RefCell<InOrder<Weak<State>>>,
     /// For a signal made by `any`: what it follows, and its key there.
-    sources: RefCell<Vec<(Rc<State>, usize)>>,
+    sources: RefCell<Vec<(Rc<State>, u64)>>,
     /// For a signal made by `timeout`: stops the timer with the last holder.
     timer: RefCell<Option<tokio::task::AbortHandle>>,
 }
@@ -122,12 +121,7 @@ impl State {
         }
         *self.reason.borrow_mut() = Some(reason.clone());
         aborted.push(self.clone());
-        let dependents: Vec<_> = self
-            .dependents
-            .borrow()
-            .iter()
-            .filter_map(|(_, weak)| weak.upgrade())
-            .collect();
+        let dependents: Vec<_> = self.dependents.borrow().iter().filter_map(Weak::upgrade).collect();
         for dependent in dependents {
             dependent.mark(reason, aborted);
         }
@@ -150,7 +144,7 @@ impl State {
 impl Drop for State {
     fn drop(&mut self) {
         for (source, key) in self.sources.take() {
-            source.dependents.borrow_mut().try_remove(key);
+            source.dependents.borrow_mut().remove(key);
         }
         if let Some(timer) = self.timer.take() {
             timer.abort();
@@ -213,7 +207,7 @@ impl AbortSignal {
         }
         let state = Rc::new(State::default());
         for signal in signals {
-            let key = signal.state.dependents.borrow_mut().insert(Rc::downgrade(&state));
+            let key = signal.state.dependents.borrow_mut().add(Rc::downgrade(&state));
             state.sources.borrow_mut().push((signal.state.clone(), key));
         }
         AbortSignal { state }
@@ -417,6 +411,24 @@ mod tests {
         assert_eq!(nested.reason().unwrap().to_js_string(), "OrreryError: lost");
         assert!(nested.check().unwrap_err().is(ErrorCode::Cancelled));
         assert!(!one.signal().aborted());
+    }
+
+    #[test]
+    fn combined_signals_are_told_in_the_order_they_were_made() {
+        let source = AbortController::new();
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let follow = |name: &'static str| {
+            let signal = AbortSignal::any([&source.signal()]);
+            let told = told.clone();
+            let listener = signal.on_abort(move |_| told.borrow_mut().push(name));
+            (signal, listener)
+        };
+        let dropped = follow("one that is gone");
+        let _first = follow("first");
+        drop(dropped);
+        let _second = follow("second");
+        source.abort_default();
+        assert_eq!(*told.borrow(), ["first", "second"]);
     }
 
     #[test]

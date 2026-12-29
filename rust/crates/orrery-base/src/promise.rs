@@ -8,20 +8,20 @@ use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-use slab::Slab;
-
 use crate::error::{OrreryError, Result};
+use crate::in_order::InOrder;
 
 struct State<T> {
     value: Option<T>,
-    wakers: Slab<Option<Waker>>,
+    /// Of those who wait, in the order that they began to.
+    wakers: InOrder<Waker>,
 }
 
 /// A result that arrives once. Clones wait for the same one, and it can be awaited again after it
 /// has arrived. A promise that can fail holds a `Result`.
 pub struct Promise<T> {
     state: Rc<RefCell<State<T>>>,
-    waiting: Option<usize>,
+    waiting: Option<u64>,
 }
 
 /// Settles a [`Promise`]: `Promise.withResolvers()`. If every resolver is dropped unsettled, the
@@ -34,7 +34,7 @@ impl<T> Promise<T> {
     pub fn with_resolver() -> (Promise<T>, Resolver<T>) {
         let state = Rc::new(RefCell::new(State {
             value: None,
-            wakers: Slab::new(),
+            wakers: InOrder::default(),
         }));
         (
             Promise {
@@ -95,7 +95,7 @@ impl<T> Resolver<T> {
             return;
         }
         state.value = Some(value);
-        let wakers: Vec<_> = state.wakers.iter_mut().filter_map(|(_, waker)| waker.take()).collect();
+        let wakers = state.wakers.take();
         drop(state);
         for waker in wakers {
             waker.wake();
@@ -134,7 +134,7 @@ impl<T> Clone for Promise<T> {
 impl<T> Drop for Promise<T> {
     fn drop(&mut self) {
         if let Some(key) = self.waiting.take() {
-            self.state.borrow_mut().wakers.try_remove(key);
+            self.state.borrow_mut().wakers.remove(key);
         }
     }
 }
@@ -148,9 +148,9 @@ impl<T: Clone> Future for Promise<T> {
         if let Some(value) = &state.value {
             return Poll::Ready(value.clone());
         }
-        match self.waiting {
-            Some(key) => state.wakers[key] = Some(cx.waker().clone()),
-            None => self.waiting = Some(state.wakers.insert(Some(cx.waker().clone()))),
+        match self.waiting.and_then(|key| state.wakers.get_mut(key)) {
+            Some(waker) => waker.clone_from(cx.waker()),
+            None => self.waiting = Some(state.wakers.add(cx.waker().clone())),
         }
         Poll::Pending
     }
@@ -219,6 +219,33 @@ mod tests {
             assert_eq!(waiting.await.unwrap(), (1, 1));
             assert_eq!(promise.clone().await, 1);
             assert_eq!(promise.peek(), Some(1));
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn who_waits_longest_goes_on_first() {
+        local(async {
+            let (promise, resolver) = Promise::with_resolver();
+            let went = Rc::new(RefCell::new(Vec::new()));
+            let wait = |name: &'static str| {
+                let (promise, went) = (promise.clone(), went.clone());
+                tokio::task::spawn_local(async move {
+                    promise.await;
+                    went.borrow_mut().push(name);
+                })
+            };
+            let gives_up = wait("one that gives up");
+            let first = wait("first");
+            tokio::task::yield_now().await;
+            gives_up.abort();
+            assert!(gives_up.await.is_err());
+            let second = wait("second");
+            tokio::task::yield_now().await;
+            resolver.resolve(());
+            second.await.unwrap();
+            first.await.unwrap();
+            assert_eq!(*went.borrow(), ["first", "second"]);
         })
         .await;
     }
