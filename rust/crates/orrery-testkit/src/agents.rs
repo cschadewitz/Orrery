@@ -51,6 +51,11 @@ impl Script {
         let _ = self.output.write_all(line.as_bytes()).await;
     }
 
+    /// Close its stdout and go on.
+    pub async fn end_output(&mut self) {
+        let _ = self.output.shutdown().await;
+    }
+
     /// Answer the request `to` with `result`.
     pub async fn answer(&mut self, to: &Value, result: Value) {
         self.write(serde_json::json!({ "jsonrpc": "2.0", "id": to["id"], "result": result }))
