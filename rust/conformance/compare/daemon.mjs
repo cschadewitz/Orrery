@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -97,16 +98,20 @@ const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
-const STOPPED_TOGETHER = /^\S+ (ERROR agent\.update append failed|WARN {2}run stopped without writing to its log)/;
+const STOPPED_TOGETHER =
+  /^\S+ (ERROR (agent\.update append failed|(Run admission|Request execution) requires recovery)|WARN {2}run stopped without writing to its log)/;
 
-/** `lines` with such lines, where they follow each other, in the order in which the log first names their runs. */
+/**
+ * `lines` with such lines, where they follow each other, in the order in which the log first names their runs. What
+ * one run says keeps its own order.
+ */
 function stoppedInOrder(lines) {
   const runs = [...new Set(lines.map(({ fields }) => fields?.runId))];
-  const kind = ({ line }) => STOPPED_TOGETHER.exec(line ?? "")?.[1];
+  const together = ({ line }) => STOPPED_TOGETHER.test(line ?? "");
   const groups = [];
   for (const line of lines) {
     const last = groups.at(-1);
-    if (last && kind(line) && kind(line) === kind(last[0])) last.push(line);
+    if (last && together(line) && together(last[0])) last.push(line);
     else groups.push([line]);
   }
   return groups.flatMap((group) => group.sort((a, b) => runs.indexOf(a.fields?.runId) - runs.indexOf(b.fields?.runId)));
@@ -478,6 +483,10 @@ function connect(options) {
     },
     socket: (step, options) => openSocket(step, options),
     async stop(signal = "SIGTERM") {
+      if (signal === "SIGTERM") {
+        const held = await letGo(workspace);
+        if (held.length > 0) record("runs that rest and are held", held);
+      }
       kill(child, signal);
       const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;
