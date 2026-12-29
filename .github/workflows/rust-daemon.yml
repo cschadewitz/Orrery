@@ -297,7 +297,7 @@ jobs:
           play() {
             node rust/conformance/compare.mjs --dir "$RUNNER_TEMP/side-by-side-$1" "${@:2}" > "$RUNNER_TEMP/side-by-side-$1.log" 2>&1
           }
-          play claude claude-code claude-handover &
+          play claude claude-code claude-handover coordinator-code &
           claude=$!
           play codex codex-code codex-handover &
           codex=$!
@@ -307,7 +307,7 @@ jobs:
           play acp opencode copilot-cli cline gemini-cli pi || failed=1
           cat "$RUNNER_TEMP"/side-by-side-*.log
           # A scenario whose program is missing is not played, and is no failure of its own.
-          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 9 || failed=1
+          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 10 || failed=1
           exit "$failed"
 
   recorded:
