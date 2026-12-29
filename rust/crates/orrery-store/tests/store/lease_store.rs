@@ -188,15 +188,39 @@ mod keeping {
         let (options, lost) = counting_losses(20_000);
         let held = keep_lease(store, lease, options);
         advance(1).await;
-
-        clock.advance(59_999);
-        advance(1_500).await;
         assert!(held.held());
 
-        clock.advance(1);
+        clock.advance(60_000);
         advance(1_000).await;
         assert_eq!(lost.get(), 1);
         assert!(!held.held());
+    }
+
+    /// And one that has not run out is renewed then, not when the rest of the timer has passed.
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_lease_is_renewed_right_after_the_mac_wakes() {
+        let clock = FakeClock::new();
+        let store = Rc::new(InMemoryLeaseStore::new(Rc::new(clock.clone())));
+        let lease = store.acquire(req("orc_a")).await.unwrap();
+        let (options, lost) = counting_losses(20_000);
+        let held = keep_lease(store, lease, options);
+        for _ in 0..3 {
+            advance(1).await;
+            clock.advance(59_999);
+            advance(1_000).await;
+            assert_eq!(time(&held.lease().renewed_at), clock.now());
+        }
+        assert_eq!(lost.get(), 0);
+        assert!(held.held());
+
+        // Awake, and with a clock that stands still, the beat comes after its own time.
+        let before = clock.now();
+        clock.advance(-5_000);
+        advance(18_000).await;
+        assert_eq!(time(&held.lease().renewed_at), before);
+        advance(2_000).await;
+        assert_eq!(time(&held.lease().renewed_at), before - 5_000);
     }
 
     #[tokio::test(flavor = "local", start_paused = true)]
