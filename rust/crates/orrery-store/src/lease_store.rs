@@ -159,6 +159,11 @@ struct Keeper {
 /// The longest `setTimeout`.
 const MAX_TIMER_MS: i64 = 2_147_483_647;
 
+/// How long the keeper goes without a look at the clock. A timer here stands still while a Mac
+/// sleeps (`Instant` is `CLOCK_UPTIME_RAW` there), and Node's goes on: what ran out in the meantime
+/// is found right after the Mac wakes, not when the rest of the timer has passed.
+const LOOK_MS: i64 = if cfg!(target_os = "macos") { 1_000 } else { MAX_TIMER_MS };
+
 fn timer(ms: i64) -> tokio::time::Sleep {
     tokio::time::sleep(Duration::from_millis(ms.clamp(1, MAX_TIMER_MS).unsigned_abs()))
 }
@@ -192,7 +197,8 @@ impl Keeper {
         let watching = spawn(async move {
             loop {
                 let ttl_ms = keeper.current.borrow().ttl_ms;
-                timer(ttl_ms.min(keeper.deadline().saturating_sub(keeper.clock.now()))).await;
+                let left = keeper.deadline().saturating_sub(keeper.clock.now());
+                timer(ttl_ms.min(left).min(LOOK_MS)).await;
                 if keeper.clock.now() >= keeper.deadline() {
                     keeper.expiry.take();
                     return keeper.lose();
