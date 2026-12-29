@@ -24,6 +24,7 @@ import {
   shell,
   startModel,
 } from "../real-codex.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export { needs } from "../real-codex.mjs";
 export const about = "the real Codex through its app-server and through its ACP adapter, from its turns to a restart";
@@ -285,6 +286,7 @@ export async function session({ start: serve, home, record, transcript }) {
     await daemon.call("runs.cancel", { runId: killed.runId, reason: "Enough." });
     const between = await begin(`${route}-between`);
     const gate = await asked(between);
+    await rest(daemon, between);
     await daemon.stop();
     daemon = await serve();
     await daemon.until("inputs.list", { runId: between }, ({ inputs }) => inputs.length > 0);

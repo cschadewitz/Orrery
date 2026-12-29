@@ -10,6 +10,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configure, runs, step, wait, workflowOf } from "./agents.mjs";
 import { LAX, NEEDS, TOOLS, agentsOf, letGo, script, secrets, startModel } from "./real-acp.mjs";
+import { rest } from "./scenarios/runs-nodes.mjs";
 
 /** The scenario with the agent `id`. */
 export function scenarioOf(id) {
@@ -127,6 +128,7 @@ export function scenarioOf(id) {
       await daemon.call("runs.cancel", { runId: killed, reason: "Enough." });
       const between = await begin(`${id}-between`);
       const gate = await asked(between);
+      await rest(daemon, between);
       await daemon.stop();
       daemon = await serve();
       await daemon.until("inputs.list", { runId: between }, ({ inputs }) => inputs.length > 0);

@@ -1,6 +1,7 @@
 /** Every kind of step a workflow may have, run to its end with the demo's scripted agent. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { rest } from "./runs-nodes.mjs";
 
 export const about = "loops, branches, child runs, decisions, retries, permissions, timeouts and a restart";
 
@@ -316,6 +317,7 @@ export async function session({ start: serve }) {
   // A daemon that ends while a run waits for a person leaves the run to the next one.
   const waits = await begin("waits");
   await daemon.until("inputs.list", { runId: waits }, ({ inputs }) => inputs.length > 0);
+  await rest(daemon, waits);
   await daemon.stop("SIGKILL");
   daemon = await serve();
   await daemon.call("runs.get", { runId: waits });

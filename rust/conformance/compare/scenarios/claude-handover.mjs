@@ -8,6 +8,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { ROUTES, agentsOf, bash, call, letGo, startModel } from "../real-claude.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export { needs } from "../real-claude.mjs";
 export const about = "sessions of the real Claude Code that one daemon starts and the other goes on with";
@@ -72,7 +73,11 @@ export async function session({ start, workspace, home, record, transcript }) {
     const goOn = await held;
     await wait(NOTED_MS);
     const gates = [];
-    for (const id of ["sdk-between", "acp-between", "sdk-forked"]) gates.push(await asked(await begin(id)));
+    for (const id of ["sdk-between", "acp-between", "sdk-forked"]) {
+      const runId = await begin(id);
+      gates.push(await asked(runId));
+      await rest(daemon, runId);
+    }
     const cut = [];
     for (const route of ROUTES) cut.push(await asked(await begin(`${route}-cut-off`)));
     told("the first daemon");
