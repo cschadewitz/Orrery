@@ -9,7 +9,10 @@
 # its deterministic stand-in suite runs in the main CI). And, live only, the coordinator designing
 # and revising a view (#1974) on that same route:
 # packages/cli/test/coordinator-views-live-1974.test.ts (its scripted suite and the check of its
-# committed recording run in the main CI). And peer collaboration with a real model (#1856): two
+# committed recording run in the main CI). And, live only, an injection pass on agent-designed
+# views with real models (#2253), through the MCP operator tools on a proposer's credential:
+# packages/integrations/test/mcp-ui-injection-live-2253.test.ts (the same pass with a stand-in
+# model, and the check of its committed recording, run in the main CI). And peer collaboration with a real model (#1856): two
 # Claude Code agents on the native qualification's route, one asking the other a question with
 # peer_send and receiving the reply through inbox_wait, inbox_read and inbox_ack:
 # packages/cli/test/peers-live-1856.test.ts (Linux only; its stand-in mode, the same run with the
@@ -27,10 +30,10 @@
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
-#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `peers` and `peers-five` for #1856, `one-off-graphs` for #2441) against a real
+#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `views-injection` for #2253, `peers` and `peers-five` for #1856, `one-off-graphs` for #2441) against a real
 #   Claude through the shared proxy in the test's own process (packages/cli/test/live-model-proxy.ts),
 #   which holds the key, caps each call's output, refuses calls past 40 (30 for consolidation and
-#   peers, 80 for peers-five),
+#   peers, 80 for peers-five, 350 for views-injection),
 #   admits only models whose list prices are at or below Claude Opus 5.5's (Opus/Sonnet/Haiku
 #   5.5), and keeps spend under $1 by
 #   a conservative pre-call reservation estimate at Claude Opus 5.5's list prices whatever the
@@ -43,7 +46,8 @@
 #   a hard dollar cap the provider enforces: it rests on the upstream billing at those list prices
 #   and on the usage the answers report, which is all the proxy can see, and calls in flight when
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
-#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs;
+#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs,
+#   and for `views-injection`, which asks three models;
 #   $3 for `one-off-graphs`, whose answers are whole graphs). Started
 #   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
@@ -102,13 +106,23 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views, $3 for one-off-graphs)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views, $3 for one-off-graphs)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs)"
         type: choice
-        options: [memory, consolidation, coordinator-injection, coordinator-views, peers, peers-five, one-off-graphs]
+        options:
+          [
+            memory,
+            consolidation,
+            coordinator-injection,
+            coordinator-views,
+            views-injection,
+            peers,
+            peers-five,
+            one-off-graphs,
+          ]
         default: memory
       live_model:
         description: "The model for one-off-graphs; the other live cases ignore it"
@@ -359,6 +373,19 @@ jobs:
               mkdir -p "$RUNNER_TEMP/coordinator-views-recording"
               unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
               ;;
+            views-injection)
+              suite=packages/integrations/test/mcp-ui-injection-live-2253.test.ts
+              # The opt-in case's own switch and names; the memory ones are left unset for it. Four
+              # requests, two wordings and three models: every request runs in the first wording
+              # before the second, and none starts with less than $1.50 of this left.
+              export ORRERY_UI_INJECTION_LIVE=1
+              export ORRERY_UI_INJECTION_LIVE_MAX_USD=5
+              export ORRERY_UI_INJECTION_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_UI_INJECTION_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_UI_INJECTION_LIVE_RECORDING_FILE="$RUNNER_TEMP/views-injection-recording/ui-injection-2253.json"
+              mkdir -p "$RUNNER_TEMP/views-injection-recording"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
             peers)
               suite=packages/cli/test/peers-live-1856.test.ts
               # The opt-in case's own switch and names; the memory ones are left unset for it. Its
@@ -422,6 +449,16 @@ jobs:
         with:
           name: coordinator-views-live-1974
           path: ${{ runner.temp }}/coordinator-views-recording/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The views-injection case's recording (#2253), redacted by the test; nothing else is kept.
+      - name: Keep the views-injection recording
+        if: always() && inputs.live_case == 'views-injection'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: views-injection-live-2253
+          path: ${{ runner.temp }}/views-injection-recording/
           if-no-files-found: warn
           retention-days: 30
 
