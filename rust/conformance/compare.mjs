@@ -77,6 +77,7 @@ const MINUTES = {
   judge: 1.5,
   program: 1.5,
   startup: 1.5,
+  "stopped-as-a-service": 1.5,
   "stood-still": 1.5,
   triggers: 1.5,
   watchers: 1.5,
