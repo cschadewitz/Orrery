@@ -541,6 +541,45 @@ const TURNS = {
     await say(`${answers.length} at once: ${sha256((await Promise.all(answers)).join("\n"))}`);
     return { result: { stopReason: "end_turn" } };
   },
+  /** Asks eighteen things, permissions and forms, without waiting for an answer, and then says what became of each. */
+  async "asks-eighteen-things"() {
+    const asks = [];
+    const allow = (kind) => ({ optionId: kind, name: kind.replace("_", " "), kind });
+    for (let i = 0; i < 12; i++) {
+      const [kind, title] = [
+        ["execute", `make thing-${i % 4}`],
+        ["edit", `Edit file ${i}`],
+        ["fetch", "Fetch https://example.com/"],
+      ][i % 3];
+      const locations = kind === "edit" ? [{ path: join(cwd, `file-${i}.md`) }] : [];
+      const toolCall = { toolCallId: `t${i}`, title, kind, status: "pending", locations };
+      const options = ["allow_once", "allow_always", "reject_once"].map(allow);
+      asks.push(["session/request_permission", { sessionId, toolCall, options }]);
+      if (i % 2) continue;
+      const requestedSchema = { type: "object", required: ["n"], properties: { n: { type: "integer", maximum: 20 } } };
+      asks.push(["elicitation/create", { sessionId, mode: "form", message: `Which number, ${i}?`, requestedSchema }]);
+    }
+    const answers = asks.map((_, i) => new Promise((resolve) => waiting.set(`ask-${i}`, resolve)));
+    const message = (body) => `${JSON.stringify({ jsonrpc: "2.0", ...body })}\n`;
+    // Far enough apart that they are noted in this order.
+    for (const [i, [method, params]] of asks.entries()) {
+      await write(message({ id: `ask-${i}`, method, params }));
+      await pause(250);
+    }
+    if (prompt.includes("Take five back")) {
+      await come("take-back");
+      const five = [1, 4, 7, 10, 13].map((i) =>
+        message({ method: "$/cancel_request", params: { requestId: `ask-${i}` } }),
+      );
+      await write(five.join(""));
+    }
+    for (const [i, answer] of answers.entries()) {
+      const { result, error } = await answer;
+      await say(`${i}: ${JSON.stringify(result ?? error)}\n`);
+    }
+    await settle();
+    return { result: { stopReason: "end_turn" } };
+  },
   /** Files of megabytes that Orrery opens for it. */
   async "asks-for-much"() {
     const at = (name) => join(cwd, name);
@@ -597,8 +636,10 @@ async function answer(method, params) {
 if (does === "reads-late") await pause(3_000);
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-  appendFileSync(log, `${line}\n`);
   const message = JSON.parse(line);
+  // What is answered to many questions at once comes in any order, so each has a log of its own.
+  const oneOfMany = message.method === undefined && `${message.id}`.startsWith("ask-");
+  appendFileSync(oneOfMany ? log.replace(/jsonl$/, `${message.id}.jsonl`) : log, `${line}\n`);
   if (message.method === undefined) waiting.get(message.id)?.(message);
   else if (message.method === "session/cancel") cancelled();
   else if (message.id !== undefined)

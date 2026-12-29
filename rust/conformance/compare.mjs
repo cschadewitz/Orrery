@@ -71,6 +71,7 @@ const MINUTES = {
   judge: 1.5,
   program: 1.5,
   startup: 1.5,
+  "acp-asks-many": 1.2,
   "acp-much": 1.5,
   "stood-still": 1.5,
   triggers: 1.5,
