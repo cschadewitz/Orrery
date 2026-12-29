@@ -149,11 +149,16 @@ describe.runIf(posix)("an empty lock directory", () => {
   };
   const takes = (lock: string) => withFileLock(lock, async () => "taken", { timeoutMs: 40 });
 
-  it("left by this build's ended process is taken over, and nothing of it stays", async () => {
-    const { dir, lock } = await lockIn(UNFILLED);
+  // On macOS the builds before this one left 0500, which a rename there cannot replace: it is filled in place.
+  it.each([
+    ["this build's", UNFILLED],
+    ...(process.platform === "darwin" ? [["the preceding build's", 0o500] as const] : []),
+  ] as const)("left by %s ended process is taken over, and nothing of it stays", async (_, mode) => {
+    const { dir, lock } = await lockIn(mode);
     await claimed(dir, holder(DEAD));
     await expect(takes(lock)).resolves.toBe("taken");
     expect(await strays(dir)).toEqual([]);
+    await expect(takes(lock)).resolves.toBe("taken");
   });
 
   it.each([
