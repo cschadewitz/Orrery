@@ -138,6 +138,7 @@ export async function run(daemon) {
   // Within half a second of the last one, a change of presence is told at the end of that time: which of
   // the changes after it come before that would be chance.
   await new Promise((resolve) => setTimeout(resolve, 750));
+  socket.drain("what the socket saw until both are there");
   await must("inputs.answer", { requestId: asked.inputs[0].id, optionId: "yes" });
 
   // The question and its answer are received; the thanks wait for someone who no longer reads.
@@ -172,6 +173,13 @@ export async function run(daemon) {
   await call("peers.inbox", { runId });
   await call("peers.ack", { runId, messageIds: [messageId] });
   await call("runs.events", { runId, limit: 200 });
-  socket.drain("what the socket saw");
+  // Now the first changes its presence with each call, and how many of these are told apart is a matter of speed.
+  const seen = socket.messages.splice(0);
+  const ofPresence = ({ params }) => params?.reason === "presence";
+  daemon.record(
+    "what the socket saw",
+    seen.filter((message) => !ofPresence(message)),
+  );
+  daemon.record("whether it was told of presence", seen.some(ofPresence));
   socket.close();
 }
