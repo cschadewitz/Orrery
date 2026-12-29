@@ -110,10 +110,6 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
   a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
-- On macOS, a lock that is being taken is a directory of mode 0600, not 0500, for a moment. macOS renames nothing over a
-  directory that its owner may not write to, so the TypeScript daemon takes every lock there in the two steps of older
-  releases, and one ended in between leaves a lock that nobody clears (#2491). Rust clears a directory of either mode;
-  the TypeScript daemon knows only 0500, until it makes the same change.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
