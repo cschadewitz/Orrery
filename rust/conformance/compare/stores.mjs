@@ -6,7 +6,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { DatabaseSync } from "node:sqlite";
 import { fileStores, sqliteStores } from "../../../packages/store/dist/index.js";
 
-const databaseOf = (workspace) => join(workspace, ".orrery/metadata.sqlite");
+const databaseOf = (workspace, store = ".orrery") => join(workspace, store, "metadata.sqlite");
 
 const opened = [];
 /** The TypeScript stores of a workspace, until `closeStores`. */
@@ -22,8 +22,8 @@ export async function closeStores() {
 }
 
 /** What `read` says of the store's database while a daemon writes it, or nothing where the store is in files. */
-function inDatabase(workspace, read) {
-  const file = databaseOf(workspace);
+function inDatabase(workspace, read, store) {
+  const file = databaseOf(workspace, store);
   if (!existsSync(file)) return undefined;
   const db = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
   try {
@@ -92,33 +92,67 @@ const RESTS = ["run.paused", "run.completed", "run.failed", "run.cancelled"];
 /** Whether these events of a run say that nothing drives it any more: it ended, or it waits for a person. */
 export const rests = (events) => RESTS.includes(events.at(-1)?.type);
 
-/** The runs of the workspace that came to rest, by their logs, while a living daemon still holds the lease on them. */
-function stillHeld(workspace) {
-  const leases = join(workspace, ".orrery/leases");
-  const names = existsSync(leases) ? readdirSync(leases) : [];
-  const held = names.filter((name) => /^run%3A.+\.json$/.test(name));
-  return held
-    .map((name) => decodeURIComponent(name.slice(0, -".json".length)).slice("run:".length))
-    .filter((runId, i) => {
-      try {
-        process.kill(JSON.parse(readFileSync(join(leases, held[i]), "utf8")).pid, 0);
-        return rests([JSON.parse(runLog(workspace, runId).trimEnd().split("\n").at(-1))]);
-      } catch {
-        return false; // It was let go meanwhile, its daemon was killed, or a scenario has damaged one of the files.
-      }
-    });
+/** Whether they end with a question that parks the run at once: any but those that an agent asks in its turn. */
+function parks(events) {
+  const { type, payload } = events.at(-1)?.type === "step.waiting" ? (events.at(-2) ?? {}) : (events.at(-1) ?? {});
+  return type === "human.requested" && payload.agent === undefined;
+}
+
+/** The last two events of a run so far. */
+function lastEvents(workspace, runId, store) {
+  const last = "SELECT body FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 2";
+  const rows = inDatabase(workspace, (db) => db.prepare(last).all(runId), store);
+  const lines = rows
+    ? rows.reverse().map(({ body }) => body)
+    : readFileSync(join(workspace, store, "runs", `${runId}.jsonl`), "utf8")
+        .trimEnd()
+        .split("\n")
+        .slice(-2);
+  return lines.map((line) => JSON.parse(line));
 }
 
 /**
- * Waits until the runs that came to rest, or `runId` alone, are let go by their daemon. It writes that a run pauses or
+ * The runs of the workspace that came to rest, or are about to, by their logs, while a living daemon still holds the
+ * lease on them: which, whether it rests already, and the id of its last event. A store that was converted has a
+ * directory of its own.
+ */
+function stillHeld(workspace) {
+  return [".orrery", ".orrery-sqlite"].flatMap((store) => {
+    const leases = join(workspace, store, "leases");
+    const names = existsSync(leases) ? readdirSync(leases) : [];
+    return names
+      .filter((name) => /^run%3A.+\.json$/.test(name))
+      .flatMap((name) => {
+        const runId = decodeURIComponent(name.slice(0, -".json".length)).slice("run:".length);
+        try {
+          process.kill(JSON.parse(readFileSync(join(leases, name), "utf8")).pid, 0);
+          const events = lastEvents(workspace, runId, store);
+          return rests(events) || parks(events) ? [{ runId, resting: rests(events), last: events.at(-1).id }] : [];
+        } catch {
+          return []; // It was let go meanwhile, its daemon was killed, or a scenario has damaged one of the files.
+        }
+      });
+  });
+}
+
+/** The last events after which a run was waited for in vain: it is not waited for again until it has another. */
+const inVain = new Set();
+/** So long is a question of a branch the last event of a run in which nothing else is at work. */
+const PARKS_MS = 2_000;
+
+/**
+ * Waits until the runs that come to rest, or `runId` alone, are let go by their daemon. It writes that a run pauses or
  * ends a moment before, and what it says when it is stopped or asked in between is a matter of speed. The answer is
  * what it held for longer than that.
  */
 export async function letGo(workspace, runId, timeoutMs = 10_000) {
-  const end = Date.now() + timeoutMs;
+  const start = Date.now();
   for (;;) {
-    const held = stillHeld(workspace).filter((id) => runId === undefined || id === runId);
-    if (held.length === 0 || Date.now() > end) return held;
+    const held = stillHeld(workspace).filter((one) => runId === undefined || one.runId === runId);
+    const waited = Date.now() - start;
+    for (const { resting, last } of held) if (waited > (resting ? timeoutMs : PARKS_MS)) inVain.add(last);
+    if (held.every(({ last }) => inVain.has(last)))
+      return held.filter(({ resting }) => resting).map((one) => one.runId);
     await pause(20);
   }
 }
