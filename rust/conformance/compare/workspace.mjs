@@ -246,7 +246,19 @@ function withQuestionsLast(lines) {
     const rest = between.filter(({ type }) => type !== "agent.update");
     events.splice(asked, between.length, ...said, ...rest);
   }
-  return events;
+  return events.reduce(backToTheTurn, []);
+}
+
+/**
+ * A step whose question is cancelled with its run waits for the agent's turn again. The daemon writes that while the
+ * agent, which has heard it too, already ends the turn, so which is noted first is a matter of speed.
+ */
+function backToTheTurn(before, event) {
+  const waits = ({ type, payload }, on) => type === "step.waiting" && payload.on === on;
+  const ends = ["agent.turn.completed", "agent.session.closed"];
+  const asked = before.findLastIndex(({ type }) => !ends.includes(type));
+  if (!waits(event, "agent-turn") || asked < 0 || !waits(before[asked], "human-input")) return [...before, event];
+  return before.toSpliced(asked + 1, 0, event);
 }
 
 /**
