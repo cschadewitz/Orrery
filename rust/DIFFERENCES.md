@@ -107,6 +107,8 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - A user without an entry in the system's list of users can start it. `userInfo()` of Node throws there.
 - A file of Orrery's pre-tool hook that can't be removed when its session ends is logged with the agent's name.
   The TypeScript logs an unhandled rejection.
+- When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
+  a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
