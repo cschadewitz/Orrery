@@ -1486,7 +1486,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: (params) => call("artifacts.get", params) as Promise<BridgeResult<ArtifactsGetResult>>,
     },
     workflows: {
-      list: (params = {}) => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>,
+      list: (params = {}, expected) =>
+        onExpected(expected, () => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>),
       get: (params) => call("workflows.get", params) as Promise<BridgeResult<WorkflowsGetResult>>,
     },
     search: { query: (params) => call("search", params) as Promise<BridgeResult<SearchResult>> },

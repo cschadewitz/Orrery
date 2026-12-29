@@ -20,14 +20,17 @@ import { useAuthority, useMethodPresent } from "../chrome/use-connection.js";
 import { useTarget } from "../coordinator/use-coordinator.js";
 
 /** Which daemon: its verified identity, or the target's epoch until it has given one. */
-interface Daemon {
+export interface Daemon {
   epoch: number;
   identity: { workspaceId: string; instanceId: string } | undefined;
 }
-const sameDaemon = (a: Daemon, b: Daemon): boolean =>
+export const sameDaemon = (a: Daemon, b: Daemon): boolean =>
   a.identity && b.identity
     ? a.identity.workspaceId === b.identity.workspaceId && a.identity.instanceId === b.identity.instanceId
     : a.epoch === b.epoch;
+
+/** While what is offered, or what can be copied, is still being read. */
+export const CHECKING = "Checking whether a workflow can be created here.";
 
 /** One answer: what is offered, or why nothing is. Undefined: main is on another connection already. */
 export type Answer<T> = { ok: true; value: T } | { ok: false; reason: string } | undefined;
@@ -92,7 +95,7 @@ export function useCreateOffer<T>(
       : !granted
         ? "This app has no current access to this daemon."
         : !now?.answer || !now.fresh
-          ? "Checking whether a workflow can be created here."
+          ? CHECKING
           : now.answer.ok
             ? undefined
             : now.answer.reason;

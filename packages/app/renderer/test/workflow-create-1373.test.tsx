@@ -15,8 +15,9 @@ import { describeApply, deriveWorkflowId, startersSupported, workflowIdProblem }
 import { launchUrl, resolveRoute, workflowsUrl } from "../src/route-table.js";
 import { setReopenRefusal } from "../src/first-run/reopen-binding.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
+import { WORKFLOWS } from "./fixtures-workflows.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
-import { movableDaemonTarget, type MovableDaemonTarget } from "./fake-bridge.js";
+import { movableDaemonTarget, type FakeBridge, type MovableDaemonTarget } from "./fake-bridge.js";
 
 const teardown: (() => void)[] = [];
 beforeEach(() => stubMatchMedia(1440));
@@ -99,10 +100,13 @@ async function openList(
     daemon?: string;
     created?: unknown;
     target?: MovableDaemonTarget;
+    /** Set up the daemon before the surface first asks it. */
+    before?: (fake: FakeBridge) => void;
   } = {},
 ) {
   const fake = installBridge({ deepLink });
   if (options.target) fake.bridge.daemonConnection = options.target.bridge;
+  options.before?.(fake);
   teardown.push(fake.install());
   if (options.daemon !== undefined)
     fake.connect({ ...fake.bridge.connection.read(), versions: { app: "2.75", daemon: options.daemon } });
@@ -420,6 +424,79 @@ describe("an open New workflow sheet and the daemon it was opened on", () => {
       expect([count("workflowDrafts.create"), saved()]).toEqual([0, 0]);
     },
   );
+
+  /** The list as a daemon has it: the same id on each, under that daemon's own name. */
+  const named = (name: string) => ({
+    ok: true as const,
+    result: { workflows: [{ ...WORKFLOWS[0]!, id: "same", name }], asOf: "2026-12-29T00:00:00.000Z" },
+  });
+  async function onDaemonA() {
+    const target = movableDaemonTarget();
+    const before = (fake: FakeBridge) => fake.script({ "workflows.list": () => named("From A") });
+    const opened = await openList(COVERED, "orrery://workflows", { target, before });
+    await screen.findByText("From A");
+    return { ...opened, target };
+  }
+
+  it("offers another daemon's workflow for Duplicate only once that daemon has listed it", async () => {
+    const { fake, call, target } = await onDaemonA();
+    fake.script({ "workflows.list": () => named("From B") });
+    const release = fake.hold("workflows.list");
+    const offers = () => call.mock.calls.filter(([method]) => method === "workflowDrafts.listNew").length;
+    const before = offers();
+    await act(async () => target.move(COPY));
+    // B has said where a new workflow goes, and A's row of the same id is gone all the same.
+    await waitFor(() => expect(offers()).toBeGreaterThan(before));
+    expect(screen.queryByText("From A")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Duplicate" })).toBeNull();
+    release();
+    await screen.findByText("From B");
+    fireEvent.click(await screen.findByRole("button", { name: "Duplicate" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    const from = within(dialog).getByRole<HTMLSelectElement>("combobox", { name: /Start from/ });
+    expect([...from.options].map((option) => option.text)).toContain("A copy of From B (same)");
+    expect(dialog.textContent).not.toContain("From A");
+    expect(within(dialog).getByRole<HTMLInputElement>("textbox", { name: /Name/ }).value).toBe("From B copy");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith(
+        "workflowDrafts.create",
+        expect.objectContaining({ from: { kind: "workflow", workflowId: "same" } }),
+      ),
+    );
+  });
+
+  it("drops the first daemon's list when it answers after the switch", async () => {
+    const target = movableDaemonTarget();
+    let release = (): void => {};
+    let asked = 0;
+    const { fake } = await openList(COVERED, "orrery://workflows", {
+      target,
+      before: (bridge) => {
+        release = bridge.hold("workflows.list");
+        bridge.script({ "workflows.list": () => named(asked++ === 0 ? "Late from A" : "From B") });
+      },
+    });
+    await act(async () => target.move(COPY));
+    await waitFor(() => expect(fake.calls.filter(({ method }) => method === "workflows.list").length).toBe(2));
+    release();
+    await screen.findByText("From B");
+    expect(asked).toBe(2);
+    expect(screen.queryByText("Late from A")).toBeNull();
+  });
+
+  it("keeps an open Duplicate sheet and its source when another daemon comes to the front", async () => {
+    const { fake, target } = await onDaemonA();
+    fireEvent.click(await screen.findByRole("button", { name: "Duplicate" }));
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    fake.script({ "workflows.list": () => named("From B") });
+    await act(async () => target.move(COPY));
+    await screen.findByText("From B");
+    expect(screen.getByRole("dialog", { name: "New workflow" })).toBe(dialog);
+    const from = within(dialog).getByRole<HTMLSelectElement>("combobox", { name: /Start from/ });
+    expect([...from.options].map((option) => option.text)).toContain("A copy of From A (same)");
+    expect(within(dialog).getByRole("button", { name: "Create draft" }).getAttribute("aria-disabled")).toBe("true");
+  });
 
   it("sends nothing when the main process is on another daemon before this window is told", async () => {
     const { fake, dialog, create, count, saved } = await typed();

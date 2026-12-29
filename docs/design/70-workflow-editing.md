@@ -123,7 +123,9 @@ saved, and when no configured `workflows` path covers that folder it offers to a
 An open sheet belongs to the daemon it was opened on. Adding the folder and creating the draft
 both name that connection, and the app refuses them on any other. When the same daemon is back it
 is asked again and what was typed stays; on another one, or after a restart, the sheet says to
-close it and start again. **Save as workflow** on a one-off run (#2446) works the same way.
+close it and start again. The workflows it can copy come from that daemon's own list, so
+**Duplicate** waits until the list and the folder offer were read on one connection. **Save as
+workflow** on a one-off run (#2446) works the same way.
 
 Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
 configuration directory; the list shows it as "Draft, not published" and discarding it removes

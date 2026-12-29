@@ -90,7 +90,7 @@ export function useSaveOneOff(
 async function readOffer(scope: string): Promise<Answer<Offer>> {
   const [created, registered] = await Promise.all([
     window.orrery.workflowDrafts!.call("workflowDrafts.listNew", {}, scope),
-    window.orrery.workflows.list({}),
+    window.orrery.workflows.list({}, scope),
   ]);
   const refused = (reason: string) => ({ ok: false as const, reason });
   if (!created.ok) return listNewRefused(created.error);

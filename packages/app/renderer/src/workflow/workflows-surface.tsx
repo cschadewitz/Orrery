@@ -40,7 +40,17 @@ import { configUrl, workflowEditUrl, workflowUrl } from "../route-table.js";
 import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/index.js";
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
-import { listNewRefused, sheetDestination, useCreateOffer, type Answer, type OpenedOn } from "./create-offer.js";
+import {
+  CHECKING,
+  listNewRefused,
+  sameDaemon,
+  sheetDestination,
+  useCreateOffer,
+  type Answer,
+  type Daemon,
+  type OpenedOn,
+} from "./create-offer.js";
+import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import { NewWorkflowSheet } from "./new-workflow-sheet.js";
 import { WorkflowManageSheet } from "./workflow-manage-sheet.js";
 import { startersSupported } from "./new-workflow.js";
@@ -60,8 +70,15 @@ export interface WorkflowsSurfaceProps {
   createRequest?: object | undefined;
 }
 
-/** An answer that says where a new workflow goes: what the sheet is opened with. */
-type Offered = WorkflowDraftListNewResult & { target: WorkflowCreateTarget };
+/**
+ * What the sheet is opened with: an answer that says where a new workflow goes, and the workflows
+ * that can be copied, both read on one connection. Two daemons can have the same id for different
+ * workflows, so a source is never offered from another's list.
+ */
+type Offered = WorkflowDraftListNewResult & {
+  target: WorkflowCreateTarget;
+  workflows: readonly WorkflowSummaryView[];
+};
 
 /** `listNew` whole: without a target it still names the drafts, which are rows of their own. */
 async function readNew(scope: string): Promise<Answer<WorkflowDraftListNewResult>> {
@@ -73,6 +90,8 @@ type ListState =
   | { phase: "loading" }
   | { phase: "error"; error: ProtocolError }
   | { phase: "ready"; workflows: readonly WorkflowSummaryView[] };
+const LOADING: ListState = { phase: "loading" };
+const NO_FACTS: ReadonlyMap<string, DraftFacts> = new Map();
 
 /** What the daemon says about editing one workflow. */
 interface DraftFacts {
@@ -111,13 +130,24 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
       live = false;
     };
   }, [creating, takesStarters]);
-  const [state, setState] = useState<ListState>({ phase: "loading" });
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftFacts>>(new Map());
+  /* The list, with the connection it was read on and the daemon that answered. */
+  const [listed, setListed] = useState<{ scope: string; daemon: Daemon; state: ListState } | undefined>(undefined);
+  /* What each workflow's draft is, with the daemon that said so. */
+  const [facts, setFacts] = useState<{ daemon: Daemon; of: ReadonlyMap<string, DraftFacts> } | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   /* Where a new workflow goes and the drafts never published (#1373), as this daemon answers now. */
   const now = useCreateOffer(readNew, { wanted: creating, live: connection === "live", attempt });
   const created = creating ? now.offer?.value : undefined;
+  const scope = useConnectionScope();
+  const online = connection === "live";
+  /* Another daemon's rows are not this one's: they go in the very render it comes to the front. The
+     same daemon's stay while they are read again. */
+  const state = listed && sameDaemon(listed.daemon, now.daemon) ? listed.state : LOADING;
+  const known = facts && sameDaemon(facts.daemon, now.daemon) ? facts.of : undefined;
+  const drafts = known ?? NO_FACTS;
+  const reading = useRef({ daemon: now.daemon, ready: false, known: false });
+  reading.current = { daemon: now.daemon, ready: state.phase === "ready", known: known !== undefined };
 
   /* No object, so no crumbs: and saying so replaces whatever the viewer last reported. */
   const report = useRef(onHeader);
@@ -125,17 +155,27 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   useEffect(() => report.current?.({ crumbs: [], actions: null }), []);
 
   useEffect(() => {
+    const granted = window.orrery.connection.read().authority !== undefined;
+    const { daemon, ready } = reading.current;
+    // Away for now: what this daemon last said stays, and is read again when it is back.
+    if (ready && (!online || !granted)) return;
     let live = true;
-    void window.orrery.workflows.list().then((result) => {
-      if (!live) return;
-      setState(
-        result.ok ? { phase: "ready", workflows: result.result.workflows } : { phase: "error", error: result.error },
-      );
+    void window.orrery.workflows.list({}, granted ? scope : undefined).then((result) => {
+      // Read across a move this window has not drawn yet: the read that follows it answers.
+      if (!live || readConnectionScope() !== scope) return;
+      if (!result.ok && result.error.code === "CONNECTION_STALE") return;
+      setListed({
+        scope,
+        daemon,
+        state: result.ok
+          ? { phase: "ready", workflows: result.result.workflows }
+          : { phase: "error", error: result.error },
+      });
     });
     return () => {
       live = false;
     };
-  }, [attempt]);
+  }, [attempt, scope, online]);
 
   /* A publish, or an Apply that changed the workflow set, re-reads the list. */
   useEffect(() => stream.on("workflows.changed", () => reload()), [stream, reload]);
@@ -153,9 +193,11 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   useEffect(() => {
     const bridge = window.orrery.workflowDrafts;
     if (!editing || !bridge || ids === "") {
-      setDrafts(new Map());
+      setFacts(undefined);
       return;
     }
+    const { daemon, known } = reading.current;
+    if (known && (!online || window.orrery.connection.read().authority === undefined)) return;
     let live = true;
     void Promise.all(
       ids.split("\u0001").map(async (id): Promise<[string, DraftFacts]> => {
@@ -172,38 +214,33 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         ];
       }),
     ).then((entries) => {
-      if (live) setDrafts(new Map(entries));
+      if (live && readConnectionScope() === scope) setFacts({ daemon, of: new Map(entries) });
     });
     return () => {
       live = false;
     };
-  }, [editing, ids, attempt]);
+  }, [editing, ids, attempt, scope, online]);
 
-  if (state.phase === "loading") return <StateView kind="loading" title="Loading the workflows" />;
-  if (state.phase === "error")
-    return connection === "live" ? (
-      <StateView
-        kind="error"
-        title="Could not list the workflows"
-        body={`${state.error.code}: ${state.error.message}`}
-        action={{ label: "Try again", onClick: reload }}
-      />
-    ) : (
-      <NoDaemonView title="No daemon to list workflows from" onRetry={reload} />
-    );
   const target = created?.target;
-  const registeredIds = new Set(state.workflows.map((workflow) => workflow.id));
-  /* A draft whose id has since been registered by hand is that workflow's business, not a row. */
-  const newDrafts = (created?.drafts ?? []).filter((draft) => !registeredIds.has(draft.workflowId));
-  const taken = new Set([...registeredIds, ...(created?.drafts ?? []).map((draft) => draft.workflowId)]);
   const offered: OpenedOn<Offered> | undefined =
-    now.offer && target
-      ? { daemon: now.daemon, offer: { ...now.offer, value: { ...now.offer.value, target } } }
+    now.offer && target && listed?.scope === scope && state.phase === "ready"
+      ? {
+          daemon: now.daemon,
+          offer: { ...now.offer, value: { ...now.offer.value, target, workflows: state.workflows } },
+        }
       : undefined;
   /* The sheet keeps the daemon it was first drawn for: the palette can ask for it before the offer is here. */
   const opened = sheet?.opened ?? (sheet ? offered : undefined);
   if (sheet && opened && !sheet.opened) setSheet({ ...sheet, opened });
-  const reason = now.reason ?? (target ? undefined : (created?.reason ?? "New workflows cannot be created here."));
+  const reason =
+    now.reason ??
+    (!target
+      ? (created?.reason ?? "New workflows cannot be created here.")
+      : offered
+        ? undefined
+        : state.phase === "error"
+          ? `The workflows could not be read: ${state.error.code}.`
+          : CHECKING);
   const held =
     opened &&
     sheetDestination(
@@ -211,12 +248,20 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
       { ...now, offer: offered?.offer, reason },
       sheet?.from === undefined ? "New workflow" : "Duplicate",
     );
+  /* Opened with the offer on the screen, so a row's workflow and where its copy goes are one daemon's. */
+  const openSheet = (from?: string) =>
+    setSheet({ ...(from === undefined ? {} : { from }), ...(offered ? { opened: offered } : {}) });
   const sheetView =
     sheet !== undefined && held ? (
       <NewWorkflowSheet
         target={held.value.target}
-        taken={new Set([...registeredIds, ...held.value.drafts.map((draft) => draft.workflowId)])}
-        copyable={state.workflows.map((workflow) => ({ id: workflow.id, name: workflow.name }))}
+        taken={
+          new Set([
+            ...held.value.workflows.map((workflow) => workflow.id),
+            ...held.value.drafts.map((draft) => draft.workflowId),
+          ])
+        }
+        copyable={held.value.workflows.map((workflow) => ({ id: workflow.id, name: workflow.name }))}
         from={sheet.from}
         starters={starters}
         destination={held.destination}
@@ -227,29 +272,53 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
         }}
       />
     ) : null;
-  const manageView =
-    manage !== undefined ? (
-      <WorkflowManageSheet
-        mode={manage.mode}
-        workflow={{ id: manage.id, name: manage.name }}
-        taken={taken}
-        onOpen={onOpen}
-        onClose={() => setManage(undefined)}
-        onDone={() => {
-          setManage(undefined);
-          reload();
-        }}
-      />
-    ) : null;
-  const newButton = target !== undefined && (
-    <Button size="sm" tone="primary" className="orrery-wflist__new" onClick={() => setSheet({})}>
-      New workflow
-    </Button>
+  /* Beside whatever the list shows, so a list that is read again or fails does not take it away. */
+  return (
+    <>
+      {list()}
+      {sheetView}
+    </>
   );
 
-  if (state.workflows.length === 0 && newDrafts.length === 0)
-    return (
-      <>
+  function list(): JSX.Element {
+    if (state.phase === "loading") return <StateView kind="loading" title="Loading the workflows" />;
+    if (state.phase === "error")
+      return connection === "live" ? (
+        <StateView
+          kind="error"
+          title="Could not list the workflows"
+          body={`${state.error.code}: ${state.error.message}`}
+          action={{ label: "Try again", onClick: reload }}
+        />
+      ) : (
+        <NoDaemonView title="No daemon to list workflows from" onRetry={reload} />
+      );
+    const registeredIds = new Set(state.workflows.map((workflow) => workflow.id));
+    /* A draft whose id has since been registered by hand is that workflow's business, not a row. */
+    const newDrafts = (created?.drafts ?? []).filter((draft) => !registeredIds.has(draft.workflowId));
+    const taken = new Set([...registeredIds, ...(created?.drafts ?? []).map((draft) => draft.workflowId)]);
+    const manageView =
+      manage !== undefined ? (
+        <WorkflowManageSheet
+          mode={manage.mode}
+          workflow={{ id: manage.id, name: manage.name }}
+          taken={taken}
+          onOpen={onOpen}
+          onClose={() => setManage(undefined)}
+          onDone={() => {
+            setManage(undefined);
+            reload();
+          }}
+        />
+      ) : null;
+    const newButton = target !== undefined && (
+      <Button size="sm" tone="primary" className="orrery-wflist__new" onClick={() => openSheet()}>
+        New workflow
+      </Button>
+    );
+
+    if (state.workflows.length === 0 && newDrafts.length === 0)
+      return (
         <StateView
           kind="empty"
           title="No workflows are configured"
@@ -263,146 +332,150 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
           }
           action={
             target !== undefined
-              ? { label: "New workflow", onClick: () => setSheet({}) }
+              ? { label: "New workflow", onClick: () => openSheet() }
               : { label: "Open Settings", onClick: () => onOpen(configUrl()) }
           }
         />
-        {sheetView}
-      </>
-    );
+      );
 
-  return (
-    <div className="orrery-wflist">
-      <header className="orrery-wflist__head">
-        <h1 className={`orrery-wflist__title ${textClass("heading")}`}>Workflows</h1>
-        <Text style="caption">{counted(state.workflows.length, "workflow")}</Text>
-        {newButton}
-      </header>
-      <div className="orrery-wflist__scroll">
-        <table className="orrery-table orrery-wflist__table">
-          <thead>
-            <tr>
-              <th scope="col">Workflow</th>
-              <th scope="col">Version</th>
-              <th scope="col" className="orrery-table__num">
-                Nodes
-              </th>
-              <th scope="col">Draft</th>
-              <th scope="col">
-                <span className="orrery-visually-hidden">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {newDrafts.map((draft) => (
-              <tr key={`new:${draft.workflowId}`}>
-                <td>
-                  <div className="orrery-wflist__name">
-                    <span className={textClass("body-strong")}>{draft.name}</span>
-                    <span className={`orrery-id ${textClass("mono-id")}`}>{draft.workflowId}</span>
-                  </div>
-                  <Text style="caption" className="orrery-wflist__description">
-                    {draft.covered
-                      ? `Publishing creates ${draft.path}.`
-                      : `${draft.path} is not in a configured workflows path yet.`}
-                  </Text>
-                </td>
-                <td className={textClass("mono-id")}>—</td>
-                <td className={`orrery-table__num ${textClass("mono-id")}`}>—</td>
-                <td>
-                  <Text style="caption">
-                    {draft.owner.you ? "Draft, not published" : `Draft by ${draft.owner.principalId}, not published`}
-                  </Text>
-                </td>
-                <td>
-                  <div className="orrery-wflist__actions">
-                    <Button
-                      size="sm"
-                      tone={draft.owner.you ? "primary" : "default"}
-                      onClick={() => onOpen(workflowEditUrl(draft.workflowId))}
-                    >
-                      {draft.owner.you ? "Continue editing" : "View draft"}
-                    </Button>
-                  </div>
-                </td>
+    return (
+      <div className="orrery-wflist">
+        <header className="orrery-wflist__head">
+          <h1 className={`orrery-wflist__title ${textClass("heading")}`}>Workflows</h1>
+          <Text style="caption">{counted(state.workflows.length, "workflow")}</Text>
+          {newButton}
+        </header>
+        <div className="orrery-wflist__scroll">
+          <table className="orrery-table orrery-wflist__table">
+            <thead>
+              <tr>
+                <th scope="col">Workflow</th>
+                <th scope="col">Version</th>
+                <th scope="col" className="orrery-table__num">
+                  Nodes
+                </th>
+                <th scope="col">Draft</th>
+                <th scope="col">
+                  <span className="orrery-visually-hidden">Actions</span>
+                </th>
               </tr>
-            ))}
-            {state.workflows.map((workflow) => {
-              const facts = drafts.get(workflow.id);
-              const canEdit = editing && facts?.editable === true;
-              return (
-                <tr key={workflow.id}>
+            </thead>
+            <tbody>
+              {newDrafts.map((draft) => (
+                <tr key={`new:${draft.workflowId}`}>
                   <td>
                     <div className="orrery-wflist__name">
-                      <span className={textClass("body-strong")}>{workflow.name}</span>
-                      <span className={`orrery-id ${textClass("mono-id")}`}>{workflow.id}</span>
+                      <span className={textClass("body-strong")}>{draft.name}</span>
+                      <span className={`orrery-id ${textClass("mono-id")}`}>{draft.workflowId}</span>
                     </div>
-                    {workflow.description !== undefined && (
-                      <Text style="caption" className="orrery-wflist__description">
-                        {workflow.description}
-                      </Text>
-                    )}
+                    <Text style="caption" className="orrery-wflist__description">
+                      {draft.covered
+                        ? `Publishing creates ${draft.path}.`
+                        : `${draft.path} is not in a configured workflows path yet.`}
+                    </Text>
                   </td>
-                  <td className={textClass("mono-id")}>{`v${workflow.version}`}</td>
-                  <td className={`orrery-table__num ${textClass("mono-id")}`}>{workflow.nodeCount}</td>
+                  <td className={textClass("mono-id")}>—</td>
+                  <td className={`orrery-table__num ${textClass("mono-id")}`}>—</td>
                   <td>
                     <Text style="caption">
-                      {facts?.draft
-                        ? facts.draft.you
-                          ? "Your draft is open"
-                          : `${facts.draft.owner} has a draft open`
-                        : editing && facts !== undefined && !facts.editable && facts.reason !== undefined
-                          ? facts.reason
-                          : "—"}
+                      {draft.owner.you ? "Draft, not published" : `Draft by ${draft.owner.principalId}, not published`}
                     </Text>
                   </td>
                   <td>
                     <div className="orrery-wflist__actions">
-                      <Button size="sm" tone="ghost" onClick={() => onOpen(workflowUrl(workflow.id))}>
-                        Open
+                      <Button
+                        size="sm"
+                        tone={draft.owner.you ? "primary" : "default"}
+                        onClick={() => onOpen(workflowEditUrl(draft.workflowId))}
+                      >
+                        {draft.owner.you ? "Continue editing" : "View draft"}
                       </Button>
-                      {canEdit && (
-                        <Button
-                          size="sm"
-                          tone={facts.draft?.you ? "primary" : "default"}
-                          onClick={() => onOpen(workflowEditUrl(workflow.id))}
-                        >
-                          {facts.draft?.you ? "Continue editing" : facts.draft ? "View draft" : "Edit"}
-                        </Button>
-                      )}
-                      {target !== undefined && (
-                        <Button size="sm" tone="ghost" onClick={() => setSheet({ from: workflow.id })}>
-                          Duplicate
-                        </Button>
-                      )}
-                      {renaming && facts?.editable === true && (
-                        <Button
-                          size="sm"
-                          tone="ghost"
-                          onClick={() => setManage({ mode: "rename", id: workflow.id, name: workflow.name })}
-                        >
-                          Rename
-                        </Button>
-                      )}
-                      {deleting && facts?.editable === true && (
-                        <Button
-                          size="sm"
-                          tone="ghost"
-                          onClick={() => setManage({ mode: "delete", id: workflow.id, name: workflow.name })}
-                        >
-                          Delete
-                        </Button>
-                      )}
                     </div>
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ))}
+              {state.workflows.map((workflow) => {
+                const facts = drafts.get(workflow.id);
+                const canEdit = editing && facts?.editable === true;
+                return (
+                  <tr key={workflow.id}>
+                    <td>
+                      <div className="orrery-wflist__name">
+                        <span className={textClass("body-strong")}>{workflow.name}</span>
+                        <span className={`orrery-id ${textClass("mono-id")}`}>{workflow.id}</span>
+                      </div>
+                      {workflow.description !== undefined && (
+                        <Text style="caption" className="orrery-wflist__description">
+                          {workflow.description}
+                        </Text>
+                      )}
+                    </td>
+                    <td className={textClass("mono-id")}>{`v${workflow.version}`}</td>
+                    <td className={`orrery-table__num ${textClass("mono-id")}`}>{workflow.nodeCount}</td>
+                    <td>
+                      <Text style="caption">
+                        {facts?.draft
+                          ? facts.draft.you
+                            ? "Your draft is open"
+                            : `${facts.draft.owner} has a draft open`
+                          : editing && facts !== undefined && !facts.editable && facts.reason !== undefined
+                            ? facts.reason
+                            : "—"}
+                      </Text>
+                    </td>
+                    <td>
+                      <div className="orrery-wflist__actions">
+                        <Button size="sm" tone="ghost" onClick={() => onOpen(workflowUrl(workflow.id))}>
+                          Open
+                        </Button>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            tone={facts.draft?.you ? "primary" : "default"}
+                            onClick={() => onOpen(workflowEditUrl(workflow.id))}
+                          >
+                            {facts.draft?.you ? "Continue editing" : facts.draft ? "View draft" : "Edit"}
+                          </Button>
+                        )}
+                        {target !== undefined && (
+                          <Button
+                            size="sm"
+                            tone="ghost"
+                            disabled={offered === undefined}
+                            disabledReason={reason ?? CHECKING}
+                            onClick={() => openSheet(workflow.id)}
+                          >
+                            Duplicate
+                          </Button>
+                        )}
+                        {renaming && facts?.editable === true && (
+                          <Button
+                            size="sm"
+                            tone="ghost"
+                            onClick={() => setManage({ mode: "rename", id: workflow.id, name: workflow.name })}
+                          >
+                            Rename
+                          </Button>
+                        )}
+                        {deleting && facts?.editable === true && (
+                          <Button
+                            size="sm"
+                            tone="ghost"
+                            onClick={() => setManage({ mode: "delete", id: workflow.id, name: workflow.name })}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {manageView}
       </div>
-      {sheetView}
-      {manageView}
-    </div>
-  );
+    );
+  }
 }
