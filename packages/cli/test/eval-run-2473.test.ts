@@ -141,13 +141,16 @@ async function run(
 }
 const journal = () => new JsonlExperimentJournal(join(dir, ".orrery"));
 const experiments = () => journal().list();
-async function startedBySomebodyElse(id: string) {
+async function journalFile(id: string) {
   const files = await readdir(join(dir, ".orrery"), { recursive: true });
-  const file = join(
+  return join(
     dir,
     ".orrery",
     files.find((f) => f.includes(id) && f.endsWith(".jsonl"))!,
   );
+}
+async function startedBySomebodyElse(id: string) {
+  const file = await journalFile(id);
   await writeFile(file, (await readFile(file, "utf8")).replace(/os-user-\w+/, "somebody"));
 }
 
@@ -345,6 +348,33 @@ describe("orrery eval run", () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(await experiments()).toEqual([id]);
     expect((await journal().state(id!))!.trials.map((t) => t.round)).toEqual([1, 1]);
+  });
+
+  it("refuses an experiment that names no workflow, whose authority nobody could check", async () => {
+    const { ask, sent } = judge();
+    await run(["run", "judged"], { yes: true }, { judge: ask });
+    const [id] = await experiments();
+    expect(sent).toHaveLength(2);
+    const file = await journalFile(id!);
+    const [created, ...rest] = (await readFile(file, "utf8")).split("\n");
+    const event = JSON.parse(created!);
+    event.pins.workflows = {};
+    const confirm = vi.fn(async () => true);
+    const deps = { confirm, judge: ask };
+    const refused = "does not say which workflows";
+
+    await writeFile(file, [JSON.stringify(event), ...rest].join("\n"));
+    const graded = await journal().read(id!);
+    for (const flags of [{}, { yes: true }] as Flags[])
+      await expect(run(["grade", id!], flags, deps)).rejects.toThrow(refused);
+    expect(await journal().read(id!)).toEqual(graded);
+
+    // And one that has not begun.
+    await writeFile(file, `${JSON.stringify(event)}\n`);
+    await expect(run(["resume", id!], {}, deps)).rejects.toThrow(refused);
+    expect(await journal().read(id!)).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(2);
   });
 
   it("holds a credential limited to named workflows to them, which a prompt template's are not", async () => {
