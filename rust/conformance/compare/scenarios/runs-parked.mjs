@@ -92,7 +92,11 @@ export async function session({ start, cli }) {
     await cli(["auth", "revoke", lost.credential.id]);
     const over = ({ inputs: [now] }) => now?.live?.state !== "pending";
     for (const input of inputs) await settled("inputs.list", { runId: input.runId }, over);
-    await stories(new Set([runId, ...inputs.map((input) => input.runId)]));
+    const runs = new Set([runId, ...inputs.map((input) => input.runId)]);
+    // The log does not say it, and they are let go a moment later.
+    const free = ({ assessment }) => !JSON.stringify(assessment).includes('"leased"');
+    for (const one of runs) await settled("runs.recovery", { runId: one }, free);
+    await stories(runs);
     for (const input of inputs) await allow(input);
     await call("runs.recovery", { runId });
     await call("runs.resume", { runId });

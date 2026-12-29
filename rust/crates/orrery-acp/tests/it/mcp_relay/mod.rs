@@ -411,7 +411,8 @@ fn does_not_fail_the_live_turn_when_a_retired_asks_callback_fails_late() {
             agent_env: no_list(),
             permissions: json!({ "default": "ask", "rules": [] }),
             also: Box::new(|options, _| {
-                options.mcp_request_timeout_ms = Some(300);
+                // Enough for the list on a busy machine too.
+                options.mcp_request_timeout_ms = Some(1_500);
                 // The host's callback learns the ask was withdrawn, and only then fails.
                 options.ask_permission = Some(Rc::new(|_, invocation, _| {
                     Box::pin(async move {

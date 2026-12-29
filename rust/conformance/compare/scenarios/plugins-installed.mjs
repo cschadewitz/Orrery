@@ -22,7 +22,8 @@ const TURNS = [
   // The Rust daemon is its launcher's child, and ends in good order when that is killed.
   { by: undefined, end: "SIGTERM", release: "first", model: "new-model" },
   { by: "node", end: "SIGTERM", release: "first", model: "old-model" },
-  { by: undefined, end: "SIGTERM", release: "second", model: "new-model" },
+  // A terminal, and systemd for a service, signal every process of theirs. It may close all the same.
+  { by: undefined, end: "SIGTERM", release: "second", model: "new-model", everyone: true },
   { by: "node", end: "SIGTERM", release: "first", model: "new-model" },
 ];
 
@@ -54,7 +55,13 @@ export async function prepare(workspace) {
     mkdirSync(join(workspace, name));
     writeFileSync(
       launcherOf(workspace, name),
-      `import { serveWithInstalledPluginRelease } from ${JSON.stringify(COMMANDS)};
+      `import { spawnSync } from "node:child_process";
+import { serveWithInstalledPluginRelease } from ${JSON.stringify(COMMANDS)};
+if (process.env.M10_SIGNALS_EVERYONE)
+  process.once("SIGTERM", () => {
+    const daemon = spawnSync("pgrep", ["-P", String(process.pid), "orrery-daemon"], { encoding: "utf8" }).stdout;
+    if (daemon) process.kill(Number(daemon), "SIGTERM");
+  });
 const print = (stream) => (line) => void stream.write(line + "\\n");
 const context = { ...${JSON.stringify(context)}, out: print(process.stdout), err: print(process.stderr) };
 process.exitCode = await serveWithInstalledPluginRelease(context, ${JSON.stringify(reference)});
@@ -65,12 +72,13 @@ process.exitCode = await serveWithInstalledPluginRelease(context, ${JSON.stringi
 
 export async function session({ workspace, start }) {
   let left;
-  for (const [at, { by, end, release, model }] of TURNS.entries()) {
+  for (const [at, { by, end, release, model, everyone }] of TURNS.entries()) {
     writeFileSync(
       join(workspace, "plugins/m10-owned.mjs"),
       readFileSync(join(workspace, `${release}-bundle.mjs`), "utf8"),
     );
-    const daemon = await start({ by, launcher: launcherOf(workspace, release), env: { ORRERY_M10_VALUE: model } });
+    const env = { ORRERY_M10_VALUE: model, ...(everyone && { M10_SIGNALS_EVERYONE: "1" }) };
+    const daemon = await start({ by, launcher: launcherOf(workspace, release), env });
     const begin = async (key) => {
       const { runId } = await daemon.must("runs.admit", { workflowId: "m10-owned", idempotencyKey: `${key}-${at}` });
       await comesTo(daemon, runId, rests);

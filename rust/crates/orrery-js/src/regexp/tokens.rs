@@ -23,6 +23,10 @@ fn is(element: u32, ascii: u8) -> bool {
     element == u32::from(ascii)
 }
 
+fn hex(element: u32) -> Option<u32> {
+    char::from_u32(element)?.to_digit(16)
+}
+
 fn digits(elements: &[u32]) -> usize {
     let digit = |element: &&u32| (u32::from(b'0')..=u32::from(b'9')).contains(*element);
     elements.iter().take_while(digit).count()
@@ -55,17 +59,17 @@ pub(super) fn tokens(pattern: &[u32], nested: bool) -> Vec<Token<'_>> {
 fn escape(after: &[u32]) -> usize {
     let hex = |count: usize| {
         let digits = after.get(1..=count);
-        let hex = |element: &u32| char::from_u32(*element).is_some_and(|char| char.is_ascii_hexdigit());
-        if digits.is_some_and(|digits| digits.iter().all(hex)) {
+        if digits.is_some_and(|digits| digits.iter().all(|digit| hex(*digit).is_some())) {
             1 + count
         } else {
             1
         }
     };
+    let letter = |element: &u32| u8::try_from(*element).is_ok_and(|byte| byte.is_ascii_alphabetic());
     match after.first().map(|first| u8::try_from(*first)) {
         Some(Ok(b'x')) => hex(2),
         Some(Ok(b'u')) => hex(4),
-        Some(Ok(b'c')) => 2,
+        Some(Ok(b'c')) if after.get(1).is_some_and(letter) => 2,
         Some(Ok(b'k')) => named(&after[1..]).map_or(1, |length| 1 + length),
         _ => 1,
     }
@@ -149,6 +153,120 @@ pub(super) fn clamped(pattern: Vec<u32>, nested: bool) -> Vec<u32> {
     out
 }
 
+/// Where the name begins in `(?<name>`, the opening of a group that has one.
+fn named_group(token: &Token<'_>) -> Option<usize> {
+    match token {
+        (Kind::Open, [_, question, angle, next, ..])
+            if is(*question, b'?') && is(*angle, b'<') && !is(*next, b'=') && !is(*next, b'!') =>
+        {
+            Some(3)
+        }
+        _ => None,
+    }
+}
+
+/// Whether a class holds `\k` in a pattern that names a group, where it can only be the start of a reference
+/// to one: JavaScript refuses that, and the engine takes it for a `k`.
+pub(super) fn refers_in_a_class(pattern: &[u32]) -> bool {
+    let tokens = tokens(pattern, false);
+    let refers = |class: &[u32]| {
+        let mut escaped = false;
+        class.iter().any(|element| {
+            let refers = escaped && is(*element, b'k');
+            escaped = !escaped && is(*element, b'\\');
+            refers
+        })
+    };
+    tokens.iter().any(|token| named_group(token).is_some())
+        && tokens.iter().any(|(kind, token)| *kind == Kind::Class && refers(token))
+}
+
+/// The unit that `ud83d`, the rest of an escape, stands for.
+pub(super) fn unit(escape: &[u32]) -> Option<u32> {
+    let [u, digits @ ..] = escape.get(..5)? else {
+        return None;
+    };
+    let value = |value: u32, digit: &u32| Some(value * 16 + hex(*digit)?);
+    if is(*u, b'u') {
+        digits.iter().try_fold(0, value)
+    } else {
+        None
+    }
+}
+
+/// The character that two halves make.
+fn joined(first: u32, second: u32) -> Option<u32> {
+    let halves = (0xd800..0xdc00).contains(&first) && (0xdc00..0xe000).contains(&second);
+    halves.then(|| 0x1_0000 + ((first - 0xd800) << 10) + (second - 0xdc00))
+}
+
+/// The character that the rest of an escape stands for in a name, and how long that rest is.
+fn escaped(after: &[u32]) -> Option<(u32, usize)> {
+    if let Some(first) = unit(after) {
+        let second = match after.get(5..) {
+            Some([backslash, second @ ..]) if is(*backslash, b'\\') => unit(second),
+            _ => None,
+        };
+        let both = second.and_then(|second| joined(first, second));
+        return Some(both.map_or((first, 5), |both| (both, 11)));
+    }
+    let [u, brace, digits @ ..] = after else {
+        return None;
+    };
+    let end = digits.iter().position(|element| is(*element, b'}'))?;
+    let value = |value: u32, digit: &u32| value.checked_mul(16)?.checked_add(hex(*digit)?);
+    let point = digits[..end].iter().try_fold(0, value)?;
+    (is(*u, b'u') && is(*brace, b'{') && end > 0 && point <= 0x10_ffff).then_some((point, end + 3))
+}
+
+/// A name, up to its `>`, in plain characters. What no name can hold is a space, which the engine refuses.
+fn plain(name: &[u32]) -> Vec<u32> {
+    let refused = u32::from(b' ');
+    let mut points = Vec::with_capacity(name.len());
+    let mut rest = name;
+    while let [first, after @ ..] = rest {
+        let (point, length) = if is(*first, b'\\') {
+            escaped(after).unwrap_or((refused, 0))
+        } else {
+            let both = after.first().and_then(|second| joined(*first, *second));
+            both.map_or((*first, 0), |both| (both, 1))
+        };
+        let holds = u8::try_from(point).map_or(true, |byte| {
+            !byte.is_ascii() || byte.is_ascii_alphanumeric() || matches!(byte, b'$' | b'_')
+        });
+        points.push(if holds { point } else { refused });
+        rest = after.get(length..).unwrap_or_default();
+    }
+    points
+}
+
+/// The pattern with the names of its groups in plain characters. Whatever the flags, JavaScript reads a name
+/// in code points, with `\u{61}` and the escapes of two halves; the engine reads it as it reads the pattern,
+/// and takes an escaped `>` for the end of the name.
+pub(super) fn plainly_named(pattern: Vec<u32>, nested: bool) -> Vec<u32> {
+    let tokens = tokens(&pattern, nested);
+    if !tokens.iter().any(|token| named_group(token).is_some()) {
+        return pattern;
+    }
+    let mut out = Vec::with_capacity(pattern.len());
+    for token in &tokens {
+        let reference = match token {
+            (Kind::Escape, [_, k, _, ..]) if is(*k, b'k') => Some(3),
+            _ => None,
+        };
+        let Some(start) = named_group(token).or(reference) else {
+            out.extend(token.1);
+            continue;
+        };
+        let (opening, name) = token.1.split_at(start);
+        out.extend(opening);
+        if let [name @ .., end] = name {
+            out.extend(plain(name));
+            out.push(*end);
+        }
+    }
+    out
+}
 /// Whether a group that holds a repeated group is itself repeated, as in `(?:(?:ab)*c)+`.
 pub(super) fn repeats_a_repetition(pattern: &[u32], nested: bool) -> bool {
     // For each group that is open, and first for the pattern, whether it holds a repeated group.

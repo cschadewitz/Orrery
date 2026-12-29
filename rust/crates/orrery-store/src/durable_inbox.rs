@@ -361,7 +361,8 @@ const DIGEST_MAX: usize = 256;
 const HOLDER_MAX: usize = 256;
 
 /// One stored record with its body still raw; `None` when it is not one.
-fn read_record(raw: &Json) -> Option<InboxRecord<Json>> {
+fn read_record(mut raw: Json) -> Option<InboxRecord<Json>> {
+    let body = raw.get_mut("body").map(Json::take);
     let fields = raw.as_object()?;
     let text = |name: &str| Some(fields.get(name)?.as_str()?.to_owned());
     let short = |name: &str, max| text(name).filter(|text| is_text(text, max));
@@ -382,7 +383,7 @@ fn read_record(raw: &Json) -> Option<InboxRecord<Json>> {
                 None => None,
             },
             stream_seq: count("streamSeq")?,
-            body: fields.get("body")?.clone(),
+            body: body?,
         }),
         "inbox.cursor" => InboxRecord::Cursor(InboxCursorRecord {
             seq,
@@ -764,10 +765,11 @@ struct Shape<T> {
 
 impl<T> Shape<T> {
     /// Parse one stored record, its body by the inbox's schema.
-    fn parse_record(&self, inbox_id: &str, raw: &Json) -> Result<InboxRecord<T>> {
+    fn parse_record(&self, inbox_id: &str, raw: Json) -> Result<InboxRecord<T>> {
+        let seq = raw.get("seq").cloned();
         let refuse = |what: &str| {
             let mut details = json!({ "inboxId": inbox_id });
-            if let Some(seq) = raw.get("seq") {
+            if let Some(seq) = &seq {
                 details["seq"] = seq.clone();
             }
             invalid("unreadable", format!("inbox {inbox_id} holds {what}"), details)
@@ -809,7 +811,7 @@ impl<T> Shape<T> {
                     let message = format!("inbox {inbox_id} holds a line that is not JSON");
                     invalid("unreadable", message, json!({ "inboxId": inbox_id }))
                 })?;
-                self.parse_record(inbox_id, &raw)
+                self.parse_record(inbox_id, raw)
             })
             .collect()
     }
@@ -1080,7 +1082,7 @@ impl<T> InMemoryDurableInbox<T> {
                     .entry(inbox_id.to_owned())
                     .or_default()
                     .push_str(&line);
-                Ok((self.shape.parse_record(inbox_id, &stored)?, true))
+                Ok((self.shape.parse_record(inbox_id, stored)?, true))
             }
         }
     }
@@ -1181,7 +1183,7 @@ impl<T> Files<T> {
         }
         log.append(line).await?;
         log.sync().await?;
-        Ok((self.shape.parse_record(inbox_id, &stored)?, true))
+        Ok((self.shape.parse_record(inbox_id, stored)?, true))
     }
 
     /// Authorize, then check the tail follows the committed log, then finish its newline and sync.
@@ -1197,7 +1199,7 @@ impl<T> Files<T> {
         let Tail::Complete(raw) = tail else { return Ok(None) };
         let index = fold.records.len();
         // INBOX_INVALID, changing nothing, unless it follows the log.
-        fold.apply(inbox_id, self.shape.parse_record(inbox_id, &raw)?)?;
+        fold.apply(inbox_id, self.shape.parse_record(inbox_id, raw)?)?;
         log.still_held().await?;
         log.append("\n".to_owned()).await?;
         log.sync().await?;

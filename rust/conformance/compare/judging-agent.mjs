@@ -265,7 +265,11 @@ export function asClaudeCode({ send, request, waiting, note, judge, like, next }
     ...{ hooks_applied: true, hook_on_failure_supported: true, mcp_servers_applied: true },
   };
   listen(note, async (message) => {
-    if (message.type === "control_response") return waiting.get(message.response.request_id)?.(message.response);
+    if (message.type === "control_response") {
+      const { response } = message;
+      waiting.get(response.request_id)?.(response);
+      return waiting.delete(response.request_id);
+    }
     if (message.type === "control_request") {
       const { request_id, request: asked } = message;
       if (asked.subtype === "initialize") {

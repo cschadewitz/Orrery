@@ -190,12 +190,16 @@ export const cases = {
       const next = await change();
       await mailbox(next, runId);
       await story(next, runId);
-      const goesOn = goOn(next, runId);
+      // The run waits while the branch with the question does, and goes on by itself once that has ended (#2599).
+      // Which of the two an answer still sees is a matter of a moment; the story below tells of both.
+      const goesOn = goOn(next, runId, async () => {
+        const answer = await next.call("runs.resume", { runId }, { quiet: true });
+        next.record("runs.resume", answer.ok ? { ok: true, runId: answer.result.run.id } : answer);
+        return answer;
+      });
       await listens(next, runId);
       await begin(next, runId);
       await goesOn;
-      // The branch with the question was paused, and so its parent is until someone resumes it.
-      await goOn(next, runId);
       await ends(next, runId);
       await mailbox(next, runId);
       await story(next, runId);
