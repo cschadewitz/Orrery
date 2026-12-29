@@ -496,13 +496,15 @@ const fenceLost = (storeDir: string) =>
 
 const HISTORY = STORE_FORMAT_HISTORY.map((f) => f.epoch);
 
+const EXTRACTION = "extraction does not restore the access rules that keep the store's private records to you.";
+
 /**
  * How to go back to a Windows slot archive (store-format-restore.ts, #1797). Never by hand: a ZIP
  * round trip keeps the bytes but not the access rules that keep the execution key and private
  * records to this user.
  */
 const windowsRestore = (archive: string) =>
-  `To go back to that backup, run \`orrery store restore "${archive}" <new folder>\`. Do not extract that backup by hand: extraction does not restore the access rules that keep the store's private records to you.`;
+  `To go back to that backup, run \`orrery store restore "${archive}" <new folder>\`. Do not extract that backup by hand: ${EXTRACTION}`;
 
 async function refuseNewerRecord(storeDir: string, marker: StoreFormatMarker | undefined, current: string) {
   const { newer } = await findRecoveryRecord(storeDir, marker?.epoch, current, HISTORY);
@@ -561,7 +563,7 @@ async function carryLocked(
     if (records.pending.length > 1)
       throw new StoreFormatError(
         "INTERRUPTED",
-        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. ${windowsRestore(join(storeDir, STORE_FORMAT_BACKUP_DIR, "<backup>"))}`,
+        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Neither was selected, nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. To look at either backup, choose one yourself and run \`orrery store restore "${join(storeDir, STORE_FORMAT_BACKUP_DIR, "<backup you choose>")}" <new folder>\`: it goes into a separate new folder, and this store stays as it is. Do not extract either backup by hand: ${EXTRACTION}`,
         storeDir,
       );
     const record = records.pending[0];
