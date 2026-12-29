@@ -40,7 +40,7 @@ export async function session({ workspace, home, transcript, record, start, atte
   ]) {
     // Without an identity of its start, a computer proves no holder to be of an earlier one, and a person clears the lock.
     if (process.platform === "darwin" && left.name) continue;
-    for (const path of [format, credentials]) leaveLock(path, left);
+    for (const path of [format, credentials]) await leaveLock(path, left);
     record(`left by ${step}`, null);
     const daemon = await start();
     record(

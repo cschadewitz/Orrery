@@ -202,9 +202,28 @@ export function trapLock(path) {
 /** The id of a process that has ended. */
 export const deadPid = () => spawnSync(process.execPath, ["--version"]).pid;
 
+/**
+ * Leave the lock at `path` without saying whose it is. A daemon may hold it itself for a moment: what is put beside
+ * its own is gone when it lets go, so that is waited for.
+ */
+export async function leaveNobodys(path) {
+  mkdirSync(dirname(path), { recursive: true });
+  const taken = () => {
+    try {
+      mkdirSync(path);
+      return true;
+    } catch (error) {
+      // Windows says EPERM of a directory that is being removed.
+      if (error.code !== "EEXIST" && error.code !== "EPERM") throw error;
+      return false;
+    }
+  };
+  await soon(`that nobody holds ${path}`, taken);
+}
+
 /** Leave a lock at `path` as a holder that is no more left it. Returns its token. */
-export function leaveLock(path, { pid = deadPid(), host = hostname(), text, name, ...more } = {}) {
-  mkdirSync(path, { recursive: true });
+export async function leaveLock(path, { pid = deadPid(), host = hostname(), text, name, ...more } = {}) {
+  await leaveNobodys(path);
   const token = name ?? `owner.${pid}.${randomUUID()}.json`;
   writeFileSync(join(path, token), text ?? JSON.stringify({ pid, at: Date.now(), host, ...more }));
   return token;

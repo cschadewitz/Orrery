@@ -1,11 +1,12 @@
 /** The journal of keyed admissions between two daemons: one key is one run, whoever is asked and whoever dies. */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clearDeadWriters,
   holdLock,
   leaveLock,
+  leaveNobodys,
   lockHolder,
   patient,
   quietCli,
@@ -115,19 +116,19 @@ export async function session({ workspace, home, transcript, record, start, cli 
   const boot = "0".repeat(32);
   for (const [step, leave] of [
     ["another computer's", () => leaveLock(catalog, { host: "elsewhere" })],
-    ["nobody's", () => mkdirSync(catalog)],
+    ["nobody's", () => leaveNobodys(catalog)],
     ["torn", () => leaveLock(catalog, { text: "" })],
     ["torn, of an earlier start of another computer", () => leaveLock(catalog, earlier(boot, "0".repeat(16)))],
     ["not a record", () => leaveLock(catalog, { text: "[]" })],
     ["of another process space", () => leaveLock(catalog, { domain: `linux:${randomUUID()}:pid:[1]`, machine: "x" })],
   ]) {
-    leave();
+    await leave();
     record(`a lock that is ${step}`, null);
     await ask("runs.admit", admission("held"));
     rmSync(catalog, { recursive: true });
   }
   // This one names a process that has ended.
-  leaveLock(catalog);
+  await leaveLock(catalog);
   const { runId: held } = await must("runs.admit", admission("held"));
   await waiting(held);
   await cli(["admissions"]);
