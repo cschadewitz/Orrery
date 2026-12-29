@@ -1066,6 +1066,7 @@ mod renames {
             }
         }
         assert!(marked(0o1500, 0, "linux"));
+        assert!(marked(0o600, 1000, "darwin"));
         assert!(marked(0o500, 1000, "darwin"));
         assert!(!marked(0o700, 1000, "darwin"));
         assert!(!marked(0o1500, 1000, "win32"));
@@ -1077,12 +1078,8 @@ mod an_empty_lock_directory {
     use super::claim::UNFILLED_MODE;
     use super::*;
 
-    /// The mode this build gives a lock it has not filled yet; macOS drops the sticky bit.
-    const UNFILLED: u32 = if cfg!(target_os = "linux") {
-        UNFILLED_MODE
-    } else {
-        0o500
-    };
+    /// The mode this build gives a lock it has not filled yet.
+    const UNFILLED: u32 = UNFILLED_MODE;
 
     fn holder(pid: impl Into<i64>, host: &str) -> String {
         let mut holder = json!({ "pid": pid.into(), "at": date::now(), "host": host });
@@ -1164,6 +1161,22 @@ mod an_empty_lock_directory {
         let (made, ()) = tokio::join!(maker, other);
         assert_eq!(made.unwrap(), ["catalog.lock"]);
         assert!(dir.is_empty());
+    }
+
+    /// What the mode is for: macOS puts no directory in the place of one that its owner may not write to.
+    #[test]
+    fn of_this_build_can_be_replaced_and_takes_no_token_of_an_older_release() {
+        let dir = Dir::new();
+        fs::sync::mkdir_mode(&dir.lock, UNFILLED_MODE).unwrap();
+        if process::geteuid() != Some(0) {
+            let token = path::join(&[&dir.lock, "owner.json"]);
+            assert_eq!(fs::sync::write_file(&token, "").unwrap_err().code, "EACCES");
+        }
+        let claim = claimed(&dir, "claim");
+        let beside = dir.dir.path().join(&claim);
+        fs::sync::rename(beside.to_string_lossy().into_owned(), &dir.lock).unwrap();
+        assert_eq!(dir.names(), ["catalog.lock"]);
+        assert_eq!(dir.tokens().len(), 1);
     }
 
     /// Its maker's claim is gone from beside the lock because it is the lock now.

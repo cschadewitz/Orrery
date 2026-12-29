@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -47,11 +48,13 @@ export class NotRust extends Error {}
 
 /**
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
- * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet.
+ * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet,
+ * and how far the first of the consolidations made up for at a start is, once all of them were counted.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
 const BESIDE = new RegExp(
-  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit`,
+  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit|` +
+    "WARN {2}memory consolidation deferred requests to a later start",
 );
 
 /**
@@ -77,6 +80,12 @@ const heldByItsOwnSweep = ({ body }) =>
   body?.error?.code === "STORE_LOCK_TIMEOUT" &&
   /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
 
+/**
+ * What makes a note, a view or a coordinator's thread. Each is made in a millisecond of its own: they are listed by
+ * it, and those of the same one by their random ids.
+ */
+const LISTED = /^(memory\.(add|supersede|accept)|ui\.views\.save|coordinator\.threads\.open)$/;
+
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
   const at = line.indexOf(" {");
@@ -89,16 +98,20 @@ const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line);
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
-const STOPPED_TOGETHER = /^\S+ (ERROR agent\.update append failed|WARN {2}run stopped without writing to its log)/;
+const STOPPED_TOGETHER =
+  /^\S+ (ERROR (agent\.update append failed|(Run admission|Request execution) requires recovery)|WARN {2}run stopped without writing to its log)/;
 
-/** `lines` with such lines, where they follow each other, in the order in which the log first names their runs. */
+/**
+ * `lines` with such lines, where they follow each other, in the order in which the log first names their runs. What
+ * one run says keeps its own order.
+ */
 function stoppedInOrder(lines) {
   const runs = [...new Set(lines.map(({ fields }) => fields?.runId))];
-  const kind = ({ line }) => STOPPED_TOGETHER.exec(line ?? "")?.[1];
+  const together = ({ line }) => STOPPED_TOGETHER.test(line ?? "");
   const groups = [];
   for (const line of lines) {
     const last = groups.at(-1);
-    if (last && kind(line) && kind(line) === kind(last[0])) last.push(line);
+    if (last && together(line) && together(last[0])) last.push(line);
     else groups.push([line]);
   }
   return groups.flatMap((group) => group.sort((a, b) => runs.indexOf(a.fields?.runId) - runs.indexOf(b.fields?.runId)));
@@ -426,6 +439,7 @@ function connect(options) {
       // How often a client polled must not show in the ids of what it asked next.
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      if (LISTED.test(method)) await new Promise((resolve) => setTimeout(resolve, 2));
       if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
       let answer = await ask();
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
@@ -469,6 +483,10 @@ function connect(options) {
     },
     socket: (step, options) => openSocket(step, options),
     async stop(signal = "SIGTERM") {
+      if (signal === "SIGTERM") {
+        const held = await letGo(workspace);
+        if (held.length > 0) record("runs that rest and are held", held);
+      }
       kill(child, signal);
       const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;

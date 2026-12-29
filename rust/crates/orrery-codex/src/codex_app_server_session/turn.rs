@@ -255,6 +255,13 @@ impl Session {
             if let Some(live) = self.conn() {
                 return Ok(Some(live));
             }
+            // It exited while this prompt waited, which has failed the prompt: nobody would follow a turn
+            // that a new one started for it. The TypeScript starts it all the same.
+            if turn.failed.get()
+                && let Err(failure) = turn.ended.clone().await
+            {
+                return Err(failure);
+            }
             // The last app-server exited: a new one on the same thread first.
             let restarting = {
                 let (session, turn) = (self.clone(), turn.clone());
