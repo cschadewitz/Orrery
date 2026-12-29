@@ -13,6 +13,7 @@ import { AgentRegistry } from "@orrery/agents";
 import {
   parseEvalSuite,
   parseOrreryConfig,
+  parsePromptTemplate,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
@@ -51,7 +52,7 @@ import {
   orchestratorResolver,
   OwnershipStore,
 } from "../src/auth/index.js";
-import { evalsCaller } from "../src/evals/access.js";
+import { evalsCaller, mayReadExperiment, mayRunExperiment } from "../src/evals/access.js";
 
 type Answer = {
   ok: boolean;
@@ -85,6 +86,16 @@ edges:
   - { from: start, to: build }
   - { from: build, to: done }
 `);
+
+const TEMPLATE = parsePromptTemplate("---\nid: ask\nproduces: note\n---\nAnswer this: {{ vars.question }}");
+const promptSuite = (vars = "{ question: Why? }") => `
+id: prompt
+target: { template: ask, agent: { role: builder } }
+cases: [{ id: a, vars: ${vars} }]
+repeats: 1
+workspace: shared
+graders: [{ id: good, type: text, artifact: note, contains: good }]
+`;
 
 const QUICK: PlaybookInput = { kinds: { note: [{ body: "good note" }] } };
 const SLOW: PlaybookInput = { kinds: { note: [{ body: "good note", delayMs: 60_000 }] } };
@@ -158,14 +169,14 @@ async function setup(options: Options = {}) {
     stores,
     agents: AgentRegistry.fromConfig(cfg),
     workflows: workflows.reduce((all, one) => all.register(one), new WorkflowRegistry()),
-    templates: new TemplateRegistry(),
+    templates: new TemplateRegistry().register(TEMPLATE),
     logger: silentLogger,
     workspaceProvider: new LocalWorkspaceProvider(join(dir, "repo")),
   });
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
-    loadAssets: async () => ({ workflows, templates: [] }),
+    loadAssets: async () => ({ workflows, templates: [TEMPLATE] }),
     admission: {
       validateStartRun: (opts, material) => orchestrator.validateStartRun(opts, material),
       startRun: (opts, material) => orchestrator.startRun(opts, material),
@@ -607,6 +618,66 @@ describe("who sees what", () => {
     await until(async () => seeing.heard.length > 0);
     expect(EvalsChangedParamsSchema.strict().parse(seeing.heard[0]).experimentId).toBe(experimentId);
     expect(blind.heard).toEqual([]);
+  });
+});
+
+describe("a suite that tests a prompt template", () => {
+  it("runs for a person who may run every workflow", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("prompt.yaml", promptSuite());
+    expect((await w.plan(token, "prompt")).target).toEqual({ template: "ask", agent: { role: "builder" } });
+    const { experimentId } = await w.start(token, "prompt");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 1 });
+    // A value the template reads and no case gives is a problem in the list, before anybody plans it.
+    await w.write("prompt.yaml", promptSuite("{}"));
+    const listed = EvalsSuitesListResultSchema.parse((await w.call(token, "evals.suites.list")).result);
+    expect(JSON.stringify(listed.suites[0])).toContain("question");
+  });
+
+  it("is hidden from a credential for some workflows, and does nothing for it", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("prompt.yaml", promptSuite());
+    const params = await shown(w.call, token, "prompt");
+    const { experimentId } = await w.start(token, "prompt");
+    await ended(w, token, experimentId);
+    const made = Object.values((await w.journal.state(experimentId))!.pins.workflows).map(({ id }) => id);
+    expect(made).toHaveLength(1);
+    // Naming the workflow Orrery made for it gives no more, and neither does being the same person.
+    for (const workflows of [["writes"], made])
+      for (const principal of ["other", "laptop"]) {
+        const some = await w.credentials.issue({
+          principal,
+          permissions: ["runs.read", "runs.start", "runs.control"],
+          scope: { workflows, runs: "all" },
+        });
+        const ask = (method: string, p: object = {}) => w.call(some.token, method, p);
+        expect((await ask("evals.suites.list")).result).toMatchObject({ suites: [] });
+        expect((await ask("evals.experiments.list")).result).toMatchObject({ experiments: [] });
+        for (const [method, p] of [
+          ["evals.experiments.get", { experimentId }],
+          ["evals.trials.list", { experimentId }],
+          ["evals.plan", { suiteId: "prompt" }],
+          ["evals.start", { ...params, experimentId: `${params.experimentId.slice(0, -1)}0` }],
+          ["evals.cancel", { experimentId }],
+          ["evals.regrade", { experimentId, trials: [{ trialId: "a.baseline.1", round: 1 }] }],
+        ] as const)
+          expect((await ask(method, p)).ok, method).toBe(false);
+      }
+    expect(await w.journal.list()).toEqual([experimentId]);
+    expect((await w.journal.state(experimentId))!.trials[0]!.round).toBe(1);
+    expect(await w.orchestrator.listRuns()).toHaveLength(1);
+  });
+
+  it("allows nobody anything by an empty list of workflows", () => {
+    const some = { ...LOCAL_PRINCIPAL, scope: { workflows: ["writes"], runs: "all" as const } };
+    for (const none of [[], undefined]) {
+      expect(mayReadExperiment(some, none, undefined)).toBe(false);
+      expect(mayRunExperiment(some, none)).toBe(false);
+      expect(mayRunExperiment(LOCAL_PRINCIPAL, none)).toBe(true);
+    }
+    expect(mayRunExperiment(some, ["writes"])).toBe(true);
   });
 });
 

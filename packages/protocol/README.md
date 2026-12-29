@@ -3114,7 +3114,8 @@ is an ordinary run, left out of the run lists (2.173).
 
 **Seeing.** A caller sees a suite or an experiment when its scope has every workflow it runs, and,
 with run scope `owned`, only an experiment it started. One it may not see answers as one that does
-not exist. `evals.suites.list` pages by file and gives each suite its problems; a file that is no
+not exist. A suite that tests a prompt template by itself (#2472) has no workflow a scope could name, so
+it takes a scope of every workflow. `evals.suites.list` pages by file and gives each suite its problems; a file that is no
 suite, and a damaged experiment, are named only to a caller who may see everything.
 `evals.experiments.list` pages from the newest, and a page can be short and still have a
 `nextCursor`. `evals.experiments.get` answers the report, whose comparisons carry `text`: show those

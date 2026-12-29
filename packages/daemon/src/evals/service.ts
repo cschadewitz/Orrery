@@ -755,8 +755,7 @@ export class EvalsService {
           if (version === undefined) return live;
           return kept.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
         },
-        hasTemplate: (id) => templates.has(id),
-        hasTemplatePack: (pack) => templates.packs().includes(pack),
+        templates,
         hasAgent: (selector) => agents.canResolve(selector),
       });
   }
