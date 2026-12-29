@@ -349,7 +349,7 @@ rust = ["rust/crates/orrery-store/tests/store/workspace_identity.rs"]
 [[test]]
 ts = "packages/store/test/document-store-batching.test.ts"
 state = "ported"
-blob = "c5acd8a5990f4120e5ac559a613fde8728ffe2de"
+blob = "e5bbd6b73299076e217cc674fab2c8c2f42408b5"
 rust = ["rust/crates/orrery-store/tests/store/document_store_batching.rs"]
 
 [[test]]
@@ -361,13 +361,13 @@ rust = ["rust/crates/orrery-store/tests/store/document_store_cas.rs"]
 [[test]]
 ts = "packages/store/test/document-store-commit-outcome.test.ts"
 state = "ported"
-blob = "65d8dde5b9b3b6fcf62a96b57c55647143ccbc92"
+blob = "eeb87c20dd420b974fdde49702fc772177ea2134"
 rust = ["rust/crates/orrery-store/tests/store/document_store_commit_outcome.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-errors.test.ts"
 state = "ported"
-blob = "3d56dba37f4293faf7af5a7ab5d5bb0c441824ba"
+blob = "dde68a816bb81d50f91a1a780caea4f29c88e551"
 rust = ["rust/crates/orrery-store/tests/store/document_store_errors.rs"]
 
 [[test]]
@@ -525,6 +525,18 @@ ts = "packages/store/test/intake-payloads.test.ts"
 state = "ported"
 blob = "ccb1d609dcab44c901f4fc057993e1eb392d5480"
 rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
+
+[[test]]
+ts = "packages/store/test/interrupted-start-2491.test.ts"
+state = "ported"
+blob = "3be471d466a6f0d25575d2ca2b6946f24f3a2e28"
+rust = ["rust/crates/orrery-store-format/tests/store_format/interrupted_start.rs", "rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/interrupted-start-child.ts"
+state = "ported"
+blob = "5a017d027ec032238d4cd23f93b091c9edd18acb"
+rust = ["rust/crates/orrery-store-format/tests/store_format/interrupted_start.rs", "rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/jsonl-log.test.ts"

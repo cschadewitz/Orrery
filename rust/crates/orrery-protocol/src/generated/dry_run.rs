@@ -84,13 +84,13 @@ pub struct RunsDryRunReportResult {
 }
 
 /// `WorkflowDraftDryRunParamsSchema`
-pub static WORKFLOW_DRAFT_DRY_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1673);
+pub static WORKFLOW_DRAFT_DRY_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
 /// `WorkflowDraftDryRunResultSchema`
-pub static WORKFLOW_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1675);
+pub static WORKFLOW_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1678);
 /// `RunsDryRunReportParamsSchema`
-pub static RUNS_DRY_RUN_REPORT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
+pub static RUNS_DRY_RUN_REPORT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1679);
 /// `RunsDryRunReportResultSchema`
-pub static RUNS_DRY_RUN_REPORT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1677);
+pub static RUNS_DRY_RUN_REPORT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1680);
 orrery_schema::parsed!(WorkflowDraftDryRunParams, WORKFLOW_DRAFT_DRY_RUN_PARAMS_SCHEMA);
 orrery_schema::parsed!(WorkflowDraftDryRunResult, WORKFLOW_DRAFT_DRY_RUN_RESULT_SCHEMA);
 orrery_schema::parsed!(RunsDryRunReportParams, RUNS_DRY_RUN_REPORT_PARAMS_SCHEMA);

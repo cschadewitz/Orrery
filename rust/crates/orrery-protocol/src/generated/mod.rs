@@ -151,9 +151,10 @@ pub use agent_ui_catalog::{
 pub use agent_ui_data::{
     UI_BINDING_RESULT_SCHEMA, UI_BINDING_STATES, UI_CELL_VALUE_SCHEMA, UI_DATA_QUERY_METHOD,
     UI_DATA_QUERY_PARAMS_SCHEMA, UI_DATA_QUERY_RESULT_SCHEMA, UI_GROUPS_DATA_SCHEMA, UI_RECORD_DATA_SCHEMA,
-    UI_RESULT_FIELD_SCHEMA, UI_ROW_SCHEMA, UI_ROWS_DATA_SCHEMA, UiBindingResult, UiBindingResultForbidden,
-    UiBindingResultNotFound, UiBindingResultOk, UiBindingResultUnavailable, UiCellValue, UiCellValueId,
-    UiDataQueryParams, UiDataQueryResult, UiGroupsData, UiRecordData, UiResultField, UiRow, UiRowsData,
+    UI_RESULT_FIELD_SCHEMA, UI_ROW_SCHEMA, UI_ROWS_DATA_SCHEMA, UI_SUBJECT_SCHEMA, UiBindingResult,
+    UiBindingResultForbidden, UiBindingResultNotFound, UiBindingResultOk, UiBindingResultUnavailable, UiCellValue,
+    UiCellValueId, UiDataQueryParams, UiDataQueryResult, UiGroupsData, UiRecordData, UiResultField, UiRow, UiRowsData,
+    UiSubject,
 };
 pub use agent_ui_limits::{
     UI_COUNT_FIELD, UI_DATA_LIMITS, UI_FIELD_NAME_SCHEMA, UI_ID_SCHEMA, UI_LIMITS, UI_REF_ID_SCHEMA, UI_SPEC_VERSION,

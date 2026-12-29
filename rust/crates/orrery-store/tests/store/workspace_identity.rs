@@ -65,7 +65,6 @@ fn missing_or_corrupt_existing_metadata_requires_explicit_repair() {
         |store: &str| std::fs::remove_file(format!("{store}/workspace-identity/id")),
         |store: &str| std::fs::write(format!("{store}/workspace-identity/id"), "broken"),
         |store: &str| std::fs::remove_dir_all(format!("{store}/workspace-identity")),
-        |store: &str| std::fs::remove_file(format!("{store}/.workspace-identified")),
     ] {
         let (_dir, store) = directory();
         local(async {

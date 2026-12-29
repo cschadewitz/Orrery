@@ -1,4 +1,5 @@
 /** One store served by one daemon after another: what each leaves undone the next one finds and goes on with. */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atWork, clearDeadWriters, lockHolder, patient, steady } from "../../mixed/hands.mjs";
 import { hangs, prepare as hanging } from "./two-takeover.mjs";
@@ -27,6 +28,13 @@ export async function session({ workspace, transcript, record, start, cli }) {
       await call(method, { runId });
   };
 
+  /** Until the agent has the prompt of the run `slug`: a daemon that is told to stop before that sends none (#2597). */
+  const working = async ({ until }, runId, slug) => {
+    await until("runs.events", { runId }, atWork);
+    while (!readFileSync(join(workspace, ".orrery-demo/prompts.jsonl"), "utf8").includes(`the ${slug} one`))
+      await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
   // The first leaves a run at its gate, and one whose agent works.
   const first = patient(await start());
   await first.call("hello", greet);
@@ -34,7 +42,7 @@ export async function session({ workspace, transcript, record, start, cli }) {
   const askedGate = await gate(first, asked);
   hangs(workspace, true);
   const { runId: broken } = await first.must("runs.admit", admission("broken"));
-  await first.until("runs.events", { runId: broken }, atWork);
+  await working(first, broken, "broken");
   await first.stop();
   await cli(["leases"]);
 
@@ -58,7 +66,7 @@ export async function session({ workspace, transcript, record, start, cli }) {
   const brokenGate = await gate(second, broken);
   hangs(workspace, true);
   const { runId: endless } = await second.must("runs.admit", admission("endless"));
-  await second.until("runs.events", { runId: endless }, atWork);
+  await working(second, endless, "endless");
   await second.stop("SIGINT");
 
   // The third is killed, with a run at its gate.

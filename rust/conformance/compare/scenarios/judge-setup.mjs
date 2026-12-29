@@ -1,7 +1,7 @@
 /** The setup of a judge of rules in plain words: step by step, wrong in every part, and taken away again. */
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { bench, prepare as judged } from "./judge.mjs";
+import { BUDGETS, bench, prepare as judged } from "./judge.mjs";
 
 export const about = "setting up a judge: no budget, no key, no grant, a certificate nobody trusts, another provider";
 export const prepare = judged;
@@ -33,7 +33,7 @@ export async function session(session) {
     self.earlier(1);
     await steps("status", "init");
     await attempt("all of it", {}, early);
-    record("how many calls were counted", JSON.parse(readFileSync(budget, "utf8")).counts);
+    if (BUDGETS) record("how many calls were counted", JSON.parse(readFileSync(budget, "utf8")).counts);
 
     const off = { enabled: false };
     await attempt("switched off", { plainRules: off }, early);
@@ -79,6 +79,7 @@ export async function session(session) {
     configure(named);
     await attempt("a name that is not in the certificate", named, await issue("named", { disclose }), { name: "one" });
 
+    if (!BUDGETS) return;
     // A budget that is used up, put back and lost.
     const { counts } = JSON.parse(readFileSync(budget, "utf8"));
     const spender = JSON.stringify([settings.destination, settings.credential]);

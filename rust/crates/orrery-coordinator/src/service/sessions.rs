@@ -139,9 +139,13 @@ impl CoordinatorService {
             let resume_id = live.resume_id.borrow().clone();
             host.open(&live.thread_id, &config.host, tools, resume_id).await
         };
-        let hosted = match open().await {
-            Err(error) if is_no_slot(&error) && self.evict_idle(live).await => open().await?,
-            opened => opened?,
+        // The slot that comes free may go to a thread that asks before this one is woken, which cannot happen
+        // between two steps of a JavaScript promise. Then the next idle session makes room.
+        let hosted = loop {
+            match open().await {
+                Err(error) if is_no_slot(&error) && self.evict_idle(live).await => {}
+                opened => break opened?,
+            }
         };
         *live.binding.borrow_mut() = Some(binding.clone());
         *live.hosted.borrow_mut() = Some(hosted.clone());

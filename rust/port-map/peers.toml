@@ -294,7 +294,7 @@ rust = ["rust/crates/orrery-ui/src/data/rate_limit.rs"]
 [[source]]
 ts = "packages/daemon/src/ui/data/resolvers.ts"
 state = "ported"
-blob = "5666d675f74fcba0f01cc3a9b6eaa74cfdcb564f"
+blob = "b1f0360ca35ef3d41133a1bc2abf92e78abc1fc6"
 rust = ["rust/crates/orrery-ui/src/data/resolvers.rs"]
 
 [[source]]
@@ -616,7 +616,7 @@ rust = ["rust/crates/orrery-ui/tests/data/ui_data_canary_1968.rs", "rust/crates/
 [[test]]
 ts = "packages/daemon/test/ui-data-catalog-1-1-1976.test.ts"
 state = "ported"
-blob = "b7b81840b65779763d84ebd84d764f608081a92c"
+blob = "2d6b3c757876aeee7d98692d9fb848b31a09291d"
 rust = ["rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976.rs", "rust/crates/orrery-ui/tests/data/ui_data_catalog_1_1_1976_guard.rs"]
 
 [[test]]
@@ -634,7 +634,7 @@ rust = ["rust/crates/orrery-ui/tests/data/ui_data_method_1968.rs", "rust/crates/
 [[test]]
 ts = "packages/daemon/test/ui-data-query-1968.test.ts"
 state = "ported"
-blob = "0efee5c14f99703f06db1d3cfbbcb4805d1766d6"
+blob = "a2b7300f24d0d191df397109b066378e5b873a1d"
 rust = ["rust/crates/orrery-ui/tests/data/ui_data_query_1968.rs"]
 
 [[test]]

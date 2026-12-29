@@ -25,6 +25,7 @@ impl ContinuationRuns for Orchestrator {
         if self.running.borrow().contains_key(run_id) {
             return Err(OrreryError::new(ErrorCode::RunLeased, "execution is already attached"));
         }
+        self.assert_not_halted()?;
         let (attached, acknowledge) = Promise::with_resolver();
         let (own, id) = (self.own(), run_id.to_owned());
         let completion = self.reserve(run_id, async move {

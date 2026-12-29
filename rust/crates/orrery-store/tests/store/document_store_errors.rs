@@ -25,8 +25,9 @@ async fn discards_coalesced_puts_and_deletes_when_the_write_fails_before_the_loc
         store.put_many(original.clone()).await.unwrap();
         let fault = match stage {
             "directory setup" => fail_once("mkdir", at(dir.path())),
-            "lock acquisition" => fail_once("mkdir", at(&lock)),
-            _ => fail_once("open", under(&lock, ".json")),
+            // Taking the lock starts by looking whether it is there, then writes its owner token.
+            "lock acquisition" => fail_once("lstat", at(&lock)),
+            _ => fail_once("open", under(&dir.join(".orrery-host-"), ".json")),
         };
         let (opened, _guard) = count("open", under(dir.path(), ".tmp"));
         let results = futures_util::join!(
@@ -43,11 +44,7 @@ async fn discards_coalesced_puts_and_deletes_when_the_write_fails_before_the_loc
         assert_eq!(store.get("ghost").await.unwrap(), None);
         assert_eq!(store.list().await.unwrap(), original);
         assert_eq!(docs_on_disk(&file), original);
-        // Failed owner publication intentionally leaves an unknown lock, which the lock helper
-        // fails closed on. Recover only this test's synthetic directory.
-        if stage == "lock publication" {
-            std::fs::remove_dir_all(&lock).unwrap();
-        }
+        // A failed owner publication leaves no lock behind (#2491): the next write needs no recovery.
         store.put(doc("later", 5)).await.unwrap();
         original.push(doc("later", 5));
         assert_eq!(store.list().await.unwrap(), original);
@@ -63,8 +60,8 @@ async fn preserves_mutations_appended_while_a_failed_batch_is_waiting_for_its_lo
     store.put_many(original.clone()).await.unwrap();
     let lock = format!("{file}.lock");
     // The first hook to answer with an error ends the search, so the hold comes first.
-    let first = hold_once("mkdir", at(&lock));
-    let _fault = fail_once("mkdir", at(&lock));
+    let first = hold_once("lstat", at(&lock));
+    let _fault = fail_once("lstat", at(&lock));
     let rejected = tokio::task::spawn_local({
         let store = store.clone();
         async move { store.put_many(docs(&[("shared", 99), ("ghost", 3)])).await }
@@ -81,7 +78,7 @@ async fn preserves_mutations_appended_while_a_failed_batch_is_waiting_for_its_lo
         }
     });
     tokio::task::yield_now().await;
-    let later = hold_once("mkdir", at(&lock));
+    let later = hold_once("lstat", at(&lock));
     first.release();
     assert_eq!(rejected.await.unwrap().unwrap_err().errno(), Some("EIO"));
     later.reached().await;

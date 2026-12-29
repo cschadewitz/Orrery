@@ -3,9 +3,10 @@
  * way. Every one of these processes writes down what it was started with and told, in a file of its own in `asked/`. What it answers goes by the words after `play-` in the
  * action it is shown: a verdict of `judge.mjs`, or one of `TURNS`.
  *
- * Its environment says what it is like from the start: `JUDGING` is one of `silent`, `closed` (does not take a
- * session), `signed-out`, `dies`, `tools` and `plugins` (Claude Code with one of its own), or `unsaid` (without the
- * list of them). The file `signed-in` holds what `claude auth status` prints.
+ * Its environment says what it is like from the start: `JUDGING` is one of `silent`, `deaf` (silent, and goes on
+ * when its input ends, for a minute at most), `closed` (does not take a session), `signed-out`, `dies`, `tools` and
+ * `plugins` (Claude Code with one of its own), or `unsaid` (without the list of them). The file `signed-in` holds
+ * what `claude auth status` prints.
  */
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -268,7 +269,8 @@ export function asClaudeCode({ send, request, waiting, note, judge, like, next }
     if (message.type === "control_request") {
       const { request_id, request: asked } = message;
       if (asked.subtype === "initialize") {
-        if (like === "silent") return;
+        if (like === "deaf") setTimeout(() => {}, 60_000);
+        if (like === "silent" || like === "deaf") return;
         hooks = asked.hooks ?? {};
       }
       const response = asked.subtype === "initialize" ? about : {};

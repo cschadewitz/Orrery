@@ -145,7 +145,8 @@ export async function session({ start, home, workspace }) {
   const before = new Set((await must("runs.list", {})).runs.map(({ id }) => id));
   await use("start_workflow", { command: { ...command, expectedWorkflowRevision: `sha256:${"0".repeat(64)}` } });
   await use("start_workflow", { command });
-  const all = await daemon.until("runs.list", {}, ({ runs }) => runs.some(({ id }) => !before.has(id)));
+  const waits = ({ id, waitingOn }) => !before.has(id) && waitingOn !== undefined;
+  const all = await daemon.until("runs.list", {}, ({ runs }) => runs.some(waits));
   const ours = all.result.runs.find(({ id }) => !before.has(id)).id;
   await daemon.until("inputs.list", { runId: ours }, ({ inputs }) => inputs.length > 0);
   await use("cancel_run", { runId: ours, reason: "It was a try." });

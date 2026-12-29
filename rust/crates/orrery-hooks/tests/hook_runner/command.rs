@@ -854,6 +854,55 @@ fn a_delivery_cancelled_while_it_runs_is_stopped() {
     });
 }
 
+/// Not in the TypeScript suite: the caller's signal between the last look before the start and the program's.
+#[test]
+fn a_delivery_cancelled_just_before_its_program_starts_is_stopped() {
+    local(async {
+        let bench = Bench::new().await;
+        let controller = AbortController::new();
+        let cancel = controller.clone();
+        let secrets = HookSecrets {
+            catalog: orrery_js::json::from_value(json!({
+                "tok": { "host": "local", "provider": "env", "name": "NOT_READ" },
+            }))
+            .unwrap(),
+            host_id: "local".to_owned(),
+            authorize: Rc::new(|_| Box::pin(async { Ok(()) })),
+            read: Some(Rc::new(move |_, _, _| {
+                // Once the runner waits again, which it does for its scratch directory.
+                let cancel = cancel.clone();
+                orrery_base::spawn(async move { cancel.abort(AbortReason::Default) });
+                Box::pin(async { Ok("a value".to_owned()) })
+            })),
+        };
+        let options = HookRunnerOptions {
+            signal: Some(controller.signal()),
+            secrets: Some(secrets),
+            ..bench.options()
+        };
+        let request = HookCommandRequest {
+            env: [(
+                "TOKEN".to_owned(),
+                orrery_js::json::from_value(json!({ "secret": "tok" })).unwrap(),
+            )]
+            .into(),
+            ..node_hook(Event::ToolPre, &["hang"]).await
+        };
+        let run = bench.run_with(request, options);
+        let result = tokio::time::timeout(std::time::Duration::from_secs(20), run).await;
+        let Some(result) = result.expect("the program is stopped") else {
+            return;
+        };
+        assert_eq!(result.failure, Some(Failure::Cancelled));
+        assert_eq!(
+            result.message.as_deref(),
+            Some("cancelled the process tree was stopped")
+        );
+        // It may be stopped before its holder has started it.
+        assert!([HookCompletion::NotStarted, bench.ended()].contains(&result.completion));
+    });
+}
+
 mod the_concurrency_limit {
     use super::*;
 

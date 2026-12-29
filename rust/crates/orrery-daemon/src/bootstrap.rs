@@ -28,6 +28,7 @@ use orrery_core::template::{TemplateRegistry, load_templates};
 use orrery_core::workflow::{ValidationContext, WorkflowRegistry, load_workflows, validate_workflow};
 use orrery_delegation::remote::validate_remotes;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
+use orrery_hooks::hooks::direct_run_hook_refusal;
 use orrery_hooks::lifecycle::{
     GateFailure, LifecycleBus, LifecycleBusOptions, LifecycleProblem, LifecycleRegistry, LifecycleRegistryOptions,
     ObserverFailure,
@@ -257,6 +258,14 @@ async fn compose(
     });
     let slots = Rc::downgrade(&orchestrator);
     remote_sessions.capacity.on_change(move || pump(&slots));
+    // Nobody is asked an owner's gate hooks until `serve_hook_dispatch`, which lifts this (#2600).
+    if feature_enabled("hooks") {
+        let own = loaded.config.hooks.clone();
+        orchestrator.refuse_run.set(Some(Rc::new(move |workflow, generation| {
+            let hooks = generation.map_or(own.as_ref(), |generation| generation.snapshot.config.hooks.as_ref());
+            direct_run_hook_refusal(hooks, workflow)
+        })));
+    }
 
     let lifecycle_bus = match lifecycle {
         Some(lifecycle) => {

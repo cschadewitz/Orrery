@@ -26,7 +26,8 @@ export async function session(session) {
   await attempt("by one over ACP", named("own"), who, { play: null });
   for (const way of ["missing", "dies", "tools", "plugins", "unsaid"])
     await granted(`granted ${way}`, named(`claude-${way}`));
-  await granted("granted silent", { ...named("claude-silent"), limits: { timeoutMs: SILENT_MS } });
+  for (const way of ["silent", "deaf"])
+    await granted(`granted ${way}`, { ...named(`claude-${way}`), limits: { timeoutMs: SILENT_MS } });
   for (const more of [{ model: "huge" }, { effort: "high" }, { effort: "max" }])
     await granted(`set to ${Object.values(more)}`, named("claude", more));
   await attempt("without the experiment", {}, who, { env: { ORRERY_EXPERIMENTAL: undefined } });

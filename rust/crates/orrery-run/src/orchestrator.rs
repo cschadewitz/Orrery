@@ -303,6 +303,8 @@ pub type IncludeRun = Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<bool>>
 /// What the daemon's control and read models call besides [`Orchestrator`].
 #[async_trait(?Send)]
 pub trait OrchestratorControl: Orchestrator {
+    /// Stop driving every run where it stands, for good (#2597): the process is about to end.
+    fn halt(&self);
     /// The identity this process holds run leases under.
     fn lease_holder(&self) -> &str;
     fn live_input(&self) -> Option<Rc<dyn LiveExecution>>;

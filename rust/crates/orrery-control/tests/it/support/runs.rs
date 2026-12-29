@@ -203,6 +203,10 @@ impl Orchestrator for Runs {
 
 #[async_trait(?Send)]
 impl OrchestratorControl for Runs {
+    fn halt(&self) {
+        self.engine.halt();
+    }
+
     fn lease_holder(&self) -> &str {
         self.engine.lease_holder()
     }

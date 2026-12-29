@@ -139,6 +139,10 @@ pub trait LiveExecution {
     fn port(&self) -> &Rc<LiveHumanInput>;
     /// Aborts when the run may no longer execute.
     fn execution_signal(&self, run_id: &str) -> AbortSignal;
+    /// Whether the run was attached under a verified authority at all.
+    fn execution_verified(&self, _run_id: &str) -> bool {
+        true
+    }
     async fn prepare_execution(&self, _run_id: &str) -> Result<()> {
         Ok(())
     }

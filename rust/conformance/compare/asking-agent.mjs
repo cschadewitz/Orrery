@@ -4,13 +4,14 @@
  *
  * What it can do: `{ ask: toolCall, options? }` asks for permission, `{ read | write: path, … }` has the
  * daemon do the file work, `{ deliver: name, base64 }` writes the file of that name that the prompt asks for,
- * `{ call: method, params }` sends anything else, and `{ wait: file }` waits until the scenario takes away the
- * file that it makes. The answers are in `did/<name>.json` of the directory it works in.
+ * `{ call: method, params }` sends anything else, `{ together: [action, …] }` does several, each without waiting for
+ * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes. The answers are in
+ * `did/<name>.json` of the directory it works in.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
-import { letGo, wroteDown } from "./asking.mjs";
+import { letGo, together, wroteDown } from "./asking.mjs";
 
 const plays = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -34,8 +35,10 @@ const always = [
   { optionId: "never", name: "Always reject", kind: "reject_always" },
 ];
 
-async function act({ ask, options, read, write, deliver, base64, call, params, wait, ...more }, index, prompt) {
+async function act(action, index, prompt) {
+  const { ask, options, read, write, deliver, base64, call, params, wait, together: several, ...more } = action;
   if (wait) return letGo(wait);
+  if (several) return together(several, (one, i) => act(one, `${index}-${i}`, prompt));
   if (deliver) {
     const file = prompt.split(/[\s`]/).find((word) => word !== deliver && basename(word) === deliver);
     mkdirSync(dirname(file), { recursive: true });

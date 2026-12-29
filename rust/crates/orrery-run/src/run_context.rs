@@ -104,6 +104,15 @@ pub struct RunContext {
     /// stops without appending anything to it, no `step.cancelled`, no `run.cancelled`. Only the
     /// orchestrator's lease heartbeat sets this.
     pub lease_lost: Cell<bool>,
+    /// Why this process stopped driving a run it still held (#2597): the authority that started it
+    /// ended while an agent's question was open. Set together with `lease_lost`, so the interpreter
+    /// unwinds without a further write and the run stays recoverable, as after a lost lease.
+    interrupted: RefCell<Option<OrreryError>>,
+    /// Set when this process is stopping (#2597). Nothing more is written: whatever the interpreter
+    /// was about to record waits for ever, never while it holds the lease, so the log ends where it
+    /// would after a kill, and work that a remote daemon does for this run is left alone for the next
+    /// attach.
+    pub halted: Cell<bool>,
     /// Verified actor of an explicit cancellation while this context is live.
     pub cancel_actor: RefCell<Option<MutationActor>>,
     /// The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`.
@@ -162,6 +171,8 @@ impl RunContext {
             state: RefCell::new(state),
             abort: AbortController::new(),
             lease_lost: Cell::new(false),
+            interrupted: RefCell::default(),
+            halted: Cell::new(false),
             cancel_actor: RefCell::default(),
             cancel_command_id: RefCell::default(),
             lease: RefCell::default(),
@@ -295,11 +306,11 @@ impl RunContext {
 
     /// The caller already holds this context's mutation fence; never nest `with_ownership`.
     pub async fn inherit_sensitivity_owned(&self, child: &ExecutionInputs) -> Result<()> {
-        if self.lease_lost.get() {
-            return Err(self.ownership_lost());
-        }
+        self.assert_driving()?;
         let execution = &self.deps.stores.execution;
-        let inputs = match execution.get_inputs(&self.id).await? {
+        let inputs = execution.get_inputs(&self.id).await?;
+        self.assert_driving()?;
+        let inputs = match inputs {
             Some(inputs) => inputs,
             None => {
                 let range = EventRange {
@@ -349,17 +360,73 @@ impl RunContext {
         if gone { Err(unavailable()) } else { Ok(()) }
     }
 
-    /// Run `write` while holding the run's lease. Losing it aborts the run.
-    pub async fn with_ownership<T>(&self, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+    /// Refuse a write this interpreter may no longer make. Asked again wherever a write is about to
+    /// reach the store, not only before it queues for the lease: the run may have been stopped while
+    /// the write waited its turn, or while something was prepared for it (#2597).
+    fn assert_driving(&self) -> Result<()> {
+        if self.halted.get() {
+            let message = "the daemon is stopping; the run stays as it is and can be resumed";
+            let stopping = OrreryError::new(ErrorCode::RunState, message);
+            return Err(stopping.with_details(json!({ "runId": self.id })));
+        }
+        if let Some(interrupted) = self.interrupted() {
+            return Err(interrupted);
+        }
         if self.lease_lost.get() {
             return Err(self.ownership_lost());
         }
+        Ok(())
+    }
+
+    /// See the field of this name: `None` for a run that is still driven, or that stopped otherwise.
+    pub fn interrupted(&self) -> Option<OrreryError> {
+        self.interrupted.borrow().clone()
+    }
+
+    /// `context.interrupted ??= error`, before the first run of a tree is stopped.
+    pub fn mark_interrupted(&self, error: &OrreryError) {
+        self.interrupted.borrow_mut().get_or_insert_with(|| error.clone());
+    }
+
+    /// Stop driving this run where it stands, without writing to its log.
+    pub fn interrupt(&self, error: &OrreryError) {
+        if self.lease_lost.get() {
+            return;
+        }
+        self.mark_interrupted(error);
+        self.lease_lost.set(true);
+        self.abort.abort(error.message());
+    }
+
+    /// The interpreter's own write, made while holding the run's lease. Losing it aborts the run.
+    ///
+    /// Once this process is stopping, nothing after the write happens either: it waits for ever here,
+    /// outside the lease, whether it was refused or had just been made. So a prompt whose turn record
+    /// landed as the process stopped is not sent.
+    pub async fn with_ownership<T>(&self, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+        let written = self.owned_write(write).await;
+        if self.halted.get() {
+            return std::future::pending().await;
+        }
+        let written = written?;
+        self.interrupted().map_or(Ok(written), Err)
+    }
+
+    /// The same write for a caller that is not the interpreter, who is told of the stop instead of
+    /// waiting.
+    pub async fn owned_write<T>(&self, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+        self.assert_driving()?;
+        let driven = async || {
+            self.assert_driving()?;
+            write().await
+        };
         let lease = self.lease.borrow().clone();
         let written = match &lease {
-            Some(lease) => orrery_store::with_ownership(&*self.deps.stores.leases, lease, write).await,
-            None => write().await,
+            Some(lease) => orrery_store::with_ownership(&*self.deps.stores.leases, lease, driven).await,
+            None => driven().await,
         };
         if let Err(error) = &written
+            && !self.halted.get()
             && error.is(ErrorCode::RunLeased)
         {
             self.lease_lost.set(true);
@@ -453,6 +520,7 @@ impl RunContext {
     }
 
     async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
+        self.assert_driving()?;
         // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
         // are structure (ids, field names), so only values are rewritten. A payload that cannot be
         // read back afterwards had a secret where the event has its structure: it is not written.

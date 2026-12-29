@@ -9,7 +9,7 @@ use orrery_store::{
 };
 use pretty_assertions::assert_eq;
 
-use crate::support::{Doc, TempDir, assert_code, doc, doc_store, docs, docs_on_disk, fail_after, fail_once, under};
+use crate::support::{Doc, TempDir, assert_code, at, doc, doc_store, docs, docs_on_disk, fail_after, fail_once, under};
 
 async fn store(dir: &TempDir) -> (JsonFileDocumentStore<Doc>, String) {
     let file = dir.join("docs.json");
@@ -91,10 +91,12 @@ async fn a_lock_release_failing_after_the_rename_keeps_the_committed_result() {
     let dir = TempDir::new();
     let (store, file) = store(&dir).await;
     let lock = format!("{file}.lock");
-    let fault = fail_once("unlink", under(&lock, ".json"));
+    // Neither way to release works: moving the lock aside, or removing its token.
+    let aside = fail_once("rename", at(&lock));
+    let token = fail_once("unlink", under(&lock, ".json"));
     let result = store.put_if_version(doc("x", 1), Some(&version(0))).await.unwrap();
     assert_eq!(result, written(1));
-    assert!(fault.happened());
+    assert!(aside.happened() && token.happened());
     assert_eq!(docs_on_disk(&file), docs(&[("x", 1)]));
     // The lock this process could not release is left for the operator, as any stale lock is.
     std::fs::remove_dir_all(lock).unwrap();

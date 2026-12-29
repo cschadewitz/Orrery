@@ -21,6 +21,7 @@ use orrery_run::step::{StepEffect, StepError, StepOutcome};
 
 use super::Orchestrator;
 use super::cancel::open_steps_cancelled;
+use super::recovery::parked_children;
 use crate::turn_limit::turn_limit_stopped;
 
 fn cancelled(message: String) -> OrreryError {
@@ -184,7 +185,18 @@ impl Orchestrator {
                 StepOutcome::Paused { reason, .. } => {
                     log.info("run paused", json!({ "node": node_id, "reason": reason }));
                     rc.emit(RunPaused { reason: Some(reason) }).await?;
-                    return Ok(());
+                    // A child answered while its siblings still worked was resumed on its own, because this
+                    // run was not parked yet, and may have ended before the line above (#2599). Nobody else
+                    // goes on from there, so this interpreter does. One that ends later finds this run
+                    // parked, and `resume` walks up to it.
+                    let parked = parked_children(&rc.state.borrow());
+                    if rc.abort.signal().aborted() || !self.has_ended(parked).await? {
+                        return Ok(());
+                    }
+                    rc.emit(RunResumed {}).await?;
+                    rc.emit(StepCancelled { step_run_id }).await?;
+                    attempt += 1;
+                    continue;
                 }
                 StepOutcome::Failed {
                     error,
@@ -255,6 +267,13 @@ impl Orchestrator {
     async fn end_with(&self, rc: &RunContext, error: &OrreryError) -> Result<()> {
         let error = step_error(error);
         let log = rc.logger();
+        if let Some(interrupted) = rc.interrupted() {
+            log.warn(
+                "run stopped without writing to its log; it can be resumed",
+                json!({ "reason": interrupted.message() }),
+            );
+            return Err(interrupted);
+        }
         if rc.lease_lost.get() {
             // The lease was taken away mid-run (#267). Another interpreter may already be reducing and
             // extending this log, so there is nothing safe to say here: a `step.cancelled` or

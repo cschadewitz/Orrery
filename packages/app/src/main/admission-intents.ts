@@ -16,6 +16,7 @@ import { PROTECTED_STORAGE_CODE, type ProtectedStorageReason, type ProtectedStor
 import type { LaunchReview, RetainedLaunch } from "../configuration-launch-contract.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
 import { formerTunnelTarget } from "./intent-target.js";
+import { LaunchNotSent } from "./launch-not-sent.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface IntentScope {
@@ -436,7 +437,21 @@ function admissionRows(data: unknown): IntentRecord[] {
   }
   return data as IntentRecord[];
 }
+/** Why a fresh launch is refused while other work of its workflow is held, with what to abandon (#2595). */
+function heldBy(held: IntentRecord): LaunchNotSent {
+  return held.guided
+    ? new LaunchNotSent(
+        "An earlier launch of this workflow is still held because its work may not have ended, so nothing was sent. Find that work in Runs or Plan. Launch again once it has ended, or abandon the earlier launch to start separate work now.",
+        { id: held.id, kind: "launch" },
+      )
+    : new LaunchNotSent(
+        "An earlier start of this workflow from the command palette is still held because its run may not have ended, so nothing was sent. Find that run in Runs. Launch again once it has ended, or abandon the earlier start to launch separate work now.",
+        { id: held.id, kind: "start" },
+      );
+}
 export class AdmissionIntents {
+  /** Palette starts being sent by this process: nothing may settle one while its answer is awaited (#2595). */
+  readonly starting = new Map<string, number>();
   private readonly journal: ProtectedJournal<IntentRecord>;
   private readonly launches: ProtectedJournal<HistoryRow>;
   constructor(path: string, encryption: IntentEncryption, platform?: NodeJS.Platform) {
@@ -559,8 +574,7 @@ export class AdmissionIntents {
       if (held) {
         // Reused only when one side has no identity to tell them apart: that intent's own retry key is resent,
         // so this is never new work.
-        if (!sameCommand || (identity && heldIdentity))
-          throw new Error("The retained command changed. Recover or explicitly abandon it before new work.");
+        if (!sameCommand || (identity && heldIdentity)) throw heldBy(held);
         return structuredClone(held);
       }
       if (!identity) throw notFresh();
@@ -579,12 +593,13 @@ export class AdmissionIntents {
     });
   }
   /**
-   * The retained guided intent a launch of `raw` would be refused for (#1019): the one for its workflow in this
-   * scope that was not made from this review. `undefined` when there is none, when the held one is this very
-   * review (that one is reused), when it belongs to another scope (that one is never touched from here), or when
-   * this review is not fresh (`retainGuided` refuses it, so nothing is released for it).
+   * The retained intent a launch of `raw` would be refused for (#1019): the one for its workflow in this
+   * scope that was not made from this review, a palette start included (#2595). `undefined` when there is none,
+   * when the held one is this very review (that one is reused), when it belongs to another scope (that one is
+   * never touched from here), or when this review is not fresh (`retainGuided` refuses it, so nothing is
+   * released for it).
    */
-  heldOtherGuided(scope: IntentScope, raw: LaunchReview): Promise<IntentRecord | undefined> {
+  heldOther(scope: IntentScope, raw: LaunchReview): Promise<IntentRecord | undefined> {
     return this.transaction(async () => {
       const review = parseGuidedReview(raw);
       const identity = identityOf(review);
@@ -593,31 +608,33 @@ export class AdmissionIntents {
       const history = await this.history(records);
       if (staleness(history, identity)) return undefined;
       const held = records.find((r) => r.workflowId === review.workflowId && r.state === "retained");
-      if (!held?.guided || !sameScope(held, scope)) return undefined;
+      if (!held || !sameScope(held, scope)) return undefined;
       if (identityFor(history, held.id)?.reviewId === identity.reviewId) return undefined;
       return structuredClone(held);
     });
   }
   /**
-   * Release a retained guided intent whose work the daemon confirmed has ended (#1019): its admission resolved to
-   * an accepted run, and that run is terminal. Its review is written to the launch history as settled first, so
+   * Release a retained intent whose work the daemon confirmed has ended (#1019): its admission resolved to
+   * an accepted run, and that run is terminal; or, for a palette start (#2595), its key can no longer admit one.
+   * A palette start has no review, so it is only dropped from the journal. A guided intent's review is written to the launch history as settled first, so
    * it is refused if it comes back; then the intent is dropped from the journal. Past SETTLED_LIMIT the oldest
    * settled reviews are folded into the boundary, which refuses them and anything older. Only the very record that
    * was confirmed: if it changed since (a receipt recorded, abandoned or replaced), nothing is released. `fence`
    * runs as in `retain`, before each write.
    */
-  settleGuided(scope: IntentScope, confirmed: IntentRecord, fence?: () => void): Promise<void> {
+  settle(scope: IntentScope, confirmed: IntentRecord, fence?: () => void): Promise<void> {
     return this.transaction(async () => {
       const records = await this.read();
       const history = await this.history(records);
       fence?.();
       const record = records.find((r) => r.id === confirmed.id && sameScope(r, scope));
-      if (
-        !record?.guided ||
-        record.state !== "retained" ||
-        canonicalGuidedValue(record) !== canonicalGuidedValue(confirmed)
-      )
+      if (!record || record.state !== "retained" || canonicalGuidedValue(record) !== canonicalGuidedValue(confirmed))
         throw new Error("The retained intent changed. Refresh before starting new work.");
+      if (!record.guided) {
+        record.state = "abandoned";
+        await this.journal.write(records, fence);
+        return;
+      }
       const identity = identityFor(history, record.id);
       let rows = history.filter((r) => r.state !== "identity" || r.intentId !== record.id);
       if (identity && !rows.some((r) => r.state === "settled" && r.reviewId === identity.reviewId)) {
@@ -719,6 +736,11 @@ export interface IntentConnection {
     admissionId: string;
     runId?: string | undefined;
   }>;
+  /**
+   * Whether the daemon confirms that this start admitted nothing and that its key never can (#2595).
+   * Anything it cannot prove is `false`.
+   */
+  neverAdmitted?(record: IntentRecord): Promise<boolean>;
 }
 export class AdmissionIntentController {
   private generation = 0;
@@ -749,11 +771,23 @@ export class AdmissionIntentController {
     };
     const intent = await this.journal.retain(connection.scope, workflowId, fence);
     fence();
-    const result = await connection.admit({
-      workflowId: intent.workflowId,
-      idempotencyKey: intent.idempotencyKey,
-      expectedScope: { principalId: intent.principalId, workspaceId: intent.workspaceId },
-    });
+    const { starting } = this.journal;
+    starting.set(intent.id, (starting.get(intent.id) ?? 0) + 1);
+    let result: Awaited<ReturnType<IntentConnection["admit"]>>;
+    try {
+      result = await connection.admit({
+        workflowId: intent.workflowId,
+        idempotencyKey: intent.idempotencyKey,
+        expectedScope: { principalId: intent.principalId, workspaceId: intent.workspaceId },
+      });
+    } catch (error) {
+      if (starting.get(intent.id) === 1) await this.dropRefused(connection, intent, fence);
+      throw error;
+    } finally {
+      const left = starting.get(intent.id)! - 1;
+      if (left > 0) starting.set(intent.id, left);
+      else starting.delete(intent.id);
+    }
     connection.assertCurrent();
     if (generation !== this.generation)
       throw new Error("Run intent changed while admission was pending. Inspect the original run separately.");
@@ -763,6 +797,19 @@ export class AdmissionIntentController {
       );
     // Do not clear on response: renderer/process loss here must still recover the same intent.
     return { runId: result.runId };
+  }
+  /**
+   * A start the daemon refused before admitting anything (a missing input, say) leaves nothing to recover, so its
+   * intent is not kept: kept, it would hold the workflow against every later launch (#2595). Best effort: the
+   * refusal is what the person is told, and an intent that could not be dropped is still safe to retry.
+   */
+  private async dropRefused(connection: IntentConnection, intent: IntentRecord, fence: () => void): Promise<void> {
+    try {
+      if (!(await connection.neverAdmitted?.(intent))) return;
+      await this.journal.settle(connection.scope, intent, fence);
+    } catch {
+      // Still retained: the next start or launch of this workflow asks again.
+    }
   }
   async list(): Promise<Pick<IntentRecord, "id" | "workflowId">[]> {
     const connection = await this.connect();

@@ -12,7 +12,7 @@ import { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { lineOf } from "./told.mjs";
 
-const [, , name, path] = process.argv;
+const [, , name, path, deaf] = process.argv;
 const require = createRequire(fileURLToPath(new URL("../../../packages/testing/package.json", import.meta.url)));
 const acp = await import(pathToFileURL(require.resolve("@agentclientprotocol/sdk/unstable")).href);
 
@@ -75,6 +75,7 @@ const app = acp
     return { sessionId };
   })
   .onNotification(acp.methods.agent.session.cancel, () => {
+    if (deaf) return;
     for (const call of turn.calls.values()) call.abort();
     report({ cancelled: true });
     turn.end({ stopReason: "cancelled" });

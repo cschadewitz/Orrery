@@ -554,7 +554,7 @@ ${rows.join("\n")}
     const defaults = fields.map((item) => this.#default(item, context));
     const required = fields.filter((_, index) => defaults[index] === undefined);
     const natural = defaults.every((made) =>
-      ["None", "false", "Vec::new()", "IndexMap::new()", "String::new()"].includes(made),
+      ["None", "false", "0", "0.0", "Vec::new()", "IndexMap::new()", "String::new()"].includes(made),
     );
     const derives = ["Clone", "Debug", ...(natural ? ["Default"] : []), "PartialEq", ...(eq ? ["Eq"] : [])];
     derives.push(...(manual ? ["Deserialize"] : ["Serialize", "Deserialize"]));

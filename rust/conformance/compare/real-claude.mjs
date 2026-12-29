@@ -1,6 +1,7 @@
 /** The real Claude Code in a scenario: on the Agent SDK route, through the Claude ACP adapter, and its model. */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { modelStandIn } from "../../../packages/cli/test/claude-model-stand-in.ts";
 
 /** The programs, named as they are for the TypeScript suites. */
@@ -25,7 +26,7 @@ process.stdout.write = (chunk, ...rest) => {
   rest.at(-1)?.();
   return true;
 };
-await import(${JSON.stringify(adapter)});
+await import(${JSON.stringify(adapter && pathToFileURL(adapter))});
 `;
 
 const LATE_MS = 500;
@@ -135,9 +136,10 @@ export function letGo({ home, record, transcript }) {
   // that, which it then warns of, is a matter of speed.
   for (const { value } of transcript) delete value?.beside;
   // Claude Code's own files hold times and counts of its own: only what kinds of them there are is compared.
-  const [own, logs] = [join(home, "claude-config"), join(home, ".cache")];
+  const own = join(home, "claude-config");
+  const logs = join(home, process.platform === "win32" ? "AppData/Local/claude-cli-nodejs" : ".cache");
   const kinds = readdirSync(own, { recursive: true }).map((name) =>
-    name.replace(/[0-9A-Z]{26}|[0-9a-f-]{8,}|\d+/g, "*"),
+    name.replace(/snapshot-bash-[\w-]+|[0-9A-Z]{26}|[0-9a-f-]{8,}|\d+/g, "*"),
   );
   record("Claude Code's files", [...new Set(kinds)].sort());
   for (const dir of [own, logs]) rmSync(dir, { recursive: true });

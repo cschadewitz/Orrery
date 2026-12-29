@@ -249,6 +249,7 @@ impl Orchestrator {
         }
         // A step's `secretEnv` names a configured secret bound to its agent's host (#363).
         preflight_secret_inputs(&agents, &definition, &inputs.vars, has_use_check)?;
+        self.assert_not_refused(&definition, generation.as_deref())?;
         let git_ref_object = self.checked_git_ref(options, generation.as_ref()).await?;
         Ok(ValidatedStart {
             definition,

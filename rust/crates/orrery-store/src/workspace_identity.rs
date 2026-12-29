@@ -1,15 +1,15 @@
 //! Owner-controlled identity metadata. Backups include this directory as a unit.
 
 use orrery_base::{OrreryError, Result, finish, node_path};
-use orrery_js::string;
-use orrery_sys::durable_file::replace_file;
+use orrery_js::{regexp, string};
+use orrery_sys::durable_file::{create_durable, replace_file, sync_directory};
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
-use orrery_sys::fs::{self, WriteOptions};
+use orrery_sys::fs::{self, RmOptions};
 use orrery_sys::{crypto, process};
 
 fn repair() -> OrreryError {
     OrreryError::plain(
-        "Workspace identity metadata is damaged; restore a complete backup or explicitly repair it while the daemon is stopped",
+        "Workspace identity metadata is damaged; restore a complete backup or explicitly repair it while the daemon is stopped (docs/daemon-connection.md, \"Backup, independent clone and repair\")",
     )
 }
 
@@ -25,8 +25,15 @@ async fn owner_path(path: &str, directory: bool) -> Result<bool> {
     if kind && private { Ok(true) } else { Err(repair()) }
 }
 
-/// The marker is published first: interrupted initialization fails closed. Losing the ID after
-/// initialization is distinguishable from a first upgrade. Never remove the marker.
+/// What an interrupted initialization can leave: a directory or marker not yet renamed into place.
+fn is_staged(name: &str) -> bool {
+    regexp!(r"^\.workspace-identi(?:ty|fied)\.[0-9a-f-]{36}\.tmp$").test(name)
+}
+
+/// The identity directory is published whole, by one rename, and the marker after it (#2491). So an ended
+/// first start leaves either nothing, which the next one starts over, or a complete identity without its
+/// marker, which the next one keeps and marks. A marker without an identity therefore still means the ID was
+/// lost (or an older release was ended while creating it), and is refused. Never remove the marker.
 pub async fn workspace_identity(store_dir: &str) -> Result<String> {
     let store_dir = store_dir.to_owned();
     finish(async move {
@@ -43,18 +50,41 @@ async fn identity(store_dir: &str) -> Result<String> {
     let file = node_path::join(&[&dir, "id"]);
     let identified = owner_path(&marker, false).await?;
     let exists = owner_path(&dir, true).await?;
+    let mut kept = None;
     if identified || exists {
-        if !identified || !exists {
+        if !exists {
             return Err(repair());
         }
-        return recorded(&file).await.ok().flatten().ok_or_else(repair);
+        let id = recorded(&file).await.ok().flatten().ok_or_else(repair)?;
+        if identified {
+            return Ok(id);
+        }
+        kept = Some(id);
     }
-    fs::write_file_with(&marker, "1\n", WriteOptions::new_file(0o600)).await?;
-    fs::mkdir_mode(&dir, 0o700).await?;
-    let id = crypto::random_uuid();
-    let tmp = node_path::join(&[&dir, &format!("{id}.tmp")]);
-    fs::write_file_with(&tmp, format!("{id}\n"), WriteOptions::new_file(0o600)).await?;
-    replace_file(&tmp, &file).await?;
+    // Under the lock, so whatever is still staged was left by an ended process.
+    for name in fs::readdir(store_dir).await? {
+        if is_staged(&name) {
+            fs::rm(node_path::join(&[store_dir, &name]), RmOptions::all()).await?;
+        }
+    }
+    let id = match kept {
+        Some(id) => id,
+        None => {
+            let id = crypto::random_uuid();
+            let staged = node_path::join(&[store_dir, &format!(".workspace-identity.{id}.tmp")]);
+            fs::mkdir_mode(&staged, 0o700).await?;
+            create_durable(node_path::join(&[&staged, "id"]), format!("{id}\n")).await?;
+            sync_directory(&staged).await?;
+            replace_file(&staged, &dir).await?;
+            id
+        }
+    };
+    sync_directory(store_dir).await?;
+    let name = format!(".workspace-identified.{}.tmp", crypto::random_uuid());
+    let staged = node_path::join(&[store_dir, &name]);
+    create_durable(&staged, "1\n").await?;
+    replace_file(&staged, &marker).await?;
+    sync_directory(store_dir).await?;
     Ok(id)
 }
 

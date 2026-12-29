@@ -119,6 +119,8 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   with their agent and run.
 - A failure to settle a coordinator's delivery, or to list its threads at a stop, is logged. The TypeScript
   says nothing.
+- After each act of trust all hooks are checked again, one check after the other. The TypeScript does not wait for
+  the check before, so one that is overtaken can warn once more of a hook that has just been trusted.
 
 ## Not in Rust, because `serve` never reaches it
 

@@ -11,6 +11,7 @@
 mod loopback;
 
 use std::cell::RefCell;
+use std::pin::pin;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -239,17 +240,20 @@ fn a_cancelled_open_leaves_nothing_running_there() {
         let silent = [&STUBBORN[..], &[("STAND_IN_STARTUP", "silent")]].concat();
         let remote = here.remote(&silent, CLAUDE_SDK_REMOTE_HEARTBEAT);
         let cancel = AbortController::new();
-        let opening = remote.try_open(s, &[], |o| {
+        let mut opening = pin!(remote.try_open(s, &[], |o| {
             as_natively(o);
             o.signal = cancel.signal();
-        });
-        let cancelling = async {
-            let pids = started(s).await;
-            cancel.abort_default();
-            pids
-        };
-        let (opened, pids) = tokio::join!(opening, cancelling);
-        assert!(opened.is_err());
+        }));
+        // It first asks the `claude` there whether it can be used, over connections of its own, so how long it
+        // takes to start one hangs on what else this machine does.
+        let named = until_within(Duration::from_secs(60), || !s.logged(LOG, "descendant").is_empty());
+        tokio::select! {
+            opened = &mut opening => panic!("over before it was cancelled: {:?}", opened.err()),
+            () = named => {}
+        }
+        let pids = started(s).await;
+        cancel.abort_default();
+        assert!(opening.await.is_err());
         until_none_runs(ITSELF, pids).await;
     });
 }

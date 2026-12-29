@@ -67,6 +67,8 @@ import {
   recordVerifiedDownload,
 } from "./update-provenance.js";
 import { SUPERVISOR_RESOURCE, superviseUpdate } from "./update-supervisor.js";
+import { launchNotSentBridgeError } from "./launch-not-sent.js";
+import { fencePaletteStart, NEVER_ADMITTED } from "./palette-start.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
@@ -555,8 +557,8 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
       if (e instanceof BindingRefusal) return { ok: false, error: e.error };
-      const storage = protectedStorageBridgeError(e);
-      if (storage) return { ok: false, error: storage };
+      const refused = protectedStorageBridgeError(e) ?? launchNotSentBridgeError(e);
+      if (refused) return { ok: false, error: refused };
       return { ok: false, error: { code: "AGENT_TRANSPORT", message: e instanceof Error ? e.message : String(e) } };
     }
   });
@@ -600,6 +602,9 @@ const intents = new AdmissionIntentController(
       },
       assertCurrent: () => workspace.assertEpoch(target.epoch),
       admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
+      neverAdmitted: async (record) =>
+        (await fencePaletteStart((method, params, result) => captured.call(method, params, result), record)) ===
+        NEVER_ADMITTED,
     };
   },
   launchFence,
