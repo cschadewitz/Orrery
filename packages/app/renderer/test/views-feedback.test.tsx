@@ -100,9 +100,11 @@ async function openActive(): Promise<HTMLElement> {
   await waitFor(() => expect(document.querySelector(".orrery-objhead")?.textContent).toContain("Active work"));
   /* The header's controls are handed up in an effect, a commit after the heading: wait for
      Revisions, which every open view has, so a control's absence is read only once they are in. */
-  await screen.findByRole("button", { name: "Revisions" });
+  await screen.findByRole("button", { name: REVISIONS });
   return article;
 }
+/** The Revisions menu, named by the revision on screen, as its button reads. */
+const REVISIONS = /^Revision \d+, choose a revision$/;
 const action = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
 const queryAction = (name: string | RegExp): HTMLElement | null => screen.queryByRole("button", { name });
 async function choose(menu: string | RegExp, item: RegExp): Promise<void> {
@@ -143,7 +145,7 @@ describe("a daemon that does not list ui.feedback.list", () => {
     mount({ methods: without(...FEEDBACK) });
     await openActive();
     expect(queryAction("Comment")).toBeNull();
-    expect(queryAction("Revisions")).not.toBeNull();
+    expect(queryAction(REVISIONS)).not.toBeNull();
     expect(fake.calls.some((call) => call.method.startsWith("ui.feedback."))).toBe(false);
   });
 
@@ -210,7 +212,7 @@ describe("comment mode", () => {
     expect(rowsUnder("Open")[0]!.querySelector(".orrery-views__comment-state")).toBeNull();
 
     /* Looking at that revision: the comment is addressed in the revision on screen. */
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() =>
       expect(rowsUnder("Open")[1]!.querySelector(".orrery-views__comment-state")?.textContent).toBe(
         "addressed in this revision",
@@ -297,7 +299,7 @@ describe("comment mode", () => {
     mount();
     await openActive();
     await comment();
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() => expect(composer().textContent).toContain("Written on revision 3."));
     fireEvent.change(field(), { target: { value: "Better." } });
     fireEvent.submit(composer());
@@ -644,13 +646,13 @@ describe("compare", () => {
     await openActive();
     await choose("Compare", /^With revision 3 /);
     await screen.findByRole("region", { name: "Revision 2 compared with revision 3" });
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() => expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull());
     await waitFor(() => expect(queryAction("Compare")).not.toBeNull());
     /* Ended, not suspended: going back does not bring the comparison back. */
-    await choose("Revisions", /^Revision 2 /);
+    await choose(REVISIONS, /^Revision 2 /);
     await screen.findByRole("article", { name: "Active work" });
-    await waitFor(() => expect(queryAction("Revisions")).not.toBeNull());
+    await waitFor(() => expect(queryAction(REVISIONS)).not.toBeNull());
     expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull();
     expect(queryAction("Compare")).not.toBeNull();
   });

@@ -332,6 +332,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   feedbackTriggers: hidden("Feedback triggers"),
   "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
   "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),
+  "feedbackTriggers.verifyIsolation.scratch": hidden("Verify scratch directories"),
   // Peer collaboration (#373, ADR 0013): experimental `peer-collaboration`, not on the form yet.
   collaboration: hidden("Peer collaboration"),
   "collaboration.groups": hidden("Collaboration groups"),
@@ -370,6 +371,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.mandates": hidden("Coordinator mandates"),
   "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
   "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),
+  "coordinator.oneOffMaxTurns": hidden("Turn limit of a one-off workflow"),
   // Hooks (#1933): experimental `hooks`, not on the form yet.
   hooks: hidden("Hooks"),
   "hooks.sources": hidden("Hook sources"),

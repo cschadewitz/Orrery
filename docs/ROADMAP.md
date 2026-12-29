@@ -78,7 +78,7 @@ Grouped by primary ship-group label. "Needs" is a hard dependency recorded on th
 | --- | --- | --- |
 | `ship-group:managed-fleet` | #223 host monitor; #342 managed hosts; #343 capacity and fencing; #344 drain and recovery | #342 needs #223; #343 needs #342; #344 needs #343. |
 | `ship-group:usage-routing` | #345 attributable usage; #346 budgets; #347 account routing | #346 needs #345; #347 needs #346. Orrery records cost only where an agent route reports it. |
-| `ship-group:github-planning` | #348 tracker contract; #349 GitHub import; #350 conflict-safe outbox | #349 needs #348; #350 needs #349. |
+| `ship-group:github-planning` | #348 tracker contract; #349 GitHub import; #350 conflict-safe outbox | #349 needs #348; #350 needs #349. The contract and a read-only GitHub issue reader are built ([ADR 0018](adr/0018-tracker-contract.md)); no command or screen uses them yet. |
 | `ship-group:ado-planning`, `jira-planning`, `linear-planning`, `beads-planning` | #351, #352, #353, #354 | Each needs #350; they can run in parallel. |
 
 ## Evidence

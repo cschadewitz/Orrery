@@ -23,6 +23,12 @@ const ExecutionInputsSchema = SensitivitySchema.extend({
   workflowVersion: z.string(),
   vars: z.record(z.string(), z.unknown()),
   sensitivityRefs: z.array(z.string()).optional(),
+  /**
+   * The turn limit the run was admitted with, or inherited (#2443): `max` turns counted under
+   * `countRunId` (a checkpoint attempt goes on with its source's count), in the tree whose root is
+   * `treeRunId`.
+   */
+  turnLimit: z.object({ max: z.number().int().positive(), countRunId: z.string(), treeRunId: z.string() }).optional(),
 });
 export type ExecutionInputs = z.infer<typeof ExecutionInputsSchema>;
 export type ExecutionSensitivity = z.infer<typeof SensitivitySchema>;

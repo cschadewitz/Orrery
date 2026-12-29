@@ -18,13 +18,16 @@
 # through the delegation bridge over a loopback sshd), both answer, lead reports to all four, an
 # operator steers scribe while it waits, and late's report survives a daemon restart:
 # packages/cli/test/peers-live-five-1856.test.ts (Linux only, needs sshd; its stand-in mode runs
-# in the `stand-in` job).
+# in the `stand-in` job). And whether a model can write a whole workflow graph in one piece (#2441):
+# six tasks, two tries each, on the coordinator's tool-only route, nothing stored or started:
+# packages/cli/test/one-off-graph-authoring-2441.test.ts (its stand-in mode runs in the `stand-in`
+# job; docs/one-off-graphs.md holds the result).
 #
 # Two jobs:
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
-#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `peers` and `peers-five` for #1856) against a real
+#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `peers` and `peers-five` for #1856, `one-off-graphs` for #2441) against a real
 #   Claude through the shared proxy in the test's own process (packages/cli/test/live-model-proxy.ts),
 #   which holds the key, caps each call's output, refuses calls past 40 (30 for consolidation and
 #   peers, 80 for peers-five),
@@ -40,7 +43,8 @@
 #   a hard dollar cap the provider enforces: it rests on the upstream billing at those list prices
 #   and on the usage the answers report, which is all the proxy can see, and calls in flight when
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
-#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs). Started
+#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs;
+#   $3 for `one-off-graphs`, whose answers are whole graphs). Started
 #   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
 #   the proxy estimates it spent. `coordinator-views` also keeps its redacted recording (the specs
@@ -51,6 +55,8 @@
 #   labels, reply correlation and delivery states, request sizes, usage and the outcome; no key,
 #   prompt, message body, path or host) as the `peers-live-1856` artifact, and `peers-five` its own as
 #   `peers-live-five-1856` (also the remote daemon's messages, the steer's outcome and the restart).
+#   `one-off-graphs` keeps every graph the model wrote with its problems as `one-off-graphs-live-2441`,
+#   and puts the table in the step summary. `live_model` picks its model; the other cases ignore it.
 #
 # ADAPTER_VERSION is a pair in CLAUDE_HOOK_VERIFIED_PAIRS: the hook admits only that Claude Code.
 # CLAUDE_CODE_VERSION is a pair in CLAUDE_SDK_VERIFIED_PAIRS, as in claude-sdk-acceptance.yml.
@@ -70,6 +76,9 @@ on:
       - packages/cli/test/peers-native-fixtures.ts
       - packages/cli/test/peers-native-stand-in.ts
       - packages/cli/test/live-model-proxy.ts
+      - packages/cli/test/one-off-graph-*.ts
+      - packages/core/src/model/workflow.ts
+      - packages/core/src/workflow/validate.ts
       - workflows/memory-consolidate.yaml
       - templates/memory/consolidate.md
       - packages/agents/src/claude-sdk/**
@@ -93,14 +102,19 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views, $3 for one-off-graphs)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views, $3 for one-off-graphs)"
         type: choice
-        options: [memory, consolidation, coordinator-injection, coordinator-views, peers, peers-five]
+        options: [memory, consolidation, coordinator-injection, coordinator-views, peers, peers-five, one-off-graphs]
         default: memory
+      live_model:
+        description: "The model for one-off-graphs; the other live cases ignore it"
+        type: choice
+        options: [claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5]
+        default: claude-haiku-5-5
 
 permissions:
   contents: read
@@ -219,6 +233,19 @@ jobs:
               throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/peers-five.json"
 
+      - name: Run the one-off graph case on the stand-in (#2441)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/one-off-graph-authoring-2441.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/one-off-graphs.json"
+          # Without a Claude Code the stand-in case is skipped too; here only the live one is left out.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests < 2 || r.numPendingTests !== 1 || r.numPassedTests !== r.numTotalTests - 1)
+              throw new Error(`expected every stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/one-off-graphs.json"
+
   live:
     name: memory acceptance, real Claude (linux)
     # By hand, on main, in this repository, and only when asked for.
@@ -301,8 +328,10 @@ jobs:
           ORRERY_MEMORY_LIVE_KEY_FILE: ${{ runner.temp }}/live-key
           ORRERY_MEMORY_LIVE_USAGE_FILE: ${{ runner.temp }}/live-usage.txt
           LIVE_CASE: ${{ inputs.live_case }}
+          LIVE_MODEL: ${{ inputs.live_model }}
         run: |
           set -euo pipefail
+          only=()
           case "$LIVE_CASE" in
             memory) suite=packages/cli/test/claude-memory-acceptance-1396.test.ts ;;
             consolidation) suite=packages/cli/test/claude-memory-consolidation-1402.test.ts ;;
@@ -357,12 +386,28 @@ jobs:
               mkdir -p "$RUNNER_TEMP/peers-evidence"
               unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
               ;;
+            one-off-graphs)
+              suite=packages/cli/test/one-off-graph-authoring-2441.test.ts
+              only=(-t "with a real Claude")
+              # The opt-in case's own switch and names; the memory ones are left unset for it. On the
+              # stand-in its 13 calls each reserve at most $0.29 at Opus 5.5 rates (up to 22 KB a request,
+              # 8192 output tokens for a whole graph); $3 leaves room for what each call then records.
+              export ORRERY_ONE_OFF_GRAPHS_LIVE=1
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_MAX_USD=3
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_MODEL="$LIVE_MODEL"
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_RECORD_FILE="$RUNNER_TEMP/one-off-graphs/one-off-graphs-2441.json"
+              export ORRERY_ONE_OFF_GRAPHS_LIVE_SUMMARY_FILE="$RUNNER_TEMP/one-off-graphs/table.md"
+              mkdir -p "$RUNNER_TEMP/one-off-graphs"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
             *) echo "unknown live case"; exit 1 ;;
           esac
           status=0
-          pnpm exec vitest run "$suite" \
+          pnpm exec vitest run "$suite" "${only[@]}" \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/live.json" || status=$?
-          { echo "### Memory live acceptance ($LIVE_CASE)"; cat "$RUNNER_TEMP/live-usage.txt" 2>/dev/null || echo "no usage recorded"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Memory live acceptance ($LIVE_CASE)"; cat "$RUNNER_TEMP/live-usage.txt" 2>/dev/null || echo "no usage recorded"; echo; cat "$RUNNER_TEMP/one-off-graphs/table.md" 2>/dev/null || true; } >> "$GITHUB_STEP_SUMMARY"
           node -e '
             const r = require(process.argv[1]);
             if (r.numPassedTests !== 1)
@@ -397,6 +442,16 @@ jobs:
         with:
           name: peers-live-five-1856
           path: ${{ runner.temp }}/peers-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The one-off graphs (#2441), checked by the test for the key, paths and host; nothing else is kept.
+      - name: Keep the one-off graphs
+        if: always() && inputs.live_case == 'one-off-graphs'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: one-off-graphs-live-2441
+          path: ${{ runner.temp }}/one-off-graphs/
           if-no-files-found: warn
           retention-days: 30
 

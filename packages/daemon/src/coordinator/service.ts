@@ -277,6 +277,7 @@ import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type 
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
 import { isCoordinatorMemoryTool } from "./memory.js";
+import { oneOffNotice } from "./one-off.js";
 import {
   LINKED_WATCH_BACKOFF_MAX_MS,
   LINKED_WATCH_POLL_MS,
@@ -295,6 +296,8 @@ export type CoordinatorServiceConfig = CoordinatorHostConfig & {
   actionExpiryMinutes?: number | undefined;
   /** `coordinator.mandates` (#1894). Absent: mandates are off. */
   mandates?: CoordinatorMandateLimits | undefined;
+  /** The turn limit of a one-off workflow that names none (#2445). */
+  oneOffMaxTurns?: number | undefined;
 };
 
 export interface CoordinatorServiceOptions {
@@ -2395,6 +2398,11 @@ export class CoordinatorService implements CoordinatorModel {
           );
           break;
         case "executed": {
+          const oneOff = oneOffNotice(action);
+          if (oneOff !== undefined) {
+            lines.push(`${head} ${oneOff}${note}`);
+            break;
+          }
           const draft = action.outcome === "ok" ? parseDraftReceipt(action.receipt) : undefined;
           const granted =
             action.tool === COORDINATOR_REQUEST_MANDATE_TOOL && action.outcome === "ok"

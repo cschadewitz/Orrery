@@ -237,6 +237,9 @@ export async function readStoreFormat(storeDir: string): Promise<StoreFormatMark
   }
 }
 
+/** A marker written but not yet renamed into place: a start ended there changed nothing (#2491). */
+const STAGED_MARKER = /^store-format\.json\.[0-9a-f-]{36}\.tmp$/;
+
 /** Whether the store holds anything an earlier Orrery wrote (marker-less stores only). */
 async function holdsData(storeDir: string): Promise<boolean> {
   let names: string[];
@@ -246,7 +249,10 @@ async function holdsData(storeDir: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
-  return names.some((n) => n === ".workspace-identified" || (!n.startsWith(".") && n !== STORE_FORMAT_BACKUP_DIR));
+  return names.some(
+    (n) =>
+      n === ".workspace-identified" || (!n.startsWith(".") && n !== STORE_FORMAT_BACKUP_DIR && !STAGED_MARKER.test(n)),
+  );
 }
 
 function judge(storeDir: string, marker: StoreFormatMarker, current: string): void {
@@ -346,6 +352,9 @@ async function stamp(
     ...(fields.sqliteId ? { sqliteId: fields.sqliteId } : {}),
     ...(fields.convertedFrom ? { convertedFrom: fields.convertedFrom } : {}),
   };
+  // Under the format lock, so a marker still staged was left by an ended process.
+  for (const name of await readdir(storeDir))
+    if (STAGED_MARKER.test(name)) await rm(join(storeDir, name), { force: true });
   const tmp = join(storeDir, `${STORE_FORMAT_FILE}.${randomUUID()}.tmp`);
   await createDurable(tmp, JSON.stringify(value, null, 2) + "\n");
   try {
