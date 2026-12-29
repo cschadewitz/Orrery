@@ -219,6 +219,10 @@ No change.
   `.lock`, such as `Cargo.lock` or a work item called `bump-yarn.lock`. They were left out as if they
   were Orrery's locks. The original store always kept them.
 - A server ended during its first start can start again (#2491). Before, stopping it at the wrong moment could leave a lock with no owner, a store reported as "written by an Orrery release before 0.7", or "Workspace identity metadata is damaged", and running the setup again did not repair it. Locks, the format marker and the workspace identity are now each published in one step, and the next start clears what an ended one left. A few rare cases can still leave an empty lock directory, which is not removed automatically (docs/storage/file-locks.md), and so can an older release; the error now says how to clear it.
+  **On macOS, the lock part does not work yet in this candidate.** Locks are still taken in two steps there, so a server
+  ended while taking one can leave an empty lock that stops the next start. What docs/storage/file-locks.md says about
+  macOS taking a lock in one step does not apply to this candidate. The format marker and workspace identity fixes
+  are not affected.
 
 ## 0.11.0-rc.2 - 2026-12-25
 
