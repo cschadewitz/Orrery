@@ -149,7 +149,8 @@ function peerOperation<M extends string, P extends z.ZodObject<z.ZodRawShape>, O
 export const OPERATOR_OPERATIONS = {
   hostResources: {
     method: "operator.hostResources",
-    input: OperatorHostResourcesParamsSchema,
+    // The method's `protocol` is the host's to send, not a tool argument (`DaemonOperatorBackend`).
+    input: OperatorHostResourcesParamsSchema.omit({ protocol: true }),
     output: OperatorHostResourcesResultSchema,
   },
   discover: { method: "operator.discover", input: z.strictObject({}), output: OperatorDiscoverySchema },

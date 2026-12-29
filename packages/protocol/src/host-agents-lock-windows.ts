@@ -7,31 +7,31 @@ import type { HostAgentLock } from "./host-agents-lock.js";
 
 export const WINDOWS_HOST_AGENT_LOCK: Readonly<Record<string, HostAgentLock>> = {
   codex: {
-    version: "0.171.0",
+    version: "0.180.0",
     packages: [
       {
         path: "node_modules/@agentclientprotocol/codex-acp",
-        version: "2.9.0",
-        tarball: "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.9.0.tgz",
-        integrity: "sha512-2w0hyqz/8a4N6U+4ysE9zeINfpZzrrRtBjusNkQ5gCx4j5GTknPlVcIhq/ULmFNmb8DIvfI0dDHVO8dSI4h+7Q==",
+        version: "2.18.0",
+        tarball: "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp-2.18.0.tgz",
+        integrity: "sha512-OXeyd7mG8ZOIGGiW+ZwoW6G6Exm1VC/+UH9gVGKa/PwH50fY4e3zTCccPgpFhYVDs1CbfC7cJIQTdE+M0FyPNg==",
       },
       {
         path: "node_modules/@agentclientprotocol/sdk",
-        version: "2.9.1",
-        tarball: "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-2.9.1.tgz",
-        integrity: "sha512-8iJdxGa3SunLfzqLLb3RfQFmr4hnmWeAyeAK6MbkJiXJbrRlMRgKsVnDl/7Hu48yu/30gAlytNDzh5W77rv5SA==",
+        version: "2.16.1",
+        tarball: "https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-2.16.1.tgz",
+        integrity: "sha512-3+rJtBJ5DIKW6pqMV1Ny1rLi3SNlnOrvOZleS5TzFHpj/kvzqhrqIjW6duuroxxy0Wluiykw6uOM487Qda78QA==",
       },
       {
         path: "node_modules/@openai/codex",
-        version: "0.171.0",
-        tarball: "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0.tgz",
-        integrity: "sha512-1IOFzL2Xg86tLdw6kDo3GoKbkQENgQi7TI6rlEvN132R7ngSw7SNOIQoTcnKzSZZ8kf9N9GynCweSoaFbqk2Eg==",
+        version: "0.180.0",
+        tarball: "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0.tgz",
+        integrity: "sha512-zzTQhaseqFwVMeOSQmZEsNfdB/WfNwntpu2AQ9LBpolgdCPJswsdPSbjqT4e4jzrUjM/bcNyCtzoVEfk3UUNXA==",
       },
       {
         path: "node_modules/@openai/codex-win32-x64",
-        version: "0.171.0-win32-x64",
-        tarball: "https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-win32-x64.tgz",
-        integrity: "sha512-HKWBK25tLQxdEg6svw0CrBf+v0bQhRyF8EBVdNqeRxErqpfFa/dfSar6r3sJt6tyPqozOtgz2BH8B2G3n/+gnQ==",
+        version: "0.180.0-win32-x64",
+        tarball: "https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-win32-x64.tgz",
+        integrity: "sha512-d2lvL89PG2IqUOoF66EeGOUP9swhXcXDrjcEUqf0oEwa6jUWbGGpi6pnZWugr4UsqsHNcPgMlA5JnHINRH6g0Q==",
       },
       {
         path: "node_modules/bundle-name",
@@ -41,9 +41,9 @@ export const WINDOWS_HOST_AGENT_LOCK: Readonly<Record<string, HostAgentLock>> = 
       },
       {
         path: "node_modules/cross-spawn",
-        version: "7.0.6",
-        tarball: "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
-        integrity: "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==",
+        version: "7.1.2",
+        tarball: "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
+        integrity: "sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==",
       },
       {
         path: "node_modules/default-browser",

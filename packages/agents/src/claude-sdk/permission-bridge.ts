@@ -89,7 +89,15 @@ import {
 import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
-import { decidePeerToolCall, PEER_TOOL_POLICY_REFUSALS, peerToolPolicyTitle } from "../peer-tool-policy.js";
+import { ORRERY_MEMORY_SERVER } from "../memory-tool-names.js";
+import { MEMORY_TOOL_POLICY_REFUSALS } from "../memory-tools-in-process.js";
+import {
+  decidePeerToolCall,
+  PEER_TOOL_POLICY_REFUSALS,
+  peerToolPolicyTitle,
+  type PeerToolPolicyRefusal,
+} from "../peer-tool-policy.js";
+import { ORRERY_PEERS_SERVER } from "../peer-tools.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   refusalFallbackChoice,
@@ -490,6 +498,16 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * undefined when it may run.
    */
   authorizePeerTool: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
+  /**
+   * Orrery's project memory tools (#1815): one call decided as `orrery-memory: <tool>`, the owner's
+   * opt-in standing in for the default only. The refusal's fixed text, or undefined when it may run.
+   */
+  authorizeMemoryTool: (
+    tool: string,
+    args: unknown,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<string | undefined>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
 } {
@@ -1888,22 +1906,27 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     };
   };
 
-  const authorizePeerTool = async (
+  const authorizeOwnTool = async (
+    server: string,
+    refusals: Readonly<Record<PeerToolPolicyRefusal, string>>,
     tool: string,
+    rawInput: unknown,
     toolUseId: string | undefined,
     signal: AbortSignal,
   ): Promise<string | undefined> => {
     const turn = o.liveTurn();
-    const title = peerToolPolicyTitle(tool);
+    const title = peerToolPolicyTitle(tool, server);
     const note = (decision: string, rule?: PermissionRuleRecord) =>
       o.onPermission?.({ ...(toolUseId ? { toolCallId: toolUseId } : {}), title, decision, ...(rule ? { rule } : {}) });
     if (!turn || signal.aborted) {
       note("orrery:no-turn");
-      return PEER_TOOL_POLICY_REFUSALS["no-turn"];
+      return refusals["no-turn"];
     }
     const callSignal = AbortSignal.any([turn.signal, signal]);
     const decided = await decidePeerToolCall({
+      server,
       tool,
+      rawInput,
       toolCallId: toolUseId,
       sessionId: o.sessionId,
       policy,
@@ -1914,8 +1937,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       onAskFailed: o.onAskFailed,
       note,
     });
-    return decided.allowed ? undefined : PEER_TOOL_POLICY_REFUSALS[decided.refusal];
+    return decided.allowed ? undefined : refusals[decided.refusal];
   };
+  const authorizePeerTool = (tool: string, toolUseId: string | undefined, signal: AbortSignal) =>
+    authorizeOwnTool(ORRERY_PEERS_SERVER, PEER_TOOL_POLICY_REFUSALS, tool, undefined, toolUseId, signal);
+  const authorizeMemoryTool = (tool: string, args: unknown, toolUseId: string | undefined, signal: AbortSignal) =>
+    authorizeOwnTool(ORRERY_MEMORY_SERVER, MEMORY_TOOL_POLICY_REFUSALS, tool, args, toolUseId, signal);
 
   return {
     preToolUse,
@@ -1927,6 +1954,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
     authorizePeerTool,
+    authorizeMemoryTool,
     currentPolicy: () => policy(),
   };
 }

@@ -47,7 +47,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CODEX_VERSION: 0.171.0
+  CODEX_VERSION: 0.180.0
 
 jobs:
   linux:

@@ -11,7 +11,7 @@
  * so `@orrery/core/schemas` re-exports it. Behaviour lives in `evals/*`.
  */
 import { z } from "zod";
-import { MutationActorSchema } from "../events/events.js";
+import { MutationActorSchema, type MutationActor } from "../events/events.js";
 import { AgentSelectorSchema } from "./agent.js";
 import { RunOverridesSchema } from "./run.js";
 
@@ -417,6 +417,15 @@ export const EvalEventSchema = z.discriminatedUnion("type", [
     grades: z.array(EvalGradeSchema).max(EVAL_LIMITS.graders * 2),
   }),
   /**
+   * Somebody asked for the experiment to stop. Recorded when they ask, so that it still holds after a
+   * restart: no trial starts after it, and what is running is cancelled. Another changes nothing.
+   */
+  z.strictObject({
+    ...envelope,
+    type: z.literal("experiment.cancelling"),
+    actor: MutationActorSchema,
+  }),
+  /**
    * `completed`: every trial was taken to its end. Otherwise trials may never have started. Only
    * `trial.graded` may follow, for grading a finished trial again.
    */
@@ -459,6 +468,8 @@ export interface ExperimentState {
   pins: EvalPins;
   /** In plan order. */
   trials: EvalTrialState[];
+  /** Somebody asked for it to stop. Stays when it has ended. */
+  cancelling?: { at: string; actor: MutationActor };
   ended?: { at: string; outcome: Extract<EvalEvent, { type: "experiment.ended" }>["outcome"]; reason?: string };
   /**
    * Everything reported so far, by currency: each attempt of each trial and each round of judging,

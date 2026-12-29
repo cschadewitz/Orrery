@@ -178,7 +178,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     command: "codex-acp",
     absoluteCommand: false,
     commandHelp: "The adapter on the daemon's PATH, or its absolute path.",
-    install: "npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0",
+    install: "npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0",
     fields: [
       {
         key: "CODEX_HOME",
@@ -191,7 +191,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "CODEX_PATH",
         label: "Codex executable",
-        help: "The absolute path to the Codex 0.171.0 executable the adapter runs (in @openai/codex-linux-x64, vendor/x86_64-unknown-linux-musl/bin/codex). Leave empty for the one the adapter finds. Needed to sign in from the app.",
+        help: "The absolute path to the Codex 0.180.0 executable the adapter runs (in @openai/codex-linux-x64, vendor/x86_64-unknown-linux-musl/bin/codex). Leave empty for the one the adapter finds. Needed to sign in from the app.",
         kind: "path",
         required: false,
         placeholder: "/path/to/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
@@ -208,8 +208,8 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       emptyProfile: true,
       origins: ["https://auth.openai.com"],
       verifiedSha256: {
-        // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.
-        "linux-x64": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+        // @openai/codex-linux-x64@0.180.0, vendor/x86_64-unknown-linux-musl/bin/codex.
+        "linux-x64": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
       },
     },
     roles: ["builder", "reviewer"],

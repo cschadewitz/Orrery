@@ -36,7 +36,7 @@ prints. On Windows x64, [sign in to Copilot in PowerShell](copilot-cli.md#window
 
 Codex is signed in the same way, with `codex login --device-auth`, on Linux x64 only. Its
 adapter, `codex-acp`, is not what signs in: the Codex it runs is. So the in-app sign-in needs the
-two optional Codex fields: **Codex executable**, the absolute path to the Codex 0.171.0 binary
+two optional Codex fields: **Codex executable**, the absolute path to the Codex 0.180.0 binary
 (`@openai/codex-linux-x64`'s `vendor/x86_64-unknown-linux-musl/bin/codex`), which must hash to
 the image Orrery attests before every Codex session (`CODEX_HOOK_VERIFIED_PAIRS`), and **Codex
 home**, an existing private folder only Orrery's Codex uses, checked exactly as the Copilot
@@ -59,7 +59,7 @@ or if a pinned version here differs from the one the agent's acceptance workflow
 | Agent | Command and arguments | Install | Sign-in | Profile |
 | --- | --- | --- | --- | --- |
 | Claude Code | `claude-agent-acp` | `npm install -g @agentclientprotocol/claude-agent-acp@0.109.1` | `claude /login` | [below](#claude-code) |
-| Codex | `codex-acp` | `npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0` | `codex login` | [below](#codex) |
+| Codex | `codex-acp` | `npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0` | `codex login` | [below](#codex) |
 | Gemini CLI | `gemini --acp` | `npm install -g @google/gemini-cli@0.70.0` | `GEMINI_CLI_HOME=<Gemini home> <command>` | [below](#gemini-cli) |
 | GitHub Copilot CLI | absolute path, `--acp --stdio --no-auto-update --disable-builtin-mcps --no-ask-user` | `PREFIX="$HOME/.local/share/orrery-agents/copilot-cli/1.0.114" && mkdir -p "$PREFIX" && cd "$PREFIX" && npm init -y >/dev/null && npm install --ignore-scripts @github/copilot-linux-x64@1.0.114` | `COPILOT_HOME=<Copilot profile> <command> login` | [copilot-cli.md](copilot-cli.md) |
 | Cline | absolute path, `--acp --config <config directory>` | `npm install --prefix /opt/orrery-providers/cline/3.0.75 --ignore-scripts @cline/cli-linux-x64@3.0.75` | `<command> auth --config <config directory>` | [cline.md](cline.md) |

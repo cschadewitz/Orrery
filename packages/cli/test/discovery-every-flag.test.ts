@@ -70,7 +70,7 @@ it("answers an owner with every flag on, and gives an earlier client the same li
   });
   // The flags did turn methods on, in the list current clients read.
   expect(on.allOperations).toEqual(
-    expect.arrayContaining(["hooks.list", "peers.messages.list", "devices.list", "triggers.list"]),
+    expect.arrayContaining(["hooks.list", "peers.messages.list", "devices.list", "triggers.list", "files.read"]),
   );
   expect([...on.operations].sort()).toEqual([...off.operations].sort());
 }, 60_000);

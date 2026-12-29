@@ -151,7 +151,17 @@ async function rpc(port, method, params, cwd) {
 }
 
 /**
- * Start `serve` and wait until it answers `/health` or exits. `stop()` ends it and returns how.
+ * What every released `serve` prints once it is ready. `/health` alone is too early: v0.7.0 answers
+ * it before it has written this start's local credential, and a request sent in between is refused
+ * for want of one (AUTH_REQUIRED). The credential file can't stand in for this line, since an
+ * earlier daemon on the same workspace leaves its own, revoked by the next start. It does not mean
+ * the store is idle: v0.7.0 can still write its retry cursor there some milliseconds later.
+ */
+const READY = / listening on http/;
+
+/**
+ * Start `serve` and wait until it is ready and answers `/health`, or exits. `stop()` ends it and
+ * returns how.
  */
 async function startDaemon(main, cwd) {
   const port = await freePort();
@@ -172,6 +182,7 @@ async function startDaemon(main, cwd) {
   let up = false;
   for (let i = 0; i < 60 && !exit && !up; i++) {
     await new Promise((r) => setTimeout(r, 250));
+    if (!READY.test(output)) continue;
     up = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then(
       (r) => r.ok,
       () => false,

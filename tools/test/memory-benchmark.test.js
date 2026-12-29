@@ -629,13 +629,14 @@ describe("memory benchmark: runs", () => {
   });
 
   it(
-    "keeps nothing of one run for the next, and gives an agent a new home for every request",
+    "keeps nothing of one run for the next, gives an agent a new home for every request, and takes earlier reports away",
     async () => {
       const dir = await definitions("isolated", {
         "tasks/isolated/fixture/README.md": "# Isolated\n",
         "tasks/isolated/task.json": task("isolated", [writes("a.txt"), writes("b.txt")]),
       });
       const seen = [];
+      const reported = [];
       const marker = "left-by-an-earlier-run.txt";
       const report = await runBenchmark({
         definitionDirs: [BENCHMARK_DIR, dir],
@@ -662,6 +663,12 @@ describe("memory benchmark: runs", () => {
           },
           async requestFinished(dirs, index) {
             if (index === 0) await writeFile(join(dirs.store, marker), "marker\n");
+            // A step's report says what was asked of it. The workspace holds this request's and no
+            // earlier one's, which would tell an agent with no memory what was said before.
+            const reports = await readdir(join(dirs.workspace, ".orrery/memory-bench"));
+            expect(reports).toHaveLength(1);
+            expect(reported).not.toContain(reports[0]);
+            reported.push(reports[0]);
             // The agent's home was replaced before the second request; the repository carries.
             if (index === 1) {
               expect(existsSync(join(dirs.agentHome("stand-in"), marker))).toBe(false);
@@ -673,6 +680,7 @@ describe("memory benchmark: runs", () => {
       expect(report.runs.map((run) => run.failure)).toEqual([null, null]);
       expect(report.runs.map((run) => run.status)).toEqual(["complete", "complete"]);
       expect(seen).toHaveLength(2);
+      expect(reported).toHaveLength(4);
       for (const dirs of seen) expect(existsSync(dirs.root)).toBe(false);
       expect(await readdir(join(scratch, "isolated-runs"))).toEqual([]);
     },
@@ -2148,5 +2156,52 @@ describe("memory benchmark: the report", () => {
       "Leaks: 0 found by 2 leak probes, of which 1 did not complete: what those found is not a clean count.",
     );
     expect(summarize([])).toContain("No runs.");
+    // With one arm there is nothing to tell apart. With two, each graded request is a row.
+    expect(summary).not.toContain("request by request");
+    const missed = (seed) =>
+      report((run) => {
+        Object.assign(run.key, { arm: "agent-memory", seed });
+        run.seed = seed;
+        const last = run.requests.findLast((each) => each.graded);
+        Object.assign(last, { firstTry: false, corrections: 1 });
+      });
+    const two = summarize([report(), missed(1), missed(2)]);
+    expect(two).toContain("#### Right the first time, request by request (c)");
+    expect(two).toContain("1 of 2 graded requests came out the same in every run of every arm");
+    expect(two).toContain("| Graded request | no-memory | agent-memory |");
+    expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 2 of 2 \|$/m);
+    expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 2 \|$/m);
+    expect(two).toContain("- agent-memory: seed 1 50.0%, seed 2 50.0%");
+    expect(two).toContain("| agent-memory | 0 of 2 | 0 | 0 | 0 | 50.0% | 50.0% to 50.0% |");
+    expect(summarize([report(), missed(1)])).not.toContain("not a full comparison");
+    // An arm that lost its last graded request to the clock is not better for it: the loss is said
+    // by arm, beside the first tries, and the request is no longer one that came out the same.
+    const hung = (seed, reason) =>
+      report((run) => {
+        Object.assign(run.key, { arm: "agent-memory", seed });
+        run.seed = seed;
+        const last = run.requests.findLast((each) => each.graded);
+        Object.assign(last, { status: "error", success: null, firstTry: null });
+        for (const later of run.requests.slice(run.requests.indexOf(last) + 1))
+          Object.assign(later, { status: "not-run", success: null, firstTry: null });
+        run.status = "incomplete";
+        run.failure = { request: last.id, reason, message: "it was lost" };
+      });
+    const lossy = summarize([report(), hung(1, "timeout"), hung(2, "request-error")]);
+    expect(lossy).toContain("| no-memory | 0 of 1 | 0 | 0 | 0 | 100.0% | 100.0% to 100.0% |");
+    expect(lossy).toMatch(/^\| agent-memory \| 2 of 2 \| 1 \| 1 \| \d \| n\/a \| 0\.0% to 100\.0% \|$/m);
+    // Which pairs of a task and seed are not whole is said by name, and a report with one is
+    // said not to be a full comparison: here no run of seed 2 has a partner either.
+    expect(lossy).toContain("**This is not a full comparison**: 2 of 2 pairs of a task and seed lack a complete run");
+    expect(lossy).toContain(
+      "- t / seed 1: no complete run of agent-memory\n- t / seed 2: no complete run of no-memory, agent-memory",
+    );
+    expect(lossy).toContain("No pair is whole, so nothing is compared.");
+    const half = summarize([report(), missed(1), hung(2, "timeout")]);
+    expect(half).toContain("1 of 2 pairs of a task and seed lack a complete run");
+    expect(half).toContain("First try over the whole pairs alone (1): no-memory 100.0%, agent-memory 50.0%.");
+    expect(lossy).toContain("0 of 2 graded requests came out the same");
+    expect(lossy).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 0, 2 lost \|$/m);
+    expect(lossy).toContain("- agent-memory: seed 1 n/a, 2 lost, seed 2 n/a, 2 lost");
   });
 });

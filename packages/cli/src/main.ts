@@ -27,7 +27,8 @@ global options:
   --version          print the Orrery version and exit
 `;
 
-const OPTIONS = {
+/** Every option any command reads: the parser refuses the rest (`test/declared-options-2602.test.ts`). */
+export const OPTIONS = {
   config: { type: "string" },
   endpoint: { type: "string" },
   "token-env": { type: "string" },
@@ -102,6 +103,9 @@ const OPTIONS = {
   cursor: { type: "string" },
   mine: { type: "boolean" },
   place: { type: "string" },
+  // `orrery memory digest`.
+  since: { type: "string" },
+  until: { type: "string" },
   shareable: { type: "boolean" },
   // `orrery ui` (#1973).
   view: { type: "string" },
@@ -123,14 +127,19 @@ const OPTIONS = {
   seq: { type: "string" },
   index: { type: "string" },
   follow: { type: "boolean" },
+  // `orrery coordinator export`.
+  out: { type: "string" },
   pending: { type: "boolean" },
   local: { type: "boolean" },
   force: { type: "boolean" },
   quiet: { type: "boolean" },
+  "eval-trials": { type: "boolean" },
   mermaid: { type: "boolean" },
   keep: { type: "boolean" },
   "run-again": { type: "boolean" },
   abandon: { type: "boolean" },
+  // `orrery recovery restore-files` (#1139).
+  exclusive: { type: "boolean" },
   "no-resume": { type: "boolean" },
   "read-only": { type: "boolean" },
   dashboard: { type: "boolean" },

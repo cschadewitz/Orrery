@@ -816,6 +816,27 @@ describe("commands on the server (#875)", () => {
     await expect(endless.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "ssh-failed" });
   });
 
+  it("opens a pinned-only tunnel over existing pins alone: an unpinned server or jump host starts no ssh", async () => {
+    const jump = { jump: { destination: "casey@jump.example" } };
+    const jumpPinned = join(dir(), "jump-only.known_hosts");
+    writeFileSync(`${jumpPinned}.jump`, readFileSync(pinned(), "utf8"));
+    for (const extra of [
+      { knownHostsFile: join(dir(), "none.known_hosts") },
+      { knownHostsFile: pinned(), profile: profile(jump) },
+      { knownHostsFile: jumpPinned, profile: profile(jump) },
+    ]) {
+      const { tunnel, spawned } = fakeTunnel((ssh) => ssh.say(authed), { ...extra, pinnedOnly: true });
+      await expect(tunnel.open()).rejects.toMatchObject({ code: "host-key-missing" });
+      expect(spawned).toHaveLength(0);
+      expect(tunnel.state).toEqual({ phase: "failed", refusal: "host-key-missing" });
+    }
+
+    const known = fakeTunnel((ssh) => ssh.say(authed), { knownHostsFile: pinned(), pinnedOnly: true });
+    await known.tunnel.open();
+    expect(known.tunnel.pinnedKeys).toBeDefined();
+    await known.tunnel.close();
+  });
+
   it("never trusts a key on first use: an unpinned server or jump host is refused before ssh starts", async () => {
     const fresh = fakeTunnel((ssh) => ssh.say(authed));
     await expect(fresh.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "host-key-missing" });
@@ -1258,7 +1279,13 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     servers.push(server);
     return port;
   }
-  function open(remotePort: number, pins: string, extra: Record<string, unknown> = {}, sshBinary?: string) {
+  function open(
+    remotePort: number,
+    pins: string,
+    extra: Record<string, unknown> = {},
+    sshBinary?: string,
+    pinnedOnly = false,
+  ) {
     const tunnel = new SshTunnel({
       profile: ConnectionProfileSchema.parse({
         id: "live",
@@ -1272,6 +1299,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       knownHostsFile: pins,
       backoff: { initialMs: 100, maxMs: 500 },
       ...(sshBinary ? { sshBinary } : {}),
+      ...(pinnedOnly ? { pinnedOnly } : {}),
     });
     tunnels.push(tunnel);
     return tunnel;
@@ -1329,6 +1357,15 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     await expect(open(remote, pins).open()).rejects.toMatchObject({ code: "host-key-missing" });
     forgetPin(pins);
     expect(await (await fetch(await open(remote, pins).open())).text()).toBe("orrery");
+  }, 60_000);
+
+  it("opens a pinned-only tunnel only once another connect has pinned the server", async () => {
+    const remote = await daemon();
+    const pins = join(dir(), "pinned-only.known_hosts");
+    await expect(open(remote, pins, {}, undefined, true).open()).rejects.toMatchObject({ code: "host-key-missing" });
+    expect(pinState(pins)).toBe("none");
+    await open(remote, pins).open();
+    expect(await (await fetch(await open(remote, pins, {}, undefined, true).open())).text()).toBe("orrery");
   }, 60_000);
 
   it("hands a command its whole standard input through the real ssh (#881)", async () => {

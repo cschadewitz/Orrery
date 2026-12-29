@@ -94,12 +94,14 @@ more of them read-only. See [daemon connections](daemon-connection.md#watching-s
 2. Save an SSH profile for each one. The app signs in automatically
    ([#875](daemon-connection.md#automatic-sign-in-875)), and the daemon stays on the
    server's loopback.
-3. **Watch a machine…** on the Machines surface adds a profile to the watched list (at most
-   16). For a machine added from your tailnet, the surface also says whether it is online
-   there, read from this computer's Tailscale client every 30 seconds while the surface is open
+3. **Watch a machine…** on the Machines surface adds a profile, or a saved
+   [HTTPS connection](daemon-connection.md#saved-https-connections-1646), to the watched list (at
+   most 16 in all). For a machine added from your tailnet, or an HTTPS connection whose URL has a
+   tailnet machine's name, the surface also says whether it is online there, read
+   from this computer's Tailscale client every 30 seconds while the surface is open
    and never over ssh. An offline machine says "Offline on your tailnet" and when it was last
    seen, beside why the connection failed. This is a hint only: whether the app is connected
-   still comes from the ssh connection (#1230).
+   still comes from its own connection (#1230).
 
 Limits: the daemons do not talk to each other, and a run never moves between them. Choose
 the focused machine to start or answer work there.
@@ -784,7 +786,8 @@ orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
 On the client, in the desktop app's connection dialog, add an **HTTPS connection** with
 `https://<machine>.<tailnet>.ts.net`, save the printed credential to a file and import it there:
 the app keeps it in the system keychain and sends it only to that URL
-([daemon connection](daemon-connection.md#saved-https-connections-1646)). Delete the file
+([daemon connection](daemon-connection.md#saved-https-connections-1646)). **Watch a machine…** on
+the Machines surface can then watch it beside your other machines. Delete the file
 afterwards. Any other client can connect to the same URL with the credential in a file named by
 `ORRERY_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL.
 
@@ -1094,7 +1097,9 @@ delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from
-  `packages/cli/test/delegation-883.test.ts`.
+  `packages/cli/test/delegation-883.test.ts`. The same job runs the daemon dashboard's hub matrix
+  (`packages/cli/test/dashboard-two-daemons-2014.test.ts`) and opens its page in a browser against
+  live daemons (`pnpm run dashboard:live`).
 - **Two machines in containers:** `packages/cli/test/delegation-machines-885.test.ts`
   builds this checkout's server bundle (unsigned) and installs it in separate Ubuntu 24.04 containers
   (`packages/testing/machine/Dockerfile`) on a private network. A parent and a second parent

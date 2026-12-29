@@ -783,11 +783,13 @@ describe("a member's revision as each caller sees it", () => {
     const at = (s: number) => new Date(Date.parse("2026-12-11T12:00:00.000Z") + s * 1000).toISOString();
     const state = {
       clock: 0,
+      page: false,
       member: {
         heard: 0,
         revision: "member-rev-1",
         agents: { ok: 2, down: 0, unknown: 0 } as Record<string, number>,
         host: "ok" as "ok" | "unavailable",
+        platform: "healthy" as "healthy" | "windows",
         sequence: 1,
         runs: 3,
       },
@@ -830,7 +832,7 @@ describe("a member's revision as each caller sees it", () => {
             ? {
                 state: "ok",
                 value: {
-                  ...hostResourceFixture(),
+                  ...hostResourceFixture(m.platform),
                   daemonInstanceId: "55555555-5555-4555-8555-555555555555",
                   sequence: m.sequence,
                   workstreams: { status: "unavailable", source: "runtime-ownership", reason: "scope-unverified" },
@@ -865,6 +867,7 @@ describe("a member's revision as each caller sees it", () => {
       readOnly: false,
       draining: () => false,
       current: () => principal,
+      isPage: () => state.page,
       answers: () => false,
       read: async () => {
         throw new Error("the fleet reads nothing of the hub");
@@ -889,7 +892,7 @@ describe("a member's revision as each caller sees it", () => {
       state.member.revision = `member-rev-${state.member.heard}`;
       change(state.member);
     };
-    return { read, refresh };
+    return { read, refresh, state };
   }
   function who(id: string, permissions: Iterable<Permission>): Principal {
     return {
@@ -911,6 +914,22 @@ describe("a member's revision as each caller sees it", () => {
         overview: member.overview && { ...member.overview, asOf: undefined },
       })),
     },
+  });
+
+  it("sends a Windows member's CPU and memory to the hub's own page, and its storage alone to any other caller (#1819)", async () => {
+    const f = synthetic();
+    f.state.member.platform = "windows";
+    const full = who("full", PRESETS.owner.permissions);
+    const hostOf = (packet: DashboardFleetPacket) => packet.data.members[0]!.overview!.data.host;
+    const storage = hostResourceFixture("windows").storage;
+    const other = await f.read(full);
+    expect(hostOf(other)).toMatchObject({ state: "ok", value: { storage, cpu: { reason: "unsupported-platform" } } });
+    expect(JSON.stringify(other)).not.toContain("node-os-");
+    f.state.page = true;
+    expect(hostOf(await f.read(full))).toMatchObject({
+      state: "ok",
+      value: { storage, cpu: { source: "node-os-cpus" }, memory: { source: "node-os-memory" } },
+    });
   });
 
   it("leaves a restricted caller's packet and both revisions as they were when only a part it cannot read changes", async () => {

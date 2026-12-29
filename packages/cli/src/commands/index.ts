@@ -129,7 +129,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
+import { portGivenUp, takeLauncher, takeOwner, watchLauncher, watchOwner } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -143,6 +143,7 @@ import {
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
+  oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
   setProcessOptIns,
@@ -844,11 +845,19 @@ export const commands: Record<string, Command> = {
     help: "runs  List runs in the store.",
     async run(ctx) {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+      let trials = 0;
       for (const r of await app.orchestrator.listRunSummaries()) {
+        // An eval trial (#2465) is its experiment's, not work of its own.
+        if (r.evalTrial && !ctx.flags["eval-trials"]) {
+          trials++;
+          continue;
+        }
         ctx.out(
           `${r.id}  ${r.workflowId.padEnd(24)} ${r.status.padEnd(10)} ${r.outcome ?? ""}  ${r.createdAt}${r.parentRunId ? `  parent=${r.parentRunId}` : ""}`,
         );
       }
+      if (trials)
+        ctx.err(`${trials} eval trial ${trials === 1 ? "run" : "runs"} not shown; add --eval-trials to list them`);
       return 0;
     },
   },
@@ -902,7 +911,8 @@ export const commands: Record<string, Command> = {
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const [requestId, ...rest] = ctx.positionals;
       if (!requestId) {
-        const pending = await app.orchestrator.pendingInputs();
+        const orc = app.orchestrator;
+        const pending = await orc.pendingInputs(undefined, async (id) => !(await orc.getSummary(id)).evalTrial);
         if (!pending.length) ctx.out("no open questions");
         for (const h of pending) ctx.out(formatPendingInput(h));
         return 0;
@@ -918,6 +928,11 @@ export const commands: Record<string, Command> = {
       // reading the run later sees the reasoning where the decision is, rather than in
       // whichever terminal it was typed into. The run itself branches on the option alone.
       const note = ctx.flags.note as string | undefined;
+      // Gate hooks this process cannot ask (#2600): refused before the answer is recorded.
+      if (resume) {
+        const asked = (await app.orchestrator.pendingInputs()).find((input) => input.id === requestId);
+        if (asked) await app.orchestrator.assertMayContinue(asked.runId);
+      }
       const detach = resume ? attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet)) : () => {};
       try {
         // The same function the daemon's `inputs.answer` calls (`@orrery/daemon`): answer,
@@ -1230,13 +1245,31 @@ export async function serveWithInstalledPluginRelease(
   );
 }
 
+const unreadOutput = () => {};
+
+/**
+ * The daemon can outlive whoever reads its output: `orrery serve | head`, or an app that crashed,
+ * whose daemon has yet to close (`watchOwner`). Every write then fails, and an `error` nobody listens
+ * for ends the bundled daemon, or, where `installProcessErrorHandlers` reports it, is another write
+ * that fails, without end. Here and not in an entry point, because `main.ts` and the bundle
+ * (build-daemon.js) differ.
+ */
+function serveWithoutReader(): void {
+  for (const stream of [process.stdout, process.stderr])
+    if (!stream.listeners("error").includes(unreadOutput)) stream.on("error", unreadOutput);
+}
+
 async function serveDaemon(ctx: CommandContext, installedPluginRelease?: InstalledPluginRelease): Promise<number> {
+  serveWithoutReader();
   assertClosedUpdateCommand("serve", ctx.flags);
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
+  // The desktop app's own daemon ends with the app, so a reopened app is the only one on the store.
+  const owner = takeOwner();
+  const ownerWatch = owner && watchOwner(owner);
   // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
   const launcher = takeLauncher();
   const launcherWatch = launcher === undefined ? undefined : watchLauncher(launcher);
@@ -1834,6 +1867,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                     },
                   }
                 : {}),
+              // One-off workflows (#2440), checked against the generation in force. A `--read-only`
+              // daemon starts nothing, so it checks none either.
+              ...(!readOnly && oneOffWorkflowsEnabled()
+                ? {
+                    oneOff: {
+                      material: () => app.generations.current,
+                      context: () => app.generations.validationContext(),
+                      permissionFiles: [permissionPolicyPath(app.configDir)],
+                    },
+                  }
+                : {}),
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory
@@ -2154,6 +2198,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     launcherWatch?.serving(stop);
+    ownerWatch?.serving(stop);
   });
   daemonRecords?.stopping();
   // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.

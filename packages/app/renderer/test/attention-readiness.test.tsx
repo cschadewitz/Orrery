@@ -2,7 +2,12 @@
 /** Replays the engine/read-model ordering pinned by daemon/test/input-readiness.test.ts. */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { InputsListResult, NotificationMessage, OpenInputView } from "@orrery/protocol";
+import {
+  InputsListParamsSchema,
+  type InputsListResult,
+  type NotificationMessage,
+  type OpenInputView,
+} from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { useAttention, type AttentionFeed } from "../src/attention/use-attention.js";
@@ -221,7 +226,10 @@ it("shows a second run's same-question gate without reviving the first answered 
   expect(screen.getByRole("region", { name: "gate, Ship release 1?" })).toBeTruthy();
   expect(feed.state.phase === "ready" && feed.state.waits.map((input) => input.id)).toEqual([next.id]);
   expect(feed.state.phase === "ready" && feed.state.waiting).toBe(1);
-  expect(scopedCalls().map((call) => call.params)).toEqual([{ runId: next.runId }, { runId: next.runId }]);
+  expect(scopedCalls().map((call) => call.params)).toEqual([
+    { runId: next.runId, evalTrials: "exclude" },
+    { runId: next.runId, evalTrials: "exclude" },
+  ]);
 });
 
 it("retains a new ask that opens while another request's scoped read is in flight", async () => {
@@ -243,4 +251,30 @@ it("retains a new ask that opens while another request's scoped read is in fligh
   expect(scopedCalls()).toHaveLength(2);
   expect(feed.state.phase === "ready" && feed.state.waits.map((input) => input.id)).toEqual([gate.id, next.id]);
   expect(feed.state.phase === "ready" && feed.state.waiting).toBe(2);
+});
+
+it("asks the daemon to leave an eval trial's gate out when it reads the run that opened it (#2465)", async () => {
+  await mount();
+  await act(async () => opened());
+  expect(scopedCalls().map((call) => call.params)).toEqual([{ runId: gate.runId, evalTrials: "exclude" }]);
+  expect(feed.state.phase === "ready" && feed.state.waiting).toBe(0);
+});
+
+it("still shows a gate from a daemon older than eval trials, which drops the filter (#2465)", async () => {
+  // Before 2.173 the schema lacks the field and is not strict; the answer is the run's own gates.
+  const older = InputsListParamsSchema.omit({ evalTrials: true });
+  const seen: unknown[] = [];
+  fake.script({
+    "inputs.list": (params) => {
+      const read = older.parse(params);
+      seen.push(read);
+      return result(open.filter((input) => read.runId === undefined || input.runId === read.runId));
+    },
+  });
+  await mount();
+  open = [gate];
+  await act(async () => opened());
+  expect(seen.at(-1)).toEqual({ runId: gate.runId });
+  expect(screen.getByRole("region", { name: "gate, Ship release 1?" })).toBeTruthy();
+  expect(feed.state.phase === "ready" && feed.state.waiting).toBe(1);
 });
