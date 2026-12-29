@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
 import { seeded } from "../random.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export const about = "a plugin whose steps, gates, observers, signals and answers are all made up at random";
 export const env = everyFeature;
@@ -558,7 +559,6 @@ export function prepare(workspace) {
 }
 
 const over = ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status);
-const parked = ({ run }) => !["pending", "queued", "running"].includes(run.status);
 
 /** The observers are told of a run's last events when it is over already. */
 async function toldAll(workspace) {
@@ -585,7 +585,9 @@ export async function session(opened) {
     const { runId } = result;
     // One that parks is asked to go on twice.
     for (let time = 0; time < 3; time++) {
-      const { result: at } = await until("runs.get", { runId }, parked, 30_000);
+      // By its status it waits as well when it was only just admitted, and while the plugin answers a question of it.
+      await rest(daemon, runId, 30_000);
+      const { result: at } = await call("runs.get", { runId });
       if (over(at)) break;
       await call(time < 2 ? "runs.resume" : "runs.cancel", { runId });
     }

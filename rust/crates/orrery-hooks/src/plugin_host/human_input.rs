@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use orrery_base::{AbortSignal, ErrorCode, Json, JsonObject, OrreryError, Promise, Result, json};
 use orrery_js::json::{from_value, to_value};
+use orrery_model::run::to_gate_option;
 use orrery_run::human_input::{
     HumanAnswer, HumanInputKind, HumanInputPending, HumanInputPort, HumanInputPresentation, HumanInputQuery,
     PermissionChoice, human_input_cancelled,
@@ -114,6 +115,7 @@ fn write_query(query: &HumanInputQuery) -> Json {
         "options": to_value(&query.options),
         "context": query.context,
     });
+    without_empty_ids(written.as_object_mut());
     if let Some(choices) = &query.permission_options {
         let choices = choices.iter();
         written["permissionOptions"] = choices
@@ -134,21 +136,70 @@ fn write_query(query: &HumanInputQuery) -> Json {
     written
 }
 
+/// Leave out the ids that a plugin did not give with its question, which are empty here.
+fn without_empty_ids(fields: Option<&mut JsonObject>) {
+    if let Some(fields) = fields {
+        fields.retain(|name, value| !matches!(&**name, "runId" | "stepRunId" | "requestId") || *value != "");
+    }
+}
+
+/// What a question of a plugin's step fails with. The one of a port that parks the run names the ids of the
+/// question, as far as it has them.
+pub(super) fn unanswered(error: &OrreryError) -> OrreryError {
+    error.rewritten(&str::to_owned, &|details| {
+        let mut details = details.clone();
+        without_empty_ids(Some(&mut details));
+        details
+    })
+}
+
+/// Nothing looks at what a plugin asks with, and a plugin without types gives what it thinks of: only the
+/// question has to be there.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Asked {
-    run_id: String,
-    step_run_id: String,
-    request_id: String,
-    kind: HumanInputKind,
+    run_id: Option<String>,
+    step_run_id: Option<String>,
+    request_id: Option<String>,
+    kind: Option<Json>,
     question: String,
-    options: Vec<GateOption>,
+    options: Option<Vec<Offered>>,
     permission_options: Option<Vec<Choice>>,
     elicitation: Option<ElicitationForm>,
     #[serde(default)]
     needs_person: bool,
-    context: JsonObject,
+    context: Option<JsonObject>,
     presentation: Option<Shown>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Offered {
+    Whole(GateOption),
+    Unlabelled {
+        id: String,
+        consequence: Option<String>,
+        destructive: Option<bool>,
+    },
+    Word(String),
+}
+
+impl From<Offered> for GateOption {
+    fn from(offered: Offered) -> Self {
+        match offered {
+            Offered::Whole(option) => option,
+            Offered::Unlabelled {
+                id,
+                consequence,
+                destructive,
+            } => GateOption {
+                consequence,
+                destructive,
+                ..to_gate_option(&id)
+            },
+            Offered::Word(word) => to_gate_option(&word),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -169,19 +220,21 @@ struct Shown {
 pub(super) fn read_query(query: Json, signal: AbortSignal) -> Result<HumanInputQuery, serde_json::Error> {
     let asked: Asked = from_value(query)?;
     let choice = |Choice { option_id, kind }| PermissionChoice { option_id, kind };
+    // Every port asks only whether it is a permission.
+    let kind = asked.kind.and_then(|kind| from_value(kind).ok());
     Ok(HumanInputQuery {
-        run_id: asked.run_id,
-        step_run_id: asked.step_run_id,
-        request_id: asked.request_id,
-        kind: asked.kind,
+        run_id: asked.run_id.unwrap_or_default(),
+        step_run_id: asked.step_run_id.unwrap_or_default(),
+        request_id: asked.request_id.unwrap_or_default(),
+        kind: kind.unwrap_or(HumanInputKind::Question),
         question: asked.question,
-        options: asked.options,
+        options: asked.options.into_iter().flatten().map(GateOption::from).collect(),
         permission_options: asked
             .permission_options
             .map(|choices| choices.into_iter().map(choice).collect()),
         elicitation: asked.elicitation,
         needs_person: asked.needs_person,
-        context: asked.context,
+        context: asked.context.unwrap_or_default(),
         presentation: RefCell::new(asked.presentation.map(|shown| HumanInputPresentation {
             question: shown.question,
             options: shown.options,
@@ -217,6 +270,35 @@ mod tests {
         }
         let query = read_query(short.clone(), AbortSignal::never()).unwrap();
         assert_eq!(write_query(&query), short);
-        assert!(read_query(json!({ "question": "May it?" }), AbortSignal::never()).is_err());
+    }
+
+    #[test]
+    fn a_question_needs_nothing_but_its_text() {
+        let read = |query| read_query(query, AbortSignal::never()).map(|query| write_query(&query));
+        assert_eq!(
+            read(json!({ "question": "Whose?" })).unwrap(),
+            json!({ "kind": "question", "question": "Whose?", "options": [], "context": {} })
+        );
+        let loose = json!({
+            "stepRunId": "step_1", "kind": "choice", "question": "Whose?",
+            "options": ["mine", { "id": "yours", "destructive": false }, { "id": "its", "label": "Its", "destructive": true }],
+        });
+        assert_eq!(
+            read(loose).unwrap(),
+            json!({
+                "stepRunId": "step_1", "kind": "question", "question": "Whose?", "context": {},
+                "options": [
+                    { "id": "mine", "label": "mine" }, { "id": "yours", "label": "yours", "destructive": false },
+                    { "id": "its", "label": "Its", "destructive": true },
+                ],
+            })
+        );
+        assert!(read(json!({ "options": [] })).is_err());
+        // A permission stays one: no port answers it for a person.
+        let permission = read_query(
+            json!({ "question": "May it?", "kind": "permission" }),
+            AbortSignal::never(),
+        );
+        assert!(permission.unwrap().held_by_agent_turn());
     }
 }

@@ -1063,8 +1063,8 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/launcher-watch-2424.test.ts"
 state = "ported"
-blob = "06ec6ca4e7b65e9862f2a378cd19307599cc0eeb"
-rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
+blob = "725cbee827d82427cb66cefd2546cce5182b1aed"
+rust = ["rust/crates/orrery-daemon/src/launcher_watch.rs", "rust/crates/orrery-daemon/tests/program/process.rs"]
 note = "the ledger runs it with the Rust daemon too"
 
 [[test]]
@@ -1462,6 +1462,13 @@ ts = "packages/cli/test/sensitive-release-canaries.test.ts"
 state = "ported"
 blob = "ae1c7e07ba476bf742efd1a7b8eae396369ffbfe"
 rust = ["rust/crates/orrery-daemon/tests/program/canaries.rs"]
+
+[[test]]
+ts = "packages/cli/test/serve-output-closed.test.ts"
+state = "ported"
+blob = "e3bcf71ee06c700b1ebd083443029f9afe6c0ec6"
+rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
+note = "the ledger runs it with the Rust daemon too"
 
 [[test]]
 ts = "packages/cli/test/serve-peers-wiring.test.ts"

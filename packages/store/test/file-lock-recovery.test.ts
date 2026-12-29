@@ -202,6 +202,8 @@ it("knows a directory of this protocol from any an older release can make (#2491
       expect(marked((0o777 & ~umask) | inherited, 0, "darwin")).toBe(false);
     }
   expect(marked(0o1500, 0, "linux")).toBe(true);
+  expect(marked(0o600, 1000, "darwin")).toBe(true);
   expect(marked(0o500, 1000, "darwin")).toBe(true);
+  expect(marked(0o700, 1000, "darwin")).toBe(false);
   expect(marked(0o1500, 1000, "win32")).toBe(false);
 });

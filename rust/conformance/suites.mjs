@@ -69,10 +69,14 @@ function* files(dir) {
   }
 }
 
-/** The repository files `file` imports: relative ones, and the fixtures `@orrery/testing` exports. */
+const IMPORTED = /(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
+/** A fixture that a test runs as a program of its own. */
+const RUN = /new URL\(\s*["'](\.[^"']*fixtures\/[^"']+)["'],\s*import\.meta\.url/g;
+
+/** The repository files `file` imports or runs: relative ones, and the fixtures `@orrery/testing` exports. */
 function imports(file, text) {
   const found = [];
-  for (const [, specifier] of text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
+  for (const [, specifier] of [...text.matchAll(IMPORTED), ...text.matchAll(RUN)]) {
     let base;
     if (specifier.startsWith(".")) base = join(dirname(file), specifier);
     else if (specifier.startsWith("@orrery/testing/"))

@@ -246,7 +246,35 @@ function withQuestionsLast(lines) {
     const rest = between.filter(({ type }) => type !== "agent.update");
     events.splice(asked, between.length, ...said, ...rest);
   }
-  return events;
+  return events.reduce(backToTheTurn, []);
+}
+
+/**
+ * A step whose question is cancelled with its run waits for the agent's turn again. The daemon writes that while the
+ * agent, which has heard it too, already ends the turn, so which is noted first is a matter of speed.
+ */
+function backToTheTurn(before, event) {
+  const waits = ({ type, payload }, on) => type === "step.waiting" && payload.on === on;
+  const ends = ["agent.turn.completed", "agent.session.closed"];
+  const asked = before.findLastIndex(({ type }) => !ends.includes(type));
+  if (!waits(event, "agent-turn") || asked < 0 || !waits(before[asked], "human-input")) return [...before, event];
+  return before.toSpliced(asked + 1, 0, event);
+}
+
+/**
+ * How many of these files are the log of a run that was cancelled with its agent's question open and does not say
+ * that the step went back to the agent's turn. Neither daemon waits for that note, so one whose disk stands still
+ * for long enough ends the run without it.
+ */
+export function notesLost(files) {
+  const lost = (events) => {
+    if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
+    const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
+    const later = ({ type, payload }) =>
+      type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
+    return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
+  };
+  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
 }
 
 /**

@@ -23,6 +23,8 @@ const LONG_S = 65;
 const MANY = 1_200;
 
 const go = (home, name) => join(home, `go-${name}`);
+/** A path within a script, by its bytes in base64, so that nothing of it is read as code. */
+const inScript = (path) => `Buffer.from("${Buffer.from(path).toString("base64")}", "base64").toString()`;
 /** What each agent's Claude Code does while the daemon stands still, before the stand-in's own script. */
 const OWN = {
   // Says nothing until then, neither that it has started.
@@ -51,9 +53,9 @@ export function prepare(workspace, home) {
   const { claude } = standInClaude(home);
   const agents = NAMES.map((id) => {
     const command = join(home, `claude-${id}`);
-    const seen = `require("node:fs").existsSync(${JSON.stringify(go(home, "first"))})`;
+    const seen = `require("node:fs").existsSync(${inScript(go(home, "first"))})`;
     const own = OWN[id] ? [`if (!["--version", "auth"].includes(process.argv[2])) { ${OWN[id](seen)} }`] : [];
-    writeScript(command, [...own, `require(${JSON.stringify(claude)});`]);
+    writeScript(command, [...own, `require(${inScript(claude)});`]);
     return {
       ...{ id, name: `Claude ${id}`, type: "acp", driver: "claude-agent-sdk", command },
       env: { STAND_IN_STUBBORN: "term", STAND_IN_SCRIPT: TURNS[id](home), WHICH: id },

@@ -802,6 +802,19 @@ export class ProductionFixture {
             event.payload.detail === request.payload.requestId,
         );
         if (!waiting) return undefined;
+        // The agent reports the tool call that it then asks about, and nothing makes the question wait
+        // for the record of that report. The history is not at rest before it is there: until then a
+        // page of inputs can be refused as changed while it was read.
+        if (
+          request.payload.liveDecision &&
+          !events.some(
+            (event) =>
+              event.type === "agent.update" &&
+              event.payload.stepRunId === request.payload.stepRunId &&
+              event.payload.update.kind === "tool_call",
+          )
+        )
+          return undefined;
         if (
           !request.payload.liveDecision &&
           !events.some((event) => event.type === "run.paused" && event.seq > waiting.seq)

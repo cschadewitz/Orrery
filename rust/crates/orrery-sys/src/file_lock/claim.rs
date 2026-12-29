@@ -39,8 +39,8 @@ pub(super) const UNFILLED_MODE: u32 = if cfg!(target_os = "macos") { 0o600 } els
 /// Linux needs the sticky bit. macOS drops it from `mkdir`; there the directory must be closed to its owner, and
 /// that owner not root: an older release that made such a directory cannot write its token into it.
 ///
-/// Closed by its search permission, that is, not by its write permission as in the TypeScript of #2513: macOS lets no
-/// rename replace a directory that its owner may not write to (EACCES), so every lock was then filled in two steps.
+/// It is closed by its search permission. Builds before that closed it by its write permission, 0500, and macOS lets
+/// no rename replace such a directory (EACCES), so they filled every lock in two steps.
 pub(super) fn marked(mode: u32, uid: u32, platform: &str) -> bool {
     match platform {
         "win32" => false,
