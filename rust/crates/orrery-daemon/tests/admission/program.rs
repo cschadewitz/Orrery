@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -97,11 +98,24 @@ impl Daemon {
         stream
     }
 
-    /// The whole answer to one call with the credential `token`.
+    /// The whole answer to one call with the credential `token`. Soon after its start the daemon goes through the
+    /// admissions, and what comes meanwhile waits 100 ms for their list, as in the TypeScript daemon. A disk may take
+    /// longer: such a call has done nothing, and is made again as a person would.
     pub fn answer(&self, token: Option<&str>, method: &str, params: &Json) -> Json {
-        let mut answer = String::new();
-        self.send(token, method, params).read_to_string(&mut answer).unwrap();
-        parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        let begun = Instant::now();
+        loop {
+            let mut answer = String::new();
+            self.send(token, method, params).read_to_string(&mut answer).unwrap();
+            let answer = parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
+            let error = &answer["error"];
+            let held = error["details"]["path"].as_str().is_some_and(|path| {
+                let path = Path::new(path);
+                path.ends_with("admission-retries/catalog.lock") && error["code"] == json!("STORE_LOCK_TIMEOUT")
+            });
+            if !held || begun.elapsed() > PATIENCE {
+                return answer;
+            }
+        }
     }
 
     /// What the owner's call gives.
