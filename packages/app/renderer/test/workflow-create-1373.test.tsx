@@ -5,15 +5,18 @@
  * bridge. The daemon half is `packages/daemon/test/workflow-drafts-create-1373.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { WorkflowDraftListNewResult } from "@orrery/protocol";
+import type { BridgeResult } from "../../src/bridge.js";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
+import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import type { WorkflowStarter } from "../../src/workflow-starters.js";
 import { describeApply, deriveWorkflowId, startersSupported, workflowIdProblem } from "../src/workflow/new-workflow.js";
 import { launchUrl, resolveRoute, workflowsUrl } from "../src/route-table.js";
 import { setReopenRefusal } from "../src/first-run/reopen-binding.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
+import { movableDaemonTarget, type MovableDaemonTarget } from "./fake-bridge.js";
 
 const teardown: (() => void)[] = [];
 beforeEach(() => stubMatchMedia(1440));
@@ -91,9 +94,15 @@ describe("the routes", () => {
 async function openList(
   listNew: WorkflowDraftListNewResult,
   deepLink = "orrery://workflows",
-  options: { starters?: readonly WorkflowStarter[]; daemon?: string; created?: unknown } = {},
+  options: {
+    starters?: readonly WorkflowStarter[];
+    daemon?: string;
+    created?: unknown;
+    target?: MovableDaemonTarget;
+  } = {},
 ) {
   const fake = installBridge({ deepLink });
+  if (options.target) fake.bridge.daemonConnection = options.target.bridge;
   teardown.push(fake.install());
   if (options.daemon !== undefined)
     fake.connect({ ...fake.bridge.connection.read(), versions: { app: "2.75", daemon: options.daemon } });
@@ -111,7 +120,12 @@ async function openList(
     return inner(method as never, params as never);
   });
   const starters = vi.fn(async () => options.starters ?? []);
-  fake.bridge.workflowDrafts = { call, starters } as unknown as WorkflowDraftBridge;
+  // `call` is what reaches a daemon: main has let it through.
+  fake.bridge.workflowDrafts = {
+    call: (method: string, params: Record<string, unknown>, expected?: string) =>
+      fake.onExpected(expected, () => call(method, params) as Promise<BridgeResult<unknown>>),
+    starters,
+  } as unknown as WorkflowDraftBridge;
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
@@ -282,12 +296,18 @@ describe("the Workflows list", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Fresh" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
     await waitFor(() => expect(apply).toHaveBeenCalled());
-    expect(set).toHaveBeenCalledWith({
-      document: "config",
-      expectedRevision: "rev-1",
-      edits: [{ kind: "insert", path: ["workflows"], index: 1, value: "workflows/*.yaml" }],
-    });
-    expect(apply).toHaveBeenCalledWith({ expectedRevision: "rev-2", expectedGeneration: "gen-1" });
+    // Every step names the connection the sheet was opened on.
+    const opened = uiConnectionBinding(0, 1);
+    expect(get).toHaveBeenCalledWith({}, opened);
+    expect(set).toHaveBeenCalledWith(
+      {
+        document: "config",
+        expectedRevision: "rev-1",
+        edits: [{ kind: "insert", path: ["workflows"], index: 1, value: "workflows/*.yaml" }],
+      },
+      opened,
+    );
+    expect(apply).toHaveBeenCalledWith({ expectedRevision: "rev-2", expectedGeneration: "gen-1" }, opened);
     expect(order).toEqual(["config.get", "config.set", "config.apply"]);
   });
 
@@ -360,6 +380,101 @@ describe("the Workflows list", () => {
     await openList(COVERED, "orrery://workflows?new", { daemon: "2.74", starters: [STARTER] });
     const dialog = await screen.findByRole("dialog", { name: "New workflow" });
     expect(within(dialog).queryByRole("option", { name: /Starter:/ })).toBeNull();
+  });
+});
+
+describe("an open New workflow sheet and the daemon it was opened on", () => {
+  /** Another machine whose store is a copy: the same workspace, another daemon. */
+  const COPY = { epoch: 2, identity: { workspaceId: "workspace", instanceId: "other" } };
+  const UNCOVERED = { target: { folder: "flows", covered: false, pattern: "flows/*.yaml" }, drafts: [] };
+
+  async function typed(listNew: WorkflowDraftListNewResult = UNCOVERED, open = "New workflow") {
+    const target = movableDaemonTarget();
+    const { fake, call } = await openList(listNew, "orrery://workflows", { target });
+    fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+    const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: /Name/ });
+    fireEvent.change(name, { target: { value: "Mine" } });
+    const create = within(dialog).getByRole("button", { name: "Create draft" });
+    const count = (method: string) => call.mock.calls.filter(([m]) => m === method).length;
+    const saved = () => fake.calls.filter(({ method }) => method === "config.set").length;
+    return { fake, call, target, dialog, name, create, count, saved };
+  }
+
+  it.each(["New workflow", "Duplicate"])(
+    "creates nothing on another daemon, and says to choose %s again",
+    async (open) => {
+      const { target, dialog, name, create, count, saved } = await typed(UNCOVERED, open);
+      await act(async () => target.move(COPY));
+      expect(
+        await within(dialog).findByText(
+          `The daemon changed or restarted since this was opened, so it cannot be saved from here. Close this, then choose ${open} again.`,
+        ),
+      ).toBeTruthy();
+      // The new daemon's own offer does not make the old sheet good for it.
+      await waitFor(() => expect(count("workflowDrafts.listNew")).toBe(2));
+      expect(create.getAttribute("aria-disabled")).toBe("true");
+      expect(name.value).toBe("Mine");
+      fireEvent.submit(dialog);
+      await act(async () => {});
+      expect([count("workflowDrafts.create"), saved()]).toEqual([0, 0]);
+    },
+  );
+
+  it("sends nothing when the main process is on another daemon before this window is told", async () => {
+    const { fake, dialog, create, count, saved } = await typed();
+    fake.mainActionsConnection({ ...COPY, grant: 1 });
+    fireEvent.click(create);
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("so this was not sent");
+    expect([count("workflowDrafts.create"), saved()]).toEqual([0, 0]);
+  });
+
+  it("creates no draft when the daemon changes after the folder was added", async () => {
+    const { fake, dialog, create, count } = await typed();
+    const generation = { activeGeneration: "gen-1" };
+    Object.assign(fake.bridge.config, {
+      get: async () => ({ ok: true, result: { config: { revision: "r1", parsed: { workflows: [] } }, generation } }),
+      set: async () => ({ ok: true, result: { document: { revision: "r2" }, generation } }),
+      apply: async () => {
+        fake.mainActionsConnection({ ...COPY, grant: 1 });
+        return { ok: true, result: { outcome: "applied" } };
+      },
+    });
+    fireEvent.click(create);
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(
+      /^The folder was added to the configuration, but no draft was created: The daemon or your access/,
+    );
+    expect(count("workflowDrafts.create")).toBe(0);
+  });
+
+  it("asks again when the same daemon grants access again, and creates there with what was typed", async () => {
+    const { fake, call, dialog, name, create, count } = await typed(COVERED);
+    const live = fake.bridge.connection.read();
+    const { authority: _lost, ...refused } = live;
+    await act(async () => fake.connect({ ...refused, state: "reconnecting" }));
+    expect(within(dialog).getByText("Not connected to the daemon.")).toBeTruthy();
+    expect(create.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => fake.connect({ ...live, authority: 2 }));
+    await waitFor(() => expect(create.getAttribute("aria-disabled")).toBeNull());
+    expect(count("workflowDrafts.listNew")).toBe(2);
+    expect(name.value).toBe("Mine");
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledWith("workflowDrafts.create", {
+        workflowId: "mine",
+        name: "Mine",
+        from: { kind: "blank" },
+      }),
+    );
+  });
+
+  it("holds Create back with the daemon's reason when it no longer takes new workflows", async () => {
+    const { fake, call, dialog, create } = await typed(COVERED);
+    const reason = "Workflows from a managed release are read-only here.";
+    call.mockImplementation(async () => ({ ok: true, result: { reason, drafts: [] } }));
+    await act(async () => fake.connect({ ...fake.bridge.connection.read(), authority: 2 }));
+    expect(await within(dialog).findByText(reason)).toBeTruthy();
+    expect(create.getAttribute("aria-disabled")).toBe("true");
   });
 });
 

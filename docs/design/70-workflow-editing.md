@@ -120,6 +120,11 @@ configured agent, end) or a copy of a registered workflow. It says where the fil
 saved, and when no configured `workflows` path covers that folder it offers to add one, a
 `config.set` insert and an Apply that says when a restart is needed.
 
+An open sheet belongs to the daemon it was opened on. Adding the folder and creating the draft
+both name that connection, and the app refuses them on any other. When the same daemon is back it
+is asked again and what was typed stays; on another one, or after a restart, the sheet says to
+close it and start again. **Save as workflow** on a one-off run (#2446) works the same way.
+
 Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
 configuration directory; the list shows it as "Draft, not published" and discarding it removes
 the row. Its base is empty, so the editor opens on it as a new workflow and review publishes

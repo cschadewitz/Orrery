@@ -18,7 +18,8 @@
  * a copy. A workflow created and not yet published is its own row, "Draft, not published",
  * whose only action is the editor; discarding the draft removes the row. All of it is absent
  * where the daemon does not serve `workflowDrafts.create`, or says new workflows cannot be
- * made here (a managed release).
+ * made here (a managed release). An open sheet belongs to the daemon it was opened on, and its
+ * writes go to no other (`create-offer.ts`).
  *
  * **Rename and Delete (#1378)** are on a row the daemon says is editable, where it serves
  * `workflowDrafts.renameWorkflow` / `workflowDrafts.deleteWorkflow`. Each opens a reviewed sheet
@@ -27,13 +28,19 @@
  */
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { ConnectionState } from "@orrery/design";
-import type { ProtocolError, WorkflowDraftListNewResult, WorkflowSummaryView } from "@orrery/protocol";
+import type {
+  ProtocolError,
+  WorkflowCreateTarget,
+  WorkflowDraftListNewResult,
+  WorkflowSummaryView,
+} from "@orrery/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { configUrl, workflowEditUrl, workflowUrl } from "../route-table.js";
 import { Button, StateView, Text, counted, textClass, type Crumb } from "../ui/index.js";
 import "./workflow.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
+import { listNewRefused, sheetDestination, useCreateOffer, type Answer, type OpenedOn } from "./create-offer.js";
 import { NewWorkflowSheet } from "./new-workflow-sheet.js";
 import { WorkflowManageSheet } from "./workflow-manage-sheet.js";
 import { startersSupported } from "./new-workflow.js";
@@ -51,6 +58,15 @@ export interface WorkflowsSurfaceProps {
    * so the palette command opens it again after it was closed.
    */
   createRequest?: object | undefined;
+}
+
+/** An answer that says where a new workflow goes: what the sheet is opened with. */
+type Offered = WorkflowDraftListNewResult & { target: WorkflowCreateTarget };
+
+/** `listNew` whole: without a target it still names the drafts, which are rows of their own. */
+async function readNew(scope: string): Promise<Answer<WorkflowDraftListNewResult>> {
+  const answer = await window.orrery.workflowDrafts!.call("workflowDrafts.listNew", {}, scope);
+  return answer.ok ? { ok: true, value: answer.result } : listNewRefused(answer.error);
 }
 
 type ListState =
@@ -75,9 +91,8 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const deleting = useMethodPresent("workflowDrafts.deleteWorkflow") && editing && managing;
   /** The Rename or Delete sheet, when open. */
   const [manage, setManage] = useState<{ mode: "rename" | "delete"; id: string; name: string } | undefined>(undefined);
-  const [created, setCreated] = useState<WorkflowDraftListNewResult | undefined>(undefined);
   /** The sheet, when open: `from` is Duplicate's workflow. */
-  const [sheet, setSheet] = useState<{ from?: string } | undefined>(undefined);
+  const [sheet, setSheet] = useState<{ from?: string; opened?: OpenedOn<Offered> } | undefined>(undefined);
   /* The standard workflows this app ships (#1377), offered only to a daemon that takes them. */
   const takesStarters = startersSupported(useConnection().versions?.daemon);
   const [starters, setStarters] = useState<readonly WorkflowStarter[]>([]);
@@ -100,6 +115,9 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const [drafts, setDrafts] = useState<ReadonlyMap<string, DraftFacts>>(new Map());
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  /* Where a new workflow goes and the drafts never published (#1373), as this daemon answers now. */
+  const now = useCreateOffer(readNew, { wanted: creating, live: connection === "live", attempt });
+  const created = creating ? now.offer?.value : undefined;
 
   /* No object, so no crumbs: and saying so replaces whatever the viewer last reported. */
   const report = useRef(onHeader);
@@ -124,25 +142,9 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   /* A changed configuration can change where a new workflow goes and whether it is covered. */
   useEffect(() => stream.on("config.changed", () => reload()), [stream, reload]);
 
-  /* Where a new workflow goes and the drafts never published (#1373). */
-  useEffect(() => {
-    const bridge = window.orrery.workflowDrafts;
-    if (!creating || !bridge) {
-      setCreated(undefined);
-      return;
-    }
-    let live = true;
-    void bridge.call("workflowDrafts.listNew", {}).then((result) => {
-      if (live) setCreated(result.ok ? result.result : undefined);
-    });
-    return () => {
-      live = false;
-    };
-  }, [creating, attempt]);
-
   /* The palette's New workflow, once per navigation. */
   useEffect(() => {
-    if (createRequest !== undefined) setSheet({});
+    if (createRequest !== undefined) setSheet((was) => was ?? {});
   }, [createRequest]);
 
   /* One `workflowDrafts.get` per workflow: whether it can be edited here, and whose draft is
@@ -189,19 +191,35 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
     ) : (
       <NoDaemonView title="No daemon to list workflows from" onRetry={reload} />
     );
-  const target = creating ? created?.target : undefined;
+  const target = created?.target;
   const registeredIds = new Set(state.workflows.map((workflow) => workflow.id));
   /* A draft whose id has since been registered by hand is that workflow's business, not a row. */
   const newDrafts = (created?.drafts ?? []).filter((draft) => !registeredIds.has(draft.workflowId));
   const taken = new Set([...registeredIds, ...(created?.drafts ?? []).map((draft) => draft.workflowId)]);
+  const offered: OpenedOn<Offered> | undefined =
+    now.offer && target
+      ? { daemon: now.daemon, offer: { ...now.offer, value: { ...now.offer.value, target } } }
+      : undefined;
+  /* The sheet keeps the daemon it was first drawn for: the palette can ask for it before the offer is here. */
+  const opened = sheet?.opened ?? (sheet ? offered : undefined);
+  if (sheet && opened && !sheet.opened) setSheet({ ...sheet, opened });
+  const reason = now.reason ?? (target ? undefined : (created?.reason ?? "New workflows cannot be created here."));
+  const held =
+    opened &&
+    sheetDestination(
+      opened,
+      { ...now, offer: offered?.offer, reason },
+      sheet?.from === undefined ? "New workflow" : "Duplicate",
+    );
   const sheetView =
-    sheet !== undefined && target !== undefined ? (
+    sheet !== undefined && held ? (
       <NewWorkflowSheet
-        target={target}
-        taken={taken}
+        target={held.value.target}
+        taken={new Set([...registeredIds, ...held.value.drafts.map((draft) => draft.workflowId)])}
         copyable={state.workflows.map((workflow) => ({ id: workflow.id, name: workflow.name }))}
         from={sheet.from}
         starters={starters}
+        destination={held.destination}
         onClose={() => setSheet(undefined)}
         onCreated={(workflowId) => {
           setSheet(undefined);
