@@ -466,7 +466,7 @@ note = "a process suite: it passes against the Rust daemon"
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.ts"
 state = "not-needed"
-blob = "c672571aea6112bfb84878935e33f2e0091bb479"
+blob = "ebdcfbc157e595477dd625c2ccbfcf1f996b9a3f"
 note = "helper of the TypeScript process suites, which start the Rust daemon through the ledger"
 
 [[test]]
