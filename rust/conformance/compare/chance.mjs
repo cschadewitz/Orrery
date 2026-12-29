@@ -52,8 +52,21 @@ export const exchangeRaw = (url, bytes) =>
       quiet = setTimeout(() => over("open"), chunks.length > 0 && isStream(chunks) ? QUIET_MS : ANSWER_MS);
     });
     socket.once("end", () => over("closed"));
-    socket.once("error", (error) => over(error.code));
+    // A request that is refused before its body was read ends with a reset instead, if some of the body still lay
+    // unread as the daemon closed: a matter of speed on either side, and the same to whoever has the whole answer.
+    socket.once("error", ({ code }) => over(code === "ECONNRESET" && isWhole(chunks) ? "closed" : code));
   });
+
+/** Whether an answer is here up to its end, as its own headers tell it. */
+function isWhole(chunks) {
+  const text = Buffer.concat(chunks).toString("latin1");
+  const end = text.indexOf("\r\n\r\n");
+  if (end < 0) return false;
+  const [head, body] = [text.slice(0, end), text.slice(end + 4)];
+  if (/^transfer-encoding: *chunked$/im.test(head)) return /(^|\r\n)0\r\n\r\n$/.test(body);
+  const length = /^content-length: *(\d+)$/im.exec(head)?.[1];
+  return length !== undefined && body.length === Number(length);
+}
 
 const isStream = (chunks) => /^content-type: text\/event-stream/im.test(Buffer.concat(chunks).toString("latin1"));
 
