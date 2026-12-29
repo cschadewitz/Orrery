@@ -126,8 +126,10 @@ export async function run(daemon) {
   const { identity, processId } = await must("hello", HELLO);
   const target = { ...identity, processId };
   const drain = { action: "drain", token: "one", target };
-  await daemon.call("maintenance.runtime", { ...drain, action: "prepare" });
-  await until("maintenance.runtime", drain, ({ outcome, active }) => outcome === "draining" && active.length === 3);
+  // Every five seconds the daemon looks after continued runs, and that counts while it lasts.
+  const itsOwn = ({ active }) => !active.includes("recovery") && active.length === 3;
+  await until("maintenance.runtime", { ...drain, action: "prepare" }, itsOwn);
+  await until("maintenance.runtime", drain, (now) => now.outcome === "draining" && itsOwn(now));
   await daemon.call("runs.admit", { ...gate, idempotencyKey: "another" });
   await daemon.call("runs.start", { workflowId: "wire-waits", vars: {} });
   const { result: still } = await as("alice", "inputs.list", { runId: open }, { quiet: true });
@@ -144,5 +146,6 @@ export async function run(daemon) {
   await as("alice", "runs.get", { runId: open });
   await as("alice", "runs.resume", { runId: open });
   for (const action of ["defer", "resume"]) await daemon.call("maintenance.runtime", { ...drain, action });
-  await launch(daemon, "runs.admit", { workflowId: "wire-waits", vars: {} });
+  const { result: after } = await launch(daemon, "runs.admit", { workflowId: "wire-waits", vars: {} });
+  await rest(daemon, after.runId);
 }
