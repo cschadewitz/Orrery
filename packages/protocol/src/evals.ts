@@ -154,7 +154,8 @@ export type EvalCountsView = z.infer<typeof EvalCountsViewSchema>;
  * - `maintenance`: the daemon is taking no new work, because an update is waiting for it.
  * - `read-only`: this daemon only reads the workspace.
  * - `stopped`: running it failed, as the daemon's log says, or this daemon was started without
- *   picking up earlier work. It goes on when the person sends `evals.start` again.
+ *   picking up earlier work. It goes on when the person sends `evals.start` again. Also one whose
+ *   record does not name the workflows it runs, which can only be read and cancelled.
  */
 export const EvalHeldReasonSchema = z.enum([
   "starter-credential",

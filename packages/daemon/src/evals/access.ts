@@ -18,6 +18,14 @@ export type Workflows = readonly string[] | undefined;
 export const experimentWorkflows = ({ suite, pins }: ExperimentState): Workflows =>
   "template" in suite.target ? undefined : Object.values(pins.workflows).map((workflow) => workflow.id);
 
+/**
+ * Whether an experiment's record names the workflow of every variant, the one made for a prompt
+ * included. Without that nobody can tell what they would allow, so nothing more of it runs or is
+ * graded, whatever the credential. It can still be read and cancelled.
+ */
+export const namesItsWorkflows = ({ suite, pins }: ExperimentState): boolean =>
+  suite.variants.length > 0 && suite.variants.every(({ id }) => !!pins.workflows[id]?.id);
+
 /** As `experimentWorkflows`, before there is an experiment. */
 export const suiteWorkflows = (suite: EvalSuite): Workflows => {
   const { target } = suite;

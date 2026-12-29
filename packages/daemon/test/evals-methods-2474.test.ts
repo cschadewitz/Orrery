@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { AgentRegistry } from "@orrery/agents";
 import {
+  newId,
   parseEvalSuite,
   parseOrreryConfig,
   parsePromptTemplate,
@@ -925,6 +926,70 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
     await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
     expect(sent).toBe(0);
     expect((await w.journal.state(experimentId))!.trials[0]).toMatchObject({ status: "finished", round: 0 });
+  });
+});
+
+describe("an experiment whose record does not name its workflows", () => {
+  it("runs and grades nothing more, for a full credential too, and can be read and cancelled", async () => {
+    let sent = 0;
+    const w = await setup({
+      judge: async (_agent, _question, { beforeSend }) => {
+        await beforeSend?.();
+        sent++;
+        return {
+          agentId: "critic",
+          text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }),
+          usage: { costs: [], costComplete: false },
+        };
+      },
+    });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write(
+      "one.yaml",
+      `
+id: one
+target: { workflow: writes }
+cases: [{ id: a }]
+repeats: 1
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }]
+`,
+    );
+    const { experimentId: whole } = await w.start(token, "one");
+    await ended(w, token, whole);
+    expect(sent).toBe(1);
+
+    // The same journal without its pins, once as it ended and once as it was created.
+    const [finished, open] = [newId("exp"), newId("exp")];
+    const events = await w.journal.read(whole);
+    for (const [id, copied] of [
+      [finished, events],
+      [open, events.slice(0, 1)],
+    ] as const)
+      for (const { v: _v, experimentId: _id, seq: _seq, at: _at, ...event } of copied)
+        await w.journal.append(
+          id,
+          event.type === "experiment.created" ? { ...event, pins: { ...event.pins, workflows: {} } } : event,
+        );
+    const regrade = { experimentId: finished, trials: [{ trialId: "a.baseline.1", round: 1 }] };
+    expect((await w.call(token, "evals.regrade", regrade)).error).toMatchObject({
+      code: "EXPERIMENT_INVALID",
+      details: { reason: "workflows" },
+    });
+    await w.close();
+
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await next.get(token, open)).experiment).toMatchObject({ state: "running", held: "stopped" });
+    expect((await next.get(token, finished)).experiment.counts).toMatchObject({ passed: 1 });
+    expect(await next.journal.read(open)).toHaveLength(1);
+    expect(await next.journal.read(finished)).toHaveLength(events.length);
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+    expect((await next.call(token, "evals.cancel", { experimentId: open })).result).toMatchObject({
+      experiment: { state: "cancelled" },
+    });
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+    expect(sent).toBe(1);
   });
 });
 
