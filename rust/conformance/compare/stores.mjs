@@ -88,6 +88,41 @@ export function runLog(workspace, runId) {
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
+const RESTS = ["run.paused", "run.completed", "run.failed", "run.cancelled"];
+/** Whether these events of a run say that nothing drives it any more: it ended, or it waits for a person. */
+export const rests = (events) => RESTS.includes(events.at(-1)?.type);
+
+/** The runs of the workspace that came to rest, by their logs, while a living daemon still holds the lease on them. */
+function stillHeld(workspace) {
+  const leases = join(workspace, ".orrery/leases");
+  const names = existsSync(leases) ? readdirSync(leases) : [];
+  const held = names.filter((name) => /^run%3A.+\.json$/.test(name));
+  return held
+    .map((name) => decodeURIComponent(name.slice(0, -".json".length)).slice("run:".length))
+    .filter((runId, i) => {
+      try {
+        process.kill(JSON.parse(readFileSync(join(leases, held[i]), "utf8")).pid, 0);
+        return rests([JSON.parse(runLog(workspace, runId).trimEnd().split("\n").at(-1))]);
+      } catch {
+        return false; // It was let go meanwhile, its daemon was killed, or a scenario has damaged one of the files.
+      }
+    });
+}
+
+/**
+ * Waits until the runs that came to rest, or `runId` alone, are let go by their daemon. It writes that a run pauses or
+ * ends a moment before, and what it says when it is stopped or asked in between is a matter of speed. The answer is
+ * what it held for longer than that.
+ */
+export async function letGo(workspace, runId, timeoutMs = 10_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const held = stillHeld(workspace).filter((id) => runId === undefined || id === runId);
+    if (held.length === 0 || Date.now() > end) return held;
+    await pause(20);
+  }
+}
+
 /** How much there is in all logs together. */
 export function sizeOfLogs(workspace) {
   const count = inDatabase(workspace, (db) => db.prepare("SELECT count(*) AS events FROM events").get().events);

@@ -23,6 +23,7 @@
     "dashboard:policy": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=dashboard-policy",
     "dashboard:live": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=dashboard-live",
     "app:linux-native": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=linux-native",
+    "app:mac-native": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=mac-native",
     "app:layout": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=layout",
     "app:windows-update": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=windows-update",
     "app:windows-store-upgrade": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=windows-store-upgrade",
