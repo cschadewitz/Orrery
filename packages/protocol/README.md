@@ -87,6 +87,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474). Landed after 2.200 |
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474). Landed after 2.200 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
 | 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
@@ -2726,8 +2727,10 @@ workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { work
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
 workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
-workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts;
+                                                                        sources? } // 2.30, sources 2.182
                         // 2.31: from may be { kind: "starter"; starterId; text; templates }
+                        // 2.182: from may be { kind: "run"; runId }
 workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
                         → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
 workflowDrafts.renameWorkflow { workflowId; newId; reviewToken?; validateOnly? }
@@ -2781,6 +2784,15 @@ it is written or kept, and the bytes concerned, so a template that appears or ch
 review makes publish ask for a new review. The draft, its templates and history included, is
 refused at create or edit when it would serialize past the bound the daemon reads drafts back
 within.
+
+**Saving a one-off run (protocol 2.182, #2446).** `from` may also be `{ kind: "run", runId }`: the
+graph a one-off run (`RunSummaryView.oneOff`) recorded when it started, as an ordinary draft under
+the new id and name, at version `0` and with no layout. Defaults the record filled in are left out
+of the file, which is checked to load as the same graph. The run is not changed. The caller also
+needs `runs.read` on that run, checked again just before the draft is written; a run they may not
+read is `RUN_NOT_FOUND`. A run that is not one-off, one below a one-off included, is
+`CONFIG_INVALID`. A daemon that takes this source lists `run` in `listNew`'s `sources`; one that
+sends no `sources` does not take it. The coordinator's `create_workflow_draft` tool does not either.
 
 **Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
 a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it
