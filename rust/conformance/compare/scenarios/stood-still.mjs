@@ -127,7 +127,7 @@ export function session(opened) {
     const { id } = await question(asks);
     await daemon.call("inputs.answer", { requestId: id, optionId: "approve" });
     for (const runId of [turn, asks]) await story(runId);
-    record("the socket still answers", await socket?.request("later", "daemon.info"));
+    record("the socket still answers", await socket?.request("later", "runs.get", { runId: turn }));
     socket?.close();
     await daemon.stop();
     inAnyOrder(daemon.transcript.at(-1).value, runs);
