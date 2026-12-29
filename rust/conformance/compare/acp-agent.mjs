@@ -43,6 +43,11 @@ const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { 
 /** Ask, and say what came back, so that it is in the run's log. */
 const tell = async (method, params) => say(`${method}: ${JSON.stringify(await ask(method, params))}\n`);
 
+/** Done once there is a file of that name beside its log. */
+const come = async (name) => {
+  while (!existsSync(join(dirname(log), name))) await pause(20);
+};
+
 const CONFIG = [
   {
     id: "model",
@@ -447,6 +452,23 @@ const TURNS = {
     await say("Until you say stop.");
     await new Promise((resolve) => (cancelled = resolve));
     return { error: { code: -32800, message: "Request cancelled" } };
+  },
+  /** Works until somebody says go. The last one waits for that once it is told to stop. */
+  async "ends-on-go"() {
+    await say("Until you say go.");
+    await come("go");
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "ends-on-second"() {
+    await say("Until you say go for the second time.");
+    await come("second");
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "stops-on-go"() {
+    await say("Until you say stop and go.");
+    await new Promise((resolve) => (cancelled = resolve));
+    await come("go");
+    return { result: { stopReason: "cancelled" } };
   },
   /** Works for as long as it is let in its first process, and only answers in the next. */
   async "works-long"() {

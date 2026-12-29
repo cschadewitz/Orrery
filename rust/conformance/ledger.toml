@@ -217,7 +217,17 @@ rust_passed = 3
 file = "packages/app/test/native-linux/visual-sweep.spec.ts"
 how = "browser"
 project = "linux-native"
-needs = "SWEEP_OUT and the demo seed"
+needs = "the installed app, SWEEP_OUT and the demo seed"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
+file = "packages/app/test/native-mac/packaged-app.spec.ts"
+how = "browser"
+project = "mac-native"
+needs = "the installed Mac app"
+node = 1
 rust = "untried"
 
 [[suite]]
