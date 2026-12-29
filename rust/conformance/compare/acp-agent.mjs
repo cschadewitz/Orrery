@@ -3,6 +3,7 @@
  * without the SDK, so that it can also say what the SDK would not send. Every message it gets is kept in
  * the file its second argument names: what Orrery sent is then compared like any other file.
  */
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -40,6 +41,11 @@ let prompt = "";
 let cancelled = () => {};
 const update = (value) => send({ method: "session/update", params: { sessionId, update: value } });
 const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+/** The lines of an update and of a piece of text, for whoever sends many in one write. */
+const updated = (value) =>
+  `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } })}\n`;
+const said = (text) => updated({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 /** Ask, and say what came back, so that it is in the run's log. */
 const tell = async (method, params) => say(`${method}: ${JSON.stringify(await ask(method, params))}\n`);
 
@@ -470,6 +476,86 @@ const TURNS = {
     await come("go");
     return { result: { stopReason: "cancelled" } };
   },
+  /** Very much at once: thousands of messages in one write, a message of megabytes, and as much on standard error. */
+  async floods() {
+    const texts = Array.from({ length: 3_000 }, (_, i) => said(`${i} wörds 👋 `));
+    const tools = Array.from({ length: 600 }, (_, i) =>
+      updated({
+        sessionUpdate: "tool_call",
+        toolCallId: `t${i}`,
+        title: `Tool ${i}`,
+        kind: "read",
+        status: "completed",
+      }),
+    );
+    await write([...texts, ...tools, ...texts].join(""));
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "says-one-long-thing"() {
+    await write(said("é👋x".repeat(1_000_000)));
+    await say("That was all.");
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "gives-much-back"() {
+    const much = { text: "é👋x".repeat(600_000), list: Array.from({ length: 50_000 }, (_, i) => ({ i })) };
+    await update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "T".repeat(300_000), rawInput: much });
+    await update({ sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", rawOutput: much });
+    return { result: { stopReason: "end_turn" } };
+  },
+  async "floods-its-errors"() {
+    await say("Look at this.");
+    const complain = (text) => new Promise((resolve) => process.stderr.write(text, resolve));
+    await complain("é👋x".repeat(1_000_000));
+    // How much of that was read at a time is chance, and so is where it is cut: only what follows is kept.
+    await settle();
+    await complain(Array.from({ length: 100 }, (_, i) => `\nreason ${i} 👋`).join(""));
+    await settle();
+    process.exit(1);
+  },
+  /** Ends in the middle of a message that is megabytes long. */
+  async "breaks-off"() {
+    await say("Working…");
+    await settle();
+    await write(said("half of it ".repeat(500_000)).slice(0, -100));
+    setTimeout(() => process.exit(0), 500);
+    return new Promise(() => {});
+  },
+  /** Asks for as many files at the same time as its prompt says. */
+  async "asks-for-many"() {
+    const at = (name) => join(cwd, name);
+    const many = Number(prompt.match(/(\d+) at once/)?.[1] ?? 30);
+    writeFileSync(at("lines.txt"), "a line\n".repeat(1_000));
+    const answers = Array.from({ length: many }, (_, i) => {
+      const answer = new Promise((resolve) => waiting.set(`many-${i}`, resolve));
+      return answer.then(({ result, error }) => result?.content ?? JSON.stringify(error));
+    });
+    const params = (i) => ({ sessionId, path: at(i % 3 ? "lines.txt" : "none.txt"), line: i + 1, limit: 1 });
+    await write(
+      answers
+        .map(
+          (_, i) =>
+            `${JSON.stringify({ jsonrpc: "2.0", id: `many-${i}`, method: "fs/read_text_file", params: params(i) })}\n`,
+        )
+        .join(""),
+    );
+    await say(`${answers.length} at once: ${sha256((await Promise.all(answers)).join("\n"))}`);
+    return { result: { stopReason: "end_turn" } };
+  },
+  /** Files of megabytes that Orrery opens for it. */
+  async "asks-for-much"() {
+    const at = (name) => join(cwd, name);
+    const told = (what, { result, error }) =>
+      say(
+        `${what}: ${error ? JSON.stringify(error) : `${result?.content?.length} ${sha256(result?.content ?? "")}`}\n`,
+      );
+    writeFileSync(at("much.txt"), "a line é👋\n".repeat(400_000));
+    const read = (more) => ask("fs/read_text_file", { sessionId, path: at("much.txt"), ...more });
+    await told("all of it", await read());
+    await told("from the middle", await read({ line: 200_000 }));
+    await told("the last line", await read({ line: 400_000, limit: 5 }));
+    await tell("fs/write_text_file", { sessionId, path: at("much-written.txt"), content: "é👋x\n".repeat(600_000) });
+    return { result: { stopReason: "end_turn" } };
+  },
   /** Works for as long as it is let in its first process, and only answers in the next. */
   async "works-long"() {
     const mark = `${log}.worked`;
@@ -506,6 +592,9 @@ async function answer(method, params) {
   }
   return { error: { code: -32601, message: `"Method not found": ${method}` } };
 }
+
+/** Leaves what it is sent where it is for a while, more than a pipe holds. */
+if (does === "reads-late") await pause(3_000);
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   appendFileSync(log, `${line}\n`);

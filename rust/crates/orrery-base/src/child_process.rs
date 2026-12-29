@@ -950,10 +950,22 @@ mod tests {
             .await;
         }
 
-        /// An answer to the last words of a child that has gone fails as a write to a pipe that
-        /// nobody reads, however far it is from the reader to the writer.
+        /// An answer to the last words of a child that has gone fails as a write to a pipe that nobody
+        /// reads, if it fails, however far it is from the reader to the writer.
         #[tokio::test]
         async fn what_follows_from_the_end_of_its_output_comes_before_its_exit() {
+            const ALONE: &str = "ORRERY_TEST_ALONE";
+            const NAME: &str = "what_follows_from_the_end_of_its_output_comes_before_its_exit";
+            if std::env::var_os(ALONE).is_none() {
+                // A program that another test starts at the same time has these pipes too, for a moment.
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", &format!("child_process::tests::unix::{NAME}")])
+                    .env(ALONE, "1")
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+                return;
+            }
             local(async {
                 for _ in 0..50 {
                     let child = ChildProcess::spawn_shell("printf half", &SpawnOptions::default()).unwrap();
@@ -970,8 +982,10 @@ mod tests {
                         told.send(()).unwrap();
                     });
                     answer.await.unwrap();
-                    let error = stdin.write_all(b"What?").await.unwrap_err();
-                    assert_eq!(error.raw_os_error(), Some(32), "{error}");
+                    // The system may close the child's output a moment before its input.
+                    if let Err(error) = stdin.write_all(b"What?").await {
+                        assert_eq!(error.raw_os_error(), Some(32), "{error}");
+                    }
                     assert_eq!(child.exited().await, ProcessExit::code(0));
                 }
             })

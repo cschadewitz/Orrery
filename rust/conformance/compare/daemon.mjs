@@ -532,6 +532,9 @@ function connect(options) {
           /** Record what arrived so far under `name`, and forget it. */
           drain: (name) => record(name, messages.splice(0)),
           close: (code, reason) => socket.close(code, reason),
+          /** Leave everything where it is, until it is to go on. */
+          pause: () => socket.pause(),
+          resume: () => socket.resume(),
         };
         resolve(api);
       });
