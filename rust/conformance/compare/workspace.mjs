@@ -262,11 +262,12 @@ function backToTheTurn(before, event) {
 }
 
 /**
- * How many of these files are the log of a run that was cancelled with its agent's question open and does not say
- * that the step went back to the agent's turn. Neither daemon waits for that note, so one whose disk stands still
- * for long enough ends the run without it.
+ * How many notes a daemon lost in this play because its disk stood still for long enough: neither daemon waits for
+ * these. A run that is cancelled with its agent's question open notes that the step went back to the agent's turn,
+ * and one that lost it ends without. A run that stops where it stands, such as one whose starter may no longer have
+ * it run, writes nothing from then on. A decision made just before may come too late: the daemon's own log says so.
  */
-export function notesLost(files) {
+export function notesLost({ files, transcript }) {
   const lost = (events) => {
     if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
     const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
@@ -274,7 +275,10 @@ export function notesLost(files) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
-  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
+  const late = ({ line, fields }) =>
+    line?.endsWith("WARN  permission audit append failed") && fields?.error?.code === "RUN_STATE";
+  const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
+  return logs.length + transcript.flatMap(({ value }) => value?.stderr ?? []).filter(late).length;
 }
 
 /**
