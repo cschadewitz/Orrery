@@ -22,10 +22,11 @@ const main = join(repo, "packages/cli/src/main.ts");
 let dir: string;
 let program: string;
 
-/** Says how it was started, then waits for SIGTERM and exits 7. */
+/** Says how it was started, then waits for SIGTERM, from the CLI too, and exits 7. */
 const STAND_IN = `#!${process.execPath}
 const { ${DAEMON_HOST_ENV}: host, ORRERY_UPDATE_ATTEMPT: attempt, ORRERY_STOP_WITH_LAUNCHER: launcher } = process.env;
-process.once("SIGTERM", () => { process.stdout.write("last words"); process.exitCode = 7; clearInterval(alive); });
+const stop = () => { process.stdout.write("last words"); process.exitCode = 7; clearInterval(alive); };
+for (const signal of ["SIGTERM", "SIGUSR2"]) process.once(signal, stop);
 const alive = setInterval(() => {}, 1000);
 console.error("line \\u2028 one");
 console.log(JSON.stringify({ pid: process.pid, ppid: process.ppid, argv: process.argv.slice(2), host: JSON.parse(host), attempt, launcher }));
@@ -257,6 +258,56 @@ describe("the serve command called as a function", () => {
       ]);
       expect(out[1]).toBe("last words");
       expect(err).toEqual(["line \u2028 one"]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "hands a signal on to the Rust daemon, which may have had it too, as another one",
+    async () => {
+      writeFileSync(
+        program,
+        `#!${process.execPath}
+const alive = setInterval(() => {}, 1000);
+for (const signal of ["SIGINT", "SIGTERM", "SIGUSR2"]) process.on(signal, () => console.log(signal));
+process.on("SIGCONT", () => clearInterval(alive));
+console.log(process.pid);
+`,
+      );
+      for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+      const { platform: here } = process;
+      for (const [platform, signal, heard] of [
+        [here, "SIGINT", ["SIGUSR2"]],
+        [here, "SIGTERM", ["SIGUSR2"]],
+        // A Ctrl+C reaches every process of the console, and what one process sends another ends that at once.
+        ["win32", "SIGINT", []],
+      ] as const) {
+        const before = process.listeners(signal);
+        Object.defineProperty(process, "platform", { value: platform });
+        const out: string[] = [];
+        const print = (line: string) => void out.push(line);
+        try {
+          const done = commands.serve!.run({ cwd: dir, flags: {}, positionals: [], out: print, err: () => {} });
+          await vi.waitFor(() => expect(out).toHaveLength(1), 10_000);
+          process.emit(signal, signal);
+          // A second one is not for the daemon: it ends this process, as it does with the daemon in it.
+          expect(process.listeners(signal)).toEqual(before);
+          await vi.waitFor(() => expect(out.slice(1)).toEqual(heard), 10_000);
+          process.kill(Number(out[0]), "SIGCONT");
+          expect(await done).toBe(0);
+          expect(out.slice(1)).toEqual(heard);
+        } finally {
+          Object.defineProperty(process, "platform", { value: here });
+        }
+      }
+
+      // One that has not begun to serve ends by it: of the signal that this process was told.
+      writeFileSync(program, `#!${process.execPath}\nconsole.log("starting"); setInterval(() => {}, 1000);\n`);
+      const out: string[] = [];
+      const print = (line: string) => void out.push(line);
+      const done = commands.serve!.run({ cwd: dir, flags: {}, positionals: [], out: print, err: () => {} });
+      await vi.waitFor(() => expect(out).toHaveLength(1), 10_000);
+      process.emit("SIGINT", "SIGINT");
+      expect(await done).toBe(130);
     },
   );
 
