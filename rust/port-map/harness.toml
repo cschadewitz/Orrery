@@ -789,7 +789,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/eval-command-2473.test.ts"
 state = "not-needed"
-blob = "48bc46c59190cdc98dc68d178f4b52798b8afdf7"
+blob = "d5d2435a7eeee78b8eaf62c953350e7d62d7da7c"
 note = "The command line stays TypeScript; the daemon has no part in these cases."
 
 [[test]]

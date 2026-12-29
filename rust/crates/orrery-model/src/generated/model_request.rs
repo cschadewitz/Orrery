@@ -504,23 +504,23 @@ impl RequestSourceApi {
 }
 
 /// `RequestSourceSchema`
-pub static REQUEST_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2031);
+pub static REQUEST_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2034);
 /// `SubmissionCommandSchema`
-pub static SUBMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2036);
+pub static SUBMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2039);
 /// `RequestStatusSchema`
-pub static REQUEST_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2037);
+pub static REQUEST_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2040);
 /// `RequestSchema`
-pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2040);
+pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2043);
 /// `WorkItemKindSchema`
-pub static WORK_ITEM_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2041);
+pub static WORK_ITEM_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2044);
 /// `WorkItemStatusSchema`
-pub static WORK_ITEM_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2042);
+pub static WORK_ITEM_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2045);
 /// `WorkItemSchema`
-pub static WORK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2049);
+pub static WORK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2052);
 /// `DecompositionItemSchema`
-pub static DECOMPOSITION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2052);
+pub static DECOMPOSITION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2055);
 /// `DecompositionSchema`
-pub static DECOMPOSITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2056);
+pub static DECOMPOSITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2059);
 orrery_schema::parsed!(RequestSource, REQUEST_SOURCE_SCHEMA);
 orrery_schema::parsed!(SubmissionCommand, SUBMISSION_COMMAND_SCHEMA);
 orrery_schema::parsed!(Request, REQUEST_SCHEMA);

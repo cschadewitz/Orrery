@@ -97,7 +97,7 @@ rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
 state = "ported"
-blob = "63392fb6ed8a14385e0e88b9f1746e1f54361f8b"
+blob = "2ae25f3714d4daa57660b9ceb79d0393f19deff8"
 rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]

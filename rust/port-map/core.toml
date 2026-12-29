@@ -25,7 +25,7 @@ note = "The daemon never reaches it (unreached.txt)."
 [[source]]
 ts = "packages/core/src/evals/index.ts"
 state = "not-needed"
-blob = "4eedc2410b82dfceb043bd177368e93d17ebe15e"
+blob = "c6b86b9ed492ae62be0dfeb9f272c9665d8eebad"
 note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
@@ -53,6 +53,12 @@ blob = "8dfe1be14cfb85b7a524a4a098df74c60122d722"
 note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
+ts = "packages/core/src/evals/prompt.ts"
+state = "not-needed"
+blob = "f532a8d4ef661c868d5126ad2443ee73d14088a6"
+note = "The daemon never reaches it (unreached.txt)."
+
+[[source]]
 ts = "packages/core/src/evals/reduce.ts"
 state = "not-needed"
 blob = "118be7305eb683b36678d78c439614c46109a6a6"
@@ -73,7 +79,7 @@ note = "The daemon never reaches it (unreached.txt)."
 [[source]]
 ts = "packages/core/src/evals/validate.ts"
 state = "not-needed"
-blob = "0bd78014794db075e674e51a508fa42d717da136"
+blob = "56f435101e873127e786cd3226ceae345c186797"
 note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
@@ -126,13 +132,13 @@ rust = ["rust/crates/orrery-core/src/expr/coerce.rs"]
 [[source]]
 ts = "packages/core/src/expr/evaluate.ts"
 state = "ported"
-blob = "194d4582a0dd6dcda19619ca1a466ddfd3de87f8"
+blob = "d094a2dba037fadee0276cc418b84e187334ecf4"
 rust = ["rust/crates/orrery-core/src/expr/evaluate.rs", "rust/crates/orrery-core/src/expr/value.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/index.ts"
 state = "ported"
-blob = "a8a27587232155c4cc0332fc6de4dabf4a620eba"
+blob = "77b04ee8c305b94dd5f326eea9bcb045a90994e3"
 rust = ["rust/crates/orrery-core/src/expr/mod.rs"]
 
 [[source]]
@@ -306,7 +312,7 @@ rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
 [[source]]
 ts = "packages/core/src/template/index.ts"
 state = "ported"
-blob = "e1ecd881846fa23a2569006ca2b3e0981f1a631f"
+blob = "eea2bb4eb44caace4e4176d1c6f7e19b1a3f36ca"
 rust = ["rust/crates/orrery-core/src/template/mod.rs"]
 
 [[source]]
@@ -324,7 +330,7 @@ rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 [[source]]
 ts = "packages/core/src/template/render.ts"
 state = "ported"
-blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
+blob = "d57d93bca518f896d46b34b784bf282df2738bd2"
 rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
@@ -402,7 +408,7 @@ rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
 state = "ported"
-blob = "24359995a1f8df3bde9a0b0fc82d633c0b4a6f29"
+blob = "7a14fa92040c1926eb5b4d7e2d368c653f600b55"
 rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
@@ -440,6 +446,13 @@ ts = "packages/core/src/workflow/vars.ts"
 state = "ported"
 blob = "079f0abcb385fdf3b4aeb635e714df106d03b88d"
 rust = ["rust/crates/orrery-core/src/workflow/vars.rs"]
+
+[[source]]
+ts = "packages/core/src/workflow/work-item.ts"
+state = "ported"
+blob = "7fb07db2e6f12e22e265f43237dc12256e102b27"
+rust = ["rust/crates/orrery-run/src/run_context.rs"]
+note = "the check of the launch var workItem, moved out of run-context.ts for the evals to share"
 
 [[source]]
 ts = "packages/daemon/src/plan-model.ts"
@@ -541,6 +554,12 @@ note = "The daemon never reaches evals (unreached.txt)."
 ts = "packages/core/test/evals-judge-2468.test.ts"
 state = "not-needed"
 blob = "c0512fd8770405b38f2c4463473760d5c140f6ce"
+note = "The daemon never reaches evals (unreached.txt)."
+
+[[test]]
+ts = "packages/core/test/evals-prompt-2472.test.ts"
+state = "not-needed"
+blob = "970e8c3c7a9dd9dfd11db952403a84e7e78140d5"
 note = "The daemon never reaches evals (unreached.txt)."
 
 [[test]]

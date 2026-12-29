@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 48531 of 296938 lines.
+# 48873 of 297325 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -130,7 +130,7 @@ packages/cli/src/commands/coordinator.ts  (all 657 lines)
 packages/cli/src/commands/dashboard.ts  (all 391 lines)
 packages/cli/src/commands/devices.ts  (all 239 lines)
 packages/cli/src/commands/diagnostics.ts  (all 67 lines)
-packages/cli/src/commands/eval.ts  (all 409 lines)
+packages/cli/src/commands/eval.ts  (all 408 lines)
 packages/cli/src/commands/hooks-client.ts  (all 308 lines)
 packages/cli/src/commands/hooks.ts  (all 731 lines)
 packages/cli/src/commands/index.ts
@@ -206,10 +206,11 @@ packages/core/src/evals/judge.ts  (all 300 lines)
 packages/core/src/evals/load.ts  (all 118 lines)
 packages/core/src/evals/pattern.ts  (all 126 lines)
 packages/core/src/evals/plan.ts  (all 39 lines)
+packages/core/src/evals/prompt.ts  (all 296 lines)
 packages/core/src/evals/reduce.ts  (all 226 lines)
 packages/core/src/evals/report.ts  (all 390 lines)
 packages/core/src/evals/statistics.ts  (all 158 lines)
-packages/core/src/evals/validate.ts  (all 242 lines)
+packages/core/src/evals/validate.ts  (all 273 lines)
 packages/core/src/evals/verdict.ts  (all 39 lines)
 packages/core/src/events/owned-fs.ts  (all 94 lines)
 packages/core/src/events/reduce.ts
@@ -386,7 +387,7 @@ packages/daemon/src/triggers/trigger-principal.ts
 packages/engine/src/deferred-human-delivery.ts  (all 116 lines)
 packages/engine/src/disposable-file-read.ts  (all 309 lines)
 packages/engine/src/disposable-memory-read.ts  (all 322 lines)
-packages/engine/src/evals/experiment.ts  (all 348 lines)
+packages/engine/src/evals/experiment.ts  (all 364 lines)
 packages/engine/src/evals/grading.ts  (all 131 lines)
 packages/engine/src/evals/runner.ts  (all 284 lines)
 packages/engine/src/evals/trial-runs.ts  (all 351 lines)

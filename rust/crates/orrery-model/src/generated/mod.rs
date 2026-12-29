@@ -8,6 +8,7 @@ pub mod evals_judge;
 pub mod evals_load;
 pub mod evals_pattern;
 pub mod evals_plan;
+pub mod evals_prompt;
 pub mod evals_reduce;
 pub mod events_events;
 pub mod events_hook_ran;
@@ -81,6 +82,7 @@ pub mod plan_signals;
 pub mod release_assets;
 pub mod template_deliverables;
 pub mod template_registry;
+pub mod template_render;
 pub mod trackers_import;
 #[cfg(test)]
 mod typed;
@@ -111,6 +113,7 @@ pub use coordinator_reduce::{EMPTY_COORDINATOR_STATE, EmptyCoordinatorState};
 pub use evals_judge::{EVAL_JUDGE_LIMITS, EvalJudgeLimits};
 pub use evals_load::{EVAL_SUITE_BYTES, EVAL_SUITE_PATTERNS};
 pub use evals_pattern::{EVAL_PATTERN_LIMITS, EvalPatternLimits};
+pub use evals_prompt::EVAL_PROMPT_RESULT;
 pub use evals_reduce::EXPERIMENT_REFUSALS;
 pub use events_events::{
     AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess,
@@ -666,6 +669,7 @@ pub use plan_schedule::{IN_PROGRESS_REMAINING, LATER_PHASE_LEAD, STAGE_EDGE_LAG}
 pub use release_assets::RELEASE_PLACEHOLDER;
 pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
 pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
+pub use template_render::{TEMPLATE_AUTHORING_BOUNDS, TemplateAuthoringBounds};
 pub use trackers_import::{TRACKER_MAPPING_SCHEMA, TrackerMapping, TrackerMappingPresence};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
