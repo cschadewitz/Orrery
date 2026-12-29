@@ -5,13 +5,14 @@
  * What it can do: `{ ask: toolCall, options? }` asks for permission, `{ read | write: path, … }` has the
  * daemon do the file work, `{ deliver: name, base64 }` writes the file of that name that the prompt asks for,
  * `{ call: method, params }` sends anything else, `{ together: [action, …] }` does several, each without waiting for
- * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes. The answers are in
- * `did/<name>.json` of the directory it works in.
+ * the one before, and `{ wait: file }` waits until the scenario takes away the file that it makes. With `leaves` it then
+ * leaves open what it asks: it `withdraws` that, `ends` its turn or `exits`. `{ told: file }` makes the file and waits
+ * until its turn is cancelled. The answers are in `did/<name>.json` of the directory it works in.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
-import { letGo, together, wroteDown } from "./asking.mjs";
+import { cancelled, letGo, together, wroteDown } from "./asking.mjs";
 
 const plays = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -35,10 +36,24 @@ const always = [
   { optionId: "never", name: "Always reject", kind: "reject_always" },
 ];
 
-async function act(action, index, prompt) {
+const leave = {
+  withdraws() {
+    for (const requestId of waiting.keys()) send({ method: "$/cancel_request", params: { requestId } });
+  },
+  ends: (turn) => turn.end(),
+  exits: () => process.exit(3),
+};
+const stop = cancelled();
+
+async function act(action, index, prompt, turn) {
   const { ask, options, read, write, deliver, base64, call, params, wait, together: several, ...more } = action;
-  if (wait) return letGo(wait);
-  if (several) return together(several, (one, i) => act(one, `${index}-${i}`, prompt));
+  if (wait) {
+    const waited = await letGo(wait);
+    leave[action.leaves]?.(turn);
+    return waited;
+  }
+  if (action.told) return stop.told(action.told);
+  if (several) return together(several, (one, i) => act(one, `${index}-${i}`, prompt, turn));
   if (deliver) {
     const file = prompt.split(/[\s`]/).find((word) => word !== deliver && basename(word) === deliver);
     mkdirSync(dirname(file), { recursive: true });
@@ -61,14 +76,24 @@ let cwd;
 async function play(id, prompt) {
   const name = /play (\S+)/.exec(prompt)[1];
   const did = [];
-  for (const [index, action] of plays[name].entries()) did.push({ action, answer: await act(action, index, prompt) });
+  let over = false;
+  const end = () => {
+    over = true;
+    send({ id, result: { stopReason: "end_turn" } });
+  };
+  for (const [index, action] of plays[name].entries())
+    did.push({ action, answer: await act(action, index, prompt, { end }) });
+  if (over) return;
   await wroteDown(cwd, name, did);
-  send({ id, result: { stopReason: "end_turn" } });
+  end();
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params, result, error } = JSON.parse(line);
-  if (!method) return waiting.get(id)?.(error ? { error } : { result });
+  if (!method) {
+    waiting.get(id)?.(error ? { error } : { result });
+    return waiting.delete(id);
+  }
   switch (method) {
     case "initialize":
       return send({
@@ -80,6 +105,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return send({ id, result: { sessionId } });
     case "session/prompt":
       return play(id, params.prompt.map(({ text }) => text ?? "").join("\n"));
+    case "session/cancel":
+      return stop.now();
     default:
       if (id !== undefined) send({ id, error: { code: -32601, message: "no such method" } });
   }
