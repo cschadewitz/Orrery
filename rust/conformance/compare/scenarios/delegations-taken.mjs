@@ -79,6 +79,8 @@ async function taking({ start, record, near, seeds, busy }) {
   const works = await admit("give-works");
   const runId = await ends.working(works);
   await daemon.stop("SIGKILL");
+  // The other end looks every second: a daemon that is back sooner was never away for it.
+  await wait(1_500);
   await serve();
   await wait(2_500);
   await daemon.call("runs.recovery", { runId });
