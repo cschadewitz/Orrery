@@ -261,4 +261,16 @@ export default { name: "adds-review", register(api) {
     expect(await table("")).not.toHaveProperty("eval");
     await expect(run(["list"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
+
+  it("says what a case leaves out of the prompt template it tests", async () => {
+    const config = await readFile(join(dir, "orrery.config.yaml"), "utf8");
+    await put("orrery.config.yaml", config.replace("templates: []", "templates: [prompt.md]"));
+    await put("prompt.md", "---\nid: ask\nproduces: review\n---\nReview {{ vars.diff }}\n");
+    const s = SUITE.replace("target: { workflow: review }", "target: { template: ask, agent: { role: reviewer } }");
+    await put("evals/finds-bugs.yaml", s.replace("{ id: one }", "{ id: one, vars: { diff: x } }"));
+    const { code, text } = await run(["validate"]);
+    expect(code).toBe(1);
+    expect(text).toContain('cases.1.vars.diff: is missing, and the prompt template "ask" reads it');
+    expect(text).not.toContain("cases.0");
+  });
 });

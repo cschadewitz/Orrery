@@ -379,6 +379,12 @@ export class DirectAdmissionService {
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
     )
       throw unavailable();
+    // The limit is in the run's private record (#2443): a run without the one it was admitted with is not it.
+    if (
+      material.command.turnLimit !== undefined &&
+      (await stores.execution.getInputs(binding.runId))?.turnLimit?.max !== material.command.turnLimit.max
+    )
+      throw unavailable();
     return true;
   }
   private async admit(

@@ -104,9 +104,11 @@ const notice = (): string | null => document.querySelector(".orrery-viewframe__n
 /** What a refused change said, on the view it was about. */
 const refusal = (): string | null => document.querySelector(".orrery-views__refusal")?.textContent ?? null;
 const meta = (): string => document.querySelector(".orrery-viewframe__meta")?.textContent ?? "";
-const action = (name: string): HTMLElement => screen.getByRole("button", { name });
-const queryAction = (name: string): HTMLElement | null => screen.queryByRole("button", { name });
-async function choose(menu: string, item: RegExp): Promise<void> {
+/** The Revisions menu, named by the revision on screen, as its button reads. */
+const REVISIONS = /^Revision \d+, choose a revision$/;
+const action = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
+const queryAction = (name: string | RegExp): HTMLElement | null => screen.queryByRole("button", { name });
+async function choose(menu: string | RegExp, item: RegExp): Promise<void> {
   fireEvent.click(await screen.findByRole("button", { name: menu }));
   fireEvent.click(await screen.findByRole("menuitem", { name: item }));
 }
@@ -258,7 +260,7 @@ describe("revisions", () => {
     mount();
     await openViews();
     await frame("Active work");
-    fireEvent.click(action("Revisions"));
+    fireEvent.click(action(REVISIONS));
     const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
     expect(items[0]).toMatch(/^Revision 2 from the coordinator, /);
     expect(items[1]).toMatch(/^Revision 1 from the coordinator, .*current$/i);
@@ -283,7 +285,7 @@ describe("revisions", () => {
     await waitFor(() => expect(meta()).toContain("revision 1"));
     expect(writes()).toEqual([]);
 
-    await choose("Revisions", /Revision 2/);
+    await choose(REVISIONS, /Revision 2/);
     const use = await screen.findByRole("button", { name: "Use this revision" });
     use.focus();
     fireEvent.click(use);
@@ -303,12 +305,12 @@ describe("revisions", () => {
     mount({ seed });
     await openViews();
     await frame("Active work");
-    await choose("Revisions", /Revision 1/);
+    await choose(REVISIONS, /Revision 1/);
     await waitFor(() =>
       expect(notice()).toBe("Earlier revision 1 from the coordinator. You see revision 2 until you use this one."),
     );
     /* Choosing the current one again ends the preview. */
-    await choose("Revisions", /Revision 2/);
+    await choose(REVISIONS, /Revision 2/);
     await waitFor(() => expect(notice()).toBeNull());
     await waitFor(() => expect(queryAction("Use this revision")).toBeNull());
     expect(writes()).toEqual([]);
@@ -644,11 +646,11 @@ describe("what the daemon offers, and when it is away", () => {
     mount({ methods: [...UI_READ_METHODS] });
     await openViews();
     await frame("Active work");
-    expect(action("Revisions")).toBeTruthy();
+    expect(action(REVISIONS)).toBeTruthy();
     for (const name of ["Unpin", "Pin", "Keep", "Use this revision", "More actions for this view"]) {
       expect(queryAction(name), name).toBeNull();
     }
-    await choose("Revisions", /Revision 2/);
+    await choose(REVISIONS, /Revision 2/);
     await waitFor(() => expect(notice()).toContain("Proposed revision 2"));
     expect(queryAction("Use this revision")).toBeNull();
   });

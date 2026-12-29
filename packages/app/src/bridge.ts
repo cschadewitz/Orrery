@@ -183,6 +183,18 @@ export type ProtectedStorageReason = "keyring-locked" | "no-keyring" | "unavaila
 export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed";
 
 /**
+ * The app-local code for a guided launch refused before it was retained or sent (#2595): the
+ * message says why, and the draft can be changed and launched again. `details.held` names the
+ * earlier start of the workflow that stands in the way, when that is the reason.
+ */
+export const LAUNCH_NOT_SENT_CODE = "LAUNCH_NOT_SENT";
+/** `start` came from the command palette (`admissionIntents`), `launch` from Launch work (`guidedLaunch`). */
+export interface HeldLaunch {
+  id: string;
+  kind: "start" | "launch";
+}
+
+/**
  * Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's
  * job, so a screen that does not page says nothing about paging.
  */
