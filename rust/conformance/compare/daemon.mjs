@@ -398,6 +398,15 @@ function connect(options) {
       sent.end(body);
     });
 
+  const told = new Set();
+  /** A daemon writes that a run parks or ends a moment before it lets it go: what is asked in between is refused. */
+  const calm = async () => {
+    for (const runId of await letGo(workspace)) {
+      if (!told.has(runId)) console.log(`  still held although it rests: ${runId}`);
+      told.add(runId);
+    }
+  };
+
   const authorization = { authorization: `Bearer ${token}` };
   let id = 0;
   const daemon = {
@@ -431,6 +440,7 @@ function connect(options) {
       // How often a client polled must not show in the ids of what it asked next.
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      if (!quiet) await calm();
       if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
       // Project memory lists its notes by the millisecond they were made in, and those of the same one by random ids.
       if (method.startsWith("memory.")) await new Promise((resolve) => setTimeout(resolve, 2));
@@ -461,6 +471,7 @@ function connect(options) {
         const answer = await daemon.call(method, params, { quiet: true });
         const over = Date.now() > end;
         if (over || (answer.ok && done(answer.result))) {
+          await calm();
           // The number of a run's last event is read before its state and before its events: the answer that first
           // says it has ended, or that first has the event waited for, may be one short.
           const ended = !over && ENDED.has(answer.result.run?.status);

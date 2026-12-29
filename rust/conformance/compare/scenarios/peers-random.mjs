@@ -8,7 +8,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { seeded } from "../../../tools/vectors/run.mjs";
 import { everyFeature } from "../features.mjs";
+import { letGo } from "../stores.mjs";
 import { tellAgents, toldAgent } from "../told.mjs";
+import { rest } from "./runs-nodes.mjs";
 
 export const about = "made-up conversations between four agents and a person";
 export const env = everyFeature;
@@ -304,6 +306,8 @@ async function conversation(daemon, agents, seed) {
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
     working.delete(name);
+    // An answer to a branch is refused when the branch ends after the parent has parked and while others still work.
+    await (name === LAST ? rest(daemon, runId) : letGo(daemon.workspace));
   }
 
   const asked = ({ inputs }) => inputs.length === NAMES.length - 1;
