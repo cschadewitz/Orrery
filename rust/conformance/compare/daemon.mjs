@@ -411,6 +411,8 @@ function connect(options) {
 
   const authorization = { authorization: `Bearer ${token}` };
   let id = 0;
+  /** The number of the last event of each run that this daemon has told. */
+  const lastTold = new Map();
   const daemon = {
     impl,
     pid: child.pid,
@@ -451,6 +453,13 @@ function connect(options) {
         await new Promise((resolve) => setTimeout(resolve, 200));
         answer = await ask();
       }
+      // An event stands in the log, and is told, a moment before the daemon counts it.
+      const last = () => answer.body?.result?.lastSeq;
+      for (let again = 0; again < 20 && last() < lastTold.get(params?.runId); again++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        answer = await ask();
+      }
+      if (params?.runId && last() !== undefined) lastTold.set(params.runId, last());
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));
