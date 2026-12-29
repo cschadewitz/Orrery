@@ -262,14 +262,12 @@ function backToTheTurn(before, event) {
 }
 
 /**
- * How many notes about its runs a daemon lost, which it does not wait for:
- * - Of a run that was cancelled with its agent's question open, that the step went back to the agent's turn. The run
- *   may end before the note is written.
- * - Of a run that stood still because whoever began it may no longer go on with it, the last thing its agent was
- *   allowed or refused. The daemon says in its log that it could not write that.
- * It takes a disk or a machine that stands still at that moment.
+ * How many notes a daemon lost in this play because its disk stood still for long enough: neither daemon waits for
+ * these. A run that is cancelled with its agent's question open notes that the step went back to the agent's turn,
+ * and one that lost it ends without. A run that stops where it stands, such as one whose starter may no longer have
+ * it run, writes nothing from then on. A decision made just before may come too late: the daemon's own log says so.
  */
-export function notesLost({ transcript, files }) {
+export function notesLost({ files, transcript }) {
   const lost = (events) => {
     if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
     const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
@@ -277,10 +275,10 @@ export function notesLost({ transcript, files }) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
-  const cancelled = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
-  const said = transcript.flatMap(({ value }) => (Array.isArray(value?.stderr) ? value.stderr : []));
-  const refused = said.filter((one) => (one.line ?? one).endsWith?.("WARN  permission audit append failed"));
-  return cancelled.length + refused.length;
+  const late = ({ line, fields }) =>
+    line?.endsWith("WARN  permission audit append failed") && fields?.error?.code === "RUN_STATE";
+  const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
+  return logs.length + transcript.flatMap(({ value }) => value?.stderr ?? []).filter(late).length;
 }
 
 /**

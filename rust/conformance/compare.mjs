@@ -261,7 +261,7 @@ async function compared(name) {
     const [ours, theirs] = [right, left].map(notesLost);
     if (ours === theirs) break;
     const which = ours < theirs ? "the first daemon" : "the second";
-    console.log(`once more ${name}, for ${which} alone lost a note about a run that was ending`);
+    console.log(`once more ${name}, for ${which} alone lost a note of a run that stopped, on a slow disk`);
     if (ours < theirs) left = await measure();
     else right = await play(scenario, other);
     ({ differences, reordered } = judged());
