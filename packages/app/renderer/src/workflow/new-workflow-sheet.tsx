@@ -12,14 +12,20 @@
  * "Start from" also offers the standard workflows, each sent with the prompt templates it uses.
  * The sheet says which agent roles a starter asks for, and after creating it says which of its
  * templates were already in the workspace and are kept rather than replaced.
+ *
+ * **Save as workflow (#2446).** Given `run`, a one-off run, the sheet starts from the graph that run
+ * recorded and nothing else, so it says so instead of offering a choice. Its `destination` is the
+ * connection `target` was offered on: both writes name it, and the main process refuses them on any
+ * other. While that is not the connection now, Create is held back and the sheet says why.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orrery/protocol";
 import type { WorkflowStarter } from "../../../src/workflow-starters.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
+import { useUpdateDraft } from "../update-drafts.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
-import { deriveWorkflowId, registerWorkflowFolder, workflowIdProblem } from "./new-workflow.js";
+import { deriveWorkflowId, nameFromTask, registerWorkflowFolder, workflowIdProblem } from "./new-workflow.js";
 
 /** A registered workflow that can be copied. */
 export interface CopyableWorkflow {
@@ -34,6 +40,10 @@ export interface NewWorkflowSheetProps {
   copyable: readonly CopyableWorkflow[];
   /** Duplicate: start as a copy of this workflow. */
   from?: string | undefined;
+  /** Save as workflow: start from this one-off run's graph, named for its task until changed. */
+  run?: { id: string; task: string } | undefined;
+  /** The connection the offer in `target` was read on, and why nothing can be created there now. */
+  destination?: { expected: string; blocked?: string | undefined } | undefined;
   /** The standard workflows (#1377), when this app ships them and the daemon takes them. */
   starters?: readonly WorkflowStarter[] | undefined;
   onCreated: (workflowId: string) => void;
@@ -47,14 +57,18 @@ export function NewWorkflowSheet({
   taken,
   copyable,
   from,
+  run,
+  destination,
   starters = [],
   onCreated,
   onClose,
 }: NewWorkflowSheetProps): JSX.Element {
   const announce = useAnnounce();
   const original = copyable.find((workflow) => workflow.id === from);
-  const [name, setName] = useState(original ? `${original.name} copy` : "");
-  const [id, setId] = useState(original ? deriveWorkflowId(`${original.id} copy`) : "");
+  const [name, setName] = useState(original ? `${original.name} copy` : run ? nameFromTask(run.task) : "");
+  const [id, setId] = useState(
+    original ? deriveWorkflowId(`${original.id} copy`) : run ? deriveWorkflowId(nameFromTask(run.task)) : "",
+  );
   const [idEdited, setIdEdited] = useState(false);
   const [source, setSource] = useState(original ? `workflow:${original.id}` : BLANK);
   /** A starter's templates that were already in the workspace, once created: said before the editor opens. */
@@ -76,6 +90,8 @@ export function NewWorkflowSheet({
     },
     hasUnsentDraft: () => name.trim() !== "",
   });
+  // Another daemon in front asks before this sheet and what was typed go away (`ConnectionBoundary`).
+  useUpdateDraft(busy || name.trim() !== "");
   useEffect(() => {
     live.current = true;
     const previous = document.activeElement;
@@ -92,15 +108,19 @@ export function NewWorkflowSheet({
   const path = `${folder}${id || "<id>"}.yaml`;
   const registering = !target.covered && target.pattern !== undefined && addFolder;
 
+  const blocked = destination?.blocked;
   const create = async () => {
     setTouched(true);
+    if (blocked !== undefined) return;
+    // Both writes go to the connection of this press, whatever the app is on by the second.
+    const expected: [connection?: string] = destination ? [destination.expected] : [];
     if (busy || idProblem !== undefined || nameProblem !== undefined) return;
     const bridge = window.orrery.workflowDrafts;
     if (!bridge) return;
     setBusy(true);
     setError(undefined);
     if (registering) {
-      const registered = await registerWorkflowFolder(target.pattern!);
+      const registered = await registerWorkflowFolder(target.pattern!, "workflows", ...expected);
       if (!live.current) return;
       if (!registered.ok) {
         setBusy(false);
@@ -110,16 +130,23 @@ export function NewWorkflowSheet({
       announce(registered.message);
     }
     const starter = starters.find((candidate) => `starter:${candidate.id}` === source);
-    const start: WorkflowCreateSource = starter
-      ? { kind: "starter", starterId: starter.id, text: starter.text, templates: [...starter.templates] }
-      : source.startsWith("workflow:")
-        ? { kind: "workflow", workflowId: source.slice("workflow:".length) }
-        : { kind: "blank" };
-    const result = await bridge.call("workflowDrafts.create", { workflowId: id, name: name.trim(), from: start });
+    const start: WorkflowCreateSource = run
+      ? { kind: "run", runId: run.id }
+      : starter
+        ? { kind: "starter", starterId: starter.id, text: starter.text, templates: [...starter.templates] }
+        : source.startsWith("workflow:")
+          ? { kind: "workflow", workflowId: source.slice("workflow:".length) }
+          : { kind: "blank" };
+    const result = await bridge.call(
+      "workflowDrafts.create",
+      { workflowId: id, name: name.trim(), from: start },
+      ...expected,
+    );
     if (!live.current) return;
     setBusy(false);
     if (!result.ok) {
-      setError(result.error.message || result.error.code);
+      const why = result.error.message || result.error.code;
+      setError(registering ? `The folder was added to the configuration, but no draft was created: ${why}` : why);
       return;
     }
     announce(`Created a draft of ${name.trim()}.`);
@@ -160,6 +187,7 @@ export function NewWorkflowSheet({
       </div>
     );
 
+  const title = run ? "Save as workflow" : "New workflow";
   return (
     <div className="orrery-dialog-layer">
       <form
@@ -173,7 +201,7 @@ export function NewWorkflowSheet({
         }}
       >
         <h2 id="new-workflow-title" className={`orrery-dialog__title ${textClass("title")}`}>
-          New workflow
+          {title}
         </h2>
         <ConfigField label="Name" path="name" {...(touched && nameProblem ? { error: nameProblem } : {})}>
           {(control) => (
@@ -210,29 +238,35 @@ export function NewWorkflowSheet({
             />
           )}
         </ConfigField>
-        <ConfigField label="Start from" path="from">
-          {(control) => (
-            <select
-              {...control}
-              className={`orrery-input ${textClass("body")}`}
-              value={source}
-              disabled={busy}
-              onChange={(event) => setSource(event.target.value)}
-            >
-              <option value={BLANK}>Blank: start, one agent step, end</option>
-              {starters.map((starter) => (
-                <option key={`starter:${starter.id}`} value={`starter:${starter.id}`}>
-                  {`Starter: ${starter.name} (${starter.id})`}
-                </option>
-              ))}
-              {copyable.map((workflow) => (
-                <option key={`workflow:${workflow.id}`} value={`workflow:${workflow.id}`}>
-                  {`A copy of ${workflow.name} (${workflow.id})`}
-                </option>
-              ))}
-            </select>
-          )}
-        </ConfigField>
+        {run ? (
+          <Text style="caption" as="p">
+            Starts from the graph this one-off run recorded. The run itself does not change.
+          </Text>
+        ) : (
+          <ConfigField label="Start from" path="from">
+            {(control) => (
+              <select
+                {...control}
+                className={`orrery-input ${textClass("body")}`}
+                value={source}
+                disabled={busy}
+                onChange={(event) => setSource(event.target.value)}
+              >
+                <option value={BLANK}>Blank: start, one agent step, end</option>
+                {starters.map((starter) => (
+                  <option key={`starter:${starter.id}`} value={`starter:${starter.id}`}>
+                    {`Starter: ${starter.name} (${starter.id})`}
+                  </option>
+                ))}
+                {copyable.map((workflow) => (
+                  <option key={`workflow:${workflow.id}`} value={`workflow:${workflow.id}`}>
+                    {`A copy of ${workflow.name} (${workflow.id})`}
+                  </option>
+                ))}
+              </select>
+            )}
+          </ConfigField>
+        )}
         {chosenStarter && (
           <div className="orrery-newwf__starter">
             <Text style="caption" as="p">
@@ -276,11 +310,21 @@ export function NewWorkflowSheet({
             {error}
           </Text>
         )}
+        {blocked !== undefined && !busy && (
+          <Text style="caption" as="p" role="status">
+            {blocked}
+          </Text>
+        )}
         <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Creating the draft">
             Cancel
           </Button>
-          <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the draft">
+          <Button
+            type="submit"
+            tone="primary"
+            disabled={busy || blocked !== undefined}
+            disabledReason={busy ? "Creating the draft" : (blocked ?? "")}
+          >
             {busy ? "Creating…" : "Create draft"}
           </Button>
         </div>
