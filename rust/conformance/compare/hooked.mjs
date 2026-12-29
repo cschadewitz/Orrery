@@ -194,14 +194,13 @@ export async function runToItsEnd({ call, record }, workflowId, { log = true, ke
       continue;
     }
     record("a question", open);
-    // What the agent said before it asked reaches the log on another way, and may be behind.
-    if (open.live) {
-      let [at, seen] = [Date.now(), undefined];
-      while (Date.now() - at < 250) {
-        const { lastSeq } = await quiet("runs.get");
-        if (lastSeq !== seen) [at, seen] = [Date.now(), lastSeq];
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+    // What the agent said before it asked reaches the log on another way, and may be behind. And the number of a
+    // run's last event is read before its state: the answer that first says it waits may be one short.
+    let [at, seen] = [Date.now(), undefined];
+    while (Date.now() - at < 250) {
+      const { lastSeq } = await quiet("runs.get");
+      if (lastSeq !== seen) [at, seen] = [Date.now(), lastSeq];
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     // A run that waits for a person has a boundary to go on from, and the first to ask makes the key of it.
     if (!open.live) await call("runs.get", { runId });

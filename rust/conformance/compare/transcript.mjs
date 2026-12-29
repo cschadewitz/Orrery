@@ -325,12 +325,19 @@ function compareSteps(comparison, left, right) {
   }
 }
 
+/** The process whose mark of a writer to the store `file` is, or 0. */
+const writerOf = ({ step }) => Number(/\.store-writers\/(\d+)\./.exec(step)?.[1] ?? 0);
+/** Marks of writers last, and those in the order in which their processes were started. */
+const marksLast = (files) => files.toSorted((a, b) => writerOf(a) - writerOf(b));
+
 /**
  * Compare the files two daemons left. Those that were there `before` go by name. A new one often has
  * a random name: its twin is the file whose name the transcripts already paired with it or, failing
- * that, one of the same kind of name with the same content.
+ * that, one of the same kind of name with the same content. The mark that a killed daemon leaves says nothing but its
+ * process id, so it comes after the leases, which show whose twin that process is.
  */
-function compareFiles(comparison, left, right, before) {
+function compareFiles(comparison, ofLeft, ofRight, before) {
+  const [left, right] = [marksLast(ofLeft), marksLast(ofRight)];
   const unpaired = new Map(right.map((file) => [file.step, file]));
   const missing = [];
   const hashes = new Map([...left, ...right].map((file) => [file, hashesOf(file)]));

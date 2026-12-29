@@ -394,7 +394,7 @@ async fn serve_app(
         }
     };
     // Before the last lines: who waits for them may tell this daemon to stop at once.
-    let signals = StopSignals::listen();
+    let signals = StopSignals::listen(context.launch.ends_with.is_some());
     announce_work(context, loaded, &models, auth_dir.as_ref());
     if update.is_closed() {
         let target = json!({
@@ -554,7 +554,7 @@ fn announce_work(context: &Context, loaded: &LoadedConfig, models: &Models, auth
 
 /// Until a signal, or the end of the program this one ends with.
 async fn stopped(signals: Result<StopSignals>, launcher: Option<&LauncherWatch>) -> Result<()> {
-    let mut signals = signals?;
+    let signals = signals?;
     let launcher_gone = Rc::new(Notify::new());
     if let Some(launcher) = launcher {
         let gone = launcher_gone.clone();

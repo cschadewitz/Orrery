@@ -129,7 +129,7 @@ impl Daemon {
         self.call("hello", token, params)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub fn pid(&self) -> rustix::process::Pid {
         rustix::process::Pid::from_child(&self.child)
     }

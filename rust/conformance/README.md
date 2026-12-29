@@ -25,7 +25,8 @@ not root: `packages/app/test/native-linux/README.md` has the rest, and `ORRERY_N
 unpacked and not installed. If that account did not install `node_modules`, set
 `pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again, and let it write to `test-results`.
 `visual-sweep.spec.ts`, every screen of that app, also wants the demo's data (`node tools/demo-seed/build.mjs`) and a
-folder for its pictures (`SWEEP_OUT`). `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+folder for its pictures (`SWEEP_OUT`). The suite of the app for macOS (`needs = "the installed Mac app"`) wants it in
+Applications, built the same way: `packages/app/test/native-mac/README.md`. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the

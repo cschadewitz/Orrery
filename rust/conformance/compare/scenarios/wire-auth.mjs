@@ -8,6 +8,7 @@ import { request as plain } from "node:http";
 import { request as secure } from "node:https";
 import { join } from "node:path";
 import { CredentialStore } from "../../../../packages/daemon/dist/auth/credentials.js";
+import { saidTooEarly } from "../coordinating.mjs";
 import { replaced } from "../workspace.mjs";
 import { prepare as gated } from "./work.mjs";
 
@@ -103,10 +104,15 @@ export function auditOf(daemon) {
       if (found.at(-1)?.includes(mark) || Date.now() > end) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    const tooEarly = ({ operation, outcome, target }) => {
+      const at = operation === "coordinator.send" && outcome === "failed" ? saidTooEarly.indexOf(target?.threadId) : -1;
+      return at >= 0 && saidTooEarly.splice(at, 1).length > 0;
+    };
     // A credential's id is known to be one by its key, so that key comes first.
-    const added = found.slice(seen, -1).map((line) => {
+    const added = found.slice(seen, -1).flatMap((line) => {
       const said = parsed(line);
-      return said.actor?.credential ? { credentialId: said.actor.credential, ...said } : said;
+      if (tooEarly(said)) return [];
+      return [said.actor?.credential ? { credentialId: said.actor.credential, ...said } : said];
     });
     const counts = {};
     for (const { event, reason, code, remote } of counted ? added : []) {

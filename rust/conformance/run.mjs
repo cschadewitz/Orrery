@@ -177,7 +177,9 @@ async function vitest(suites, env, work) {
 async function playwright(suite, env, work) {
   const report = join(work, `playwright-${basename(suite.file)}.json`);
   const args = ["exec", "playwright", "test", "--config", "rust/conformance/playwright.config.mjs"];
-  args.push(suite.file, `--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
+  // With a folder for it, also a page with the pictures that a suite attaches: nobody can look at GitHub's Mac.
+  const reporters = process.env.PLAYWRIGHT_HTML_OUTPUT_DIR ? "list,json,html" : "list,json";
+  args.push(suite.file, `--project=${suite.project}`, "--trace", "off", `--reporter=${reporters}`);
   const own = { ...env, ORRERY_CONFORMANCE_SUITE: suite.file, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   if (process.platform === "linux" && !process.env.DISPLAY)
     await exits("xvfb-run", ["-a", "--server-args=-screen 0 1600x1200x24", "pnpm", ...args], own);
@@ -234,11 +236,14 @@ const installedApp = () =>
   process.platform === "linux" &&
   process.getuid() !== 0 &&
   existsSync(process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop");
+/** The app for macOS, installed. */
+const installedMacApp = () =>
+  process.platform === "darwin" && existsSync(process.env.ORRERY_NATIVE_APP ?? "/Applications/Orrery.app");
 /** What a suite can need that some machines have, each with whether this one does. Asked once. */
 const HAVE = {
   docker: () => spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0,
   "the installed app": installedApp,
-  "the installed Mac app": () => process.platform === "darwin" && existsSync("/Applications/Orrery.app"),
+  "the installed Mac app": installedMacApp,
   "the installed app and a newer package": () =>
     installedApp() && Boolean(process.env.ORRERY_NATIVE_CURRENT_DEB && process.env.ORRERY_NATIVE_NEXT_DEB),
   "the installed app, SWEEP_OUT and the demo seed": () =>
@@ -360,7 +365,8 @@ async function run() {
       waits = [...new Set(noted.map(({ message }) => unported(message)).filter(Boolean))].sort();
       for (const { message, place } of noted)
         if (!unported(message)) result.failures.push(`the daemon panicked at ${place}: ${message}`);
-      if (started.rust === 0 && (!starting || starting.has(suite.file)))
+      // What the app starts is noted only as the Rust daemon, so a suite of the app always has to have one.
+      if (started.rust === 0 && (!starting || starting.has(suite.file) || suite.how === "browser"))
         result.failures.push("it never started the Rust daemon");
       if (lead && started.node === 0) result.failures.push("it never started the TypeScript daemon beside it");
       for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);

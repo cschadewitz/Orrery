@@ -23,7 +23,8 @@
 #              The ledger's numbers are Linux's, and no other workflow runs most of these suites
 #              elsewhere. So on Windows and macOS each runs with the TypeScript daemon first: every
 #              test that passes with it must pass with the Rust one (`--beside`).
-#   desktop    the built app with its daemon, on Windows and macOS, in the same way.
+#   desktop    the built app with its daemon, on Windows and macOS, in the same way. On macOS also the packaged
+#              app, installed from its DMG as in mac-app.yml, with the Rust daemon in it.
 #
 # rust/conformance/systems.md says what runs on which system, and why the rest does not.
 #
@@ -731,3 +732,47 @@ jobs:
           chmod +x "$program"
           read -ra suites <<< "$FILES"
           node rust/conformance/run.mjs run --beside --bin "$program" "${suites[@]}"
+      # As mac-app.yml does it, and with the Rust daemon where a release that carries it would have it. After the
+      # suites above: the app that they start from the repository would find this bundle too.
+      - name: Package the Mac app and install it from its DMG
+        id: installed
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"
+          node packages/app/scripts/build-daemon.js --rust-daemon "$RUNNER_TEMP/daemon/orrery-daemon"
+          headers="$(dirname "$(dirname "$(command -v node)")")"
+          test -f "$headers/include/node/node_api.h"
+          node packages/app/scripts/diagnostics-native-package.js --arch arm64 --headers "$headers"
+          version=$(node -p 'require("./package.json").version')
+          pnpm --filter @orrery/app exec electron-builder --mac dmg --arm64 --publish never \
+            -c.extraMetadata.version="$version"
+          images=(packages/app/dist/release/Orrery-*-mac-arm64.dmg)
+          test "${#images[@]}" = 1
+          test ! -e /Applications/Orrery.app
+          mount=$(mktemp -d "$RUNNER_TEMP/orrery-dmg.XXXXXX")
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
+          ditto "$mount/Orrery.app" /Applications/Orrery.app
+          hdiutil detach "$mount"
+          test "$(lipo -archs /Applications/Orrery.app/Contents/MacOS/Orrery)" = arm64
+          cmp "$RUNNER_TEMP/daemon/orrery-daemon" /Applications/Orrery.app/Contents/Resources/daemon/orrery-daemon
+      # A step of its own: with others, a suite that the TypeScript daemon does not pass here is only left out.
+      - name: The packaged Mac app
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          node rust/conformance/run.mjs run --beside \
+            --bin /Applications/Orrery.app/Contents/Resources/daemon/orrery-daemon \
+            packages/app/test/native-mac/packaged-app.spec.ts
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/mac-native-report
+      # As in mac-app.yml: screenshots of Orrery's own window, the app's identity and how files were written.
+      - name: Upload the evidence
+        if: ${{ !cancelled() && steps.installed.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-daemon-mac-native
+          path: ${{ runner.temp }}/mac-native-report/
+          retention-days: 14
+          if-no-files-found: ignore
