@@ -48,11 +48,13 @@ export class NotRust extends Error {}
 
 /**
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
- * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet.
+ * process was still there to look at, is a matter of speed. So is when an agent that was told to end has not yet,
+ * and how far the first of the consolidations made up for at a start is, once all of them were counted.
  */
 const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
 const BESIDE = new RegExp(
-  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit`,
+  `${PROCESS_GONE.source}|hook \\S+ is not trusted |WARN {2}lifecycle observer failed|claude did not exit|` +
+    "WARN {2}memory consolidation deferred requests to a later start",
 );
 
 /**
@@ -77,6 +79,12 @@ const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 const heldByItsOwnSweep = ({ body }) =>
   body?.error?.code === "STORE_LOCK_TIMEOUT" &&
   /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
+
+/**
+ * What makes a note, a view or a coordinator's thread. Each is made in a millisecond of its own: they are listed by
+ * it, and those of the same one by their random ids.
+ */
+const LISTED = /^(memory\.(add|supersede|accept)|ui\.views\.save|coordinator\.threads\.open)$/;
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -441,9 +449,8 @@ function connect(options) {
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
       if (!quiet) await calm();
+      if (LISTED.test(method)) await new Promise((resolve) => setTimeout(resolve, 2));
       if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
-      // Project memory lists its notes by the millisecond they were made in, and those of the same one by random ids.
-      if (method.startsWith("memory.")) await new Promise((resolve) => setTimeout(resolve, 2));
       let answer = await ask();
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
         console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
