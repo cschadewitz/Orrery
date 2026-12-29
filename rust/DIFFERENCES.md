@@ -122,7 +122,7 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   file, for it is opened for appending, and fails.
 - After a Mac has slept, a timer goes on with the time it had left. In the TypeScript the sleep counts, and what
   is overdue comes at once. So a time limit or an idle session's end comes later there. What has expired is told
-  by the clock on the wall in both, and a run's lease that ran out in the meantime is found within a second.
+  by the clock on the wall in both. A run's lease is renewed within a second, or found to have run out.
 - Names sort as in English, whatever the machine's language.
 - The YAML library's warnings (an unknown tag) are not printed. Agent messages that can't be read are logged
   with their agent and run.
