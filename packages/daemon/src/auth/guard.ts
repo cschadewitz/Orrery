@@ -514,6 +514,13 @@ export class Authorizer {
                   throw authForbidden();
                 if (!workflowAllowed(current.scope, workflowId)) throw workflowNotFound(workflowId);
               },
+              runReadAuthority: async (runId) => {
+                if (!this.currentPrincipal) throw authRequired();
+                const current = this.currentPrincipal(principal);
+                if (current.id !== principal.id || current.credentialId !== principal.credentialId)
+                  throw authForbidden();
+                if (!(await this.seesRun(current, runId))) throw runNotFound(runId);
+              },
               attributeStartedRun: async (runId) => {
                 this.attributeRun(runId, principal);
                 await this.runs.ownership.flush(runId);
