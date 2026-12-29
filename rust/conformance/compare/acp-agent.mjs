@@ -453,7 +453,7 @@ const TURNS = {
     await new Promise((resolve) => (cancelled = resolve));
     return { error: { code: -32800, message: "Request cancelled" } };
   },
-  /** Works until somebody says go. The last one waits for that once it is told to stop. */
+  /** Works until somebody says go. The one that stops waits for that once it is told to, and the last does not stop. */
   async "ends-on-go"() {
     await say("Until you say go.");
     await come("go");
@@ -469,6 +469,10 @@ const TURNS = {
     await new Promise((resolve) => (cancelled = resolve));
     await come("go");
     return { result: { stopReason: "cancelled" } };
+  },
+  async "stops-never"() {
+    await say("Whatever you say.");
+    return new Promise(() => {});
   },
   /** Works for as long as it is let in its first process, and only answers in the next. */
   async "works-long"() {

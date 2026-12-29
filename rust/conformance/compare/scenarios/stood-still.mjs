@@ -3,6 +3,9 @@
  * time for longer than a turn, a cancel, a hook and a command have, while the answers of all of them come in; then for
  * longer than its leases and its sessions are good for without a sign of life. What it goes on with, and what it gives
  * up, is compared: whichever of two daemons a person has, a pause should cost the same.
+ *
+ * Where a cancelled turn ends during the pause and its grace does too, both are there at once, and which of them the
+ * TypeScript looks at first is chance. So one agent has a longer grace, and one never answers.
  */
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,7 +46,8 @@ export function prepare(workspace, home) {
   prepareAgents(workspace, [
     "ends-on-go",
     "ends-on-second",
-    { id: "stops-on-go", cancelGraceMs: LIMIT_S * 1_000 },
+    { id: "stops-on-go", cancelGraceMs: LONG_S * 1_000 },
+    { id: "stops-never", cancelGraceMs: LIMIT_S * 1_000 },
     { id: "claude", type: "acp", driver: "claude-agent-sdk", command: claude, args: undefined },
   ]);
   const programs = { slow: `cat >/dev/null; ${until(go(workspace, "go"))}; echo '{"decision":"continue"}'` };
@@ -93,11 +97,16 @@ export function session(opened) {
     const runs = {};
     for (const { id } of first(workspace, home)) runs[id] = await begin(id);
     runs.cancelled = await begin("acp-stops-on-go");
-    await Promise.all([talking(runs["a-turn"], "ends-on-go"), talking(runs.cancelled, "stops-on-go")]);
+    runs.wedged = await begin("acp-stops-never");
+    await Promise.all([
+      talking(runs["a-turn"], "ends-on-go"),
+      talking(runs.cancelled, "stops-on-go"),
+      talking(runs.wedged, "stops-never"),
+    ]);
     const { id: requestId } = await question(runs["a-question"]);
     while (web.count("slow") < 1) await wait(50);
     await wait(1_000);
-    await daemon.call("runs.cancel", { runId: runs.cancelled, reason: "Enough." });
+    for (const runId of [runs.cancelled, runs.wedged]) await daemon.call("runs.cancel", { runId, reason: "Enough." });
     await wait(300);
     await paused(LIMIT_S + 1, () => {
       writeFileSync(go(workspace, "go"), "");
