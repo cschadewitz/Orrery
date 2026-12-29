@@ -67,7 +67,17 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         params: contracts["workflowDrafts.create"].params,
         handle: (params, ctx) => {
           const s = service(ctx);
-          return s.model.create(params, s.caller);
+          const { from } = params;
+          if (from?.kind !== "run") return s.model.create(params, s.caller);
+          const reads = ctx.reads;
+          if (!reads) throw new OrreryError("NOT_SUPPORTED", "this daemon serves no runs to save a workflow from");
+          // A copy of what a run did, so the caller must be able to read that run, at each check of
+          // its authority and again just before the draft is written.
+          const write = async () => {
+            await s.caller.write();
+            await ctx.runReadAuthority?.(from.runId);
+          };
+          return s.model.create(params, { ...s.caller, write }, () => reads.oneOffRunDefinition(from.runId));
         },
       },
       "workflowDrafts.apply": {
