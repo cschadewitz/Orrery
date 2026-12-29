@@ -238,6 +238,7 @@ const installedApp = () =>
 const HAVE = {
   docker: () => spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0,
   "the installed app": installedApp,
+  "the installed Mac app": () => process.platform === "darwin" && existsSync("/Applications/Orrery.app"),
   "the installed app and a newer package": () =>
     installedApp() && Boolean(process.env.ORRERY_NATIVE_CURRENT_DEB && process.env.ORRERY_NATIVE_NEXT_DEB),
   "the installed app, SWEEP_OUT and the demo seed": () =>

@@ -178,5 +178,6 @@ export async function run(daemon) {
   await again.ask("subscribe", { runId: mine.runId, since: 6, methods: ["event.appended"] });
   await again.ask("runs.get", { runId: his.runId });
   await closed("alice, by the old one", sockets.alice);
+  await closed("alice again, by the old one too", seen);
   await audit("credentials that ended");
 }

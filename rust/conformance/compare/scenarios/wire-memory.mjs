@@ -1,7 +1,6 @@
 /** Who may read, propose, accept and undo what project memory holds, and what the coordinator is told of it. */
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { wait } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { agentOf, answerOf } from "./wire-coordinator.mjs";
@@ -57,11 +56,7 @@ export async function session({ start, home, workspace }) {
     ],
   ])
     people[name] = await issue(principal, options);
-  const as = async (name, method, params = {}, more = {}) => {
-    // Entries of one millisecond are listed by their random ids.
-    if (method === "memory.add") await wait(2);
-    return daemon.call(method, params, { as: people[name].token, ...more });
-  };
+  const as = (name, method, params = {}, more = {}) => daemon.call(method, params, { as: people[name].token, ...more });
   const must = async (name, method, params = {}) => daemon.must(method, params, { as: people[name].token });
   const sockets = {};
   for (const name of ["carol", "reader", "writer", "viewer"]) {
