@@ -26,6 +26,7 @@ use crate::in_flight::InFlight;
 use crate::node_error::code_of;
 use crate::promise::Promise;
 use crate::string_decoder::StringDecoder;
+use crate::turn::next_turn;
 
 /// `NodeJS.Signals`: a signal by its name.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -534,6 +535,11 @@ impl ChildProcess {
             async move {
                 let exit = running.wait().await;
                 drop(in_flight);
+                // Node looks at its signals last: all that follows from the end of the child's output,
+                // such as an answer to its last words, comes before `exit`. The first turn takes up an
+                // end that is there by now, the second waits for what follows from it.
+                next_turn().await;
+                next_turn().await;
                 if let Some(input) = input {
                     input.close();
                 }
@@ -867,6 +873,7 @@ mod tests {
     mod unix {
         use super::*;
         use pretty_assertions::assert_eq;
+        use tokio::sync::oneshot;
 
         #[tokio::test]
         async fn reports_the_exit_and_carries_the_streams() {
@@ -939,6 +946,34 @@ mod tests {
                 assert!(StdinDestroyed::is(&error));
                 assert_eq!(error.to_string(), "Cannot call write after a stream was destroyed");
                 stdin.shutdown().await.unwrap();
+            })
+            .await;
+        }
+
+        /// An answer to the last words of a child that has gone fails as a write to a pipe that
+        /// nobody reads, however far it is from the reader to the writer.
+        #[tokio::test]
+        async fn what_follows_from_the_end_of_its_output_comes_before_its_exit() {
+            local(async {
+                for _ in 0..50 {
+                    let child = ChildProcess::spawn_shell("printf half", &SpawnOptions::default()).unwrap();
+                    let mut stdin = child.take_stdin().unwrap();
+                    let (ended, end) = oneshot::channel();
+                    let (told, answer) = oneshot::channel();
+                    let output = child.take_stdout();
+                    crate::spawn(async move {
+                        read_chunks(output, |_| ()).await;
+                        ended.send(()).unwrap();
+                    });
+                    crate::spawn(async move {
+                        end.await.unwrap();
+                        told.send(()).unwrap();
+                    });
+                    answer.await.unwrap();
+                    let error = stdin.write_all(b"What?").await.unwrap_err();
+                    assert_eq!(error.raw_os_error(), Some(32), "{error}");
+                    assert_eq!(child.exited().await, ProcessExit::code(0));
+                }
             })
             .await;
         }
