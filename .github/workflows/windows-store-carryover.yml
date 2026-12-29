@@ -3,6 +3,7 @@
 # boundary and read every published entry's security descriptor back. A recording stand-in in
 # the unit tests cannot prove what Windows assigns at creation; this does
 # (packages/cli/native-probe/store-carryover-probe.ts says exactly what is checked).
+# A backup is then restored (#1797), and v0.6.0's CLI, built from its tag, opens a restored 0.6.0 store.
 # The same standard user then writes the first-run ledger's record names through the same boundary
 # (#1839; packages/app/test/windows-ledger/ledger-probe.ts).
 name: Windows store carryover (NTFS)
@@ -94,6 +95,22 @@ jobs:
           done
           node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
 
+      - name: Check out v0.6.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v0.6.0
+          path: .legacy/v0.6.0
+          persist-credentials: false
+
+      # Its own daemon bundle, which is its whole CLI in one file, as the 0.6.0 app shipped it.
+      - name: Build the v0.6.0 CLI
+        run: |
+          set -euo pipefail
+          cd .legacy/v0.6.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec tsc -b tsconfig.build.json
+          node packages/app/scripts/build-daemon.js --outfile 'C:\orrery-probe\v0.6.0\cli.mjs'
+
       # The probe and node itself go into a folder the standard user can read; it never runs
       # anything from the checkout or the elevated runner's tool cache.
       - name: Bundle the probe beside the packaged first-run boundary
@@ -101,9 +118,10 @@ jobs:
           set -euo pipefail
           node packages/app/scripts/build-store-carryover-probe.js 'C:\orrery-probe'
           node packages/app/scripts/build-first-run-ledger-probe.js 'C:\orrery-probe'
+          cp -r packages/app/test/fixtures/store-v0.6.0/store 'C:\orrery-probe\v0.6.0\store'
           cp "$(command -v node)" 'C:\orrery-probe\bin\node.exe'
 
-      - name: Carry a store forward as a standard user and check every ACL
+      - name: Carry a store forward and restore it as a standard user, and check every ACL
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -117,7 +135,7 @@ jobs:
           icacls 'C:\orrery-probe' /grant "${name}:(OI)(CI)RX" | Out-Null
           $credential = [pscredential]::new($name, $secret)
           $out = Join-Path $env:RUNNER_TEMP 'probe.out'; $err = Join-Path $env:RUNNER_TEMP 'probe.err'
-          $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList 'C:\orrery-probe\bin\probe.mjs' `
+          $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList 'C:\orrery-probe\bin\probe.mjs', 'C:\orrery-probe\v0.6.0\cli.mjs', 'C:\orrery-probe\v0.6.0\store' `
             -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orrery-probe' -NoNewWindow -Wait -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
           Get-Content $out
