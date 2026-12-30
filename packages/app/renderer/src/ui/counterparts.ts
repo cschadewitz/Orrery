@@ -12,7 +12,8 @@
  * counterpart is an edit here rather than in JSX.
  */
 
-export type CrumbType = "plan" | "request" | "item" | "run" | "step" | "workflow" | "agent" | "config" | "view";
+export type CrumbType =
+  "plan" | "request" | "item" | "run" | "step" | "workflow" | "agent" | "config" | "view" | "suite" | "experiment";
 
 export interface Counterpart {
   /** Stable key, used as the menu item's id and as what `onOpenCounterpart` reports. */
@@ -42,6 +43,9 @@ export const COUNTERPARTS: Record<CrumbType, readonly Counterpart[]> = {
   config: [],
   /* A view (#1971) points at nothing else: the objects in it are its rows' own links. */
   view: [],
+  /* An experiment (#2475) is under its suite in the trail; its trials' runs are links in the panel. */
+  suite: [],
+  experiment: [],
 };
 
 export const counterpartsFor = (type: CrumbType): readonly Counterpart[] => COUNTERPARTS[type];

@@ -30,10 +30,15 @@ final class ScreenAuditTests: XCTestCase {
         /// of a full screen and for none above it. Whether text follows Dynamic Type is what the
         /// largest launch shows: the same screens laid out at the largest accessibility size,
         /// audited for Dynamic Type, clipping and contrast, with the screenshot kept.
-        var auditTypes: XCUIAccessibilityAuditType {
+        ///
+        /// Each entry is one audit, and Dynamic Type has its own. It shrinks the text and grows it
+        /// back while it runs, which also returns a scrolled sheet to its top. In one audit with the
+        /// others, contrast was measured while the text moved: near-black text on white failed.
+        var auditPasses: [XCUIAccessibilityAuditType] {
+            let others = XCUIAccessibilityAuditType.all.subtracting(.dynamicType)
             switch self {
-            case .standard: XCUIAccessibilityAuditType.all.subtracting(.dynamicType)
-            case .largest: .all
+            case .standard: return [others]
+            case .largest: return [.dynamicType, others]
             }
         }
     }
@@ -186,9 +191,10 @@ final class ScreenAuditTests: XCTestCase {
         app.terminate()
     }
 
-    /// Runs Xcode's accessibility audit (the checks `size.auditTypes` names), then keeps the screenshot as `audit-<name>` when it found
-    /// no issue, so the attachment exists only for an audit that ran and passed;
-    /// ios-app.yml counts these attachments as the evidence that each audit ran.
+    /// Runs Xcode's accessibility audit (the checks `size.auditPasses` names, one audit for each
+    /// entry), then keeps the screenshot as `audit-<name>` when none of them found an issue, so the
+    /// attachment exists only for an audit that ran and passed; ios-app.yml counts these attachments
+    /// as the evidence that each audit ran.
     private func audit(_ app: XCUIApplication, named name: String, at size: TextSize) throws {
         // Every issue is recorded, not only the first: a recorded failure would otherwise stop
         // the test at once. The test still fails on any of them.
@@ -196,12 +202,16 @@ final class ScreenAuditTests: XCTestCase {
         defer { continueAfterFailure = false }
         var issues = 0
         try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
-            try app.performAccessibilityAudit(for: size.auditTypes) { issue in
-                issues += 1
-                // Name every issue in the log before it fails the test, so one run shows all of
-                // a screen's findings. Nothing is ignored: false keeps it.
-                XCTContext.runActivity(named: "Audit issue: \(Self.describe(issue))") { _ in }
-                return false
+            for (index, types) in size.auditPasses.enumerated() {
+                // The audit before this one may have moved the text: measure it at rest.
+                if index > 0 { settle() }
+                try app.performAccessibilityAudit(for: types) { issue in
+                    issues += 1
+                    // Name every issue in the log before it fails the test, so one run shows all of
+                    // a screen's findings. Nothing is ignored: false keeps it.
+                    XCTContext.runActivity(named: "Audit issue: \(Self.describe(issue))") { _ in }
+                    return false
+                }
             }
         }
         // Kept only for an audit that found nothing: ios-app.yml counts these as passing audits.

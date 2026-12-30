@@ -84,7 +84,7 @@ export function ownerText(run: ConsoleRun): string | undefined {
 }
 
 /** `~$0.42`, or `~0.42 EUR`; an amount that would round to nothing is `<$0.01`, and zero is zero. */
-function costText({ amount, currency }: { amount: number; currency: string }): string {
+export function costText({ amount, currency }: { amount: number; currency: string }): string {
   const small = amount > 0 && amount < 0.005;
   const value = small ? "0.01" : amount.toFixed(2);
   return `${small ? "<" : "~"}${currency === "USD" ? `$${value}` : `${value} ${currency}`}`;
