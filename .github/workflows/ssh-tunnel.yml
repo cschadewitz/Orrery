@@ -152,6 +152,9 @@ jobs:
             "PasswordAuthentication no",
             "PubkeyAuthentication yes",
             "AllowTcpForwarding yes",
+            # The standard account a later step makes (#2659).
+            "Match User orrery-standard",
+            "  AuthorizedKeysFile __PROGRAMDATA__/ssh/orrery_standard_keys",
             "Match Group administrators",
             "  AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys"
           ) | Set-Content -Encoding ascii $config
@@ -188,6 +191,37 @@ jobs:
       # and the sign-in tests run the CLI on this same machine.
       - name: Tunnel and profile tests against the sshd
         run: pnpm exec vitest run --no-file-parallelism packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/protocol/test/server-host-windows-live.test.ts packages/app/test/remote-profiles
+      # Windows denies a standard account over ssh what the setup reads: it must say so, first (#2659).
+      - name: Refuse to set up as a standard account
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $user = "orrery-standard"
+          $password = ConvertTo-SecureString "aA1!$([guid]::NewGuid().ToString('N'))" -AsPlainText -Force
+          New-LocalUser $user -Password $password | Out-Null
+          Add-LocalGroupMember -SID S-1-5-32-545 -Member $user
+          $b = Join-Path $env:RUNNER_TEMP "sshd"
+          $keys = "$env:ProgramData\ssh\orrery_standard_keys"
+          Get-Content "$b\client.pub" | Set-Content -Encoding ascii $keys
+          icacls.exe $keys /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F" | Out-Null
+          # Where that account can read it.
+          $script = "$env:ProgramData\orrery-standard\orrery-server-setup.ps1"
+          New-Item -ItemType Directory -Force (Split-Path $script) | Out-Null
+          Copy-Item tools\deploy\orrery-server-setup.ps1 $script
+          $ssh = @("-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-i", "$b\client", "-p", "2222", "$user@127.0.0.1")
+          $PSNativeCommandUseErrorActionPreference = $false
+          $who = [string](ssh @ssh "whoami")
+          if ($LASTEXITCODE -ne 0 -or $who.Trim() -notlike "*\$user") { throw "ssh as $user failed: $who" }
+          foreach ($mode in "-Inspect", "") {
+            $lines = @(ssh @ssh "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $script -Version 0.10.0 $mode")
+            $code = $LASTEXITCODE
+            $lines
+            $steps = @($lines | Where-Object { $_ -like "orrery-setup: *" } | ForEach-Object { ConvertFrom-Json $_.Substring("orrery-setup: ".Length) })
+            if ($code -ne 2) { throw "the setup ended with $code, not 2" }
+            if ($steps[-1].step -ne "platform" -or $steps[-1].result -ne "refused" -or $steps[-1].detail -notlike "*administrator account*") { throw "the setup did not name the administrator account" }
+          }
+          if (Test-Path "$env:SystemDrive\Users\$user\AppData\Local\orrery-server") { throw "the setup left its directory behind" }
+
       # Last: it leaves a server installed and running. The published bundle, carried over ssh as
       # `--push-bundle` does, then verified and started by this checkout's own setup (#1812).
       - name: Set a published release up from a carried bundle
