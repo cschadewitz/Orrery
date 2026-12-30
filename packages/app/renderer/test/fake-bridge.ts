@@ -123,6 +123,8 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
+import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { assertExpectedConnection } from "../../src/main/expected-connection.js";
 import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
@@ -447,8 +449,32 @@ export function authoritativeDaemonTarget(): NonNullable<OrreryBridge["daemonCon
   };
 }
 
+/** The daemon in front, which a test can change the way the desktop preload reports it. */
+export function movableDaemonTarget() {
+  const listeners = new Set<(target: DaemonTargetSnapshot) => void>();
+  const base = authoritativeDaemonTarget();
+  let now = base.read();
+  return {
+    bridge: {
+      ...base,
+      read: () => now,
+      subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+    move(next: Partial<DaemonTargetSnapshot>) {
+      now = { ...now, ...next };
+      for (const listener of [...listeners]) listener(now);
+    },
+  };
+}
+export type MovableDaemonTarget = ReturnType<typeof movableDaemonTarget>;
+
 export interface FakeBridge {
   readonly bridge: FakeOrreryBridge;
+  /** Run a scripted call the way main does one that names its connection: refused on any other. */
+  onExpected: <T>(expected: string | undefined, run: () => Promise<BridgeResult<T>>) => Promise<BridgeResult<T>>;
   /** Every call made through the bridge, oldest first. */
   readonly calls: readonly BridgeCall[];
   /** Put this on `window.orrery`. Returns the restore, which belongs in `afterEach`. */
@@ -536,6 +562,7 @@ const JOURNAL_LIST_LIMIT = 200;
  */
 const LIVE_CONNECTION: ConnectionSnapshot = {
   state: "live",
+  authority: 1,
   since: AS_OF,
   orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
@@ -1163,6 +1190,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       throw e;
     }
   };
+  /** `handle`'s check of a call that names its connection, the real module (`main/expected-connection.ts`). */
+  const onExpected = async <T>(
+    expected: string | undefined,
+    run: () => Promise<BridgeResult<T>>,
+  ): Promise<BridgeResult<T>> => {
+    try {
+      assertExpectedConnection(() => {
+        const identity = actionsBinding.identity();
+        return { epoch: actionsBinding.epoch(), authority: actionsBinding.grant(), ...(identity ? { identity } : {}) };
+      }, expected);
+    } catch (e) {
+      if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      throw e;
+    }
+    return run();
+  };
   /* The main process's half of the agent-ui fence, the real module (`main/ui-binding.ts`): a read
      names the connection its screen is drawn for and is refused, before any handler runs, unless
      main is on that one; it answers with the binding it ran under and is refused when that moved
@@ -1443,7 +1486,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: (params) => call("artifacts.get", params) as Promise<BridgeResult<ArtifactsGetResult>>,
     },
     workflows: {
-      list: (params = {}) => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>,
+      list: (params = {}, expected) =>
+        onExpected(expected, () => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>),
       get: (params) => call("workflows.get", params) as Promise<BridgeResult<WorkflowsGetResult>>,
     },
     search: { query: (params) => call("search", params) as Promise<BridgeResult<SearchResult>> },
@@ -1458,8 +1502,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     config: {
-      get: (params = {}) => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>,
-      set: (params) => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>,
+      get: (params = {}, expected) =>
+        onExpected(expected, () => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>),
+      set: (params, expected) =>
+        onExpected(expected, () => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>),
     },
     notifications: {
       subscribe: (listener) => {
@@ -1528,6 +1574,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
     },
+    onExpected,
     mainActionsConnection(moved) {
       mainMoved = moved;
     },
