@@ -1,6 +1,5 @@
 /**
- * The suites being edited (#2476), held above the surface switch as the configuration's drafts are
- * (`config/config-context.tsx`): going to look at a run and coming back finds what was typed.
+ * The suites being edited (#2476): going to look at a run and coming back finds what was typed.
  *
  * A draft belongs to one workspace, and to one file there or to the one new suite. It does not
  * belong to a grant, nor to one run of the daemon: what a person typed is theirs after a restart
@@ -11,7 +10,7 @@
  * that settles it or by a look at the file. An answer can be lost after the file was written, so
  * without one nobody may say that nothing was saved.
  */
-import { createContext, useCallback, useContext, useMemo, useState, type JSX, type ReactNode } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { ProtocolError } from "@orrery/protocol";
 import { useUpdateDraft } from "../update-drafts.js";
 import { mergeDraft, same, type Doc } from "./suite-model.js";
@@ -78,37 +77,55 @@ export function draftKey(file: string | undefined): string {
   return JSON.stringify([target?.identity?.workspaceId ?? target?.epoch ?? 0, file ?? null]);
 }
 
-const DraftsContext = createContext<SuiteDrafts | null>(null);
-
-export function SuiteDraftsProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, SuiteDraft>>(new Map());
-  useUpdateDraft([...drafts.values()].some(isDirty));
-  const update = useCallback((key: string, change: Change) => {
-    setDrafts((held) => {
-      const before = held.get(key);
-      const after = change(before);
-      if (after === before) return held;
-      const next = new Map(held);
-      if (after === undefined) next.delete(key);
-      else next.set(key, after);
-      return next;
-    });
-  }, []);
-  const move = useCallback((from: string, to: string, change: (draft: SuiteDraft) => SuiteDraft) => {
-    setDrafts((held) => {
-      const draft = held.get(from);
-      if (draft === undefined) return held;
-      const next = new Map(held).set(to, change(draft));
-      next.delete(from);
-      return next;
-    });
-  }, []);
-  const value = useMemo<SuiteDrafts>(() => ({ get: (key) => drafts.get(key), update, move }), [drafts, update, move]);
-  return <DraftsContext.Provider value={value}>{children}</DraftsContext.Provider>;
+/* Outside React, because a restart of the daemon takes the whole screen down (`ConnectionBoundary`). */
+let drafts: ReadonlyMap<string, SuiteDraft> = new Map();
+const listeners = new Set<() => void>();
+const subscribe = (onChange: () => void): (() => void) => {
+  listeners.add(onChange);
+  return () => void listeners.delete(onChange);
+};
+function put(next: ReadonlyMap<string, SuiteDraft>): void {
+  drafts = next;
+  for (const listener of [...listeners]) listener();
 }
+
+function update(key: string, change: Change): void {
+  const before = drafts.get(key);
+  const after = change(before);
+  if (after === before) return;
+  const next = new Map(drafts);
+  if (after === undefined) next.delete(key);
+  else next.set(key, after);
+  put(next);
+}
+
+function move(from: string, to: string, change: (draft: SuiteDraft) => SuiteDraft): void {
+  const draft = drafts.get(from);
+  if (draft === undefined) return;
+  const next = new Map(drafts).set(to, change(draft));
+  next.delete(from);
+  put(next);
+}
+
+const useDrafts = (): ReadonlyMap<string, SuiteDraft> => useSyncExternalStore(subscribe, () => drafts);
 
 export function useSuiteDrafts(): SuiteDrafts {
-  const drafts = useContext(DraftsContext);
-  if (drafts === null) throw new Error("useSuiteDrafts needs a <SuiteDraftsProvider> above it");
-  return drafts;
+  const held = useDrafts();
+  return useMemo(() => ({ get: (key) => held.get(key), update, move }), [held]);
 }
+
+/**
+ * Tells the app that there are unsaved suites, wherever the person is in it. One of a daemon that
+ * gave no workspace is not kept past it, since nothing would say whose it is.
+ */
+export function SuiteDraftsGuard(): null {
+  const unsaved = [...useDrafts()].filter(([, draft]) => isDirty(draft));
+  useUpdateDraft(
+    unsaved.length > 0,
+    unsaved.every(([key]) => typeof (JSON.parse(key) as unknown[])[0] === "string"),
+  );
+  return null;
+}
+
+/** For a test: what one leaves must not reach the next. */
+export const forgetSuiteDrafts = (): void => put(new Map());

@@ -47,7 +47,7 @@ import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
-import { SuiteDraftsProvider } from "./evals/suite-drafts.js";
+import { SuiteDraftsGuard } from "./evals/suite-drafts.js";
 import { EvalsSurface, type EvalsHeader, type EvalsPanel, type EvalsRequest } from "./evals/evals-surface.js";
 import { PaletteViews } from "./views/palette-views.js";
 import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
@@ -741,7 +741,8 @@ export function App(): JSX.Element {
             preselect={launchLink}
           >
             <InlineAsksProvider feed={attention}>
-              <SuiteDraftsProvider>{chrome}</SuiteDraftsProvider>
+              <SuiteDraftsGuard />
+              {chrome}
             </InlineAsksProvider>
           </GuidedLaunchProvider>
         </ConfigProvider>

@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EVALS_EDIT_METHODS, type EvalsSuitesSaveParams } from "@orrery/protocol";
 import { evalsEditUrl, evalsUrl, runUrl } from "../src/route-table.js";
-import { hasUpdateDrafts } from "../src/update-drafts.js";
+import { hasScreenDrafts, hasUpdateDrafts } from "../src/update-drafts.js";
+import { forgetSuiteDrafts } from "../src/evals/suite-drafts.js";
 import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
 import { SUITE_ID, digest } from "./fixtures-evals.js";
 import { FILE, installSuites, suiteDocument, type SuiteFiles } from "./fixtures-suites.js";
@@ -37,6 +38,7 @@ function mount(deepLink: string, before?: () => void, methods?: readonly string[
 beforeEach(() => stubMatchMedia(1440));
 afterEach(() => {
   cleanup();
+  forgetSuiteDrafts();
   while (teardown.length) teardown.pop()?.();
 });
 
@@ -176,7 +178,7 @@ describe("an existing suite", () => {
     expect(hasUpdateDrafts()).toBe(true);
     fireEvent.click(await button("Runs"));
     fireEvent.click(await button("Evals"));
-    fireEvent.click(await button("Refund answers"));
+    fireEvent.click(await button(/^Refund answers.*Not saved$/));
     fireEvent.click(await button("Edit"));
     expect((await field("description")).value).toBe("Half written");
     fireEvent.click(await button("Discard"));
@@ -452,6 +454,12 @@ describe("a save whose answer is lost", () => {
     });
     await waitFor(async () => expect((await field("repeats")).value).toBe("5"));
     expect(page()).toContain("1 change");
+    /* An app update waits for it, and a restarted daemon does not ask to discard it. */
+    expect([hasUpdateDrafts(), hasScreenDrafts()]).toEqual([true, false]);
+    fake.link(evalsUrl(SUITE_ID));
+    await shows("You have changes to this suite that are not saved");
+    await button(/Refund answers.*Not saved/);
+    fireEvent.click(await button("Edit"));
     fireEvent.click(await button("Save"));
     await waitFor(() => expect(store.files.get(FILE)!.document["repeats"]).toBe(5));
   });

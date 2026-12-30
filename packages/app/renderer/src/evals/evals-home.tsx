@@ -40,6 +40,8 @@ import {
 import type { EvalAccess } from "./evals-surface.js";
 import { ProblemList } from "./problem-list.js";
 import { StartReview } from "./start-review.js";
+import { draftKey, isDirty, useSuiteDrafts } from "./suite-drafts.js";
+import { textOf } from "./suite-model.js";
 import { useExperiments, useSuites } from "./use-evals.js";
 
 export interface EvalsHomeProps {
@@ -61,6 +63,10 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
     ? undefined
     : suites.find((view) => (file === undefined ? view.suite?.id === suiteId : view.file === file));
   const selectedSuite = file === undefined ? suiteId : undefined;
+  /* A daemon's restart puts the person back on the first surface, so what they had not saved is said here. */
+  const drafts = useSuiteDrafts();
+  const unsaved = (of: string | undefined): boolean => access.edit && isDirty(drafts.get(draftKey(of)));
+  const fresh = unsaved(undefined) ? drafts.get(draftKey(undefined)) : undefined;
   const [starting, setStarting] = useState(false);
   useEffect(() => setStarting(false), [suiteId, file]);
   const startRef = useRef<HTMLButtonElement>(null);
@@ -105,11 +111,21 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
               }}
             />
           </li>
+          {fresh !== undefined && (
+            <li>
+              <SuiteRow
+                label={textOf(fresh.doc["name"]) || "New suite"}
+                note="Not saved"
+                selected={false}
+                onSelect={() => onOpen(evalsEditUrl({ create: true }))}
+              />
+            </li>
+          )}
           {suites.map((view) => (
             <li key={view.file}>
               <SuiteRow
                 label={view.suite?.name ?? view.suite?.id ?? view.file}
-                {...(canStart(view) ? {} : { note: "Cannot run" })}
+                {...(unsaved(view.file) ? { note: "Not saved" } : canStart(view) ? {} : { note: "Cannot run" })}
                 selected={view === chosen}
                 onSelect={() => {
                   if (view.suite === undefined) setFile(view.file);
@@ -151,6 +167,7 @@ export function EvalsHome({ suiteId, access, onOpen }: EvalsHomeProps): JSX.Elem
             {chosen !== undefined ? (
               <SuiteHead
                 view={chosen}
+                unsaved={unsaved(chosen.file)}
                 access={access}
                 startRef={startRef}
                 onStart={() => setStarting(true)}
@@ -207,12 +224,14 @@ function SuiteRow({
 /** What a suite is, what a start of it would be, and what stops it. */
 function SuiteHead({
   view,
+  unsaved,
   access,
   startRef,
   onStart,
   onEdit,
 }: {
   view: EvalSuiteView;
+  unsaved: boolean;
   access: EvalAccess;
   startRef: React.Ref<HTMLButtonElement>;
   onStart: () => void;
@@ -239,6 +258,11 @@ function SuiteHead({
           </Button>
         )}
       </div>
+      {unsaved && (
+        <p className={`orrery-evals__notice ${textClass("label")}`}>
+          You have changes to this suite that are not saved. Edit shows them.
+        </p>
+      )}
       {suite?.description !== undefined && (
         <p className={`orrery-evals__prose ${textClass("body")}`}>{suite.description}</p>
       )}

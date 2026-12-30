@@ -281,7 +281,7 @@ function SuiteForm({
       words = `${because} ${where} is not there. Saving makes it from what is here.`;
     } else if (answer.result.revision === draft.revision) {
       change(settled);
-      words = `${because} ${where} is as it was before, without your changes. They are still here: save again.`;
+      words = `${because} ${where} is as it was before, without your changes. What you typed is still here: save again.`;
     } else if (file === undefined) {
       change(settled);
       words = `${because} There is a ${where}, and it is not what you have here. Look at it in the suites, or choose another id.`;
