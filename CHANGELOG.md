@@ -120,6 +120,15 @@ No change.
   anything in config/", it treated the rule as covering the read. Its instructions now say that a rule that forbids, or
   that says to ask first, gives no permission. The instructions are part of what a `--judge-disclosure` grant
   approves, so issue the grant again after this update; until then the judge is not asked and those calls come to you.
+- a permission rule for one file no longer allows a call that also names another. After
+  "always" on moving `a.md` to `b.md`, moving `b.md` out of the workspace was allowed without
+  asking. Each file a call names is now decided, and the strictest answer stands. Rules already saved
+  keep working for the files they name.
+- more saved "allow" rules that are as good as "allow everything" are ignored: a title
+  pattern that asks for no particular text, such as `.`, and a path prefix that covers a whole disk or
+  home folder, such as `/`. Orrery never writes such rules itself. The permissions panel marks them.
+- a saved "allow" that names only a title no longer covers files outside the workspace.
+  Write a rule like that in `orrery.config.yaml`, or name the path.
 
 #### agents, cli
 
@@ -130,6 +139,9 @@ No change.
 
 #### app
 
+- The daemon that the desktop app starts now closes in order when the app crashes, so it no
+  longer stays behind on the same workspace. Work that is running then may still be interrupted, and for
+  a few seconds the reopened app may not be able to control it while the old daemon closes.
 - a saved remote sign-in that the keychain does not open, as after moving from 0.8, is shown
   as such and no longer as "Signed in", with **Sign in again** to replace it. An imported credential or
   a saved HTTPS connection asks to be imported again. Connecting says what is wrong instead of failing
@@ -168,6 +180,9 @@ No change.
 - the app connects again after `hooks` or `peer-collaboration` is turned on. With
   either on, the daemon refused an owner's `operator.discover`, so after a restart the app stayed on
   "reconnecting" and could start no work. `feedback-triggers` and `mobile-companion` did the same.
+- `orrery serve` goes on when nothing reads its output any more. The next line it wrote
+  ended a server's daemon at once, and made the CLI's use a whole CPU core, answer nothing and
+  ignore SIGTERM.
 - a step sent to a machine whose tailnet policy asks for login approval (Tailscale SSH
   check mode, the default for your own devices) fails at once and says so, with what to do. It used
   to wait 30 seconds and then say only that the SSH connection did not finish opening in time
@@ -176,6 +191,21 @@ No change.
   answer no longer ends that step as finished and starts the next one (#2597). The run stays where it
   was and can be resumed, as after any other stop in the middle of a turn. Revoking the credential
   that started a run does the same when a question of that run is open.
+- `config.set` refuses a patch path that names an object's prototype, such as
+  `__proto__`. Following one changed every object in the daemon until it restarted, and could show it
+  permission rules that are in neither document. The pins in a workflow draft had the same flaw.
+- `config.set` refuses a list index past the next free one. A very large index could use
+  up the daemon's memory.
+- a template preview no longer holds up the daemon. Hiding tokens in a long text that
+  only looks like the start of one took over ten seconds, and nothing else was answered meanwhile.
+- turning a plain-language judge's `.inf` or `.nan` limit into an empty one, which means
+  the default, takes `permissions.grant` like any other change to the judge.
+- the config file and saved permissions are written through a temporary file with an
+  unguessable name, so another account that can write to the folder cannot put a link in its place.
+- saving the config or permissions keeps the file's own permissions. A file only its
+  owner could read became readable by other accounts on the machine after a save.
+- a workflow draft is no longer saved, or a layout read, through a `.drafts` or `.layout`
+  folder that is a symlink. The editor says which folder it is, and shows the workflow read-only.
 
 #### dashboard
 
@@ -211,6 +241,9 @@ No change.
   as the desktop app's daemon already does.
 - stopping a Windows server's scheduled task by hand now stops its daemon too, and starting
   the task again works. A server set up by an earlier release gets this when it is updated.
+- updating a Windows server again right after its connection was lost now says that the first
+  update is still running, or clears what it left behind. It used to say that another installation had to
+  be migrated by hand (#2634).
 
 #### store
 
