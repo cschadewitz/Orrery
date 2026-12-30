@@ -221,6 +221,8 @@ jobs:
             if ($steps[-1].step -ne "platform" -or $steps[-1].result -ne "refused" -or $steps[-1].detail -notlike "*administrator account*") { throw "the setup did not name the administrator account" }
           }
           if (Test-Path "$env:SystemDrive\Users\$user\AppData\Local\orrery-server") { throw "the setup left its directory behind" }
+          # The last ssh ended with the expected 2, which would otherwise be this step's exit code.
+          exit 0
 
       # Last: it leaves a server installed and running. The published bundle, carried over ssh as
       # `--push-bundle` does, then verified and started by this checkout's own setup (#1812).
