@@ -244,8 +244,8 @@ For maintainers: the evidence the promotion pull request needs (#2463).
 
 | What | Evidence |
 | --- | --- |
-| With a real model, a weaker prompt is found worse and an identical one is not | **not yet run**; `evals-acceptance.yml` with `live`, on main |
-| What that run cost | **not yet known** |
+| With a real model, a weaker prompt is found worse and an identical one is not | [run 52666600581](https://github.com/cschadewitz/Orrery/actions/runs/52666600581) on Claude Haiku 5.5, 2026-12-30: 3 of 12 against 12 of 12, "worse"; the identical one 12 of 12, "not clear"; all 18 judge answers agreed with the fixed checks |
+| What that run cost | about $0.10 as the agents reported it, for 36 trials and 18 judge answers |
 | The same path in CI, without a model | `evals-acceptance.yml`, `stand-in` |
 | Someone new to evals reaches a finished experiment with this page alone | **not yet done** |
 | A stop in the middle, a cancel, and the cost limit each end as this page says | tests of the runner (#2471) and the commands (#2473) |
