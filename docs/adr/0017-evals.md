@@ -18,6 +18,16 @@ running a set of cases against several versions, grading the results and compari
 - **A variant is a launch selection.** It is the `RunOverrides` any run can be started with (model,
   role to agent, template pack), or another workflow or version. Trying a prompt edits no file in
   use. The first variant is the baseline.
+- **A prompt is tested through a one-step workflow** that Orrery writes and records in the
+  workflow-version store, and nowhere else: no configuration holds it and no list shows it. Its step
+  uses the template as any step does, so the agent receives the same text. The step's one artifact is
+  the kind the template `produces`, or `result`. Its id is reserved
+  (`packages/core/src/workflow/unlisted.ts`), and the orchestrator starts it only as an eval trial.
+  A value the template reads and a case leaves out is an error, unless the template asks first
+  whether it is there. Where only the run can say which branch is taken, both are checked. The check
+  renders within the bounds of a template preview. No variant's pack may name another kind than the
+  template does. A case gives `vars`, and through them a work item. A template that needs another
+  step's artifact cannot be tested yet, and the check names the artifact.
 - **An experiment is pinned and journaled.** One append-only log per experiment under
   `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
   suite, the trial plan, and the revisions it runs against. A later edit changes nothing already
@@ -51,6 +61,8 @@ running a set of cases against several versions, grading the results and compari
   opening a pull request, happens once per trial. The number of trials is shown before starting.
 - The cost limit stops new trials. It cannot stop a turn already running, and it knows only what
   agents report.
+- The recorded spend is not a bill. A judge's reply in flight when Orrery stops can be charged, be
+  missing from the journal, and be asked for and charged again when the experiment goes on.
 - Trial checkouts exist only on Linux, on the daemon's own machine, today (`isolateRoots`).
   Elsewhere a suite has to say `workspace: shared`.
 - Judging whole runs from outside is separate from judging an artifact inside a run to route it,

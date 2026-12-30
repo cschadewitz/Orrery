@@ -147,6 +147,8 @@ $HealthSeconds = 60
 # How long an update waits for a daemon to become idle, and for a stopped one to be gone.
 $IdleSeconds = 15
 $StopSeconds = 30
+# How long a release that was just tested may still be held open before it cannot be published.
+$PublishSeconds = 30
 $RuntimeMethod = "maintenance.runtime"
 $ScratchPrefix = ".setup-stage-"
 # The files this setup writes in its directory: journaled, so a failed run puts each back.
@@ -1325,6 +1327,23 @@ function Test-OrreryRuns($s, [string]$stage, $record, [string]$scratch) {
   }
 }
 
+function Move-OrreryRelease([string]$stage, [string]$release) {
+  # One rename publishes the release; it never replaces anything. Windows refuses it while any file
+  # inside is open, as a virus scanner may still have one it was just shown, so it is tried again
+  # until the file is let go or the time is up.
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    if (Test-Present $release) { throw "$release appeared while this setup staged it; nothing was published" }
+    try {
+      [IO.Directory]::Move($stage, $release)
+      return
+    } catch {
+      if ($clock.Elapsed.TotalSeconds -ge $PublishSeconds) { throw }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+
 function Invoke-OrreryStage($s) {
   $release = Get-Release $s
   if (Test-Present $release) {
@@ -1378,8 +1397,7 @@ function Invoke-OrreryStage($s) {
   $null = [IO.Directory]::CreateDirectory((Join-Path $s.Root "receipts"))
   $null = Write-TextFile (Get-Receipt $s) ((ConvertTo-JsonText $wanted) + "`n")
   $null = [IO.Directory]::CreateDirectory((Join-Path $s.Root "releases"))
-  if (Test-Present $release) { throw "$release appeared while this setup staged it; nothing was published" }
-  [IO.Directory]::Move($stage, $release)
+  Move-OrreryRelease $stage $release
   Test-OrreryRelease $s
   Remove-Item -LiteralPath $scratch -Recurse -Force
   $s.Staging = $null

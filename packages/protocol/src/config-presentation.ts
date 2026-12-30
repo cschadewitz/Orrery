@@ -332,6 +332,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   feedbackTriggers: hidden("Feedback triggers"),
   "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
   "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),
+  "feedbackTriggers.verifyIsolation.scratch": hidden("Verify scratch directories"),
   // Peer collaboration (#373, ADR 0013): experimental `peer-collaboration`, not on the form yet.
   collaboration: hidden("Peer collaboration"),
   "collaboration.groups": hidden("Collaboration groups"),

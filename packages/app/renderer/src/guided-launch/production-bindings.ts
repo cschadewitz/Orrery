@@ -1,8 +1,10 @@
 /** Production UI bindings over the shared guarded bridge; no renderer journal or execution key. */
 import { RequestsSubmitResultSchema, RunsAdmitResultSchema, type RunsAdmitResult } from "@orrery/protocol";
 import {
+  LAUNCH_NOT_SENT_CODE,
   PROTECTED_STORAGE_CODE,
   type BridgeResult,
+  type HeldLaunch,
   type OrreryBridge,
   type ProtectedStorageReason,
 } from "../../../src/bridge.js";
@@ -36,6 +38,13 @@ export function unwrap<T>(value: BridgeResult<T>): T {
           ? "after-send"
           : "unconfirmed";
     throw new LaunchPortFailure("protected-storage", { reason, stage, message: value.error.message });
+  }
+  if (value.error.code === LAUNCH_NOT_SENT_CODE) {
+    const held = value.error.details?.["held"] as HeldLaunch | undefined;
+    throw new LaunchPortFailure("not-sent", undefined, {
+      message: value.error.message,
+      ...(held === undefined ? {} : { held }),
+    });
   }
   throw new LaunchPortFailure(value.error.code === "AUTH_FORBIDDEN" ? "unauthorized" : "unavailable");
 }
@@ -260,6 +269,15 @@ export function productionPorts(
       const target = binding.current().target;
       assertCurrent(target);
       const result = unwrap(await bridge.abandon(intent.id));
+      assertCurrent(target);
+      return result.abandoned;
+    },
+    abandonHeld: async (held) => {
+      const target = binding.current().target;
+      assertCurrent(target);
+      const owner = held.kind === "start" ? window.orrery.admissionIntents : bridge;
+      if (!owner) throw new LaunchPortFailure("unavailable");
+      const result = unwrap(await owner.abandon(held.id));
       assertCurrent(target);
       return result.abandoned;
     },

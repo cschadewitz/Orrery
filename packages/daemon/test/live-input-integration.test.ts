@@ -229,12 +229,30 @@ it("rechecks the initiating credential at acceptance before the idle revocation 
       code: "RUN_STATE",
       details: { liveInputState: "expired" },
     });
-    await f.done;
-    expect(f.answers).toEqual([undefined]);
-    expect((await f.orc.events(f.runId)).filter((event) => event.type === "human.answered")).toHaveLength(0);
+    // The run stops where it stands; the agent is not told "cancelled" to end its turn as finished (#2597).
+    await expect(f.done).rejects.toMatchObject({ code: "RUN_STATE", details: { executionResumeRequired: true } });
+    expect(f.answers).toEqual([]);
+    const events = await f.orc.events(f.runId);
+    expect(events.filter((event) => event.type === "human.answered")).toHaveLength(0);
+    expect(events.at(-1)!.type).toBe("step.waiting");
+    expect((await f.orc.getState(f.runId)).run.status).toBe("waiting");
+    expect(await f.orc.listLeases()).toEqual([]);
   } finally {
     await f.close();
   }
+});
+
+it("halts where it stands when the process stops with a question open (#2597)", async () => {
+  const f = await fixture();
+  const before = await f.orc.events(f.runId);
+  f.orc.halt();
+  await f.close();
+  await expect(f.done).rejects.toMatchObject({ code: "RUN_STATE" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The closing port ended the ask, but neither the agent nor the log heard of it.
+  expect(f.answers).toEqual([]);
+  expect(await f.orc.events(f.runId)).toEqual(before);
+  await expect(f.orc.run(f.runId)).rejects.toMatchObject({ code: "RUN_STATE" });
 });
 
 it("honestly reports cross-process owner-unavailable and refuses stale identities", async () => {
