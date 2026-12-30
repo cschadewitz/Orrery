@@ -68,7 +68,11 @@ export function resourceLines(snapshot: HostResourceSnapshot): ResourceLine[] {
       ),
     ),
     line("memory", "Memory", supportedMetric(snapshot, "memory", snapshot.memory), (v) =>
-      [`${bytes(v.availableBytes)} available of ${bytes(v.totalBytes)}`, `${bytes(v.freeBytes)} free`].join(" · "),
+      [
+        `${bytes(v.availableBytes)} available of ${bytes(v.totalBytes)}`,
+        // Windows says what is available, not what is free (#1819).
+        ...(v.freeBytes === null ? [] : [`${bytes(v.freeBytes)} free`]),
+      ].join(" · "),
     ),
   ];
   // A limit is worth a row only when one is visible: "no finite limit" on every laptop is noise.

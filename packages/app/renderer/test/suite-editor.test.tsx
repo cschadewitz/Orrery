@@ -119,6 +119,32 @@ describe("a new suite", () => {
   });
 });
 
+describe("a suite that tests a prompt", () => {
+  it("offers the values its cases lack, and saves what the form does not show as it was", async () => {
+    const document = {
+      ...suiteDocument(),
+      target: { template: "support/answer", agent: { role: "writer" } },
+      cases: [{ id: "late-refund", vars: { tone: "warm" }, artifacts: { policy: { text: "30 days" } } }],
+      later: { kept: true },
+    };
+    mount(evalsEditUrl({ file: FILE }), () => {
+      store.write(FILE, document);
+      store.problems = (doc) =>
+        JSON.stringify(doc).includes('"question"') ? [] : [{ path: "cases.0.vars.question", message: "is missing" }];
+    });
+    fireEvent.click(await button(/late-refund.*1\sproblem/));
+    expect((await field("target.template")).value).toBe("support/answer");
+    await waitFor(async () => expect(await errorOf("cases.0.vars.question")).toBe("is missing"));
+    await type("cases.0.vars.question", "May I return it?");
+    fireEvent.click(await button("Save"));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]!.document).toEqual({
+      ...document,
+      cases: [{ ...document.cases[0], vars: { tone: "warm", question: "May I return it?" } }],
+    });
+  });
+});
+
 describe("an existing suite", () => {
   const open = async (before?: () => void): Promise<void> => {
     mount(evalsEditUrl({ file: FILE }), before);

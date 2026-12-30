@@ -14,7 +14,7 @@ const available = <T>(value: T, source: ResourceSource): ResourceMetric<T> => ({
   ageMs: 0,
   source,
   precision:
-    source === "linux-proc-meminfo"
+    source === "linux-proc-meminfo" || source === "node-os-memory"
       ? "estimate"
       : source === "node-statfs" || source === "linux-boot-id" || source === "runtime-ownership"
         ? "exact"
@@ -30,7 +30,9 @@ export function hostResourceFixture(
     | "cgroup-cpu-unsupported"
     | "cgroup-cpu-denied"
     | "cgroup-memory-unsupported"
-    | "cgroup-memory-denied" = "healthy",
+    | "cgroup-memory-denied"
+    | "windows"
+    | "macos" = "healthy",
 ): HostResourceSnapshot {
   const s: HostResourceSnapshot = {
     version: 1,
@@ -140,6 +142,29 @@ export function hostResourceFixture(
       },
       "node-statfs",
     );
+  // What a Windows or macOS daemon measures (#1819): CPU, memory and storage.
+  if (kind === "windows" || kind === "macos") {
+    const unsupported = (source: ResourceSource) =>
+      ({ status: "unsupported", source, reason: "unsupported-platform" }) as const;
+    s.capabilities = ["cpu", "memory", "storage"];
+    s.cpu = available({ utilizationRatio: 0.2, intervalMs: 5_000, logicalCores: 8 }, "node-os-cpus");
+    s.memory = available(
+      {
+        totalBytes: 16_000_000_000,
+        availableBytes: 8_000_000_000,
+        freeBytes: kind === "windows" ? null : 50_000_000,
+      },
+      "node-os-memory",
+    );
+    s.bootId = unsupported("linux-boot-id");
+    s.cpuLimit = unsupported("linux-cgroup-v2");
+    s.memoryLimit = unsupported("linux-cgroup-v2");
+    s.swap = unsupported("linux-proc-meminfo");
+    s.swapActivity = unsupported("linux-proc-vmstat");
+    for (const { measurement } of s.storage)
+      if (measurement.status === "available")
+        Object.assign(measurement.value, { backing: "unknown", capacityRelation: "unknown" });
+  }
   s.warnings = resourceWarnings(s);
   return s;
 }

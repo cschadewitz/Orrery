@@ -10,7 +10,10 @@ import { Worker } from "node:worker_threads";
 export interface PatternLimits {
   /** One pattern over one text. */
   timeoutMs: number;
-  /** All of a grader's patterns, starting the thread and what the grader does between them included. */
+  /**
+   * All of a grader's patterns, starting the thread and what the grader does between them included.
+   * It is checked before each pattern: evaluating an expression is synchronous and is not interrupted.
+   */
   totalMs: number;
   /** Patterns tried. */
   tests: number;

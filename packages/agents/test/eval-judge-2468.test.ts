@@ -85,6 +85,22 @@ it.each(["pass", "fail"])("grades a %s, with the model and the cost the agent re
   });
 });
 
+it("sends nothing when its caller refuses at the last moment, and stops the agent", async () => {
+  const ask = evalJudgeAsk({ resolveAgent: () => agent(answer("pass")) });
+  const beforeSend = vi.fn(async () => {
+    // The agent is running by now: its start is the slow part.
+    expect(pids()).toHaveLength(1);
+    throw new OrreryError("RUN_LEASED", "somebody else runs this");
+  });
+  const question = { system: "Judge.", schema: { type: "object" }, text: "the artifacts" };
+  await expect(
+    ask({ role: "judge" }, question, { signal: new AbortController().signal, beforeSend }),
+  ).rejects.toMatchObject({ code: "RUN_LEASED" });
+  expect(beforeSend).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(lines())).not.toContain("the artifacts");
+  await vi.waitFor(() => expect(pids().some(running)).toBe(false));
+});
+
 it("asks on the agent's configured model, starts one agent and stops it", async () => {
   const spec = agent(answer("pass"), {
     models: [{ id: "small", name: "Small" }],

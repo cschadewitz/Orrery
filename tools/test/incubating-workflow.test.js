@@ -19,6 +19,10 @@ describe("the incubating features workflow", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
   });
 
+  it("lets a run that has started finish when a newer push arrives", () => {
+    expect(workflow.concurrency).toEqual({ group: "incubating-${{ github.ref }}", "cancel-in-progress": false });
+  });
+
   it("runs the whole suite with every incubating flag on, and only when there is one", () => {
     const test = step("Test with every incubating flag on");
     expect(test.env).toEqual({ ORRERY_INCUBATING: "all" });

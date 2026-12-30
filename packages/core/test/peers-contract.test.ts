@@ -146,7 +146,7 @@ describe("the envelope", () => {
     ["an unknown intent", { intent: "interrupt" as never }],
     ["a content hash that is not sha256 hex", { contentHash: "abc" }],
   ])("refuses %s", (_what, overrides) => {
-    expect(PeerEnvelopeSchema.safeParse(envelope(overrides as Partial<PeerEnvelope>)).success).toBe(false);
+    expect(PeerEnvelopeSchema.safeParse(envelope(overrides)).success).toBe(false);
   });
 
   it("counts a body in UTF-8 bytes", () => {

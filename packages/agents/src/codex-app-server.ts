@@ -19,7 +19,7 @@
  *   token, and never reads Codex's credential files. A Codex that reports no account where it
  *   needs one is refused with the command that fixes it, `codex login`.
  *
- * Shapes are those Codex 0.171.0 generates (`codex app-server generate-ts`).
+ * Shapes are those Codex 0.180.0 generates (`codex app-server generate-ts`).
  */
 import type { AgentSpec, Env } from "@orrery/core";
 import { OrreryError, featureWarning } from "@orrery/core";
@@ -141,7 +141,7 @@ export const CODEX_ACCOUNT_READ_PARAMS: Readonly<Record<string, never>> = Object
 const ACCOUNT_KINDS = ["apiKey", "chatgpt", "amazonBedrock", "gcp"] as const;
 
 /**
- * `account/read`'s answer as Codex 0.171.0 generates it (`GetAccountResponse`): `account` is
+ * `account/read`'s answer as Codex 0.180.0 generates it (`GetAccountResponse`): `account` is
  * `null` or an object whose `type` is one of `ACCOUNT_KINDS`, and `requiresOpenaiAuth` a
  * boolean. Only those two fields are read. `undefined` for any other shape.
  */

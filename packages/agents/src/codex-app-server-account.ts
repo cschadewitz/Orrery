@@ -59,7 +59,7 @@ export function codexAccountIdentity(answer: unknown): CodexAccountIdentity | un
 /**
  * Whether `now` is the account a session started on (`then`): `different` when the kind of login
  * or a reported user id differs, `same` only when both carry the same user id, and
- * `unverifiable` otherwise. Codex 0.171.0 reports a user id only for ChatGPT logins, so two API-key
+ * `unverifiable` otherwise. Codex 0.180.0 reports a user id only for ChatGPT logins, so two API-key
  * (or other) logins of the same kind cannot be told apart: Orrery does not claim they are the same.
  */
 export function codexAccountContinuity(

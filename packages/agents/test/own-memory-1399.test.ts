@@ -14,7 +14,7 @@ import {
 } from "../src/agent-profiles/own-memory.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
-const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.9.0" };
+const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
 const GEMINI = { name: "gemini-cli", version: "0.40.0" };
 const ext = async () => undefined;
 
@@ -185,7 +185,7 @@ describe("the record", () => {
   it("lists the pairs the acceptance runs pin", () => {
     expect(OWN_MEMORY_ACCEPTANCE_PAIRS.map((o) => `${o.adapter}@${o.version}`)).toEqual([
       "@agentclientprotocol/claude-agent-acp@0.109.1",
-      "@agentclientprotocol/codex-acp@2.9.0",
+      "@agentclientprotocol/codex-acp@2.18.0",
       // The Claude Agent SDK route, run by claude-sdk-acceptance.yml (#1585).
       "@anthropic-ai/claude-agent-sdk@0.3.357",
     ]);

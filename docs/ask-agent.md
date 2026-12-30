@@ -6,7 +6,7 @@ that is already installed and signed in (Claude Code, Codex, any ACP agent), and
 [eval's judge](#how-an-evals-judge-uses-it) use that instead of an API key.
 
 **Status.** The question part is `@orrery/agents/ask-agent`. The rule judge uses it when a config names an
-agent as the judge. The eval judge is behind the incubating flag `evals`, and nothing starts one yet.
+agent as the judge. The eval judge is behind the incubating flag `evals`, and no command starts one yet.
 
 ## What it does
 
@@ -33,7 +33,10 @@ On every route:
   (`warm`). `ready()` waits for that.
 - **An answer is only words.** If the agent uses a tool, or asks to, the answer is dropped
   (`used-a-tool`). On Claude nothing can have run by then. On Codex and ACP a tool may have read
-  something before Orrery heard of it, which is why `ownTools` says `present` there.
+  something before Orrery heard of it, which is why `ownTools` says `present` there. A Claude agent
+  over ACP is asked in Manual mode, as in a step: a call that Claude's own rules do not settle reaches
+  Orrery, which refuses it. Those rules can still allow a call without Orrery hearing of it first, so
+  this does not make the route free of tools, and `ownTools` stays `present`.
 - **The agent's own sign-in.** Orrery offers no login and reads no credential file. API keys in the
   daemon's environment are not passed on, so a question does not quietly go on a key's bill. A key
   in the agent's own `env` is used, and `identity.account` says so. With `account: "plan"`, a question goes only

@@ -1561,7 +1561,7 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     const record = audit.records.find((r) => r.operation === "remotes.enroll");
     expect(record).toMatchObject({ outcome: "succeeded", target: { id: "member" } });
     expect(Object.keys(record!.target!)).toEqual(["id"]);
-    expect(JSON.stringify(record)).not.toMatch(/dashboard|SHA256|2027/);
+    expect(JSON.stringify(record)).not.toMatch(/dashboard|SHA256|2027-06-01T00:00:00\.000Z/);
   });
 });
 

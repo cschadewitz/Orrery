@@ -167,6 +167,32 @@ describe("following the event stream", () => {
     });
   });
 
+  // Without the fix this does not fail an assertion: the page's loop never yields and the test hangs.
+  it("on another screen, rereads the overview once for a change to it, and still follows its own rows", async () => {
+    const daemon = scripted();
+    render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);
+    await settle();
+    await signIn();
+    await daemon.open();
+    await go("/dashboard/runs");
+    const overviews = daemon.reads("dashboard.overview").length;
+    const runs = daemon.reads("dashboard.runs").length;
+    await daemon.say({ collection: "overview", reason: "changed" });
+    await settle();
+    expect(daemon.reads("dashboard.overview")).toHaveLength(overviews + 1);
+    expect(daemon.reads("dashboard.runs")).toHaveLength(runs);
+    // A run that changed names both, as the daemon sends them: the two lists and the overview.
+    await daemon.say({ collection: "runs", runId: "synthetic-run-waiting", seq: 13, reason: "changed" });
+    await daemon.say({ collection: "overview", reason: "changed" });
+    await settle();
+    expect(daemon.reads("dashboard.overview")).toHaveLength(overviews + 2);
+    expect(daemon.reads("dashboard.runs")).toHaveLength(runs + 2);
+    // Nothing more is read until the timer.
+    await tick(REFRESH_MS / 2);
+    expect(daemon.reads("dashboard.overview")).toHaveLength(overviews + 2);
+    expect(daemon.reads("dashboard.runs")).toHaveLength(runs + 2);
+  });
+
   it("rereads the session first when the stream says the session changed", async () => {
     const daemon = scripted();
     render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);

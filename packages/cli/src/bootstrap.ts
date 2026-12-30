@@ -100,6 +100,7 @@ import {
   type HostIpcInventory,
   type OpenSessionOptions,
   type ProtectedPaths,
+  inProcessMemoryServer,
   offeredOrreryMemoryTools,
   offeredOrreryPeerTools,
 } from "@orrery/agents";
@@ -151,6 +152,7 @@ import {
   type PluginRestorationIdentityVerifier,
   LifecycleBus,
   LifecycleRegistry,
+  directRunHookRefusal,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
@@ -599,6 +601,10 @@ export function makeSessionFactory(
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),
+      // Off is a promise only when Codex's switch could be set; `on` promises nothing to keep out.
+      ...(memory?.env["CODEX_CONFIG"] !== undefined && (options.agent.ownMemory ?? "off") === "off"
+        ? { codexOwnMemoryOff: true }
+        : {}),
     };
     const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
     const recorded = (session: AgentSession): AgentSession =>
@@ -698,7 +704,12 @@ export function makeSessionFactory(
         });
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
+      // The project memory tools (#1815) the owner opted in to, in process like the peer tools below.
+      const memoryTools = toolOnly
+        ? undefined
+        : inProcessMemoryServer(options.localMcpServers, options.agent.mcpServers);
       return openClaudeSdkSession({
+        ...(memoryTools ? { memoryTools } : {}),
         // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
         ...(peersOffered
           ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }
@@ -1400,6 +1411,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     ...(opts.lease ? { lease: opts.lease } : {}),
   });
   remoteCapacity.onChange(() => orchestrator.sessionSlots.pump());
+  // Only `orrery serve` asks an owner's gate hooks, and lifts this once it does (#2600).
+  if (featureEnabled("hooks"))
+    orchestrator.refuseRun = (workflow, generation) =>
+      directRunHookRefusal(generation?.snapshot.config ?? config, workflow);
   // The lifecycle bus over the public run log and the plan journal, after durability (#1932).
   let lifecycleBus: LifecycleBus | undefined;
   if (lifecycle) {

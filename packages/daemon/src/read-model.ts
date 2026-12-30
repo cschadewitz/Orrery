@@ -24,6 +24,7 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { runNotFound } from "./auth/errors.js";
 import { presentationRevision } from "./operator-commands.js";
 import { EvalTrials, passesTrialFilter } from "./eval-trials.js";
 import { isDeepStrictEqual } from "node:util";
@@ -53,6 +54,7 @@ import {
   isCoordinatorVia,
   isHookVia,
   OrreryError,
+  unlistedWorkflowKind,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -129,6 +131,9 @@ import {
   type RunsDryRunReportParams,
   type RunsDryRunReportResult,
 } from "@orrery/protocol";
+import { artifactFiles } from "./files/artifact.js";
+import { FilesModel } from "./files/model.js";
+import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
@@ -551,7 +556,14 @@ class Pass {
     const item = await this.workItem(summary.workItemId);
     if (item) return { name: item.title, workItem: workItemView(item) };
     const request = await this.request(summary.requestId);
-    return { name: request?.title ?? summary.workflowId };
+    // A one-off workflow's id is one Orrery made (#2446): its run is called what it was asked to do,
+    // and a graph inside it by its place there.
+    const [root, ...inner] = summary.workflowId.split(INLINE_WORKFLOW_SEPARATOR);
+    const named =
+      inner.length > 0 && unlistedWorkflowKind(root!) === "one-off"
+        ? inner.join(INLINE_WORKFLOW_SEPARATOR)
+        : (summary.oneOff?.task ?? summary.workflowId);
+    return { name: request?.title ?? named };
   }
 
   async runView(facts: RunFacts): Promise<RunSummaryView> {
@@ -589,6 +601,8 @@ class Pass {
           }
         : {}),
       ...(summary.evalTrial ? { evalTrial: { ...summary.evalTrial } } : {}),
+      ...(summary.oneOff ? { oneOff: { ...summary.oneOff } } : {}),
+      ...(summary.turnLimit ? { turnLimit: { ...summary.turnLimit } } : {}),
       // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
       ...(summary.startedBy ? { startedBy: actorView(summary.startedBy) } : {}),
       ...(summary.cancelledBy ? { cancelledBy: actorView(summary.cancelledBy) } : {}),
@@ -639,6 +653,8 @@ export class ReadModel {
   private readonly trials: EvalTrials;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
+  /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
+  readonly files: FilesModel;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
@@ -654,6 +670,13 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
+    this.files = new FilesModel({
+      artifact: artifactFiles({
+        stores: () => this.orc.stores,
+        requireReadable: (artifact) => this.requireArtifactReadable(artifact),
+        prepared: new PreparedBodies(),
+      }),
+    });
   }
 
   private pass(): Pass {
@@ -1212,6 +1235,21 @@ export class ReadModel {
       if (facts?.summary.workflowId === def.id && !facts.summary.dryRun) versions.add(facts.summary.workflowVersion);
     }
     return [...versions].sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * The graph a one-off run recorded when it started (#2446), for saving it as a workflow. Only from
+   * the workflow-version store: no file ever held it. A run of a published workflow is refused, since
+   * that workflow can be copied itself, and so is a run below the one-off, whose graph is part of it.
+   */
+  async oneOffRunDefinition(runId: string): Promise<WorkflowDefinition> {
+    const [first] = await this.orc.eventsRange(runId, { limit: 1 });
+    if (first?.type !== "run.created") throw runNotFound(runId);
+    const { oneOff, workflowId, workflowVersion } = first.payload;
+    if (!oneOff) throw new OrreryError("CONFIG_INVALID", "Only a one-off run's graph can be saved as a workflow.");
+    const recorded = await this.orc.stores.workflows.get(workflowId, workflowVersion);
+    if (!recorded) throw new OrreryError("CONFIG_INVALID", "This store no longer has the graph that run started on.");
+    return recorded;
   }
 
   /**

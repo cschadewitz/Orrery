@@ -11,18 +11,32 @@ import type { MethodContext } from "../methods.js";
 /** The workflows an experiment or a suite runs. `undefined`: they cannot be told. */
 export type Workflows = readonly string[] | undefined;
 
-export const experimentWorkflows = (state: ExperimentState): Workflows =>
-  Object.values(state.pins.workflows).map((workflow) => workflow.id);
+/**
+ * A suite that tests a prompt template runs a workflow Orrery made for it (#2472). No scope is about
+ * that one, so only a credential for every workflow may see or run it.
+ */
+export const experimentWorkflows = ({ suite, pins }: ExperimentState): Workflows =>
+  "template" in suite.target ? undefined : Object.values(pins.workflows).map((workflow) => workflow.id);
 
-/** A suite that tests a template on its own runs a workflow made for it, which no scope names. */
+/**
+ * Whether an experiment's record names the workflow of every variant, the one made for a prompt
+ * included. Without that nobody can tell what they would allow, so nothing more of it runs or is
+ * graded, whatever the credential. It can still be read and cancelled.
+ */
+export const namesItsWorkflows = ({ suite, pins }: ExperimentState): boolean =>
+  suite.variants.length > 0 && suite.variants.every(({ id }) => !!pins.workflows[id]?.id);
+
+/** As `experimentWorkflows`, before there is an experiment. */
 export const suiteWorkflows = (suite: EvalSuite): Workflows => {
   const { target } = suite;
   if ("template" in target) return undefined;
   return [target.workflow, ...suite.variants.flatMap((v) => (v.workflow ? [v.workflow.id] : []))];
 };
 
+/** An empty list says no more about what runs than none does, so it allows nobody more. */
 const allows = (principal: Principal, workflows: Workflows): boolean =>
-  principal.scope.workflows === "*" || (workflows?.every((id) => workflowAllowed(principal.scope, id)) ?? false);
+  principal.scope.workflows === "*" ||
+  (!!workflows?.length && workflows.every((id) => workflowAllowed(principal.scope, id)));
 
 export const mayReadExperiment = (principal: Principal, workflows: Workflows, owner: string | undefined): boolean =>
   holds(principal, "runs.read") &&

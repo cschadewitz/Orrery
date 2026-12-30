@@ -1,4 +1,6 @@
 export {
+  TEMPLATE_AUTHORING_BOUNDS,
+  UNKNOWN_ITEM,
   renderTemplate,
   checkTemplate,
   templateReferences,

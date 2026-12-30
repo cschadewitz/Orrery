@@ -1178,7 +1178,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * out unless asked, or unless the call names a run or a parent; a store-wide `search`,
  * `artifacts.list`, `operator.read` or phone read always leaves them out. `runs.start` and
  * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
- * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. An addition.
+ * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. Landed
+ * after 2.179. An addition.
  *
  * 2.174 (#2474, evals; incubating flag `evals`) adds the reads `evals.suites.list`,
  * `evals.experiments.list`, `evals.experiments.get` and `evals.trials.list`, under `runs.read`.
@@ -1188,14 +1189,69 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `runs.start`, and `evals.cancel` under `runs.control`. Absent on a `--read-only` daemon.
  *
  * 2.176 (#2474, evals; the same flag) adds the `evals.changed` notification, for a holder of
- * `runs.read` who may see the experiment. A 2.175 client drops it as a method it does not know.
+ * `runs.read` who may see the experiment. A client from before it drops it as a method it does not
+ * know. 2.174 to 2.176 landed after 2.200, so a daemon below that may have none of them.
  *
  * 2.177 (#2476, evals; the same flag) adds `evals.suites.get`, `evals.suites.choices`,
  * `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under
  * `runs.read` and `artifacts.read`, for a person who writes a suite in a client. Absent on a
- * `--read-only` daemon. An addition: ask `hello.methods`.
+ * `--read-only` daemon. An addition: ask `hello.methods`, since it landed after 2.200.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 177 };
+/**
+ * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
+ * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
+ * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
+ * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * them. An addition.
+ */
+/**
+ * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+ * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+ * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+ * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+ * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+ */
+/**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. Landed after 2.200, so a daemon at 2.200 may not have it either.
+ * An addition.
+ */
+/**
+ * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
+ * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
+ * what a file is (its name, media type, size and the hash of the version it would be sent as), or
+ * why it is not sent. `files.read` answers one piece of at most 1 MiB, base64, of exactly the
+ * version named by that hash; any other is refused with the new code `FILE_CHANGED`. A file is
+ * named by a `FileRef`, a union by `kind`, and the one kind here is `artifact`; a daemon refuses a
+ * kind it does not know as invalid params. A client learns that a daemon has the two from
+ * `hello.methods`, never from the minor. 2.180-2.192 belong to other changes, so a daemon at 2.193
+ * does not by that alone have them. An addition.
+ */
+/**
+ * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
+ * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
+ * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
+ * closed shape, so they are sent only to a client that asks with the new optional
+ * `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
+ * that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
+ * of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
+ * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
+ * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
+ * a daemon at 2.200 does not by that alone have them. An addition.
+ */
+/**
+ * 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+ * makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+ * `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+ * that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+ * coordinator's `create_workflow_draft` does not take a run. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
@@ -1298,12 +1354,20 @@ export function daemonRelation(
   return undefined;
 }
 
-/** What a client puts in `hello`: its own version, and its fallback while a window is open. */
+/**
+ * What a client puts in `hello`: the version it offers, its fallback while a window is open, and
+ * the version whose replies this build can parse (`reads`, #2380).
+ */
 export function helloOffer(window: ProtocolWindow = CLIENT_PROTOCOL_WINDOW): {
   protocol: ProtocolVersion;
   fallback?: ProtocolVersion;
+  reads: ProtocolVersion;
 } {
-  return window.previous ? { protocol: window.current, fallback: window.previous } : { protocol: window.current };
+  return {
+    protocol: window.current,
+    ...(window.previous ? { fallback: window.previous } : {}),
+    reads: PROTOCOL_VERSION,
+  };
 }
 
 /** The daemon's refusal sentence: what the client spoke and what this daemon accepts. */

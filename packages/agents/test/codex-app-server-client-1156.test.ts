@@ -62,7 +62,7 @@ const client = (p: ReturnType<typeof peer>, options: CodexAppServerClientOptions
   new CodexAppServerClient(p.transport, { sleep: async () => {}, ...options });
 
 const INIT_ANSWER = {
-  userAgent: "orrery/0.171.0 (Ubuntu 24.4.0; x86_64) linux (orrery; 0.9.0)",
+  userAgent: "orrery/0.180.0 (Ubuntu 24.4.0; x86_64) linux (orrery; 0.9.0)",
   codexHome: "/home/u/.codex",
   platformFamily: "unix",
   platformOs: "linux",
@@ -84,7 +84,7 @@ describe("the handshake", () => {
     });
     p.say({ id: 1, result: INIT_ANSWER });
     await expect(done).resolves.toEqual({
-      version: "0.171.0",
+      version: "0.180.0",
       codexHome: "/home/u/.codex",
       platformFamily: "unix",
       platformOs: "linux",
@@ -109,14 +109,14 @@ describe("the handshake", () => {
   });
 
   it("refuses a Codex that is not a pinned version, before initialized", async () => {
-    for (const userAgent of ["orrery/0.170.0 (x)", "orrery/0.171.1", "other/0.171.0", "orrery/latest", ""]) {
+    for (const userAgent of ["orrery/0.171.0 (x)", "orrery/0.180.1", "other/0.180.0", "orrery/latest", ""]) {
       const p = peer();
       const done = initializeCodexAppServer(client(p), { agentId: "codex", orreryVersion: "0.9.0" });
       await p.until(1);
       p.say({ id: 1, result: { ...INIT_ANSWER, userAgent } });
       const error = (await done.catch((e: unknown) => e)) as OrreryError;
       expect(error.code, userAgent).toBe("NOT_SUPPORTED");
-      expect(error.message).toMatch(/Orrery runs this driver only with Codex 0\.171\.0\. Install a supported Codex\./);
+      expect(error.message).toMatch(/Orrery runs this driver only with Codex 0\.180\.0\. Install a supported Codex\./);
       expect(p.sent).toHaveLength(1);
       expect(p.closed).toBe(true);
     }
@@ -134,8 +134,8 @@ describe("the handshake", () => {
     await expect(done).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
       message:
-        "agent codex: Codex 0.171.0's app-server protocol has no thread/rollback, environment/add, which this session needs.",
-      details: { agentId: "codex", version: "0.171.0", missing: ["thread/rollback", "environment/add"] },
+        "agent codex: Codex 0.180.0's app-server protocol has no thread/rollback, environment/add, which this session needs.",
+      details: { agentId: "codex", version: "0.180.0", missing: ["thread/rollback", "environment/add"] },
     });
     expect(p.sent).toHaveLength(1);
     expect(p.closed).toBe(true);
@@ -151,9 +151,9 @@ describe("the handshake", () => {
     });
     await p.until(1);
     p.say({ id: 1, result: INIT_ANSWER });
-    await expect(done).resolves.toMatchObject({ version: "0.171.0" });
-    expect(CODEX_APP_SERVER_PINNED["0.171.0"]!.experimentalClientRequests).toContain("environment/add");
-    expect(CODEX_APP_SERVER_PINNED["0.171.0"]!.clientRequests).not.toContain("environment/add");
+    await expect(done).resolves.toMatchObject({ version: "0.180.0" });
+    expect(CODEX_APP_SERVER_PINNED["0.180.0"]!.experimentalClientRequests).toContain("environment/add");
+    expect(CODEX_APP_SERVER_PINNED["0.180.0"]!.clientRequests).not.toContain("environment/add");
   });
 
   it("refuses an initialize answer that is not the generated shape", async () => {
@@ -168,11 +168,11 @@ describe("the handshake", () => {
   });
 
   it("reads the version only from Orrery's own prefix", () => {
-    expect(codexVersionFromUserAgent("orrery/0.171.0 (Ubuntu)")).toBe("0.171.0");
-    expect(codexVersionFromUserAgent("orrery/0.171.0")).toBe("0.171.0");
-    expect(codexVersionFromUserAgent("orrery/0.171.0-alpha.1 (x)")).toBeUndefined();
-    expect(codexVersionFromUserAgent(`${CODEX_CLIENT_NAME}x/0.171.0`)).toBeUndefined();
-    expect(Object.keys(CODEX_APP_SERVER_PINNED)).toEqual(["0.171.0"]);
+    expect(codexVersionFromUserAgent("orrery/0.180.0 (Ubuntu)")).toBe("0.180.0");
+    expect(codexVersionFromUserAgent("orrery/0.180.0")).toBe("0.180.0");
+    expect(codexVersionFromUserAgent("orrery/0.180.0-alpha.1 (x)")).toBeUndefined();
+    expect(codexVersionFromUserAgent(`${CODEX_CLIENT_NAME}x/0.180.0`)).toBeUndefined();
+    expect(Object.keys(CODEX_APP_SERVER_PINNED)).toEqual(["0.180.0"]);
   });
 });
 

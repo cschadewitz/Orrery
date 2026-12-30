@@ -139,7 +139,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | Permission           | Grants                                                                     |
 | -------------------- | -------------------------------------------------------------------------- |
 | `runs.read`          | Read runs, their events, open inputs and claims; run notifications.        |
-| `artifacts.read`     | Artifact references, metadata and bodies.                                  |
+| `artifacts.read`     | Artifact references, metadata and bodies; with the incubating `remote-files` flag on, a run's files as bytes (`files.stat`, `files.read`, #2534). |
 | `workflows.read`     | Workflow definitions; `workflows.changed`.                                 |
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
@@ -1024,6 +1024,8 @@ that the two match. A method that is missing from the table is refused with
 | `claims.list` | `runs.read` | filtered to claims held by visible runs | — |
 | `artifacts.list` | `artifacts.read` | filtered to visible runs; `total` recomputed | — |
 | `artifacts.get` | `artifacts.read` | the artifact's run | — |
+| `files.stat` | `artifacts.read` | only with the incubating `remote-files` flag on; the run of the record the ref names, for an artifact as `artifacts.get`; what the file would be sent as, or why it is not (#2534) | — |
+| `files.read` | `artifacts.read` | as `files.stat`, on every piece; at most 1 MiB of exactly the version named by its hash, else `FILE_CHANGED` (#2534) | — |
 | `workflows.list` | `workflows.read` | filtered to the workflow scope | — |
 | `workflows.get` | `workflows.read` | the workflow (by root id) | — |
 | `workflows.validateInputs` | `runs.start` | the selected workflow, before any schema or input diagnostic (reserved for #330) | — |
@@ -1062,7 +1064,7 @@ that the two match. A method that is missing from the table is refused with
 | `templates.rename` | `config.write` | additionally config.read; rewrites one reviewed template's id and every use of it (workflow steps, partial includes in templates and workflow text) inside the configuration directory under the review token, refused while a configured source cannot be checked or a use cannot be rewritten exactly; activates one generation and restores every file on refusal (#1606) | mutation |
 | `workflowDrafts.get` | `config.read` | the caller's draft, or another principal's read-only; published layout | — |
 | `workflowDrafts.listNew` | `config.read` | where a new workflow's file would go, and every never-published draft's id, name, path and owner (#1373) | — |
-| `workflowDrafts.create` | `config.write` | additionally config.read; a draft of a workflow that does not exist yet, in `.drafts/new/` under the configuration directory, refused when the id is registered, drafted or a file is at the target; publish creates the file exclusively and never overwrites (#1373); a starter (#1377) also brings prompt templates, each written the same way and never over a template already in the workspace | mutation |
+| `workflowDrafts.create` | `config.write` | additionally config.read; a draft of a workflow that does not exist yet, in `.drafts/new/` under the configuration directory, refused when the id is registered, drafted or a file is at the target; publish creates the file exclusively and never overwrites (#1373); a starter (#1377) also brings prompt templates, each written the same way and never over a template already in the workspace; `from.kind: "run"` (#2446) also needs runs.read on that run, rechecked just before the draft is written, answers `RUN_NOT_FOUND` for a hidden one, and copies only the graph a one-off run recorded | mutation |
 | `workflowDrafts.open` | `config.write` | additionally config.read; creates the caller's draft file beside the workflow, never the workflow | mutation |
 | `workflowDrafts.apply` | `config.write` | additionally config.read; owner-only, revision-checked semantic edits to the draft's YAML and layout | mutation |
 | `workflowDrafts.undo` | `config.write` | additionally config.read; owner-only, revision-checked | mutation |
@@ -1179,9 +1181,9 @@ that the two match. A method that is missing from the table is refused with
 | `evals.experiments.get` | `runs.read` | as `evals.experiments.list`; one the caller may not see answers as one that does not exist (#2474) | — |
 | `evals.trials.list` | `runs.read` | as `evals.experiments.get`; a grade's reason, which may quote an artifact, is withheld without `artifacts.read` (#2474) | — |
 | `evals.plan` | `runs.start` | flag `evals` on; absent on `--read-only`; a person's: refused to the coordinator, a hook and a dashboard session by the route, and to a credential whose scope is only the runs it started (a bot, a trigger, another daemon), whatever it holds; the suite in the workflow scope as in `evals.suites.list`; writes nothing; names each judge's agent, its model and the artifacts it would be sent (#2474) | — |
-| `evals.start` | `runs.start` | as `evals.plan`; refused with `REVISION_STALE`, and nothing started, unless the suite, its trial count, the workflow versions and the judges are what the caller was shown; the caller's credential is checked again just before the experiment is recorded, and again before each trial, which is the caller's own run; the audit target is the `experimentId` and `suiteId` (#2474) | mutation |
-| `evals.cancel` | `runs.control` | as `evals.plan` by who may call; an experiment the caller may see, whoever started it; the audit target is the `experimentId` (#2474) | mutation |
-| `evals.regrade` | `runs.start` | as `evals.plan` by who may call; finished trials of an ended experiment the caller may see, each at the round the caller read (else `REVISION_STALE`); asks the experiment's own judges, on the caller's authority, checked before each trial; the audit target is the `experimentId` (#2474) | mutation |
+| `evals.start` | `runs.start` | as `evals.plan`; refused with `REVISION_STALE`, and nothing started, unless the suite, its trial count, the workflow versions, the judges and the configuration generation are those of the plan the caller was shown; the caller's credential is checked again just before the experiment is recorded, and again before each trial, which is the caller's own run; the audit target is the `experimentId` and `suiteId` (#2474) | mutation |
+| `evals.cancel` | `runs.control` | as `evals.plan` by who may call; an experiment the caller may see, whoever started it, as `runs.cancel` lets an operator stop another's run: it discloses nothing and only ends spending; the audit target is the `experimentId` (#2474) | mutation |
+| `evals.regrade` | `runs.start` | as `evals.plan` by who may call, and only the principal who started the experiment, who was shown its judges and allowed what they are sent; finished trials of an ended experiment, each at the round the caller read (else `REVISION_STALE`); asks the experiment's own judges, on the caller's authority, checked before each trial and before each send; the audit target is the `experimentId` (#2474) | mutation |
 | `evals.suites.get` | `config.write` | also `config.read`; flag `evals` on; absent on `--read-only`; a person's, as `evals.plan`; one regular file directly in the workspace's own `evals/`, never through a link, at most 512 KB; a suite only in the workflow scope as in `evals.suites.list`; refused, naming the input and never its value, while the file holds a value for a protected input; a file that cannot be parsed is refused without quoting it (#2476) | — |
 | `evals.suites.choices` | `config.write` | as `evals.suites.get` by who may call; names only: the workflows in scope, prompt templates, packs, agents with their configured model, roles (#2476) | — |
 | `evals.suites.check` | `config.write` | as `evals.suites.get` by who may call; at most 512 KB; writes nothing; describes a workflow only when it is in scope, and a protected input without its default (#2476) | — |
@@ -1327,6 +1329,31 @@ could have seen it.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from
   a caller-supplied path.
+
+### A run's files as bytes
+
+`files.stat` and `files.read` (#2534, incubating flag `remote-files`) send what `artifacts.get`
+declines, a picture or a PDF, in pieces of at most 1 MiB.
+
+- **Every piece is authorized.** Each is a call of its own: the credential, `artifacts.read` and the
+  artifact's run are checked again, and so is the withholding of a run whose sensitive history
+  still needs migration. A credential revoked between two pieces gets no further piece. Bytes the
+  daemon holds in memory between pieces are reached only after those checks, and only while the
+  store still has the same file they were read from.
+- **A ref names a record, never a path**, so the run it belongs to is always known. A ref to
+  something the caller may not see answers as one that names nothing.
+- **Protected values are replaced in text**, over the whole file before it is cut into pieces, so a
+  value that lies across two pieces is replaced too. The values are read again on every call: one
+  protected since the last piece changes the file's hash, and the next piece is refused
+  (`FILE_CHANGED`) rather than sent from the earlier copy.
+- **A file that is not text is searched, not redacted.** If it contains the UTF-8 bytes of a protected
+  value it is not sent at all. **An encoded value is not found:** in a compressed stream (as in most
+  PDFs and every compressed archive), encrypted, in UTF-16, or as base64 or hexadecimal. A value drawn
+  in a picture is not found either. Treat a file from a run as something its readers may see in full.
+  A very short value, such as one digit, is found by chance in almost any file, which withholds it.
+- **The media type of what a client displays is held to the first bytes.** A script that its producer
+  calls a picture is sent as `application/octet-stream`. The check does not show that a picture is
+  well formed, and any other type is the producer's word.
 
 ## Gate decisions
 

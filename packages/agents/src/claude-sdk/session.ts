@@ -206,6 +206,12 @@ export interface ClaudeSdkSessionOptions {
    * none. Each call is decided by Orrery's policy as on the ACP relay (`authorizePeerTool`).
    */
   peerTools?: LocalMcpServer | undefined;
+  /**
+   * Orrery's project memory tools (#1815), those the owner opted in to (`inProcessMemoryServer`), served
+   * on the in-process `orrery` server like the peer tools and under the same limits: such a session never
+   * takes a prewarmed spare, and one with role subagents, or a tool-only one, goes without them.
+   */
+  memoryTools?: LocalMcpServer | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
   hostId: string;
   cwd: string;
@@ -841,8 +847,9 @@ async function openClaudeSdkProcess(
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
-        // The peer tools (#376) are registered at start too: a collaborating session starts cold.
-        orreryTools: orreryRead || options.peerTools !== undefined,
+        // The peer tools (#376) and the memory tools (#1815) are registered at start too: such a
+        // session starts cold.
+        orreryTools: orreryRead || options.peerTools !== undefined || options.memoryTools !== undefined,
         subagents: subagents.length > 0,
         liveSteer: options.liveSteer === true,
         mcpServers: options.mcpServers?.length ?? 0,
@@ -1026,6 +1033,13 @@ async function openClaudeSdkProcess(
           ? "it took a prewarmed spare"
           : "it defines roles as subagents",
     });
+  // The memory tools (#1815) under the same limits: a role's own rule about one could not be held to.
+  const memoryToolsOffered = toolOnly || spare || subagents.length > 0 ? undefined : options.memoryTools;
+  if (options.memoryTools && !memoryToolsOffered)
+    logger.info("this Claude Code session is not given the project memory tools", {
+      agentId: options.agent.id,
+      why: toolOnly ? "it is a tool-only session" : "it defines roles as subagents",
+    });
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -1099,7 +1113,7 @@ async function openClaudeSdkProcess(
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
     // Orrery's own tools (#1142) decide what they do when they run.
-    ...(stepHost || orreryRead || peerToolsOffered
+    ...(stepHost || orreryRead || peerToolsOffered || memoryToolsOffered
       ? {
           orreryTools: new Set([
             ...(stepHost ? [CLAUDE_ORRERY_DELIVERABLE, CLAUDE_ORRERY_PLAN] : []),
@@ -1110,6 +1124,8 @@ async function openClaudeSdkProcess(
                   isPeerToolName(tool.name) ? [claudeSdkPeerToolName(tool.name)] : [],
                 )
               : []),
+            // The memory tools (#1815): the owner's opt-in offered them; each call is decided when it runs.
+            ...(memoryToolsOffered?.tools ?? []).map((tool) => `mcp__${ORRERY_SDK_SERVER}__${tool.name}`),
           ]),
         }
       : {}),
@@ -1163,8 +1179,21 @@ async function openClaudeSdkProcess(
     activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
   const peerTools = peerToolsOffered;
   const orreryServer =
-    stepHost || orreryRead || peerTools
+    stepHost || orreryRead || peerTools || memoryToolsOffered
       ? claudeSdkOrreryServer({
+          ...(memoryToolsOffered
+            ? {
+                memory: {
+                  server: memoryToolsOffered,
+                  liveTurn: () =>
+                    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
+                      ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+                      : undefined,
+                  authorize: bridge.authorizeMemoryTool,
+                  logger,
+                },
+              }
+            : {}),
           ...(peerTools
             ? {
                 peers: {
@@ -2292,7 +2321,7 @@ async function openClaudeSdkProcess(
     hostId: options.hostId,
     cwd,
     acpSessionId,
-    servedLocalMcpServers: peerTools ? [peerTools.name] : [],
+    servedLocalMcpServers: [peerTools, memoryToolsOffered].flatMap((server) => (server ? [server.name] : [])),
     ...(fork ? { forkedFrom: { sessionId: fork.sessionId, ...(fork.at !== undefined ? { at: fork.at } : {}) } } : {}),
     get forkPoint() {
       return forkPoint;

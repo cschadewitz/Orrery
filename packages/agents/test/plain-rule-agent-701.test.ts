@@ -292,12 +292,7 @@ describe("the judged lanes with a judge that only advises", () => {
       });
       const call = { kind: "read", title: "Read", locations: [join(cwd, "a.md")] };
       expect(
-        await lane(
-          policy as never,
-          call as never,
-          { workspaceCwd: cwd, protectedPaths: { readOnly: [], noAccess: [] } },
-          signal,
-        ),
+        await lane(policy, call, { workspaceCwd: cwd, protectedPaths: { readOnly: [], noAccess: [] } }, signal),
       ).toMatchObject({
         decision: "ask",
         judged: { verdict: "covered", advisory: true, ruleId: "config:0" },

@@ -78,8 +78,15 @@ describe("the window this build ships", () => {
   });
 
   it("offers a fallback in hello only while a window is open", () => {
-    expect(helloOffer(windowOf(v(3, 1)))).toEqual({ protocol: v(3, 1) });
-    expect(helloOffer(windowOf(v(3, 1), v(2, 4)))).toEqual({ protocol: v(3, 1), fallback: v(2, 4) });
+    const reads = PROTOCOL_VERSION;
+    expect(helloOffer(windowOf(v(3, 1)))).toEqual({ protocol: v(3, 1), reads });
+    expect(helloOffer(windowOf(v(3, 1), v(2, 4)))).toEqual({ protocol: v(3, 1), fallback: v(2, 4), reads });
+  });
+
+  it("says in hello which protocol this build reads, apart from the one it offers (#2380)", () => {
+    expect(helloOffer()).toMatchObject({ protocol: CLIENT_PROTOCOL, reads: PROTOCOL_VERSION });
+    expect(HelloParamsSchema.parse({ client: "x", ...helloOffer() }).reads).toEqual(PROTOCOL_VERSION);
+    expect(HelloParamsSchema.safeParse({ client: "x", ...helloOffer(), reads: "2.183" }).success).toBe(false);
   });
 });
 
@@ -124,6 +131,13 @@ describe("daemon N against client fixtures, through the real hello dispatcher", 
     const result = await accepted(N1_CLIENT, NEXT_WINDOW);
     expect(result.protocol).toEqual(PROTOCOL_VERSION);
     expect(result.capabilities).toEqual(["runs.read"]);
+  });
+
+  it("never accepts a client for what it reads (#2380)", async () => {
+    expect(await handshake({ ...N2_CLIENT, reads: N }, NEXT_WINDOW)).toMatchObject({
+      ok: false,
+      error: { code: "NOT_SUPPORTED" },
+    });
   });
 
   it("refuses an N-2 client with a protocol message", async () => {

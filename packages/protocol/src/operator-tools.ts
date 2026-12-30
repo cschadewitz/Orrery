@@ -69,6 +69,7 @@ import {
   WorkflowDraftDryRunResultSchema,
 } from "./dry-run.js";
 import {
+  CoordinatorCreateSourceSchema,
   WORKFLOW_DRAFT_METHOD_CONTRACTS,
   WorkflowDraftReviewSchema,
   WorkflowDraftViewSchema,
@@ -113,11 +114,12 @@ export const CoordinatorDraftDryRunResultSchema = WorkflowDraftDryRunResultSchem
 function draftOperation<M extends keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS, O extends z.ZodType<object>>(
   method: M,
   output: O,
+  narrowed: z.ZodRawShape = {},
 ) {
   const params = WORKFLOW_DRAFT_METHOD_CONTRACTS[method].params as z.ZodObject<z.ZodRawShape>;
   return {
     method,
-    input: z.strictObject({ target: OperatorTargetSchema, ...params.shape }),
+    input: z.strictObject({ target: OperatorTargetSchema, ...params.shape, ...narrowed }),
     output,
     untargeted: true,
   } as const;
@@ -149,7 +151,8 @@ function peerOperation<M extends string, P extends z.ZodObject<z.ZodRawShape>, O
 export const OPERATOR_OPERATIONS = {
   hostResources: {
     method: "operator.hostResources",
-    input: OperatorHostResourcesParamsSchema,
+    // The method's `protocol` is the host's to send, not a tool argument (`DaemonOperatorBackend`).
+    input: OperatorHostResourcesParamsSchema.omit({ protocol: true }),
     output: OperatorHostResourcesResultSchema,
   },
   discover: { method: "operator.discover", input: z.strictObject({}), output: OperatorDiscoverySchema },
@@ -238,7 +241,10 @@ export const OPERATOR_OPERATIONS = {
     untargeted: true,
   },
   // #1891: workflow authoring through the coordinator, on the person's own draft. Never publish.
-  createWorkflowDraft: draftOperation("workflowDrafts.create", CoordinatorDraftViewSchema),
+  createWorkflowDraft: draftOperation("workflowDrafts.create", CoordinatorDraftViewSchema, {
+    // Saving a one-off run's graph (2.182, #2446) is a person's action on that run, not the coordinator's.
+    from: CoordinatorCreateSourceSchema.optional(),
+  }),
   openWorkflowDraft: draftOperation("workflowDrafts.open", CoordinatorDraftViewSchema),
   editWorkflowDraft: draftOperation("workflowDrafts.apply", CoordinatorDraftViewSchema),
   reviewWorkflowDraft: draftOperation("workflowDrafts.review", WorkflowDraftReviewSchema),

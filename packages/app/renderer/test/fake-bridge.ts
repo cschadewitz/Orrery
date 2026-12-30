@@ -124,6 +124,7 @@ import type {
 } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
 import { evalsBindingHandlers } from "../../src/main/evals-binding.js";
+import { assertExpectedConnection } from "../../src/main/expected-connection.js";
 import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
@@ -136,7 +137,7 @@ import {
 import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
-import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
+import { KEPT_WORKFLOW_VIEWS, WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
 import { ARTIFACTS, ARTIFACTS_BY_ID } from "./fixtures-artifacts.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import {
@@ -498,6 +499,8 @@ export function authoritativeDaemonTarget(): NonNullable<OrreryBridge["daemonCon
 
 export interface FakeBridge {
   readonly bridge: FakeOrreryBridge;
+  /** Run a scripted call the way main does one that names its connection: refused on any other. */
+  onExpected: <T>(expected: string | undefined, run: () => Promise<BridgeResult<T>>) => Promise<BridgeResult<T>>;
   /** Every call made through the bridge, oldest first. */
   readonly calls: readonly BridgeCall[];
   /** Put this on `window.orrery`. Returns the restore, which belongs in `afterEach`. */
@@ -752,10 +755,14 @@ const defaults: Handlers = {
   "workflows.get": ({ id, version }) => {
     const workflow = WORKFLOW_VIEWS[id];
     if (!workflow) return err("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`);
-    // The daemon's rule, not a convenience of this fake: Orrery keeps one definition per
-    // workflow, so a version other than the one on disk is not a graph it can produce.
-    if (version !== undefined && version !== workflow.version)
-      return err("WORKFLOW_NOT_FOUND", `workflow '${id}' is at version ${workflow.version}`);
+    // The daemon's rule, not a convenience of this fake: a version is the one on disk or one a
+    // run started on and the store kept (#179), and anything else is refused by name.
+    if (version !== undefined && version !== workflow.version) {
+      const kept = KEPT_WORKFLOW_VIEWS.find((view) => view.id === id && view.version === version);
+      return kept
+        ? ok({ workflow: kept, asOf: AS_OF })
+        : err("WORKFLOW_VERSION_NOT_FOUND", `workflow '${id}' version ${version} is neither stored nor on disk`);
+    }
     return ok({ workflow, asOf: AS_OF });
   },
 
@@ -1229,6 +1236,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       throw e;
     }
   };
+  /** `handle`'s check of a call that names its connection, the real module (`main/expected-connection.ts`). */
+  const onExpected = async <T>(
+    expected: string | undefined,
+    run: () => Promise<BridgeResult<T>>,
+  ): Promise<BridgeResult<T>> => {
+    try {
+      assertExpectedConnection(() => {
+        const identity = actionsBinding.identity();
+        return { epoch: actionsBinding.epoch(), authority: actionsBinding.grant(), ...(identity ? { identity } : {}) };
+      }, expected);
+    } catch (e) {
+      if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      throw e;
+    }
+    return run();
+  };
   /* The main process's half of the agent-ui fence, the real module (`main/ui-binding.ts`): a read
      names the connection its screen is drawn for and is refused, before any handler runs, unless
      main is on that one; it answers with the binding it ran under and is refused when that moved
@@ -1555,8 +1578,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     config: {
-      get: (params = {}) => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>,
-      set: (params) => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>,
+      get: (params = {}, expected) =>
+        onExpected(expected, () => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>),
+      set: (params, expected) =>
+        onExpected(expected, () => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>),
     },
     notifications: {
       subscribe: (listener) => {
@@ -1625,6 +1650,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
     },
+    onExpected,
     mainActionsConnection(moved) {
       mainMoved = moved;
     },

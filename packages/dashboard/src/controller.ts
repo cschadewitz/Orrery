@@ -637,8 +637,12 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         prune();
         const specs = asked();
         // The overview beside another screen is read once, for the banner (again after a change).
-        const all =
-          specs.some((spec) => spec.kind === "overview") || fresh.has(OVERVIEW_KEY) ? specs : [OVERVIEW_READ, ...specs];
+        const overview = !fresh.has(OVERVIEW_KEY) || dirty.has(OVERVIEW_KEY);
+        const all = specs.some((spec) => spec.kind === "overview") || !overview ? specs : [OVERVIEW_READ, ...specs];
+        // A mark on a read this pass will not make is dropped: left, it would send the loop round
+        // again at once, for ever, with nothing awaited, and the page would freeze.
+        const keysNow = new Set(all.map(readKey));
+        for (const key of dirty) if (key !== "*" && !keysNow.has(key)) dirty.delete(key);
         for (const spec of all) {
           const key = readKey(spec);
           const now = Date.now();

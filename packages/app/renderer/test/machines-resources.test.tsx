@@ -89,6 +89,18 @@ const rows = () =>
     .getAllByRole("listitem")
     .map((li) => plain(li.textContent ?? ""));
 
+describe("a Windows or Mac machine's readings (#1819)", () => {
+  const text = (kind: "windows" | "macos", key: string) =>
+    plain(resourceLines(hostResourceFixture(kind)).find((row) => row.key === key)!.text);
+
+  it("says what is busy and available, and names free memory only where the system reports it", () => {
+    expect(text("windows", "cpu")).toBe("20% busy · over 5 s · 8 cores");
+    expect(text("windows", "memory")).toBe("7.45 GiB available of 14.9 GiB");
+    expect(text("macos", "memory")).toBe("7.45 GiB available of 14.9 GiB · 47.68 MiB free");
+    expect(text("windows", "swap")).toMatch(/^Unknown\./);
+  });
+});
+
 describe("resource words (#492)", () => {
   it("says each observed reading with its units", () => {
     const lines = resourceLines(HEALTHY).map((l) => `${l.label}: ${plain(l.text)}`);

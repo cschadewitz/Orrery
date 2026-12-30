@@ -11,6 +11,7 @@
  * under way finish and no more start. The experiment is then held, not ended, and goes on when the
  * authority is back. The same happens when an update is waiting for the daemon to become idle.
  */
+import { evalJudgeAsk } from "@orrery/agents/ask-agent";
 import {
   evalSuiteRevision,
   evalTrialCount,
@@ -29,10 +30,12 @@ import {
   type WorkflowDefinition,
 } from "@orrery/core";
 import {
+  cancelEvalExperiment,
   createExperiment,
   prepareExperiment,
   regradeEvalTrial,
   runEvalExperiment,
+  runLeaseResource,
   type EvalEngine,
   type PreparedExperiment,
 } from "@orrery/engine";
@@ -59,11 +62,13 @@ import {
   type EvalsTrialsListParams,
   type EvalsTrialsListResult,
 } from "@orrery/protocol";
-import { lapsed, type ExperimentJournal } from "@orrery/store";
+import { lapsed, ownsLease, type ExperimentJournal } from "@orrery/store";
 import { basename } from "node:path";
+import { authForbidden } from "../auth/errors.js";
 import type { Principal } from "../auth/principal.js";
 import {
   experimentWorkflows,
+  namesItsWorkflows,
   mayReadExperiment,
   mayRunExperiment,
   suiteWorkflows,
@@ -136,6 +141,13 @@ class Held extends Error {}
 const refused = (reason: string, message: string, details: Record<string, unknown> = {}): OrreryError =>
   new OrreryError("EXPERIMENT_INVALID", message, { reason, ...details });
 
+const requireWorkflows = (state: ExperimentState): void => {
+  if (!namesItsWorkflows(state))
+    throw refused("workflows", "the experiment's record does not say which workflows it runs, so nothing more is run", {
+      experimentId: state.experimentId,
+    });
+};
+
 /** The one answer for an experiment that does not exist and for one the caller may not see. */
 const missing = (experimentId: string) =>
   refused("missing", `there is no experiment ${experimentId}`, { experimentId });
@@ -166,8 +178,8 @@ export class EvalsService {
   private readonly drivers = new Map<string, Driver>();
   /** Those whose running or grading broke, until somebody asks for it again. */
   private readonly broken = new Set<string>();
-  /** Who cancelled an experiment that has not ended yet. */
-  private readonly cancels = new Map<string, MutationActor>();
+  /** Those cancelled here that have not ended yet. The journal is what says so for good. */
+  private readonly cancels = new Set<string>();
   private readonly regradesFailed = new Map<string, number>();
   private readonly listeners = new Set<(change: EvalsChange, loaded: Loaded) => void>();
   private readonly telling = new Map<string, NodeJS.Timeout>();
@@ -363,13 +375,21 @@ export class EvalsService {
       await at?.settled;
       return { experiment: await this.summary(loaded) };
     }
-    if (!at && (await this.elsewhere(experimentId)))
-      throw new ProtocolFault("RUN_LEASED_ELSEWHERE", "another Orrery process is running this experiment", {
-        experimentId,
-      });
-    this.cancels.set(experimentId, caller.actor);
-    if (at) at.cancel.abort();
-    else this.run(loaded);
+    // Recorded before it is answered: from here no trial starts, in any process or after a restart.
+    try {
+      await cancelEvalExperiment(this.source, experimentId, caller.actor);
+    } catch (error) {
+      if (experimentRefusal(error) !== "ended") throw error;
+      return { experiment: await this.summary((await this.load(experimentId))!) };
+    }
+    this.cancels.add(experimentId);
+    this.open.add(experimentId);
+    this.broken.delete(experimentId);
+    this.changed(loaded);
+    const driver = this.drivers.get(experimentId);
+    if (driver) driver.cancel.abort();
+    // The process that has it ends it; if that one stops first, the next look here does.
+    else if (!(await this.elsewhere(loaded.state))) this.run(loaded);
     // One that was being held as it was cancelled has to be taken up once more to be ended.
     const ended = async () => {
       for (let d = this.drivers.get(experimentId); d; d = this.drivers.get(experimentId)) await d.settled;
@@ -382,14 +402,19 @@ export class EvalsService {
     caller.requirePerson();
     const loaded = await this.require(experimentId, caller);
     const { state } = loaded;
+    // Its judges and what they are sent were shown to whoever started it, and allowed by them alone.
+    if (loaded.actor?.principalId !== caller.actor.principalId) throw authForbidden();
     const busy = () => {
       if (this.drivers.has(experimentId))
         throw new OrreryError("RUN_STATE", "the experiment is busy; wait until it is done", { experimentId });
     };
+    // Its end is recorded a moment before its driver lets go of it.
+    const driver = this.drivers.get(experimentId);
+    if (state.ended && driver && !driver.regrading) await driver.settled;
     busy();
     if (!state.ended)
       throw new OrreryError("RUN_STATE", "only an experiment that has ended can be graded again", { experimentId });
-    if (await this.elsewhere(experimentId))
+    if (await this.elsewhere(state))
       throw new ProtocolFault("RUN_LEASED_ELSEWHERE", "another Orrery process is working on this experiment", {
         experimentId,
       });
@@ -406,6 +431,7 @@ export class EvalsService {
           round: trial.round,
         });
     }
+    requireWorkflows(state);
     caller.requireRun(experimentWorkflows(state));
     busy();
     this.gradeAgain(loaded, [...wanted.keys()], () => caller.requireRun(experimentWorkflows(state)));
@@ -465,7 +491,9 @@ export class EvalsService {
       try {
         const loaded = await this.load(id);
         if (!loaded || loaded.state.ended) this.open.delete(id);
-        else if (this.cancels.has(id) ? !(await this.elsewhere(id)) : (await this.heldBy(loaded)) === undefined)
+        else if (
+          loaded.state.cancelling ? !(await this.elsewhere(loaded.state)) : (await this.heldBy(loaded)) === undefined
+        )
           this.run(loaded);
       } catch (error) {
         this.warn("an experiment could not be picked up", { experimentId: id }, error);
@@ -474,27 +502,43 @@ export class EvalsService {
     }
   }
 
-  /** Why no trial of it may start now. */
-  private refusal({ state, actor }: Loaded): EvalHeldReason | undefined {
+  /** Whether the credential it was started with allows its runs now. */
+  private starterMay({ state, actor }: Loaded): boolean {
     const principal = actor && this.host.current(actor);
-    if (!principal || !mayRunExperiment(principal, experimentWorkflows(state))) return "starter-credential";
+    return (
+      principal !== undefined && namesItsWorkflows(state) && mayRunExperiment(principal, experimentWorkflows(state))
+    );
+  }
+
+  /** Why no trial of it may start now. */
+  private refusal(loaded: Loaded): EvalHeldReason | undefined {
+    if (!namesItsWorkflows(loaded.state)) return "stopped";
+    if (!this.starterMay(loaded)) return "starter-credential";
     return this.host.admissionClosed() ? "maintenance" : undefined;
   }
 
   private async heldBy(loaded: Loaded): Promise<EvalHeldReason | undefined> {
     const { experimentId } = loaded.state;
     if (this.drivers.has(experimentId)) return undefined;
-    if (await this.elsewhere(experimentId)) return "another-process";
+    if (await this.elsewhere(loaded.state)) return "another-process";
     if (!this.host.writable) return "read-only";
     const picked = this.open.has(experimentId) && !this.broken.has(experimentId);
-    return this.refusal(loaded) ?? (picked ? undefined : "stopped");
+    return (loaded.state.cancelling ? undefined : this.refusal(loaded)) ?? (picked ? undefined : "stopped");
   }
 
-  /** Whether a live process other than this one is working on it. */
-  private async elsewhere(experimentId: string): Promise<boolean> {
+  /** Whether a live process other than this one is working on it, or still has a run of its trials. */
+  private async elsewhere({ experimentId, trials }: ExperimentState): Promise<boolean> {
     if (this.drivers.has(experimentId)) return false;
-    const lease = await this.source.orchestrator.stores.leases.get(`experiment:${experimentId}`);
-    return lease !== undefined && !lapsed(lease);
+    const { leaseHolder, stores } = this.source.orchestrator;
+    const { leases } = stores;
+    const lease = await leases.get(`experiment:${experimentId}`);
+    if (lease && !lapsed(lease)) return true;
+    for (const { runId, status } of trials) {
+      if (!runId || status !== undefined) continue;
+      const run = await leases.get(runLeaseResource(runId));
+      if (run && !ownsLease(run, leaseHolder) && !lapsed(run)) return true;
+    }
+    return false;
   }
 
   /** Take an experiment as far as it goes, in the background. Every trial is its starter's run. */
@@ -509,7 +553,15 @@ export class EvalsService {
       const { journal } = this.source;
       const engine: EvalEngine = {
         ...this.source,
-        onTrialRun: (runId) => this.host.attributeRun(runId, actor.principalId),
+        onTrialRun: async (runId) => {
+          await this.host.attributeRun(runId, actor.principalId);
+          // A trial recorded as started may be launched only while its starter still may.
+          if (!this.starterMay(loaded))
+            throw new OrreryError("RUN_STATE", "whoever started the experiment may no longer run its workflows");
+        },
+        judge: this.judging(() => {
+          if (!this.starterMay(loaded)) throw new Held();
+        }),
         journal: {
           ...reading(journal),
           append: async (id, event) => {
@@ -522,13 +574,33 @@ export class EvalsService {
       };
       const state = await runEvalExperiment(engine, experimentId, {
         cancel: cancel.signal,
-        cancelledBy: () => this.cancels.get(experimentId),
         stop: this.stop.signal,
       });
       if (!state.ended) return;
       this.open.delete(experimentId);
       this.cancels.delete(experimentId);
     });
+  }
+
+  /** Asks judges as usual, but sends one nothing unless `authorize` lets it at that moment. */
+  private judging(authorize: () => void): NonNullable<EvalEngine["judge"]> {
+    const { judge, orchestrator } = this.source;
+    return (material) => {
+      const ask =
+        judge?.(material) ??
+        evalJudgeAsk({
+          resolveAgent: (selector) => material.agents.resolve(selector).agent,
+          logger: orchestrator.logger,
+        });
+      return (agent, question, { signal, beforeSend }) =>
+        ask(agent, question, {
+          signal,
+          beforeSend: async () => {
+            await beforeSend?.();
+            authorize();
+          },
+        });
+    };
   }
 
   /** Grade finished trials again, one at a time, in the background. */
@@ -541,6 +613,7 @@ export class EvalsService {
       const { journal } = this.source;
       const engine: EvalEngine = {
         ...this.source,
+        judge: this.judging(authorize),
         journal: {
           ...reading(journal),
           append: async (id, event) => {
@@ -554,7 +627,7 @@ export class EvalsService {
         if (stopped.aborted) return;
         if (this.host.admissionClosed()) throw new Held();
         authorize();
-        await regradeEvalTrial(engine, experimentId, trialId, { cancel: stopped });
+        await regradeEvalTrial(engine, experimentId, trialId, { cancel: cancel.signal, stop: this.stop.signal });
         regrading.left--;
       }
     });
@@ -621,7 +694,7 @@ export class EvalsService {
     const failed = this.regradesFailed.get(experimentId);
     return summaryView(state, actor?.principalId, {
       held: state.ended ? undefined : await this.heldBy(loaded),
-      cancelling: this.cancels.has(experimentId),
+      cancelling: state.cancelling !== undefined,
       ...(regrading
         ? { regrading: { state: "running", left: regrading.left } }
         : failed !== undefined
@@ -642,6 +715,7 @@ export class EvalsService {
       throw refused("exists", "another experiment has this id; look at the plan again", {
         experimentId: params.experimentId,
       });
+    if (!state.ended) requireWorkflows(state);
     caller.requireRun(experimentWorkflows(state));
     if (!state.ended && !this.drivers.has(params.experimentId)) {
       this.open.add(params.experimentId);
@@ -665,8 +739,10 @@ export class EvalsService {
     const prepared = await prepareExperiment(this.source, suite, caller.actor);
     const suiteRevision = evalSuiteRevision(suite);
     const trials = evalTrialCount(suite);
-    // Not the commit or the configuration's own id: they move without changing what a person was shown.
-    const rest = { workflows: prepared.pins.workflows, judges: prepared.judges };
+    // The configuration's own id, not only what is shown of it: under the same agent and model a judge
+    // can move to another host or account. The commit is left out, since it moves all the time.
+    const { configGeneration, workflows: versions } = prepared.pins;
+    const rest = { configGeneration, workflows: versions, judges: prepared.judges };
     const planRevision = `sha256:${sha256(JSON.stringify([suiteRevision, trials, rest]))}`;
     return { prepared, shown: { suiteId, suiteRevision, trials, planRevision } };
   }
@@ -685,8 +761,7 @@ export class EvalsService {
     return (suite) =>
       validateEvalSuite(suite, {
         workflow,
-        hasTemplate: (id) => templates.has(id),
-        hasTemplatePack: (pack) => templates.packs().includes(pack),
+        templates,
         hasAgent: (selector) => agents.canResolve(selector),
       });
   }

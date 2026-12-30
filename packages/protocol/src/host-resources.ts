@@ -1,5 +1,6 @@
 /** Shared advisory daemon-machine telemetry. No launch decision or wire method is defined here. */
 import { z } from "zod";
+import type { ProtocolVersion } from "./version.js";
 
 export const HOST_RESOURCE_LIMITS = {
   refreshMs: 5_000,
@@ -20,6 +21,9 @@ export const ResourceSourceSchema = z.enum([
   "linux-cgroup-v2",
   "linux-boot-id",
   "node-statfs",
+  // Windows and macOS CPU and memory (protocol 2.200, #1819).
+  "node-os-cpus",
+  "node-os-memory",
   "runtime-ownership",
   "none",
 ]);
@@ -93,8 +97,9 @@ const cpuLimit = z
   })
   .refine((v) => v.effectiveCores <= v.cpusetCores && (v.quotaCores === null || v.effectiveCores <= v.quotaCores));
 const memory = z
-  .strictObject({ totalBytes: count, availableBytes: count, freeBytes: count })
-  .refine((v) => v.freeBytes <= v.totalBytes && v.availableBytes <= v.totalBytes);
+  // `freeBytes` is null where the system reports available memory only: Windows (protocol 2.200, #1819).
+  .strictObject({ totalBytes: count, availableBytes: count, freeBytes: count.nullable() })
+  .refine((v) => (v.freeBytes === null || v.freeBytes <= v.totalBytes) && v.availableBytes <= v.totalBytes);
 const memoryLimit = z
   .strictObject({
     limitBytes: count.nullable(),
@@ -275,6 +280,46 @@ export function resourceWarnings(s: Omit<HostResourceSnapshot, "warnings">): Res
     add("partial-data", "snapshot", "missing-observation", null);
   if (metrics.some((m) => m.status === "stale")) add("stale-data", "snapshot", "expired-observation", null);
   return warnings;
+}
+
+/** The protocol that first carries CPU and memory read on Windows and macOS (#1819). */
+const HOST_OS_READINGS_SINCE: ProtocolVersion = { major: 2, minor: 200 };
+
+/**
+ * Whether a client that reads `version` knows those readings. This chooses the shape of a reply only;
+ * whether a daemon takes the parameter that asks for them is `takesHostReader`.
+ */
+function hostOsReadingsKnown(version: ProtocolVersion | undefined): boolean {
+  const since = HOST_OS_READINGS_SINCE;
+  return (
+    version !== undefined &&
+    (version.major > since.major || (version.major === since.major && version.minor >= since.minor))
+  );
+}
+
+/**
+ * `snapshot` as a client reading in `reader` may be sent it. The snapshot is a closed shape, so an
+ * older client would refuse the whole of it, storage included, over a source it does not know: it
+ * gets CPU and memory as unsupported on this platform, which is what daemons told it before 2.200.
+ */
+export function hostResourcesForReader<T extends HostResourceSnapshot>(
+  snapshot: T,
+  reader: ProtocolVersion | undefined,
+): T {
+  if (hostOsReadingsKnown(reader)) return snapshot;
+  const cpuIsNew = snapshot.cpu.source === "node-os-cpus",
+    memoryIsNew = snapshot.memory.source === "node-os-memory";
+  if (!cpuIsNew && !memoryIsNew) return snapshot;
+  const unsupported = { status: "unsupported", reason: "unsupported-platform" } as const;
+  const older: T = {
+    ...snapshot,
+    capabilities: snapshot.capabilities.filter(
+      (name) => !(cpuIsNew && name === "cpu") && !(memoryIsNew && name === "memory"),
+    ),
+    ...(cpuIsNew ? { cpu: { ...unsupported, source: "linux-proc-stat" } } : {}),
+    ...(memoryIsNew ? { memory: { ...unsupported, source: "linux-proc-meminfo" } } : {}),
+  };
+  return { ...older, warnings: resourceWarnings(older) };
 }
 
 /** Ordering evidence, including the last known boot even while a later observation lacks it. */

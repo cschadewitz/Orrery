@@ -86,7 +86,8 @@ async function setup(options: { readOnly?: boolean; folder?: boolean } = {}) {
   });
   const stores = fileStores(join(dir, "store"));
   const templates = new TemplateRegistry();
-  for (const id of ["reply", "strict/reply"]) templates.register(parsePromptTemplate(`---\nid: ${id}\n---\nHi\n`));
+  for (const id of ["reply", "strict/reply"])
+    templates.register(parsePromptTemplate(`---\nid: ${id}\n---\nAnswer: {{vars.question}}\n`));
   const orchestrator = new Orchestrator({
     stores,
     agents: AgentRegistry.fromConfig(cfg),
@@ -182,6 +183,49 @@ describe("evals.suites.get and save", () => {
     const next = { file: "hand.yaml", expectedRevision: saved.revision, document: got.document };
     expect((await call("evals.suites.save", next)).ok).toBe(true);
     expect(await w.text("hand.yaml")).toBe(HAND);
+  });
+
+  it("opens, checks and saves a suite that tests a prompt, and says which values a case lacks", async () => {
+    const w = await setup();
+    const call = await w.issue("owner");
+    const text = `id: words # by hand
+target: { template: reply, agent: { role: builder } }
+variants:
+  - { id: now }
+  - { id: strict, overrides: { templatePack: strict } } # the other pack
+cases:
+  - { id: late, vars: { question: 40 days? } }
+  - { id: empty } # nothing given yet
+graders:
+  - { id: limit, type: text, artifact: result, contains: 30 days }
+`;
+    await w.write("words.yaml", text);
+    const { revision, document } = EvalsSuitesGetResultSchema.parse(
+      (await call("evals.suites.get", { file: "words.yaml" })).result,
+    );
+    const check = async (doc: unknown) =>
+      EvalsSuitesCheckResultSchema.parse(
+        (await call("evals.suites.check", { file: "words.yaml", document: doc })).result,
+      );
+    const before = await check(document);
+    expect(before).toMatchObject({ savable: true, workflows: [], warnings: [] });
+    expect(new Set(before.problems.map(({ path }) => path))).toEqual(new Set(["cases.1.vars.question"]));
+
+    const cases = [(document["cases"] as unknown[])[0], { id: "empty", vars: { question: "A gift?" } }];
+    const filled = { ...document, cases };
+    expect((await check(filled)).problems).toEqual([]);
+    const saved = await call("evals.suites.save", {
+      file: "words.yaml",
+      expectedRevision: revision,
+      document: filled,
+    });
+    expect(EvalsSuitesSaveResultSchema.parse(saved.result).view.problems).toEqual([]);
+    // One line of the file changed, and it kept its comment.
+    const [was, now] = [text.split("\n"), (await w.text("words.yaml")).split("\n")];
+    const changed = now.filter((line, i) => line !== was[i]);
+    expect(now).toHaveLength(was.length);
+    expect(changed).toEqual([expect.stringMatching(/A gift\?.* # nothing given yet$/)]);
+    expect(EvalsSuitesSaveResultSchema.parse(saved.result).document).toEqual(filled);
   });
 
   it("refuses to overwrite someone else's change, or a file that is there already", async () => {

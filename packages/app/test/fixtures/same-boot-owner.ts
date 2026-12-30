@@ -1,4 +1,5 @@
 /** Disposable real app owner launches its own CLI child; the test crashes this owner after authenticated binding. */
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { reserveFirstRunOwnership } from "../../src/main/first-run/ownership.js";
 import { startBundledDaemon } from "../../src/main/daemon-process.js";
@@ -16,6 +17,9 @@ const daemon = await startBundledDaemon({
   env: { PATH: process.env.PATH ?? "" },
   startTimeoutMs: 10000,
   stopTimeoutMs: 1000,
+  // A daemon that outlives its app, as one does that hangs: an ordinary one ends with it.
+  spawn: (command, args, options) =>
+    spawn(command, args, { ...options, env: { ...options.env, ORRERY_STOP_WITH_OWNER: undefined } }),
 });
 owner.attach(daemon);
 const auth = new LocalDaemonToken({ url: daemon.url, tokenFile: daemon.tokenFile!, env: {} });

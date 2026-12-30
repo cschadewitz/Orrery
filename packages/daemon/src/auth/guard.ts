@@ -48,6 +48,7 @@ import {
   runsListCursor,
   type ArtifactView,
   type ClaimView,
+  type FileRef,
   type AgentsListResult,
   type HelloResult,
   type PeersMessagesGetResult,
@@ -514,6 +515,13 @@ export class Authorizer {
                   throw authForbidden();
                 if (!workflowAllowed(current.scope, workflowId)) throw workflowNotFound(workflowId);
               },
+              runReadAuthority: async (runId) => {
+                if (!this.currentPrincipal) throw authRequired();
+                const current = this.currentPrincipal(principal);
+                if (current.id !== principal.id || current.credentialId !== principal.credentialId)
+                  throw authForbidden();
+                if (!(await this.seesRun(current, runId))) throw runNotFound(runId);
+              },
               attributeStartedRun: async (runId) => {
                 this.attributeRun(runId, principal);
                 await this.runs.ownership.flush(runId);
@@ -733,6 +741,14 @@ export class Authorizer {
         return rethrowAs(original(params), "ARTIFACT_MISSING", () => artifactNotFound(params));
       }
 
+      case "file": {
+        if (!restricted) return original(params);
+        const { runId, missing } = await this.fileOwner(params.ref as FileRef);
+        if (!runId || !(await this.runs.allows(principal, runId, "read")))
+          throw new Denied(missing(), "file-not-visible");
+        return original(params);
+      }
+
       case "workflow": {
         // Linked documents are workspace resources, not made visible by owning a new run.
         // Work-item execution may settle the plan, so reading it alone is insufficient.
@@ -795,6 +811,9 @@ export class Authorizer {
         return needs ? needs.some((p) => holds(principal, p)) : everything;
       }),
       ...(result.methods ? { methods: this.permittedMethods(principal, result.methods) } : {}),
+      ...(result.hostReadingMethods
+        ? { hostReadingMethods: this.permittedMethods(principal, result.hostReadingMethods) }
+        : {}),
     };
   }
 
@@ -964,6 +983,20 @@ export class Authorizer {
     }
     const { nextCursor: _inner, ...rest } = last;
     return { ...rest, runs: page, total: visible.length, ...(nextCursor ? { nextCursor } : {}) };
+  }
+
+  /**
+   * The run a file ref (#2534) belongs to, and what a ref of its kind that names nothing answers:
+   * a caller who may not see the run gets exactly that. A new kind does not compile without a case.
+   */
+  private async fileOwner(ref: FileRef): Promise<{ runId: string | undefined; missing: () => OrreryError }> {
+    switch (ref.kind) {
+      case "artifact":
+        return {
+          runId: await this.resolver.artifactRun(ref.artifactId),
+          missing: () => artifactNotFound({ artifactId: ref.artifactId }),
+        };
+    }
   }
 
   /**

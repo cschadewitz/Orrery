@@ -15,6 +15,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
+. (Join-Path $PSScriptRoot "left-behind.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 $stem = "orrery-server-$Version-win-x64"
@@ -83,6 +84,10 @@ try {
   Case "the OpenSSH Server bootstrap: silent when it is on, otherwise every change listed and asked for first"
   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "openssh.ps1") | ForEach-Object { Write-Host "  $_" }
   Assert ($LASTEXITCODE -eq 0) "the OpenSSH bootstrap checks failed"
+
+  Case "publishing a tested release waits for a file something still holds open, up to a limit"
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "publish.ps1") | ForEach-Object { Write-Host "  $_" }
+  Assert ($LASTEXITCODE -eq 0) "the publish checks failed"
 
   Case "an archive entry outside its root is refused before anything is unpacked, and the run is put back"
   $evil = Join-Path $base "evil"
@@ -389,6 +394,9 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "existing" "ok" "selected and verified"
   Write-Host "`nall $case cases passed"
+} catch {
+  Write-LeftBehind $root
+  throw
 } finally {
   Stop-Daemon
   Unregister-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Confirm:$false -ErrorAction SilentlyContinue

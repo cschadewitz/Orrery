@@ -129,8 +129,9 @@ runs, and what was learned in one repository must not leak into another.
   brief. A delegated worker (`orrery-daemon`) is told nothing (#1410). The judge's request never
   carries the brief.
 - **Search: what a step can ask** (#1398). Orrery's own `memory_search` tool, served as a local
-  MCP server through the relay a hooked session's servers use, so only to an agent that takes
-  relayed servers. It is a separate disclosure path from the brief (it can find notes the brief
+  MCP server through the relay a hooked session's servers use, or in Orrery's process on the Claude
+  Agent SDK and Codex app-server routes (#1815), with the same server and the same decision on each.
+  It is a separate disclosure path from the brief (it can find notes the brief
   left out for budget, and be called repeatedly), so it is off until the owner sets
   `memory.search`, admitted and live like the other settings. It searches what the step's brief
   could draw on, nothing wider, with lexical ranking, a result limit, a size cap and a deadline.

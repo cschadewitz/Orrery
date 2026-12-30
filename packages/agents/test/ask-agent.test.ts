@@ -126,6 +126,19 @@ describe("asking over ACP", () => {
     expect(await asker.ask("again")).toMatchObject({ text: '{"ok":true}' });
   });
 
+  it("asks Claude only in the mode where its tool calls come to Orrery", async () => {
+    const asker = await open(acpAgent({ ASK_CLAUDE_MODES: "auto,default" }));
+    await asker.ask("first");
+    const sent = lines().filter((l) => l.method === "session/set_config_option" || l.method === "session/prompt");
+    expect(sent[0]).toMatchObject({ params: { configId: "mode", value: "default" } });
+    expect(sent.some((l) => l.method === "session/prompt")).toBe(true);
+  });
+
+  it("does not ask a Claude that cannot leave a mode where it settles its own calls", async () => {
+    expect(await codeOf(open(acpAgent({ ASK_CLAUDE_MODES: "auto" })))).toBe("unsupported");
+    expect(lines().filter((l) => l.method === "session/prompt")).toEqual([]);
+  });
+
   it.each([
     ["silent", "no-answer"],
     ["cut", "truncated"],
@@ -336,7 +349,7 @@ describe("asking through Codex app-server", () => {
         ...CONFIG_ANSWERS,
         "config/read": () => configRead({ sandbox_mode: "read-only" }),
         initialize: () => ({
-          userAgent: "orrery/0.171.0 (test)",
+          userAgent: "orrery/0.180.0 (test)",
           codexHome: "/h/.codex",
           platformFamily: "unix",
           platformOs: "linux",
@@ -444,7 +457,7 @@ describe("asking through Codex app-server", () => {
     const asker = await open(agent, { effort: "low" }, c.seams);
     expect(asker.route).toBe("codex-app-server");
     expect(asker.ownTools).toBe("present");
-    expect(asker.identity).toEqual({ version: "0.171.0", model: "gpt-5.5", effort: "low", account: "plan" });
+    expect(asker.identity).toEqual({ version: "0.180.0", model: "gpt-5.5", effort: "low", account: "plan" });
     expect(await asker.ask("is it?")).toEqual({
       text: '{"ok":true}',
       ownTools: "present",
