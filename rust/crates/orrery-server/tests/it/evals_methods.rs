@@ -21,7 +21,7 @@ use orrery_auth::principal::{Permission, PresetName, RunScope, local_principal};
 use orrery_auth::secret_use::{CredentialAuthority, secret_use_authority};
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource, MethodContext};
-use orrery_base::{ErrorCode, Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
+use orrery_base::{Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
 use orrery_contracts::agents::registry::{AgentRegistry, AgentRegistryConfig};
 use orrery_contracts::agents::{AgentSession, HostSpec, OpenSessionOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
@@ -55,6 +55,7 @@ use orrery_run::generation::GenerationMaterial;
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{
     Orchestrator as OrchestratorSurface, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions,
+    run_lease_resource,
 };
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
@@ -1222,17 +1223,12 @@ mod an_experiment_outlives_what_started_it {
             w.close().await;
             let before = w.state(&id).await;
             assert_eq!(before.ended, None);
-            // What the old process was still doing ends with it.
+            // The old process is over, so its runs are nobody's: a lease of a process that is gone has lapsed.
+            // Cancelling through its closed orchestrator would not do, which neither drives nor lets go of them.
+            let leases = &w.orchestrator.stores().leases;
             for trial in before.trials.iter().filter(|trial| trial.status.is_none()) {
                 if let Some(run_id) = &trial.run_id {
-                    // Refused in the moment between its lease and its log, as by the original.
-                    let ended = async || w.orchestrator.cancel(run_id, None, None, None).await;
-                    until(async || match ended().await {
-                        Err(error) if error.is(ErrorCode::RunLeased) => None,
-                        ended => Some(ended),
-                    })
-                    .await
-                    .unwrap();
+                    leases.force_release(&run_lease_resource(run_id)).await.unwrap();
                 }
             }
 
