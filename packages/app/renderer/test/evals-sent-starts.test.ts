@@ -52,7 +52,7 @@ async function overlapping() {
 }
 
 describe("a late answer to a start that was found", () => {
-  it.each([
+  it.each<[string, Reply]>([
     ["success", STARTED],
     ["loss", lost],
     ["refusal", { ok: false, error: { code: "AUTH_FORBIDDEN", message: "no" } }],
