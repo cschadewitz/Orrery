@@ -538,8 +538,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/noto-sans-symbols-2':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@ibm/plex-mono':
         specifier: ^2.5.0
         version: 2.5.0
@@ -864,8 +864,8 @@ packages:
   '@fontsource/noto-sans-math@5.3.1':
     resolution: {integrity: sha512-OPBQBl13TcZmTnBlzOoxKYKVi1GJHGPm2wj8fd8pqtY5pwq+rnYk5cau+28AWW6KCBwHE25dI6E9gQXXnYfmtg==}
 
-  '@fontsource/noto-sans-symbols-2@5.3.1':
-    resolution: {integrity: sha512-KoVuzgu5nrWo1wE/iSZF7UNABx9V9TNZnkvHc90xGnE++n65VMYQyCrW9VKjv14hMu13JnyCie9lNhT+c7vsmg==}
+  '@fontsource/noto-sans-symbols-2@6.0.0':
+    resolution: {integrity: sha512-9de3gKXbBnWc1J1TbEiI+89wuxEtKFBfbmuvWVKMcfSN+C3bcr9Tu7fT/Bbgc8X7MNzRDdCzo0rqmoQwIuAJ4Q==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -3505,7 +3505,7 @@ snapshots:
 
   '@fontsource/noto-sans-math@5.3.1': {}
 
-  '@fontsource/noto-sans-symbols-2@5.3.1': {}
+  '@fontsource/noto-sans-symbols-2@6.0.0': {}
 
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:

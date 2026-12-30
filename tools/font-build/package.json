@@ -7,7 +7,7 @@
   "main": "./build-fonts.js",
   "dependencies": {
     "@fontsource/noto-sans-math": "^5.3.1",
-    "@fontsource/noto-sans-symbols-2": "^5.3.1",
+    "@fontsource/noto-sans-symbols-2": "^6.0.0",
     "@ibm/plex-mono": "^2.5.0",
     "@ibm/plex-sans": "^2.0.0",
     "fontkit": "^3.1.1",
