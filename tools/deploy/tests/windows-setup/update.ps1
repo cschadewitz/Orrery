@@ -162,6 +162,34 @@ try {
   Assert-Step $run "cleanup" "ok"
   Assert ((Assert-Serving $FromVersion).processId -eq $first.processId) "the daemon was restarted"
 
+  Case "an update still testing its release, or cut off there, is no foreign installation: another run waits for it, then clears it"
+  $run = Update-Server "exit-in-stage"
+  Assert ($run.code -eq 9) "exit $($run.code), not 9"
+  $scratch = @(Get-ChildItem -Force $root -Filter ".setup-stage-*")
+  Assert ($scratch.Count -eq 1) "$($scratch.Count) staging directories"
+  $left = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.StartsWith($scratch[0].FullName, [StringComparison]::OrdinalIgnoreCase)
+    })
+  Assert ($left.Count -eq 1) "$($left.Count) processes run from the staged release"
+  # As while the first update still runs: it holds the locks.
+  $held = [IO.File]::Open((Join-Path $root "update.lock"), "OpenOrCreate", "ReadWrite", "None")
+  try {
+    $run = Update-Server
+    Assert ($run.code -eq 2) "exit $($run.code), not 2"
+    Assert-Step $run "inventory" "ok"
+    Assert-Step $run "fence" "refused" "^Another setup, an update"
+    Assert ($null -ne (Get-Process -Id $left[0].ProcessId -ErrorAction SilentlyContinue)) "a refused run ended the other run's process"
+  } finally {
+    $held.Dispose()
+  }
+  # Refused at the signature, so it changes nothing after the recovery.
+  $run = Update-Server "real"
+  Assert ($run.code -eq 1) "exit $($run.code), not 1"
+  Assert-Step $run "recover" "repaired" "put back v$([regex]::Escape($FromVersion))"
+  Assert-Step $run "stage" "failed" "Bundle signature refused"
+  Assert ($null -eq (Get-Process -Id $left[0].ProcessId -ErrorAction SilentlyContinue)) "the cut-off run's process was left running"
+  Assert ((Assert-Serving $FromVersion).processId -eq $first.processId) "the daemon was restarted"
+
   Case "a release that keeps its store in another format is refused, and stays staged"
   $run = Update-Server "other-epoch"
   Assert ($run.code -eq 2) "exit $($run.code), not 2"
@@ -258,6 +286,10 @@ agents:
   $run = Update-Server "exit-in-switching"
   Assert ($run.code -eq 9) "exit $($run.code), not 9"
   Assert (@(Get-Daemons).Count -eq 0) "a daemon runs"
+  $run = Invoke-Setup "trust" $Version @("-Update", "-Inspect")
+  Assert ($run.code -eq 0) "inspect exits $($run.code)"
+  Assert ($run.inspected.current -eq $FromVersion) "inspect says the server runs $($run.inspected.current)"
+  Assert (Test-Path $activation) "inspect recovered the update"
   $run = Update-Server
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "recover" "repaired" "put back v$([regex]::Escape($FromVersion))"
