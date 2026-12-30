@@ -13,6 +13,7 @@
 #                 logged-on session, which a CI runner has none of)
 #   fail-target   trust, and the daemon's health check fails for -Version only: an update's new
 #                 release, never the one it goes back to
+#   exit-in-stage trust, and the process ends while it tests the staged release, whose daemon runs on
 #   exit-in-STEP  trust, and an update's process ends as a cut ssh session ends it: once the
 #                 daemon's admission is closed (`closing`), once the new release is selected
 #                 (`switching`), or once the update is recorded as done (`opened`)
@@ -54,6 +55,13 @@ if ($mode -eq "fail-target") {
   $script:target = $options.Version
   $script:health = ${function:Test-OrreryHealth}
   function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } & $script:health $s }
+}
+if ($mode -eq "exit-in-stage") {
+  function Test-OrreryRuns {
+    param($s, [string]$stage, $record, [string]$scratch)
+    $null = Start-Process -WindowStyle Hidden (Join-Path $stage "runtime\node.exe") -ArgumentList "-e", "setTimeout(()=>{},600000)", "orrery-daemon"
+    [Environment]::Exit(9)
+  }
 }
 if ($mode -eq "exit-in-closing") {
   function Switch-OrreryRelease { param($s) [Environment]::Exit(9) }

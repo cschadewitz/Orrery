@@ -133,6 +133,8 @@ function apply(text: string, edit: ConfigEditIntent): string {
   if (edit.kind === "set" || edit.kind === "insert") safeValue(edit.value);
   if (!root) {
     if (edit.kind !== "set" && !(edit.kind === "insert" && edit.index === 0)) return refuse();
+    // A list made here starts at its first entry; a later index would be filled up to.
+    if (edit.path.some((key) => typeof key === "number" && key !== 0)) return refuse();
     const value = edit.kind === "insert" ? [edit.value] : edit.value;
     // Empty-document creation has no existing value/comment region to replace.
     const fresh = parseDocument("{}");
