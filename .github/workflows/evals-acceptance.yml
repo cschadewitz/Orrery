@@ -1,0 +1,228 @@
+# Evals with a real model (#2477): the example in examples/evals, run as its reader runs it, with the
+# compiled CLI, the pinned Claude ACP adapter and the Claude Code it bundles:
+# packages/cli/test/evals-live-2477.test.ts. The suite's weaker prompt has to be found worse than its
+# baseline, and a second copy of the baseline has not.
+#
+# Two jobs:
+# - `stand-in` runs it against a scripted local model. No account, key, secret or spend. On pull
+#   requests that touch what it exercises, weekly, and by hand.
+# - `live` runs it against a real Claude: 36 trials and 18 judge questions. By hand only, on main only
+#   (the environment's deployment branches say the same), with `live: true`. The proxy in the test's
+#   own process (packages/cli/test/live-model-proxy.ts) holds the key, caps each call's output, and
+#   refuses a call past 400, or one that could take the estimate past $10. It counts at Claude
+#   Opus 5.5's list prices whatever the model, so it stops well before Haiku has cost that much. That
+#   is an estimate from what the answers report, not a limit the provider enforces. It does not rest
+#   on the experiment's own record of its cost, which can miss a judge's answer at a stop: every call
+#   is reserved at its worst case before it is sent, and counted here whether evals recorded it or not.
+#   The key is the memory benchmark's, and so is its monthly limit.
+#
+# Both keep a receipt and the report as an artifact, however they end (evals-live-receipt.ts): each
+# trial's outcome and grades, what was pinned, and what the proxy counted, calls still in flight
+# included. It is written before the first call and every two seconds, and says `accepted` only when all
+# of it was read and every check passed. A job is green only on such a receipt. Prompts,
+# case inputs, artifacts and the key are left out. Reasons are kept, cut short: a model may have
+# written them, and they may quote the example's made-up inputs.
+#
+# ADAPTER_VERSION is the one memory-live-acceptance.yml pins.
+name: Evals acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - examples/evals/**
+      - packages/core/src/evals/**
+      - packages/core/src/model/evals.ts
+      - packages/engine/src/evals/**
+      - packages/agents/src/ask-agent/**
+      - packages/cli/src/commands/eval*.ts
+      - packages/cli/test/evals-live-*.ts
+      - tools/evals-receipt.mjs
+      - packages/cli/test/live-model-proxy.ts
+      - packages/cli/test/peers-live-guard-1856.test.ts
+      - packages/cli/test/peers-native-stand-in.ts
+      - .github/workflows/evals-acceptance.yml
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      live:
+        description: "Also run it against a real Claude (main only; $10 at most by the proxy's estimate)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  ADAPTER_VERSION: 0.109.1
+
+jobs:
+  stand-in:
+    name: evals acceptance, stand-in model (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: evals-acceptance-stand-in-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: pnpm run build
+
+      - name: Install the pinned Claude ACP adapter outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-adapter"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${ADAPTER_VERSION}"
+          entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+          test -f "$entry"
+          echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
+
+      - name: Run the example on the stand-in
+        shell: bash
+        env:
+          ORRERY_EVALS_LIVE_OUT: ${{ runner.temp }}/evals-evidence
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/evals-live-2477.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/evals.json"
+          # Skipped without the adapter; here its one case has to have run and passed.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests !== 1 || r.numPassedTests !== 1)
+              throw new Error(`expected the case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/evals.json"
+          # A case can pass and still leave evidence with a hole in it. That is no acceptance.
+          node tools/evals-receipt.mjs check "$ORRERY_EVALS_LIVE_OUT"
+
+      # Also after a failure, a time limit or a cancel: the receipt is there from before the first call.
+      - name: Say what the receipt holds
+        if: always()
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/evals-evidence
+        run: |
+          node tools/evals-receipt.mjs summary "$OUT" "Evals acceptance (stand-in model)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The live case refuses to start without its capped proxy
+        run: pnpm exec vitest run packages/cli/test/peers-live-guard-1856.test.ts
+
+      - name: Keep the report and its evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-stand-in-2477
+          path: ${{ runner.temp }}/evals-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+  live:
+    name: evals acceptance, real Claude (linux)
+    # By hand, on main, in this repository, and only when asked for.
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.live &&
+      github.repository == 'cschadewitz/Orrery' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: memory-benchmark
+    concurrency:
+      group: evals-acceptance-live
+      cancel-in-progress: false
+    steps:
+      - name: This is a GitHub-hosted runner
+        shell: bash
+        run: |
+          [[ "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] \
+            || { echo "this job runs on a GitHub-hosted runner and nowhere else"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: pnpm run build
+
+      - name: Install the pinned Claude ACP adapter outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-adapter"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${ADAPTER_VERSION}"
+          entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+          test -f "$entry"
+          echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
+
+      - name: Hand the key to the test
+        shell: bash
+        env:
+          LIVE_KEY: ${{ secrets.ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "${LIVE_KEY:-}" ]] || { echo "the environment has no Anthropic key"; exit 1; }
+          umask 077
+          printf '%s' "$LIVE_KEY" > "$RUNNER_TEMP/live-key"
+
+      - name: Run the example with a real model
+        shell: bash
+        env:
+          ORRERY_EVALS_LIVE: "1"
+          ORRERY_EVALS_LIVE_KEY_FILE: ${{ runner.temp }}/live-key
+          ORRERY_EVALS_LIVE_MAX_USD: "10"
+          ORRERY_EVALS_LIVE_OUT: ${{ runner.temp }}/evals-evidence
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/evals-live-2477.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/evals.json"
+          # Skipped without the adapter; here its one case has to have run and passed.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests !== 1 || r.numPassedTests !== 1)
+              throw new Error(`expected the case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/evals.json"
+          # A case can pass and still leave evidence with a hole in it. That is no acceptance.
+          node tools/evals-receipt.mjs check "$ORRERY_EVALS_LIVE_OUT"
+
+      # Also after a failure, a time limit or a cancel: the receipt is there from before the first call.
+      - name: Say what the receipt holds
+        if: always()
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/evals-evidence
+        run: |
+          node tools/evals-receipt.mjs summary "$OUT" "Evals acceptance (real Claude)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report and its evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-live-2477
+          path: ${{ runner.temp }}/evals-evidence/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove the key file if the test did not
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/live-key"
