@@ -21,11 +21,13 @@ use super::process::{Heard, Hearing, HostProcess, answer_of};
 use super::streams::{HostStreamReader, HostStreamWriter, Streams};
 
 /// The messages this client speaks. A host of another version is refused.
-const PROTOCOL: u64 = 2;
+const PROTOCOL: u64 = 3;
 /// How long the daemon's thread waits for a synchronous function of a plugin.
 const LONGEST_BLOCK: Duration = Duration::from_secs(30);
 /// How long a host whose input is closed gets to exit: longer than what [`PluginHost::stopping`] gives plugins.
 const CLOSE_GRACE: Duration = Duration::from_secs(4);
+/// How long after it was killed.
+const KILL_GRACE: Duration = Duration::from_secs(5);
 
 /// Answers a method the host calls. The number names the call, for a method whose work calls back.
 pub type CallHandler = Rc<dyn Fn(HostCall) -> LocalBoxFuture<'static, Answer>>;
@@ -203,7 +205,10 @@ impl PluginHost {
         let ended = self.0.ended.promise();
         if tokio::time::timeout(CLOSE_GRACE, ended.clone()).await.is_err() {
             self.0.process.borrow().kill();
-            ended.await;
+            // A process that even that does not end, for want of a disk for example, holds up no daemon.
+            if tokio::time::timeout(KILL_GRACE, ended).await.is_err() {
+                self.0.over("it does not end");
+            }
         }
     }
 }

@@ -20,15 +20,20 @@ use serde_json::{Value, json};
 use super::*;
 use crate::workspace::GitWorktreeProvider;
 
-struct Host(HostSpec);
+struct Host {
+    spec: HostSpec,
+    /// Whether it stands for Orrery's own host for this machine, or one over SSH.
+    own: bool,
+}
 
 impl Host {
     fn new(id: &str, r#type: &str) -> Rc<Self> {
         let id = id.to_owned();
-        Rc::new(Host(match r#type {
+        let spec = match r#type {
             "local" => LocalHost::new(id).into(),
             _ => SshHost::new(id, "host.invalid".to_owned()).into(),
-        }))
+        };
+        Rc::new(Host { spec, own: true })
     }
 }
 
@@ -59,19 +64,22 @@ impl HostFileSystem for Files {
 #[async_trait(?Send)]
 impl AgentHost for Host {
     fn id(&self) -> &str {
-        self.0.id()
+        self.spec.id()
     }
     fn spec(&self) -> &HostSpec {
-        &self.0
+        &self.spec
     }
     fn fs(&self) -> Rc<dyn HostFileSystem> {
         Rc::new(Files)
+    }
+    fn is_local_host(&self) -> bool {
+        self.own && self.spec.r#type() == "local"
     }
     async fn spawn_agent(&self, _: &AgentSpec, _: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
         unreachable!()
     }
     async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
-        assert_eq!(self.0.r#type(), "local", "{command} ran on a remote host");
+        assert_eq!(self.spec.r#type(), "local", "{command} ran on a remote host");
         let output = Command::new("sh")
             .args(["-c", command])
             .current_dir(options.cwd.unwrap())
@@ -483,6 +491,22 @@ fn refuses_remote_opt_in_roots_rather_than_falling_back_to_the_shared_checkout()
         let f = Fixture::new();
         let provider = GitWorktreeProvider::new(GitWorktreeProviderOptions {
             host: Host::new("remote", "ssh"),
+            ..f.options.clone()
+        });
+        let error = provider.provision(f.input.clone()).await.unwrap_err();
+        assert!(error.is(ErrorCode::RunState));
+        assert!(missing(&f.receipt));
+    });
+}
+
+/// TypeScript asks `host instanceof LocalHost`: the host of a plugin is none, whatever its spec says.
+#[test]
+fn refuses_a_host_that_only_says_that_it_is_this_machine() {
+    local(async {
+        let f = Fixture::new();
+        let spec = LocalHost::new("local".to_owned()).into();
+        let provider = GitWorktreeProvider::new(GitWorktreeProviderOptions {
+            host: Rc::new(Host { spec, own: false }),
             ..f.options.clone()
         });
         let error = provider.provision(f.input.clone()).await.unwrap_err();

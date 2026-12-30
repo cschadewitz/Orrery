@@ -27,7 +27,7 @@ use orrery_model::{
     AgentDiagnosticsToolOutputs, AgentSelector, AgentSessionOpened, AgentSessionOpenedContinuity,
     AgentSessionOpenedContinuityMode, AgentSessionOpenedContinuityReason, AgentSessionOpenedFork,
     AgentSessionOpenedForkPoint, AgentSpec, AgentSpecClaudeCode, AgentSpecSessionMode, AgentType, AgentUpdate,
-    AgentUpdateSummary, EnvValue, HostSpec, SecretRef, StepLimits,
+    AgentUpdateSummary, EnvValue, SecretRef, StepLimits,
 };
 use orrery_peers::lifecycle::PeerStepParticipant;
 use orrery_peers::refusals::peer_selection_key;
@@ -244,8 +244,7 @@ impl Orchestrator {
             return Err(OrreryError::new(ErrorCode::NotSupported, message)
                 .with_details(json!({ "nodeId": node_id, "agentId": agent.id })));
         }
-        let matching =
-            cfg!(target_os = "linux") && matches!(host.spec(), HostSpec::Local(_)) && host.id() == own.host_id;
+        let matching = cfg!(target_os = "linux") && host.is_local_host() && host.id() == own.host_id;
         if own.root_provisioning.is_some() && !matching {
             let message = "Owned root workspace requires its matching supported local execution host";
             return Err(OrreryError::new(ErrorCode::RunState, message));

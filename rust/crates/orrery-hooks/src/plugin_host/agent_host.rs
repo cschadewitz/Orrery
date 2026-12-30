@@ -14,18 +14,21 @@ use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Promise, Resolver, 
 use orrery_contracts::acp::MessageStream;
 use orrery_contracts::acp::stream::nd_json_stream;
 use orrery_contracts::agents::host::{
-    AgentHost, AgentProcessHandle, AgentStdio, ExecOptions, ExecResult, ExecStatus, HostFileSystem, HostFileTooLarge,
-    ProcessExit, ReadBytesOptions, SecretDelivery, Signal, SpawnAgentOptions,
+    AgentHost, AgentProcessHandle, AgentStdio, BoundFs, BoundReadOptions, ExecOptions, ExecResult, ExecStatus,
+    HostFileSystem, HostFileTooLarge, ProcessExit, ReadBytesOptions, RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget,
+    SecretDelivery, Signal, SpawnAgentOptions, SshTransport,
 };
+use orrery_contracts::agents::{OwnedFsBinding, OwnedFsTarget};
+use orrery_hosts::LocalFileSystem;
 use orrery_js::buffer::from_base64;
 use orrery_js::json::{from_value, to_value};
-use orrery_model::{AgentSpec, HostSpec};
+use orrery_model::{AgentSpec, HostSpec, SshHost as SshSpec};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use super::client::{Answer, PluginHost};
 use super::error::read_error;
-use super::registered::RegisteredHost;
+use super::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned};
 
 type Exit = Result<ProcessExit>;
 
@@ -125,6 +128,8 @@ fn read<T: DeserializeOwned>(method: &str, answer: Answer) -> Result<T> {
 struct Remote {
     plugins: PluginHost,
     id: String,
+    bound: Option<BoundBy>,
+    remote_owned: Option<RegisteredRemoteOwned>,
 }
 
 impl Remote {
@@ -193,6 +198,187 @@ impl HostFileSystem for Remote {
     async fn mkdirp(&self, path: &str) -> Result<()> {
         self.tell("host.fs.mkdirp", json!({ "path": path })).await
     }
+
+    fn bound(&self) -> Option<&dyn BoundFs> {
+        match self.bound? {
+            BoundBy::Orrery => Some(&LocalFileSystem),
+            BoundBy::Plugin => Some(self),
+        }
+    }
+
+    fn remote_owned(&self) -> Option<&dyn RemoteOwnedFs> {
+        self.remote_owned.is_some().then_some(self)
+    }
+}
+
+/// A binding as TypeScript has it.
+#[derive(Deserialize)]
+struct Binding {
+    io: String,
+    exists: bool,
+    anchor: String,
+    identity: String,
+}
+
+fn binding_of(binding: &OwnedFsBinding) -> Json {
+    let OwnedFsBinding {
+        io,
+        exists,
+        anchor,
+        identity,
+    } = binding;
+    json!({ "io": io, "exists": exists, "anchor": anchor, "identity": identity })
+}
+
+fn bound_read(binding: &OwnedFsBinding, options: BoundReadOptions) -> Json {
+    let given = options != BoundReadOptions::default();
+    let options = present([
+        ("singleLink", options.single_link.then_some(true.into())),
+        ("maxBytes", options.max_bytes.map(Json::from)),
+    ]);
+    present([
+        ("binding", Some(binding_of(binding))),
+        ("options", given.then_some(options)),
+    ])
+}
+
+#[async_trait(?Send)]
+impl BoundFs for Remote {
+    async fn read(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String> {
+        self.ask("host.fs.bound.read", bound_read(binding, options)).await
+    }
+
+    async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        let params = json!({ "binding": binding_of(binding), "content": content });
+        self.tell("host.fs.bound.write", params).await
+    }
+
+    async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        let params = json!({ "binding": binding_of(binding), "content": content });
+        self.tell("host.fs.bound.writeCompatibility", params).await
+    }
+}
+
+/// What the host's `remoteOwned.resolve` says of a path.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Resolved {
+    ok: bool,
+    io: Option<String>,
+    as_written: Option<String>,
+    reason: Option<String>,
+    bound: Option<ResolvedBound>,
+}
+
+#[derive(Deserialize)]
+struct ResolvedBound {
+    binding: Option<Binding>,
+}
+
+impl Resolved {
+    /// `None` for a target that makes no sense. It must not pass for a path that needs no check.
+    fn target(self) -> Option<RemoteOwnedTarget> {
+        let target = match (self.ok, self.io, self.as_written) {
+            (true, Some(io), Some(as_written)) => OwnedFsTarget::Inside { io, as_written },
+            (true, ..) => return None,
+            (false, ..) if self.reason.as_deref() == Some("outside") => OwnedFsTarget::Outside,
+            (false, ..) => OwnedFsTarget::Unresolvable,
+        };
+        let binding = |Binding {
+                           io,
+                           exists,
+                           anchor,
+                           identity,
+                       }| OwnedFsBinding {
+            io,
+            exists,
+            anchor,
+            identity,
+        };
+        let bound = self.bound.map(|bound| bound.binding.map(binding));
+        Some(RemoteOwnedTarget { target, bound })
+    }
+}
+
+#[async_trait(?Send)]
+impl RemoteOwnedFs for Remote {
+    async fn resolve(&self, path: &str, roots: &[String]) -> Result<Option<RemoteOwnedTarget>> {
+        let method = "host.fs.remoteOwned.resolve";
+        let resolved: Option<Resolved> = self.ask(method, json!({ "path": path, "roots": roots })).await?;
+        let Some(resolved) = resolved else { return Ok(None) };
+        resolved.target().map(Some).ok_or_else(|| misshapen(method))
+    }
+
+    fn helper(&self) -> Option<&dyn RemoteBoundFs> {
+        self.remote_owned?.bound.then_some(self)
+    }
+
+    async fn read(&self, io: &str) -> Result<String> {
+        self.ask("host.fs.remoteOwned.read", json!({ "io": io })).await
+    }
+
+    async fn write(&self, io: &str, content: &str) -> Result<()> {
+        self.tell("host.fs.remoteOwned.write", json!({ "io": io, "content": content }))
+            .await
+    }
+}
+
+#[async_trait(?Send)]
+impl RemoteBoundFs for Remote {
+    async fn still_bound(&self, path: &str, binding: &OwnedFsBinding) -> Result<bool> {
+        let params = json!({ "path": path, "binding": binding_of(binding) });
+        self.ask("host.fs.remoteOwned.stillBound", params).await
+    }
+
+    async fn read_bound(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String> {
+        self.ask("host.fs.remoteOwned.readBound", bound_read(binding, options))
+            .await
+    }
+
+    async fn write_bound(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        let params = json!({ "binding": binding_of(binding), "content": content });
+        self.tell("host.fs.remoteOwned.writeBound", params).await
+    }
+}
+
+/// What a driver that starts its own `ssh` asks of an `SshHost` that a plugin changed.
+struct PluginSsh {
+    remote: Rc<Remote>,
+    spec: SshSpec,
+}
+
+impl PluginSsh {
+    /// Words for `ssh`. Its callers have no way to hear that there are none.
+    fn ask(&self, method: &str, mut params: Json) -> Result<Vec<String>> {
+        params["host"] = self.remote.id.as_str().into();
+        read(method, self.remote.plugins.call_sync(method, params))
+    }
+}
+
+impl SshTransport for PluginSsh {
+    fn id(&self) -> &str {
+        &self.remote.id
+    }
+
+    fn ssh_binary(&self) -> &str {
+        &self.spec.ssh_binary
+    }
+
+    fn connect_timeout_ms(&self) -> i64 {
+        self.spec.connect_timeout_ms
+    }
+
+    /// Without an answer, an option that `ssh` does not know: it says so and connects to nobody.
+    fn base_args(&self) -> Vec<String> {
+        self.ask("host.ssh.baseArgs", json!({}))
+            .unwrap_or_else(|error| vec!["-o".to_owned(), format!("NoArguments={}", error.message())])
+    }
+
+    /// Without an answer, a command that does nothing and fails.
+    fn remote_command(&self, script: &str) -> Vec<String> {
+        self.ask("host.ssh.remoteCommand", json!({ "script": script }))
+            .unwrap_or_else(|_| vec!["false".to_owned()])
+    }
 }
 
 /// An `AgentHost` that a plugin supplied.
@@ -209,6 +395,8 @@ impl PluginAgentHost {
             remote: Rc::new(Remote {
                 plugins: host.clone(),
                 id: registered.id.clone(),
+                bound: registered.bound,
+                remote_owned: registered.remote_owned,
             }),
             registered: registered.clone(),
             exits: Exits::heard_from(host),
@@ -310,6 +498,20 @@ impl AgentHost for PluginAgentHost {
 
     fn delivers_secrets(&self) -> bool {
         self.registered.delivers_secrets
+    }
+
+    fn is_local_host(&self) -> bool {
+        self.registered.own == Some(OwnHost::Local)
+    }
+
+    fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
+        match &self.registered.spec {
+            HostSpec::Ssh(spec) if self.registered.own == Some(OwnHost::Ssh) => Some(Rc::new(PluginSsh {
+                remote: self.remote.clone(),
+                spec: spec.clone(),
+            })),
+            _ => None,
+        }
     }
 }
 

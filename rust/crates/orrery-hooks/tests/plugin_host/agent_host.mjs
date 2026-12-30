@@ -44,7 +44,42 @@ const refuse = ({ name, message, code }) => {
   throw { kind: "error", name, message, ...(code === "ENOENT" ? { missing: true } : {}) };
 };
 
+const FAILURES = {
+  "not-dispatched": { kind: "error", name: "Error", message: "it changed", ownedFs: "not-dispatched" },
+  "too-large": { kind: "error", name: "Error", message: "it is larger", ownedFs: "too-large" },
+  "without-effect": { kind: "orrery", code: "AGENT_TRANSPORT", message: "no way in", ownedFs: "without-effect" },
+  unknown: { kind: "error", name: "Error", message: "it stopped" },
+};
+/** Checked file access: fails as the file's name says, or says what it was asked. */
+const checked = (params) => {
+  const file = path.posix.basename(params.io ?? params.binding.io);
+  if (Object.hasOwn(FAILURES, file)) throw FAILURES[file];
+  return JSON.stringify(params);
+};
+const BINDING = { io: "/real/a", exists: true, anchor: "/real/a", identity: "1:2" };
+const TARGETS = {
+  outside: { ok: false, reason: "outside" },
+  unresolvable: { ok: false, reason: "unresolvable" },
+  other: { ok: false, reason: "by its color" },
+  resolved: { ok: true, io: "/real/a", asWritten: "/work/a" },
+  unbound: { ok: true, io: "/real/a", asWritten: "/work/a", bound: {} },
+  bound: { ok: true, io: "/real/a", asWritten: "/work/a", bound: { binding: BINDING } },
+  nonsense: { ok: true, io: "/real/a" },
+};
+
 const methods = {
+  "host.fs.bound.read": checked,
+  "host.fs.bound.write": checked,
+  "host.fs.bound.writeCompatibility": checked,
+  "host.fs.remoteOwned.resolve": ({ path: file, roots }) =>
+    roots.join() === "/work,/more" ? TARGETS[path.posix.basename(file)] : undefined,
+  "host.fs.remoteOwned.read": checked,
+  "host.fs.remoteOwned.write": checked,
+  "host.fs.remoteOwned.stillBound": ({ path: file, binding }) => file === "/work/a" && binding.identity === "1:2",
+  "host.fs.remoteOwned.readBound": checked,
+  "host.fs.remoteOwned.writeBound": checked,
+  "host.ssh.baseArgs": () => ["-T", "example.invalid"],
+  "host.ssh.remoteCommand": ({ script }) => ["bash", "-lc", script],
   "host.fs.readFile": ({ path: file }) => readFile(file, "utf8").catch(refuse),
   "host.fs.readFileBytes": async ({ path: file, maxBytes }) => {
     if (file === "never") return new Promise(() => {});
@@ -158,4 +193,4 @@ process.stdin.on("data", (chunk) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
-say({ op: "ready", protocol: 2 });
+say({ op: "ready", protocol: 3 });

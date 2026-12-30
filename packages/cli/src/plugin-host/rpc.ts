@@ -1,6 +1,12 @@
 /** The frames, calls and errors between the plugin host and the Rust daemon (`../plugin-host.ts` describes them). */
 import type { Readable } from "node:stream";
-import { isHostFileMissing, markHostFileMissing } from "@orrery/agents";
+import {
+  isHostFileMissing,
+  markHostFileMissing,
+  OwnedFsFailedWithoutEffect,
+  OwnedFsNotDispatched,
+  OwnedFsTooLarge,
+} from "@orrery/agents";
 import { isOrreryError, OrreryError, type Logger, type OrreryErrorCode } from "@orrery/core";
 import { isHumanInputPending } from "@orrery/engine";
 
@@ -22,7 +28,7 @@ const TOLD_AT = STREAM_WINDOW / 2;
 const THROWN_KEPT = 100;
 
 /** What a value that was thrown is on the wire. `was` is the number that this process knows it by. */
-type WireError = { missing?: true; was?: number } & (
+type WireError = { missing?: true; ownedFs?: "not-dispatched" | "too-large" | "without-effect"; was?: number } & (
   | { kind: "orrery"; code: string; message: string; details?: Record<string, unknown> }
   | { kind: "error"; name: string; message: string }
   | { kind: "thrown"; type: string; text: string }
@@ -354,6 +360,13 @@ function refuseFunctions(method: string) {
 
 /** What the daemon gets of something that was thrown. */
 function wireError(thrown: unknown): WireError {
+  // What the class alone says of a checked file access: the daemon answers an agent by it.
+  if (thrown instanceof OwnedFsFailedWithoutEffect)
+    return { ...wireError(thrown.original), ownedFs: "without-effect" as const };
+  if (thrown instanceof OwnedFsNotDispatched)
+    return { kind: "error", name: thrown.name, message: thrown.message, ownedFs: "not-dispatched" };
+  if (thrown instanceof OwnedFsTooLarge)
+    return { kind: "error", name: thrown.name, message: thrown.message, ownedFs: "too-large" };
   const missing = isHostFileMissing(thrown) ? { missing: true as const } : {};
   if (isOrreryError(thrown)) {
     const { code, message, details } = thrown;

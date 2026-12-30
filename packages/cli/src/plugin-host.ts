@@ -34,8 +34,10 @@
  *
  * This process first sends `{ op: "ready", protocol }`. An error is `{ kind: "orrery", code, message,
  * details? }`, `{ kind: "error", name, message }` for another `Error`, or `{ kind: "thrown", type, text }`
- * for a value that is none; `missing: true` marks a host file that is not there. One that this process sends
- * has a number, `was`: with it the daemon hands back what was thrown when it fails a call with that error.
+ * for a value that is none; `missing: true` marks a host file that is not there, and `ownedFs` what became of a
+ * checked file access: `not-dispatched`, `too-large`, or `without-effect`, and then the rest describes what it
+ * failed with (`OwnedFsNotDispatched` and its like of `@orrery/agents`). One that this process sends has a
+ * number, `was`: with it the daemon hands back what was thrown when it fails a call with that error.
  *
  * ## Calls from the daemon
  *
@@ -56,8 +58,13 @@
  * | `workspace.validate`, `.release` | `{ workspace }` |
  * | `host.fs.readFile`, `.exists`, `.mkdirp`, `.writeFile`, `.existsMany` | `{ host, path }`, and `content`, or `{ host, paths }` |
  * | `host.fs.readFileBytes` | `{ host, path, maxBytes }`: `{ bytes }` as base64, or `{ tooLarge: { maxBytes, size? } }` |
+ * | `host.fs.bound.read`, `.write`, `.writeCompatibility` | `{ host, binding }`, and `options?` or `content` |
+ * | `host.fs.remoteOwned.resolve` | `{ host, path, roots }`: `RemoteOwnedTarget` or nothing |
+ * | `host.fs.remoteOwned.read`, `.write` | `{ host, io }`, and `content` |
+ * | `host.fs.remoteOwned.stillBound`, `.readBound`, `.writeBound` | `{ host, binding }`, and `path`, `options?` or `content` |
  * | `host.exec`, `host.execStatus` | `{ host, command, options }`, `{ host, command, timeoutMs }` |
  * | `host.joinPath` (now) | `{ host, parts }` |
+ * | `host.ssh.baseArgs`, `host.ssh.remoteCommand` (now) | `{ host }`, `{ host, script }`: of an `SshHost` |
  * | `host.spawnAgent` | `{ host, agent, options }`: `{ process, stream, pid?, stdio, secretValues? }` |
  * | `process.stderrTail` (now) | `{ process }` |
  * | `lifecycle.observe`, `lifecycle.gate` | `{ registration, event }`, and `current`: nothing, or what the gate answered |
@@ -102,6 +109,7 @@
  * sent at once, whatever waits. The daemon stops reading while megabytes of them wait for it, and the rest
  * waits in this process.
  */
+import "./owned-fs-addon-env.js";
 import { Console } from "node:console";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
@@ -110,7 +118,7 @@ import { daemonLogger, DaemonLink, isJson } from "./plugin-host/rpc.js";
 import { servePlugins } from "./plugin-host/start.js";
 
 /** Changes with any change to the messages above that an older daemon would misread. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 const { stdin, stdout } = process;
 const write = stdout.write.bind(stdout);

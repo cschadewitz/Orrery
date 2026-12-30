@@ -1,5 +1,7 @@
 // A program that speaks the plugin host's frames: what it does is chosen by each call's method. A test adds
 // methods of its own as the text of a JavaScript object, the second argument.
+import { spawn } from "node:child_process";
+
 const frame = (kind, payload) => {
   const header = Buffer.alloc(5);
   header.writeUInt32BE(payload.length);
@@ -15,7 +17,7 @@ const bytes = (stream, data) => {
 
 const [mode, own] = process.argv.slice(2);
 if (mode === "silent") process.exit(3);
-say({ op: "ready", protocol: mode === "newer" ? 3 : 2 });
+say({ op: "ready", protocol: mode === "newer" ? 4 : 3 });
 
 const cancelled = [];
 const answers = new Map();
@@ -88,7 +90,11 @@ const methods = {
     return "done";
   },
   garble: () => void process.stdout.write("this is no frame at all"),
-  exit: () => process.exit(0),
+  addon: () => process.env.ORRERY_OWNED_FS_ADDON,
+  // Once all it said is on its way.
+  exit: () => new Promise(() => process.stdout.write("", () => process.exit(0))),
+  // A child that has the host's own output, and stays: its process id.
+  leave: () => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit", detached: true }).pid,
 };
 
 /** The value the daemon answers with. Its error is thrown as it came, so it goes back the same. */

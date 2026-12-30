@@ -306,6 +306,7 @@ mod tests {
             plugin_host: String::new(),
             assets: assets.to_owned(),
             version: "1.0.0".to_owned(),
+            owned_fs_addon: None,
         };
         let program = claude_adapter_program(&host);
         assert_eq!(program.program, "/node");

@@ -5,6 +5,7 @@ use std::fmt;
 use orrery_base::error::ThrownKind;
 use orrery_base::{Json, OrreryError, json};
 use orrery_contracts::agents::host::{is_host_file_missing, mark_host_file_missing};
+use orrery_contracts::agents::{OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTooLarge};
 use orrery_schema::ZodError;
 
 /// An `Error` of another class than `OrreryError`, as plugin code threw it.
@@ -43,13 +44,20 @@ pub fn read_error(described: &Json) -> OrreryError {
             message: text("message").to_owned(),
         }),
     };
-    let error = match described.get("was").and_then(Json::as_u64) {
-        Some(number) => error.attach(Was(number)),
-        None => error,
-    };
-    match described.get("missing") {
+    let error = match described.get("missing") {
         Some(Json::Bool(true)) => mark_host_file_missing(error),
         _ => error,
+    };
+    let error = match text("ownedFs") {
+        "not-dispatched" => OwnedFsNotDispatched(text("message").to_owned()).into(),
+        "too-large" => OwnedFsTooLarge(text("message").to_owned()).into(),
+        "without-effect" => OwnedFsFailedWithoutEffect { original: error }.into(),
+        // Of a write, one that is not known here leaves open what became of the file.
+        _ => error,
+    };
+    match described.get("was").and_then(Json::as_u64) {
+        Some(number) => error.attach(Was(number)),
+        None => error,
     }
 }
 

@@ -125,7 +125,8 @@ And these a plugin is not told about:
 - The engine's own, optional parts of `ctx` (`promptGate`, `completionGate`, `memoryBrief`, `peers`, `live`,
   `peerBridge`, `revisionInput`, `declareRevision`) are absent.
 - A configured host or a built-in executor that a plugin changes in place counts only as it is when
-  `register(api)` has finished, and of a host only its methods, `spec` and `deliversSecrets` count.
+  `register(api)` has finished, and of a host only its methods, `spec`, `deliversSecrets` and its `fs` count,
+  with the checks that `fs.bound` and `fs.remoteOwned` make.
 - The daemon talks to the plugin host over standard input and output. `console` and `process.stdout`
   lead to the daemon's standard error instead, but a child process must not inherit either of the
   two (`stdio: "inherit"`).

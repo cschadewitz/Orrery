@@ -6,10 +6,14 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use orrery_base::{AbortController, ErrorCode, Json, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, ExecOptions, HostFileTooLarge, ProcessExit, ReadBytesOptions, SecretDelivery, Signal,
-    SpawnAgentOptions, is_host_file_missing,
+    AgentHost, AgentStdio, BoundReadOptions, ExecOptions, HostFileSystem, HostFileTooLarge, ProcessExit,
+    ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, is_host_file_missing,
 };
-use orrery_hooks::plugin_host::registered::RegisteredHost;
+use orrery_contracts::agents::{
+    OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge,
+};
+use orrery_guards::owned_fs_io::bind_owned_fs;
+use orrery_hooks::plugin_host::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned};
 use orrery_hooks::plugin_host::{PluginAgentHost, PluginHost, PluginHostProgram};
 use orrery_js::json::from_value;
 use orrery_model::{AgentSpec, HostSpec};
@@ -27,6 +31,9 @@ fn registered(id: &str) -> RegisteredHost {
         spec: from_value(json!({ "type": "local", "id": id })).unwrap(),
         exec_status: true,
         delivers_secrets: true,
+        own: None,
+        bound: None,
+        remote_owned: None,
     }
 }
 
@@ -34,6 +41,7 @@ async fn plugins() -> PluginHost {
     let program = PluginHostProgram {
         node: node(),
         args: vec![concat!(env!("CARGO_MANIFEST_DIR"), "/tests/plugin_host/agent_host.mjs").to_owned()],
+        ..PluginHostProgram::default()
     };
     PluginHost::start(&program, silent_logger()).await.unwrap()
 }
@@ -76,7 +84,7 @@ fn it_is_the_host_that_the_plugin_registered() {
         assert!(matches!(host.spec(), HostSpec::Local(_)));
         assert!(host.exec_status().is_some() && host.delivers_secrets());
         assert_eq!(host.join_path(&["/work", "a", "..", "b"]), "/work/b");
-        // The daemon's own bound file I/O needs a file system of its own.
+        assert!(!host.is_local_host() && host.ssh_transport().is_none());
         assert!(host.fs().bound().is_none() && host.fs().remote_owned().is_none());
 
         let plain = RegisteredHost {
@@ -120,6 +128,187 @@ fn only_a_file_that_is_positively_missing_is_marked_so() {
             !is_host_file_missing(&error) && error.message().starts_with("EISDIR"),
             "{error}"
         );
+    });
+}
+
+/// A host with checked file access of its own.
+async fn checked(plugins: &PluginHost, helper: bool) -> Rc<dyn HostFileSystem> {
+    let registered = RegisteredHost {
+        bound: Some(BoundBy::Plugin),
+        remote_owned: Some(RegisteredRemoteOwned { bound: helper }),
+        ..registered("box")
+    };
+    PluginAgentHost::new(plugins, &registered).fs()
+}
+
+fn binding(io: &str) -> OwnedFsBinding {
+    OwnedFsBinding {
+        io: io.to_owned(),
+        exists: true,
+        anchor: io.to_owned(),
+        identity: "1:2".to_owned(),
+    }
+}
+
+/// Cal's review of #2589: a remote host whose checks the daemon does not know of has its paths used as written.
+#[test]
+fn a_remote_path_goes_through_the_checks_of_the_plugins_host() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = checked(&plugins, true).await;
+        let remote = fs.remote_owned().unwrap();
+        let roots = ["/work".to_owned(), "/more".to_owned()];
+        let resolve = async |name: &str| remote.resolve(&format!("/work/{name}"), &roots).await;
+        let refused = |target| Some(RemoteOwnedTarget { target, bound: None });
+        assert_eq!(resolve("outside").await.unwrap(), refused(OwnedFsTarget::Outside));
+        assert_eq!(
+            resolve("unresolvable").await.unwrap(),
+            refused(OwnedFsTarget::Unresolvable)
+        );
+        assert_eq!(resolve("other").await.unwrap(), refused(OwnedFsTarget::Unresolvable));
+        for (name, bound) in [
+            ("resolved", None),
+            ("unbound", Some(None)),
+            ("bound", Some(Some(binding("/real/a")))),
+        ] {
+            let target = OwnedFsTarget::Inside {
+                io: "/real/a".to_owned(),
+                as_written: "/work/a".to_owned(),
+            };
+            assert_eq!(
+                resolve(name).await.unwrap(),
+                Some(RemoteOwnedTarget { target, bound }),
+                "{name}"
+            );
+        }
+        // The host itself cannot say. An answer that makes no sense, or none, is not that.
+        assert_eq!(resolve("not-there").await.unwrap(), None);
+        assert!(resolve("nonsense").await.unwrap_err().is(ErrorCode::Internal));
+        let helper = remote.helper().unwrap();
+        assert!(helper.still_bound("/work/a", &binding("/real/a")).await.unwrap());
+        assert!(!helper.still_bound("/work/b", &binding("/real/a")).await.unwrap());
+        assert!(
+            checked(&plugins, false)
+                .await
+                .remote_owned()
+                .unwrap()
+                .helper()
+                .is_none()
+        );
+        assert!(plugins.call("test.die", json!({}), None).await.is_err());
+        assert!(resolve("not-there").await.is_err());
+        assert!(helper.still_bound("/work/a", &binding("/real/a")).await.is_err());
+    });
+}
+
+#[test]
+fn checked_reads_and_writes_are_asked_with_what_they_are_bound_to() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = checked(&plugins, true).await;
+        let (bound, remote) = (fs.bound().unwrap(), fs.remote_owned().unwrap());
+        let helper = remote.helper().unwrap();
+        let of = |asked: &str| orrery_js::json::parse(asked).unwrap();
+        let file = json!({ "io": "/a", "exists": true, "anchor": "/a", "identity": "1:2" });
+        let options = BoundReadOptions {
+            single_link: true,
+            max_bytes: Some(9),
+        };
+        let asked = bound.read(&binding("/a"), options).await.unwrap();
+        let read = json!({ "host": "box", "binding": file, "options": { "singleLink": true, "maxBytes": 9 } });
+        assert_eq!(of(&asked), read);
+        let plain = json!({ "host": "box", "binding": file });
+        for asked in [
+            bound.read(&binding("/a"), BoundReadOptions::default()).await,
+            helper.read_bound(&binding("/a"), BoundReadOptions::default()).await,
+        ] {
+            assert_eq!(of(&asked.unwrap()), plain);
+        }
+        assert_eq!(
+            of(&remote.read("/a").await.unwrap()),
+            json!({ "host": "box", "io": "/a" })
+        );
+        bound.write(&binding("/a"), "text").await.unwrap();
+        bound.write_compatibility(&binding("/a"), "text").await.unwrap();
+        helper.write_bound(&binding("/a"), "text").await.unwrap();
+        remote.write("/a", "text").await.unwrap();
+    });
+}
+
+/// By its class alone the daemon tells an agent whether a write may have changed the file.
+#[test]
+fn a_checked_access_that_fails_says_what_became_of_the_file() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = checked(&plugins, true).await;
+        let (bound, remote) = (fs.bound().unwrap(), fs.remote_owned().unwrap());
+        let error = bound.write(&binding("/not-dispatched"), "").await.unwrap_err();
+        assert_eq!(error.downcast_ref::<OwnedFsNotDispatched>().unwrap().0, "it changed");
+        let error = bound
+            .read(&binding("/too-large"), BoundReadOptions::default())
+            .await
+            .unwrap_err();
+        assert_eq!(error.downcast_ref::<OwnedFsTooLarge>().unwrap().0, "it is larger");
+        let error = remote.write("/without-effect", "").await.unwrap_err();
+        let original = &error.downcast_ref::<OwnedFsFailedWithoutEffect>().unwrap().original;
+        assert!(original.is(ErrorCode::AgentTransport) && original.message() == "no way in");
+        let error = remote.helper().unwrap().write_bound(&binding("/unknown"), "").await;
+        let error = error.unwrap_err();
+        assert_eq!(error.message(), "it stopped");
+        assert!(error.downcast_ref::<OwnedFsFailedWithoutEffect>().is_none());
+        assert!(error.downcast_ref::<OwnedFsNotDispatched>().is_none());
+    });
+}
+
+/// They are the same functions on every host, and the daemon has them itself.
+#[test]
+fn a_host_that_left_orrerys_own_checks_alone_has_the_daemons() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("note").to_string_lossy().into_owned();
+        std::fs::write(&path, "here").unwrap();
+        let registered = RegisteredHost {
+            own: Some(OwnHost::Local),
+            bound: Some(BoundBy::Orrery),
+            ..registered("box")
+        };
+        let host = PluginAgentHost::new(&plugins().await, &registered);
+        assert!(host.is_local_host() && host.ssh_transport().is_none());
+        let fs = host.fs();
+        let bound = fs.bound().unwrap();
+        let file = bind_owned_fs(&path).unwrap();
+        assert_eq!(bound.read(&file, BoundReadOptions::default()).await.unwrap(), "here");
+        std::fs::rename(&path, dir.path().join("other")).unwrap();
+        std::fs::write(&path, "another").unwrap();
+        let error = bound.read(&file, BoundReadOptions::default()).await.unwrap_err();
+        assert!(error.downcast_ref::<OwnedFsNotDispatched>().is_some(), "{error}");
+    });
+}
+
+#[test]
+fn an_ssh_host_that_a_plugin_changed_still_says_how_its_ssh_is_run() {
+    local(async {
+        let spec = json!({
+            "type": "ssh", "id": "box", "host": "example.invalid", "sshBinary": "/my/ssh", "sshArgs": [],
+            "remoteShell": "bash -lc", "connectTimeoutMs": 15_000,
+        });
+        let ssh = |own| RegisteredHost {
+            spec: from_value(spec.clone()).unwrap(),
+            own,
+            ..registered("box")
+        };
+        let plugins = plugins().await;
+        assert!(PluginAgentHost::new(&plugins, &ssh(None)).ssh_transport().is_none());
+        let transport = PluginAgentHost::new(&plugins, &ssh(Some(OwnHost::Ssh)));
+        let transport = transport.ssh_transport().unwrap();
+        assert_eq!((transport.id(), transport.ssh_binary()), ("box", "/my/ssh"));
+        assert_eq!(transport.connect_timeout_ms(), 15_000);
+        assert_eq!(transport.base_args(), ["-T", "example.invalid"]);
+        assert_eq!(transport.remote_command("exit 0"), ["bash", "-lc", "exit 0"]);
+        assert!(plugins.call("test.die", json!({}), None).await.is_err());
+        // Options that no `ssh` takes, so that none is started without the right ones.
+        assert_eq!(transport.base_args(), ["-o", "NoArguments=the plugin host has ended"]);
+        assert_eq!(transport.remote_command("exit 0"), ["false"]);
     });
 }
 

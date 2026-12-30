@@ -273,6 +273,7 @@ exec "{}" "{}" "$@""#,
                 plugin_host: String::new(),
                 assets: cli.to_str().unwrap().to_owned(),
                 version: "0.0.0".to_owned(),
+                owned_fs_addon: None,
             }),
             ..Launch::default()
         };

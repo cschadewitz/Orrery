@@ -26,11 +26,12 @@ let program: string;
 /** Says how it was started, then waits for SIGTERM, from the CLI too, and exits 7. */
 const STAND_IN = `#!${process.execPath}
 const { ${DAEMON_HOST_ENV}: host, ORRERY_UPDATE_ATTEMPT: attempt, ORRERY_STOP_WITH_LAUNCHER: launcher } = process.env;
+const { ORRERY_OWNED_FS_ADDON: addon } = process.env;
 const stop = () => { process.stdout.write("last words"); process.exitCode = 7; clearInterval(alive); };
 for (const signal of ["SIGTERM", "SIGUSR2"]) process.once(signal, stop);
 const alive = setInterval(() => {}, 1000);
 console.error("line \\u2028 one");
-console.log(JSON.stringify({ pid: process.pid, ppid: process.ppid, argv: process.argv.slice(2), host: JSON.parse(host), attempt, launcher }));
+console.log(JSON.stringify({ pid: process.pid, ppid: process.ppid, argv: process.argv.slice(2), host: JSON.parse(host), attempt, addon, launcher }));
 `;
 
 interface Started {
@@ -39,6 +40,7 @@ interface Started {
   argv: string[];
   host: Record<string, unknown>;
   attempt?: string;
+  addon?: string;
   launcher?: string;
 }
 
@@ -85,11 +87,13 @@ describe("which daemon serves", () => {
 
 describe("the one-time values of a launcher", () => {
   const given = { ORRERY_UPDATE_ATTEMPT: "attempt-1", ORRERY_UPDATE_LAUNCH: "token-1" };
+  /** With what the desktop app gives in every case, update or not. */
+  const all = { ...given, ORRERY_OWNED_FS_ADDON: "/owned_fs.node" };
   /** What `start-env.ts` has kept once it has loaded in a process that was started like this. */
   async function keptBy(impl: string, ...args: string[]) {
     vi.resetModules();
     vi.stubEnv(DAEMON_IMPL_ENV, impl);
-    for (const [name, value] of Object.entries(given)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(all)) vi.stubEnv(name, value);
     vi.stubEnv("ANTHROPIC_API_KEY", "not-one-of-them");
     const { argv } = process;
     process.argv = [argv[0]!, main, ...args];
@@ -102,7 +106,7 @@ describe("the one-time values of a launcher", () => {
 
   it("are kept for the Rust daemon alone, nothing else of the environment with them, and once", async () => {
     const { takeOneTimeEnv } = await keptBy("rust", "--cwd", dir, "serve");
-    expect(takeOneTimeEnv()).toEqual(given);
+    expect(takeOneTimeEnv()).toEqual(all);
     expect(takeOneTimeEnv()).toEqual({});
   });
 
@@ -168,15 +172,16 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
 
   it("becomes the Rust daemon: same process, arguments, environment, output and exit code", async () => {
     const argv = ["--cwd", dir, "serve", "--port", "0", "--allow-origin", "https://a.example", "--read-only"];
-    const { child, code, out, err } = await serve(argv);
+    const { child, code, out, err } = await serve(argv, { ORRERY_OWNED_FS_ADDON: "/owned_fs.node" });
     expect({ code, err }).toEqual({ code: 7, err: "line \u2028 one\n" });
     const [first, rest] = out.split("\n");
     const started = JSON.parse(first!) as Started;
     expect(rest).toBe("last words");
     expect(started.pid).toBe(child.pid);
     expect(started.argv).toEqual(argv);
-    // A one-time variable another module takes out of the environment while it loads.
+    // One-time variables that other modules take out of the environment while they load.
     expect(started.attempt).toBe("attempt-1");
+    expect(started.addon).toBe("/owned_fs.node");
     expect(started.launcher).toBeUndefined();
     expect(started.host).toEqual({
       node: process.execPath,

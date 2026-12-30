@@ -313,7 +313,7 @@ describe("the program", () => {
       module: `export default { name: "test-plugin", register(api) { api.executors.register({ type: "custom:noop", async execute() { return { status: "completed" }; } }); } };\n`,
     });
     const registered = await daemon.call("start", start);
-    expect(daemon.protocol).toBe(2);
+    expect(daemon.protocol).toBe(3);
     expect(registered).toEqual({
       ...NOTHING,
       executors: [{ executor: 0, type: "custom:noop", validates: false }],
@@ -510,7 +510,14 @@ describe("loading plugins", () => {
       workflows: [{ ...TINY, id: "second" }],
       agents: {
         hosts: [
-          { id: "own", spec: expect.objectContaining({ id: "local" }), execStatus: false, deliversSecrets: false },
+          {
+            id: "own",
+            spec: expect.objectContaining({ id: "local" }),
+            execStatus: false,
+            deliversSecrets: false,
+            own: "local",
+            bound: "orrery",
+          },
         ],
         agents: [expect.objectContaining({ id: "own-agent", command: "unused", hostId: "own" })],
         roles: { reviewer: "own-agent" },
@@ -525,24 +532,58 @@ describe("loading plugins", () => {
     expect(used.registered.agents).toEqual(NOTHING.agents);
     const { registered, daemon } = await started('api.agents.host("local").fs.readFile = async () => "mine";');
     expect(registered.agents["hosts"]).toEqual([
-      { id: "local", spec: expect.objectContaining({ type: "local" }), execStatus: false, deliversSecrets: true },
+      {
+        id: "local",
+        spec: expect.objectContaining({ type: "local" }),
+        execStatus: false,
+        deliversSecrets: true,
+        own: "local",
+        bound: "orrery",
+      },
     ]);
     expect(await daemon.call("host.fs.readFile", { host: "local", path: "/any" })).toBe("mine");
   });
 
+  const LOCAL = { execStatus: false, deliversSecrets: true, own: "local", bound: "orrery" };
+  const SSH = { execStatus: true, deliversSecrets: true, own: "ssh", remoteOwned: { bound: true } };
   it.each([
-    ["remote", "execStatus = undefined", { execStatus: false }],
-    ["remote", "execStatus = null", { execStatus: false }],
-    ["remote", "deliversSecrets = false", { deliversSecrets: false }],
-    ["remote", "fs.remoteOwned = undefined", {}],
-    ["local", "fs.bound = undefined", { execStatus: false }],
-    ["local", "execStatus = async () => 0", { execStatus: true }],
-  ])("reports a configured host of which a plugin switched an optional part: %s.%s", async (id, change, now) => {
+    ["remote", "execStatus = undefined", { ...SSH, execStatus: false }],
+    ["remote", "execStatus = null", { ...SSH, execStatus: false }],
+    ["remote", "deliversSecrets = false", { ...SSH, deliversSecrets: false }],
+    ["remote", "exec = async () => ({ code: 0 })", SSH],
+    ["remote", "fs.remoteOwned = undefined", { ...SSH, remoteOwned: undefined }],
+    ["remote", "fs.remoteOwned.readBound = undefined", { ...SSH, remoteOwned: { bound: false } }],
+    ["local", "execStatus = async () => 0", { ...LOCAL, execStatus: true }],
+    ["local", "exec = async () => ({ code: 0 })", LOCAL],
+    ["local", "fs.bound = undefined", { ...LOCAL, bound: undefined }],
+    ["local", "fs.bound.write = async () => {}", { ...LOCAL, bound: "plugin" }],
+  ])("reports a configured host that a plugin changed, with what it can do now: %s.%s", async (id, change, now) => {
     const remote = { id: "remote", type: "ssh", host: "example.invalid" };
     const config = { hosts: [{ id: "local", type: "local" }, remote] };
     const { registered } = await started(`api.agents.host("${id}").${change};`, { config });
+    expect(registered.agents["hosts"]).toEqual([{ id, spec: expect.anything(), ...now }]);
+  });
+
+  // Cal's review of #2589: a wrapper that is no `LocalHost` or `SshHost` any more still has the files of the host in it.
+  it("reports a host around a configured one with the file access that it kept", async () => {
+    const remote = { id: "remote", type: "ssh", host: "example.invalid" };
+    const { registered } = await started(
+      `
+      const around = (id) => {
+        const host = api.agents.host(id);
+        const { spec, fs } = host;
+        const exec = (command, options) => host.exec(command, options);
+        api.agents.addHost({ id: \`around-\${id}\`, spec, fs, exec, spawnAgent: async () => {}, joinPath: String });
+      };
+      around("local");
+      around("remote");
+    `,
+      { config: { hosts: [{ id: "local", type: "local" }, remote] } },
+    );
+    const plain = { spec: expect.anything(), execStatus: false, deliversSecrets: false };
     expect(registered.agents["hosts"]).toEqual([
-      { id, spec: expect.anything(), execStatus: true, deliversSecrets: true, ...now },
+      { id: "around-local", ...plain, bound: "orrery" },
+      { id: "around-remote", ...plain, remoteOwned: { bound: true } },
     ]);
   });
 
@@ -1249,6 +1290,72 @@ describe("a plugin's agent host", () => {
     expect(await on("execStatus", { command: "x", timeoutMs: 5 })).toBe(5);
     expect(await on("execStatus", { command: "stuck", timeoutMs: 5 })).toBe(null);
     expect(await on("joinPath", { parts: ["/a", "../b"] })).toBe(join("/a", "../b"));
+  });
+
+  it("does checked file access as the host does it", async () => {
+    const { daemon } = await started(`
+      ${OWN}
+      const failures = await import(${moduleUrl("agents")});
+      const say = (what) => async (...args) => {
+        if (args[0] === "changed") throw new failures.OwnedFsNotDispatched("it changed");
+        if (args[0] === "large") throw new failures.OwnedFsTooLarge("it is larger");
+        if (args[0] === "full") {
+          const original = Object.assign(new TypeError("no space"), { code: "ENOSPC" });
+          throw new failures.OwnedFsFailedWithoutEffect(original);
+        }
+        return JSON.stringify([what, ...args]);
+      };
+      own.fs = {
+        bound: { read: say("read"), write: say("write"), writeCompatibility: say("compatibility") },
+        remoteOwned: {
+          resolve: async (path, roots) => {
+            if (path === "/none") return undefined;
+            return { ok: true, io: path, asWritten: roots[0], bound: { binding: undefined } };
+          },
+          stillBound: async (path, { identity }) => path === identity,
+          read: say("remote read"),
+          write: say("remote write"),
+          readBound: say("remote read bound"),
+          writeBound: say("remote write bound"),
+        },
+      };
+    `);
+    const on = async (method: string, params: object) =>
+      daemon
+        .call(`host.fs.${method}`, { host: "own", ...params })
+        .then((said) => (typeof said === "string" ? (JSON.parse(said) as unknown) : said));
+    const binding = { io: "/a", exists: true, anchor: "/a", identity: "1:2" };
+    const options = { singleLink: true };
+    expect(await on("bound.read", { binding, options })).toEqual(["read", binding, options]);
+    expect(await on("bound.write", { binding, content: "x" })).toEqual(["write", binding, "x"]);
+    expect(await on("bound.writeCompatibility", { binding, content: "x" })).toEqual(["compatibility", binding, "x"]);
+    expect(await on("remoteOwned.resolve", { path: "/none", roots: ["/r"] })).toBe(undefined);
+    const resolved = { ok: true, io: "/a", asWritten: "/r", bound: {} };
+    expect(await on("remoteOwned.resolve", { path: "/a", roots: ["/r"] })).toEqual(resolved);
+    expect(await on("remoteOwned.stillBound", { path: "1:2", binding })).toBe(true);
+    expect(await on("remoteOwned.read", { io: "/a" })).toEqual(["remote read", "/a"]);
+    expect(await on("remoteOwned.write", { io: "/a", content: "x" })).toEqual(["remote write", "/a", "x"]);
+    expect(await on("remoteOwned.readBound", { binding })).toEqual(["remote read bound", binding]);
+    expect(await on("remoteOwned.writeBound", { binding, content: "x" })).toEqual(["remote write bound", binding, "x"]);
+
+    // Its class says whether a file may have changed.
+    const failed = (io: string) => daemon.refusal("host.fs.remoteOwned.write", { host: "own", io, content: "" });
+    const error = { kind: "error", name: "Error" };
+    expect(await failed("changed")).toMatchObject({ ...error, message: "it changed", ownedFs: "not-dispatched" });
+    expect(await failed("large")).toMatchObject({ ...error, message: "it is larger", ownedFs: "too-large" });
+    const full = { kind: "error", name: "TypeError", message: "no space", ownedFs: "without-effect" };
+    expect(await failed("full")).toMatchObject(full);
+  });
+
+  it("says how the ssh of an SSH host is run", async () => {
+    const remote = { id: "remote", type: "ssh", host: "example.invalid", port: 7 };
+    const { daemon } = await started('api.agents.host("remote").exec = async () => ({ code: 0 });', {
+      config: { hosts: [{ id: "local", type: "local" }, remote] },
+    });
+    const args = (await daemon.call("host.ssh.baseArgs", { host: "remote" })) as string[];
+    expect(args.slice(-3)).toEqual(["-p", "7", "example.invalid"]);
+    const command = await daemon.call("host.ssh.remoteCommand", { host: "remote", script: "exit 0" });
+    expect(command).toEqual(["bash", "-lc", "'exit 0'"]);
   });
 
   it("starts an agent that speaks ACP, whose messages are lines of JSON", async () => {
