@@ -391,6 +391,25 @@ describe("production template authoring", () => {
     expect(result.text).not.toMatch(/configured-secret-canary|sk-abcdefghijklmnopqrstuvwxyz/);
     expect(result.text).toContain("[REDACTED]");
   });
+  it("previews a long run of token beginnings without holding the daemon", async () => {
+    const f = await fixture();
+    const body = "eyJ".repeat(80_000);
+    const started = performance.now();
+    const result = await f.model.templates.preview(
+      {
+        candidate: f.candidate(f.sourceText + "\n{{ body }}\n"),
+        target,
+        expectedCatalogRevision: f.catalog.catalogRevision,
+        expectedConfigGeneration: f.catalog.generation,
+        id: "sdlc/review",
+        fixtures: { values: { body }, artifacts: {} },
+      },
+      authorize,
+    );
+    expect(result.text).toContain(body);
+    // Hiding tokens in this text used to take over ten seconds.
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
   it("a preview the renderer refuses says why (#1380)", async () => {
     const f = await fixture();
     const preview = (body: string) =>
