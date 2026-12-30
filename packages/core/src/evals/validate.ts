@@ -13,7 +13,7 @@ import { sensitiveInputNames, type SubworkflowRef, type WorkflowDefinition } fro
 import { validateWorkflowInputs } from "../workflow/inputs.js";
 import type { ValidationIssue, ValidationResult } from "../workflow/validate.js";
 import { evalAnswersFor, evalTrialCount } from "./plan.js";
-import { evalPromptIssues, evalPromptWorkflow, type EvalTemplates } from "./prompt.js";
+import { evalGivenNames, evalPromptIssues, evalPromptWorkflow, type EvalTemplates } from "./prompt.js";
 
 export interface EvalValidationContext {
   /** The definition a launch of this id would run; at `version` when one is named. */
@@ -130,10 +130,17 @@ export function validateEvalSuite(suite: EvalSuite, context: EvalValidationConte
       error("target.template", `no prompt template is called "${template.template}"`);
     if (ctx.hasAgent && !ctx.hasAgent(template.agent)) error("target.agent", "no agent answers to this");
   }
+  if (!template)
+    suite.cases.forEach((c, i) => {
+      if (c.artifacts) error(`cases.${i}.artifacts`, "only a case that tests a prompt template gives artifacts");
+    });
   const definitions = new Map<string, { definition: WorkflowDefinition; offers: Offers }>();
   if (template && templates?.has(template.template)) {
     const definition = evalPromptWorkflow(template, suite, templates);
-    definitions.set("template", { definition, offers: offersOf(definition) });
+    // It is all here, and a grader may also read what the cases give.
+    const offers = { ...offersOf(definition), partial: false };
+    for (const name of evalGivenNames(suite)) offers.artifacts.add(name);
+    definitions.set("template", { definition, offers });
     errors.push(...evalPromptIssues(template, suite, templates));
   }
   const missing = new Set<string>();
