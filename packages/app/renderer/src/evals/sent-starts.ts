@@ -18,6 +18,8 @@ import { settlesAct } from "./evals-model.js";
 
 export interface SentStart {
   plan: EvalsPlanResult;
+  /** Which sending this is. Only that one's answer may change what is kept. */
+  attempt: number;
   /** An answer is still awaited. */
   sending: boolean;
   /** Set once an answer was lost: from then on only the experiment itself, or its absence, settles it. */
@@ -30,10 +32,12 @@ export type StartOutcome =
   | { kind: "started" }
   /** Nothing has this experiment, and what it would run has changed. */
   | { kind: "changed" }
-  | { kind: "refused"; error: ProtocolError }
+  /** `again`: this sending was refused, after an earlier one whose outcome is still not known. */
+  | { kind: "refused"; error: ProtocolError; again: boolean }
   | { kind: "unknown"; error: ProtocolError };
 
 const sent = new Map<string, SentStart>();
+let attempts = 0;
 const listeners = new Set<() => void>();
 const subscribe = (onChange: () => void): (() => void) => {
   listeners.add(onChange);
@@ -56,7 +60,13 @@ async function send(suiteId: string, plan: EvalsPlanResult, binding: string): Pr
   const key = keyOf(suiteId);
   const before = sent.get(key);
   const lost = before?.plan.experimentId === plan.experimentId ? before.lost : undefined;
-  put(key, { plan, sending: true, ...(lost === undefined ? {} : { lost }) });
+  const attempt = ++attempts;
+  /* The experiment may have been found while this was on its way, and another start sent since. A
+     late answer is then about nothing that is kept, and must not clear or replace the newer one. */
+  const settle = (next: SentStart | undefined): void => {
+    if (sent.get(key)?.attempt === attempt) put(key, next);
+  };
+  put(key, { plan, attempt, sending: true, ...(lost === undefined ? {} : { lost }) });
   const { experimentId, suiteRevision, trials, planRevision } = plan;
   const evals = window.orrery.evals;
   const answer =
@@ -71,30 +81,30 @@ async function send(suiteId: string, plan: EvalsPlanResult, binding: string): Pr
             (error: unknown) => ({ ok: false, error: { code: "AGENT_TRANSPORT", message: String(error) } }) as const,
           );
   if (answer.ok) {
-    put(key, undefined);
+    settle(undefined);
     return { kind: "started" };
   }
   const { error } = answer;
   if (error.code === "REVISION_STALE") {
     // The daemon looks for the experiment before it compares the plan, so there is none.
-    put(key, undefined);
+    settle(undefined);
     return { kind: "changed" };
   }
   if (!settlesAct(error)) {
-    put(key, { plan, sending: false, lost: error });
+    settle({ plan, attempt, sending: false, lost: error });
     return { kind: "unknown", error };
   }
   // A refusal settles this sending, and says nothing of an earlier one that was lost.
-  put(key, lost === undefined ? undefined : { plan, sending: false, lost, refused: error });
-  return { kind: "refused", error };
+  settle(lost === undefined ? undefined : { plan, attempt, sending: false, lost, refused: error });
+  return { kind: "refused", error, again: lost !== undefined };
 }
 
 export interface SentStartFeed {
   start: SentStart | undefined;
   /** `undefined` when the daemon or the grant moved meanwhile; what is kept still says where it stands. */
   send: (plan: EvalsPlanResult, binding: string) => Promise<StartOutcome | undefined>;
-  /** Its experiment has been seen. */
-  found: () => void;
+  /** This experiment has been seen, so a start of it has nothing left to settle. */
+  found: (experimentId: string) => void;
 }
 
 export function useSentStart(suiteId: string): SentStartFeed {
@@ -115,7 +125,12 @@ export function useSentStart(suiteId: string): SentStartFeed {
       },
       [suiteId],
     ),
-    found: useCallback(() => put(key, undefined), [key]),
+    found: useCallback(
+      (experimentId) => {
+        if (sent.get(key)?.plan.experimentId === experimentId) put(key, undefined);
+      },
+      [key],
+    ),
   };
 }
 

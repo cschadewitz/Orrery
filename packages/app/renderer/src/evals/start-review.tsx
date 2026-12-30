@@ -11,7 +11,7 @@
  * The plan names the experiment it would start, so pressing twice, or again after a lost answer,
  * starts one experiment. A lost answer is said to be one, and never that nothing started: its plan
  * is kept (`sent-starts.ts`), also when the person leaves and comes back, until the experiment is
- * found or the daemon says that there is none.
+ * found, the daemon says that there is none, or the window closes.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { EvalJudgeView, EvalsPlanResult, ProtocolError } from "@orrery/protocol";
@@ -43,6 +43,7 @@ export interface StartReviewProps {
 }
 
 const NOT_STARTED = "Nothing was started";
+const AGAIN_REFUSED = "Sending it again was refused";
 const UNKNOWN = "It is not known whether this experiment started.";
 const CHANGED =
   "The suite, or something it uses, changed after this was shown, so nothing was started. This is what it would run now.";
@@ -79,6 +80,8 @@ export function StartReview({ suiteId, access, onCancel, onStarted }: StartRevie
       setChanged(true);
       setAttempt((count) => count + 1);
       announce(CHANGED);
+    } else if (outcome.kind === "refused" && outcome.again) {
+      announce(`${refusalWords(AGAIN_REFUSED, outcome.error)} ${UNKNOWN}`);
     } else if (outcome.kind === "refused") {
       setRefused(outcome.error);
       announce(refusalWords(NOT_STARTED, outcome.error));
@@ -97,7 +100,7 @@ export function StartReview({ suiteId, access, onCancel, onStarted }: StartRevie
           onAgain={(binding) => void press(sent.plan, binding)}
           onBack={onCancel}
           onFound={() => {
-            found();
+            found(sent.plan.experimentId);
             announce(`${suiteTitle(sent.plan)} had started.`);
             onStarted(sent.plan.experimentId);
           }}
@@ -212,7 +215,7 @@ function UnknownStart({
         </p>
         <p>Sending the same start again is safe: it can only reach this experiment, not start a second one.</p>
         {sent.refused !== undefined && (
-          <p className="orrery-evals__refusal">{refusalWords("Sending it again was refused", sent.refused)}</p>
+          <p className="orrery-evals__refusal">{refusalWords(AGAIN_REFUSED, sent.refused)}</p>
         )}
       </div>
       <div className="orrery-evals__actions">

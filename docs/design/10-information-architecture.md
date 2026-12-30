@@ -133,8 +133,9 @@ of trials and why it is that many, what each version runs, each limit with what 
 and the agents that judge with what they are sent. If the suite changed after that was shown,
 nothing starts and the new plan is shown. If the answer to a start is lost, the page never says that
 nothing started: it names the experiment, looks for it, and offers only the same start again, which
-cannot make a second one, also after the person has left and come back. Cancel is confirmed in the
-page, the safe answer first.
+cannot make a second one, also after the person has left and come back. That is remembered only while
+the window is open: after the app restarts, the list of experiments is where to look. Cancel is
+confirmed in the page, the safe answer first.
 Suites are files and nothing here edits one.
 
 It is at `⌘9`, last in the rail, in the palette and in the route table only while the focused daemon

@@ -950,8 +950,10 @@ export interface OrreryBridge {
      * Every workflow the daemon has registered, as rows: the viewer's list and, later, the
      * run-start picker (#178). A read, answered by a `--read-only` daemon too — a workflow
      * is a file the daemon has already parsed, and reading it touches no run.
+     *
+     * `expected`: the connection the answer is for, as on `config.get`.
      */
-    list: (params?: Params<WorkflowsListParams>) => Promise<BridgeResult<WorkflowsListResult>>;
+    list: (params?: Params<WorkflowsListParams>, expected?: string) => Promise<BridgeResult<WorkflowsListResult>>;
     /**
      * One workflow's graph: nodes with their per-type fields, edges, and the graphs written
      * inline inside a `loop`, a `parallel` or a `subworkflow` — each with the

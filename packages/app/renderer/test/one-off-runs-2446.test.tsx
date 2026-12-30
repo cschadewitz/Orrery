@@ -15,8 +15,7 @@ import { nodeDomId } from "../src/workflow/workflow-canvas.js";
 import { AS_OF, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { SDLC_V2, WORKFLOWS } from "./fixtures-workflows.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
-import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
-import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { movableDaemonTarget, type FakeBridge, type MovableDaemonTarget } from "./fake-bridge.js";
 
 const GRAPH_ID = `orrery-one-off-${"a".repeat(32)}`;
 const TASK = "Tidy the area\nand say what changed";
@@ -90,27 +89,6 @@ const COVERED: WorkflowDraftListNewResult = {
   sources: ["blank", "workflow", "starter", "run"],
 };
 
-/** The daemon in front, which a test can change the way the desktop preload reports it. */
-function fakeTarget() {
-  const listeners = new Set<(target: DaemonTargetSnapshot) => void>();
-  const base = authoritativeDaemonTarget();
-  let now = base.read();
-  return {
-    bridge: {
-      ...base,
-      read: () => now,
-      subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
-    },
-    move(next: Partial<DaemonTargetSnapshot>) {
-      now = { ...now, ...next };
-      for (const listener of [...listeners]) listener(now);
-    },
-  };
-}
-type FakeTarget = ReturnType<typeof fakeTarget>;
 /** Another machine whose store is a copy: the same workspace and run ids, another daemon. */
 const COPY = { epoch: 2, identity: { workspaceId: "workspace", instanceId: "other" } };
 const UNCOVERED = {
@@ -120,15 +98,17 @@ const UNCOVERED = {
 const MOVED = /^The daemon changed or restarted since this was opened/;
 
 /** The viewer on the one-off run, over a daemon that takes a run as a source. */
-async function viewer(options: { listNew?: unknown; without?: string; refused?: boolean; target?: FakeTarget } = {}) {
+async function viewer(
+  options: { listNew?: unknown; without?: string; refused?: boolean; target?: MovableDaemonTarget } = {},
+) {
   fake = installBridge({ deepLink: `orrery://workflow/${GRAPH_ID}?run=${ONE_OFF_RUN.id}` });
   if (options.target) fake.bridge.daemonConnection = options.target.bridge;
   teardown.push(fake.install());
   script(fake);
-  const connection = fake.bridge.connection.read();
+  const { authority, ...connection } = fake.bridge.connection.read();
   fake.connect({
     ...connection,
-    ...(options.refused ? {} : { authority: 1 }),
+    ...(options.refused || authority === undefined ? {} : { authority }),
     methods: [
       ...(connection.methods ?? []),
       ...["workflowDrafts.open", "workflowDrafts.create", "workflowDrafts.listNew"],
@@ -235,7 +215,7 @@ describe("the workflow viewer on a one-off run", () => {
 
   /** The sheet open on the first daemon, with a name typed. */
   async function typed(options: Parameters<typeof viewer>[0] = {}) {
-    const target = fakeTarget();
+    const target = movableDaemonTarget();
     const opened = await viewer({ ...options, target });
     await waitFor(() => expect(opened.button.getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(opened.button);
