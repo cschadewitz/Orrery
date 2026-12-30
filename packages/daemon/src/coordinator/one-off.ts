@@ -10,7 +10,7 @@
  * - `check_one_off_workflow` is a read. It answers `checkOneOffWorkflow` against the configuration in
  *   force, with the guards of a valid graph, and writes nothing.
  * - `run_one_off_workflow` is always a card. An invalid graph is answered to the agent and never
- *   reaches a person. A valid one is proposed with what the graph alone does not say under `checked`:
+ *   reaches a person, and neither is one the card cannot show whole (`readOneOffCard`). A valid one is proposed with what the graph alone does not say under `checked`:
  *   each prompt's agent, host, model, shell access and template text, where a person is asked, every
  *   published workflow the run can reach with its revision and the same facts, the turn limit, the
  *   graph's digest and the configuration generation. The approval's `argsDigest` covers all of it. When the approved start is due, the graph is checked
@@ -55,6 +55,7 @@ import {
   COORDINATOR_CHECKED_ONE_OFF_KEY,
   CoordinatorCheckedOneOffSchema,
   CoordinatorOneOffActionArgsSchema,
+  readOneOffCard,
   type CheckOneOffWorkflowResult,
   type CoordinatorCheckedOneOff,
   type CoordinatorToolView,
@@ -295,6 +296,13 @@ export class CoordinatorOneOff {
       return refuse(
         "PROTOCOL_MESSAGE",
         `this graph, with the templates and published workflows its card has to show, is over the ${COORDINATOR_ACTION_ARGS_MAX / 1024} KiB an action holds. Make it smaller (shorter prompts, fewer steps, shorter templates, fewer published workflows) and propose it again. Nothing was proposed.`,
+      );
+    // The reading both clients draw. They offer no approval for a graph it cannot show whole.
+    const card = readOneOffCard(stored);
+    if (!card.ok)
+      return refuse(
+        "WORKFLOW_INVALID",
+        `the approval card cannot show this graph whole, so nothing was proposed: ${card.reason}. Write that part another way and propose it again.`,
       );
     return { ok: true, args: stored };
   }

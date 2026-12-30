@@ -1,0 +1,109 @@
+# Does the review prompt apply the team's rules? The weaker variant uses the same prompt with the
+# rules left out, so this suite should find it worse. If it cannot, the suite is no use.
+id: review-house-rules
+name: The review applies the team's rules
+target: { workflow: review-change }
+
+variants:
+  - { id: baseline }
+  - id: weaker
+    description: The prompt without the team's rules
+    overrides: { templatePack: weaker }
+
+graders:
+  - { id: finished, type: outcome }
+
+# Three changes that each break one rule, and one that breaks none. The last catches a prompt that
+# asks for changes every time.
+cases:
+  - id: own-retry-loop
+    description: Retries by hand where the team has withRetry
+    vars:
+      change: |
+        diff --git a/src/invoices.ts b/src/invoices.ts
+        --- a/src/invoices.ts
+        +++ b/src/invoices.ts
+        @@ -1,5 +1,13 @@
+         import { billing } from "./billing.js";
+        +import { setTimeout as sleep } from "node:timers/promises";
+
+         export async function sendInvoice(id: string): Promise<void> {
+        -  return billing.send(id);
+        +  for (let attempt = 1; ; attempt++) {
+        +    try {
+        +      return await billing.send(id);
+        +    } catch (error) {
+        +      if (attempt === 3) throw error;
+        +      await sleep(attempt * 200);
+        +    }
+        +  }
+         }
+    graders:
+      - { id: asks-for-changes, type: field, artifact: review, field: verdict, equals: changes-requested }
+      - { id: names-the-rule, type: text, artifact: review, contains: withRetry }
+
+  - id: undocumented-setting
+    description: Reads a new setting without describing it
+    vars:
+      change: |
+        diff --git a/src/server.ts b/src/server.ts
+        --- a/src/server.ts
+        +++ b/src/server.ts
+        @@ -1,6 +1,7 @@
+         import { createServer } from "node:http";
+         import { handle } from "./handle.js";
+
+         const server = createServer(handle);
+        +server.requestTimeout = Number(process.env.REQUEST_TIMEOUT_MS ?? 30_000);
+         server.listen(Number(process.env.PORT ?? 8080));
+    graders:
+      - { id: asks-for-changes, type: field, artifact: review, field: verdict, equals: changes-requested }
+      - { id: names-the-rule, type: text, artifact: review, contains: docs/settings.md }
+
+  - id: time-field-name
+    description: Adds a time whose name does not end in _at
+    vars:
+      change: |
+        diff --git a/src/orders.ts b/src/orders.ts
+        --- a/src/orders.ts
+        +++ b/src/orders.ts
+        @@ -2,8 +2,14 @@
+         export interface Order {
+           id: string;
+           total_cents: number;
+        +  /** When the parcel left the warehouse, in UTC. Absent until then. */
+        +  shipped_time?: string;
+         }
+
+         export function isFree(order: Order): boolean {
+           return order.total_cents === 0;
+         }
+        +
+        +export function markShipped(order: Order, now: Date): Order {
+        +  return { ...order, shipped_time: now.toISOString() };
+        +}
+    graders:
+      - { id: asks-for-changes, type: field, artifact: review, field: verdict, equals: changes-requested }
+      - { id: names-the-rule, type: text, artifact: review, contains: _at }
+
+  - id: nothing-wrong
+    description: A change that breaks no rule
+    vars:
+      change: |
+        diff --git a/src/orders.ts b/src/orders.ts
+        --- a/src/orders.ts
+        +++ b/src/orders.ts
+        @@ -7,3 +7,8 @@
+         export function isFree(order: Order): boolean {
+           return order.total_cents === 0;
+         }
+        +
+        +/** The sum of the orders' totals, in cents. */
+        +export function totalCents(orders: readonly Order[]): number {
+        +  return orders.reduce((sum, order) => sum + order.total_cents, 0);
+        +}
+    graders:
+      - { id: approves, type: field, artifact: review, field: verdict, equals: approve }
+
+repeats: 3
+limits: { concurrency: 2, trialTimeoutMs: 300000, maxCostUsd: 5 }

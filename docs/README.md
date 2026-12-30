@@ -37,6 +37,7 @@ the [archive](archive/README.md).
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
 | [Asking an agent one question](ask-agent.md) | see how Orrery can put one question to an installed agent on its own sign-in, and how the rule judge uses it |
 | [Coordinator](COORDINATOR.md) | talk to a chat agent in the daemon that reads your runs and changes nothing without your approval or a mandate you granted: tools, approvals, mandates, watches, linked daemons and the app relay (experimental on one daemon; reaching other daemons is incubating) |
+| [Evals](EVALS.md) | test a prompt, model or workflow change against a set of cases and see whether it did better (incubating) |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
 | [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (experimental) |
 | [Agent-designed views](AGENT-UI.md) | write, propose and keep a view an agent designed, and see its catalogs, limits and security model (incubating) |
