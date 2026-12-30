@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry } from "@orrery/agents";
 import {
+  type OrreryError,
   parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
@@ -29,6 +30,9 @@ import {
 import { fileStores, JsonlExperimentJournal } from "@orrery/store";
 import { scriptedAgentSpec } from "@orrery/testing";
 import { CredentialStore, MemoryAuditSink, orchestratorResolver, OwnershipStore } from "../src/auth/index.js";
+import type { EvalsCaller } from "../src/evals/access.js";
+import type { EvalsService } from "../src/evals/service.js";
+import { EvalSuitesService } from "../src/evals/suites.js";
 
 const SECRET = "synthetic-protected-value";
 type Answer = {
@@ -245,6 +249,68 @@ graders:
     await rm(join(w.dir, "evals", "hand.yaml"));
     expect((await call("evals.suites.save", save)).error?.code).toBe("REVISION_STALE");
     expect(await w.files()).toEqual([]);
+  });
+
+  it("never replaces a file with a new suite, whatever id it is sent with", async () => {
+    const w = await setup();
+    await w.write("hand.yaml", HAND);
+    const call = await w.issue("owner");
+    // The third is a new file, which is named after its id too.
+    for (const [file, id] of [
+      ["hand.yaml", "other-unused-id"],
+      ["hand.yaml", "hand"],
+      ["new.yaml", "other-unused-id"],
+    ] as const) {
+      const answer = await call("evals.suites.save", { file, expectedRevision: null, document: suite(id) });
+      expect(answer.error, `${file} ${id}`).toMatchObject({ code: "EVAL_INVALID", details: { reason: "id" } });
+    }
+    expect(await w.text("hand.yaml")).toBe(HAND);
+    expect(await w.files()).toEqual(["hand.yaml"]);
+  });
+
+  it("does not let a caller who sees one workflow replace another's suite, or read of it", async () => {
+    const w = await setup();
+    await w.write("hand.yaml", HAND);
+    // No credential limited to a workflow can hold `config.write` today, so this asks the service itself.
+    const caller = {
+      actor: { principalId: "p-quick" },
+      readsAll: false,
+      reads: (workflows?: string[]) => workflows?.every((id) => id === "quick") ?? false,
+      requirePerson: () => {},
+      requirePermissions: () => {},
+    } as unknown as EvalsCaller;
+    const suites = new EvalSuitesService(
+      { orchestrator: w.orchestrator, configDir: w.dir },
+      { checker: async () => () => ({ errors: [], warnings: [] }) } as unknown as EvalsService,
+      { exclusive: (command) => command() },
+    );
+    for (const id of ["other-unused-id", "hand"]) {
+      const document = suite(id, { target: { workflow: "quick" }, answers: {} });
+      const refused = await suites
+        .save({ file: "hand.yaml", expectedRevision: null, document }, caller)
+        .catch((error: OrreryError) => error);
+      expect(refused).toMatchObject({ code: "EVAL_INVALID", details: { reason: "id" } });
+      expect(JSON.stringify([(refused as OrreryError).message, refused])).not.toMatch(/greets|sha256/);
+    }
+    expect(await w.text("hand.yaml")).toBe(HAND);
+    expect(await w.files()).toEqual(["hand.yaml"]);
+  });
+
+  it("makes a JSON suite again as JSON when its file has gone", async () => {
+    const w = await setup();
+    const call = await w.issue("owner");
+    await w.write("hand.json", JSON.stringify(suite("hand")));
+    const got = EvalsSuitesGetResultSchema.parse((await call("evals.suites.get", { file: "hand.json" })).result);
+    const document = { ...got.document, repeats: 5 };
+    await rm(join(w.dir, "evals", "hand.json"));
+    const save = (expectedRevision: string | null) =>
+      call("evals.suites.save", { file: "hand.json", expectedRevision, document });
+    expect((await save(got.revision)).error?.code).toBe("REVISION_STALE");
+    const saved = EvalsSuitesSaveResultSchema.parse((await save(null)).result);
+    expect(saved.document).toEqual(document);
+    expect(JSON.parse(await w.text("hand.json"))).toEqual(document);
+    const again = EvalsSuitesGetResultSchema.parse((await call("evals.suites.get", { file: "hand.json" })).result);
+    expect(again).toEqual({ file: "hand.json", revision: saved.revision, document });
   });
 
   it("makes the folder with the first suite, and leaves nothing else behind", async () => {

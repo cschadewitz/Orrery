@@ -180,23 +180,26 @@ export class EvalSuitesService {
       throw invalid("the suite names a workflow you may not see, or may not exist", "workflow");
     return this.host.exclusive(async () => {
       const text = await this.read(file);
-      if (expectedRevision !== null) {
+      if (expectedRevision === null) {
+        // Whatever id was sent and whoever sent it: a new suite never takes the place of a file.
+        if (text !== undefined) {
+          const issue = { path: "id", message: `"${stemOf(file)}" is already used by ${file}` };
+          throw invalid(`the id ${issue.message}`, "id", [issue]);
+        }
+      } else {
         if (text === undefined) throw stale(`${file} is no longer there. Nothing was saved`);
         if (!this.sees(readSuiteDocument(text, file), caller)) throw this.missing(file);
         if (revisionOf(text) !== expectedRevision)
           throw stale(`${file} was changed after this was read. Nothing was saved`);
       }
-      // By the id on a new file and on one whose id is changed: two files with one id both stop running.
-      const clash = await this.idProblem(document, expectedRevision === null ? undefined : file);
+      // The id is the file's name, on a new file too, and no other file's: two with one id both stop running.
+      const clash = await this.idProblem(document, file);
       if (clash) throw invalid(`the id ${clash.message}`, "id", [clash]);
       await this.refuseProtected(
         document,
         "a protected input's value cannot be written in a suite, so nothing was saved",
       );
-      const next =
-        text === undefined || expectedRevision === null
-          ? newSuiteText(document)
-          : rewriteSuiteText(text, file, document);
+      const next = text === undefined ? newSuiteText(document, file) : rewriteSuiteText(text, file, document);
       if (Buffer.byteLength(next) > EVALS_DOCUMENT_MAX_BYTES) throw this.tooLarge();
       // The last look at the caller's authority, with nothing awaited between it and the write but the file itself.
       this.authorize(caller);

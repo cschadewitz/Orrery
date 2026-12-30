@@ -49,8 +49,9 @@ function yamlOf(text: string): Document {
   return doc;
 }
 
-/** The text of a new suite file. */
-export const newSuiteText = (document: EvalSuiteDocument): string => stringify(document, FORMAT);
+/** The text of a new suite file, in the format its name says. */
+export const newSuiteText = (document: EvalSuiteDocument, file: string): string =>
+  file.endsWith(".json") ? `${JSON.stringify(document, null, 2)}\n` : stringify(document, FORMAT);
 
 /** `text` changed to say `wanted`, and nothing else that it need not change. */
 export function rewriteSuiteText(text: string, file: string, wanted: EvalSuiteDocument): string {

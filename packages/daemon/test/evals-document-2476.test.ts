@@ -138,7 +138,7 @@ describe("a suite's file, rewritten", () => {
 
   it("stays quick on a large suite", () => {
     const cases = Array.from({ length: 200 }, (_, i) => ({ id: `c-${i}`, vars: { text: "word ".repeat(400) } }));
-    const text = `# kept\n${newSuiteText({ id: "a", cases })}`;
+    const text = `# kept\n${newSuiteText({ id: "a", cases }, "a.yaml")}`;
     const started = performance.now();
     const next = edited((d) => d.cases.forEach((c: Doc) => (c.vars.n = 1)), text, "a.yaml");
     expect(next).toContain("# kept");
