@@ -389,7 +389,7 @@ rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
 [[test]]
 ts = "packages/daemon/test/evals-methods-2474.test.ts"
 state = "ported"
-blob = "fd648684bbb79cabbfb71296d66a917a277a10ee"
+blob = "3b85b2456e74c9b8f2e4dd4f94b1806886cb3caf"
 rust = ["rust/crates/orrery-server/tests/it/evals_methods.rs"]
 
 [[test]]
