@@ -9,7 +9,7 @@
 import { evaluateAst, parseExpression, truthy, type Expr } from "../expr/index.js";
 import { describeError, OrreryError } from "../errors.js";
 import { ArtifactKindSchema } from "../model/artifact.js";
-import type { EvalSuite, EvalTarget } from "../model/evals.js";
+import type { EvalCase, EvalSuite, EvalTarget } from "../model/evals.js";
 import { WorkflowDefinitionSchema, type WorkflowDefinition } from "../model/workflow.js";
 import {
   renderTemplate,
@@ -18,6 +18,7 @@ import {
   type PromptTemplate,
   type TemplateRegistry,
 } from "../template/index.js";
+import { extractStructuredData } from "../util/frontmatter.js";
 import { unlistedWorkflowId } from "../workflow/unlisted.js";
 import { launchWorkItemProblem } from "../workflow/work-item.js";
 import type { ValidationIssue } from "../workflow/validate.js";
@@ -37,6 +38,28 @@ function resultKind(template: PromptTemplate | undefined): string {
   return declared.success ? declared.data : EVAL_PROMPT_RESULT;
 }
 
+/** The step that records what a case gives, before the prompt's. Only this workflow may use it. */
+export const EVAL_GIVEN_NODE = "custom:eval-given";
+/** The launch var a case's artifacts travel in, for that step to read. No case may set it itself. */
+export const EVAL_GIVEN_VAR = "orreryEvalArtifacts";
+
+/** The launch vars of a case's trials. */
+export const evalCaseVars = (c: Pick<EvalCase, "vars" | "artifacts">): Record<string, unknown> =>
+  c.artifacts ? { ...c.vars, [EVAL_GIVEN_VAR]: c.artifacts } : c.vars;
+
+/** The names of the artifacts that any case gives. */
+export const evalGivenNames = (suite: Pick<EvalSuite, "cases">): string[] =>
+  [...new Set(suite.cases.flatMap((c) => Object.keys(c.artifacts ?? {})))].sort();
+
+/** The kind of a given artifact, from its name: `testReport` is a `test-report`. */
+export function evalGivenKind(name: string): string {
+  const kind = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replaceAll("_", "-")
+    .toLowerCase();
+  return ArtifactKindSchema.safeParse(kind).success ? kind : "generic";
+}
+
 /**
  * The workflow a suite's prompt trials run. The same suite and template make the same definition,
  * under an id nothing lists and nothing but an eval trial may start (`workflow/unlisted.ts`). Every
@@ -49,6 +72,7 @@ export function evalPromptWorkflow(
 ): WorkflowDefinition {
   const template = templates.has(target.template) ? templates.get(target.template) : undefined;
   const kind = resultKind(template);
+  const given = evalGivenNames(suite);
   const definition = WorkflowDefinitionSchema.parse({
     id: "prompt",
     name: `Prompt: ${template?.name ?? target.template}`,
@@ -57,16 +81,24 @@ export function evalPromptWorkflow(
     start: "start",
     nodes: {
       start: { type: "start" },
+      ...(given.length ? { given: { type: EVAL_GIVEN_NODE } } : {}),
       prompt: {
         type: "agent",
         agent: target.agent,
         template: target.template,
+        // As inputs too, so a template finds one by `artifacts.<name>` or by `inputs.<name>`.
+        inputs: given.map((name) => ({ name, required: false })),
         produces: [{ kind, path: `.orrery/evals/${kind}.md` }],
       },
       done: { type: "end" },
     },
     edges: [
-      { from: "start", to: "prompt" },
+      ...(given.length
+        ? [
+            { from: "start", to: "given" },
+            { from: "given", to: "prompt" },
+          ]
+        : [{ from: "start", to: "prompt" }]),
       { from: "prompt", to: "done" },
     ],
   });
@@ -87,6 +119,15 @@ const FROM_THE_RUN = {
   riskMatrix: {},
   memory: "(memory)",
 };
+
+/** The kind, and so the name, of what a prompt target's workflow makes. */
+export function evalPromptResult(definition: WorkflowDefinition): string | undefined {
+  const step = definition.nodes["prompt"];
+  return step?.type === "agent" ? step.produces[0]?.kind : undefined;
+}
+
+/** What a template finds in an artifact a case gives. It has no `path`: there is no file. */
+const GIVEN_FIELDS = new Set(["content", "data", "name", "kind", "version", "mediaType", "size", "id", "createdAt"]);
 
 /**
  * What the suite's cases do not give the template, in any variant's pack. Each case is rendered as
@@ -117,7 +158,7 @@ export function evalPromptIssues(
       );
   });
   const workItems = givesWorkItem(suite);
-  suite.cases.forEach(({ vars }, i) => {
+  suite.cases.forEach(({ vars, artifacts: texts = {} }, i) => {
     const at = `cases.${i}.vars`;
     if (workItems) {
       const problem =
@@ -126,6 +167,24 @@ export function evalPromptIssues(
           : launchWorkItemProblem(vars["workItem"]);
       if (problem) return add(`${at}.workItem`, problem);
     }
+    if (Object.hasOwn(vars, EVAL_GIVEN_VAR)) add(`${at}.${EVAL_GIVEN_VAR}`, "is a name Orrery keeps for itself");
+    const artifacts: Record<string, unknown> = {};
+    const artifactsByKind: Record<string, unknown> = {};
+    for (const [name, content] of Object.entries(texts)) {
+      const kind = evalGivenKind(name);
+      // A grader finds the result by its kind too, and must not find this one in its place.
+      if (kind === result && name !== result)
+        add(`cases.${i}.artifacts.${name}`, `is of the kind the prompt produces, so it must be called "${result}"`);
+      try {
+        const data = extractStructuredData(content, "text/markdown");
+        const size = new TextEncoder().encode(content).length;
+        const more = { id: name, version: 1, mediaType: "text/markdown", size, createdAt: FROM_THE_RUN.now };
+        artifacts[name] = artifactsByKind[kind] = { ...more, name, kind, content, data };
+      } catch {
+        // The parser quotes what it could not read.
+        return add(`cases.${i}.artifacts.${name}`, "has front matter that cannot be read");
+      }
+    }
     const context = {
       ...FROM_THE_RUN,
       vars,
@@ -133,9 +192,9 @@ export function evalPromptIssues(
       iteration: vars["iteration"],
       item: vars["item"],
       index: vars["index"],
-      artifacts: {},
-      artifactsByKind: {},
-      inputs: {},
+      artifacts,
+      artifactsByKind,
+      inputs: artifacts,
     };
     for (const template of used.values()) {
       const reads = `the prompt template "${template.id}" reads`;
@@ -146,6 +205,22 @@ export function evalPromptIssues(
         if (root === "vars" && rest.length) add(`${at}.${rest.join(".")}`, `is missing, and ${reads} it`);
         else if (["workItem", "iteration", "item", "index"].includes(root) && scope[root] === vars[root])
           add(`${at}.${name}`, `is missing, and ${reads} it`);
+        else if (
+          ["artifacts", "inputs", "artifactsByKind"].includes(root) &&
+          scope[root] === context[root as "inputs"]
+        ) {
+          const [wanted, field] = rest;
+          const own = `cases.${i}.artifacts`;
+          if (wanted === undefined || (field !== undefined && !GIVEN_FIELDS.has(field)))
+            add("target.template", `${reads} "${name}", which a case cannot give`);
+          else if (Object.hasOwn(context[root as "inputs"], wanted))
+            add(
+              root === "artifactsByKind" ? own : `${own}.${wanted}`,
+              `has no "${rest.slice(1).join(".")}", and ${reads} it`,
+            );
+          else if (root === "artifactsByKind") add(own, `gives none of kind "${wanted}", and ${reads} one`);
+          else add(`${own}.${wanted}`, `is missing, and ${reads} it`);
+        }
         // Something an {{#each}} went over: it came from the case, whatever it is called here.
         else if (!(root in context) && scope[root] !== undefined) add(at, `${reads} "${name}", which is missing`);
         else add("target.template", `${reads} "${name}", which a case cannot give`);
