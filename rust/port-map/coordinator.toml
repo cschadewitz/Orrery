@@ -180,7 +180,7 @@ note = "coordinatorDecisionRefused has no counterpart: it reads a daemon's refus
 [[source]]
 ts = "packages/protocol/src/operator-tools.ts"
 state = "ported"
-blob = "c68e1b5d8b034e201891f3ddd2ca745dc81a1f05"
+blob = "49440c762f404a42a4f0c4486f0b9225ba9dc39d"
 rust = ["rust/crates/orrery-protocol/src/operator_tools.rs", "rust/crates/orrery-protocol/src/generated/operator_tools.rs"]
 
 [[source]]
@@ -585,5 +585,5 @@ rust = ["rust/crates/orrery-protocol/tests/operator_mutations.rs"]
 [[test]]
 ts = "packages/protocol/test/operator-tools.test.ts"
 state = "ported"
-blob = "20c8422e34d512b1796cbb3cf00d776bcf764dd0"
+blob = "5619bbe299ce3a3d8cd8564461ffd9e7487c858a"
 rust = ["rust/crates/orrery-protocol/tests/operator_tools.rs"]

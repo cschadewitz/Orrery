@@ -53,7 +53,13 @@ pub fn add(table: &mut MethodTable, model: &Rc<ConfigModel>, sources: &MethodSou
         let writable = sources.control.is_some();
         table.extend(template_methods(Some(model.clone()), Some(identity.clone()), writable));
         let control = sources.control.clone().map(|control| control as _);
-        table.extend(workflow_draft_methods(Some(model.clone()), Some(identity), control));
+        let runs = sources.reads.clone().map(|reads| reads as _);
+        table.extend(workflow_draft_methods(
+            Some(model.clone()),
+            Some(identity),
+            control,
+            runs,
+        ));
     }
     // Reading the configuration is a read; writing it is a write, and a read-only daemon has no
     // `control`. Two facts, one `if`, so the two can never drift apart.

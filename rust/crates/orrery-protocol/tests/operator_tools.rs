@@ -483,6 +483,36 @@ fn takes_a_target_on_every_tool_but_discoverys() {
     );
 }
 
+/// Saving a one-off run's graph (2.182, #2446) is a person's action on the run, never this tool's.
+#[test]
+fn makes_a_draft_from_every_source_but_a_run() {
+    let tool = OPERATOR_TOOLS
+        .iter()
+        .find(|tool| tool.name == "create_workflow_draft")
+        .unwrap();
+    let schema = tool.input_schema();
+    let run = json!({ "kind": "run", "runId": "r" });
+    let with = |from: Option<&Value>, more: Value| {
+        let mut create = json!({ "workflowId": "w", "name": "W" });
+        create
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        if let Some(from) = from {
+            create["from"] = from.clone();
+        }
+        create
+    };
+    assert!(WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA.accepts(&with(Some(&run), json!({}))));
+    let blank = json!({ "kind": "blank" });
+    let taken = [None, Some(&blank), Some(&run)];
+    let taken = taken.map(|from| schema.accepts(&with(from, json!({ "target": target() }))));
+    assert_eq!(taken, [true, true, false]);
+    for field in ["target", "workflowId", "name", "from"] {
+        assert!(schema.has_field(field), "{field}");
+    }
+}
+
 #[test]
 fn lists_this_daemon_alone_as_the_linked_daemons_from_its_discovery() {
     let as_of = "2026-12-10T00:00:00.000Z";

@@ -272,7 +272,11 @@ impl Orchestrator {
         let Some(unlisted) = unlisted_workflow_kind(&definition.id) else {
             return Ok(());
         };
-        if (unlisted == UnlistedWorkflowKind::OneOff && options.one_off.is_some()) || options.unrecorded.is_some() {
+        let own_use = match unlisted {
+            UnlistedWorkflowKind::EvalPrompt => options.eval_trial.is_some(),
+            UnlistedWorkflowKind::OneOff => options.one_off.is_some(),
+        };
+        if own_use || options.unrecorded.is_some() {
             return Ok(());
         }
         let registry = generation.map_or_else(|| self.current_workflows(), |generation| generation.workflows.clone());

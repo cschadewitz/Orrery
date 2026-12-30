@@ -13,10 +13,10 @@ use orrery_model::WorkflowDefinition;
 use orrery_protocol::generated::templates::Identity;
 use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{
-    WorkflowDeleteParams, WorkflowDraftCreateParams, WorkflowDraftDryRunParams, WorkflowDraftDryRunResult,
-    WorkflowDraftMethodWorkflowDraftsApplyParams, WorkflowDraftMethodWorkflowDraftsDiscardResult,
-    WorkflowDraftMethodWorkflowDraftsListNewParams, WorkflowDraftMethodWorkflowDraftsPublishParams,
-    WorkflowRenameParams,
+    WorkflowCreateSource, WorkflowDeleteParams, WorkflowDraftCreateParams, WorkflowDraftDryRunParams,
+    WorkflowDraftDryRunResult, WorkflowDraftMethodWorkflowDraftsApplyParams,
+    WorkflowDraftMethodWorkflowDraftsDiscardResult, WorkflowDraftMethodWorkflowDraftsListNewParams,
+    WorkflowDraftMethodWorkflowDraftsPublishParams, WorkflowRenameParams,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,13 @@ pub trait DryRunControl {
         actor: Option<MutationActor>,
         bound: DryRunBound,
     ) -> Result<WorkflowDraftDryRunResult>;
+}
+
+/// The part of the read model that saving a run as a workflow needs.
+#[async_trait(?Send)]
+pub trait RecordedRuns {
+    /// The graph a one-off run recorded when it started (#2446), for saving it as a workflow.
+    async fn one_off_run_definition(&self, run_id: &str) -> Result<WorkflowDefinition>;
 }
 
 #[derive(Clone, Default)]
@@ -102,11 +109,13 @@ fn service(authoring: &Authoring, ctx: &MethodContext) -> Result<Service> {
     }
 }
 
-/// `control` is absent when the daemon is read-only, and then only the reads are in the table.
+/// `control` is absent when the daemon is read-only, and then only the reads are in the table. `runs` is
+/// absent when it serves no store.
 pub fn workflow_draft_methods(
     config: Option<Rc<crate::ConfigModel>>,
     identity: Option<Identity>,
     control: Option<Rc<dyn DryRunControl>>,
+    runs: Option<Rc<dyn RecordedRuns>>,
 ) -> MethodTable {
     let authoring = Rc::new(Authoring { config, identity });
     let mut table = MethodTable::new();
@@ -125,10 +134,7 @@ pub fn workflow_draft_methods(
     add.method("workflowDrafts.open", |s, params: Target| async move {
         s.model.open(params.workflow_id, s.caller).await
     });
-    add.method(
-        "workflowDrafts.create",
-        |s, params: WorkflowDraftCreateParams| async move { s.model.create(params, s.caller).await },
-    );
+    add.create(runs);
     add.method(
         "workflowDrafts.apply",
         |s, params: WorkflowDraftMethodWorkflowDraftsApplyParams| async move {
@@ -196,6 +202,47 @@ impl Adder<'_> {
             },
         );
         self.table.insert(name.to_owned(), method);
+    }
+
+    fn create(&mut self, runs: Option<Rc<dyn RecordedRuns>>) {
+        let authoring = self.authoring.clone();
+        let method = Method::new(
+            &params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, "workflowDrafts.create"),
+            move |params: WorkflowDraftCreateParams, ctx| {
+                let (authoring, runs) = (authoring.clone(), runs.clone());
+                async move {
+                    let s = service(&authoring, &ctx)?;
+                    let Some(WorkflowCreateSource::Run(from)) = &params.from else {
+                        return s.model.create(params, s.caller, None).await;
+                    };
+                    let run_id = from.run_id.clone();
+                    let Some(runs) = runs else {
+                        return Err(OrreryError::new(
+                            ErrorCode::NotSupported,
+                            "this daemon serves no runs to save a workflow from",
+                        ));
+                    };
+                    // A copy of what a run did, so the caller must be able to read that run, at each check of
+                    // its authority and again just before the draft is written.
+                    let (write, readable) = (s.caller.write, ctx.run_read_authority.clone());
+                    let run = run_id.clone();
+                    let write: Check = Rc::new(move || {
+                        let (write, readable, run) = (write.clone(), readable.clone(), run.clone());
+                        Box::pin(async move {
+                            write().await?;
+                            match readable {
+                                Some(readable) => readable(&run).await,
+                                None => Ok(()),
+                            }
+                        })
+                    });
+                    let recorded = Box::pin(async move { runs.one_off_run_definition(&run_id).await });
+                    let caller = DraftCaller { write, ..s.caller };
+                    s.model.create(params, caller, Some(recorded)).await
+                }
+            },
+        );
+        self.table.insert("workflowDrafts.create".to_owned(), method);
     }
 
     fn dry_run(&mut self, control: Rc<dyn DryRunControl>) {

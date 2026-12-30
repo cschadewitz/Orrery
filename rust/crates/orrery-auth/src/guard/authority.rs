@@ -140,4 +140,18 @@ impl Authorizer {
             Box::pin(async move { checked })
         })
     }
+
+    pub(super) fn run_read_authority(self: &Rc<Self>, principal: &Principal) -> IdCheck {
+        let (authorizer, principal) = (self.clone(), principal.clone());
+        Rc::new(move |run_id: &str| {
+            let (authorizer, principal, run_id) = (authorizer.clone(), principal.clone(), run_id.to_owned());
+            Box::pin(async move {
+                let current = still(authorizer.current_principal.as_ref(), &principal)?;
+                if !authorizer.sees_run(&current, &run_id).await? {
+                    return Err(run_not_found(&run_id));
+                }
+                Ok(())
+            })
+        })
+    }
 }

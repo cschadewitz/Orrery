@@ -297,6 +297,40 @@ fn does_not_stop_a_persons_workflow_whose_id_looks_like_one_and_tells_it_from_an
     });
 }
 
+/// From evals-prompt-2472.test.ts: the workflow made for a prompt runs as a trial and in no other way, also while a
+/// person's workflow has its id, and a trial opens the way to no other kind.
+#[test]
+fn a_prompts_workflow_starts_only_as_a_trial() {
+    local(async {
+        let prompt_test = unlisted_workflow_id(UnlistedWorkflowKind::EvalPrompt, "mine");
+        let one_off = one_off_workflow_id(ACTION, "sha256:00");
+        for registered in [vec![], vec![plain(&prompt_test, "a person's")]] {
+            let engine = Engine::new(registered);
+            let stored = |id: &str, eval_trial| StartRunOptions {
+                workflow_version: Some("1".to_owned()),
+                eval_trial,
+                ..starting(id, json!({}))
+            };
+            for id in [&prompt_test, &one_off] {
+                let workflows = &engine.orchestrator.stores().workflows;
+                workflows.put(&plain(id, "1")).await.unwrap();
+                let error = refused(&engine, stored(id, None)).await;
+                assert_eq!(error.message(), format!("workflow '{id}' {NO_OTHER_WAY}"));
+            }
+            let error = refused(&engine, stored(&one_off, Some(trial()))).await;
+            assert_eq!(error.message(), format!("workflow '{one_off}' {NO_OTHER_WAY}"));
+            let launch = stored(&prompt_test, Some(trial()));
+            let run = engine.orchestrator.start_run(launch, None).await.unwrap();
+            let ended = engine.orchestrator.run(&run).await.unwrap().run;
+            assert_eq!((ended.status, ended.eval_trial), (RunStatus::Completed, Some(trial())));
+            assert_eq!(
+                (ended.workflow_id, ended.workflow_version),
+                (prompt_test.clone(), "1".to_owned())
+            );
+        }
+    });
+}
+
 #[test]
 fn a_workflow_that_is_not_recorded_can_only_be_checked() {
     local(async {

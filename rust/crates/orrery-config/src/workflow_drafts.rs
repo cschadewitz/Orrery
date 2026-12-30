@@ -35,7 +35,8 @@ use orrery_core::workflow::parse_workflow;
 use orrery_js::{json as js, string};
 use orrery_model::{OrreryConfig, WorkflowDefinition};
 use orrery_protocol::generated::workflow_drafts::{
-    DraftIssueSeverity, NewWorkflowDraftSummaryOwner, StarterTemplate, WorkflowDraftViewBase, WorkflowDraftViewOwner,
+    DraftIssueSeverity, NewWorkflowDraftSummaryOwner, StarterTemplate, WORKFLOW_CREATE_SOURCES, WorkflowDraftViewBase,
+    WorkflowDraftViewOwner,
 };
 use orrery_protocol::{
     DraftIssue, DraftLayout, DraftOperation, NewWorkflowDraftSummary, WorkflowCreateSource, WorkflowDeleteParams,
@@ -66,7 +67,10 @@ mod undo;
 use files::{DraftsFolder, WorkflowSource, empty_layout};
 use findings::{is_custom_type, validate_draft};
 use operations::apply_operations;
-use target::{TEMPLATE_KIND, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target};
+use target::{TEMPLATE_KIND, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target, workflow_text};
+
+/// Reads the graph a one-off run recorded, once a create needs it.
+pub type Recorded = LocalBoxFuture<'static, Result<WorkflowDefinition>>;
 
 /// Undo steps kept per draft, and the most bytes of history the draft file carries.
 const MAX_HISTORY: usize = 100;
@@ -297,13 +301,18 @@ impl WorkflowDraftService {
         finish(async move { drafts.rename_workflow(&params, &caller).await }).await
     }
 
-    /// A draft of a workflow that does not exist yet (#1373): blank (start, one agent step, end) or a
-    /// copy of a registered workflow under the new id and name. Its base is empty, so it is dirty from
-    /// the start; publish creates the file with an exclusive create. Refused when the id is taken
+    /// A draft of a workflow that does not exist yet (#1373): blank (start, one agent step, end), or a
+    /// copy of a registered workflow, a starter or a one-off run's graph (`recorded` reads it, #2446)
+    /// under the new id and name. Its base is empty, so it is dirty from the start; publish creates the file with an exclusive create. Refused when the id is taken
     /// by a registered workflow, by another never-published draft, or by a file at the target.
-    pub async fn create(&self, params: WorkflowDraftCreateParams, caller: DraftCaller) -> Result<WorkflowDraftView> {
+    pub async fn create(
+        &self,
+        params: WorkflowDraftCreateParams,
+        caller: DraftCaller,
+        recorded: Option<Recorded>,
+    ) -> Result<WorkflowDraftView> {
         let drafts = self.drafts.clone();
-        finish(async move { drafts.create(&params, &caller).await }).await
+        finish(async move { drafts.create(&params, &caller, recorded).await }).await
     }
 
     /// Where a new workflow goes, and every never-published draft, for the Workflows list.
@@ -485,7 +494,12 @@ impl Drafts {
         .await
     }
 
-    async fn create(&self, params: &WorkflowDraftCreateParams, caller: &DraftCaller) -> Result<WorkflowDraftView> {
+    async fn create(
+        &self,
+        params: &WorkflowDraftCreateParams,
+        caller: &DraftCaller,
+        recorded: Option<Recorded>,
+    ) -> Result<WorkflowDraftView> {
         (caller.write)().await?;
         let workflow_id = &params.workflow_id;
         let config = config_of(&self.options.host.read_config().await?)?;
@@ -513,6 +527,12 @@ impl Drafts {
                 let text = copy_workflow(&copied.text, workflow_id, &params.name)?;
                 layout = self.published_layout(&copied.path, &from.workflow_id).await?;
                 text
+            }
+            Some(WorkflowCreateSource::Run(_)) => {
+                let Some(recorded) = recorded else {
+                    return Err(invalid("There is no recorded run to copy here."));
+                };
+                workflow_text(&recorded.await?, workflow_id, &params.name)?
             }
             Some(WorkflowCreateSource::Blank(_)) | None => {
                 let agent = config.agents.first().map(|agent| agent.id.as_str());
@@ -633,7 +653,12 @@ impl Drafts {
             Ok(target) => (Some(target), None),
             Err(reason) => (None, Some(reason.to_owned())),
         };
-        Ok(WorkflowDraftListNewResult { target, reason, drafts })
+        Ok(WorkflowDraftListNewResult {
+            target,
+            reason,
+            drafts,
+            sources: Some(WORKFLOW_CREATE_SOURCES.iter().map(|&kind| kind.to_owned()).collect()),
+        })
     }
 
     fn view(&self, record: &DraftRecord, source: &WorkflowSource, principal_id: &str) -> Result<WorkflowDraftView> {

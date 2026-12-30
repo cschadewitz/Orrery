@@ -400,7 +400,7 @@ ts = "packages/engine/test/evals-prompt-2472.test.ts"
 state = "covered"
 blob = "b7bb40002cca0f8ffbaab1f3e59da77f48230805"
 rust = ["rust/crates/orrery-engine/tests/engine/one_off_runs.rs"]
-note = "that a workflow made for a prompt starts no other way, a person's under such an id as itself; the runner of experiments is never reached by the daemon"
+note = "that a workflow made for a prompt starts as a trial and no other way, a person's under such an id as itself; the runner of experiments is never reached by the daemon"
 
 [[test]]
 ts = "packages/engine/test/evals-runner-2471.test.ts"

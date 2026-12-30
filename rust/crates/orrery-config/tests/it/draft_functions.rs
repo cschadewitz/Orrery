@@ -6,7 +6,7 @@ use orrery_config::workflow_drafts::operations::apply_operations;
 use orrery_config::workflow_drafts::references::{rewrite_refs, workflow_refs};
 use orrery_config::workflow_drafts::target::{
     CreateTarget, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target, next_workflow_version,
-    template_create_target,
+    template_create_target, workflow_text,
 };
 use orrery_core::workflow::parse_workflow;
 use orrery_js::json::{stringify, to_value};
@@ -151,5 +151,13 @@ fn a_new_workflow_is_the_same_text() {
     load("config/draft-functions.copy").check(|case| {
         let Copy { text, id, name } = case.input();
         answer(copy_workflow(&text, &id, &name))
+    });
+    load("config/draft-functions.saved").check(|case| {
+        let Copy { text, id, name } = case.input();
+        answer(workflow_text(
+            &parse_workflow(&text, "<inline>").expect("a workflow"),
+            &id,
+            &name,
+        ))
     });
 }

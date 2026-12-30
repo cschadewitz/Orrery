@@ -16,6 +16,7 @@ import {
   templateCreateTarget,
   validateDraft,
   workflowRefs,
+  workflowText,
 } from "../../../packages/daemon/src/workflow-drafts.js";
 import { validationContext } from "./workspace.mjs";
 
@@ -508,6 +509,80 @@ const PATHS = [
   "work flows/é/x.yaml",
 ];
 
+/** A definition as a run records it: loaded, with every default filled in. */
+const RECORDED = `id: orrery-one-off-${"0".repeat(32)}
+name: Tidy up
+version: "1"
+vars: { area: app, version: "3", empty: {}, "10": ten, "9": nine }
+inputSchema: { fields: { area: { type: string, required: true } } }
+start: s
+nodes:
+  s: { type: start }
+  each:
+    type: parallel
+    concurrency: 2
+    forEach:
+      items: vars.files
+      body:
+        graph:
+          start: s
+          nodes:
+            s: { type: start }
+            fix:
+              type: agent
+              agent: claude
+              prompt: "Fix {{ vars.item }}\\n\\n- keep: 'quotes'\\n  and indents\\n"
+              completion: { mode: artifact-present }
+              produces: [{ kind: notes, path: notes.md }]
+            e: { type: end }
+          edges: [{ from: s, to: fix }, { from: fix, to: e }]
+  until:
+    type: loop
+    mode: until
+    condition: "vars.done"
+    body: { graph: { start: a, nodes: { a: { type: start }, b: { type: end } }, edges: [{ from: a, to: b }] } }
+  "2": { type: set, vars: { long: "${"word ".repeat(30)}end", ratio: 1e21, half: 0.5 } }
+  "1": { type: "custom:deploy", target: { env: prod, when: null, list: [[1, 2], []], empty: {} } }
+  e: { type: end, outcome: failure }
+edges:
+  - { from: s, to: each, when: "choice == 'yes'", label: "yes" }
+  - { from: each, to: until }
+  - { from: until, to: "2" }
+  - { from: "2", to: "1" }
+  - { from: "1", to: e }
+`;
+
+/** Definitions that load: the ones above, the repository's own, and drafts with things changed in them. */
+function* recorded({ random }) {
+  const loads = (text) => {
+    try {
+      return parseWorkflow(text) !== undefined;
+    } catch {
+      return false;
+    }
+  };
+  const texts = [RECORDED, ...Object.values(TEXTS), ...REFERRING.map((extra) => workflow("caller", extra))];
+  for (const text of texts.filter(loads)) {
+    yield { input: { text, id: "tidy", name: "Tidy: #1" } };
+    yield { input: { text, id: "12", name: "yes" } };
+  }
+  for (let made = 0; made < 60;) {
+    const name = random() < 0.5 ? "tiny" : "nested";
+    let text = random() < 0.2 ? RECORDED : TEXTS[name];
+    for (let n = Math.floor(random() * 6); n > 0; n--) {
+      const op = operation(random, name, text);
+      try {
+        ({ text } = applyOperations(text, { graphs: {} }, [op], "w"));
+      } catch {
+        // A refused edit leaves the text as it was.
+      }
+    }
+    if (!loads(text)) continue;
+    made++;
+    yield { input: { text, id: "tidy", name: "Tidy" } };
+  }
+}
+
 export default {
   apply: { run: edit, cases: edits },
   validate: { run: validate, cases: drafts },
@@ -559,6 +634,10 @@ export default {
       { input: { text, id: "copy", name: "A copy" } },
       { input: { text, id: "12", name: "yes: no" } },
     ]),
+  },
+  saved: {
+    run: ({ text, id, name }) => workflowText(parseWorkflow(text), id, name),
+    cases: recorded,
   },
   locate: {
     run: locate,

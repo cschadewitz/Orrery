@@ -4,16 +4,11 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
-/// `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
-/// `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
-/// closed shape, so they are sent only to a client that asks with the new optional
-/// `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
-/// that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
-/// of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
-/// methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
-/// sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
-/// a daemon at 2.200 does not by that alone have them. An addition.
+/// 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+/// makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+/// `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+/// that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+/// coordinator's `create_workflow_draft` does not take a run. An addition.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 200 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they

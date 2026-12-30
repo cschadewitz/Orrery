@@ -563,6 +563,7 @@ impl Authorizer {
         next.live_answer_authority = Some(self.live_answer_authority(principal));
         next.execution_resume_authority = Some(self.execution_resume_authority(principal));
         next.dry_run_authority = Some(self.dry_run_authority(principal));
+        next.run_read_authority = Some(self.run_read_authority(principal));
         let (authorizer, owner) = (self.clone(), principal.clone());
         next.attribute_started_run = Some(Rc::new(move |run_id: &str| {
             let (authorizer, owner, run_id) = (authorizer.clone(), owner.clone(), run_id.to_owned());

@@ -133,8 +133,8 @@ pub struct World {
     pub admissions: Rc<AdmissionRetryModel>,
     /// Every run this daemon began to drive, and its end.
     pub driven: Rc<RefCell<Vec<Promise<()>>>>,
+    pub dir: Rc<TempWorkspace>,
     start: OneOffStart,
-    _dir: Rc<TempWorkspace>,
 }
 
 impl World {
@@ -155,6 +155,8 @@ impl World {
             "workflows": ["*.yaml"],
             "templates": [],
         });
+        // Named so that the `*.yaml` pattern above does not take it for a workflow.
+        dir.write("orrery.config.yml", &stringify(&config));
         let loaded = LoadedConfig {
             config: parse_config(&config).unwrap(),
             config_dir: text(dir.path()),
@@ -215,8 +217,8 @@ impl World {
             auth,
             admissions,
             driven,
+            dir: dir.clone(),
             start,
-            _dir: dir.clone(),
         }
     }
 
@@ -321,6 +323,11 @@ impl World {
 
     /// It answers clients, until this is dropped.
     pub async fn serve(&self) -> Served {
+        self.serve_with(|_| {}).await
+    }
+
+    /// The same, with what `more` changes of its options.
+    pub async fn serve_with(&self, more: impl FnOnce(&mut DaemonOptions)) -> Served {
         let orchestrator = self.app.orchestrator.clone();
         let engine = EngineSource::new(orchestrator.clone());
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
@@ -347,6 +354,7 @@ impl World {
         let mut operator = OperatorSources::new(orchestrator.stores().events.clone());
         operator.generations = Some(self.app.generations.clone());
         options.operator = Some(operator);
+        more(&mut options);
         Served(start_daemon(options).await.unwrap())
     }
 }

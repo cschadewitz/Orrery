@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::operator_reads::OperatorTarget;
 use super::runs::RunSummaryView;
 use super::workflow_drafts::{
-    DraftIssue, DraftLayout, DraftOperation, WorkflowCreateSource, WorkflowDraftViewCreated, WorkflowDraftViewOwner,
+    CoordinatorCreateSource, DraftIssue, DraftLayout, DraftOperation, WorkflowDraftViewCreated, WorkflowDraftViewOwner,
 };
 use orrery_model::generated::model_run::{DryRunFixtures, DryRunReport};
 use orrery_model::generated::peers_envelope::{PeerMessageKind, PeerPriority};
@@ -239,9 +239,8 @@ pub struct OperatorOperationsCreateWorkflowDraftInput {
     pub target: OperatorTarget,
     pub workflow_id: String,
     pub name: String,
-    /// Absent is blank.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<WorkflowCreateSource>,
+    pub from: Option<CoordinatorCreateSource>,
 }
 
 impl OperatorOperationsCreateWorkflowDraftInput {
@@ -400,20 +399,20 @@ pub struct CoordinatorDraftViewBase {
 }
 
 /// `CoordinatorDraftViewSchema`
-pub static COORDINATOR_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2430);
+pub static COORDINATOR_DRAFT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2432);
 /// `CoordinatorDraftDryRunResultSchema`
-pub static COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2431);
+pub static COORDINATOR_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2433);
 /// `PAGE_INPUT`
-pub static PAGE_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2450);
+pub static PAGE_INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2453);
 /// `OPERATOR_OPERATIONS`
 pub static OPERATOR_OPERATIONS: SchemaTable = SchemaTable::new(&[
-    ("hostResources/input", &super::GRAPH, 2432),
+    ("hostResources/input", &super::GRAPH, 2434),
     ("hostResources/output", &super::GRAPH, 2271),
-    ("discover/input", &super::GRAPH, 2433),
+    ("discover/input", &super::GRAPH, 2435),
     ("discover/output", &super::GRAPH, 653),
     ("page/input", &super::GRAPH, 662),
     ("page/output", &super::GRAPH, 2269),
-    ("config/input", &super::GRAPH, 2434),
+    ("config/input", &super::GRAPH, 2436),
     ("config/output", &super::GRAPH, 683),
     ("preflight/input", &super::GRAPH, 688),
     ("preflight/output", &super::GRAPH, 704),
@@ -441,39 +440,39 @@ pub static OPERATOR_OPERATIONS: SchemaTable = SchemaTable::new(&[
     ("reconcileContinuation/output", &super::GRAPH, 725),
     ("revise/input", &super::GRAPH, 778),
     ("revise/output", &super::GRAPH, 285),
-    ("daemons/input", &super::GRAPH, 2435),
+    ("daemons/input", &super::GRAPH, 2437),
     ("daemons/output", &super::GRAPH, 2275),
-    ("workflowDraft/input", &super::GRAPH, 2436),
+    ("workflowDraft/input", &super::GRAPH, 2438),
     ("workflowDraft/output", &super::GRAPH, 2377),
-    ("dryRunReport/input", &super::GRAPH, 2437),
+    ("dryRunReport/input", &super::GRAPH, 2439),
     ("dryRunReport/output", &super::GRAPH, 1680),
-    ("createWorkflowDraft/input", &super::GRAPH, 2438),
-    ("createWorkflowDraft/output", &super::GRAPH, 2430),
-    ("openWorkflowDraft/input", &super::GRAPH, 2439),
-    ("openWorkflowDraft/output", &super::GRAPH, 2430),
-    ("editWorkflowDraft/input", &super::GRAPH, 2440),
-    ("editWorkflowDraft/output", &super::GRAPH, 2430),
-    ("reviewWorkflowDraft/input", &super::GRAPH, 2441),
+    ("createWorkflowDraft/input", &super::GRAPH, 2441),
+    ("createWorkflowDraft/output", &super::GRAPH, 2432),
+    ("openWorkflowDraft/input", &super::GRAPH, 2442),
+    ("openWorkflowDraft/output", &super::GRAPH, 2432),
+    ("editWorkflowDraft/input", &super::GRAPH, 2443),
+    ("editWorkflowDraft/output", &super::GRAPH, 2432),
+    ("reviewWorkflowDraft/input", &super::GRAPH, 2444),
     ("reviewWorkflowDraft/output", &super::GRAPH, 2383),
-    ("dryRunWorkflowDraft/input", &super::GRAPH, 2442),
-    ("dryRunWorkflowDraft/output", &super::GRAPH, 2431),
-    ("discardWorkflowDraft/input", &super::GRAPH, 2443),
-    ("discardWorkflowDraft/output", &super::GRAPH, 2415),
-    ("publishWorkflowDraft/input", &super::GRAPH, 2444),
+    ("dryRunWorkflowDraft/input", &super::GRAPH, 2445),
+    ("dryRunWorkflowDraft/output", &super::GRAPH, 2433),
+    ("discardWorkflowDraft/input", &super::GRAPH, 2446),
+    ("discardWorkflowDraft/output", &super::GRAPH, 2417),
+    ("publishWorkflowDraft/input", &super::GRAPH, 2447),
     ("publishWorkflowDraft/output", &super::GRAPH, 2384),
-    ("liveSession/input", &super::GRAPH, 2420),
-    ("liveSession/output", &super::GRAPH, 2422),
-    ("controlSession/input", &super::GRAPH, 2426),
-    ("controlSession/output", &super::GRAPH, 2428),
-    ("resume/input", &super::GRAPH, 2445),
+    ("liveSession/input", &super::GRAPH, 2422),
+    ("liveSession/output", &super::GRAPH, 2424),
+    ("controlSession/input", &super::GRAPH, 2428),
+    ("controlSession/output", &super::GRAPH, 2430),
+    ("resume/input", &super::GRAPH, 2448),
     ("resume/output", &super::GRAPH, 137),
-    ("peersJoin/input", &super::GRAPH, 2446),
+    ("peersJoin/input", &super::GRAPH, 2449),
     ("peersJoin/output", &super::GRAPH, 1205),
-    ("peersSend/input", &super::GRAPH, 2447),
+    ("peersSend/input", &super::GRAPH, 2450),
     ("peersSend/output", &super::GRAPH, 1188),
-    ("peersInbox/input", &super::GRAPH, 2448),
+    ("peersInbox/input", &super::GRAPH, 2451),
     ("peersInbox/output", &super::GRAPH, 1209),
-    ("peersAck/input", &super::GRAPH, 2449),
+    ("peersAck/input", &super::GRAPH, 2452),
     ("peersAck/output", &super::GRAPH, 1213),
     ("uiCatalog/input", &super::GRAPH, 1478),
     ("uiCatalog/output", &super::GRAPH, 1492),

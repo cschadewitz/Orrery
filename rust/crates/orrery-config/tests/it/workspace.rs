@@ -13,11 +13,12 @@ use orrery_base::{FakeClock, Json, LocalBoxFuture, OrreryError, Result, Work, js
 use orrery_config::template_authoring::TemplateAuthoringOptions;
 use orrery_config::workflow_drafts::{DraftRevision, DryRunSource, WorkflowDraftOptions};
 use orrery_config::{
-    Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, TemplateAuthoringService, WorkflowDraftService,
+    Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, Recorded, TemplateAuthoringService,
+    WorkflowDraftService,
 };
 use orrery_contracts::agents::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::config::parse_orrery_config;
-use orrery_core::workflow::{NodeIssue, NodeValidation, ValidationContext};
+use orrery_core::workflow::{NodeIssue, NodeValidation, ValidationContext, parse_workflow};
 use orrery_hosts::create_host;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_js::string::len;
@@ -342,7 +343,18 @@ impl Stage {
                 drafts.discard(revision(), caller).await?;
                 Ok(json!({ "discarded": true }))
             }
-            "create" => told(drafts.create(read(&params), caller).await),
+            "create" => {
+                // The graph that a run recorded, for a create from a run.
+                let recorded = step.get("recorded").and_then(Json::as_str).map(str::to_owned);
+                let read_it = self.check("recorded", on);
+                let recorded = recorded.map(|text| -> Recorded {
+                    Box::pin(async move {
+                        read_it().await?;
+                        parse_workflow(&text, "<inline>")
+                    })
+                });
+                told(drafts.create(read(&params), caller, recorded).await)
+            }
             "deleteWorkflow" => told(drafts.delete_workflow(read(&params), caller).await),
             "renameWorkflow" => told(drafts.rename_workflow(read(&params), caller).await),
             "dryRun" => {

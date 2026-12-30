@@ -178,5 +178,39 @@ async function ask(daemon, runs) {
     await ends(again.result.runId);
     await story(again.result.runId);
   }
+  const { result: all } = await call("runs.list", {});
+
+  // Saved as a workflow (#2446), by someone who may write drafts and read the run.
+  const saved = (workflowId, runId) => ({ workflowId, name: `Saved: ${workflowId}`, from: { kind: "run", runId } });
+  await call("workflowDrafts.listNew", {});
+  await call("workflowDrafts.create", saved("saved", gated), as);
+  const { token: blind } = await issue("blind", {
+    permissions: ["config.read", "config.write"],
+    scope: { workflows: "*", runs: "all" },
+  });
+  await call("workflowDrafts.create", saved("saved", gated), { as: blind });
+  await call("workflowDrafts.create", saved("saved", origin.runId));
+  for (const run of all.runs.filter(({ workflowId }) => workflowId.startsWith("one-off-") || workflowId === LOOKALIKE))
+    await call("workflowDrafts.create", saved("saved", run.id));
+  await call("workflowDrafts.create", saved("one-off-child", gated));
+  for (const [name, { runId }] of Object.entries(runs)) {
+    const workflowId = `saved-${name}`;
+    await call("workflowDrafts.create", saved(workflowId, runId));
+    await call("workflowDrafts.create", saved(workflowId, runId));
+    const { result: review } = await call("workflowDrafts.review", { workflowId, expectedRevision: 0 });
+    const reviewToken = review?.reviewToken ?? "none";
+    await call("workflowDrafts.publish", { workflowId, expectedRevision: 0, reviewToken });
+    await call("workflows.get", { id: workflowId });
+  }
+  await call("workflowDrafts.listNew", {});
+  const { result: started } = await call("runs.admit", {
+    workflowId: "saved-quick",
+    vars: inputs,
+    idempotencyKey: "s",
+  });
+  if (started?.runId) {
+    await ends(started.runId);
+    await story(started.runId);
+  }
   await call("runs.list", {});
 }

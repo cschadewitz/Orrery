@@ -243,6 +243,10 @@ pub struct MethodContext {
     /// credential, the authority a dry run of the given workflow needs - the draft permissions, launch
     /// and the workflow scope - immediately before the simulation is created.
     pub dry_run_authority: Option<IdCheck>,
+    /// Set only by the authenticating guard (#2446): recheck, against the caller's current credential,
+    /// that it may read this run, for a method whose resource is not the run it names. It fails with
+    /// `RUN_NOT_FOUND` for a hidden run, as for one that is not there.
+    pub run_read_authority: Option<IdCheck>,
 }
 
 impl MethodContext {

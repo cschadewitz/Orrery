@@ -1,8 +1,8 @@
 /**
  * A daemon that stands still in the middle of its work, as in a container or a machine that somebody pauses. The first
  * time for longer than a turn, a cancel, a hook and a command have, while other answers come in; then for longer than
- * its leases and its sessions are good for without a sign of life. What it goes on with, and what it gives
- * up, is compared: whichever of two daemons a person has, a pause should cost the same.
+ * its leases and its sessions are good for without a sign of life. What it goes on with, and what it gives up, is
+ * compared: whichever of two daemons a person has, a pause should cost the same.
  *
  * Where an answer comes in during the pause and its time is up too, both are there at once, and which of them the
  * TypeScript looks at first is chance, on a Mac at least. So what has a short limit is answered only after the pause,

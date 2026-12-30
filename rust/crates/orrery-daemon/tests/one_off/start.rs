@@ -16,7 +16,7 @@ use crate::enabled;
 use crate::world::{WORKSPACE_ID, World, about_an_area, configuration, line, prompt_log, quick, via};
 
 /// Two branches, one of them a published workflow that runs another, then a gate, then an agent.
-fn graph() -> orrery_base::Json {
+pub fn graph() -> orrery_base::Json {
     let branches = json!({ "a": { "graph": line(&[("work", work())]) }, "b": { "workflow": "child" } });
     about_an_area(line(&[
         ("both", json!({ "type": "parallel", "branches": branches })),
@@ -38,7 +38,7 @@ fn work() -> orrery_base::Json {
 }
 
 /// The configuration's own files, whole.
-fn files(dir: &TempWorkspace) -> BTreeMap<String, String> {
+pub fn files(dir: &TempWorkspace) -> BTreeMap<String, String> {
     let entries = std::fs::read_dir(dir.path()).unwrap().map(|entry| entry.unwrap());
     let files = entries.filter_map(|entry| {
         let name = entry.file_name().into_string().unwrap();
@@ -48,7 +48,7 @@ fn files(dir: &TempWorkspace) -> BTreeMap<String, String> {
     files.collect()
 }
 
-fn listed(world: &World) -> Vec<String> {
+pub fn listed(world: &World) -> Vec<String> {
     let generation = world.app.generations.current();
     generation
         .workflows

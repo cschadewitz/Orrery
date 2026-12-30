@@ -809,6 +809,28 @@ const creating = [
   },
 ];
 
+const fromRun = { ...fresh, from: { kind: "run", runId: "run_1" } };
+const recorded = `id: orrery-one-off-${"0".repeat(32)}\n${TINY.slice(TINY.indexOf("\n") + 1)}`;
+const saving = [
+  {
+    name: "a run's graph (#2446)",
+    input: {
+      files: tiny(),
+      steps: [
+        casey(fromRun),
+        casey(fromRun, { recorded, on: { "write:2": { refuse: "hidden since" } } }),
+        casey(fromRun, { recorded, on: { recorded: { refuse: "no such run" } } }),
+        casey(fromRun, { recorded: "nothing: here" }),
+        call("listNew"),
+        casey({ ...fromRun, workflowId: "tiny" }, { recorded }),
+        casey(fromRun, { recorded }),
+        ...publishFresh(),
+        call("listNew"),
+      ],
+    },
+  },
+];
+
 const text = (path) => readFileSync(new URL(path, repo), "utf8");
 const starter = {
   kind: "starter",
@@ -1201,6 +1223,6 @@ const moving = [
 export default {
   scripts: {
     run: play,
-    cases: [...editing, ...capabilities, ...publishing, ...approval, ...creating, ...starters, ...moving],
+    cases: [...editing, ...capabilities, ...publishing, ...approval, ...creating, ...saving, ...starters, ...moving],
   },
 };

@@ -13,6 +13,9 @@ use serde_json::Value;
 
 use super::config::ConfigApplyResult;
 
+/// Every kind of `WorkflowCreateSourceSchema`, for `listNew`'s `sources`.
+pub const WORKFLOW_CREATE_SOURCES: &[&str] = &["blank", "workflow", "starter", "run"];
+
 /// The draft reads; every other method in the table writes.
 pub const WORKFLOW_DRAFT_READ_METHODS: &[&str] = &["workflowDrafts.get", "workflowDrafts.listNew"];
 
@@ -443,15 +446,67 @@ pub struct StarterTemplate {
     pub text: String,
 }
 
-/// Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
+/// The sources a coordinator's `create_workflow_draft` takes too: every one but a run (2.182).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum CoordinatorCreateSource {
+    Blank(CoordinatorCreateSourceBlank),
+    Workflow(CoordinatorCreateSourceWorkflow),
+    Starter(CoordinatorCreateSourceStarter),
+}
+
+impl<'de> Deserialize<'de> for CoordinatorCreateSource {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        match value.get("kind").and_then(Value::as_str) {
+            Some("blank") => types::read(value).map(Self::Blank),
+            Some("workflow") => types::read(value).map(Self::Workflow),
+            Some("starter") => types::read(value).map(Self::Starter),
+            _ => Err(types::unknown_tag("CoordinatorCreateSource", "kind", &value)),
+        }
+    }
+}
+
+impl CoordinatorCreateSource {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Blank(_) => "blank",
+            Self::Workflow(_) => "workflow",
+            Self::Starter(_) => "starter",
+        }
+    }
+}
+
+impl From<CoordinatorCreateSourceBlank> for CoordinatorCreateSource {
+    fn from(value: CoordinatorCreateSourceBlank) -> Self {
+        Self::Blank(value)
+    }
+}
+
+impl From<CoordinatorCreateSourceWorkflow> for CoordinatorCreateSource {
+    fn from(value: CoordinatorCreateSourceWorkflow) -> Self {
+        Self::Workflow(value)
+    }
+}
+
+impl From<CoordinatorCreateSourceStarter> for CoordinatorCreateSource {
+    fn from(value: CoordinatorCreateSourceStarter) -> Self {
+        Self::Starter(value)
+    }
+}
+
+/// Where a new workflow starts from: a blank graph, a copy of a registered workflow,
 /// (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
-/// uses, so a daemon that does not ship them still creates it.
+/// uses, so a daemon that does not ship them still creates it, or (protocol 2.182, #2446) the
+/// graph a one-off run recorded, which has no workflow file to copy. `runId` names that run; any
+/// other run is refused, since its workflow is one `workflow` can copy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum WorkflowCreateSource {
-    Blank(WorkflowCreateSourceBlank),
-    Workflow(WorkflowCreateSourceWorkflow),
-    Starter(WorkflowCreateSourceStarter),
+    Blank(CoordinatorCreateSourceBlank),
+    Workflow(CoordinatorCreateSourceWorkflow),
+    Starter(CoordinatorCreateSourceStarter),
+    Run(WorkflowCreateSourceRun),
 }
 
 impl<'de> Deserialize<'de> for WorkflowCreateSource {
@@ -461,6 +516,7 @@ impl<'de> Deserialize<'de> for WorkflowCreateSource {
             Some("blank") => types::read(value).map(Self::Blank),
             Some("workflow") => types::read(value).map(Self::Workflow),
             Some("starter") => types::read(value).map(Self::Starter),
+            Some("run") => types::read(value).map(Self::Run),
             _ => Err(types::unknown_tag("WorkflowCreateSource", "kind", &value)),
         }
     }
@@ -472,25 +528,32 @@ impl WorkflowCreateSource {
             Self::Blank(_) => "blank",
             Self::Workflow(_) => "workflow",
             Self::Starter(_) => "starter",
+            Self::Run(_) => "run",
         }
     }
 }
 
-impl From<WorkflowCreateSourceBlank> for WorkflowCreateSource {
-    fn from(value: WorkflowCreateSourceBlank) -> Self {
+impl From<CoordinatorCreateSourceBlank> for WorkflowCreateSource {
+    fn from(value: CoordinatorCreateSourceBlank) -> Self {
         Self::Blank(value)
     }
 }
 
-impl From<WorkflowCreateSourceWorkflow> for WorkflowCreateSource {
-    fn from(value: WorkflowCreateSourceWorkflow) -> Self {
+impl From<CoordinatorCreateSourceWorkflow> for WorkflowCreateSource {
+    fn from(value: CoordinatorCreateSourceWorkflow) -> Self {
         Self::Workflow(value)
     }
 }
 
-impl From<WorkflowCreateSourceStarter> for WorkflowCreateSource {
-    fn from(value: WorkflowCreateSourceStarter) -> Self {
+impl From<CoordinatorCreateSourceStarter> for WorkflowCreateSource {
+    fn from(value: CoordinatorCreateSourceStarter) -> Self {
         Self::Starter(value)
+    }
+}
+
+impl From<WorkflowCreateSourceRun> for WorkflowCreateSource {
+    fn from(value: WorkflowCreateSourceRun) -> Self {
+        Self::Run(value)
     }
 }
 
@@ -536,6 +599,10 @@ pub struct WorkflowDraftListNewResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub drafts: Vec<NewWorkflowDraftSummary>,
+    /// The kinds of `from` this daemon's `create` takes (protocol 2.182, #2446). Absent on a daemon from
+    /// before it, which takes no `run`. Plain strings, so a later kind does not fail an older client.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
 }
 
 impl WorkflowDraftListNewResult {
@@ -545,6 +612,7 @@ impl WorkflowDraftListNewResult {
             target: None,
             reason: None,
             drafts,
+            sources: None,
         }
     }
 }
@@ -1406,9 +1474,9 @@ impl WorkflowDraftReviewWritesLayout {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct WorkflowCreateSourceBlank {}
+pub struct CoordinatorCreateSourceBlank {}
 
-impl Serialize for WorkflowCreateSourceBlank {
+impl Serialize for CoordinatorCreateSourceBlank {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("kind", "blank")?;
@@ -1416,17 +1484,17 @@ impl Serialize for WorkflowCreateSourceBlank {
     }
 }
 
-impl WorkflowCreateSourceBlank {
+impl CoordinatorCreateSourceBlank {
     pub const KIND: &'static str = "blank";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowCreateSourceWorkflow {
+pub struct CoordinatorCreateSourceWorkflow {
     pub workflow_id: String,
 }
 
-impl Serialize for WorkflowCreateSourceWorkflow {
+impl Serialize for CoordinatorCreateSourceWorkflow {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("kind", "workflow")?;
@@ -1435,19 +1503,19 @@ impl Serialize for WorkflowCreateSourceWorkflow {
     }
 }
 
-impl WorkflowCreateSourceWorkflow {
+impl CoordinatorCreateSourceWorkflow {
     pub const KIND: &'static str = "workflow";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkflowCreateSourceStarter {
+pub struct CoordinatorCreateSourceStarter {
     pub starter_id: String,
     pub text: String,
     pub templates: Vec<StarterTemplate>,
 }
 
-impl Serialize for WorkflowCreateSourceStarter {
+impl Serialize for CoordinatorCreateSourceStarter {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("kind", "starter")?;
@@ -1458,8 +1526,27 @@ impl Serialize for WorkflowCreateSourceStarter {
     }
 }
 
-impl WorkflowCreateSourceStarter {
+impl CoordinatorCreateSourceStarter {
     pub const KIND: &'static str = "starter";
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowCreateSourceRun {
+    pub run_id: String,
+}
+
+impl Serialize for WorkflowCreateSourceRun {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("kind", "run")?;
+        map.serialize_entry("runId", &self.run_id)?;
+        map.end()
+    }
+}
+
+impl WorkflowCreateSourceRun {
+    pub const KIND: &'static str = "run";
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1521,29 +1608,31 @@ pub static WORKFLOW_CREATE_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 238
 pub static STARTER_TEMPLATE_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2386);
 /// `StarterTemplateSchema`
 pub static STARTER_TEMPLATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2388);
+/// `CoordinatorCreateSourceSchema`
+pub static COORDINATOR_CREATE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2397);
 /// `WorkflowCreateSourceSchema`
-pub static WORKFLOW_CREATE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2397);
+pub static WORKFLOW_CREATE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2399);
 /// `WorkflowDraftCreateParamsSchema`
-pub static WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2400);
+pub static WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2402);
 /// `NewWorkflowDraftSummarySchema`
-pub static NEW_WORKFLOW_DRAFT_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2401);
+pub static NEW_WORKFLOW_DRAFT_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2403);
 /// `WorkflowDraftListNewResultSchema`
-pub static WORKFLOW_DRAFT_LIST_NEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2404);
+pub static WORKFLOW_DRAFT_LIST_NEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2406);
 /// `WorkflowDeleteParamsSchema`
-pub static WORKFLOW_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2407);
+pub static WORKFLOW_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2409);
 /// `WorkflowDeleteResultSchema`
-pub static WORKFLOW_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2409);
+pub static WORKFLOW_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2411);
 /// `WorkflowRenameParamsSchema`
-pub static WORKFLOW_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2410);
+pub static WORKFLOW_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2412);
 /// `WorkflowRenameResultSchema`
-pub static WORKFLOW_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2411);
+pub static WORKFLOW_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2413);
 /// `WORKFLOW_DRAFT_METHOD_CONTRACTS`
 pub static WORKFLOW_DRAFT_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
     ("workflowDrafts.get/params", &super::GRAPH, 2374),
     ("workflowDrafts.get/result", &super::GRAPH, 2377),
     ("workflowDrafts.open/params", &super::GRAPH, 2374),
     ("workflowDrafts.open/result", &super::GRAPH, 2373),
-    ("workflowDrafts.apply/params", &super::GRAPH, 2413),
+    ("workflowDrafts.apply/params", &super::GRAPH, 2415),
     ("workflowDrafts.apply/result", &super::GRAPH, 2373),
     ("workflowDrafts.undo/params", &super::GRAPH, 2375),
     ("workflowDrafts.undo/result", &super::GRAPH, 2373),
@@ -1551,20 +1640,20 @@ pub static WORKFLOW_DRAFT_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
     ("workflowDrafts.redo/result", &super::GRAPH, 2373),
     ("workflowDrafts.review/params", &super::GRAPH, 2375),
     ("workflowDrafts.review/result", &super::GRAPH, 2383),
-    ("workflowDrafts.publish/params", &super::GRAPH, 2414),
+    ("workflowDrafts.publish/params", &super::GRAPH, 2416),
     ("workflowDrafts.publish/result", &super::GRAPH, 2384),
     ("workflowDrafts.discard/params", &super::GRAPH, 2375),
-    ("workflowDrafts.discard/result", &super::GRAPH, 2415),
-    ("workflowDrafts.create/params", &super::GRAPH, 2400),
+    ("workflowDrafts.discard/result", &super::GRAPH, 2417),
+    ("workflowDrafts.create/params", &super::GRAPH, 2402),
     ("workflowDrafts.create/result", &super::GRAPH, 2373),
-    ("workflowDrafts.listNew/params", &super::GRAPH, 2416),
-    ("workflowDrafts.listNew/result", &super::GRAPH, 2404),
+    ("workflowDrafts.listNew/params", &super::GRAPH, 2418),
+    ("workflowDrafts.listNew/result", &super::GRAPH, 2406),
     ("workflowDrafts.dryRun/params", &super::GRAPH, 1676),
     ("workflowDrafts.dryRun/result", &super::GRAPH, 1678),
-    ("workflowDrafts.deleteWorkflow/params", &super::GRAPH, 2407),
-    ("workflowDrafts.deleteWorkflow/result", &super::GRAPH, 2409),
-    ("workflowDrafts.renameWorkflow/params", &super::GRAPH, 2410),
-    ("workflowDrafts.renameWorkflow/result", &super::GRAPH, 2411),
+    ("workflowDrafts.deleteWorkflow/params", &super::GRAPH, 2409),
+    ("workflowDrafts.deleteWorkflow/result", &super::GRAPH, 2411),
+    ("workflowDrafts.renameWorkflow/params", &super::GRAPH, 2412),
+    ("workflowDrafts.renameWorkflow/result", &super::GRAPH, 2413),
 ]);
 orrery_schema::parsed!(DraftGraphStep, DRAFT_GRAPH_STEP_SCHEMA);
 orrery_schema::parsed!(DraftCapabilitySelection, DRAFT_CAPABILITY_SELECTION_SCHEMA);
@@ -1580,6 +1669,7 @@ orrery_schema::parsed!(WorkflowDraftReview, WORKFLOW_DRAFT_REVIEW_SCHEMA);
 orrery_schema::parsed!(WorkflowDraftPublishResult, WORKFLOW_DRAFT_PUBLISH_RESULT_SCHEMA);
 orrery_schema::parsed!(WorkflowCreateTarget, WORKFLOW_CREATE_TARGET_SCHEMA);
 orrery_schema::parsed!(StarterTemplate, STARTER_TEMPLATE_SCHEMA);
+orrery_schema::parsed!(CoordinatorCreateSource, COORDINATOR_CREATE_SOURCE_SCHEMA);
 orrery_schema::parsed!(WorkflowCreateSource, WORKFLOW_CREATE_SOURCE_SCHEMA);
 orrery_schema::parsed!(WorkflowDraftCreateParams, WORKFLOW_DRAFT_CREATE_PARAMS_SCHEMA);
 orrery_schema::parsed!(NewWorkflowDraftSummary, NEW_WORKFLOW_DRAFT_SUMMARY_SCHEMA);

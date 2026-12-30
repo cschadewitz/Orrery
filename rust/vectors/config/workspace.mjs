@@ -31,7 +31,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, symli
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { AgentRegistry } from "@orrery/agents";
-import { FakeClock, parseOrreryConfig } from "@orrery/core";
+import { FakeClock, parseOrreryConfig, parseWorkflow } from "@orrery/core";
 import { TEMPLATE_METHOD_CONTRACTS, WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import { ConfigModel } from "../../../packages/daemon/src/config-model.js";
 import { TemplateAuthoringService } from "../../../packages/daemon/src/template-authoring.js";
@@ -259,6 +259,15 @@ export async function play({ files, outside, host: first = {}, numbered = false,
           return drafts[step.call](params.workflowId, caller);
         case "listNew":
           return drafts.listNew(caller);
+        case "create": {
+          // The graph that a run recorded, for a create from a run.
+          const { recorded } = step;
+          const read = async () => {
+            await asked("recorded", on);
+            return parseWorkflow(recorded);
+          };
+          return drafts.create(params, caller, recorded === undefined ? undefined : read);
+        }
         case "dryRun": {
           const { admit, ...source } = await drafts.dryRunSource(params, caller);
           await played(step.between ?? []);

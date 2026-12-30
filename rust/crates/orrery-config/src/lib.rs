@@ -26,8 +26,8 @@ pub use config_model::{ConfigChange, ConfigChangeKind, ConfigGenerationProvider,
 pub use secrets_model::{SecretsReadModel, SecretsSource};
 pub use template_authoring::TemplateAuthoringService;
 pub use template_methods::template_methods;
-pub use workflow_draft_methods::{DryRunBound, DryRunControl, workflow_draft_methods};
-pub use workflow_drafts::{DraftCaller, WorkflowDraftService};
+pub use workflow_draft_methods::{DryRunBound, DryRunControl, RecordedRuns, workflow_draft_methods};
+pub use workflow_drafts::{DraftCaller, Recorded, WorkflowDraftService};
 pub use workflow_inputs::WorkflowInputsModel;
 pub use workflow_model::{workflow_summary_view, workflow_view};
 

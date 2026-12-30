@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use orrery_base::Result;
+use orrery_core::workflow::{UnlistedWorkflowKind, unlisted_workflow_kind};
 use orrery_model::{
     OrreryEvent, OrreryEventPayload as Payload, OrreryEventType, Request, RunStatus, RunSummary, WorkItem,
 };
@@ -20,6 +21,7 @@ use orrery_protocol::{
 use orrery_run::orchestrator::{HeldRunLease, OrchestratorControl};
 use orrery_store::EventRange;
 
+use super::INLINE_WORKFLOW_SEPARATOR;
 use super::facts::{LIST_EVENT_TYPES, RunFacts, filled, run_facts};
 use super::views::{elapsed, view_error, work_item_view};
 use crate::operator_read_model::{lease_lapsed, still_going};
@@ -73,6 +75,18 @@ pub async fn agent_sessions_by_step(
 pub(super) struct Naming {
     pub name: String,
     pub work_item: Option<WorkItemView>,
+}
+
+/// A one-off workflow's id is one Orrery made (#2446): its run is called what it was asked to do, and
+/// a graph inside it by its place there.
+fn name_of_workflow(summary: &RunSummary) -> String {
+    match summary.workflow_id.split_once(INLINE_WORKFLOW_SEPARATOR) {
+        Some((root, inner)) if unlisted_workflow_kind(root) == Some(UnlistedWorkflowKind::OneOff) => inner.to_owned(),
+        _ => match &summary.one_off {
+            Some(one_off) => one_off.task.clone(),
+            None => summary.workflow_id.clone(),
+        },
+    }
 }
 
 /// One call's caches. Names come from documents that several runs share, and liveness from a
@@ -315,7 +329,7 @@ impl<'a> Pass<'a> {
         }
         let request = self.request(summary.request_id.as_deref()).await?;
         Ok(Naming {
-            name: request.map_or_else(|| summary.workflow_id.clone(), |request| request.title.clone()),
+            name: request.map_or_else(|| name_of_workflow(summary), |request| request.title.clone()),
             work_item: None,
         })
     }

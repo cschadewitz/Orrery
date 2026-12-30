@@ -1,11 +1,15 @@
 //! `workflows.list` and `workflows.get`.
 
+use async_trait::async_trait;
 use indexmap::IndexSet;
-use orrery_base::Result;
+use orrery_auth::errors::run_not_found;
+use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_config::RecordedRuns;
 use orrery_config::workflow_model::{workflow_summary_view, workflow_view};
 use orrery_js::string::locale_compare;
-use orrery_model::WorkflowDefinition;
+use orrery_model::{OrreryEventPayload, WorkflowDefinition};
 use orrery_protocol::{WorkflowSummaryView, WorkflowsGetParams, WorkflowsGetResult, WorkflowsListResult};
+use orrery_store::EventRange;
 
 use super::{INLINE_WORKFLOW_SEPARATOR, ReadModel};
 
@@ -77,5 +81,30 @@ impl ReadModel {
         let mut versions: Vec<String> = versions.into_iter().collect();
         versions.sort_by(|a, b| locale_compare(a, b));
         Ok(versions)
+    }
+}
+
+#[async_trait(?Send)]
+impl RecordedRuns for ReadModel {
+    /// Only from the workflow-version store: no file ever held it. A run of a published workflow is
+    /// refused, since that workflow can be copied itself, and so is a run below the one-off, whose graph
+    /// is part of it.
+    async fn one_off_run_definition(&self, run_id: &str) -> Result<WorkflowDefinition> {
+        let refused = |message: &str| OrreryError::new(ErrorCode::ConfigInvalid, message);
+        let stores = self.orc.stores();
+        let first = EventRange {
+            limit: Some(1),
+            ..EventRange::default()
+        };
+        let first = stores.events.read_range(run_id, first).await?;
+        let Some(OrreryEventPayload::RunCreated(created)) = first.into_iter().next().map(|event| event.payload) else {
+            return Err(run_not_found(run_id));
+        };
+        if created.one_off.is_none() {
+            return Err(refused("Only a one-off run's graph can be saved as a workflow."));
+        }
+        let recorded = stores.workflows.get(&created.workflow_id, &created.workflow_version);
+        let recorded = recorded.await?;
+        recorded.ok_or_else(|| refused("This store no longer has the graph that run started on."))
     }
 }

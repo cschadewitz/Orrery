@@ -1,10 +1,13 @@
 //! Where a new workflow or template goes, and what a new workflow is made of (#1373).
 
-use orrery_base::{Result, node_path};
+use orrery_base::{ErrorCode, OrreryError, Result, node_path};
 use orrery_core::util::glob::posix_matches_glob;
+use orrery_core::workflow::parse_workflow;
+use orrery_js::json::{Map, Value as Json};
 use orrery_js::{json as js, number, regexp};
+use orrery_model::{NODE_DEF_SCHEMA, WorkflowDefinition};
 use orrery_protocol::WorkflowCreateTarget;
-use orrery_yaml::{Document, ParseOptions};
+use orrery_yaml::{Document, ParseOptions, WriteOptions};
 
 use super::NEW_BASE_VERSION;
 use crate::refusals::invalid;
@@ -158,4 +161,129 @@ pub fn copy_workflow(text: &str, workflow_id: &str, name: &str) -> Result<String
     document.set("name", name)?;
     document.set("version", NEW_BASE_VERSION)?;
     Ok(document.write()?)
+}
+
+/// A recorded definition written out as a new workflow's file (#2446). A record holds every default
+/// filled in; the file leaves out what a load fills in the same way, so it reads as written by hand.
+/// What it loads as is checked against the record, so nothing the run had is lost on the way.
+pub fn workflow_text(recorded: &WorkflowDefinition, workflow_id: &str, name: &str) -> Result<String> {
+    let Json::Object(mut whole) = js::to_value(recorded) else {
+        unreachable!("a definition is an object")
+    };
+    for (key, value) in [("id", workflow_id), ("name", name), ("version", NEW_BASE_VERSION)] {
+        whole.insert(key.to_owned(), Json::from(value));
+    }
+    let mut written = Map::new();
+    let mut put = |key: &str, value: Json| written.insert(key.to_owned(), value);
+    for key in ["id", "name", "version"] {
+        put(key, whole[key].clone());
+    }
+    for (key, value) in &whole {
+        let elsewhere = ["id", "name", "version", "start", "nodes", "edges"].contains(&key.as_str());
+        if !elsewhere && value.as_object().is_none_or(|fields| !fields.is_empty()) {
+            put(key, value.clone());
+        }
+    }
+    put("start", whole["start"].clone());
+    put("nodes", plain_nodes(&whole["nodes"])?);
+    put("edges", whole["edges"].clone());
+    let text = Document::new(Json::Object(written)).write_with(WriteOptions { line_width: 0 })?;
+    if js::to_value(&parse_workflow(&text, "<inline>")?) != Json::Object(whole) {
+        return Err(OrreryError::new(
+            ErrorCode::Internal,
+            "The recorded graph could not be written as a workflow file without changing it.",
+        ));
+    }
+    Ok(text)
+}
+
+/// Nodes without the fields a load fills in by itself, nested graphs included.
+fn plain_nodes(nodes: &Json) -> Result<Json> {
+    let nodes = nodes.as_object().into_iter().flatten();
+    nodes.map(|(id, node)| Ok((id.clone(), plain_node(node)?))).collect()
+}
+
+fn plain_node(node: &Json) -> Result<Json> {
+    let nested = |reference: Option<&mut Json>| -> Result<()> {
+        if let Some(nodes) = reference.and_then(|reference| reference.get_mut("graph")?.get_mut("nodes")) {
+            *nodes = plain_nodes(nodes)?;
+        }
+        Ok(())
+    };
+    let mut plain = node.clone();
+    match plain["type"].as_str() {
+        Some("loop") => nested(plain.get_mut("body"))?,
+        Some("parallel") => {
+            let branches = plain.get_mut("branches").and_then(Json::as_object_mut);
+            for (_, branch) in branches.into_iter().flatten() {
+                nested(Some(branch))?;
+            }
+            nested(plain.get_mut("forEach").and_then(|each| each.get_mut("body")))?;
+        }
+        _ => {}
+    }
+    let whole = NODE_DEF_SCHEMA.parse(&plain)?;
+    trim(&mut plain, &mut Vec::new(), &whole);
+    // Taking a key out and putting it back moved it last; the record's order is the readable one.
+    Ok(in_order_of(node, plain))
+}
+
+/// Takes out each key below `path` without which the node still loads as `whole`.
+fn trim(node: &mut Json, path: &mut Vec<Step>, whole: &Json) {
+    let steps: Vec<Step> = match at(node, path) {
+        Json::Object(fields) => fields.keys().cloned().map(Step::Key).collect(),
+        Json::Array(items) => (0..items.len()).map(Step::Index).collect(),
+        _ => return,
+    };
+    for step in steps {
+        if let Step::Key(key) = &step
+            && let Json::Object(fields) = at(node, path)
+            && let Some(was) = fields.shift_remove(key)
+        {
+            if NODE_DEF_SCHEMA.safe_parse(node).is_ok_and(|read| read == *whole) {
+                continue;
+            }
+            if let Json::Object(fields) = at(node, path) {
+                fields.insert(key.clone(), was);
+            }
+            // A nested graph's own nodes were trimmed before.
+            if key == "graph" {
+                continue;
+            }
+        }
+        path.push(step);
+        trim(node, path, whole);
+        path.pop();
+    }
+}
+
+enum Step {
+    Key(String),
+    Index(usize),
+}
+
+fn at<'a>(value: &'a mut Json, path: &[Step]) -> &'a mut Json {
+    path.iter().fold(value, |value, step| match step {
+        Step::Key(key) => &mut value[key.as_str()],
+        Step::Index(index) => &mut value[*index],
+    })
+}
+
+/// `value` with each object's keys in the order `like` has them.
+fn in_order_of(like: &Json, value: Json) -> Json {
+    match (like, value) {
+        (Json::Object(like), Json::Object(mut fields)) => {
+            let kept = like.iter().filter_map(|(key, like)| {
+                let value = fields.shift_remove(key)?;
+                Some((key.clone(), in_order_of(like, value)))
+            });
+            kept.collect()
+        }
+        (Json::Array(like), Json::Array(items)) => {
+            let items = items.into_iter().enumerate();
+            let items = items.map(|(index, item)| in_order_of(like.get(index).unwrap_or(&Json::Null), item));
+            items.collect()
+        }
+        (_, value) => value,
+    }
 }

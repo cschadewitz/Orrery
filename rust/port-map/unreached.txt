@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 48873 of 297325 lines.
+# 49793 of 298413 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -130,7 +130,9 @@ packages/cli/src/commands/coordinator.ts  (all 657 lines)
 packages/cli/src/commands/dashboard.ts  (all 391 lines)
 packages/cli/src/commands/devices.ts  (all 239 lines)
 packages/cli/src/commands/diagnostics.ts  (all 67 lines)
-packages/cli/src/commands/eval.ts  (all 408 lines)
+packages/cli/src/commands/eval-report.ts  (all 214 lines)
+packages/cli/src/commands/eval-run.ts  (all 622 lines)
+packages/cli/src/commands/eval.ts  (all 488 lines)
 packages/cli/src/commands/hooks-client.ts  (all 308 lines)
 packages/cli/src/commands/hooks.ts  (all 731 lines)
 packages/cli/src/commands/index.ts
@@ -173,7 +175,7 @@ packages/cli/src/format-plan-event.ts  (all 8 lines)
 packages/cli/src/format.ts  (all 158 lines)
 packages/cli/src/incubating-help.ts  (all 15 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
-packages/cli/src/main.ts  (all 332 lines)
+packages/cli/src/main.ts  (all 336 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
 packages/cli/src/plugin-host.ts  (all 162 lines)
 packages/cli/src/plugin-host/changes.ts  (all 64 lines)
@@ -758,18 +760,18 @@ packages/protocol/src/operator-sessions.ts
     OPERATOR_SESSION_CONTROL_KINDS  55
     OPERATOR_SESSION_METHODS  107
 packages/protocol/src/operator-tools.ts
-    OPERATOR_COMMAND_BYTES  304
-    UI_SPEC_COMMAND_ROOM_BYTES  310
-    operatorCommandBytes  320-324
-    OPERATOR_TOOL_EFFECTS  331
-    OPERATOR_TOOL_APPROVALS  339
-    OPERATOR_TOOL_AUDIENCES  348
-    OPERATOR_TOOL_FLAGS  354
-    OPERATOR_TOOL_DRAFT_APPROVALS  366
-    UI_METHODS_WITHOUT_A_TOOL  486-495
-    operatorToolsWith  917-924
-    toolCollections  927-929
-    toolCollection  932-934
+    OPERATOR_COMMAND_BYTES  309
+    UI_SPEC_COMMAND_ROOM_BYTES  315
+    operatorCommandBytes  325-329
+    OPERATOR_TOOL_EFFECTS  336
+    OPERATOR_TOOL_APPROVALS  344
+    OPERATOR_TOOL_AUDIENCES  353
+    OPERATOR_TOOL_FLAGS  359
+    OPERATOR_TOOL_DRAFT_APPROVALS  371
+    UI_METHODS_WITHOUT_A_TOOL  491-500
+    operatorToolsWith  922-929
+    toolCollections  932-934
+    toolCollection  937-939
 packages/protocol/src/peers.ts
     PEER_READ_METHODS  65-69
     PEER_CONTROL_METHODS  100
@@ -945,7 +947,7 @@ packages/protocol/src/update-window.ts
     ClosedUpdateWindow  671-861
 packages/protocol/src/windows-remote.ts  (all 109 lines)
 packages/protocol/src/workflow-drafts.ts
-    WORKFLOW_DRAFT_READ_METHODS  510-513
+    WORKFLOW_DRAFT_READ_METHODS  525-528
 packages/protocol/src/workflow-inputs.ts
     WorkflowsValidateInputsResultSchema  112-119
 packages/protocol/src/workflows.ts

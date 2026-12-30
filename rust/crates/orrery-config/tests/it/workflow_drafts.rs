@@ -154,7 +154,7 @@ impl DryRunControl for Control {
 #[test]
 fn a_read_only_daemon_has_only_the_reads() {
     let names = |control| {
-        let methods = workflow_draft_methods(None, None, control);
+        let methods = workflow_draft_methods(None, None, control, None);
         methods.into_keys().collect::<Vec<_>>()
     };
     assert_eq!(names(None), ["workflowDrafts.get", "workflowDrafts.listNew"]);
