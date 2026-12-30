@@ -17,6 +17,8 @@ const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws"
 const WINDOWS = process.platform === "win32";
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
+/** How long a daemon that has said how it authenticates may still need until it handles signals. */
+const TAKES_SIGNALS_MS = 200;
 /** These answer once the run that they drive rests again, so as late as its work takes on this machine. */
 const DRIVES = /^(inputs\.answer|runs\.resume)$/;
 const DRIVEN_MS = 180_000;
@@ -318,7 +320,11 @@ export function openSession(options) {
       if (Object.keys(others).length > 0) throw new Error(`attempt has no option ${Object.keys(others).join(", ")}`);
       const process = run(["serve", ...args], more);
       const served = await settles(process);
-      if (served) kill(process.child, "SIGTERM");
+      if (served) {
+        // The TypeScript daemon takes the signal as its own only after the last line that it prints at its start.
+        await new Promise((resolve) => setTimeout(resolve, TAKES_SIGNALS_MS));
+        kill(process.child, "SIGTERM");
+      }
       const timer = setTimeout(() => kill(process.child, "SIGKILL"), ANSWER_MS);
       const end = await process.exited;
       clearTimeout(timer);
