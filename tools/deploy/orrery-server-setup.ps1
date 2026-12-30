@@ -504,19 +504,19 @@ function Get-Lifecycle($s) {
 }
 
 function Test-OrreryReads {
-  # Every later step reads scheduled tasks and processes. Over SSH, Windows denies both to a standard
-  # account (#2659): some of those reads fail, others only come back empty, so an empty answer is no
-  # answer either. Windows always has scheduled tasks, and this process is always there.
+  # Every later step reads scheduled tasks and processes, the inventory all of them. Over SSH, Windows
+  # denies both to a standard account (#2659). Any error in either list refuses, and so does a list
+  # without what is always there: some task, and this process. What a list does show is not a claim
+  # that Windows showed everything.
   $why = "it was shown none"
   try {
-    $tasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue).Count
-    $self = @(Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction SilentlyContinue).Count
-    if ($tasks -and $self) { return }
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
+    $self = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -eq $PID })
+    if ($tasks.Count -and $self.Count) { return }
   } catch {
     $why = ([string]$_.Exception.Message).Trim().TrimEnd(".")
   }
-  Refuse ("$(Get-Account) can't read this machine's scheduled tasks and processes ($why). Over SSH, Windows allows that " +
-    "only to an administrator account. Set the server up with one. Nothing was changed.")
+  Refuse "$(Get-Account) can't read this machine's scheduled tasks and processes ($why). Over SSH, that needs an administrator account. Nothing was changed."
 }
 
 function Test-OrreryPlatform($s) {
