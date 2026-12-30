@@ -202,8 +202,27 @@ workflow around it. `vars` are the template's variables. A variant's template pa
 grader reads the one artifact the prompt makes, by the kind its template says it `produces`, or
 `result`.
 
-`validate` refuses a suite whose case leaves out a value the prompt would show. A template that reads
-another step's artifact, or the run's request, cannot be tested this way: test its workflow.
+If the template reads what an earlier step made, the case gives it as `artifacts`, name to text:
+
+```yaml
+cases:
+  - id: small-change
+    vars: { change: Add a retry to the client }
+    artifacts:
+      spec: |
+        ---
+        risk: low
+        ---
+        Retry twice, then give up.
+```
+
+The template finds it as `artifacts.spec.content` or `inputs.spec.content`, and front matter as
+`artifacts.spec.data.risk`. It has no `path`, because there is no file. A case may give up to 20
+artifacts of up to 200,000 characters each. They are plain text in the suite, and nothing checks them
+for secrets.
+
+`validate` refuses a suite whose case leaves out a value or an artifact the prompt would show. A
+template that reads the run's request cannot be tested this way: test its workflow.
 
 ## Limits
 
