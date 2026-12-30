@@ -86,16 +86,14 @@ describe("which daemon serves", () => {
 });
 
 describe("the one-time values of a launcher", () => {
-  const given = {
-    ORRERY_UPDATE_ATTEMPT: "attempt-1",
-    ORRERY_UPDATE_LAUNCH: "token-1",
-    ORRERY_OWNED_FS_ADDON: "/owned_fs.node",
-  };
+  const given = { ORRERY_UPDATE_ATTEMPT: "attempt-1", ORRERY_UPDATE_LAUNCH: "token-1" };
+  /** With what the desktop app gives in every case, update or not. */
+  const all = { ...given, ORRERY_OWNED_FS_ADDON: "/owned_fs.node" };
   /** What `start-env.ts` has kept once it has loaded in a process that was started like this. */
   async function keptBy(impl: string, ...args: string[]) {
     vi.resetModules();
     vi.stubEnv(DAEMON_IMPL_ENV, impl);
-    for (const [name, value] of Object.entries(given)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(all)) vi.stubEnv(name, value);
     vi.stubEnv("ANTHROPIC_API_KEY", "not-one-of-them");
     const { argv } = process;
     process.argv = [argv[0]!, main, ...args];
@@ -108,7 +106,7 @@ describe("the one-time values of a launcher", () => {
 
   it("are kept for the Rust daemon alone, nothing else of the environment with them, and once", async () => {
     const { takeOneTimeEnv } = await keptBy("rust", "--cwd", dir, "serve");
-    expect(takeOneTimeEnv()).toEqual(given);
+    expect(takeOneTimeEnv()).toEqual(all);
     expect(takeOneTimeEnv()).toEqual({});
   });
 
