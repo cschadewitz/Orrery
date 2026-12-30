@@ -1180,6 +1180,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
  * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. Landed
  * after 2.179. An addition.
+ *
+ * 2.174 (#2474, evals; incubating flag `evals`) adds the reads `evals.suites.list`,
+ * `evals.experiments.list`, `evals.experiments.get` and `evals.trials.list`, under `runs.read`.
+ * Listed in `hello.methods` only with the flag on. An addition: ask `hello.methods`.
+ *
+ * 2.175 (#2474, evals; the same flag) adds `evals.plan`, `evals.start` and `evals.regrade` under
+ * `runs.start`, and `evals.cancel` under `runs.control`. Absent on a `--read-only` daemon.
+ *
+ * 2.176 (#2474, evals; the same flag) adds the `evals.changed` notification, for a holder of
+ * `runs.read` who may see the experiment. A client from before it drops it as a method it does not
+ * know. 2.174 to 2.176 landed after 2.200, so a daemon below that may have none of them.
  */
 /**
  * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
@@ -1227,6 +1238,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
  * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
  * a daemon at 2.200 does not by that alone have them. An addition.
+ */
+/**
+ * 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+ * makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+ * `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+ * that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+ * coordinator's `create_workflow_draft` does not take a run. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 

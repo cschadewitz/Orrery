@@ -22,6 +22,7 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   prepareExperiment,
+  regradeEvalTrial,
   runEvalExperiment,
   type EvalEngine,
 } from "@orrery/engine";
@@ -44,6 +45,10 @@ const template = (id: string, body: string) =>
   parsePromptTemplate(`---\nid: ${id}\nproduces: review\n---\n${body}\n{{> about }}`);
 const TEMPLATES = [
   template("review", "Review this change: {{ vars.diff }}"),
+  parsePromptTemplate(
+    "---\nid: against\nproduces: review\n---\n{{#if artifacts.spec}}{{ artifacts.spec.data.risk }}|{{ artifacts.spec.content }}|" +
+      "{{ inputs.testReport.content }}|{{else}}no spec|{{/if}}END",
+  ),
   template("strict/review", "Review this change as strictly as you can: {{ vars.diff }}"),
   parsePromptTemplate("---\nid: about\n---\nWork in {{ workspace.cwd }}. {{ memory }}"),
 ];
@@ -65,7 +70,7 @@ edges:
   - { from: check, to: done }
 `);
 
-async function world(dir?: string, extra: WorkflowDefinition[] = []) {
+async function world(dir?: string, extra: WorkflowDefinition[] = [], makes = [{ body: "a finding" }] as object[]) {
   if (!dir) {
     dir = await mkdtemp(join(tmpdir(), "orrery-evals-prompt-"));
     dirs.push(dir);
@@ -78,7 +83,7 @@ async function world(dir?: string, extra: WorkflowDefinition[] = []) {
     agents: [
       {
         ...scriptedAgentSpec({
-          playbookJson: { kinds: { review: [{ body: "a finding" }] } },
+          playbookJson: { kinds: { review: makes } },
           stateFile: join(dir, "agent.json"),
           promptLog: log,
         }),
@@ -102,6 +107,7 @@ async function world(dir?: string, extra: WorkflowDefinition[] = []) {
     store: stores.execution,
     workflows: stores.workflows,
     loadAssets: async () => ({ workflows, templates: TEMPLATES }),
+    nodeTypes: () => orchestrator.executors.types(),
     admission: {
       validateStartRun: (opts, material) => orchestrator.validateStartRun(opts, material),
       startRun: (opts, material) => orchestrator.startRun(opts, material),
@@ -168,6 +174,99 @@ describe("an experiment on a prompt template", () => {
     const [first, second] = await prompts();
     expect(first).toContain(`Work in ${join(dir, "work")}.`);
     expect(await without(trial.runId!, first!)).toBe(await without(hand, second!));
+  });
+
+  it("gives a template a case's artifacts, and a case without them none", async () => {
+    const { engine, prompts } = await world();
+    const s = suite();
+    s.target = { template: "against", agent: { role: "reviewer" } };
+    s.cases[0]!.artifacts = { spec: "---\nrisk: low\n---\nDo it", testReport: "all pass" };
+    s.cases.push({ ...s.cases[0]!, id: "b", artifacts: undefined });
+    const { experimentId } = await createExperiment(engine, await prepareExperiment(engine, s, actor));
+    const state = await runEvalExperiment(engine, experimentId, { cancel: never });
+    expect(state.trials.map((t) => t.grades[0]?.verdict)).toEqual(["pass", "pass"]);
+    const sent = (await prompts()).map((p) => p.split("END")[0]);
+    expect(sent).toEqual(["low|---\nrisk: low\n---\nDo it|all pass|", "no spec|"]);
+  });
+
+  it.each([
+    ["the prompt's own result", { body: "a finding" }, "pass"],
+    ["nothing when the prompt made none", { skip: true }, "fail"],
+  ])("grades %s, never a given artifact of that name", async (_, makes, verdict) => {
+    const { engine } = await world(undefined, [], [makes]);
+    const s = suite();
+    s.cases[0]!.artifacts = { review: "body" in makes ? "an old one" : "an old finding" };
+    const { experimentId } = await createExperiment(engine, await prepareExperiment(engine, s, actor));
+    const [trial] = (await runEvalExperiment(engine, experimentId, { cancel: never })).trials;
+    expect(trial).toMatchObject({ status: "finished", grades: [{ verdict }] });
+  });
+
+  it.each([
+    ["is missing", async () => undefined],
+    ["cannot be read", async () => Promise.reject(new Error("unreadable"))],
+    [
+      "does not say what it makes",
+      async (made: WorkflowDefinition) => ({ ...made, nodes: { given: made.nodes["given"]! } }),
+    ],
+  ])("decides nothing from what a case gave when the trial's workflow %s", async (_, get) => {
+    for (const makes of [{ skip: true }, { body: "a finding" }]) {
+      const { engine } = await world(undefined, [], [makes]);
+      const s = suite();
+      s.cases[0]!.artifacts = { review: "an old finding" };
+      s.graders.push({
+        id: "judged",
+        type: "judge",
+        required: true,
+        agent: { role: "reviewer" },
+        rubric: "r",
+        artifacts: ["review"],
+      });
+      const asked: unknown[] = [];
+      engine.judge = () => async (agent, question) => {
+        asked.push(question);
+        return {
+          text: JSON.stringify({ verdict: "pass", reason: "r" }),
+          agentId: "first",
+          usage: { costs: [], costComplete: true },
+        };
+      };
+      const prepared = await prepareExperiment(engine, s, actor);
+      const { experimentId } = await createExperiment(engine, prepared);
+      await runEvalExperiment(engine, experimentId, { cancel: never });
+      asked.length = 0;
+      vi.spyOn(engine.orchestrator.stores.workflows, "get").mockImplementation(() => get(prepared.promptWorkflow!));
+      const [trial] = (await regradeEvalTrial(engine, experimentId, "a.baseline.1", { cancel: never })).trials;
+      expect(trial!.outcome).toBe("skip" in makes ? "failure" : "success");
+      expect(trial!.grades.map((g) => [g.graderId, g.verdict])).toEqual([
+        ["found", "ungraded"],
+        ["judged", "ungraded"],
+      ]);
+      expect(trial!.grades[0]!.reason).toContain("could not be read");
+      expect(asked).toEqual([]);
+    }
+  });
+
+  it("keeps the step that records them out of a person's workflows", async () => {
+    const theirs = parseWorkflow(`
+id: theirs
+name: Theirs
+start: start
+nodes:
+  start: { type: start }
+  given: { type: "custom:eval-given" }
+  done: { type: end }
+edges:
+  - { from: start, to: given }
+  - { from: given, to: done }
+`);
+    const { engine } = await world();
+    const { orchestrator, generations } = engine;
+    expect(orchestrator.executors.validateNode(theirs.nodes["given"]!)?.errors).toHaveLength(1);
+    expect((generations as ConfigurationGenerations).customNodeTypes()).not.toContain("custom:eval-given");
+    orchestrator.workflows.register(theirs);
+    await orchestrator.stores.workflows.put(theirs);
+    const runId = await orchestrator.startRun({ workflowId: "theirs", workflowVersion: "1" });
+    expect((await orchestrator.run(runId)).run.status).toBe("failed");
   });
 
   it("reports a value a case leaves out, and records nothing", async () => {

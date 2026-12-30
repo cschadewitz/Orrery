@@ -28,6 +28,9 @@ export const EVAL_LIMITS = Object.freeze({
   concurrency: 16,
   /** The most trials any suite may ask for, whatever its `limits.maxTrials` says. */
   trials: 2_000,
+  /** Artifacts one case gives a prompt template, and the characters of each. */
+  artifacts: 20,
+  artifactChars: 200_000,
   /** One grade's explanation, in characters. */
   reasonChars: 500,
   /** The attempts one trial may take: the first, and one more when that never ran properly. */
@@ -202,6 +205,22 @@ export const EvalCaseSchema = z.strictObject({
   description: z.string().max(500).optional(),
   /** Launch inputs, checked as a launch checks them. */
   vars: z.record(z.string(), z.unknown()).default({}),
+  /**
+   * Only when a prompt template is tested: artifacts it reads, name to text, as an earlier step would
+   * have made them. The suite is a plain file, so none may hold a protected value.
+   */
+  artifacts: z
+    .record(
+      z
+        .string()
+        .max(64)
+        .regex(/^[A-Za-z][A-Za-z0-9_-]*$/, "an artifact's name is letters, digits, '-' and '_'"),
+      z.string().max(EVAL_LIMITS.artifactChars),
+    )
+    .refine((given) => Object.keys(given).length <= EVAL_LIMITS.artifacts, {
+      message: `a case gives at most ${EVAL_LIMITS.artifacts} artifacts`,
+    })
+    .optional(),
   /** What a good result looks like, for an expression or a judge to read. Any JSON. */
   expected: z.unknown().optional(),
   /** Graders for this case only, besides the suite's. */

@@ -80,6 +80,7 @@ export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
+export * from "./evals/index.js";
 
 export * from "./revision-input.js";
 

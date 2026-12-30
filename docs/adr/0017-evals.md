@@ -26,8 +26,8 @@ running a set of cases against several versions, grading the results and compari
   A value the template reads and a case leaves out is an error, unless the template asks first
   whether it is there. Where only the run can say which branch is taken, both are checked. The check
   renders within the bounds of a template preview. No variant's pack may name another kind than the
-  template does. A case gives `vars`, and through them a work item. A template that needs another
-  step's artifact cannot be tested yet, and the check names the artifact.
+  template does. A case gives `vars`, through them a work item, and `artifacts`: the text
+  of what earlier steps would have made, recorded in the run before the step that reads it.
 - **An experiment is pinned and journaled.** One append-only log per experiment under
   `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
   suite, the trial plan, and the revisions it runs against. A later edit changes nothing already
@@ -52,8 +52,10 @@ running a set of cases against several versions, grading the results and compari
 - **Repeats are interleaved.** Every case and variant runs once before anything runs twice, so an
   experiment stopped early has still compared the variants evenly.
 - **A suite holds no protected value.** It is a plain file and the journal copies it, so a value
-  for an input a workflow declares `sensitive` is an error. A suite that cannot be parsed is
-  reported by line and column only, because the parsers quote the text around a fault.
+  for an input a workflow declares `sensitive` is an error. A case's `artifacts` are plain text that
+  nothing can check for one, so whoever writes the suite must keep protected values out of them. A
+  suite that cannot be parsed is reported by line and column only, because the parsers quote the text
+  around a fault.
 - **Only a person starts an experiment** in the first version.
 
 ## Consequences
@@ -61,6 +63,8 @@ running a set of cases against several versions, grading the results and compari
   opening a pull request, happens once per trial. The number of trials is shown before starting.
 - The cost limit stops new trials. It cannot stop a turn already running, and it knows only what
   agents report.
+- The recorded spend is not a bill. A judge's reply in flight when Orrery stops can be charged, be
+  missing from the journal, and be asked for and charged again when the experiment goes on.
 - Trial checkouts exist only on Linux, on the daemon's own machine, today (`isolateRoots`).
   Elsewhere a suite has to say `workspace: shared`.
 - Judging whole runs from outside is separate from judging an artifact inside a run to route it,
