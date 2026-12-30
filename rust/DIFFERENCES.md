@@ -43,6 +43,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - Metadata of a scoped permission that redaction leaves without meaning is refused.
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
+- An update can start it only as the `orrery` command itself. A program that calls `serve` as a function while it has
+  the variables of an update is refused, for the daemon would be another process than the one the update watches.
 
 ## Connections
 

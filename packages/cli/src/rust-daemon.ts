@@ -19,6 +19,7 @@ import { loaderFlags } from "./cli-command.js";
 import { STOP_WITH_OWNER_ENV, takeLauncher, takeOwner, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
 import { takeOneTimeEnv } from "./start-env.js";
+import { startedForUpdate } from "./update-bootstrap.js";
 import { readOrreryVersion } from "./version.js";
 
 declare const __ORRERY_VERSION__: string | undefined;
@@ -194,6 +195,13 @@ export async function runRustDaemon(
   ctx: RustDaemonContext,
   installedPluginRelease?: InstalledPluginRelease,
 ): Promise<number> {
+  // An update watches the very process it has started, and the daemon would be another. In silence it would serve
+  // outside of that update.
+  if (startedForUpdate())
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `an update starts the Rust daemon as the orrery command itself, not from inside another program: start 'orrery serve', or start without ${DAEMON_IMPL_ENV}=rust`,
+    );
   const release = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
   const owner = takeOwner();
   // As `serve` does in this process, the daemon ends with a launcher that asks for it. On Windows it looks itself:

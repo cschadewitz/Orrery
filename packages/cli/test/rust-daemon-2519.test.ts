@@ -129,6 +129,21 @@ describe("the one-time values of a launcher", () => {
     }
     expect(takeOneTimeEnv()).toEqual({});
   });
+
+  it("are refused where another program calls 'serve', which an update never does", async () => {
+    for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+    const ctx = { cwd: dir, flags: {}, positionals: [], out: () => {}, err: () => {} };
+    const reference = { root: "/pinned-root", manifestPath: "release.json", manifestSha256: "ab".repeat(32) };
+    for (const name of [...Object.keys(given), "ORRERY_MANAGED_UPDATE_CONTROL", "ORRERY_MANAGED_UPDATE_ADDON"]) {
+      vi.resetModules();
+      vi.stubEnv(name, "one");
+      const { commands, serveWithInstalledPluginRelease } = await import("../src/commands/index.js");
+      vi.stubEnv(name, undefined);
+      const refused = { code: "CONFIG_INVALID", message: expect.stringMatching(/not from inside another program/) };
+      await expect(commands.serve!.run(ctx)).rejects.toMatchObject(refused);
+      await expect(serveWithInstalledPluginRelease(ctx, reference)).rejects.toMatchObject(refused);
+    }
+  });
 });
 
 describe.skipIf(process.platform === "win32")("orrery serve", () => {
