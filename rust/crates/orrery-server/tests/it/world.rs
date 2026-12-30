@@ -46,7 +46,7 @@ use serde::Deserialize;
 use tempfile::TempDir;
 
 use crate::configuration::{Files, Generations};
-use crate::support::fetch;
+use crate::support::Kept;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -368,6 +368,7 @@ impl SecretsSource for Secrets {
 /// A daemon of its own over a store of its own, and one caller of it.
 pub struct Opened {
     pub daemon: DaemonHandle,
+    connection: Kept,
     pub clock: FakeClock,
     pub events: Rc<Watched>,
     pub stores: Stores,
@@ -555,6 +556,7 @@ pub async fn open(world: &World, caller: &str, opening: Opening) -> Opened {
     })));
     Opened {
         daemon: start_daemon(options).await.unwrap(),
+        connection: Kept::default(),
         clock,
         events,
         stores,
@@ -602,7 +604,10 @@ impl Opened {
         let bearer = token.map(|token| format!("Bearer {token}"));
         let mut headers = vec![("content-type", "application/json")];
         headers.extend(bearer.as_deref().map(|bearer| ("authorization", bearer)));
-        let answered = fetch(&self.daemon, http::Method::POST, "/rpc", &headers, &body).await;
+        let connection = &self.connection;
+        let answered = connection
+            .fetch(&self.daemon, http::Method::POST, "/rpc", &headers, &body)
+            .await;
         let mut answer = answered.json().as_object().unwrap().clone();
         assert_eq!(answer.shift_remove("kind"), Some(json!("response")));
         assert_eq!(answer.shift_remove("ok"), Some(json!(answer.contains_key("result"))));

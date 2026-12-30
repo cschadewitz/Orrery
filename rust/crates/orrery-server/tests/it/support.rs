@@ -1,5 +1,6 @@
 //! A client, and daemons to point it at.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
+use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use orrery_auth::audit::MemoryAuditSink;
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
@@ -24,6 +26,7 @@ use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::{EventFilter, EventRange, EventStore, InMemoryEventStore};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+use tokio::task::JoinHandle;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -43,9 +46,66 @@ impl Answered {
     }
 }
 
-/// One request on a connection of its own, to the address the daemon listens on. The connection is cut and not closed
-/// once it is answered: a closed one keeps its port for half a minute on macOS, which has 16,384 of them for all
-/// connections together, and two of the tests here alone ask 15,000 times.
+/// A connection to a daemon, for one request or for many. It is cut and not closed when it goes: a closed one keeps
+/// its port for half a minute on macOS and longer on Windows, and both have 16,384 of them for all connections
+/// together, of which the tests here need more than that in a minute.
+struct Connection {
+    sender: SendRequest<Full<Bytes>>,
+    running: JoinHandle<hyper::Result<()>>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.running.abort();
+    }
+}
+
+impl Connection {
+    async fn open(daemon: &DaemonHandle) -> Connection {
+        let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+        stream.set_zero_linger().unwrap();
+        Connection::over(stream).await
+    }
+
+    async fn over(stream: impl AsyncRead + AsyncWrite + Unpin + 'static) -> Connection {
+        let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .unwrap();
+        let running = tokio::task::spawn_local(connection);
+        Connection { sender, running }
+    }
+
+    async fn fetch(&mut self, method: Method, path: &str, headers: &[(&str, &str)], body: &str) -> Answered {
+        let mut request = Request::builder().method(method).uri(path);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Full::new(Bytes::from(body.to_owned()))).unwrap();
+        let (head, body) = self.sender.send_request(request).await.unwrap().into_parts();
+        Answered {
+            status: head.status,
+            headers: head.headers,
+            body: body.collect().await.unwrap().to_bytes(),
+        }
+    }
+}
+
+/// One request to the address the daemon listens on.
+async fn fetch_on(
+    connection: &mut Connection,
+    daemon: &DaemonHandle,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Answered {
+    let host = format!("{}:{}", daemon.host, daemon.port);
+    let mut all = vec![("host", host.as_str())];
+    all.extend(headers);
+    connection.fetch(method, path, &all, body).await
+}
+
+/// One request on a connection of its own, to the address the daemon listens on.
 pub async fn fetch(
     daemon: &DaemonHandle,
     method: Method,
@@ -53,12 +113,8 @@ pub async fn fetch(
     headers: &[(&str, &str)],
     body: &str,
 ) -> Answered {
-    let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
-    stream.set_zero_linger().unwrap();
-    let host = format!("{}:{}", daemon.host, daemon.port);
-    let mut all = vec![("host", host.as_str())];
-    all.extend(headers);
-    fetch_over(stream, method, path, &all, body).await
+    let mut connection = Connection::open(daemon).await;
+    fetch_on(&mut connection, daemon, method, path, headers, body).await
 }
 
 /// One request on this connection, which ends with it.
@@ -69,23 +125,39 @@ pub async fn fetch_over(
     headers: &[(&str, &str)],
     body: &str,
 ) -> Answered {
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-        .await
-        .unwrap();
-    tokio::task::spawn_local(connection);
-    let mut request = Request::builder().method(method).uri(path);
-    for (name, value) in headers {
-        request = request.header(*name, *value);
-    }
-    let response = sender
-        .send_request(request.body(Full::new(Bytes::from(body.to_owned()))).unwrap())
-        .await
-        .unwrap();
-    let (head, body) = response.into_parts();
-    Answered {
-        status: head.status,
-        headers: head.headers,
-        body: body.collect().await.unwrap().to_bytes(),
+    Connection::over(stream).await.fetch(method, path, headers, body).await
+}
+
+/// The connection of one that asks a daemon thousands of times: open from one request to the next, and opened again
+/// when the daemon has ended it.
+#[derive(Default)]
+pub struct Kept(RefCell<Option<Connection>>);
+
+impl Kept {
+    /// As [`fetch`]. Two at once have a connection each, and one of them is kept.
+    pub async fn fetch(
+        &self,
+        daemon: &DaemonHandle,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Answered {
+        let mut kept = self.0.take();
+        if let Some(connection) = &mut kept
+            && connection.sender.ready().await.is_err()
+        {
+            kept = None;
+        }
+        let mut connection = match kept {
+            Some(connection) => connection,
+            None => Connection::open(daemon).await,
+        };
+        let answered = fetch_on(&mut connection, daemon, method, path, headers, body).await;
+        if answered.headers.get("connection").is_none_or(|said| said != "close") {
+            self.0.replace(Some(connection));
+        }
+        answered
     }
 }
 
