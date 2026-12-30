@@ -40,7 +40,7 @@ const problems = Array.isArray(receipt?.problems) ? receipt.problems.map(String)
 const { usage, inFlightUsd: open } = receipt?.spend ?? {};
 const none = (list) => Array.isArray(list) && list.length === 0;
 const settled = none(usage?.refusals) && none(usage?.breaches) && open === 0;
-const qualifies = receipt?.status === "complete" && receipt.accepted === true && problems.length === 0 && settled;
+const qualifies = receipt?.status === "complete" && receipt.accepted === true && none(receipt.problems) && settled;
 
 if (mode === "check") {
   if (qualifies) process.stdout.write("the receipt is complete and accepted\n");
@@ -50,6 +50,7 @@ if (mode === "check") {
     );
     if (receipt && !settled)
       console.error("- the proxy's final account has a refusal, a breach or an open call, or is missing");
+    if (receipt && !Array.isArray(receipt.problems)) console.error("- its list of problems is missing");
     for (const problem of problems) console.error(`- ${problem}`);
     process.exitCode = 1;
   }

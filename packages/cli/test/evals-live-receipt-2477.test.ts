@@ -280,8 +280,16 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
     expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining("no receipt") });
     expect(await tool("summary", other)).toMatchObject({ code: 0, out: expect.stringContaining("is unknown") });
     mkdirSync(other);
-    const claims = (usage: object, inFlightUsd: number) =>
-      JSON.stringify({ status: "complete", accepted: true, problems: [], spend: { inFlightUsd, usage } });
+    const claims = (usage: object, inFlightUsd: number | undefined, ...problems: unknown[]) =>
+      JSON.stringify({
+        status: "complete",
+        accepted: true,
+        problems: problems.length ? problems[0] : [],
+        spend: { inFlightUsd, usage },
+      });
+    // The same text with nothing missing passes, so each case below fails for what it leaves out.
+    writeFileSync(join(other, "evidence.json"), claims({ refusals: [], breaches: [] }, 0));
+    expect(await tool("check", other)).toMatchObject({ code: 0 });
     for (const [content, says] of [
       ['{"status":"comp', "cannot be read"],
       ["null", "cannot be read"],
@@ -289,6 +297,13 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
       ['{"status":"complete","accepted":"true"}', "accepted true"],
       // It claims all is well, and the proxy's own account says otherwise or is not there.
       ['{"status":"complete","accepted":true}', "final account"],
+      ['{"status":"complete","accepted":true,"problems":[]}', "final account"],
+      [claims({ refusals: [], breaches: [] }, 0, undefined), "list of problems is missing"],
+      [claims({ refusals: [], breaches: [] }, 0, "none"), "list of problems is missing"],
+      [claims({ refusals: [], breaches: [] }, 0, ["a hole"]), "a hole"],
+      [claims({ breaches: [] }, 0), "final account"],
+      [claims({ refusals: [] }, 0), "final account"],
+      [claims({ refusals: [], breaches: [] }, undefined), "final account"],
       [claims({ refusals: [], breaches: ["late"] }, 0), "final account"],
       [claims({ refusals: ["no"], breaches: [] }, 0), "final account"],
       [claims({ refusals: [], breaches: [] }, 0.1), "final account"],
