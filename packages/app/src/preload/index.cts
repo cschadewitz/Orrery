@@ -576,7 +576,7 @@ const bridge: OrreryBridge = {
     get: (params) => call("orrery:artifacts.get", params),
   },
   workflows: {
-    list: (params = {}) => call("orrery:workflows.list", params),
+    list: (params = {}, expected) => call("orrery:workflows.list", params, expected),
     get: (params) => call("orrery:workflows.get", params),
     validateInputs: (params) => call("orrery:workflows.validateInputs", params),
   },
