@@ -142,8 +142,8 @@ export async function run(daemon) {
     retry: { idempotencyKey: "go-1" },
   });
   const going = await call("operator.continueRun", { target, command, retry: { idempotencyKey: "go-2" } });
-  // What came of it is written once the run has ended and is let go.
-  for (const end = Date.now() + 20_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 50))) {
+  // What came of it is written once the run has ended and is let go. On Windows that has taken over 20 s.
+  for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 50))) {
     const { result } = await call("runs.events", { runId }, { quiet: true });
     if (result?.events.at(-1)?.type === "continuation.recorded") break;
   }

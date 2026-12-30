@@ -330,14 +330,33 @@ const writerOf = ({ step }) => Number(/\.store-writers\/(\d+)\./.exec(step)?.[1]
 /** Marks of writers last, and those in the order in which their processes were started. */
 const marksLast = (files) => files.toSorted((a, b) => writerOf(a) - writerOf(b));
 
+/** How often a daemon was killed. On Windows each signal ends a process at once. */
+const killsIn = (transcript) =>
+  transcript.filter(({ step }) => (process.platform === "win32" ? /^stopped by / : /^stopped by SIGKILL/).test(step))
+    .length;
+
+/**
+ * `files` without those that a killed process was just writing, to rename each into its place, at most one for a
+ * kill. Whether a kill meets such a moment is chance. They are told in `unfinished`, if there is one.
+ */
+function finished(files, { transcript }, unfinished) {
+  let kills = unfinished ? killsIn(transcript) : 0;
+  return files.filter(({ step }) => {
+    if (kills === 0 || !step.endsWith(".tmp")) return true;
+    kills--;
+    unfinished.push(step);
+    return false;
+  });
+}
+
 /**
  * Compare the files two daemons left. Those that were there `before` go by name. A new one often has
  * a random name: its twin is the file whose name the transcripts already paired with it or, failing
  * that, one of the same kind of name with the same content. The mark that a killed daemon leaves says nothing but its
  * process id, so it comes after the leases, which show whose twin that process is.
  */
-function compareFiles(comparison, ofLeft, ofRight, before) {
-  const [left, right] = [marksLast(ofLeft), marksLast(ofRight)];
+function compareFiles(comparison, one, other, before, unfinished) {
+  const [left, right] = [marksLast(one.files), marksLast(other.files)];
   const unpaired = new Map(right.map((file) => [file.step, file]));
   const missing = [];
   const hashes = new Map([...left, ...right].map((file) => [file, hashesOf(file)]));
@@ -375,20 +394,21 @@ function compareFiles(comparison, ofLeft, ofRight, before) {
     }
     open = open.filter((other) => other !== named);
   }
-  for (const { step, value } of missing)
+  for (const { step, value } of finished(missing, one, unfinished))
     comparison.differences.push({ path: step, left: value, right: "no such file" });
-  for (const { step, value } of unpaired.values())
+  for (const { step, value } of finished([...unpaired.values()], other, unfinished))
     comparison.differences.push({ path: step, left: "no such file", right: value });
 }
 
 /**
- * What differs between two runs, `{ since, until, transcript, files }`: `differences`, and `reordered`,
- * one object for each two orders that the same keys have.
+ * What differs between two runs, `{ since, until, transcript, files }`: `differences`, `reordered`,
+ * one object for each two orders that the same keys have. With `unfinished` the files that a kill cut off are told
+ * there, and are no difference: for daemons that are killed at any moment, not at a chosen one.
  */
-export function compareRuns(left, right, before) {
+export function compareRuns(left, right, before, unfinished) {
   const comparison = new Comparison([left, right]);
   compareSteps(comparison, left.transcript, right.transcript);
-  compareFiles(comparison, left.files, right.files, before);
+  compareFiles(comparison, left, right, before, unfinished);
   comparison.sortedLists();
   const orders = new Map(comparison.reordered.map((one) => [`${one.left}\n${one.right}`, one]));
   return { differences: comparison.differences, reordered: [...orders.values()] };

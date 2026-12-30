@@ -256,8 +256,13 @@ async function compared(name) {
   let right = await play(scenario, other);
   const time = `${first} s and ${seconds(again)} s`;
   // A daemon that never served left nothing to compare.
-  const judged = () =>
-    right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
+  let unfinished;
+  const judged = () => {
+    unfinished = [];
+    return right.transcript.length > 0
+      ? compareRuns(left, right, store.before, unfinished)
+      : { differences: [], reordered: [] };
+  };
   let { differences, reordered } = judged();
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
   // always loses it still differs then.
@@ -283,6 +288,7 @@ async function compared(name) {
   const never = new Set(ranOut(right));
   for (const step of new Set(ranOut(left))) if (never.has(step)) console.log(`  never came with either: ${step}`);
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
+  for (const step of unfinished) console.log(`  a killed process was still writing: ${step}`);
   if (reordered.length > 0)
     console.log(
       `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
