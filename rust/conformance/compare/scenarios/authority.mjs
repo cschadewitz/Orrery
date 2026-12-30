@@ -43,6 +43,12 @@ const LEFT_OUT = {
       .filter((name) => /^(devices|mobile)\./.test(name))
       .map((name) => [name, "a phone's, or about one: `devices`"]),
   ),
+  // They need suites and agents that play them. Principals of every kind ask for each other's experiments there.
+  ...Object.fromEntries(
+    Object.keys(OPERATIONS)
+      .filter((name) => name.startsWith("evals."))
+      .map((name) => [name, "of an experiment: `wire-evals`"]),
+  ),
 };
 
 const OPTIONS = [
@@ -187,9 +193,10 @@ export async function session(session) {
 
   const created = new Map();
   /**
-   * Put the rows of a list in the order their runs were made in. Searches, and pages of runs and of
-   * questions, go by the ids of the runs, which are random, so no two plays would have the same order.
+   * Put the rows of a list in the order their runs were made in. Searches, and pages of what is found by
+   * its run, go by the ids of the runs, which are random, so two plays may have another order.
    */
+  const BY_RUN = ["runs", "inputs", "requests", "items"];
   const inOrder = async (rows) => {
     if (!rows.every(({ runId }) => created.has(runId))) {
       const { result } = await daemon.call("runs.list", { dryRuns: "include" }, { quiet: true });
@@ -210,7 +217,7 @@ export async function session(session) {
     noted.step = `${method} ${JSON.stringify(params, shown)} as ${someone.name}`;
     const { items, hits } = (typeof noted.value.body === "object" && noted.value.body.result) || {};
     if (method === "search" && hits) await inOrder(hits);
-    if (method === "operator.page" && ["runs", "inputs"].includes(params.collection) && items) await inOrder(items);
+    if (method === "operator.page" && BY_RUN.includes(params.collection) && items) await inOrder(items);
     return answer;
   };
   const need = async (someone, method, params) => {
