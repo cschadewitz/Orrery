@@ -28,6 +28,7 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   prepareExperiment,
+  runLeaseResource,
 } from "@orrery/engine";
 import {
   EVALS_CHANGED,
@@ -712,8 +713,11 @@ describe("an experiment outlives what started it", () => {
     await w.close();
     const before = (await w.journal.state(experimentId))!;
     expect(before.ended).toBeUndefined();
-    // What the old process was still doing ends with it.
-    for (const { runId, status } of before.trials) if (runId && !status) await w.orchestrator.cancel(runId);
+    // The old process is over, so its runs are nobody's: a lease of a process that is gone has lapsed.
+    // Cancelling through its closed orchestrator would not do, which neither drives nor lets go of them.
+    const { leases } = w.orchestrator.stores;
+    for (const { runId, status } of before.trials)
+      if (runId && !status) await leases.forceRelease(runLeaseResource(runId));
 
     const next = await setup({ dir: w.dir, credentials: w.credentials });
     const { experiment } = await ended(next, token, experimentId);
