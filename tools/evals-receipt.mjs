@@ -1,7 +1,8 @@
 /**
  * Reads the receipt of an evals acceptance run (evals-live-receipt.ts, #2477) for evals-acceptance.yml.
  *
- *   node tools/evals-receipt.mjs check <dir>            exits 1 unless the evidence is complete and accepted
+ *   node tools/evals-receipt.mjs check <dir>            exits 1 unless the evidence is complete and accepted,
+ *                                                       and the proxy ended with no refusal, breach or open call
  *   node tools/evals-receipt.mjs summary <dir> <title>  prints what it holds as Markdown, whatever state it is in
  */
 import { readFileSync } from "node:fs";
@@ -35,7 +36,11 @@ function read() {
 
 const { receipt, why } = read();
 const problems = Array.isArray(receipt?.problems) ? receipt.problems.map(String) : [];
-const qualifies = receipt?.status === "complete" && receipt.accepted === true && problems.length === 0;
+// Checked here too, against what the proxy held at the end, and not taken from `accepted` alone.
+const { usage, inFlightUsd: open } = receipt?.spend ?? {};
+const none = (list) => Array.isArray(list) && list.length === 0;
+const settled = none(usage?.refusals) && none(usage?.breaches) && open === 0;
+const qualifies = receipt?.status === "complete" && receipt.accepted === true && problems.length === 0 && settled;
 
 if (mode === "check") {
   if (qualifies) process.stdout.write("the receipt is complete and accepted\n");
@@ -43,6 +48,8 @@ if (mode === "check") {
     console.error(
       `this run does not count as evidence: ${why ?? `the receipt says status ${receipt.status}, accepted ${receipt.accepted}`}`,
     );
+    if (receipt && !settled)
+      console.error("- the proxy's final account has a refusal, a breach or an open call, or is missing");
     for (const problem of problems) console.error(`- ${problem}`);
     process.exitCode = 1;
   }

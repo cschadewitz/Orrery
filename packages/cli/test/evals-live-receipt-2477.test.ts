@@ -280,16 +280,60 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
     expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining("no receipt") });
     expect(await tool("summary", other)).toMatchObject({ code: 0, out: expect.stringContaining("is unknown") });
     mkdirSync(other);
+    const claims = (usage: object, inFlightUsd: number) =>
+      JSON.stringify({ status: "complete", accepted: true, problems: [], spend: { inFlightUsd, usage } });
     for (const [content, says] of [
       ['{"status":"comp', "cannot be read"],
       ["null", "cannot be read"],
       ['{"status":"complete","accepted":false}', "accepted false"],
       ['{"status":"complete","accepted":"true"}', "accepted true"],
+      // It claims all is well, and the proxy's own account says otherwise or is not there.
+      ['{"status":"complete","accepted":true}', "final account"],
+      [claims({ refusals: [], breaches: ["late"] }, 0), "final account"],
+      [claims({ refusals: ["no"], breaches: [] }, 0), "final account"],
+      [claims({ refusals: [], breaches: [] }, 0.1), "final account"],
     ] as const) {
       writeFileSync(join(other, "evidence.json"), content);
       expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining(says) });
       expect(await tool("summary", other)).toMatchObject({ code: 0 });
     }
+  });
+
+  it("fails the job's gate on a reply that passes its reservation after every check passed", async () => {
+    let answer = () => {};
+    upstream.on("request", (_, res) => {
+      answer = () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ type: "message", usage: { input_tokens: 1, output_tokens: 5_000 } }));
+      };
+    });
+    const call = fetch(`${proxy.url}/v1/messages`, {
+      method: "POST",
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 100, messages: [] }),
+    }).then((res) => res.text());
+    await expect.poll(() => proxy.usage.reservedUsd).toBeGreaterThan(0);
+    await run({});
+    expect(proxy.usage).toMatchObject({ refusals: [], breaches: [] });
+    receipt.accept();
+    const finished = receipt.finish();
+    answer();
+    await Promise.all([finished, call]);
+    expect(saved()).toMatchObject({
+      status: "incomplete",
+      accepted: false,
+      problems: [expect.stringContaining("the proxy's estimate was breached")],
+      spend: { inFlightUsd: 0, usage: { breaches: [expect.any(String)] } },
+    });
+    expect((await tool("check")).code).toBe(1);
+  });
+
+  it("fails the job's gate on a refused call", async () => {
+    await run({});
+    receipt.accept();
+    await fetch(`${proxy.url}/v1/messages`, { method: "POST", body: JSON.stringify({ model: "unpriced" }) });
+    await receipt.finish();
+    expect(saved().problems).toEqual([expect.stringContaining("the proxy refused 1 calls")]);
+    expect((await tool("check")).code).toBe(1);
   });
 
   it("is what both jobs are gated on, after the case itself", () => {

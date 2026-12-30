@@ -197,6 +197,10 @@ export class EvalsReceipt {
     while (this.o.usage().reservedUsd > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     if (this.o.usage().reservedUsd > 0)
       this.problems.push("calls were still in flight at the end: they may cost up to what was reserved for them");
+    // Read now, not when the checks ran: a call that ends late can still pass its reservation.
+    const { refusals, breaches } = this.o.usage();
+    if (refusals.length) this.problems.push(`the proxy refused ${refusals.length} calls: ${refusals[0]}`);
+    if (breaches.length) this.problems.push(`the proxy's estimate was breached: ${breaches[0]}`);
     if (!this.shown) this.problems.push("the experiment's result was never read");
     else if (!this.shown.report.complete) this.problems.push("the experiment is incomplete");
     this.status = this.problems.length ? "incomplete" : "complete";
