@@ -125,6 +125,40 @@ pub fn raise_open_file_limit() {
     }
 }
 
+/// The end of a child, for a thread that waits for it while another may still have to kill the child.
+#[derive(Debug)]
+pub struct ChildEnd {
+    #[cfg(unix)]
+    pid: rustix::process::Pid,
+    #[cfg(windows)]
+    process: std::os::windows::io::OwnedHandle,
+}
+
+impl ChildEnd {
+    pub fn of(child: &std::process::Child) -> std::io::Result<ChildEnd> {
+        Ok(ChildEnd {
+            #[cfg(unix)]
+            pid: rustix::process::Pid::from_child(child),
+            #[cfg(windows)]
+            process: std::os::windows::io::AsHandle::as_handle(child).try_clone_to_owned()?,
+        })
+    }
+
+    /// Returns once the child has ended. How it did is left for its `Child` to say, and until that is asked no
+    /// other process gets the id.
+    pub fn wait(self) {
+        #[cfg(unix)]
+        {
+            use rustix::process::{WaitId, WaitIdOptions, waitid};
+            let ended = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+            // The only other failure is that there is no such child any more.
+            let _ = rustix::io::retry_on_intr(|| waitid(WaitId::Pid(self.pid), ended));
+        }
+        #[cfg(windows)]
+        crate::windows::process::until_ended(std::os::windows::io::AsHandle::as_handle(&self.process));
+    }
+}
+
 /// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
 /// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
 /// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat

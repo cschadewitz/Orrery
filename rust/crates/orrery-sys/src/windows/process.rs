@@ -1,13 +1,13 @@
 //! `uv_kill`.
 
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::os::windows::io::{BorrowedHandle, FromRawHandle, OwnedHandle};
 
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, STILL_ACTIVE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+    GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
     PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 
@@ -95,6 +95,12 @@ pub fn kill(pid: i32, signal: i32) -> Result<(), &'static str> {
         }
         _ => Err("ENOSYS"),
     }
+}
+
+/// Returns once the process of `handle` has ended.
+pub fn until_ended(handle: BorrowedHandle<'_>) {
+    // SAFETY: the handle is open for as long as it is borrowed.
+    unsafe { WaitForSingleObject(raw(&handle), INFINITE) };
 }
 
 /// `uv_os_getppid`.

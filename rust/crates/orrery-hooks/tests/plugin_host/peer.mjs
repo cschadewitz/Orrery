@@ -1,5 +1,7 @@
 // A program that speaks the plugin host's frames: what it does is chosen by each call's method. A test adds
 // methods of its own as the text of a JavaScript object, the second argument.
+import { spawn } from "node:child_process";
+
 const frame = (kind, payload) => {
   const header = Buffer.alloc(5);
   header.writeUInt32BE(payload.length);
@@ -88,7 +90,10 @@ const methods = {
     return "done";
   },
   garble: () => void process.stdout.write("this is no frame at all"),
-  exit: () => process.exit(0),
+  // Once all it said is on its way.
+  exit: () => new Promise(() => process.stdout.write("", () => process.exit(0))),
+  // A child that has the host's own output, and stays: its process id.
+  leave: () => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "inherit", detached: true }).pid,
 };
 
 /** The value the daemon answers with. Its error is thrown as it came, so it goes back the same. */

@@ -1,18 +1,19 @@
-//! The plugin host's process and the two threads that carry its frames.
+//! The plugin host's process, the two threads that carry its frames and the one that waits for its end.
 //!
 //! The threads exist for the calls that a synchronous function of the daemon makes: while one waits,
 //! the daemon's own thread is blocked, so nothing on it could read the answer.
 
 use std::collections::HashMap;
 use std::io::{self, BufReader, BufWriter, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use orrery_base::{Json, Result};
 use orrery_js::json;
+use orrery_sys::process::ChildEnd;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::error::read_error;
@@ -20,6 +21,9 @@ use super::frames;
 
 /// How long the host gets to be gone once its output has ended.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+/// How long the output of a host that is gone may stay open without a word. What it wrote is there at once; the
+/// end does not come while something that a plugin started has the output too.
+const OUTPUT_GRACE: Duration = Duration::from_secs(1);
 /// How many bytes of what the host said may wait for the daemon's thread before no more is read. What a plugin
 /// says past that, a line of the log in a loop for example, waits in the host's own process.
 const MOST_WAITING: usize = 4 * 1024 * 1024;
@@ -54,6 +58,14 @@ struct Shared {
     waiting: usize,
     /// Whether anybody hears what the host says.
     heard: bool,
+    /// How many frames came.
+    frames: u64,
+    /// Whether the reader waits for the next one.
+    reading: bool,
+    /// How the reader ended: at the end of the output, or with what is no frame.
+    read: Option<io::Result<()>>,
+    /// Whether the process is gone.
+    exited: bool,
 }
 
 impl Shared {
@@ -112,6 +124,7 @@ impl HostProcess {
         }
         in_its_own_group(&mut command);
         let mut child = command.spawn()?;
+        let end = ChildEnd::of(&child)?;
         let pipes = child.stdin.take().zip(child.stdout.take());
         let (stdin, stdout) = pipes.ok_or_else(|| io::Error::other("the plugin host has no pipes"))?;
         let child = Arc::new(Mutex::new(child));
@@ -119,6 +132,10 @@ impl HostProcess {
             blocked: Some(HashMap::new()),
             waiting: 0,
             heard: true,
+            frames: 0,
+            reading: false,
+            read: None,
+            exited: false,
         };
         let shared: Watched = Arc::new((Mutex::new(shared), Condvar::new()));
         let (heard, receiver) = unbounded_channel();
@@ -129,11 +146,19 @@ impl HostProcess {
         let reader = Reader {
             child: child.clone(),
             shared: shared.clone(),
-            heard,
+            heard: heard.clone(),
         };
         thread::Builder::new()
             .name("plugin-host-out".to_owned())
             .spawn(move || reader.run(stdout))?;
+        let watcher = Watcher {
+            child: child.clone(),
+            shared: shared.clone(),
+            heard,
+        };
+        thread::Builder::new()
+            .name("plugin-host-end".to_owned())
+            .spawn(move || watcher.run(end))?;
         let hearing = Hearing {
             receiver,
             shared: shared.clone(),
@@ -181,20 +206,32 @@ struct Reader {
 
 impl Reader {
     fn run(self, stdout: ChildStdout) {
-        let failure = self.read_all(&mut BufReader::new(stdout)).err();
-        let exit = self.wait();
-        // Dropping the senders wakes who is blocked.
-        lock(&self.shared.0).blocked.take();
-        let how = match (failure, exit) {
-            (Some(failure), _) => failure.to_string(),
-            (None, Ok(status)) => status.to_string(),
-            (None, Err(error)) => error.to_string(),
-        };
-        let _ = self.heard.send((Heard::Ended(how), 0));
+        let read = self.read_all(&mut BufReader::new(stdout));
+        let (shared, changed) = &*self.shared;
+        let mut shared = lock(shared);
+        shared.read = Some(read);
+        changed.notify_all();
+        // The host closed its output, so it is on its way out, or no longer of use.
+        let (shared, waited) = changed
+            .wait_timeout_while(shared, EXIT_GRACE, |shared| !shared.exited)
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(shared);
+        if waited.timed_out() {
+            let _ = lock(&self.child).kill();
+        }
+    }
+
+    fn next_frame(&self, input: &mut impl io::Read) -> io::Result<Option<(u8, Vec<u8>)>> {
+        lock(&self.shared.0).reading = true;
+        let frame = frames::read_frame(input);
+        let mut shared = lock(&self.shared.0);
+        shared.reading = false;
+        shared.frames += 1;
+        frame
     }
 
     fn read_all(&self, input: &mut impl io::Read) -> io::Result<()> {
-        while let Some((kind, payload)) = frames::read_frame(input)? {
+        while let Some((kind, payload)) = self.next_frame(input)? {
             let heard = match (kind, payload.split_first_chunk()) {
                 (frames::JSON, _) => match self.message(&payload)? {
                     Some(message) => Heard::Message(message),
@@ -208,8 +245,8 @@ impl Reader {
                 .wait_while(shared, |shared| !shared.reads_on())
                 .unwrap_or_else(PoisonError::into_inner);
             shared.waiting += payload.len();
-            drop(shared);
-            if self.heard.send((heard, payload.len())).is_err() {
+            // With the lock, so that nothing comes after the end.
+            if shared.blocked.is_none() || self.heard.send((heard, payload.len())).is_err() {
                 break;
             }
         }
@@ -234,22 +271,40 @@ impl Reader {
         let _ = blocked.send(answer);
         Ok(None)
     }
+}
 
-    /// The host closed its output, so it is on its way out, or no longer of use.
-    fn wait(&self) -> io::Result<ExitStatus> {
-        let deadline = Instant::now() + EXIT_GRACE;
-        loop {
-            // Locked for an instant at a time, so that `kill` gets through.
-            if let Some(status) = lock(&self.child).try_wait()? {
-                return Ok(status);
+/// Says that the host is gone, once it is and what it said has been read.
+struct Watcher {
+    child: Arc<Mutex<Child>>,
+    shared: Watched,
+    heard: UnboundedSender<(Heard, usize)>,
+}
+
+impl Watcher {
+    fn run(self, end: ChildEnd) {
+        end.wait();
+        let (shared, changed) = &*self.shared;
+        let mut shared = lock(shared);
+        shared.exited = true;
+        changed.notify_all();
+        while shared.read.is_none() {
+            let frames = shared.frames;
+            let waited = changed.wait_timeout_while(shared, OUTPUT_GRACE, |shared| shared.read.is_none());
+            let waited = waited.unwrap_or_else(PoisonError::into_inner);
+            shared = waited.0;
+            // A reader that waits for the daemon still has something to hand on.
+            if waited.1.timed_out() && shared.reading && shared.frames == frames {
+                break;
             }
-            if Instant::now() >= deadline {
-                let mut child = lock(&self.child);
-                let _ = child.kill();
-                return child.wait();
-            }
-            thread::sleep(Duration::from_millis(5));
         }
+        let how = match (shared.read.take(), lock(&self.child).wait()) {
+            (Some(Err(failure)), _) => failure.to_string(),
+            (_, Ok(status)) => status.to_string(),
+            (_, Err(error)) => error.to_string(),
+        };
+        // Dropping the senders wakes who is blocked.
+        shared.blocked = None;
+        let _ = self.heard.send((Heard::Ended(how), 0));
     }
 }
 

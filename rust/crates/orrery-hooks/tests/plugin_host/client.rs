@@ -367,6 +367,90 @@ fn a_host_that_does_not_come_up_is_refused() {
     });
 }
 
+/// Ends the child that the peer's `leave` started.
+struct Left(i32);
+
+impl Left {
+    async fn by(host: &PluginHost) -> Left {
+        let pid = host.call("leave", json!({}), None).await.unwrap().unwrap();
+        Left(pid.as_i64().unwrap().try_into().unwrap())
+    }
+}
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        orrery_sys::process::kill(self.0, 9).unwrap();
+    }
+}
+
+/// Cal's review of #2589: the output stays open for as long as anybody has it.
+#[test]
+fn a_child_of_a_plugin_that_has_the_hosts_output_does_not_hold_up_its_close() {
+    local(async {
+        for (mode, longest) in [("plain", 4), ("stubborn", 8)] {
+            let host = PluginHost::start(&program(mode), silent_logger()).await.unwrap();
+            let left = Left::by(&host).await;
+            let started = Instant::now();
+            host.close().await;
+            assert!(host.ended());
+            assert!(
+                started.elapsed() < Duration::from_secs(longest),
+                "{mode}: {:?}",
+                started.elapsed()
+            );
+            drop(left);
+        }
+    });
+}
+
+/// Nor does it keep the end of a host that dies from who waits for an answer.
+#[test]
+fn a_child_of_a_plugin_that_has_the_hosts_output_does_not_hide_its_end() {
+    local(async {
+        for sync in [false, true] {
+            let host = host().await;
+            let _left = Left::by(&host).await;
+            let waiting = host.call("whenCancelled", json!({}), None);
+            let started = Instant::now();
+            let error = if sync {
+                host.call_sync("exit", json!({})).unwrap_err()
+            } else {
+                host.call("exit", json!({}), None).await.unwrap_err()
+            };
+            assert_eq!(error.message(), "the plugin host has ended");
+            assert_eq!(waiting.await.unwrap_err().message(), error.message());
+            assert!(
+                host.ended() && started.elapsed() < Duration::from_secs(4),
+                "{:?}",
+                started.elapsed()
+            );
+        }
+    });
+}
+
+/// What the host said last is still there for a daemon that is slow to take it.
+#[test]
+fn what_a_host_said_before_it_ended_is_all_heard() {
+    local(async {
+        let host = host().await;
+        let _left = Left::by(&host).await;
+        let told = Rc::new(Cell::new(0));
+        host.on_notify("told", {
+            let told = told.clone();
+            Rc::new(move |_| told.set(told.get() + 1))
+        });
+        // Each comes back as a notification of the host's, more of them than wait for the daemon at once.
+        let long = "x".repeat(64 * 1024);
+        for _ in 0..100 {
+            host.notify("say", json!({ "text": long }));
+        }
+        let exit = host.call("exit", json!({}), None);
+        std::thread::sleep(Duration::from_millis(2_500));
+        assert!(exit.await.is_err());
+        assert_eq!(told.get(), 100);
+    });
+}
+
 #[test]
 fn closing_ends_the_host_even_one_that_stays() {
     local(async {
