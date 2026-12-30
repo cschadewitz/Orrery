@@ -716,6 +716,45 @@ async fn keeps_every_grant_when_four_runs_answer_always_at_the_same_moment() {
     .await;
 }
 
+/// Windows keeps the name of a removed directory for as long as anybody has it open, and refuses
+/// to make another there with EPERM. Two answers in a row can meet that.
+#[cfg(windows)]
+#[tokio::test]
+async fn waits_while_windows_still_removes_the_lock_of_the_writer_before() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const SHARE_ALL: u32 = 7;
+    local(async {
+        let dir = Dir::new();
+        let file = permission_policy_path(dir.path());
+        let lock = format!("{file}.lock");
+        std::fs::create_dir(&lock).unwrap();
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_ALL)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(&lock)
+            .unwrap();
+        std::fs::remove_dir(&lock).unwrap();
+        let answer = record(always(
+            &file,
+            "a",
+            "edit",
+            "Edit",
+            &dir.at("src/a.ts"),
+            AlwaysDecision::Allow,
+        ));
+        let closed = async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            drop(open);
+        };
+        tokio::join!(answer, closed);
+        let doc = read_permission_policy_file(&file).await.unwrap();
+        assert_eq!(paths_of(&doc, "a"), ["src/a.ts"]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn reports_a_refusal_instead_of_writing_so_the_caller_can_honour_the_answer_just_once() {
     local(async {

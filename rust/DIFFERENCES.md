@@ -123,6 +123,8 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - On Windows a journal whose last line a crash cut off is mended by the next write. In the TypeScript only an
   ordinary write can do that there. A durable write, and any write to an inbox or an experiment, may not cut the
   file, for it is opened for appending, and fails.
+- On Windows an answer "always" waits while the lock of the one before is still being removed. The TypeScript takes
+  Windows' refusal of that moment for its own, and the rule is not saved.
 - After a Mac has slept, a timer goes on with the time it had left. In the TypeScript the sleep counts, and what
   is overdue comes at once. So a time limit or an idle session's end comes later there. What has expired is told
   by the clock on the wall in both. A run's lease is renewed within a second, or found to have run out.

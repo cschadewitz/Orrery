@@ -130,17 +130,29 @@ pub async fn with_policy_lock<T>(
     }
 }
 
+/// How long Windows may refuse the lock directory before that is taken for an answer. It refuses
+/// with EPERM, not EEXIST, while the directory of the writer before is on its way out: for as long
+/// as anybody, a virus scanner say, still has it open.
+const STILL_GOING: Duration = Duration::from_secs(1);
+
 /// Make the lock directory, waiting for whoever holds it.
 async fn take(file: &str, lock: &str, options: PolicyLockOptions) -> Result<()> {
     let timeout = Duration::from_millis(options.timeout_ms.unwrap_or(10_000));
     let started = tokio::time::Instant::now();
     let mut backoff = 1.0_f64;
+    let mut refused_since = None;
     loop {
         // Private to this user, so a lock this user's writers leave can be judged for recovery.
         match fs::mkdir_mode(lock, 0o700).await {
             Ok(()) => return Ok(()),
-            Err(error) if !error.is("EEXIST") => return Err(error.into()),
-            Err(_) => {}
+            Err(error) if error.is("EEXIST") => refused_since = None,
+            Err(error) if cfg!(windows) && error.is("EPERM") => {
+                let since = *refused_since.get_or_insert_with(tokio::time::Instant::now);
+                if since.elapsed() >= STILL_GOING {
+                    return Err(error.into());
+                }
+            }
+            Err(error) => return Err(error.into()),
         }
         // A lock left by a plain sidecar writer that is provably gone is removed, and the mkdir
         // tried again straight away (#701 follow-up).
