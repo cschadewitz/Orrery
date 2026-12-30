@@ -3,4 +3,7 @@
 use orrery_schema::types::{Again, again};
 
 /// Each schema with its line in the graph, and its type.
-pub static TYPES: &[(&str, u32, Again)] = &[("Receipt", 6, again::<super::workspace_owned_root_worktree::Receipt>)];
+pub static TYPES: &[(&str, u32, Again)] = &[
+    ("Given", 2, again::<indexmap::IndexMap<String, String>>),
+    ("Receipt", 7, again::<super::workspace_owned_root_worktree::Receipt>),
+];

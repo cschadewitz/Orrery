@@ -18,7 +18,7 @@ use orrery_hooks::generated::plugin::PluginRestorationRecord;
 use orrery_js::json::{from_value, to_value};
 use orrery_js::string::compare;
 use orrery_model::generated::config::ORRERY_CONFIG_SCHEMA;
-use orrery_model::{NodeDef, OrreryConfig, WorkflowDefinition};
+use orrery_model::{EVAL_GIVEN_NODE, NodeDef, OrreryConfig, WorkflowDefinition};
 use orrery_protocol::generated::config::{
     ConfigApplyResult, ConfigApplyResultOutcome, ConfigApplyResultValidation, ConfigApplyResultValidationErrors,
     ConfigGenerationStatus, ConfigGenerationStatusState,
@@ -236,7 +236,8 @@ impl ConfigurationGenerations {
             (None, Some(types)) => types(),
             (None, None) => Vec::new(),
         };
-        types.retain(|node_type| node_type.starts_with("custom:"));
+        // One is Orrery's own, and refused in any workflow a person writes (#2472).
+        types.retain(|node_type| node_type.starts_with("custom:") && node_type != EVAL_GIVEN_NODE);
         types.sort_by(|a, b| compare(a, b));
         types
     }

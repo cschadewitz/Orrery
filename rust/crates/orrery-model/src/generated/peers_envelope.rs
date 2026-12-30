@@ -182,21 +182,21 @@ impl PeerEnvelope {
 pub type PeerIdempotencyKey = String;
 
 /// `PeerMessageKindSchema`
-pub static PEER_MESSAGE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2260);
+pub static PEER_MESSAGE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 2265);
 /// `PeerPrioritySchema`
-pub static PEER_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2261);
+pub static PEER_PRIORITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
 /// `PeerIntentSchema`
-pub static PEER_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2262);
+pub static PEER_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2267);
 /// `PeerSenderSchema`
-pub static PEER_SENDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2263);
+pub static PEER_SENDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2268);
 /// `PeerArtifactRefSchema`
-pub static PEER_ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2264);
+pub static PEER_ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
 /// `PeerProvenanceSchema`
-pub static PEER_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2265);
+pub static PEER_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `PeerIdempotencyKeySchema`
-pub static PEER_IDEMPOTENCY_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
+pub static PEER_IDEMPOTENCY_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `PeerEnvelopeSchema`
-pub static PEER_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
+pub static PEER_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2275);
 orrery_schema::parsed!(PeerSender, PEER_SENDER_SCHEMA);
 orrery_schema::parsed!(PeerArtifactRef, PEER_ARTIFACT_REF_SCHEMA);
 orrery_schema::parsed!(PeerProvenance, PEER_PROVENANCE_SCHEMA);

@@ -1,7 +1,8 @@
 {"names":{},"functions":{}}
-{"k":"literal","v":[1]}
 {"k":"string"}
+{"k":"record","key":1,"of":1}
+{"k":"literal","v":[1]}
 {"k":"string","checks":[{"c":"re","format":"regex","p":"^[a-f0-9]{40,64}$","fl":""}]}
-{"k":"optional","of":2,"oi":"optional","oo":1}
-{"k":"optional","of":3,"oi":"optional","oo":1}
-{"k":"object","shape":[["version",1],["runId",2],["repo",2],["commonDir",2],["baseCommit",3],["branch",2],["path",2],["ref",4],["refObject",5]],"strict":1}
+{"k":"optional","of":1,"oi":"optional","oo":1}
+{"k":"optional","of":4,"oi":"optional","oo":1}
+{"k":"object","shape":[["version",3],["runId",1],["repo",1],["commonDir",1],["baseCommit",4],["branch",1],["path",1],["ref",5],["refObject",6]],"strict":1}

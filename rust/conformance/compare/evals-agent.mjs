@@ -40,6 +40,9 @@ const WORK = {
   },
   // What a judge is to answer is in the prompt.
   says: (write, prompt) => (costs(0.25), write(note({ score: 1 }, /judged \w+/.exec(prompt)[0]))),
+  // What the case gave it, as the prompt has it.
+  reads: (write, prompt) =>
+    write(note({ score: 1 }, `good reading by ${name}: ${/<<.*>>/s.exec(prompt)?.[0]}, judged pass`)),
   // Until the scenario lets it go.
   waits: async (write) => {
     await letGo(join(dir, "waits"));

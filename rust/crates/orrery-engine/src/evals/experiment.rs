@@ -17,8 +17,8 @@ use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_admission::launch::{CapturedLaunch, LaunchSelection, Launches};
 use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Result, finish, json};
 use orrery_core::evals::{
-    EvalEventInput, EvalJudgeAsk, EvalJudgeBeforeSend, EvalPatternProgram, EvalValidationContext, eval_prompt_workflow,
-    eval_suite_revision, plan_eval_trials, validate_eval_suite,
+    EvalEventInput, EvalJudgeAsk, EvalJudgeBeforeSend, EvalPatternProgram, EvalValidationContext, eval_case_vars,
+    eval_prompt_workflow, eval_suite_revision, plan_eval_trials, validate_eval_suite,
 };
 use orrery_core::ids::{IdPrefix, new_id};
 use orrery_model::evals::ExperimentState;
@@ -271,7 +271,7 @@ async fn check_starts(
                 .is_some_and(|commits| commits.cases.contains_key(&case.id));
             let checked = launch.validate_start_run(StartRunOptions {
                 actor: Some(actor.clone()),
-                vars: Some(case.vars.clone().into_iter().collect()),
+                vars: Some(eval_case_vars(case)),
                 overrides: variant.overrides.clone(),
                 git_ref: case.git_ref.clone().filter(|git_ref| !git_ref.is_empty() && !looked),
                 ..Default::default()

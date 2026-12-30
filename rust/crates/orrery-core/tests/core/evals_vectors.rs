@@ -8,8 +8,8 @@ use orrery_base::Result;
 use orrery_core::evals::{
     CasePair, EVAL_PATTERNS_ARGUMENT, EvalArtifact, EvalCheckOptions, EvalJudgeArtifact, EvalJudgeMaterial,
     EvalPatternProgram, EvalValidationContext, ExperimentFold, GradableTrial, chance_of_no_difference,
-    describe_eval_comparison, eval_judge_question, eval_prompt_workflow, eval_report, eval_suite_revision,
-    experiment_refusal, grade_with_built_in_checks, parse_eval_suite, pass_rate_difference,
+    describe_eval_comparison, eval_case_vars, eval_given_kind, eval_judge_question, eval_prompt_workflow, eval_report,
+    eval_suite_revision, experiment_refusal, grade_with_built_in_checks, parse_eval_suite, pass_rate_difference,
     pass_rate_difference_interval, pass_rate_interval, plan_eval_trials, read_eval_judge_answer, validate_eval_suite,
 };
 use orrery_core::template::TemplateRegistry;
@@ -137,7 +137,8 @@ fn prompt(input: &Value) -> Result<Value> {
         templates: Some(&templates),
         ..EvalValidationContext::default()
     };
-    let mut answer = json!({ "workflow": id });
+    let vars: Vec<_> = suite.cases.iter().map(eval_case_vars).collect();
+    let mut answer = json!({ "workflow": id, "vars": vars });
     let found = to_value(&validate_eval_suite(&suite, &context)?);
     let fields = answer.as_object_mut().expect("an object");
     fields.extend(found.as_object().expect("an object").clone());
@@ -147,6 +148,14 @@ fn prompt(input: &Value) -> Result<Value> {
 #[test]
 fn finds_in_a_prompts_suite_what_typescript_finds() {
     orrery_vectors::load("core/evals.prompt").check(|case| answered(prompt(&case.input())));
+}
+
+#[test]
+fn a_given_artifact_is_of_the_kind_its_name_says_in_typescript() {
+    orrery_vectors::load("core/evals.given").check(|case| {
+        let name: String = case.input();
+        Answer::Output(json::stringify(&json!(eval_given_kind(&name))))
+    });
 }
 
 const ID: &str = "exp_01ARZ3NDEKTSV4RRFFQ69G5FAV";

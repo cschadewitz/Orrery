@@ -17,7 +17,7 @@ use indexmap::IndexMap;
 use orrery_acp::ask_agent::agent_unavailable;
 use orrery_admission::launch::{Launches, RecordedLaunch};
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, describe_error, json};
-use orrery_core::evals::eval_answers_for;
+use orrery_core::evals::{eval_answers_for, eval_case_vars};
 use orrery_core::events::{RunUsageFold, USAGE_EVENT_TYPES, is_terminal, latest_step_for_node};
 use orrery_js::date;
 use orrery_model::evals::{Cost, ExperimentState};
@@ -284,7 +284,7 @@ impl EvalTrialRuns {
         let mut options = StartRunOptions {
             admission_run_id: Some(run_id.to_owned()),
             actor: Some(self.actor.clone()),
-            vars: Some(case.vars.clone().into_iter().collect()),
+            vars: Some(eval_case_vars(case)),
             overrides: variant.overrides.clone(),
             eval_trial: Some(EvalTrial {
                 experiment_id: experiment_id.clone(),

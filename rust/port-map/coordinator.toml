@@ -527,7 +527,7 @@ rust = ["rust/crates/orrery-mcp/tests/session_toolset.rs"]
 [[test]]
 ts = "packages/integrations/test/mcp-ui-injection-2253.test.ts"
 state = "covered"
-blob = "55a3fc82be4027891a2f97fb8322ec8807a16730"
+blob = "c52651527df45b54429fea44d132ac117aaf9979"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/views_tools.rs", "rust/crates/orrery-ui/tests/views/ui_security_1975.rs"]
 note = "what a model that obeys planted text can bring about: the tests of #1975 plant the same text and propose the same pages; the harness around a model stays TypeScript"
 
@@ -587,3 +587,4 @@ ts = "packages/protocol/test/operator-tools.test.ts"
 state = "ported"
 blob = "5619bbe299ce3a3d8cd8564461ffd9e7487c858a"
 rust = ["rust/crates/orrery-protocol/tests/operator_tools.rs"]
+

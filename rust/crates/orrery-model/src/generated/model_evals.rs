@@ -26,6 +26,8 @@ pub struct EvalLimits {
     pub graders: i64,
     pub concurrency: i64,
     pub trials: i64,
+    pub artifacts: i64,
+    pub artifact_chars: i64,
     pub reason_chars: i64,
     pub attempts: i64,
 }
@@ -38,6 +40,8 @@ pub const EVAL_LIMITS: EvalLimits = EvalLimits {
     graders: 30,
     concurrency: 16,
     trials: 2_000,
+    artifacts: 20,
+    artifact_chars: 200_000,
     reason_chars: 500,
     attempts: 2,
 };
@@ -577,6 +581,10 @@ pub struct EvalCase {
     pub description: Option<String>,
     /// Launch inputs, checked as a launch checks them.
     pub vars: IndexMap<String, Value>,
+    /// Only when a prompt template is tested: artifacts it reads, name to text, as an earlier step would
+    /// have made them. The suite is a plain file, so none may hold a protected value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<IndexMap<String, String>>,
     /// What a good result looks like, for an expression or a judge to read. Any JSON.
     #[serde(
         default,
@@ -600,6 +608,7 @@ impl EvalCase {
             id,
             description: None,
             vars: IndexMap::new(),
+            artifacts: None,
             expected: None,
             graders: Vec::new(),
             answers: IndexMap::new(),
@@ -1347,31 +1356,31 @@ pub static EVAL_VARIANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1580);
 /// `EvalAnswersSchema`
 pub static EVAL_ANSWERS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1581);
 /// `EvalCaseSchema`
-pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1587);
+pub static EVAL_CASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1591);
 /// `EvalSuiteLimitsSchema`
-pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1592);
+pub static EVAL_SUITE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1596);
 /// `EvalSuiteSchema`
-pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1603);
+pub static EVAL_SUITE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1607);
 /// `EvalTrialIdSchema`
-pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1604);
+pub static EVAL_TRIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1608);
 /// `EvalTrialPlanSchema`
-pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1605);
+pub static EVAL_TRIAL_PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1609);
 /// `EvalTrialStatusSchema`
-pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1606);
+pub static EVAL_TRIAL_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1610);
 /// `EvalTrialOutcomeSchema`
-pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1607);
+pub static EVAL_TRIAL_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1611);
 /// `Cost`
-pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1609);
+pub static COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1613);
 /// `EvalUsageSchema`
-pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1612);
+pub static EVAL_USAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1616);
 /// `EvalGradeSchema`
-pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1618);
+pub static EVAL_GRADE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1622);
 /// `EvalPinsSchema`
-pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1625);
+pub static EVAL_PINS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1629);
 /// `Attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1626);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1630);
 /// `EvalEventSchema`
-pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1644);
+pub static EVAL_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1648);
 orrery_schema::parsed!(OutcomeGrader, OUTCOME_GRADER_SCHEMA);
 orrery_schema::parsed!(FieldGrader, FIELD_GRADER_SCHEMA);
 orrery_schema::parsed!(TextList, TEXT_LIST_SCHEMA);
