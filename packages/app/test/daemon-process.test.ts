@@ -110,6 +110,7 @@ it("closed validation captures one uncertain child without retry or timeout esca
   expect(h.children[0]!.signals).toEqual([]);
   expect(h.calls[0]!.env).toMatchObject({
     ORRERY_UPDATE_ATTEMPT: "attempt",
+    ORRERY_STOP_WITH_OWNER: undefined,
     ORRERY_UPDATE_LAUNCH: "one-use",
     ORRERY_MANAGED_UPDATE_CONTROL: undefined,
     ORRERY_MANAGED_UPDATE_ADDON: undefined,
@@ -281,7 +282,7 @@ describe("starting the bundled daemon", () => {
 
     expect(h.calls[0]!.command).toBe("/Applications/Orrery.app/Contents/MacOS/Orrery");
     expect(h.calls[0]!.cwd).toBe("/work");
-    expect(h.calls[0]!.env).toEqual({ PATH: "/bin", ELECTRON_RUN_AS_NODE: "1" });
+    expect(h.calls[0]!.env).toEqual({ PATH: "/bin", ELECTRON_RUN_AS_NODE: "1", ORRERY_STOP_WITH_OWNER: "1" });
   });
 
   it("appends extra arguments after `serve`, which is how a later flag such as --read-only gets there", async () => {
