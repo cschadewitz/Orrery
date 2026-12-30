@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 45772 of 300381 lines.
+# 45028 of 300436 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -139,7 +139,7 @@ packages/cli/src/commands/index.ts
     daemonNamed  247-249
     pingViaDaemon  255-296
     discoveredModels  303-352
-    usesAgent  2245-2249
+    usesAgent  2246-2250
 packages/cli/src/commands/judge.ts  (all 131 lines)
 packages/cli/src/commands/launch-options.ts  (all 48 lines)
 packages/cli/src/commands/leases.ts  (all 67 lines)
@@ -325,8 +325,6 @@ packages/core/src/workflow/graph.ts
     toMermaid  50-63
 packages/core/src/workflow/load.ts
     loadWorkflowFile  33-42
-packages/core/src/workflow/one-off.ts
-    oneOffDefinition  304-310
 packages/daemon/src/auth/audit.ts
     MemoryAuditSink  151-156
 packages/daemon/src/auth/bootstrap.ts
@@ -343,7 +341,6 @@ packages/daemon/src/auth/principal.ts
     availablePresetNames  817-819
 packages/daemon/src/coordinator/answers.ts
     actionAgentArgs  64-66
-packages/daemon/src/coordinator/one-off-start.ts  (all 260 lines)
 packages/daemon/src/delegation/enrollment.ts
     unenrollRemote  1185-1278
     readTokenFile  1281-1288
@@ -755,7 +752,17 @@ packages/protocol/src/mobile.ts
     decodeMobileJson  985-999
     decodeMobilePacket  1054-1060
     MOBILE_RUN_STATUSES  1074
-packages/protocol/src/one-off-card.ts  (all 501 lines)
+packages/protocol/src/one-off-card.ts
+    ONE_OFF_SHELL_WORDS  454-459
+    oneOffLimitWords  462-463
+    ONE_OFF_SPENDING_WORDS  464-465
+    ONE_OFF_HOOKS_WORDS  467-468
+    ONE_OFF_PUBLISHED_WORDS  469
+    oneOffAgentWords  472-473
+    oneOffQuestionWords  475-478
+    oneOffRunWords  479
+    oneOffArrowWords  481-482
+    oneOffGraphTitle  484-485
 packages/protocol/src/one-off-example.ts  (all 158 lines)
 packages/protocol/src/one-off.ts
     CheckOneOffWorkflowResultSchema  34-40
@@ -1038,7 +1045,6 @@ packages/protocol/test/docker-images-flags-1863.test.ts  (all)
 packages/protocol/test/guard-decision-projection.test.ts  (all)
 packages/protocol/test/host-setup-1233.test.ts  (all)
 packages/protocol/test/memory-digest-held-1941.test.ts  (all)
-packages/protocol/test/one-off-card-2445.test.ts  (all)
 packages/protocol/test/run-follower.test.ts  (all)
 packages/protocol/test/server-agents.test.ts  (all)
 packages/protocol/test/server-host.test.ts  (all)
