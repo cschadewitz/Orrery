@@ -125,6 +125,57 @@ it.skipIf(process.platform === "win32")("still locks where every rename of a dir
   }),
 );
 
+it.skipIf(process.platform === "win32").each([
+  ["another contender's token is in it", undefined],
+  ["that is seen only once its own token is there too", "EPERM"],
+])("waits when its new directory was filled first, and %s (#2491)", (_, refusal) =>
+  inFolder(async (dir, lock) => {
+    const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const other = `owner.${process.pid}.other.json`;
+    let released = false;
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (to === lock && !released && !actual.existsSync(join(lock, other))) {
+        actual.chmodSync(lock, 0o700);
+        const holder = { pid: process.pid, host: hostname(), at: Date.now() };
+        actual.writeFileSync(join(lock, other), JSON.stringify(holder));
+        setTimeout(() => {
+          released = true;
+          actual.rmSync(lock, { recursive: true });
+        }, 50);
+      }
+      if (refusal && !released) throw failure(refusal);
+      actual.renameSync(from, to);
+    });
+    const held = await withFileLock(lock, async () => ({ released, names: await readdir(lock) }));
+    expect(held.released).toBe(true);
+    expect(held.names).toHaveLength(1);
+    expect(held.names).not.toContain(other);
+    expect(await readdir(dir)).toEqual([]);
+  }),
+);
+
+it.each([
+  ["two ended processes", (dead: string) => [dead, dead]],
+  ["an ended process and one cut off while it was written", (dead: string) => [dead, ""]],
+])("never clears a lock holding the records of %s, and says how to (#2491)", (_, records) =>
+  inFolder(async (dir, lock) => {
+    const dead = JSON.stringify({ pid: 2 ** 22 + 1, host: hostname(), at: 1 });
+    await mkdir(lock);
+    const names = ["owner.1.a.json", "owner.2.b.json"];
+    for (const [i, record] of records(dead).entries()) await writeFile(join(lock, names[i]!), record);
+    const refused = withFileLock(lock, () => Promise.resolve(), { timeoutMs: 50 });
+    await expect(refused).rejects.toMatchObject({
+      code: "STORE_LOCK_TIMEOUT",
+      message: expect.stringMatching(/holds 2 entries.*Stop every Orrery process.*remove that whole lock directory/),
+    });
+    expect((await readdir(lock)).sort()).toEqual(names);
+    expect(await readdir(dir)).toEqual(["x.lock"]);
+    // What the message asks for is enough.
+    await rm(lock, { recursive: true });
+    expect(await withFileLock(lock, () => Promise.resolve("taken"))).toBe("taken");
+  }),
+);
+
 it("on Windows never publishes part of a lock while the claim stays open (#2491)", () =>
   inFolder(async (dir, lock) => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -151,6 +202,8 @@ it("knows a directory of this protocol from any an older release can make (#2491
       expect(marked((0o777 & ~umask) | inherited, 0, "darwin")).toBe(false);
     }
   expect(marked(0o1500, 0, "linux")).toBe(true);
+  expect(marked(0o600, 1000, "darwin")).toBe(true);
   expect(marked(0o500, 1000, "darwin")).toBe(true);
+  expect(marked(0o700, 1000, "darwin")).toBe(false);
   expect(marked(0o1500, 1000, "win32")).toBe(false);
 });

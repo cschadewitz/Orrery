@@ -76,9 +76,10 @@ during its first start never started again (#2491). Now a lock is seen only with
 - **Linux and macOS** let a rename replace an empty directory, which may be an older release's that
   is about to write its token. So the lock is taken with `mkdir` first, then replaced by the claim.
   That directory is made with a mode no older release's can have: on Linux the sticky bit (`1500`),
-  which a umask never adds; on macOS, which drops that bit, one closed to an owner who is not root
-  (`500`), into which an older release could not write its token. A contender takes such an empty
-  directory over only when no claim beside it belongs to a process that may be alive.
+  which a umask never adds; on macOS, which drops that bit, one that an owner who is not root may not
+  search (`600`), into which an older release could not write its token. (Not one closed to writing:
+  macOS lets no rename replace that.) A contender takes such an empty directory over only when no
+  claim beside it belongs to a process that may be alive.
 
 An empty lock directory **without** that mode, and any on Windows, is still never cleared: a live
 older release may be about to fill it. A contender times out with `STORE_LOCK_TIMEOUT`, whose
@@ -91,12 +92,20 @@ message then says so, and it is left for a person to clear by the steps below. T
 - on Linux and macOS, one ended while taking or releasing a lock on a mounted filesystem that
   refuses to rename directories, or as root on macOS while taking one.
 
+On a mounted filesystem that refuses to rename directories, a lock can also be left with **more than
+one owner token**. Two contenders may there write a token into the same directory; each then looks,
+and one that sees the other's gives way, so only one goes on. A power loss, or both being ended,
+between those steps leaves both tokens. Nothing in them says which one held the lock, so it is never
+cleared, even when both name ended processes: a contender times out with `STORE_LOCK_TIMEOUT`, whose
+message says how many entries it found, and a person clears it by the steps under
+[Recovering a lock by hand](#recovering-a-lock-by-hand).
+
 Taking a lock on Windows never falls back to two steps: while the claim is kept open the contender
 waits, and at its deadline it fails with nothing published.
 
 `packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
 changes and starts again, and contends one lock among this build, an older one and processes that
-are being ended. `.github/workflows/windows-interrupted-start.yml` runs it on Windows. The Windows
+are being ended. `.github/workflows/native-interrupted-start.yml` runs it on Windows and macOS. The Windows
 power-cut test checks that a token left by the interrupted start is cleared, and that an empty
 directory is refused.
 
@@ -163,7 +172,9 @@ stop and leave the lock in place.
    timers and autostart) until you finish.
 2. **Check it is the right lock.** Confirm the directory named in the error
    (`details.path`) is inside the store you intend to recover, and that its owner token
-   names a holder you have accounted for in step 1.
+   names a holder you have accounted for in step 1. If it holds more than one token, read every
+   `owner.*.json` in it (`host` and `pid`) and account for each. If one is empty or cannot be
+   read, its holder is unknown: go on only if step 1 covers every machine that can reach the store.
 3. **Take a consistent backup** of the whole store while every writer is stopped, and
    keep it until the store has run cleanly again.
 4. **Move to one local owner.** Put the store on one host's local disk with a single

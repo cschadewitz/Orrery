@@ -16,7 +16,7 @@ import { livenessDomain, withFileLock } from "../src/file-lock.js";
 const entry = fileURLToPath(new URL("./interrupted-start-child.ts", import.meta.url));
 const preload = new URL("./interrupted-start-preload.mjs", import.meta.url).href;
 /** The mode this build gives a lock it has not filled yet; macOS drops the sticky bit. */
-const UNFILLED = process.platform === "darwin" ? 0o500 : 0o1500;
+const UNFILLED = process.platform === "darwin" ? 0o600 : 0o1500;
 const posix = process.platform !== "win32";
 /** Above every pid a system gives out. */
 const DEAD = 2_147_483_647;
@@ -149,11 +149,16 @@ describe.runIf(posix)("an empty lock directory", () => {
   };
   const takes = (lock: string) => withFileLock(lock, async () => "taken", { timeoutMs: 40 });
 
-  it("left by this build's ended process is taken over, and nothing of it stays", async () => {
-    const { dir, lock } = await lockIn(UNFILLED);
+  // On macOS the builds before this one left 0500, which a rename there cannot replace: it is filled in place.
+  it.each([
+    ["this build's", UNFILLED],
+    ...(process.platform === "darwin" ? [["the preceding build's", 0o500] as const] : []),
+  ] as const)("left by %s ended process is taken over, and nothing of it stays", async (_, mode) => {
+    const { dir, lock } = await lockIn(mode);
     await claimed(dir, holder(DEAD));
     await expect(takes(lock)).resolves.toBe("taken");
     expect(await strays(dir)).toEqual([]);
+    await expect(takes(lock)).resolves.toBe("taken");
   });
 
   it.each([
