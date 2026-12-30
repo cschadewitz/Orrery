@@ -229,7 +229,7 @@ export class EvalsReceipt {
       about: this.o.about,
       problems: this.problems,
       spend: {
-        note: "The proxy's estimate at Opus 5.5's list prices, not the provider's bill. inFlightUsd is reserved for calls with no answer yet.",
+        note: "The proxy's estimate at Opus 5.5's list prices, not the provider's bill. inFlightUsd is reserved for calls with no answer yet. atMostUsd is both, for the calls counted at updatedAt; while status is running, later calls are not in it.",
         estimatedUsd: spentUsd(usage),
         inFlightUsd: usage.reservedUsd,
         atMostUsd: spentUsd(usage) + usage.reservedUsd,

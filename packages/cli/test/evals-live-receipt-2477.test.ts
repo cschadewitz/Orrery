@@ -3,15 +3,19 @@
  * scripted command stands in for `orrery eval` and a local server for the model, so each failure is
  * made on purpose and nothing is spent.
  */
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { evalReport, EvalSuiteSchema, type ExperimentState } from "@orrery/core";
 import { boundedRun, cleanText, collect, EvalsReceipt } from "./evals-live-receipt.js";
 import { listen, liveProxy } from "./live-model-proxy.js";
 
+const TOOL = fileURLToPath(new URL("../../../tools/evals-receipt.mjs", import.meta.url));
+const WORKFLOW = fileURLToPath(new URL("../../../.github/workflows/evals-acceptance.yml", import.meta.url));
 const KEY = "the-key-this-run-holds";
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const EXPERIMENT = "exp_01MB23FRNDJPZDBRJHE4YWY7HF";
@@ -235,6 +239,71 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
     expect(e!.trials).toHaveLength(2);
     upstream.closeAllConnections();
     await call;
+  });
+
+  /** tools/evals-receipt.mjs, as evals-acceptance.yml runs it. */
+  const tool = (mode: string, at = dir) =>
+    boundedRun(process.execPath, [TOOL, mode, at, "Title"], { cwd: root, env: {}, timeoutMs: 20_000 });
+
+  it("passes the job's gate when it is complete and accepted", async () => {
+    await run({});
+    receipt.accept();
+    await receipt.finish();
+    expect(await tool("check")).toMatchObject({ code: 0 });
+    expect((await tool("summary")).out).toContain("Accepted.");
+  });
+
+  it.each([
+    ["the report could not be printed", { page: "process.exitCode = 1;" }],
+    ["the run's output was cut off", { run: "process.stdout.write(result.slice(0, 200));" }],
+  ])("fails the job's gate when every check passed but %s", async (_, script) => {
+    const { shown } = await run(script);
+    // The result was still read whole, so the acceptance case's own checks would pass.
+    expect(shown?.report.complete).toBe(true);
+    receipt.accept();
+    await receipt.finish();
+    const gate = await tool("check");
+    expect(gate.code).toBe(1);
+    expect(gate.err).toContain("status incomplete, accepted false");
+    expect((await tool("summary")).out).toContain("**Not accepted.** The receipt's status is incomplete.");
+  });
+
+  it("fails the job's gate when the receipt is running, missing, unreadable or not accepted", async () => {
+    receipt.accept();
+    expect(await tool("check")).toMatchObject({ code: 1, err: expect.stringContaining("status running") });
+    const { out } = await tool("summary");
+    expect(out).toContain("This is the last snapshot");
+    expect(out).toContain("What the run spent is uncertain");
+    expect(out).not.toMatch(/at most/i);
+
+    const other = join(root, "other");
+    expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining("no receipt") });
+    expect(await tool("summary", other)).toMatchObject({ code: 0, out: expect.stringContaining("is unknown") });
+    mkdirSync(other);
+    for (const [content, says] of [
+      ['{"status":"comp', "cannot be read"],
+      ["null", "cannot be read"],
+      ['{"status":"complete","accepted":false}', "accepted false"],
+      ['{"status":"complete","accepted":"true"}', "accepted true"],
+    ] as const) {
+      writeFileSync(join(other, "evidence.json"), content);
+      expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining(says) });
+      expect(await tool("summary", other)).toMatchObject({ code: 0 });
+    }
+  });
+
+  it("is what both jobs are gated on, after the case itself", () => {
+    const { jobs } = parse(readFileSync(WORKFLOW, "utf8")) as {
+      jobs: Record<string, { steps: { run?: string; if?: string }[] }>;
+    };
+    for (const job of ["stand-in", "live"]) {
+      const step = jobs[job]!.steps.find((s) =>
+        s.run?.includes("vitest run packages/cli/test/evals-live-2477.test.ts"),
+      )!;
+      expect(step.if).toBeUndefined();
+      expect(step.run).toMatch(/^set -euo pipefail\n/);
+      expect(step.run!.trim().split("\n").at(-1)).toBe('node tools/evals-receipt.mjs check "$ORRERY_EVALS_LIVE_OUT"');
+    }
   });
 
   it("cleans a text by itself", () => {

@@ -19,8 +19,8 @@
 # Both keep a receipt and the report as an artifact, however they end (evals-live-receipt.ts): each
 # trial's outcome and grades, what was pinned, and what the proxy counted, calls still in flight
 # included. It is written before the first call and every two seconds, and says `accepted` only when all
-# of it was read and every check passed. No prompt, case, artifact or key is in it. Reasons are a
-# model's words, cut short.
+# of it was read and every check passed. A job is green only on such a receipt. No prompt, case,
+# artifact or key is in it. Reasons are a model's words, cut short.
 #
 # ADAPTER_VERSION is the one memory-live-acceptance.yml pins.
 name: Evals acceptance
@@ -36,6 +36,7 @@ on:
       - packages/agents/src/ask-agent/**
       - packages/cli/src/commands/eval*.ts
       - packages/cli/test/evals-live-*.ts
+      - tools/evals-receipt.mjs
       - packages/cli/test/live-model-proxy.ts
       - packages/cli/test/peers-live-guard-1856.test.ts
       - packages/cli/test/peers-native-stand-in.ts
@@ -104,6 +105,8 @@ jobs:
             if (r.numTotalTests !== 1 || r.numPassedTests !== 1)
               throw new Error(`expected the case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/evals.json"
+          # A case can pass and still leave evidence with a hole in it. That is no acceptance.
+          node tools/evals-receipt.mjs check "$ORRERY_EVALS_LIVE_OUT"
 
       # Also after a failure, a time limit or a cancel: the receipt is there from before the first call.
       - name: Say what the receipt holds
@@ -112,19 +115,7 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/evals-evidence
         run: |
-          {
-            echo "### Evals acceptance (stand-in model)"
-            node -e '
-              const { status, accepted, problems, spend } = require(process.argv[1]);
-              console.log(accepted ? "Accepted." : `**Not accepted.** The evidence is ${status}.`);
-              console.log(`\nAt most $${spend.atMostUsd.toFixed(4)} by the proxy at Opus 5.5 prices, $${spend.inFlightUsd.toFixed(4)} of it for calls with no answer.\n`);
-              for (const p of problems) console.log("- " + p.replace(/[<>`|\[\]]/g, " "));
-            ' "$OUT/evidence.json" 2>/dev/null || echo "**There is no receipt: nothing is known of what this spent.**"
-            echo
-            cat "$OUT/usage.txt" 2>/dev/null || true
-            echo
-            cat "$OUT/report.md" 2>/dev/null || true
-          } >> "$GITHUB_STEP_SUMMARY"
+          node tools/evals-receipt.mjs summary "$OUT" "Evals acceptance (stand-in model)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: The live case refuses to start without its capped proxy
         run: pnpm exec vitest run packages/cli/test/peers-live-guard-1856.test.ts
@@ -209,6 +200,8 @@ jobs:
             if (r.numTotalTests !== 1 || r.numPassedTests !== 1)
               throw new Error(`expected the case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/evals.json"
+          # A case can pass and still leave evidence with a hole in it. That is no acceptance.
+          node tools/evals-receipt.mjs check "$ORRERY_EVALS_LIVE_OUT"
 
       # Also after a failure, a time limit or a cancel: the receipt is there from before the first call.
       - name: Say what the receipt holds
@@ -217,19 +210,7 @@ jobs:
         env:
           OUT: ${{ runner.temp }}/evals-evidence
         run: |
-          {
-            echo "### Evals acceptance (real Claude)"
-            node -e '
-              const { status, accepted, problems, spend } = require(process.argv[1]);
-              console.log(accepted ? "Accepted." : `**Not accepted.** The evidence is ${status}.`);
-              console.log(`\nAt most $${spend.atMostUsd.toFixed(4)} by the proxy at Opus 5.5 prices, $${spend.inFlightUsd.toFixed(4)} of it for calls with no answer.\n`);
-              for (const p of problems) console.log("- " + p.replace(/[<>`|\[\]]/g, " "));
-            ' "$OUT/evidence.json" 2>/dev/null || echo "**There is no receipt: nothing is known of what this spent.**"
-            echo
-            cat "$OUT/usage.txt" 2>/dev/null || true
-            echo
-            cat "$OUT/report.md" 2>/dev/null || true
-          } >> "$GITHUB_STEP_SUMMARY"
+          node tools/evals-receipt.mjs summary "$OUT" "Evals acceptance (real Claude)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the report and its evidence
         if: always()
