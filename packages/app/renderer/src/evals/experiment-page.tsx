@@ -44,6 +44,7 @@ import {
   progressWords,
   refusalWords,
   suiteTitle,
+  namesWorkflows,
   targetWords,
   undecidedCounts,
   type TrialRef,
@@ -414,7 +415,7 @@ function Versions({ result: { experiment, report } }: { result: EvalsExperiments
         className="orrery-evals__table"
         columns={[
           { key: "version", label: "Version" },
-          { key: "runs", label: "Runs" },
+          ...(namesWorkflows(experiment.target) ? [{ key: "runs", label: "Runs" }] : []),
           { key: "passed", label: "Passed", numeric: true },
           { key: "failed", label: "Failed", numeric: true },
           { key: "rate", label: "Pass rate (95% interval)", numeric: true },

@@ -36,6 +36,7 @@ import {
   isScalar,
   isSeq,
   parseDocument,
+  stringify,
   type Document,
   type Node,
   type Pair,
@@ -59,6 +60,7 @@ import {
   EndNodeSchema,
   GateNodeSchema,
   LoopNodeSchema,
+  NodeDefSchema,
   ParallelNodeSchema,
   SetNodeSchema,
   StartNodeSchema,
@@ -72,6 +74,7 @@ import {
   draftGraphKey,
   DraftLayoutSchema,
   ProtocolFault,
+  WORKFLOW_CREATE_SOURCES,
   type ConfigApplyResult,
   type ConfigGetResult,
   type DraftGraphPath,
@@ -996,12 +999,17 @@ export class WorkflowDraftService {
   /* ---------- new workflows (#1373) ---------- */
 
   /**
-   * A draft of a workflow that does not exist yet: blank (start, one agent step, end) or a copy
-   * of a registered workflow under the new id and name. Its base is empty, so it is dirty from
+   * A draft of a workflow that does not exist yet: blank (start, one agent step, end), or a copy
+   * of a registered workflow, a starter or a one-off run's graph (`recorded` reads it, #2446)
+   * under the new id and name. Its base is empty, so it is dirty from
    * the start; publish creates the file with an exclusive create. Refused when the id is taken
    * by a registered workflow, by another never-published draft, or by a file at the target.
    */
-  async create(params: WorkflowDraftCreateParams, caller: DraftCaller): Promise<WorkflowDraftView> {
+  async create(
+    params: WorkflowDraftCreateParams,
+    caller: DraftCaller,
+    recorded?: () => Promise<WorkflowDefinition>,
+  ): Promise<WorkflowDraftView> {
     await caller.write();
     const { workflowId } = params;
     const view = await this.options.readConfig();
@@ -1023,6 +1031,10 @@ export class WorkflowDraftService {
       if (!copied.source || copied.source.created) invalid(`There is no workflow '${from.workflowId}' to copy.`);
       text = copyWorkflow(copied.source.text, workflowId, params.name);
       layout = await this.publishedLayout(copied.source.path, from.workflowId);
+    } else if (from.kind === "run") {
+      if (!recorded) invalid("There is no recorded run to copy here.");
+      text = workflowText(await recorded(), workflowId, params.name);
+      layout = emptyLayout();
     } else {
       text = blankWorkflow(workflowId, params.name, config.agents[0]?.id);
       layout = emptyLayout();
@@ -1100,7 +1112,11 @@ export class WorkflowDraftService {
       });
     }
     await caller.read();
-    return { ...("reason" in target ? { reason: target.reason } : { target }), drafts };
+    return {
+      ...("reason" in target ? { reason: target.reason } : { target }),
+      drafts,
+      sources: [...WORKFLOW_CREATE_SOURCES],
+    };
   }
 
   /* ---------- the draft record ---------- */
@@ -2468,6 +2484,84 @@ export function copyWorkflow(text: string, workflowId: string, name: string): st
   document.set("version", NEW_BASE_VERSION);
   return document.toString();
 }
+
+/**
+ * A recorded definition written out as a new workflow's file (#2446). A record holds every default
+ * filled in; the file leaves out what a load fills in the same way, so it reads as written by hand.
+ * What it loads as is checked against the record, so nothing the run had is lost on the way.
+ */
+export function workflowText(recorded: WorkflowDefinition, workflowId: string, name: string): string {
+  const { id: _id, name: _name, version: _version, start, nodes, edges, ...rest } = recorded;
+  const head = { id: workflowId, name, version: NEW_BASE_VERSION };
+  const text = stringify(
+    {
+      ...head,
+      ...Object.fromEntries(Object.entries(rest).filter(([, value]) => !isDeepStrictEqual(value, {}))),
+      start,
+      nodes: plainNodes(nodes),
+      edges,
+    },
+    { lineWidth: 0, aliasDuplicateObjects: false },
+  );
+  if (!isDeepStrictEqual(jsonOf(parseWorkflow(text)), jsonOf({ ...recorded, ...head })))
+    throw new OrreryError(
+      "INTERNAL",
+      "The recorded graph could not be written as a workflow file without changing it.",
+    );
+  return text;
+}
+
+const jsonOf = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+/** Nodes without the fields a load fills in by itself, nested graphs included. */
+function plainNodes(nodes: Record<string, NodeDef>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, plainNode(node)]));
+}
+
+function plainNode(node: NodeDef): Record<string, unknown> {
+  const nested = <T>(ref: T): T =>
+    ref && typeof ref === "object" && "graph" in ref
+      ? { ...ref, graph: { ...(ref.graph as WorkflowGraph), nodes: plainNodes((ref.graph as WorkflowGraph).nodes) } }
+      : ref;
+  const plain = structuredClone(node) as NodeDef & Record<string, unknown>;
+  if (plain.type === "loop") plain.body = nested(plain.body);
+  if (plain.type === "parallel") {
+    for (const [key, ref] of Object.entries(plain.branches ?? {})) plain.branches![key] = nested(ref);
+    if (plain.forEach?.body) plain.forEach.body = nested(plain.forEach.body);
+  }
+  const whole = jsonOf(NodeDefSchema.parse(plain));
+  const same = () => {
+    const read = NodeDefSchema.safeParse(plain);
+    return read.success && isDeepStrictEqual(jsonOf(read.data), whole);
+  };
+  const trim = (value: Record<string, unknown>) => {
+    for (const [key, was] of Object.entries(value)) {
+      if (!Array.isArray(value)) {
+        delete value[key];
+        if (same()) continue;
+        value[key] = was;
+      }
+      // A nested graph's own nodes were trimmed above.
+      if (key !== "graph" && was && typeof was === "object") trim(was as Record<string, unknown>);
+    }
+  };
+  trim(plain);
+  // Taking a key out and putting it back moved it last; the record's order is the readable one.
+  return inOrderOf(node, plain) as Record<string, unknown>;
+}
+
+/** `value` with each object's keys in the order `like` has them. */
+function inOrderOf(like: unknown, value: unknown): unknown {
+  if (!isRecord(like) || !isRecord(value)) return value;
+  if (Array.isArray(value)) return value.map((item, index) => inOrderOf(like[index], item));
+  return Object.fromEntries(
+    Object.keys(like)
+      .filter((key) => key in value)
+      .map((key) => [key, inOrderOf(like[key], value[key])]),
+  );
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /**
  * The nodes of `workflow` that may run `target` (#1378): `uses` name it - a `subworkflow` step,

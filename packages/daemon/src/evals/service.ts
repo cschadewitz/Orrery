@@ -68,6 +68,7 @@ import { authForbidden } from "../auth/errors.js";
 import type { Principal } from "../auth/principal.js";
 import {
   experimentWorkflows,
+  namesItsWorkflows,
   mayReadExperiment,
   mayRunExperiment,
   suiteWorkflows,
@@ -139,6 +140,13 @@ class Held extends Error {}
 
 const refused = (reason: string, message: string, details: Record<string, unknown> = {}): OrreryError =>
   new OrreryError("EXPERIMENT_INVALID", message, { reason, ...details });
+
+const requireWorkflows = (state: ExperimentState): void => {
+  if (!namesItsWorkflows(state))
+    throw refused("workflows", "the experiment's record does not say which workflows it runs, so nothing more is run", {
+      experimentId: state.experimentId,
+    });
+};
 
 /** The one answer for an experiment that does not exist and for one the caller may not see. */
 const missing = (experimentId: string) =>
@@ -423,6 +431,7 @@ export class EvalsService {
           round: trial.round,
         });
     }
+    requireWorkflows(state);
     caller.requireRun(experimentWorkflows(state));
     busy();
     this.gradeAgain(loaded, [...wanted.keys()], () => caller.requireRun(experimentWorkflows(state)));
@@ -496,11 +505,14 @@ export class EvalsService {
   /** Whether the credential it was started with allows its runs now. */
   private starterMay({ state, actor }: Loaded): boolean {
     const principal = actor && this.host.current(actor);
-    return principal !== undefined && mayRunExperiment(principal, experimentWorkflows(state));
+    return (
+      principal !== undefined && namesItsWorkflows(state) && mayRunExperiment(principal, experimentWorkflows(state))
+    );
   }
 
   /** Why no trial of it may start now. */
   private refusal(loaded: Loaded): EvalHeldReason | undefined {
+    if (!namesItsWorkflows(loaded.state)) return "stopped";
     if (!this.starterMay(loaded)) return "starter-credential";
     return this.host.admissionClosed() ? "maintenance" : undefined;
   }
@@ -703,6 +715,7 @@ export class EvalsService {
       throw refused("exists", "another experiment has this id; look at the plan again", {
         experimentId: params.experimentId,
       });
+    if (!state.ended) requireWorkflows(state);
     caller.requireRun(experimentWorkflows(state));
     if (!state.ended && !this.drivers.has(params.experimentId)) {
       this.open.add(params.experimentId);
@@ -755,8 +768,7 @@ export class EvalsService {
           if (version === undefined) return live;
           return kept.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
         },
-        hasTemplate: (id) => templates.has(id),
-        hasTemplatePack: (pack) => templates.packs().includes(pack),
+        templates,
         hasAgent: (selector) => agents.canResolve(selector),
       });
   }

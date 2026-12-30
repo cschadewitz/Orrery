@@ -34,8 +34,14 @@ export function targetWords(target: EvalTarget): string {
   if ("workflow" in target) {
     return `Tests workflow ${target.workflow}${target.version === undefined ? "" : ` at version ${target.version}`}`;
   }
-  return `Tests prompt ${target.template}`;
+  const { template, agent } = target;
+  const given = typeof agent === "string" ? agent : "role" in agent ? `the ${agent.role} role` : agent.id;
+  return `Tests prompt ${template}, given to ${given}`;
 }
+
+/** Whether the versions run a workflow a person knows. A prompt is run in one Orrery makes for it,
+    under an id that says nothing. */
+export const namesWorkflows = (target: EvalTarget): boolean => "workflow" in target;
 
 /** Whether a suite can be started as it stands. `evals.plan` still checks more than the list does. */
 export const canStart = (view: EvalSuiteView): boolean => view.suite !== undefined && view.problems.length === 0;

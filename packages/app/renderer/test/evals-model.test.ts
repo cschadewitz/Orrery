@@ -146,7 +146,12 @@ describe("a plan", () => {
 
   it("names a workflow with its version, or a prompt", () => {
     expect(targetWords({ workflow: "x", version: "2" })).toBe("Tests workflow x at version 2");
-    expect(targetWords({ template: "sdlc/review", agent: { id: "claude" } })).toBe("Tests prompt sdlc/review");
+    expect(targetWords({ template: "sdlc/review", agent: { id: "claude" } })).toBe(
+      "Tests prompt sdlc/review, given to claude",
+    );
+    expect(targetWords({ template: "sdlc/review", agent: { role: "reviewer" } })).toBe(
+      "Tests prompt sdlc/review, given to the reviewer role",
+    );
   });
 });
 

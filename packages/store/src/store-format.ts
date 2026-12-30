@@ -237,6 +237,9 @@ export async function readStoreFormat(storeDir: string): Promise<StoreFormatMark
   }
 }
 
+/** A marker written but not yet renamed into place: a start ended there changed nothing (#2491). */
+const STAGED_MARKER = /^store-format\.json\.[0-9a-f-]{36}\.tmp$/;
+
 /** Whether the store holds anything an earlier Orrery wrote (marker-less stores only). */
 async function holdsData(storeDir: string): Promise<boolean> {
   let names: string[];
@@ -246,7 +249,10 @@ async function holdsData(storeDir: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
-  return names.some((n) => n === ".workspace-identified" || (!n.startsWith(".") && n !== STORE_FORMAT_BACKUP_DIR));
+  return names.some(
+    (n) =>
+      n === ".workspace-identified" || (!n.startsWith(".") && n !== STORE_FORMAT_BACKUP_DIR && !STAGED_MARKER.test(n)),
+  );
 }
 
 function judge(storeDir: string, marker: StoreFormatMarker, current: string): void {
@@ -265,7 +271,8 @@ function judge(storeDir: string, marker: StoreFormatMarker, current: string): vo
     "NEWER",
     `This store was written by Orrery ${marker.writtenBy} (store format ${marker.epoch}), which is newer than this Orrery can open. Nothing was changed. Install Orrery ${marker.writtenBy} or later` +
       (marker.backup
-        ? `, or restore the backup in ${marker.backup} to use this version (changes made after that backup are not in it).`
+        ? `, or restore the backup in ${marker.backup} to use this version (changes made after that backup are not in it).` +
+          (marker.backup.endsWith(".zip") ? ` ${windowsRestore(marker.backup)}` : "")
         : "."),
     storeDir,
   );
@@ -346,6 +353,9 @@ async function stamp(
     ...(fields.sqliteId ? { sqliteId: fields.sqliteId } : {}),
     ...(fields.convertedFrom ? { convertedFrom: fields.convertedFrom } : {}),
   };
+  // Under the format lock, so a marker still staged was left by an ended process.
+  for (const name of await readdir(storeDir))
+    if (STAGED_MARKER.test(name)) await rm(join(storeDir, name), { force: true });
   const tmp = join(storeDir, `${STORE_FORMAT_FILE}.${randomUUID()}.tmp`);
   await createDurable(tmp, JSON.stringify(value, null, 2) + "\n");
   try {
@@ -486,19 +496,22 @@ const fenceLost = (storeDir: string) =>
 
 const HISTORY = STORE_FORMAT_HISTORY.map((f) => f.epoch);
 
+const EXTRACTION = "extraction does not restore the access rules that keep the store's private records to you.";
+
 /**
- * Restoring a Windows slot archive by hand is not supported: a ZIP round trip keeps the bytes but
- * not the access rules that keep the execution key and private records to this user.
+ * How to go back to a Windows slot archive (store-format-restore.ts, #1797). Never by hand: a ZIP
+ * round trip keeps the bytes but not the access rules that keep the execution key and private
+ * records to this user.
  */
-const NO_WINDOWS_RESTORE =
-  "Do not extract that backup into a store by hand: extraction does not restore the access rules that keep the store's private records to you, and Orrery cannot restore it for you yet.";
+const windowsRestore = (archive: string) =>
+  `To go back to that backup, run \`orrery store restore "${archive}" <new folder>\`. Do not extract that backup by hand: ${EXTRACTION}`;
 
 async function refuseNewerRecord(storeDir: string, marker: StoreFormatMarker | undefined, current: string) {
   const { newer } = await findRecoveryRecord(storeDir, marker?.epoch, current, HISTORY);
   if (newer)
     throw new StoreFormatError(
       "NEWER",
-      `The backup in ${newer.path} records that this store was converted to format ${newer.manifest.to}, which is newer than this Orrery can open. Nothing was changed. Install the Orrery version that converted it. ${NO_WINDOWS_RESTORE}`,
+      `The backup in ${newer.path} records that this store was converted to format ${newer.manifest.to}, which is newer than this Orrery can open. Nothing was changed. Install the Orrery version that converted it. ${windowsRestore(newer.path)}`,
       storeDir,
     );
 }
@@ -550,7 +563,7 @@ async function carryLocked(
     if (records.pending.length > 1)
       throw new StoreFormatError(
         "INTERRUPTED",
-        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. ${NO_WINDOWS_RESTORE}`,
+        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Neither was selected, nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. To look at either backup, choose one yourself and run \`orrery store restore "${join(storeDir, STORE_FORMAT_BACKUP_DIR, "<backup you choose>")}" <new folder>\`: it goes into a separate new folder, and this store stays as it is. Do not extract either backup by hand: ${EXTRACTION}`,
         storeDir,
       );
     const record = records.pending[0];
@@ -559,7 +572,7 @@ async function carryLocked(
       if (record.manifest.to !== current || !(await storeMatchesArchive(storeDir, record.path)))
         throw new StoreFormatError(
           "INTERRUPTED",
-          `A change of this store's format to ${record.manifest.to} was interrupted, and the store has changed since the backup taken for it in ${record.path}. Nothing was changed, and that backup is kept. Open the store with the Orrery version that last wrote it. ${NO_WINDOWS_RESTORE}`,
+          `A change of this store's format to ${record.manifest.to} was interrupted, and the store has changed since the backup taken for it in ${record.path}. Nothing was changed, and that backup is kept. Open the store with the Orrery version that last wrote it. ${windowsRestore(record.path)}`,
           storeDir,
         );
       const now = (options.now ?? (() => new Date()))();

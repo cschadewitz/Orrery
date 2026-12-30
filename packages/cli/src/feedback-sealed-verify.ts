@@ -5,7 +5,7 @@
  *
  * - **Absent** (the default): nothing is asked of the host. Verify runs in a checkout, its evidence
  *   is provisional, and publication holds every push (`verify-provisional`), as before the setting.
- * - **Set**: the host is asked once, with `systemFeedbackVerifyIsolation({ toolchain })`. It is
+ * - **Set**: the host is asked once, with `systemFeedbackVerifyIsolation({ toolchain, scratch })`. It is
  *   available only when that returns what a verify command runs in (Linux, the system's
  *   bubblewrap, every toolchain directory acceptable, a probe that passes). Anything else is
  *   unavailable, with the reason, and the composition gets no `verifyIsolation`: the same as
@@ -25,8 +25,8 @@ import { feedbackToolchainProblem, systemFeedbackVerifyIsolation, type FeedbackV
 /** What this host offers to bind verify inputs, as `orrery triggers status` reports it. */
 export type FeedbackSealedVerify =
   | { state: "absent" }
-  | { state: "unavailable"; toolchain: string[]; reason: string }
-  | { state: "available"; toolchain: string[]; bubblewrap: string; version: string };
+  | { state: "unavailable"; toolchain: string[]; scratch?: string[]; reason: string }
+  | { state: "available"; toolchain: string[]; scratch?: string[]; bubblewrap: string; version: string };
 
 /** The host as the decision sees it. Tests inject one. */
 export interface FeedbackSealedVerifyHost {
@@ -34,14 +34,14 @@ export interface FeedbackSealedVerifyHost {
   bubblewrap(): string | undefined;
   toolchainProblem(path: string): Promise<string | undefined>;
   /** `systemFeedbackVerifyIsolation`: the only source of an available answer. */
-  offer(toolchain: readonly string[]): Promise<FeedbackVerifyIsolation | undefined>;
+  offer(toolchain: readonly string[], scratch: readonly string[]): Promise<FeedbackVerifyIsolation | undefined>;
 }
 
 export const SYSTEM_SEALED_VERIFY_HOST: FeedbackSealedVerifyHost = {
   platform: process.platform,
   bubblewrap: () => systemBubblewrap(),
   toolchainProblem: (path) => feedbackToolchainProblem(path),
-  offer: (toolchain) => systemFeedbackVerifyIsolation({ toolchain }),
+  offer: (toolchain, scratch) => systemFeedbackVerifyIsolation({ toolchain, scratch }),
 };
 
 /**
@@ -55,7 +55,9 @@ export async function feedbackSealedVerify(
   const setting = settings?.verifyIsolation;
   if (!setting) return { status: { state: "absent" } };
   const toolchain = [...setting.toolchain];
-  const unavailable = (reason: string) => ({ status: { state: "unavailable" as const, toolchain, reason } });
+  const scratch = [...(setting.scratch ?? [])];
+  const named = { toolchain, ...(scratch.length ? { scratch } : {}) };
+  const unavailable = (reason: string) => ({ status: { state: "unavailable" as const, ...named, reason } });
   let isolation: FeedbackVerifyIsolation | undefined;
   try {
     if (host.platform !== "linux") return unavailable(`this host is not Linux (${host.platform})`);
@@ -65,7 +67,7 @@ export async function feedbackSealedVerify(
       const problem = await host.toolchainProblem(dir);
       if (problem) return unavailable(`the toolchain is refused: ${problem}`);
     }
-    isolation = await host.offer(toolchain);
+    isolation = await host.offer(toolchain, scratch);
   } catch (error) {
     return unavailable(`the host could not be asked: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -74,7 +76,7 @@ export async function feedbackSealedVerify(
       "bubblewrap's probe did not show the isolation a verify command needs (no namespace could be made, or its mounts or network were not exactly a verify command's)",
     );
   return {
-    status: { state: "available", toolchain, bubblewrap: isolation.bubblewrap, version: isolation.version },
+    status: { state: "available", ...named, bubblewrap: isolation.bubblewrap, version: isolation.version },
     isolation,
   };
 }
@@ -83,6 +85,8 @@ export async function feedbackSealedVerify(
 export function sealedVerifyLines(status: FeedbackSealedVerify): string[] {
   const toolchain = (dirs: readonly string[]) =>
     `  toolchain:     ${dirs.length ? dirs.join(", ") : "none beyond the system's"} (named, not digested)`;
+  const scratch = (dirs: readonly string[] | undefined) =>
+    dirs?.length ? [`  scratch:       ${dirs.join(", ")} (empty and writable for each verify command)`] : [];
   switch (status.state) {
     case "absent":
       return [
@@ -92,12 +96,14 @@ export function sealedVerifyLines(status: FeedbackSealedVerify): string[] {
       return [
         `sealed verify: set, unavailable on this host: ${status.reason}`,
         toolchain(status.toolchain),
+        ...scratch(status.scratch),
         "  verify evidence stays provisional and every push is held (verify-provisional)",
       ];
     case "available":
       return [
         `sealed verify: available on this host: ${status.version} (${status.bubblewrap})`,
         toolchain(status.toolchain),
+        ...scratch(status.scratch),
         "  a daemon started with this configuration binds verify inputs: no network, prepare included. It approves no publication; experimental, not a certified guard",
       ];
   }

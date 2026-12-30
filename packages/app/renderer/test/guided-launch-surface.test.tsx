@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GuidedLaunchController } from "../src/guided-launch/controller.js";
+import { LaunchPortFailure } from "../src/guided-launch/contracts.js";
 import { GuidedLaunch } from "../src/guided-launch/guided-launch.js";
 import { useEscapeClosesTopLayer } from "../src/layers-context.js";
 import { harness } from "./harness.js";
@@ -42,6 +43,29 @@ afterEach(() => {
 const press = (key: string) => fireEvent.keyDown(document.activeElement ?? window, { key, code: key });
 
 describe("guided launch workspace", () => {
+  it("offers to abandon the earlier start that held the launch back, then hands focus to Launch (#2595)", async () => {
+    const { retain: _retain, submit: _submit, ...rest } = launchPorts();
+    const ports = {
+      ...rest,
+      launch: vi.fn().mockRejectedValue(
+        new LaunchPortFailure("not-sent", undefined, {
+          message: "An earlier start is still held.",
+          held: { id: "start-1", kind: "start" },
+        }),
+      ),
+      abandonHeld: vi.fn().mockResolvedValue(true),
+    };
+    const { controller } = mount(launchContext(), ports as never);
+    await act(() => controller.preview());
+    fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+    const abandon = await screen.findByRole("button", { name: "Abandon earlier start" });
+    expect(screen.getByText("An earlier start is still held. Your draft is retained.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Recover original launch" })).toBeNull();
+    abandon.focus();
+    fireEvent.click(abandon);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abandon earlier start" })).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Launch" }));
+  });
   it("maps authorized Request choices to roles, singular model and supported override fields", async () => {
     const h = harness();
     teardown.push(h.dispose);

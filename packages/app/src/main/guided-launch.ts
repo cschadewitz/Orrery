@@ -8,6 +8,7 @@ import {
   type IntentScope,
 } from "./admission-intents.js";
 import { parseGuidedReview } from "./guided-intent-contract.js";
+import { notSent } from "./launch-not-sent.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface GuidedIntentConnection {
@@ -21,8 +22,9 @@ export interface GuidedIntentConnection {
   send(record: IntentRecord): Promise<LaunchResponse>;
   /**
    * Whether the daemon confirms, now, that a retained launch's work has ended (#1019): its admission resolved to an
-   * accepted run and that run is in a terminal state. Anything it cannot prove is `false`. It only reads: it never
-   * sends, retries or reconciles the launch.
+   * accepted run and that run is in a terminal state. Anything it cannot prove is `false`. It never sends, retries or
+   * reconciles the launch. A palette start (#2595) recorded no operation, so its key is fenced instead: one that
+   * admitted nothing can then never admit a run, and is ended too.
    */
   settled(record: IntentRecord): Promise<boolean>;
   recover(record: IntentRecord, action: "inspect" | "reconcile"): Promise<LaunchResponse>;
@@ -81,27 +83,7 @@ export class GuidedLaunchController {
     generation: number,
     review: LaunchReview,
   ): Promise<{ intent: RetainedLaunch; response: LaunchResponse }> {
-    const connection = await this.connect();
-    connection.assertCurrent();
-    if (!sameTarget(review.target, connection.target))
-      throw new Error("The reviewed target changed. Review the original target before submitting.");
-    await connection.verifyReview(review);
-    connection.assertCurrent();
-    // The journal calls await, so an abandon can be confirmed meanwhile. It bumps the generation
-    // before its own journal write, so this fence (in the journal's queue, then again here,
-    // before `pending` is set) stops this submit from sending an intent being abandoned, or
-    // from retaining a new one in its place. The abandon in turn refuses once `pending` is set.
-    // The connection is checked there too: nothing is written for one that changed meanwhile.
-    // The only generation movement allowed is this attempt's own release (#1019).
-    let expected = generation;
-    const fence = () => {
-      if (expected !== this.generation) throw new Error("The retained intent changed while review was pending.");
-      connection.assertCurrent();
-    };
-    fence();
-    if (await this.releaseSettled(connection, review, fence)) expected += 1;
-    fence();
-    const record = await this.journal.retainGuided(connection.scope, review, fence);
+    const { connection, record, fence } = await this.retain(generation, review);
     fence();
     const existing = this.pending.get(record.id);
     if (existing) return existing;
@@ -111,6 +93,40 @@ export class GuidedLaunchController {
       return await work;
     } finally {
       if (this.pending.get(record.id) === work) this.pending.delete(record.id);
+    }
+  }
+  /**
+   * Everything before the send. A refusal here is certain to have retained and sent nothing, and says so (#2595);
+   * a storage refusal says it itself, because only it knows whether the journal could be read.
+   */
+  private async retain(
+    generation: number,
+    review: LaunchReview,
+  ): Promise<{ connection: GuidedIntentConnection; record: IntentRecord; fence: () => void }> {
+    try {
+      const connection = await this.connect();
+      connection.assertCurrent();
+      if (!sameTarget(review.target, connection.target))
+        throw new Error("The reviewed target changed. Review the original target before submitting.");
+      await connection.verifyReview(review);
+      connection.assertCurrent();
+      // The journal calls await, so an abandon can be confirmed meanwhile. It bumps the generation
+      // before its own journal write, so this fence (in the journal's queue, then again here,
+      // before `pending` is set) stops this submit from sending an intent being abandoned, or
+      // from retaining a new one in its place. The abandon in turn refuses once `pending` is set.
+      // The connection is checked there too: nothing is written for one that changed meanwhile.
+      // The only generation movement allowed is this attempt's own release (#1019).
+      let expected = generation;
+      const fence = () => {
+        if (expected !== this.generation) throw new Error("The retained intent changed while review was pending.");
+        connection.assertCurrent();
+      };
+      fence();
+      if (await this.releaseSettled(connection, review, fence)) expected += 1;
+      fence();
+      return { connection, record: await this.journal.retainGuided(connection.scope, review, fence), fence };
+    } catch (error) {
+      throw isProtectedStorageRefusal(error) ? error : notSent(error);
     }
   }
   private async send(
@@ -139,11 +155,12 @@ export class GuidedLaunchController {
     review: LaunchReview,
     fence: () => void,
   ): Promise<boolean> {
-    const held = await this.journal.heldOtherGuided(connection.scope, review);
+    const held = await this.journal.heldOther(connection.scope, review);
     fence();
     if (
       !held ||
       this.pending.has(held.id) ||
+      this.journal.starting.has(held.id) ||
       this.recovering.has(held.id) ||
       this.settling.has(held.id) ||
       this.abandoning.has(held.id)
@@ -158,11 +175,16 @@ export class GuidedLaunchController {
       // Checked in the journal's queue too, and again just before the history and journal are written.
       const current = () => {
         fence();
-        if (generation !== this.generation || this.pending.has(held.id) || this.recovering.has(held.id))
+        if (
+          generation !== this.generation ||
+          this.pending.has(held.id) ||
+          this.journal.starting.has(held.id) ||
+          this.recovering.has(held.id)
+        )
           throw new Error("The retained intent changed while review was pending.");
       };
       current();
-      await this.journal.settleGuided(connection.scope, held, current);
+      await this.journal.settle(connection.scope, held, current);
       this.generation += 1;
       return true;
     } finally {

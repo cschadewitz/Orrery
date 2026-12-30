@@ -87,7 +87,9 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474). Landed after 2.200 |
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474). Landed after 2.200 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
+| 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
 | 2.183 | the optional `reads` on `hello`'s params: the protocol whose replies the client can parse, its build's own version. `protocol` stays the oldest daemon it works with, so it could not say this, and the `container` kind of `hello.deployment` (2.160) reached no client. It decides only what the answer may carry, never compatibility; an older daemon ignores it (#2380). 2.172–2.178 and 2.180–2.182 are assigned to other work: ask `hello.methods` for what they add |
+| 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
@@ -2725,8 +2727,10 @@ workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { work
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
 workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
-workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts;
+                                                                        sources? } // 2.30, sources 2.182
                         // 2.31: from may be { kind: "starter"; starterId; text; templates }
+                        // 2.182: from may be { kind: "run"; runId }
 workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
                         → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
 workflowDrafts.renameWorkflow { workflowId; newId; reviewToken?; validateOnly? }
@@ -2780,6 +2784,15 @@ it is written or kept, and the bytes concerned, so a template that appears or ch
 review makes publish ask for a new review. The draft, its templates and history included, is
 refused at create or edit when it would serialize past the bound the daemon reads drafts back
 within.
+
+**Saving a one-off run (protocol 2.182, #2446).** `from` may also be `{ kind: "run", runId }`: the
+graph a one-off run (`RunSummaryView.oneOff`) recorded when it started, as an ordinary draft under
+the new id and name, at version `0` and with no layout. Defaults the record filled in are left out
+of the file, which is checked to load as the same graph. The run is not changed. The caller also
+needs `runs.read` on that run, checked again just before the draft is written; a run they may not
+read is `RUN_NOT_FOUND`. A run that is not one-off, one below a one-off included, is
+`CONFIG_INVALID`. A daemon that takes this source lists `run` in `listNew`'s `sources`; one that
+sends no `sources` does not take it. The coordinator's `create_workflow_draft` tool does not either.
 
 **Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
 a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it
@@ -3088,6 +3101,11 @@ included). It is the only way a binding becomes values.
   64 KiB a binding, 256 KiB a result. Rows left out are said: `truncated: true`, and `total`
   is how many matched. A time window (`createdWithin: "P1D"`) is resolved against the
   daemon's clock, once a call (`asOf`).
+- **`rows.subject`** (2.188, optional) is the one object every row belongs to, as
+  `{ idKind, id }`: the run of `run.steps`, the workflow of `workflow.nodes`. A run also carries
+  `workflowId`, the workflow it ran: node ids are unique only within one, so a client joins steps
+  to nodes only where the two match. The daemon reads each id from the method's own result, never from the spec. No spec can name it, and a client that does
+  not know its `idKind` ignores it.
 - **`refreshOn`** names the notifications after which a client should ask again. There is no
   push of data and no cache between calls.
 - **Rate limit**: 60 calls a minute a principal. Past it the error is `UI_RATE_LIMITED` with
@@ -3108,7 +3126,8 @@ is an ordinary run, left out of the run lists (2.173).
 
 **Seeing.** A caller sees a suite or an experiment when its scope has every workflow it runs, and,
 with run scope `owned`, only an experiment it started. One it may not see answers as one that does
-not exist. `evals.suites.list` pages by file and gives each suite its problems; a file that is no
+not exist. A suite that tests a prompt template by itself (#2472) has no workflow a scope could name, so
+it takes a scope of every workflow. `evals.suites.list` pages by file and gives each suite its problems; a file that is no
 suite, and a damaged experiment, are named only to a caller who may see everything.
 `evals.experiments.list` pages from the newest, and a page can be short and still have a
 `nextCursor`. `evals.experiments.get` answers the report, whose comparisons carry `text`: show those

@@ -23,6 +23,7 @@ import { PermissionCard } from "./permission-card.js";
 import { QuestionCard } from "./question-card.js";
 import { elicitationOf } from "@orrery/protocol";
 import type { AttentionFeed } from "./use-attention.js";
+import { AnsweredRunRow } from "./answered-runs.js";
 import { useControls, type Controls } from "./use-controls.js";
 
 interface InlineAsks {
@@ -34,7 +35,11 @@ const InlineAsksContext = createContext<InlineAsks | undefined>(undefined);
 
 /** Wraps the surfaces that may render a card inline. `App.tsx` holds the feed it is given. */
 export function InlineAsksProvider({ feed, children }: { feed: AttentionFeed; children: ReactNode }): JSX.Element {
-  const controls = useControls({ onAnswered: feed.answered, withAnswer: feed.revisions?.withAnswer });
+  const controls = useControls({
+    onAnswered: feed.answered,
+    onAnsweredWaiting: feed.onAnsweredWaiting,
+    withAnswer: feed.revisions?.withAnswer,
+  });
   const value = useMemo(() => ({ feed, controls }), [feed, controls]);
   return <InlineAsksContext.Provider value={value}>{children}</InlineAsksContext.Provider>;
 }
@@ -64,7 +69,8 @@ export function StepAsks({ runId, stepRunId }: StepAsksProps): JSX.Element | nul
   }, [refresh, runId, revisions?.scope]);
   const corrections =
     revisions?.items.filter((entry) => entry.summary.target.runId === runId && entry.stepRunId === stepRunId) ?? [];
-  if (!inline || (asks.length === 0 && corrections.length === 0 && !revisions?.answerNotice)) return null;
+  const answered = inline?.feed.answeredWaiting?.find((run) => run.runId === runId && run.stepRunId === stepRunId);
+  if (!inline || (asks.length === 0 && corrections.length === 0 && !answered && !revisions?.answerNotice)) return null;
 
   const { controls } = inline;
   const cannotWrite = writability.can ? undefined : writability.reason;
@@ -75,6 +81,19 @@ export function StepAsks({ runId, stepRunId }: StepAsksProps): JSX.Element | nul
           <Text style="caption">{revisions.answerNotice}</Text>
           <Button onClick={() => revisions.checkPendingAnswer?.()}>Check pending answer</Button>
         </div>
+      )}
+      {answered && (
+        <AnsweredRunRow
+          run={answered}
+          pending={controls.pending.has(runId)}
+          cannotWrite={cannotWrite}
+          outcome={
+            controls.report?.failed && [runId, answered.requestId].includes(controls.report.subject)
+              ? controls.report.message
+              : undefined
+          }
+          onResume={() => controls.resume(runId)}
+        />
       )}
       {asks.map((input) => {
         /* `focused` is deliberately false here. The card's number keys belong to the card

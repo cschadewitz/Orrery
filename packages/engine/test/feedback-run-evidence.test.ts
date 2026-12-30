@@ -226,6 +226,37 @@ describe("feedbackRunEvidence", () => {
         ).toBe("verify-failed");
     });
 
+    it("reads scratch directories only as the verify step and every receipt name them alike (#453)", () => {
+      const both = (stepInputs: Record<string, unknown>, receiptInputs: Record<string, unknown>) =>
+        read(
+          [report(), boundReceipt({ inputs: receiptInputs }), boundCandidate()],
+          [
+            step({
+              id: "step_v",
+              result: { artifactIds: ["art_v"], data: { assurance: "input-bound", inputs: stepInputs, tree } },
+            }),
+            candidateStep,
+          ],
+        );
+      const scratch = { ...inputs, scratch: ["coverage"] };
+      expect(both(scratch, scratch)?.inputsBound).toBe(true);
+      const unsupported: [Record<string, unknown>, Record<string, unknown>][] = [
+        [inputs, scratch],
+        [scratch, inputs],
+        [scratch, { ...inputs, scratch: ["coverage", "dist"] }],
+        // Shapes this reader does not know, even when both agree: as one older than `scratch` reads it.
+        ...[
+          { ...inputs, scratch: [] },
+          { ...inputs, scratch: "coverage" },
+          { ...inputs, writable: ["coverage"] },
+        ].map((shape): [Record<string, unknown>, Record<string, unknown>] => [shape, shape]),
+      ];
+      for (const [stepInputs, receiptInputs] of unsupported)
+        expect(both(stepInputs, receiptInputs)?.inputsBound, JSON.stringify([stepInputs, receiptInputs])).not.toBe(
+          true,
+        );
+    });
+
     it("is not bound when anything but that path says so", () => {
       const cases: [RunArtifact[], Step[]?][] = [
         // No steps to name the producer.

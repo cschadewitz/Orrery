@@ -1208,6 +1208,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. Landed after 2.200, so a daemon at 2.200 may not have it either.
+ * An addition.
+ */
+/**
  * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
  * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
  * what a file is (its name, media type, size and the hash of the version it would be sent as), or
@@ -1229,6 +1238,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
  * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
  * a daemon at 2.200 does not by that alone have them. An addition.
+ */
+/**
+ * 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+ * makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+ * `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+ * that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+ * coordinator's `create_workflow_draft` does not take a run. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 

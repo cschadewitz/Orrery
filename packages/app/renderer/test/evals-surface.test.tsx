@@ -316,6 +316,19 @@ describe("starting one", () => {
     expect(announced()).toContain("Started 12 trials of Refund answers.");
   });
 
+  it("names a prompt and its agent, and no workflow Orrery made to run it", async () => {
+    const target = { template: "support/answer", agent: { role: "writer" } };
+    const made = { id: "orrery.prompt.0123456789abcdef", version: "1", revision: digest(9) };
+    const plan = planView({ target });
+    mount({ deepLink: evalsUrl(SUITE_ID) });
+    store.plan = { ...plan, variants: plan.variants.map((variant) => ({ ...variant, workflow: made })) };
+    const region = await review();
+    await within(region).findByRole("button", { name: /^Start 12\strials$/ });
+    expect(text(region)).toContain("Tests prompt support/answer, given to the writer role");
+    expect(text(region)).not.toContain(made.id);
+    expect(within(region).queryByRole("columnheader", { name: "Runs" })).toBeNull();
+  });
+
   it("starts nothing when the suite changed, says so, and asks again with the new plan", async () => {
     mount({ deepLink: evalsUrl(SUITE_ID) });
     const region = await review();

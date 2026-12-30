@@ -570,6 +570,7 @@ export function App(): JSX.Element {
                 workflowId={route.workflowId}
                 runId={route.runId}
                 {...(route.edit ? { edit: true } : {})}
+                select={route}
                 connection={connection.state}
                 onHeader={onWorkflowHeader}
                 onOpen={navigate}

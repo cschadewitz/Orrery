@@ -18,6 +18,7 @@ function slowFs(
     batches: [] as number[],
     inFlight: 0,
     readFile: () => Promise.reject(new Error("unused")),
+    readFileBytes: () => Promise.reject(new Error("unused")),
     writeFile: () => Promise.reject(new Error("unused")),
     exists: () => Promise.reject(new Error("unused")),
     mkdirp: () => Promise.reject(new Error("unused")),

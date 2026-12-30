@@ -22,6 +22,7 @@ import {
   refusalIssues,
   refusalWords,
   suiteTitle,
+  namesWorkflows,
   targetWords,
   trialsWords,
 } from "./evals-model.js";
@@ -151,7 +152,7 @@ function PlanBody({ plan, notice }: { plan: EvalsPlanResult; notice: string | un
         className="orrery-evals__table"
         columns={[
           { key: "version", label: "Version" },
-          { key: "runs", label: "Runs" },
+          ...(namesWorkflows(plan.target) ? [{ key: "runs", label: "Runs" }] : []),
           { key: "about", label: "About" },
         ]}
         rows={plan.variants.map((variant) => ({

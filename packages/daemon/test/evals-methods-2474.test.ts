@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { AgentRegistry } from "@orrery/agents";
 import {
+  newId,
   parseEvalSuite,
   parseOrreryConfig,
+  parsePromptTemplate,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
@@ -51,7 +53,7 @@ import {
   orchestratorResolver,
   OwnershipStore,
 } from "../src/auth/index.js";
-import { evalsCaller } from "../src/evals/access.js";
+import { evalsCaller, mayReadExperiment, mayRunExperiment } from "../src/evals/access.js";
 
 type Answer = {
   ok: boolean;
@@ -85,6 +87,16 @@ edges:
   - { from: start, to: build }
   - { from: build, to: done }
 `);
+
+const TEMPLATE = parsePromptTemplate("---\nid: ask\nproduces: note\n---\nAnswer this: {{ vars.question }}");
+const promptSuite = (vars = "{ question: Why? }") => `
+id: prompt
+target: { template: ask, agent: { role: builder } }
+cases: [{ id: a, vars: ${vars} }]
+repeats: 1
+workspace: shared
+graders: [{ id: good, type: text, artifact: note, contains: good }]
+`;
 
 const QUICK: PlaybookInput = { kinds: { note: [{ body: "good note" }] } };
 const SLOW: PlaybookInput = { kinds: { note: [{ body: "good note", delayMs: 60_000 }] } };
@@ -158,14 +170,14 @@ async function setup(options: Options = {}) {
     stores,
     agents: AgentRegistry.fromConfig(cfg),
     workflows: workflows.reduce((all, one) => all.register(one), new WorkflowRegistry()),
-    templates: new TemplateRegistry(),
+    templates: new TemplateRegistry().register(TEMPLATE),
     logger: silentLogger,
     workspaceProvider: new LocalWorkspaceProvider(join(dir, "repo")),
   });
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
-    loadAssets: async () => ({ workflows, templates: [] }),
+    loadAssets: async () => ({ workflows, templates: [TEMPLATE] }),
     admission: {
       validateStartRun: (opts, material) => orchestrator.validateStartRun(opts, material),
       startRun: (opts, material) => orchestrator.startRun(opts, material),
@@ -214,8 +226,9 @@ async function setup(options: Options = {}) {
       ? { mode: "loopback-unauthenticated" }
       : { mode: "token", credentials, ownership, resolver: orchestratorResolver(orchestrator), audit },
   });
+  const stopEvals = async () => void (await daemon.stopEvals?.());
   const close = async () => {
-    await daemon.stopEvals?.();
+    await stopEvals();
     runtime?.close();
     await daemon.close();
   };
@@ -256,6 +269,7 @@ async function setup(options: Options = {}) {
     ownership,
     orchestrator,
     generations,
+    stopEvals,
     close,
     write: (name: string, text: string) => writeFile(join(at, "evals", name), text),
     /** The reads and the plan, as the schema the wire promises parses them. */
@@ -608,6 +622,66 @@ describe("who sees what", () => {
   });
 });
 
+describe("a suite that tests a prompt template", () => {
+  it("runs for a person who may run every workflow", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("prompt.yaml", promptSuite());
+    expect((await w.plan(token, "prompt")).target).toEqual({ template: "ask", agent: { role: "builder" } });
+    const { experimentId } = await w.start(token, "prompt");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 1 });
+    // A value the template reads and no case gives is a problem in the list, before anybody plans it.
+    await w.write("prompt.yaml", promptSuite("{}"));
+    const listed = EvalsSuitesListResultSchema.parse((await w.call(token, "evals.suites.list")).result);
+    expect(JSON.stringify(listed.suites[0])).toContain("question");
+  });
+
+  it("is hidden from a credential for some workflows, and does nothing for it", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("prompt.yaml", promptSuite());
+    const params = await shown(w.call, token, "prompt");
+    const { experimentId } = await w.start(token, "prompt");
+    await ended(w, token, experimentId);
+    const made = Object.values((await w.journal.state(experimentId))!.pins.workflows).map(({ id }) => id);
+    expect(made).toHaveLength(1);
+    // Naming the workflow Orrery made for it gives no more, and neither does being the same person.
+    for (const workflows of [["writes"], made])
+      for (const principal of ["other", "laptop"]) {
+        const some = await w.credentials.issue({
+          principal,
+          permissions: ["runs.read", "runs.start", "runs.control"],
+          scope: { workflows, runs: "all" },
+        });
+        const ask = (method: string, p: object = {}) => w.call(some.token, method, p);
+        expect((await ask("evals.suites.list")).result).toMatchObject({ suites: [] });
+        expect((await ask("evals.experiments.list")).result).toMatchObject({ experiments: [] });
+        for (const [method, p] of [
+          ["evals.experiments.get", { experimentId }],
+          ["evals.trials.list", { experimentId }],
+          ["evals.plan", { suiteId: "prompt" }],
+          ["evals.start", { ...params, experimentId: `${params.experimentId.slice(0, -1)}0` }],
+          ["evals.cancel", { experimentId }],
+          ["evals.regrade", { experimentId, trials: [{ trialId: "a.baseline.1", round: 1 }] }],
+        ] as const)
+          expect((await ask(method, p)).ok, method).toBe(false);
+      }
+    expect(await w.journal.list()).toEqual([experimentId]);
+    expect((await w.journal.state(experimentId))!.trials[0]!.round).toBe(1);
+    expect(await w.orchestrator.listRuns()).toHaveLength(1);
+  });
+
+  it("allows nobody anything by an empty list of workflows", () => {
+    const some = { ...LOCAL_PRINCIPAL, scope: { workflows: ["writes"], runs: "all" as const } };
+    for (const none of [[], undefined]) {
+      expect(mayReadExperiment(some, none, undefined)).toBe(false);
+      expect(mayRunExperiment(some, none)).toBe(false);
+      expect(mayRunExperiment(LOCAL_PRINCIPAL, none)).toBe(true);
+    }
+    expect(mayRunExperiment(some, ["writes"])).toBe(true);
+  });
+});
+
 describe("evals.cancel", () => {
   it("stops the trials under way, says who asked, and can be asked again", async () => {
     const w = await setup({ playbook: SLOW });
@@ -655,8 +729,9 @@ describe("an experiment outlives what started it", () => {
     await w.write("one.yaml", suite("one", "writes", 1));
     const { experimentId } = await w.start(token, "one");
     const { runId } = await working(w, experimentId);
-    await w.close();
-    // The first orchestrator is still driving that run, as a process slow to stop would be.
+    // Only the experiments stop: the first orchestrator is still driving that run, as another process
+    // would be. One that closes its runtime writes nothing more (#2597).
+    await w.stopEvals();
     const next = await setup({ dir: w.dir, credentials: w.credentials });
     const started = async () => (await next.journal.read(experimentId)).length;
     const before = await started();
@@ -851,6 +926,70 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
     await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
     expect(sent).toBe(0);
     expect((await w.journal.state(experimentId))!.trials[0]).toMatchObject({ status: "finished", round: 0 });
+  });
+});
+
+describe("an experiment whose record does not name its workflows", () => {
+  it("runs and grades nothing more, for a full credential too, and can be read and cancelled", async () => {
+    let sent = 0;
+    const w = await setup({
+      judge: async (_agent, _question, { beforeSend }) => {
+        await beforeSend?.();
+        sent++;
+        return {
+          agentId: "critic",
+          text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }),
+          usage: { costs: [], costComplete: false },
+        };
+      },
+    });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write(
+      "one.yaml",
+      `
+id: one
+target: { workflow: writes }
+cases: [{ id: a }]
+repeats: 1
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }]
+`,
+    );
+    const { experimentId: whole } = await w.start(token, "one");
+    await ended(w, token, whole);
+    expect(sent).toBe(1);
+
+    // The same journal without its pins, once as it ended and once as it was created.
+    const [finished, open] = [newId("exp"), newId("exp")];
+    const events = await w.journal.read(whole);
+    for (const [id, copied] of [
+      [finished, events],
+      [open, events.slice(0, 1)],
+    ] as const)
+      for (const { v: _v, experimentId: _id, seq: _seq, at: _at, ...event } of copied)
+        await w.journal.append(
+          id,
+          event.type === "experiment.created" ? { ...event, pins: { ...event.pins, workflows: {} } } : event,
+        );
+    const regrade = { experimentId: finished, trials: [{ trialId: "a.baseline.1", round: 1 }] };
+    expect((await w.call(token, "evals.regrade", regrade)).error).toMatchObject({
+      code: "EXPERIMENT_INVALID",
+      details: { reason: "workflows" },
+    });
+    await w.close();
+
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await next.get(token, open)).experiment).toMatchObject({ state: "running", held: "stopped" });
+    expect((await next.get(token, finished)).experiment.counts).toMatchObject({ passed: 1 });
+    expect(await next.journal.read(open)).toHaveLength(1);
+    expect(await next.journal.read(finished)).toHaveLength(events.length);
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+    expect((await next.call(token, "evals.cancel", { experimentId: open })).result).toMatchObject({
+      experiment: { state: "cancelled" },
+    });
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+    expect(sent).toBe(1);
   });
 });
 
