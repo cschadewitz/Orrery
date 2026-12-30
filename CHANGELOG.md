@@ -29,7 +29,7 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
-## 0.11.0-rc.3 - 2026-12-25
+## 0.11.0-rc.3 - 2026-12-30
 
 ### Store format
 
@@ -53,9 +53,6 @@ No change.
   feature on and are asked only while signed in with a plan. An ACP agent cannot say which bill it uses, so
   it needs `billing: unverified`. Codex and ACP agents only advise; Claude may allow single reads, as the hosted judge does.
   It needs its own `--judge-disclosure` grant and keeps the same daily budget and time limit.
-  **In this candidate, do not choose Claude over ACP (`kind: acp`) as the judge.** It runs in its adapter's auto mode,
-  where Claude Code can decide its own tool calls without asking Orrery. Asking an ACP agent to judge does not isolate
-  it from its tools.
 
 #### app
 
@@ -114,6 +111,9 @@ No change.
 
 #### agents
 
+- when the rule judge is a Claude agent connected over ACP, Orrery now asks it in Claude's Manual
+  mode, so a tool call that Claude's own rules do not settle is refused by Orrery instead of decided
+  by Claude.
 - A Codex app-server session offers its reasoning effort choice when Codex's config names no effort, and
   shows the model's default. Before, a plain-language rule judge with an `effort` was refused there (#701).
 - The plain-language rule judge (#701) could allow a read that a rule forbids: given only "Never read
@@ -219,10 +219,8 @@ No change.
   `.lock`, such as `Cargo.lock` or a work item called `bump-yarn.lock`. They were left out as if they
   were Orrery's locks. The original store always kept them.
 - A server ended during its first start can start again (#2491). Before, stopping it at the wrong moment could leave a lock with no owner, a store reported as "written by an Orrery release before 0.7", or "Workspace identity metadata is damaged", and running the setup again did not repair it. Locks, the format marker and the workspace identity are now each published in one step, and the next start clears what an ended one left. A few rare cases can still leave an empty lock directory, which is not removed automatically (docs/storage/file-locks.md), and so can an older release; the error now says how to clear it.
-  **On macOS, the lock part does not work yet in this candidate.** Locks are still taken in two steps there, so a server
-  ended while taking one can leave an empty lock that stops the next start. What docs/storage/file-locks.md says about
-  macOS taking a lock in one step does not apply to this candidate. The format marker and workspace identity fixes
-  are not affected.
+- The fix for a server ended during its first start now works on a Mac too (#2491). Locks there are now published in one step, as on Linux and Windows, so a server ended while it takes one can start again. In the earlier release candidates macOS refused that step, because of how Orrery marked a lock it was still taking, and locks were still taken in two.
+- Two very rare mix-ups while two processes take the same lock are fixed (#2491). One could stop with an error instead of waiting when the other had just filled the lock; and where the filesystem refuses to rename directories, both could have gone on.
 
 ## 0.11.0-rc.2 - 2026-12-25
 
