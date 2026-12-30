@@ -999,14 +999,17 @@ fn one_goes_on_when_the_other_is_killed(backend: Backend, holding: Holding) {
             let sign = if input.me == victim { "never" } else { "killed" };
             input.after = Some(sign.to_owned());
         }
+        let killed;
         if victim == RUST {
             let process = Rust::process(&Role::Write(ours));
+            killed = process.pid();
             typescript.start(&theirs);
-            scene.kill(victim, holding, process.pid(), process);
+            scene.kill(victim, holding, killed, process);
             typescript.finish();
         } else {
             let mut process = typescript;
             let pid = process.start(&theirs);
+            killed = pid;
             thread::scope(|scope| {
                 let killer = scope.spawn(|| scene.kill(victim, holding, pid, process));
                 local(Writer::run(ours)).unwrap();
@@ -1020,7 +1023,7 @@ fn one_goes_on_when_the_other_is_killed(backend: Backend, holding: Holding) {
         let unsaid = assert_holds(&all, &log, Some(victim));
         assert!(unsaid || !matches!(holding, Holding::Append(..)), "{holding:?}");
         // It has been everywhere since.
-        assert_no_lock(&scene.store());
+        assert_only_claims_of(killed, &scene.store());
         // Every time-out in the lock's rules, and SQLite's, is longer than this.
         let longest = log.of(survivor).max_by_key(|done| done.ms).unwrap();
         assert!(longest.ms < LOCK_SILENT_AFTER_MS, "{holding:?}: {longest:?}");
@@ -1104,7 +1107,11 @@ fn tokens(lock: &Path) -> Vec<PathBuf> {
 }
 
 fn owner_of(store: &str, file: &str) -> Option<Pid> {
-    let token = tokens(&Path::new(store).join(format!("{file}.lock"))).pop()?;
+    pid_of(&tokens(&Path::new(store).join(format!("{file}.lock"))).pop()?)
+}
+
+/// The process that a token names.
+fn pid_of(token: &Path) -> Option<Pid> {
     let pid = token.file_name()?.to_str()?.split('.').nth(1)?;
     Pid::from_raw(pid.parse().ok()?)
 }
@@ -1141,6 +1148,20 @@ fn locks(store: &str) -> Vec<PathBuf> {
 #[track_caller]
 fn assert_no_lock(store: &str) {
     assert_eq!(locks(store), Vec::<PathBuf>::new());
+}
+
+/// A process that was killed while it waited for a lock leaves its claim beside it, which keeps nobody out. Each
+/// process clears a directory of such claims once, when it first takes a lock there (`sweep` in file-lock.ts), so one
+/// that was there before does not see it any more, and the next to come takes it away.
+#[track_caller]
+fn assert_only_claims_of(killed: Pid, store: &str) {
+    let claimed = |lock: &PathBuf| {
+        let name = lock.file_name().unwrap().to_string_lossy();
+        name.starts_with(".orrery-host-") && tokens(lock).iter().all(|token| pid_of(token) == Some(killed))
+    };
+    let mut found = locks(store);
+    found.retain(|lock| !claimed(lock));
+    assert_eq!(found, Vec::<PathBuf>::new());
 }
 
 // ---------------------------------------------------------------- a switch between files and SQLite
