@@ -340,13 +340,15 @@ describe("the program", () => {
       await daemon.call("executor.execute", { executor: registered.executors[0]!.executor, step: stepView() });
       return daemon;
     };
-    const [soon, late, gone] = await Promise.all([lasting(300), lasting(60_000), lasting(300)]);
+    const [soon, late, gone] = await Promise.all([lasting(300), lasting(60_000), lasting(60_000)]);
     for (const daemon of [soon, late]) daemon.notify("close", {});
     const at = Date.now();
     const ended = await Promise.all([soon, late, gone].map(async (daemon) => [await daemon.end(), Date.now() - at]));
     expect(ended.map(([code]) => code)).toEqual([0, 0, 0]);
     expect([soon, late, gone].map(({ stderr }) => stderr.includes("it is done"))).toEqual([true, false, false]);
-    expect(ended[1]![1]).toBeGreaterThanOrEqual(2_000);
+    const [, waited, atOnce] = ended.map(([, ms]) => ms!);
+    expect(waited).toBeGreaterThanOrEqual(2_000);
+    expect(waited! - atOnce!).toBeGreaterThan(1_000);
   });
 
   it("keeps what a plugin prints out of the protocol, and the protocol from a plugin that reads", async () => {
