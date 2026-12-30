@@ -82,9 +82,11 @@ export function evalCaseFromRun({ events, definition, suite }: EvalCaseFromRunIn
   const created = events[0] as Extract<OrreryEvent, { type: "run.created" }>;
   const { given, launched } = givenArtifacts(run.workflowId, created.payload.vars);
   const { vars, missing } = launchInputs(launched, run.provenance?.inputs, definition, refuse);
-  const artifacts = Object.entries(given).filter(([, text]) => !redacted(text));
+  const artifacts: [string, string][] = [];
   for (const [name, text] of Object.entries(given))
-    if (redacted(text))
+    // The log has the mark in names as in values, and a name with one is no artifact's.
+    if (!redacted(name) && !redacted(text)) artifacts.push([name, text]);
+    else
       missing.push({
         name: `artifacts.${name}`,
         why: "redacted",

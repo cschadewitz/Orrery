@@ -278,7 +278,8 @@ describe("the artifacts a case gives", () => {
         workflowId: definition.id,
         workflowVersion: definition.version,
         workspace: { hostId: "local", cwd: "/w" },
-        vars: evalCaseVars(s.cases[0]!),
+        // A public log has the mark in names too.
+        vars: evalCaseVars({ ...s.cases[0]!, artifacts: { ...s.cases[0]!.artifacts, "notes-[REDACTED]": "harmless" } }),
       },
     };
     const events = [created, { type: "run.completed", payload: { outcome: "success" } }].map((e, seq) =>
@@ -287,8 +288,13 @@ describe("the artifacts a case gives", () => {
     const made = evalCaseFromRun({ events, definition, suite: s });
     expect(made.case).toMatchObject({ vars: { diff: "x" }, artifacts: { spec: "Do it" } });
     expect(made.case.vars).toEqual({ diff: "x" });
+    expect(made.case.artifacts).toEqual({ spec: "Do it" });
+    expect(made.text).not.toContain("harmless");
     expect(made.text).toContain("artifacts:\n    spec: Do it");
-    expect(made.missing.map((m) => [m.name, m.why])).toEqual([["artifacts.secret", "redacted"]]);
+    expect(made.missing.map((m) => [m.name, m.why])).toEqual([
+      ["artifacts.secret", "redacted"],
+      ["artifacts.notes-[REDACTED]", "redacted"],
+    ]);
     const again = validateEvalSuite(
       { ...s, cases: [made.case] },
       { templates: templates("{{ artifacts.spec.content }}") },
