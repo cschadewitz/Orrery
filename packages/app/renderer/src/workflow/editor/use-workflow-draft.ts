@@ -35,6 +35,7 @@ import type {
   WorkflowDraftReview,
   WorkflowDraftView,
 } from "@orrery/protocol";
+import { readDaemon, type Daemon } from "../create-offer.js";
 
 export type DraftPhase =
   | { phase: "loading" }
@@ -57,6 +58,8 @@ export interface WorkflowDraftController {
    * configuration they were checked against changed, and the re-read has not answered.
    */
   checking: boolean;
+  /** The daemon the draft on screen was read from. */
+  daemon: Daemon | undefined;
   apply(ops: DraftOperation[]): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
@@ -97,6 +100,8 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const [checking, setChecking] = useState(false);
   /** The draft every queued call reads its revision from: the latest, not the one rendered. */
   const latest = useRef<WorkflowDraftView | undefined>(undefined);
+  /** Which daemon answered with it: an answer is only taken while the one it was asked of is in front. */
+  const daemon = useRef<Daemon | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const live = useRef(true);
   /** Which re-read is the last one asked: an earlier one that answers late is dropped. */
@@ -129,6 +134,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     )
       return false;
     latest.current = draft;
+    daemon.current = readDaemon();
     if (live.current) setState({ phase: "ready", draft });
     return true;
   }, []);
@@ -420,6 +426,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     message,
     conflict,
     checking,
+    daemon: daemon.current,
     apply,
     undo: async () => void (await mutate("workflowDrafts.undo")),
     redo: async () => void (await mutate("workflowDrafts.redo")),
