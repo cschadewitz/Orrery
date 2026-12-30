@@ -106,7 +106,14 @@ export async function run(daemon) {
 
   const gate = await waiting(runId);
   await pages("a run that waits", runId);
-  await call("operator.page", { target, collection: "runs", limit: 1 });
+  // A page of runs goes by their ids, which are random: which run comes first is chance, unless there is only one.
+  const oneRun = (more) => call("operator.page", { target, collection: "runs", limit: 1, ...more }, { quiet: true });
+  const { result: any } = await oneRun();
+  daemon.record("operator.page of one of all runs", {
+    items: any?.items.length,
+    goesOn: any?.nextCursor !== undefined,
+  });
+  daemon.record("operator.page of the one run of a workflow", (await oneRun({ workflowId })).result?.items);
   for (const collection of ["workflows", "graph", "requests", "items", "agents", "plans", "steps"])
     await call("operator.page", { target, collection, workflowId, workflowVersion: "1" });
   await call("operator.page", { target, collection: "runs", cursor: "none" });
