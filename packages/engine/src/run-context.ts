@@ -76,6 +76,18 @@ export class RunContext {
    * `run.cancelled`. Only the orchestrator's lease heartbeat sets this.
    */
   leaseLost = false;
+  /**
+   * Why this process stopped driving a run it still held (#2597): the authority that started it
+   * ended while an agent's question was open. Set together with `leaseLost`, so the interpreter
+   * unwinds without a further write and the run stays recoverable, as after a lost lease.
+   */
+  interrupted: OrreryError | undefined;
+  /**
+   * Set when this process is stopping (#2597). Nothing more is written: whatever the interpreter
+   * was about to record waits for ever (never while it holds the lease), so the log ends where it would after a kill, and work a
+   * remote daemon does for this run is left alone for the next attach.
+   */
+  halted = false;
   /** Verified actor of an explicit cancellation while this context is live. */
   cancelActor: import("@orrery/core").MutationActor | undefined;
   /** The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`. */
@@ -199,8 +211,9 @@ export class RunContext {
 
   /** Caller already holds this context's mutation fence; never nest withOwnership. */
   async inheritSensitivityOwned(child: ExecutionInputs): Promise<void> {
-    if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+    this.assertDriving();
     let inputs = await this.deps.stores.execution.getInputs(this.id);
+    this.assertDriving();
     if (!inputs) {
       const first = (await this.deps.stores.events.readRange(this.id, { limit: 1 }))[0];
       if (first?.type !== "run.created") throw unavailable();
@@ -223,12 +236,59 @@ export class RunContext {
     if (!this.executionInputs) throw unavailable();
   }
 
-  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
+  /**
+   * Refuse a write this interpreter may no longer make. Asked again wherever a write is about to
+   * reach the store, not only before it queues for the lease: the run may have been stopped while
+   * the write waited its turn, or while something was prepared for it (#2597).
+   */
+  private assertDriving(): void {
+    if (this.halted)
+      throw new OrreryError("RUN_STATE", "the daemon is stopping; the run stays as it is and can be resumed", {
+        runId: this.id,
+      });
+    if (this.interrupted) throw this.interrupted;
     if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+  }
+
+  /** Stop driving this run where it stands, without writing to its log. */
+  interrupt(error: OrreryError): void {
+    if (this.leaseLost) return;
+    this.interrupted ??= error;
+    this.leaseLost = true;
+    this.abort.abort(error.message);
+  }
+
+  /**
+   * The interpreter's own write. Once this process is stopping, nothing after it happens either:
+   * it waits for ever here, outside the lease, whether the write was refused or had just been made.
+   * So a prompt whose turn record landed as the process stopped is not sent.
+   */
+  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
     try {
-      return this.lease ? await this.deps.stores.leases.withOwnership(this.lease, write) : await write();
+      const written = await this.ownedWrite(write);
+      if (!this.halted) {
+        if (this.interrupted) throw this.interrupted;
+        return written;
+      }
     } catch (error) {
-      if (error instanceof OrreryError && error.code === "RUN_LEASED") {
+      if (!this.halted) throw error;
+    }
+    return new Promise<never>(() => undefined);
+  }
+
+  /** The same write for a caller that is not the interpreter, who is told of the stop instead of waiting. */
+  async ownedWrite<T>(write: () => Promise<T>): Promise<T> {
+    this.assertDriving();
+    const driven = () => {
+      this.assertDriving();
+      return write();
+    };
+    try {
+      return this.lease
+        ? await this.deps.stores.leases.withOwnership(this.lease, async () => driven())
+        : await driven();
+    } catch (error) {
+      if (!this.halted && error instanceof OrreryError && error.code === "RUN_LEASED") {
         this.leaseLost = true;
         this.abort.abort(error.message);
       }
@@ -245,6 +305,7 @@ export class RunContext {
 
   /** Only within withOwnership: live answers and their standing write share one mutex. */
   async emitOwned(input: Omit<OrreryEventInput, "runId">): Promise<OrreryEvent> {
+    this.assertDriving();
     // A secret value never reaches the log, nor the interpreter's own projection (#336).
     // Keys are structure (ids, field names), so only values are rewritten.
     if (this.runtimeSecrets.size) input = { ...input, payload: this.redactRuntimeSecrets(input.payload) };
