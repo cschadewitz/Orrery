@@ -183,9 +183,11 @@ try {
   } finally {
     $held.Dispose()
   }
-  $run = Invoke-Setup "trust" $FromVersion
-  Assert ($run.code -eq 0) "exit $($run.code)"
+  # Refused at the signature, so it changes nothing after the recovery.
+  $run = Update-Server "real"
+  Assert ($run.code -eq 1) "exit $($run.code), not 1"
   Assert-Step $run "recover" "repaired" "put back v$([regex]::Escape($FromVersion))"
+  Assert-Step $run "stage" "failed" "Bundle signature refused"
   Assert ($null -eq (Get-Process -Id $left[0].ProcessId -ErrorAction SilentlyContinue)) "the cut-off run's process was left running"
   Assert ((Assert-Serving $FromVersion).processId -eq $first.processId) "the daemon was restarted"
 
