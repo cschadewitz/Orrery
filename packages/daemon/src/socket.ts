@@ -337,6 +337,8 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
             ...(opts.ctx.ui ? { ui: opts.ctx.ui.changesFor(() => current()?.id) } : {}),
             // Feedback triggers' change seam (#1852): flag on and stores wired; gated per frame.
             ...(opts.ctx.triggers?.changes ? { triggers: opts.ctx.triggers.changes } : {}),
+            // Experiments (#2474), present only with the flag on: only those this caller may see.
+            ...(opts.ctx.evals ? { evals: opts.ctx.evals.service.changesFor(current) } : {}),
             // The daemon's hooks (#1938), present only with the flag on; gated on `config.read`.
             ...(opts.ctx.hooks ? { hooks: opts.ctx.hooks.changes } : {}),
             // The waiting dashboard sign-ins (#2018, 2.106): only where `pending` is answered;
