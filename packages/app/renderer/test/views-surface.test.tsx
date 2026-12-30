@@ -699,4 +699,42 @@ describe("what the daemon offers, and when it is away", () => {
     expect(document.title).toBe(title);
     expect(document.querySelector(".orrery-titlebar")?.textContent ?? "").not.toContain("Active work");
   });
+
+  it("adds no view, by name or by count, to Attention, the waiting count or what is sent for a notification", async () => {
+    const seed = seedViews();
+    const names = seed.map((_, index) => `Quarterly figures ${index + 1}`);
+    seed.forEach((view, index) => (view.summary.title = names[index]!));
+    expect(seed.some((view) => view.summary.status === "draft")).toBe(true);
+
+    /** The chrome with Attention showing: its text, both counts, and all it told the main process to notify. */
+    const attention = async (options: MountOptions) => {
+      mount(options);
+      const surface = await screen.findByTestId("attention");
+      await waitFor(() => expect(fake.alerts.at(-1)?.waiting).toBeGreaterThan(0));
+      if (!options.flagOff) {
+        // The views are really read here, and really change, while Attention is on screen.
+        await openViews();
+        for (const name of names) row(name);
+        const before = calls("ui.views.list").length;
+        act(() => store.propose(PLAN_ID, specFixture("valid/minimal.json"), "Simpler."));
+        await waitFor(() => expect(calls("ui.views.list").length).toBeGreaterThan(before));
+        fireEvent.click(screen.getByRole("button", { name: /^Attention/ }));
+        await screen.findByTestId("attention");
+      }
+      const chrome = `${document.querySelector(".orrery-titlebar")!.textContent} ${nav().textContent}`;
+      const shown = (surface.isConnected ? surface : screen.getByTestId("attention")).textContent ?? "";
+      return { shown, chrome, alerts: [...fake.alerts] };
+    };
+
+    const withViews = await attention({ seed });
+    for (const name of names) {
+      expect(withViews.shown).not.toContain(name);
+      expect(withViews.chrome).not.toContain(name);
+      expect(JSON.stringify(withViews.alerts)).not.toContain(name);
+    }
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+    const without = await attention({ flagOff: true });
+    expect(withViews.alerts.at(-1)).toEqual(without.alerts.at(-1));
+  });
 });
