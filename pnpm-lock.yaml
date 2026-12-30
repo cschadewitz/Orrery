@@ -535,8 +535,8 @@ importers:
   tools/font-build:
     dependencies:
       '@fontsource/noto-sans-math':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fontsource/noto-sans-symbols-2':
         specifier: ^5.3.1
         version: 5.3.1
@@ -861,8 +861,8 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@fontsource/noto-sans-math@5.3.1':
-    resolution: {integrity: sha512-OPBQBl13TcZmTnBlzOoxKYKVi1GJHGPm2wj8fd8pqtY5pwq+rnYk5cau+28AWW6KCBwHE25dI6E9gQXXnYfmtg==}
+  '@fontsource/noto-sans-math@6.0.0':
+    resolution: {integrity: sha512-D40pDBgJgZseb7CD4gMwsqi1YxQVrVoU7EaYp/fbRIbmld0JmQeMlYdV2lBmw/WxD5M05GJlGS38QvN1vZtfIg==}
 
   '@fontsource/noto-sans-symbols-2@5.3.1':
     resolution: {integrity: sha512-KoVuzgu5nrWo1wE/iSZF7UNABx9V9TNZnkvHc90xGnE++n65VMYQyCrW9VKjv14hMu13JnyCie9lNhT+c7vsmg==}
@@ -3503,7 +3503,7 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@fontsource/noto-sans-math@5.3.1': {}
+  '@fontsource/noto-sans-math@6.0.0': {}
 
   '@fontsource/noto-sans-symbols-2@5.3.1': {}
 
