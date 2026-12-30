@@ -926,13 +926,31 @@ function Get-OwnedScratch($s, $staging) {
   return $path
 }
 
+function Stop-OrreryLeftover([int]$id, [string]$scratch) {
+  # End process $id only if its program is in $scratch. The id may be another process's by now, so
+  # its handle is opened first: while that is held Windows gives the id to no other process, and the
+  # path read, the kill and the wait are all about this one. One that can't be told is left alone.
+  $process = $null
+  try {
+    $process = [Diagnostics.Process]::GetProcessById($id)
+    $null = $process.Handle
+    if (-not $process.MainModule.FileName.StartsWith($scratch + "\", [StringComparison]::OrdinalIgnoreCase)) { return }
+    $process.Kill()
+    $null = $process.WaitForExit($StopSeconds * 1000)
+  } catch {
+    # Gone already, or not ours to open: if it does run from the scratch, removing that says so.
+    $null = $_
+  } finally {
+    if ($null -ne $process) { $process.Dispose() }
+  }
+}
+
 function Remove-OrreryScratch([string]$scratch) {
   # Windows deletes no program that runs. Under the fence, whatever still runs from here was
   # started by a run that ended before it could end it.
   foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
     if (-not $process.ExecutablePath -or -not $process.ExecutablePath.StartsWith($scratch + "\", [StringComparison]::OrdinalIgnoreCase)) { continue }
-    Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-    Wait-Process -Id $process.ProcessId -Timeout $StopSeconds -ErrorAction SilentlyContinue
+    Stop-OrreryLeftover $process.ProcessId $scratch
   }
   Remove-Item -LiteralPath $scratch -Recurse -Force
 }
