@@ -9,15 +9,19 @@
  * the person is told and asked again.
  *
  * The plan names the experiment it would start, so pressing twice, or again after a lost answer,
- * starts one experiment.
+ * starts one experiment. A lost answer is said to be one, and never that nothing started: its plan
+ * is kept (`sent-starts.ts`), also when the person leaves and comes back, until the experiment is
+ * found or the daemon says that there is none.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { EvalJudgeView, EvalsPlanResult, ProtocolError } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
+import { useConnectionScope } from "../chrome/use-connection-scope.js";
 import { useTransientLayer } from "../layers-context.js";
-import { Button, DataTable, MachineText, StateView, Text, counted, textClass } from "../ui/index.js";
+import { Button, DataTable, MachineText, ObjectId, StateView, Text, counted, textClass } from "../ui/index.js";
 import {
   cannotCompare,
+  isMissingExperiment,
   limitLines,
   refusalIssues,
   refusalWords,
@@ -28,7 +32,8 @@ import {
 } from "./evals-model.js";
 import type { EvalAccess } from "./evals-surface.js";
 import { ProblemList } from "./problem-list.js";
-import { useEvalActs, usePlan } from "./use-evals.js";
+import { useSentStart, type SentStart } from "./sent-starts.js";
+import { useExperiment, usePlan } from "./use-evals.js";
 
 export interface StartReviewProps {
   suiteId: string;
@@ -37,56 +42,97 @@ export interface StartReviewProps {
   onStarted: (experimentId: string) => void;
 }
 
+const NOT_STARTED = "Nothing was started";
+const UNKNOWN = "It is not known whether this experiment started.";
 const CHANGED =
   "The suite, or something it uses, changed after this was shown, so nothing was started. This is what it would run now.";
 
 export function StartReview({ suiteId, access, onCancel, onStarted }: StartReviewProps): JSX.Element {
   const [attempt, setAttempt] = useState(0);
   const [changed, setChanged] = useState(false);
-  const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<ProtocolError | undefined>(undefined);
   const { state } = usePlan(suiteId, attempt, access.live);
-  const { start } = useEvalActs();
+  const { start: sent, send, found } = useSentStart(suiteId);
   const announce = useAnnounce();
   useTransientLayer(true, { name: "eval-start", close: onCancel });
 
   const root = useRef<HTMLElement>(null);
-  useEffect(() => root.current?.focus(), []);
+  /* Also when a lost answer changes what is asked: the button that was pressed is gone. */
+  const unknown = sent?.lost !== undefined;
+  useEffect(() => root.current?.focus(), [unknown]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  const send = async (plan: EvalsPlanResult, binding: string): Promise<void> => {
-    setSending(true);
+  const press = async (plan: EvalsPlanResult, binding: string): Promise<void> => {
     setRefused(undefined);
-    const { experimentId, suiteRevision, trials, planRevision } = plan;
-    const answer = await start({ experimentId, suiteId, suiteRevision, trials, planRevision }, binding);
-    setSending(false);
-    if (answer === undefined) return;
-    if (answer.ok) {
-      announce(`Started ${counted(trials, "trial")} of ${suiteTitle(plan)}.`);
-      onStarted(experimentId);
-      return;
-    }
-    if (answer.error.code === "REVISION_STALE") {
+    const outcome = await send(plan, binding);
+    if (outcome === undefined || !mounted.current) return;
+    if (outcome.kind === "started") {
+      announce(`Started ${counted(plan.trials, "trial")} of ${suiteTitle(plan)}.`);
+      onStarted(plan.experimentId);
+    } else if (outcome.kind === "changed") {
       setChanged(true);
       setAttempt((count) => count + 1);
       announce(CHANGED);
-      return;
+    } else if (outcome.kind === "refused") {
+      setRefused(outcome.error);
+      announce(refusalWords(NOT_STARTED, outcome.error));
+    } else {
+      announce(UNKNOWN);
     }
-    setRefused(answer.error);
-    announce(refusalWords("Nothing was started", answer.error));
   };
 
+  if (sent?.lost !== undefined) {
+    return (
+      <section ref={root} className="orrery-evals__review" aria-label="Start an experiment" tabIndex={-1}>
+        <UnknownStart
+          sent={sent}
+          lost={sent.lost}
+          access={access}
+          onAgain={(binding) => void press(sent.plan, binding)}
+          onBack={onCancel}
+          onFound={() => {
+            found();
+            announce(`${suiteTitle(sent.plan)} had started.`);
+            onStarted(sent.plan.experimentId);
+          }}
+        />
+      </section>
+    );
+  }
+  /* While a start is on its way its own plan stays on screen, whatever the connection does. */
+  const plan = sent?.plan ?? (state.phase === "ready" ? state.value : undefined);
+  const sending = sent !== undefined;
   return (
     <section ref={root} className="orrery-evals__review" aria-label="Start an experiment" tabIndex={-1}>
-      {state.phase === "loading" ? (
-        access.live ? (
-          <StateView kind="loading" title="Working out what this would run" />
-        ) : (
-          <StateView
-            kind="disconnected"
-            title="No daemon is answering"
-            body="What this would run is worked out when it answers."
-          />
-        )
+      {plan !== undefined ? (
+        <>
+          <PlanBody plan={plan} notice={changed ? CHANGED : undefined} />
+          {refused !== undefined && (
+            <>
+              <p className={`orrery-evals__refusal ${textClass("label")}`}>{refusalWords(NOT_STARTED, refused)}</p>
+              <ProblemList label="Problems" problems={refusalIssues(refused)} />
+            </>
+          )}
+          <div className="orrery-evals__actions">
+            <Button
+              tone="primary"
+              onClick={() => state.phase === "ready" && void press(state.value, state.binding)}
+              disabled={sending || access.blocked !== undefined}
+              {...(access.blocked === undefined ? {} : { disabledReason: access.blocked })}
+            >
+              {sending ? "Starting…" : `Start ${counted(plan.trials, "trial")}`}
+            </Button>
+            <Button tone="ghost" onClick={onCancel}>
+              {sending ? "Back" : "Do not start"}
+            </Button>
+          </div>
+        </>
       ) : state.phase === "error" ? (
         <>
           <Text style="title" as="h1">
@@ -101,33 +147,86 @@ export function StartReview({ suiteId, access, onCancel, onStarted }: StartRevie
             </Button>
           </div>
         </>
+      ) : access.live ? (
+        <StateView kind="loading" title="Working out what this would run" />
       ) : (
-        <>
-          <PlanBody plan={state.value} notice={changed ? CHANGED : undefined} />
-          {refused !== undefined && (
-            <>
-              <p className={`orrery-evals__refusal ${textClass("label")}`}>
-                {refusalWords("Nothing was started", refused)}
-              </p>
-              <ProblemList label="Problems" problems={refusalIssues(refused)} />
-            </>
-          )}
-          <div className="orrery-evals__actions">
-            <Button
-              tone="primary"
-              onClick={() => void send(state.value, state.binding)}
-              disabled={sending || access.blocked !== undefined}
-              {...(access.blocked === undefined ? {} : { disabledReason: access.blocked })}
-            >
-              {sending ? "Starting…" : `Start ${counted(state.value.trials, "trial")}`}
-            </Button>
-            <Button tone="ghost" onClick={onCancel}>
-              Do not start
-            </Button>
-          </div>
-        </>
+        <StateView
+          kind="disconnected"
+          title="No daemon is answering"
+          body="What this would run is worked out when it answers."
+        />
       )}
     </section>
+  );
+}
+
+/**
+ * A start whose answer was lost. It is looked for by the id its plan gave it, and opened if it is
+ * there. Until then the one act offered is the same start again, which cannot make a second
+ * experiment; no fresh plan is offered beside it, because that could.
+ */
+function UnknownStart({
+  sent,
+  lost,
+  access,
+  onAgain,
+  onBack,
+  onFound,
+}: {
+  sent: SentStart;
+  lost: ProtocolError;
+  access: EvalAccess;
+  onAgain: (binding: string) => void;
+  onBack: () => void;
+  onFound: () => void;
+}): JSX.Element {
+  const { experimentId, trials } = sent.plan;
+  const { state, reload } = useExperiment(experimentId, access.live);
+  /* What is drawn here is drawn for this connection, which may not be the one it was first sent on. */
+  const binding = useConnectionScope();
+  /* Sent again and lost again: what was read before that says nothing now. */
+  useEffect(() => reload(), [lost, reload]);
+  const there = state.phase === "ready";
+  const opened = useRef(onFound);
+  opened.current = onFound;
+  useEffect(() => {
+    if (there) opened.current();
+  }, [there]);
+
+  const off = {
+    disabled: sent.sending || access.blocked !== undefined,
+    ...(access.blocked === undefined ? {} : { disabledReason: access.blocked }),
+  };
+  return (
+    <>
+      <PlanBody plan={sent.plan} notice={undefined} />
+      <div className={`orrery-evals__notice ${textClass("label")}`}>
+        <p className={textClass("label-strong")}>{UNKNOWN}</p>
+        <p>{lost.message}</p>
+        <p>
+          If it started, it is experiment <ObjectId id={experimentId} variant="full" />.
+          {state.phase === "error" &&
+            (isMissingExperiment(state.error)
+              ? " The daemon has no experiment with that id so far."
+              : ` It could not be looked for: ${state.error.message}`)}
+        </p>
+        <p>Sending the same start again is safe: it can only reach this experiment, not start a second one.</p>
+        {sent.refused !== undefined && (
+          <p className="orrery-evals__refusal">{refusalWords("Sending it again was refused", sent.refused)}</p>
+        )}
+      </div>
+      <div className="orrery-evals__actions">
+        <Button tone="primary" onClick={() => onAgain(binding)} {...off}>
+          {sent.sending ? "Sending…" : `Send the same ${counted(trials, "trial")} again`}
+        </Button>
+        <Button onClick={reload} {...off}>
+          Look for it again
+        </Button>
+        <Button tone="ghost" onClick={onBack}>
+          Back
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -215,10 +314,10 @@ function Judge({ judge }: { judge: EvalJudgeView }): JSX.Element {
       <MachineText text={judge.graderId} />
       {judge.caseId === undefined ? " on every case" : " on case "}
       {judge.caseId !== undefined && <MachineText text={judge.caseId} />}
-      {". It is sent its rubric, the case"}
-      {judge.artifacts.map((name) => (
+      {". It is sent its rubric, the case's description, its inputs and its expected result"}
+      {judge.artifacts.map((name, at) => (
         <span key={name}>
-          {", "}
+          {at === 0 ? ", and from each trial " : ", "}
           <MachineText text={name} />
         </span>
       ))}

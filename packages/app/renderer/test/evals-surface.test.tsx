@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EVALS_READ_METHODS } from "@orrery/protocol";
 import { ANNOUNCER_ATTRIBUTE } from "../src/a11y/announcer.js";
+import { forgetSentStarts } from "../src/evals/sent-starts.js";
 import { evalUrl, evalsUrl } from "../src/route-table.js";
 import type { FakeBridge } from "./fake-bridge.js";
 import {
@@ -51,6 +52,7 @@ function mount(
 beforeEach(() => stubMatchMedia(1440));
 afterEach(() => {
   cleanup();
+  forgetSentStarts();
   while (teardown.length) teardown.pop()?.();
 });
 
@@ -298,7 +300,7 @@ describe("starting one", () => {
     expect(shown).toContain("12 trials: 3 cases × 2 versions × 2 repeats");
     expect(shown).toContain("No limit. Nothing stops this experiment for what it spends.");
     expect(shown).toContain(
-      "claude with opus grades follows-policy on every case. It is sent its rubric, the case, answer.md.",
+      "claude with opus grades follows-policy on every case. It is sent its rubric, the case's description, its inputs and its expected result, and from each trial answer.md.",
     );
     expect(calls("evals.start")).toEqual([]);
     fireEvent.click(start);
@@ -344,15 +346,89 @@ describe("starting one", () => {
     mount({ deepLink: evalsUrl(SUITE_ID) });
     const region = await review();
     const start = await within(region).findByRole("button", { name: /^Start 12\strials$/ });
-    store.refuse("evals.start", { code: "INTERNAL", message: "the disk is full" });
+    store.refuse("evals.start", { code: "EVAL_INVALID", message: "no agent has that role" });
     fireEvent.click(start);
-    await within(region).findByText("Nothing was started: the disk is full");
+    await within(region).findByText("Nothing was started: no agent has that role");
     store.refuse("evals.start", undefined);
     fireEvent.click(start);
     await screen.findByText("Running");
     const sent = calls("evals.start") as { experimentId: string }[];
     expect(sent.map((one) => one.experimentId)).toEqual([experimentId(50), experimentId(50)]);
     expect(calls("evals.plan")).toHaveLength(1);
+  });
+
+  it("opens the experiment when the daemon took the start and only the answer was lost", async () => {
+    mount({ deepLink: evalsUrl(SUITE_ID) });
+    const region = await review();
+    store.lose("evals.start", true);
+    fireEvent.click(await within(region).findByRole("button", { name: /^Start 12\strials$/ }));
+    await grid();
+    expect(announced()).toContain("Refund answers had started.");
+    expect(document.body.textContent).not.toContain("Nothing was started");
+    expect(calls("evals.start")).toHaveLength(1);
+    expect(store.experiments).toHaveLength(3);
+  });
+
+  it("never says nothing started when nobody knows, and keeps to that experiment when left and sent again", async () => {
+    mount({ deepLink: evalsUrl(SUITE_ID) });
+    let region = await review();
+    store.lose("evals.start", true);
+    store.refuse("evals.experiments.get", { code: "AGENT_TRANSPORT", message: "fetch failed" });
+    fireEvent.click(await within(region).findByRole("button", { name: /^Start 12\strials$/ }));
+    await within(region).findByText("It is not known whether this experiment started.");
+    expect(announced()).toContain("It is not known whether this experiment started.");
+    await waitFor(() => expect(text(region)).toContain("It could not be looked for"));
+    expect(text(region)).not.toContain("Nothing was started");
+    expect(text(region)).toContain(experimentId(50));
+    expect(document.activeElement).toBe(region);
+
+    // A plan made now would name another experiment. The person leaves, and comes back to this one.
+    store.plan = planView({ experimentId: experimentId(51) });
+    fireEvent.click(within(region).getByRole("button", { name: "Back" }));
+    region = await review();
+    expect(within(region).queryByRole("button", { name: /^Start 12\strials$/ })).toBeNull();
+    expect(text(region)).toContain(experimentId(50));
+
+    // A refusal of the second sending does not settle the first.
+    store.refuse("evals.start", { code: "AUTH_FORBIDDEN", message: "no" });
+    fireEvent.click(within(region).getByRole("button", { name: /^Send the same 12\strials again$/ }));
+    await waitFor(() => expect(text(region)).toContain("Sending it again was refused"));
+    expect(text(region)).toContain("It is not known whether this experiment started.");
+
+    store.refuse("evals.start", undefined);
+    store.lose("evals.start", false);
+    store.refuse("evals.experiments.get", undefined);
+    fireEvent.click(within(region).getByRole("button", { name: /^Send the same 12\strials again$/ }));
+    await grid();
+    const sent = calls("evals.start") as { experimentId: string }[];
+    expect(sent.map((one) => one.experimentId)).toEqual(Array(3).fill(experimentId(50)));
+    expect(store.experiments).toHaveLength(3);
+  });
+
+  it("says when the daemon has no such experiment, and offers a new plan only once the daemon refuses the old", async () => {
+    mount({ deepLink: evalsUrl(SUITE_ID) });
+    const region = await review();
+    store.refuse("evals.start", { code: "AGENT_TRANSPORT", message: "fetch failed" });
+    fireEvent.click(await within(region).findByRole("button", { name: /^Start 12\strials$/ }));
+    await waitFor(() => expect(text(region)).toContain("The daemon has no experiment with that id so far."));
+    store.refuse("evals.start", undefined);
+    store.plan = planView({ experimentId: experimentId(51), planRevision: digest(41), trials: 18, repeats: 3 });
+    fireEvent.click(within(region).getByRole("button", { name: /^Send the same 12\strials again$/ }));
+    await within(region).findByRole("button", { name: /^Start 18\strials$/ });
+    expect(text(region)).toContain("so nothing was started");
+    expect(store.experiments).toHaveLength(2);
+  });
+
+  it("remembers a start that lost its answer after the person had left the review", async () => {
+    mount({ deepLink: evalsUrl(SUITE_ID) });
+    const region = await review();
+    const start = await within(region).findByRole("button", { name: /^Start 12\strials$/ });
+    store.refuse("evals.start", { code: "PROTOCOL_MESSAGE", message: "not a response" });
+    fireEvent.click(start);
+    fireEvent.click(within(region).getByRole("button", { name: /^(Back|Do not start)$/ }));
+    const again = await review();
+    await within(again).findByText("It is not known whether this experiment started.");
+    expect(text(again)).toContain(experimentId(50));
   });
 
   it("goes back on Esc with nothing sent, and focus on the control that asked", async () => {
@@ -404,6 +480,23 @@ describe("stopping one, and going on", () => {
     fireEvent.click(await button("Cancel experiment"));
     await waitFor(() => expect(text(pane())).toContain("Being cancelled"));
     expect(calls("evals.cancel")).toMatchObject([{ experimentId: RUNNING_ID, binding: expect.any(String) as string }]);
+  });
+
+  it("does not say an experiment was not cancelled, or not continued, when the answer was lost", async () => {
+    mount({
+      deepLink: evalUrl(RUNNING_ID),
+      before: () => (store.experiments[1]!.experiment = { ...store.experiments[1]!.experiment, held: "stopped" }),
+    });
+    store.lose("evals.start", true);
+    fireEvent.click(await button("Continue"));
+    await waitFor(() => expect(text(pane())).toContain("No answer says whether it was continued: fetch failed"));
+    store.lose("evals.cancel", true);
+    fireEvent.click(await button("Cancel experiment…"));
+    fireEvent.click(await button("Cancel experiment"));
+    await waitFor(() => expect(text(pane())).toContain("No answer says whether it was cancelled: fetch failed"));
+    // The page reads it again, so what the daemon did is on screen beside that.
+    await waitFor(() => expect(text(pane())).toContain("Being cancelled"));
+    expect(text(pane())).not.toContain("It was not");
   });
 
   it("withdraws the question when the experiment ends under it", async () => {

@@ -308,9 +308,14 @@ export interface EvalStore {
   change: (id: string, change: (one: StoredExperiment) => void) => void;
   /** Answer one method with an error, or stop with `undefined`. */
   refuse: (method: string, error: ProtocolError | undefined) => void;
+  /** Let one method act and lose its answer, as a dropped connection does; or stop. */
+  lose: (method: string, lost: boolean) => void;
 }
 
 const ok = <T>(result: T): BridgeResult<T> => ({ ok: true, result });
+
+/** What the main process answers when the daemon took a call and its reply never came (`handle`). */
+export const LOST: ProtocolError = { code: "AGENT_TRANSPORT", message: "fetch failed" };
 
 /** Script `fake` to keep suites and experiments, and list `methods` on its connection. */
 export function installEvals(
@@ -318,6 +323,7 @@ export function installEvals(
   methods: readonly string[] = [...EVALS_READ_METHODS, ...EVALS_WRITE_METHODS],
 ): EvalStore {
   const refusals = new Map<string, ProtocolError>();
+  const losing = new Set<string>();
   const notify = (id: string): void =>
     fake.notify({
       kind: "notification",
@@ -336,6 +342,7 @@ export function installEvals(
       one.experiment = { ...one.experiment, counts: count(one.trials) };
       notify(id);
     },
+    lose: (method, lost) => void (lost ? losing.add(method) : losing.delete(method)),
     refuse: (method, error) => void (error === undefined ? refusals.delete(method) : refusals.set(method, error)),
   };
   const find = (id: string): StoredExperiment | undefined =>
@@ -352,7 +359,9 @@ export function installEvals(
     <P, R>(method: string, answer: (params: P) => BridgeResult<R>) =>
     (params: P): BridgeResult<R> => {
       const error = refusals.get(method);
-      return error === undefined ? answer(params) : { ok: false, error };
+      if (error !== undefined) return { ok: false, error };
+      const answered = answer(params);
+      return losing.has(method) ? { ok: false, error: LOST } : answered;
     };
 
   fake.script({
