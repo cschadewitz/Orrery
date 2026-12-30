@@ -51,9 +51,10 @@ orrery-release.py, so this script verifies and stages the bundle itself:
 Each run holds the deployment's admission lock exclusively from before its first change to its
 end. Before its first change it records what it found (the task, whether it ran, `current.txt`
 and this setup's own files) in `<root>\.setup-journal.json`. A run that fails puts all of that
-back, checks that it is back, and reports a `cleanup` step. A run that never got to (the ssh
-session was cut, which ends its processes) leaves the journal, and the next run puts that state
-back first (`recover`).
+back, checks that it is back, and reports a `cleanup` step. A run that never got to (its process
+was ended, or the machine went down) leaves the journal, and the next run puts that state back
+first (`recover`). A cut ssh session does not always end a run: Windows' own sshd may leave it to
+finish, and a run started meanwhile is refused at the fence.
 
 It prints one `orrery-setup: {json}` line per step, `{"detail", "result", "step"}` with result
 `ok`, `changed`, `repaired`, `warning`, `refused` or `failed`, and one last `{"done": ...}` line.
@@ -582,9 +583,13 @@ function Test-OrreryInventory($s) {
   }
   # An Orrery process of this account that is not the managed daemon of this root.
   $releases = (Join-Path $s.Root "releases") + "\"
+  $staging = Join-Path $s.Root $ScratchPrefix
   foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
     if ($process.ProcessId -eq $PID -or -not $process.CommandLine -or $process.CommandLine -notmatch $OrreryProcess) { continue }
     if ($process.ExecutablePath -and $process.ExecutablePath.StartsWith($releases, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    # A release this setup is still testing: the run that stages it holds the fence, or was cut off
+    # and is recovered.
+    if ($process.ExecutablePath -and $process.ExecutablePath.StartsWith($staging, [StringComparison]::OrdinalIgnoreCase)) { continue }
     if ($process.CommandLine.Contains($SetupMarker)) { continue }
     # The task's own cmd.exe, running this root's launcher.
     if ($process.CommandLine.IndexOf((Get-RootPath $s "orrery-daemon.cmd"), [StringComparison]::OrdinalIgnoreCase) -ge 0) { continue }
@@ -916,6 +921,17 @@ function Get-OwnedScratch($s, $staging) {
   return $path
 }
 
+function Remove-OrreryScratch([string]$scratch) {
+  # Windows deletes no program that runs. Under the fence, whatever still runs from here was
+  # started by a run that ended before it could end it.
+  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+    if (-not $process.ExecutablePath -or -not $process.ExecutablePath.StartsWith($scratch + "\", [StringComparison]::OrdinalIgnoreCase)) { continue }
+    Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $process.ProcessId -Timeout $StopSeconds -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $scratch -Recurse -Force
+}
+
 function Restore-OrreryState($s, $before, $staging) {
   # Put the task, `current.txt` and this setup's files back as `before`, remove the run's own
   # scratch, then check. Returns what could not be put back or confirmed. A release in
@@ -949,7 +965,7 @@ function Restore-OrreryState($s, $before, $staging) {
     }
   }
   $scratch = Get-OwnedScratch $s $staging
-  if ($scratch -and (Test-Present $scratch)) { & $attempt "staging scratch" { Remove-Item -LiteralPath $scratch -Recurse -Force } }
+  if ($scratch -and (Test-Present $scratch)) { & $attempt "staging scratch" { Remove-OrreryScratch $scratch } }
   if ($before.active -and -not (Get-OrreryState $s).active) { & $attempt "start" { Start-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName } }
   $after = Get-OrreryState $s
   if ($scratch -and (Test-Present $scratch)) { $problems.Add("the staging scratch is still there") }

@@ -996,6 +996,9 @@ the same update again before it reports a result. If the app can no longer conne
 runs the new version but refuses work, run `orrery remote add` for the machine again. If that puts
 the previous release back, it says that the server runs another version, and **Update now** works again.
 
+Losing only the session often does not stop the update: Windows may let it finish by itself. An update
+or setup started meanwhile changes nothing and says that another one is running; try again in a minute.
+
 On the server itself, the same update is:
 
 ```powershell
