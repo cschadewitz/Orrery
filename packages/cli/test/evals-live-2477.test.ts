@@ -18,17 +18,20 @@
  *   only the capped proxy in this process holds it (`live-model-proxy.ts`). Without one the case
  *   fails before anything starts: there is no uncapped path.
  *
- * Both go through that proxy, so the stand-in also shows what the live run would reserve.
+ * Both go through that proxy, so the stand-in also shows what the live run would reserve. Both leave a
+ * receipt however they end (`evals-live-receipt.ts`), in the directory `ORRERY_EVALS_LIVE_OUT`.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
-import type { EvalReport, EvalSuite, ExperimentState } from "@orrery/core";
+import type { EvalSuite } from "@orrery/core";
 import { CLI_ENTRY } from "@orrery/testing/two-daemons";
-import { liveProxy, liveUsageLine, readLiveKeyFile, spentUsd } from "./live-model-proxy.js";
+import { boundedRun, collect, EvalsReceipt } from "./evals-live-receipt.js";
+import { liveProxy, readLiveKeyFile } from "./live-model-proxy.js";
 import {
   modelStandIn,
   type MessagesRequest,
@@ -97,10 +100,12 @@ function liveKey(): string {
   return key;
 }
 
-interface Shown {
-  experimentId: string;
-  report: EvalReport;
-  trials: ExperimentState["trials"];
+/** The adapter that runs, and the Claude Code it brings, by their own package files. */
+function installed(adapter: string): Record<string, unknown> {
+  const read = (...path: string[]) =>
+    JSON.parse(readFileSync(resolve(dirname(adapter), ...path), "utf8")) as Record<string, unknown>;
+  const sdk = read("../../../@anthropic-ai/claude-agent-sdk/package.json");
+  return { adapter: read("../package.json")["version"], claudeCode: sdk["claudeCodeVersion"] };
 }
 
 type Forwarded = MessagesRequest & { max_tokens?: number };
@@ -112,17 +117,41 @@ describe.runIf(ADAPTER !== undefined && process.platform === "linux")(
     let proxy: Awaited<ReturnType<typeof liveProxy<Forwarded>>> | undefined;
     let root: string;
     let workspace: string;
+    let receipt: EvalsReceipt | undefined;
 
     beforeAll(async () => {
       // First, before anything is created or started: no capped proxy, no live case.
       const key = LIVE ? liveKey() : "sk-orrery-2477-stand-in";
       root = await mkdtemp(join(tmpdir(), "orrery-evals-live-"));
       if (!LIVE) model = await modelStandIn({ "?": reviewer });
-      proxy = await liveProxy<Forwarded>(key, {
-        maxCalls: MAX_CALLS,
-        maxUsd: MAX_USD,
-        maxTokens: MAX_TOKENS,
-        upstream: model?.url ?? UPSTREAM,
+      const modelsCalled: Record<string, number> = {};
+      proxy = await liveProxy<Forwarded>(
+        key,
+        { maxCalls: MAX_CALLS, maxUsd: MAX_USD, maxTokens: MAX_TOKENS, upstream: model?.url ?? UPSTREAM },
+        undefined,
+        ({ request }) => {
+          const name = String(request.model);
+          modelsCalled[name] = (modelsCalled[name] ?? 0) + 1;
+        },
+      );
+      const { usage } = proxy;
+      receipt = new EvalsReceipt({
+        dir: OUT,
+        about: {
+          mode: LIVE ? "live" : "stand-in",
+          model: LIVE ? MODEL : "scripted stand-in",
+          // By the name each finished call gave, trials' and judges' alike.
+          modelsCalled,
+          source: execFileSync("git", ["rev-parse", "HEAD"], { cwd: EXAMPLE, encoding: "utf8" }).trim(),
+          suite: SUITE,
+          ...installed(ADAPTER!),
+          limits: { maxUsd: MAX_USD, maxCalls: MAX_CALLS, maxTokensPerCall: MAX_TOKENS },
+        },
+        modelName: LIVE ? MODEL : "stand-in",
+        usage: () => usage,
+        judge: JUDGE,
+        secrets: [key],
+        root,
       });
 
       // The README's own steps: copy the example, and make its project a repository.
@@ -175,71 +204,44 @@ describe.runIf(ADAPTER !== undefined && process.platform === "linux")(
     }, 60_000);
 
     afterAll(async () => {
+      // First, whatever happened: the workspace and the proxy's counts are gone after this.
+      await receipt?.finish();
       if (proxy) {
         proxy.server.closeAllConnections();
         proxy.server.close();
       }
       await model?.close();
       if (root) await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    });
+    }, 90_000);
 
     /** The compiled CLI, as a person runs it. Its own environment holds no key. */
-    function orrery(...args: string[]): Promise<{ code: number | null; out: string; err: string }> {
-      return new Promise((done, fail) => {
-        const child = spawn(process.execPath, [CLI_ENTRY, "eval", ...args], {
-          cwd: workspace,
-          env: { PATH: process.env["PATH"], HOME: join(root, "home"), ORRERY_INCUBATING: "evals" },
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        let out = "";
-        let err = "";
-        child.stdout.on("data", (d: Buffer) => (out += d.toString()));
-        child.stderr.on("data", (d: Buffer) => (err += d.toString()));
-        child.once("error", fail);
-        child.once("close", (code) => done({ code, out, err }));
+    const orrery = (timeoutMs: number, ...args: string[]) =>
+      boundedRun(process.execPath, [CLI_ENTRY, "eval", ...args], {
+        cwd: workspace,
+        env: { PATH: process.env["PATH"], HOME: join(root, "home"), ORRERY_INCUBATING: "evals" },
+        timeoutMs,
       });
-    }
 
     it("finds the weaker prompt worse, and not the identical one", { timeout: 60 * 60_000 }, async () => {
-      const ran = await orrery("run", SUITE, "--yes", "--json");
-      const usage = proxy!.usage;
-      const shown = (ran.out ? JSON.parse(ran.out) : undefined) as Shown | undefined;
-      const markdown = shown ? (await orrery("show", shown.experimentId)).out : ran.err;
-      const judged = (shown?.trials ?? []).flatMap((t) => {
-        const judge = t.grades.find((g) => g.graderId === JUDGE)?.verdict;
-        const checks = t.grades.filter((g) => g.graderId !== JUDGE).map((g) => g.verdict);
-        return judge ? [{ judge, checks: checks.every((v) => v === "pass") ? "pass" : "fail" }] : [];
-      });
-      const judge = {
-        asked: judged.length,
-        ungraded: judged.filter((j) => j.judge === "ungraded").length,
-        agreedWithTheChecks: judged.filter((j) => j.judge === j.checks).length,
-      };
-      // Kept whether or not the case passes: a result nobody wanted is still the result.
-      if (OUT) {
-        await mkdir(OUT, { recursive: true });
-        await writeFile(
-          join(OUT, "evidence.json"),
-          `${JSON.stringify({ issue: 2477, mode: LIVE ? "live" : "stand-in", model: LIVE ? MODEL : "scripted stand-in", spentUsdAtOpusPrices: spentUsd(usage), usage, judge, report: shown?.report }, null, 2)}\n`,
-        );
-        await writeFile(join(OUT, "report.md"), `${markdown}\n`);
-        await writeFile(join(OUT, "usage.txt"), liveUsageLine(LIVE ? MODEL : "stand-in", usage));
-      }
+      const { ran, shown, markdown } = await collect(orrery, SUITE, { runTimeoutMs: 45 * 60_000 }, receipt!);
+      const { usage } = proxy!;
 
       expect(ran.code, ran.err).toBe(0);
       expect(usage.refusals).toEqual([]);
       expect(usage.breaches).toEqual([]);
-      const { report } = shown!;
+      const { report, trials } = shown!;
       expect(report.complete).toBe(true);
       const verdicts = Object.fromEntries(report.comparisons.map((c) => [c.variantId, c.verdict]));
       expect(verdicts, markdown).toEqual({ weaker: "worse", again: "not-clear" });
       // The judge is asked about every trial of its cases, and answers most. How often it agrees with
       // the checks is recorded, not required.
-      expect(judge.asked).toBe(shown!.trials.filter((t) => Object.hasOwn(JUDGED, t.plan.caseId)).length);
+      const judge = receipt!.judged();
+      expect(judge.asked).toBe(trials.filter((t) => Object.hasOwn(JUDGED, t.plan.caseId)).length);
       expect(judge.asked).toBeGreaterThan(0);
       expect(judge.ungraded, JSON.stringify(judge)).toBeLessThan(judge.asked / 2);
       // What a CI job that asks for "not worse" would get.
-      expect((await orrery("show", shown!.experimentId, "--not-worse")).code).toBe(2);
+      expect((await orrery(60_000, "show", shown!.experimentId, "--not-worse")).code).toBe(2);
+      receipt!.accept();
     });
   },
 );
