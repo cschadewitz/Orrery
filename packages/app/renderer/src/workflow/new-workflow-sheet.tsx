@@ -14,9 +14,11 @@
  * templates were already in the workspace and are kept rather than replaced.
  *
  * **Save as workflow (#2446).** Given `run`, a one-off run, the sheet starts from the graph that run
- * recorded and nothing else, so it says so instead of offering a choice. Its `destination` is the
- * connection `target` was offered on: both writes name it, and the main process refuses them on any
- * other. While that is not the connection now, Create is held back and the sheet says why.
+ * recorded and nothing else, so it says so instead of offering a choice.
+ *
+ * **One daemon.** `destination` is the connection `target` was offered on (`create-offer.ts`): both
+ * writes name it, and the main process refuses them on any other. While that is not the connection
+ * now, Create is held back and the sheet says why.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orrery/protocol";
@@ -43,7 +45,7 @@ export interface NewWorkflowSheetProps {
   /** Save as workflow: start from this one-off run's graph, named for its task until changed. */
   run?: { id: string; task: string } | undefined;
   /** The connection the offer in `target` was read on, and why nothing can be created there now. */
-  destination?: { expected: string; blocked?: string | undefined } | undefined;
+  destination: { expected: string; blocked: string | undefined };
   /** The standard workflows (#1377), when this app ships them and the daemon takes them. */
   starters?: readonly WorkflowStarter[] | undefined;
   onCreated: (workflowId: string) => void;
@@ -108,19 +110,19 @@ export function NewWorkflowSheet({
   const path = `${folder}${id || "<id>"}.yaml`;
   const registering = !target.covered && target.pattern !== undefined && addFolder;
 
-  const blocked = destination?.blocked;
+  const blocked = destination.blocked;
   const create = async () => {
     setTouched(true);
     if (blocked !== undefined) return;
     // Both writes go to the connection of this press, whatever the app is on by the second.
-    const expected: [connection?: string] = destination ? [destination.expected] : [];
+    const { expected } = destination;
     if (busy || idProblem !== undefined || nameProblem !== undefined) return;
     const bridge = window.orrery.workflowDrafts;
     if (!bridge) return;
     setBusy(true);
     setError(undefined);
     if (registering) {
-      const registered = await registerWorkflowFolder(target.pattern!, "workflows", ...expected);
+      const registered = await registerWorkflowFolder(target.pattern!, "workflows", expected);
       if (!live.current) return;
       if (!registered.ok) {
         setBusy(false);
@@ -140,7 +142,7 @@ export function NewWorkflowSheet({
     const result = await bridge.call(
       "workflowDrafts.create",
       { workflowId: id, name: name.trim(), from: start },
-      ...expected,
+      expected,
     );
     if (!live.current) return;
     setBusy(false);
