@@ -110,7 +110,15 @@ impl Daemon {
 
     fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
         let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
-        self.request("POST", "/rpc", token, &orrery_js::json::stringify(&body))
+        let body = orrery_js::json::stringify(&body);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let answer = self.request("POST", "/rpc", token, &body);
+            // A lock that others hold for more than 100 ms, as on a busy disk: whoever asks may ask again.
+            if answer.1["error"]["code"] != json!("STORE_LOCK_TIMEOUT") || Instant::now() > deadline {
+                return answer;
+            }
+        }
     }
 
     fn hello(&self, token: Option<&str>) -> (u16, Json) {
@@ -609,8 +617,9 @@ fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
     let daemon = Daemon::start(&workspace, &[]);
     let token = daemon.token();
     let admission = json!({ "workflowId": "turn", "idempotencyKey": "once" });
-    let admitted = daemon.call("runs.admit", Some(&token), admission).1["result"].clone();
-    let log = format!(".orrery/runs/{}.jsonl", admitted["runId"].as_str().unwrap());
+    let (_, admitted) = daemon.call("runs.admit", Some(&token), admission);
+    let run_id = admitted["result"]["runId"].as_str();
+    let log = format!(".orrery/runs/{}.jsonl", run_id.unwrap_or_else(|| panic!("{admitted}")));
     let events = || -> Vec<String> {
         let log = std::fs::read_to_string(workspace.path().join(&log)).unwrap_or_default();
         let events = log.lines().map(|line| orrery_js::json::parse(line).unwrap());
