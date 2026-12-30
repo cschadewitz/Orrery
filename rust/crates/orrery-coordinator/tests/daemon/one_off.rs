@@ -28,6 +28,7 @@ use orrery_model::features::{OnlyFeatures, only_features};
 use orrery_model::{AgentSpec, LocalHost as LocalSpec, OrreryConfig, WorkflowDefinition};
 use orrery_protocol::generated::coordinator::{CoordinatorActionDetailView, CoordinatorActionsListResult};
 use orrery_protocol::one_off::OneOffShell;
+use orrery_protocol::one_off_card::one_off_card_refusal;
 use orrery_protocol::{CheckOneOffWorkflowResult, CoordinatorOneOffActionArgs, OPERATOR_TOOLS};
 use orrery_run::generation::{GenerationMaterial, GenerationSnapshot};
 use orrery_schema::Parse;
@@ -602,6 +603,7 @@ fn is_one_card_with_the_daemons_reading_of_everything_that_would_run() {
                 ],
             })
         );
+        assert_eq!(one_off_card_refusal(&stored), None);
         // The digest a person approves covers the graph, the inputs, the limit and the generation.
         assert_eq!(card.args_digest, coordinator_digest(&stored));
         assert_eq!(s.started(), 0);
@@ -679,6 +681,45 @@ fn refuses_a_graph_that_is_over_the_action_limit_only_with_its_reading_added() {
         s.turn("add an export").await;
         assert!(s.said(0).contains("over the 64 KiB"), "{}", s.said(0));
         assert_eq!(s.actions().await, []);
+        s.close().await;
+    });
+}
+
+#[test]
+fn refuses_a_graph_its_card_cannot_show_whole_with_the_reason_and_raises_no_card() {
+    local(async {
+        let _on = both_on();
+        // Valid to run, but two of its branches have one path, so the card cannot tell which was checked.
+        let suite = json!({ "workflow": "suite" });
+        let inner = json!({
+            "start": "start",
+            "nodes": {
+                "start": { "type": "start" },
+                "fan": { "type": "parallel", "branches": { "b": suite } },
+                "end": { "type": "end" },
+            },
+            "edges": [{ "from": "start", "to": "fan" }, { "from": "fan", "to": "end" }],
+        });
+        let mut graph = graph();
+        graph["nodes"]["suite"] = json!({
+            "type": "parallel",
+            "branches": { "a": { "graph": inner }, "a.graph.nodes.fan.branches.b": suite },
+        });
+        let check = json!({ "graph": graph, "inputs": args()["inputs"] });
+        let s = OneOffs::start(vec![
+            vec![call(CHECK, check), say("It is valid.")],
+            vec![call(RUN, args_with("graph", graph)), say("I will rewrite it.")],
+        ])
+        .await;
+        s.turn("add an export").await;
+        assert_includes(&s.answer(0), json!({ "validation": { "ok": true } }));
+        s.turn("run it").await;
+        let answer = s.answer(1);
+        assert_eq!(answer["error"]["code"], json!("WORKFLOW_INVALID"));
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.contains("names one step twice"), "{message}");
+        assert_eq!(s.actions().await, []);
+        assert_eq!(s.started(), 0);
         s.close().await;
     });
 }

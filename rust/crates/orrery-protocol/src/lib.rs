@@ -25,6 +25,7 @@ pub mod linked_daemons;
 pub mod mobile;
 pub mod mobile_push;
 pub mod one_off;
+pub mod one_off_card;
 pub mod operator_reads;
 pub mod operator_tools;
 pub mod read_projections;

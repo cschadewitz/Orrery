@@ -74,8 +74,10 @@ use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
-use coordinator::MountedCoordinator;
-pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
+use coordinator::{Admitting, MountedCoordinator};
+pub use coordinator::{
+    CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, OneOffLaunch,
+};
 use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
@@ -483,7 +485,12 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
         _ => None,
     };
-    let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
+    let authorizer = authorizer_for(&auth);
+    let admitting = Admitting {
+        auth: &auth,
+        authorizer: &authorizer,
+    };
+    let coordinator = MountedCoordinator::mount(options.coordinator, &sources, admitting);
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
     peers::mount(options.peers, &mut sources, threads);
@@ -501,7 +508,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
-    let authorizer = authorizer_for(&auth);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     sources.host_resource_read = host_resources::mount(options.host_resources, &sources, &auth, &authorizer);

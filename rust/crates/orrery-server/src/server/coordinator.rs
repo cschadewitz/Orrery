@@ -11,6 +11,7 @@ use std::cell::OnceCell;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
+use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_auth::audit::AuditTransport;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::errors::{auth_forbidden, auth_invalid};
@@ -21,6 +22,7 @@ use orrery_auth::{
     bind_principal, holds,
 };
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, Subscription, json, system_clock};
+use orrery_control::admission_retry::new_admission_fence;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::gateway::{
     COORDINATOR_DRAFT_BOUND_METHODS, COORDINATOR_DRAFT_CHECKED_METHODS, COORDINATOR_PEER_PERMISSIONS,
@@ -33,7 +35,8 @@ use orrery_coordinator::linked_daemons::{LinkedDaemons, LinkedDaemonsOptions};
 use orrery_coordinator::memory::{
     CoordinatorMemory, CoordinatorMemoryOptions, CoordinatorMemoryPermission, CoordinatorMemoryService,
 };
-use orrery_coordinator::one_off::{CoordinatorOneOff, CoordinatorOneOffSource};
+use orrery_coordinator::one_off::{CoordinatorOneOff, CoordinatorOneOffSource, StartOneOff};
+use orrery_coordinator::one_off_start::{OneOffStart, OneOffStartOptions};
 use orrery_coordinator::relay::{CoordinatorRelays, CoordinatorRelaysOptions};
 use orrery_coordinator::service::{CoordinatorService, CoordinatorServiceConfig, CoordinatorServiceOptions};
 use orrery_coordinator::watches::{CoordinatorWatchSource, LINKED_WATCH_POLL_MS};
@@ -44,7 +47,9 @@ use orrery_model::features::FeatureContext;
 use orrery_model::one_off::one_off_workflows_enabled;
 use orrery_model::{ActorVia, MutationActor, OrreryEvent};
 use orrery_protocol::{CoordinatorDaemonView, LINKED_DAEMONS_MAX, UI_VIEWS_SAVE_METHOD};
-use orrery_store::CoordinatorJournal;
+use orrery_store::{CoordinatorJournal, WorkflowVersionStore};
+
+use crate::methods::MethodSources;
 
 /// Where the coordinator's methods and notifications come from (#1880). Either is mounted only while the
 /// `coordinator` flag is on.
@@ -73,6 +78,13 @@ pub struct CoordinatorMemorySource {
     pub secrets: Option<Rc<dyn Fn() -> Vec<String>>>,
 }
 
+/// What the daemon's own start of an approved one-off workflow (#2444) captures and records with.
+#[derive(Clone)]
+pub struct OneOffLaunch {
+    pub generations: Rc<ConfigurationGenerations>,
+    pub workflows: Rc<dyn WorkflowVersionStore>,
+}
+
 /// The coordinator service's parts (#1881) a daemon's embedder supplies; the daemon adds the gateway's
 /// on-behalf invocation over its own guarded method table.
 pub struct CoordinatorServiceSource {
@@ -98,6 +110,10 @@ pub struct CoordinatorServiceSource {
     /// One-off workflows (#2440): what a graph is checked against and how an approved one is started.
     /// Used only with the incubating `one-off-workflows` flag on. The daemon adds the credential check.
     pub one_off: Option<CoordinatorOneOffSource>,
+    /// For the daemon's own start of an approved graph. It is admitted through
+    /// `MethodSources::admission_retries`, so without that, or without token authentication, graphs can
+    /// be checked and not run. `one_off.start` overrides it.
+    pub one_off_launch: Option<OneOffLaunch>,
     /// The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
     /// enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
     /// this daemon alone.
@@ -120,6 +136,7 @@ impl CoordinatorServiceSource {
             clock: system_clock(),
             memory: None,
             one_off: None,
+            one_off_launch: None,
             linked_daemons: None,
         }
     }
@@ -137,7 +154,7 @@ pub(super) struct MountedCoordinator {
 
 impl MountedCoordinator {
     /// `source` with the `coordinator` flag on; nothing without.
-    pub fn mount(source: Option<CoordinatorSource>, feed: Option<Rc<dyn SubscriptionSource>>) -> Self {
+    pub fn mount(source: Option<CoordinatorSource>, sources: &MethodSources, daemon: Admitting<'_>) -> Self {
         let Some(source) = source.filter(|_| feature_enabled("coordinator")) else {
             return MountedCoordinator::default();
         };
@@ -146,12 +163,13 @@ impl MountedCoordinator {
                 model: Some(model),
                 ..MountedCoordinator::default()
             },
-            CoordinatorSource::Service(source) => MountedCoordinator::service(*source, feed),
+            CoordinatorSource::Service(source) => MountedCoordinator::service(*source, sources, daemon),
         }
     }
 
-    fn service(source: CoordinatorServiceSource, feed: Option<Rc<dyn SubscriptionSource>>) -> Self {
+    fn service(source: CoordinatorServiceSource, sources: &MethodSources, daemon: Admitting<'_>) -> Self {
         let behalf = Behalf::default();
+        let feed = sources.source.clone();
         // Project memory (#1905): this daemon's own service only, under the owner's current credential.
         let memory = source
             .memory
@@ -166,10 +184,13 @@ impl MountedCoordinator {
                     holds: Rc::new(move |actor, permission| behalf.memory_holds(actor, permission)),
                 }))
             });
+        let launch = source.one_off_launch;
         let one_off = source
             .one_off
             .filter(|_| one_off_workflows_enabled(&FeatureContext::default()))
-            .map(|one_off| {
+            .map(|mut one_off| {
+                let own = || behalf.one_off_start(launch?, sources, daemon);
+                one_off.start = one_off.start.or_else(own);
                 let behalf = behalf.clone();
                 let holds = Rc::new(move |actor: &MutationActor| behalf.one_off_holds(actor));
                 Rc::new(CoordinatorOneOff::new(one_off, holds))
@@ -327,6 +348,13 @@ impl CoordinatorLinkedRoutes for Routes {
     }
 }
 
+/// Who may ask the daemon for new work, and what decides it.
+#[derive(Clone, Copy)]
+pub(super) struct Admitting<'a> {
+    pub auth: &'a DaemonAuthOptions,
+    pub authorizer: &'a Rc<Authorizer>,
+}
+
 /// The daemon the gateway calls back into.
 struct Daemon {
     auth: DaemonAuthOptions,
@@ -382,6 +410,28 @@ impl Behalf {
         let behalf = self.clone();
         options.grant_key = Some(Rc::new(move |actor| behalf.grant_key(actor)));
         options
+    }
+
+    /// The start of an approved one-off workflow (#2444), through the admission `runs.admit` uses.
+    fn one_off_start(&self, launch: OneOffLaunch, sources: &MethodSources, daemon: Admitting) -> Option<StartOneOff> {
+        daemon.auth.token()?;
+        let behalf = self.clone();
+        let start = Rc::new(OneOffStart::new(OneOffStartOptions {
+            workspace_id: sources.submission_workspace_id.clone().filter(|id| !id.is_empty())?,
+            authorizer: daemon.authorizer.clone(),
+            principal: Rc::new(move |approver| {
+                let current = behalf.latest(approver).ok_or_else(auth_invalid);
+                Box::pin(async { current })
+            }),
+            admissions: (**sources.admission_retries.as_ref()?).clone(),
+            generations: launch.generations,
+            workflows: launch.workflows,
+            admission_open: Some(Rc::new(new_admission_fence(sources.maintenance.as_ref()))),
+        }));
+        Some(Rc::new(move |input| {
+            let start = start.clone();
+            Box::pin(async move { Ok(start.start(&input).await) })
+        }))
     }
 
     fn daemon(&self) -> Result<&Daemon> {

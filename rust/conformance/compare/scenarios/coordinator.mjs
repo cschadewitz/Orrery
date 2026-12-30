@@ -34,6 +34,20 @@ const GRAPHS = [
   }),
   { start: "start", nodes: {}, edges: [{ from: "start", to: "gone" }] },
 ];
+/** Two of its branches have one path, so no card can show which of them was checked. */
+const TWICE = graph({
+  all: {
+    type: "parallel",
+    branches: {
+      a: { graph: graph({ fan: { type: "parallel", branches: { b: { workflow: "compare" } } } }) },
+      "a.graph.nodes.fan.branches.b": { workflow: "compare" },
+    },
+  },
+});
+const SMALL = {
+  ...graph({ note: { type: "set", vars: { said: "{{ vars.area }}" } } }),
+  inputSchema: { fields: { area: { type: "string", required: true } } },
+};
 
 export async function run(daemon) {
   const { call, must, until, home, transcript } = daemon;
@@ -64,7 +78,20 @@ export async function run(daemon) {
     await use("check_one_off_workflow", { graph: one, inputs: { area: "app" }, more: 1 });
   }
   await use("check_one_off_workflow", { graph: "compare" });
-  await use("run_one_off_workflow", { task: "Tidy up", graph: GRAPHS[0] });
+  // Refused before anybody is asked, refused by the person, and started.
+  await use("run_one_off_workflow", { task: "Tidy up", graph: GRAPHS[1] });
+  await use("run_one_off_workflow", { task: "Tidy up", graph: TWICE });
+  await use("run_one_off_workflow", { task: "Tidy up", graph: GRAPHS[0], maxTurns: 2 });
+  await decide("deny");
+  await use("run_one_off_workflow", { task: "Tidy up", graph: SMALL });
+  await use("run_one_off_workflow", { task: "Tidy up", graph: SMALL, inputs: { area: "app" } });
+  await decide("approve");
+  const small = await until("runs.list", {}, ({ runs: all }) => all.length > runs.length);
+  runs.push(small.result.runs.find(({ id }) => runs.every((run) => run.id !== id)));
+  const runOf = { runId: runs.at(-1).id };
+  await until("runs.get", runOf, ({ run: { status } }) => status === "completed");
+  await call("runs.events", runOf);
+  await call("operator.admissions", {});
 
   // What needs a person: refused, allowed, and allowed ahead of time.
   await use("start_workflow", await starts(daemon, "no"));

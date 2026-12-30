@@ -21,7 +21,8 @@ use orrery_model::{
     OrreryConfigCoordinator, OrreryConfigCoordinatorApprovalsMessage, OrreryConfigCoordinatorApprovalsMutate,
     OrreryConfigCoordinatorApprovalsRead, OrreryConfigCoordinatorApprovalsRun,
 };
-use orrery_server::{CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
+use orrery_run::orchestrator::Orchestrator as _;
+use orrery_server::{CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, OneOffLaunch};
 use orrery_store::{CoordinatorJournalOptions, JsonlCoordinatorJournal};
 
 use crate::bootstrap::App;
@@ -59,6 +60,10 @@ pub fn coordinator(
         linked_daemons: linked_daemons(app, loaded, workspace_id),
         memory: memory.map(ProjectMemory::for_coordinator),
         one_off: one_off(app, loaded).filter(|_| !read_only),
+        one_off_launch: Some(OneOffLaunch {
+            generations: app.generations.clone(),
+            workflows: app.orchestrator.stores().workflows.clone(),
+        }),
         ..CoordinatorServiceSource::new(Rc::new(journal), Rc::new(move || section(&config)))
     })))
 }

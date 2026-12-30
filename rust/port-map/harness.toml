@@ -1203,8 +1203,8 @@ note = "Measures a model with checkOneOffWorkflow, whose port has its own tests.
 [[test]]
 ts = "packages/cli/test/one-off-start-2444.test.ts"
 state = "ported"
-blob = "aa0d00bd060fc1bf94b876c87e8a1d2ee7455ec7"
-rust = ["rust/crates/orrery-daemon/tests/one_off/main.rs", "rust/crates/orrery-daemon/tests/one_off/recorded.rs", "rust/crates/orrery-daemon/tests/one_off/refused.rs", "rust/crates/orrery-daemon/tests/one_off/start.rs", "rust/crates/orrery-daemon/tests/one_off/stop.rs", "rust/crates/orrery-daemon/tests/one_off/stopped.rs", "rust/crates/orrery-daemon/tests/one_off/world.rs", "rust/crates/orrery-daemon/tests/one_off/saved.rs"]
+blob = "af103bbc146113036229d9dba69175c2e4ced84d"
+rust = ["rust/crates/orrery-daemon/tests/one_off/main.rs", "rust/crates/orrery-daemon/tests/one_off/proposed.rs", "rust/crates/orrery-daemon/tests/one_off/recorded.rs", "rust/crates/orrery-daemon/tests/one_off/refused.rs", "rust/crates/orrery-daemon/tests/one_off/saved.rs", "rust/crates/orrery-daemon/tests/one_off/start.rs", "rust/crates/orrery-daemon/tests/one_off/stop.rs", "rust/crates/orrery-daemon/tests/one_off/stopped.rs", "rust/crates/orrery-daemon/tests/one_off/world.rs"]
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"

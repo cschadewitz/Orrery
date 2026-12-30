@@ -9,7 +9,8 @@
 //! - `check_one_off_workflow` is a read. It answers `orrery_core::workflow::check_one_off_workflow`
 //!   against the configuration in force, with the guards of a valid graph, and writes nothing.
 //! - `run_one_off_workflow` is always a card. An invalid graph is answered to the agent and never
-//!   reaches a person. A valid one is proposed with what the graph alone does not say under `checked`:
+//!   reaches a person, and neither is one the card cannot show whole (`one_off_card_refusal`). A valid
+//!   one is proposed with what the graph alone does not say under `checked`:
 //!   each prompt's agent, host, model, shell access and template text, where a person is asked, every
 //!   published workflow the run can reach with its revision and the same facts, the turn limit, the
 //!   graph's digest and the configuration generation. The approval's `argsDigest` covers all of it.
@@ -17,7 +18,7 @@
 //!   starts nothing.
 //!
 //! Both need the person's own authority to write a workflow and start it
-//! ([`CoordinatorOneOffOptions::holds`]), asked afresh at every step. The start itself (#2444) is given
+//! ([`CoordinatorOneOffAuthority`]), asked afresh at every step. The start itself (#2444) is given
 //! as `start`; without one, only the check is offered.
 //!
 //! From packages/daemon/src/coordinator/one-off.ts.
@@ -54,6 +55,7 @@ use orrery_protocol::one_off::{
     CoordinatorCheckedOneOffAgents, CoordinatorCheckedOneOffAgentsTemplate, CoordinatorCheckedOneOffRuns,
     CoordinatorOneOffActionArgs, OneOffShell,
 };
+use orrery_protocol::one_off_card::one_off_card_refusal;
 use orrery_protocol::{CoordinatorToolEffect, CoordinatorToolView, ValidationIssueView, ValidationResultView};
 use orrery_run::generation::{GenerationMaterial, WorkflowIdentity};
 use orrery_schema::{Parse, Schema};
@@ -475,6 +477,15 @@ impl CoordinatorOneOff {
                 format!(
                     "this graph, with the templates and published workflows its card has to show, is over the {} KiB an action holds. Make it smaller (shorter prompts, fewer steps, shorter templates, fewer published workflows) and propose it again. Nothing was proposed.",
                     COORDINATOR_ACTION_ARGS_MAX / 1024
+                ),
+            );
+        }
+        // The reading both clients draw. They offer no approval for a graph it cannot show whole.
+        if let Some(reason) = one_off_card_refusal(&Json::Object(stored.clone())) {
+            return refuse(
+                "WORKFLOW_INVALID",
+                format!(
+                    "the approval card cannot show this graph whole, so nothing was proposed: {reason}. Write that part another way and propose it again."
                 ),
             );
         }
