@@ -15,6 +15,12 @@ use crate::recovery_log::ContinuationRecoveryLog;
 
 const EVERY: Duration = Duration::from_secs(5);
 
+/// Whether a person has to ask for work that had not ended to be taken up again: after a closed update
+/// start, and in an app workspace whose first run has yet to recover.
+pub fn explicit_recovery(closed: bool, config_dir: &str) -> bool {
+    closed || first_run_requires_explicit_continuation_recovery(Path::new(config_dir))
+}
+
 /// The sweeps of one daemon. None starts any more once this is dropped.
 pub struct ContinuationRecovery {
     stop: Option<DropGuard>,
@@ -22,13 +28,10 @@ pub struct ContinuationRecovery {
 }
 
 impl ContinuationRecovery {
-    /// `None` where nothing is taken up without being asked: a daemon that admits no continuations, a
-    /// closed update start, and an app workspace whose first run has yet to recover.
-    pub fn start(daemon: &DaemonHandle, closed: bool, config_dir: &str, logger: Rc<dyn Logger>) -> Option<Self> {
-        let recover = daemon.recover_continuations.clone()?;
-        if closed || first_run_requires_explicit_continuation_recovery(Path::new(config_dir)) {
-            return None;
-        }
+    /// `None` where nothing is taken up without being asked ([`explicit_recovery`]), and for a daemon that
+    /// admits no continuations.
+    pub fn start(daemon: &DaemonHandle, explicit: bool, logger: Rc<dyn Logger>) -> Option<Self> {
+        let recover = daemon.recover_continuations.clone().filter(|_| !explicit)?;
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         let sweeps = Promise::spawn(async move {

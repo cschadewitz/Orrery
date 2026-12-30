@@ -284,6 +284,9 @@ pub struct Orchestrator {
     /// is in now. `None`, or a gate with no hook (`active` false), changes nothing.
     pub tool_hooks: Setting<Option<ToolHooksFor>>,
     pub human_input: Setting<Rc<dyn HumanInputPort>>,
+    /// Run trees whose every question goes to a port of their own and never to a person (#2471): an
+    /// eval trial's, by its root run. Neither the configured port nor live input is asked for them.
+    pub tree_human_input: RefCell<HashMap<String, Rc<dyn HumanInputPort>>>,
     pub live_input: Setting<Option<Rc<dyn LiveExecution>>>,
     pub workspace_provider: Setting<Rc<dyn WorkspaceProvider>>,
     pub session_factory: Setting<Rc<dyn SessionFactory>>,
@@ -327,7 +330,7 @@ pub struct Orchestrator {
     pub executors: Rc<NodeExecutorRegistry>,
     pub plan: PlanService,
     clock: Rc<dyn Clock>,
-    pub(crate) logger: Rc<dyn Logger>,
+    pub logger: Rc<dyn Logger>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
     delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
@@ -413,6 +416,7 @@ impl Orchestrator {
                 refuse_run: Setting::new(None),
                 tool_hooks: Setting::new(None),
                 human_input: Setting::new(human_input),
+                tree_human_input: RefCell::default(),
                 live_input: Setting::new(options.live_input),
                 workspace_provider: Setting::new(workspace_provider),
                 session_factory: Setting::new(options.session_factory),

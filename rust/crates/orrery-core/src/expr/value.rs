@@ -30,6 +30,21 @@ pub enum JsValue {
     /// A method every JavaScript array, string or object has, reached by name (`items.map`). It
     /// cannot be called, but it is there: `exists(items.map)` is true.
     Method(&'static str),
+    /// An object that is told of what is read of it.
+    Host(Rc<dyn HostObject>),
+}
+
+/// An object with accessors, or behind a `Proxy`. None of these can fail: where JavaScript would throw,
+/// the object keeps that to itself and gives `undefined`, and whoever made it asks it afterwards.
+pub trait HostObject {
+    /// `Object.keys(object)`, which reads no value.
+    fn keys(&self) -> Vec<Rc<str>>;
+    /// `object[key]`.
+    fn get(&self, key: &str) -> JsValue;
+    /// `key in object`.
+    fn has(&self, key: &str) -> bool;
+    /// `String(object)`.
+    fn text(&self) -> Rc<str>;
 }
 
 /// What `typeof` says, as error messages name it.
@@ -37,7 +52,7 @@ impl JsValue {
     pub fn type_of(&self) -> &'static str {
         match self {
             JsValue::Undefined => "undefined",
-            JsValue::Null | JsValue::Array(_) | JsValue::Object(_) => "object",
+            JsValue::Null | JsValue::Array(_) | JsValue::Object(_) | JsValue::Host(_) => "object",
             JsValue::Bool(_) => "boolean",
             JsValue::Number(_) => "number",
             JsValue::String(_) => "string",
@@ -85,6 +100,7 @@ impl JsValue {
             JsValue::String(s) => !s.is_empty(),
             JsValue::Array(items) => !items.is_empty(),
             JsValue::Object(entries) => !entries.is_empty(),
+            JsValue::Host(object) => !object.keys().is_empty(),
             JsValue::Method(_) => true,
         }
     }
@@ -92,7 +108,7 @@ impl JsValue {
     /// `Boolean(value)`, as TypeScript code that tests a result with `if` sees it: every array and
     /// object is true, empty ones too.
     pub fn boolean(&self) -> bool {
-        matches!(self, JsValue::Array(_) | JsValue::Object(_)) || self.truthy()
+        matches!(self, JsValue::Array(_) | JsValue::Object(_) | JsValue::Host(_)) || self.truthy()
     }
 
     /// `===`.
@@ -104,6 +120,7 @@ impl JsValue {
             (JsValue::String(a), JsValue::String(b)) => a == b,
             (JsValue::Array(a), JsValue::Array(b)) => Rc::ptr_eq(a, b),
             (JsValue::Object(a), JsValue::Object(b)) => Rc::ptr_eq(a, b),
+            (JsValue::Host(a), JsValue::Host(b)) => std::ptr::addr_eq(Rc::as_ptr(a), Rc::as_ptr(b)),
             (JsValue::Method(a), JsValue::Method(b)) => a == b,
             _ => false,
         }
@@ -125,6 +142,7 @@ impl JsValue {
                 parts.join(",").into()
             }
             JsValue::Object(_) => "[object Object]".into(),
+            JsValue::Host(object) => object.text(),
             JsValue::Method(name) => format!("function {name}() {{ [native code] }}").into(),
         }
     }
@@ -137,7 +155,7 @@ impl JsValue {
             JsValue::Bool(b) => f64::from(u8::from(*b)),
             JsValue::Number(n) => *n,
             JsValue::String(s) => orrery_js::number::from_string(s),
-            JsValue::Array(_) => orrery_js::number::from_string(&self.to_js_string()),
+            JsValue::Array(_) | JsValue::Host(_) => orrery_js::number::from_string(&self.to_js_string()),
         }
     }
 
@@ -145,7 +163,9 @@ impl JsValue {
     pub fn compare(&self, other: &JsValue) -> Option<Ordering> {
         fn primitive(v: &JsValue) -> JsValue {
             match v {
-                JsValue::Array(_) | JsValue::Object(_) | JsValue::Method(_) => JsValue::String(v.to_js_string()),
+                JsValue::Array(_) | JsValue::Object(_) | JsValue::Host(_) | JsValue::Method(_) => {
+                    JsValue::String(v.to_js_string())
+                }
                 _ => v.clone(),
             }
         }
@@ -164,6 +184,10 @@ impl JsValue {
                 .map(|(i, v)| (Rc::from(i.to_string()), v.clone()))
                 .collect(),
             JsValue::Object(entries) => entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            JsValue::Host(object) => {
+                let keys = object.keys().into_iter();
+                keys.map(|key| (key.clone(), object.get(&key))).collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -171,10 +195,8 @@ impl JsValue {
     /// `value[key]`: an own property, then what the prototype has.
     pub fn property(&self, key: &str) -> JsValue {
         match self {
-            JsValue::Object(entries) => entries
-                .get(key)
-                .cloned()
-                .unwrap_or_else(|| method(key, &[OBJECT_METHODS])),
+            JsValue::Object(entries) => entries.get(key).cloned().unwrap_or_else(|| inherited(key)),
+            JsValue::Host(object) => object.get(key),
             JsValue::Array(items) => match array_index(key) {
                 Some(i) => items.get(i).cloned().unwrap_or_default(),
                 None if key == "length" => JsValue::Number(items.len() as f64),
@@ -208,6 +230,12 @@ impl JsValue {
                     .filter_map(|(k, v)| v.to_json().map(|v| (k.to_string(), v)))
                     .collect(),
             ),
+            JsValue::Host(object) => {
+                // `JSON.stringify` asks every object for one, and none here has it.
+                object.get("toJSON");
+                let own = self.entries().into_iter();
+                Value::Object(own.filter_map(|(k, v)| Some((k.to_string(), v.to_json()?))).collect())
+            }
         })
     }
 
@@ -247,6 +275,16 @@ fn method(key: &str, prototypes: &[&[&'static str]]) -> JsValue {
         .iter()
         .find_map(|names| names.iter().find(|name| **name == key))
         .map_or(JsValue::Undefined, |name| JsValue::Method(name))
+}
+
+/// What `object[key]` is when the object has no such property of its own.
+pub fn inherited(key: &str) -> JsValue {
+    method(key, &[OBJECT_METHODS])
+}
+
+/// `key in object` for one an ordinary object only inherits.
+pub fn inherits(key: &str) -> bool {
+    matches!(key, "__proto__" | "constructor") || OBJECT_METHODS.contains(&key)
 }
 
 /// `Object.prototype`, without the two names no expression may read.
@@ -452,6 +490,7 @@ impl fmt::Debug for JsValue {
             JsValue::String(s) => write!(f, "{s:?}"),
             JsValue::Array(items) => f.debug_list().entries(items.iter()).finish(),
             JsValue::Object(entries) => f.debug_map().entries(entries.iter()).finish(),
+            JsValue::Host(object) => f.debug_set().entries(object.keys()).finish(),
             JsValue::Method(name) => write!(f, "[Function: {name}]"),
         }
     }

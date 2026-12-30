@@ -6,6 +6,7 @@
 
 pub mod canonical_json;
 pub mod coordinator;
+pub mod evals;
 pub mod events;
 pub mod expr;
 pub use orrery_model::{config, features};

@@ -18,6 +18,7 @@
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
+mod evals;
 mod host_resources;
 mod mobile;
 mod operator;
@@ -47,6 +48,7 @@ use orrery_auth::{
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::evals::{EvalsService, EvalsSource};
 use orrery_control::hooks_model::{HookActor, HooksModel};
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
@@ -150,6 +152,9 @@ pub struct DaemonOptions {
     /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
     /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
     pub dashboard_hub: Option<DashboardHubOptions>,
+    /// What experiments are run with (#2474): used only while the `evals` flag is on. Without `control`
+    /// (`--read-only`) they can be read, and none is run.
+    pub evals: Option<EvalsSource>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -193,6 +198,7 @@ impl DaemonOptions {
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
             dashboard_hub: None,
+            evals: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -239,6 +245,7 @@ struct Running {
     dashboard: Option<Rc<DashboardDaemon>>,
     /// What sends the phones their alerts (#475).
     outbox: Option<Rc<MobileOutbox>>,
+    evals: Option<EvalsService>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -258,6 +265,14 @@ impl DaemonHandle {
             .clone();
         closing.await
     }
+
+    /// Start no more eval trials and let go of those under way (#2474), where experiments are served.
+    /// `close` does it too; call it first when their execution authority ends before that.
+    pub async fn stop_evals(&self) {
+        if let Some(evals) = &self.running.evals {
+            evals.close().await;
+        }
+    }
 }
 
 impl Running {
@@ -276,6 +291,8 @@ async fn close(running: Rc<Running>) -> Result<()> {
     // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
     // retain its reads through settlement.
     let admissions = running.admissions.as_ref().map(|model| model.close());
+    let evals = running.evals.clone();
+    let evals = evals.map(|evals| Promise::start(async move { evals.close().await }));
     // The dashboard hears of it first: no watch and no read of a member outlives this. Its members' links
     // may take longer to close than the rest.
     let dashboard = async {
@@ -292,6 +309,9 @@ async fn close(running: Rc<Running>) -> Result<()> {
     join3(outbox, dashboard, close_transports(&running)).await;
     if let Some(admissions) = admissions {
         admissions.await;
+    }
+    if let Some(evals) = evals {
+        evals.await;
     }
     Ok(())
 }
@@ -493,6 +513,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         &authorizer,
     );
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
+    evals::mount(options.evals, &mut sources, &auth, &authorizer, &maintenance);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let dashboard = dashboard::dashboard_of(
@@ -569,6 +590,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         views,
         dashboard: dashboard.clone(),
         outbox: outbox.clone(),
+        evals: sources.evals.as_ref().map(|evals| evals.service.clone()),
         pending,
         closed: RefCell::new(None),
     };
@@ -624,6 +646,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     // Only once the daemon is up: a failed start leaves no timer behind.
     if let Some(outbox) = &running.outbox {
         outbox.start();
+    }
+    if let Some(evals) = &running.evals {
+        evals.start();
     }
     if let Some(dashboard) = &dashboard {
         // An IPv6 loopback in brackets, so the dashboard's URL parses.

@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+use orrery_core::evals::EVAL_PATTERNS_ARGUMENT;
 use orrery_daemon::launch::Launch;
 
 #[expect(unsafe_code)]
@@ -14,6 +15,13 @@ fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
     if let Some(args) = hook_holder_arguments() {
         return orrery_hooks::hook_runner::hook_holder_main(&args);
+    }
+    // It also tries the patterns of eval graders (#2467), where it can be ended when one takes too long.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == EVAL_PATTERNS_ARGUMENT)
+    {
+        return orrery_core::evals::eval_patterns_main();
     }
     // An agent runs this same program as Orrery's pre-tool hook. It is asked first, so that nothing
     // of the daemon's can write to the hook's output. It starts no thread when it returns.

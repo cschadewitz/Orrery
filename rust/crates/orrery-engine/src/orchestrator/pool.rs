@@ -327,7 +327,7 @@ impl Orchestrator {
     }
 
     /// This run and every run above it that this process is driving, nearest first.
-    fn run_ancestry(&self, rc: &RunContext) -> Vec<String> {
+    pub(super) fn run_ancestry(&self, rc: &RunContext) -> Vec<String> {
         let parent_of = |rc: &RunContext| given(&rc.state.borrow().run.parent_run_id).map(str::to_owned);
         let mut runs = vec![rc.id.clone()];
         let mut parent = parent_of(rc);

@@ -74,7 +74,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|current|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|watched|duration|medianDuration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|current|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while

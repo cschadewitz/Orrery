@@ -9,6 +9,7 @@ mod acp;
 #[cfg(unix)]
 mod claude;
 mod codex;
+mod eval_judge;
 mod evidence;
 
 use std::cell::RefCell;

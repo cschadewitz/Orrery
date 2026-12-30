@@ -12,6 +12,7 @@ mod config;
 mod control;
 mod coordinator;
 mod devices;
+mod evals;
 mod files;
 mod hooks;
 mod inputs;
@@ -84,6 +85,7 @@ use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 use crate::revisions::{CallerRevisions, RevisionSources};
 
 pub use devices::Devices;
+pub use evals::EvalsMethods;
 pub use hooks::{ActingOnHooks, HookMethods};
 pub use judge::{JudgeKeyCheck, JudgeStatusRead, JudgeStatusSource};
 pub use mobile::Mobile;
@@ -210,6 +212,9 @@ pub struct MethodSources {
     pub intake: Option<Rc<IntakeModel>>,
     /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
     pub triggers_control: Option<Rc<TriggersControl>>,
+    /// Evals (#2474), present only with the `evals` flag on and a source wired. The server makes it from
+    /// `DaemonOptions::evals`.
+    pub evals: Option<EvalsMethods>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -273,6 +278,7 @@ impl MethodSources {
             triggers: None,
             intake: None,
             triggers_control: None,
+            evals: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,

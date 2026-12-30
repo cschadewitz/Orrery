@@ -192,6 +192,10 @@ impl WorkspaceProvider for GitWorktreeProvider {
         Some(self.0.check_ref(git_ref, allowed).await)
     }
 
+    async fn base_commit(&self) -> Option<Result<String>> {
+        Some(self.0.base_commit().await)
+    }
+
     async fn provision(&self, input: ProvisionInput) -> Result<Workspace> {
         let options = self.options();
         // An empty ref is no ref, as in the TypeScript.

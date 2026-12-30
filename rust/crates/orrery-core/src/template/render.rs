@@ -30,6 +30,40 @@ pub struct RenderOptions<'a> {
     /// Optional authoring bounds; ordinary runtime rendering has neither. In UTF-16 units.
     pub max_output_length: Option<usize>,
     pub max_operations: Option<u64>,
+    /// Told of each expression about to be evaluated, with the values in scope there. For a check that
+    /// renders without a run's real values: answering `true`, that its value is unknown, renders both
+    /// branches of an `{{#if}}`, and the body of an `{{#each}}` once more with [`unknown_item`].
+    pub on_expression: Option<OnExpression<'a>>,
+}
+
+pub type OnExpression<'a> = &'a dyn Fn(&str, &JsValue, ExpressionUse) -> Result<bool, OrreryError>;
+
+/// What a template does with an expression's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExpressionUse {
+    Value,
+    Condition,
+    List,
+}
+
+/// The bounds for rendering a template outside a run: a preview, or a check of what it reads.
+pub struct TemplateAuthoringBounds {
+    pub max_output_length: usize,
+    pub max_operations: u64,
+}
+
+pub const TEMPLATE_AUTHORING_BOUNDS: TemplateAuthoringBounds = TemplateAuthoringBounds {
+    max_output_length: 262_144,
+    max_operations: 100_000,
+};
+
+/// Stands for an item, and its index, of a list that only a run has. Every call gives the same object, so
+/// that `strict_eq` tells it from any other.
+pub fn unknown_item() -> JsValue {
+    thread_local! {
+        static UNKNOWN_ITEM: JsValue = JsValue::object::<&str>([]);
+    }
+    UNKNOWN_ITEM.with(JsValue::clone)
 }
 
 /// How deeply blocks may nest before rendering gives up, as Node does when its stack runs out (at about
@@ -365,6 +399,7 @@ pub fn format_value(v: &JsValue) -> Result<String, OrreryError> {
         JsValue::String(s) => Ok(s.to_string()),
         JsValue::Number(_) | JsValue::Bool(_) => Ok(v.to_js_string().to_string()),
         JsValue::Array(_) | JsValue::Object(_) => Ok(crate::util::yaml::stringify_value(v)),
+        JsValue::Host(_) => Ok(crate::util::yaml::stringify_value(&JsValue::object(v.entries()))),
         JsValue::Method(_) => Err(OrreryError::plain("Tag not resolved for Function value")),
     }
 }
@@ -405,6 +440,11 @@ impl Renderer<'_> {
         Ok(())
     }
 
+    /// Whether the value of `src` is one that only a run has.
+    fn unknown(&self, src: &str, ctx: &JsValue, used: ExpressionUse) -> Result<bool, OrreryError> {
+        self.opts.on_expression.map_or(Ok(false), |tell| tell(src, ctx, used))
+    }
+
     fn evaluate(&self, src: &str, ctx: &JsValue) -> Result<JsValue, OrreryError> {
         evaluate_expression(src, ctx, &self.opts.eval)
     }
@@ -423,10 +463,18 @@ impl Renderer<'_> {
             match n {
                 Node::Text(s) => self.append(&mut out, s)?,
                 Node::Expr(src) => {
+                    self.unknown(src, ctx, ExpressionUse::Value)?;
                     let value = format_value(&self.evaluate(src, ctx)?)?;
                     self.append(&mut out, &value)?;
                 }
                 Node::If { cond, then, otherwise } => {
+                    if self.unknown(cond, ctx, ExpressionUse::Condition)? {
+                        for branch in [then, otherwise] {
+                            let text = self.render(branch, ctx, depth, nesting)?;
+                            self.append(&mut out, &text)?;
+                        }
+                        continue;
+                    }
                     let branch = if truthy(&self.evaluate(cond, ctx)?) {
                         then
                     } else {
@@ -441,16 +489,19 @@ impl Renderer<'_> {
                     index_var,
                     body,
                 } => {
+                    let unknown = self.unknown(src, ctx, ExpressionUse::List)?;
                     let items = match self.evaluate(src, ctx)? {
                         JsValue::Array(items) => items.to_vec(),
-                        entries @ JsValue::Object(_) => entries
+                        entries @ (JsValue::Object(_) | JsValue::Host(_)) => entries
                             .entries()
                             .into_iter()
                             .map(|(k, v)| JsValue::array([JsValue::String(k), v]))
                             .collect(),
                         _ => Vec::new(),
                     };
-                    for (i, item) in items.into_iter().enumerate() {
+                    let items = items.into_iter().enumerate().map(|(i, item)| (JsValue::from(i), item));
+                    let once_more = unknown.then(|| (unknown_item(), unknown_item()));
+                    for (i, item) in items.chain(once_more) {
                         self.consume()?;
                         let mut scope = match ctx {
                             JsValue::Object(entries) => (**entries).clone(),
@@ -458,7 +509,7 @@ impl Renderer<'_> {
                         };
                         scope.insert(item_var.as_str().into(), item);
                         if let Some(index_var) = index_var {
-                            scope.insert(index_var.as_str().into(), i.into());
+                            scope.insert(index_var.as_str().into(), i);
                         }
                         let text = self.render(body, &JsValue::Object(scope.into()), depth, nesting)?;
                         self.append(&mut out, &text)?;

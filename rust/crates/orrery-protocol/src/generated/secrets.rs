@@ -97,17 +97,17 @@ orrery_schema::string_enum! {
 }
 
 /// `SecretIdSchema`
-pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1915);
+pub static SECRET_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2001);
 /// `SecretReferenceViewSchema`
-pub static SECRET_REFERENCE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1917);
+pub static SECRET_REFERENCE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2003);
 /// `SecretsListParamsSchema`
-pub static SECRETS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1918);
+pub static SECRETS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2004);
 /// `SecretsListResultSchema`
-pub static SECRETS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1920);
+pub static SECRETS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2006);
 /// `SecretsCheckParamsSchema`
-pub static SECRETS_CHECK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1921);
+pub static SECRETS_CHECK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2007);
 /// `SecretsCheckResultSchema`
-pub static SECRETS_CHECK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1924);
+pub static SECRETS_CHECK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2010);
 orrery_schema::parsed!(SecretReferenceView, SECRET_REFERENCE_VIEW_SCHEMA);
 orrery_schema::parsed!(SecretsListParams, SECRETS_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(SecretsListResult, SECRETS_LIST_RESULT_SCHEMA);

@@ -8,6 +8,7 @@ use std::fmt;
 use orrery_base::{ErrorCode, OrreryError};
 use orrery_codex::codex_app_server_client::CodexRpcError;
 use orrery_contracts::acp::RequestError;
+use orrery_model::evals::Cost;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentAskFailure {
@@ -66,6 +67,8 @@ impl AgentAskFailure {
 pub struct AgentAskFailed {
     pub code: AgentAskFailure,
     pub agent_id: String,
+    /// What the agent had said the question cost, when it said so before it failed.
+    pub cost: Option<Cost>,
     pub cause: Option<OrreryError>,
 }
 
@@ -74,6 +77,7 @@ impl AgentAskFailed {
         Self {
             code,
             agent_id: agent_id.to_owned(),
+            cost: None,
             cause: None,
         }
     }
@@ -105,6 +109,12 @@ fn known_reason(reason: &str) -> Option<AgentAskFailure> {
     }
 }
 
+/// Whether `reason`, an error's `details.reason`, is one by which a route says that its agent cannot be
+/// used now, whoever asks (#2471): `AGENT_UNAVAILABLE_REASONS`.
+pub fn agent_unavailable(reason: &str) -> bool {
+    known_reason(reason).is_some()
+}
+
 /// ACP's `auth_required`.
 const ACP_AUTH_REQUIRED: i64 = -32000;
 
@@ -129,6 +139,7 @@ pub fn ask_failure(agent_id: &str, error: OrreryError, step: AskStep) -> AgentAs
     AgentAskFailed {
         code: meaning_of(&error, step),
         agent_id: agent_id.to_owned(),
+        cost: None,
         cause: Some(error),
     }
 }

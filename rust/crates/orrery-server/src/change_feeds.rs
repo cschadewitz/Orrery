@@ -37,6 +37,11 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&
             .map(|coordinator| coordinator_threads(coordinator.changes_for(acting(viewer)))),
         // Feedback triggers (#1852).
         sources.triggers.as_ref().map(|triggers| triggers.changes()),
+        // Experiments (#2474): only those this caller may see.
+        sources
+            .evals
+            .as_ref()
+            .map(|evals| evals.service.changes_for(viewer.clone())),
         // Hooks (#1938).
         sources.hooks.as_ref().map(|hooks| hooks_changed(&hooks.model)),
         // A person's own views (#1967): only changes to views this caller owns.

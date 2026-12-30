@@ -7,6 +7,7 @@ pub mod revision;
 pub mod unlisted;
 pub mod validate;
 pub mod vars;
+pub mod work_item;
 
 pub use graph::{outgoing, reachable, to_mermaid};
 pub use load::{
@@ -27,3 +28,4 @@ pub use validate::{
     CapabilityCheck, CollaborationCheck, Issues, NodeIssue, NodeValidation, ValidationContext, validate_workflow,
 };
 pub use vars::{evaluate_vars, var_expression};
+pub use work_item::launch_work_item_problem;

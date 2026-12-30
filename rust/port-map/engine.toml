@@ -11,27 +11,27 @@ blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
 
 [[source]]
 ts = "packages/engine/src/evals/experiment.ts"
-state = "not-needed"
+state = "ported"
 blob = "3ad4e65377b050923549d6a39f0e7ad2b51be208"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-engine/src/evals/experiment.rs"]
 
 [[source]]
 ts = "packages/engine/src/evals/grading.ts"
-state = "not-needed"
+state = "ported"
 blob = "0289610e7c438ea5d1d815f6401b262d368a0304"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-engine/src/evals/grading.rs"]
 
 [[source]]
 ts = "packages/engine/src/evals/runner.ts"
-state = "not-needed"
+state = "ported"
 blob = "335fca75e9e59b91dcb28b0656d9e9cac7a1aaab"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-engine/src/evals/runner.rs"]
 
 [[source]]
 ts = "packages/engine/src/evals/trial-runs.ts"
-state = "not-needed"
+state = "ported"
 blob = "b6aea3c7e56a68f9ec45dc2ae798cc3e2b2b1dc5"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-engine/src/evals/trial_runs.rs"]
 
 [[source]]
 ts = "packages/engine/src/execution-inputs.ts"
@@ -384,9 +384,9 @@ note = "the memory consolidation nodes in a trial are in orrery-memory"
 
 [[test]]
 ts = "packages/engine/test/evals-experiment-2471.test.ts"
-state = "not-needed"
+state = "ported"
 blob = "9cffdd74e675e344d8a6b9f8ca1beb5998a9bb56"
-note = "It tests only the runner of eval experiments, which the daemon never reaches (unreached.txt)."
+rust = ["rust/crates/orrery-engine/tests/engine/evals_experiment.rs"]
 
 [[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
@@ -397,16 +397,15 @@ note = "what an eval case reads of a run's log; making the case is the CLI's, in
 
 [[test]]
 ts = "packages/engine/test/evals-prompt-2472.test.ts"
-state = "covered"
+state = "ported"
 blob = "b7bb40002cca0f8ffbaab1f3e59da77f48230805"
-rust = ["rust/crates/orrery-engine/tests/engine/one_off_runs.rs"]
-note = "that a workflow made for a prompt starts as a trial and no other way, a person's under such an id as itself; the runner of experiments is never reached by the daemon"
+rust = ["rust/crates/orrery-engine/tests/engine/evals_prompt.rs"]
 
 [[test]]
 ts = "packages/engine/test/evals-runner-2471.test.ts"
-state = "not-needed"
+state = "ported"
 blob = "f437a13db559c85fc8942d3e9acd9c63add0d609"
-note = "It tests only the runner of eval experiments, which the daemon never reaches (unreached.txt)."
+rust = ["rust/crates/orrery-engine/tests/engine/evals_runner.rs"]
 
 [[test]]
 ts = "packages/engine/test/file-restore-1139.test.ts"

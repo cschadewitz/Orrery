@@ -7,10 +7,11 @@ use std::rc::Rc;
 
 use futures_util::future::join_all;
 use orrery_base::{FakeClock, Json, json};
+use orrery_core::events::RunUsageFold;
 use orrery_model::{OrreryEvent, OrreryEventInput};
 use orrery_protocol::{RunsGetParams, RunsListParams};
 use orrery_reads::ReadModel;
-use orrery_reads::run_usage::{RunUsageFold, RunUsageReader};
+use orrery_reads::run_usage::RunUsageReader;
 use orrery_store::EventStore;
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
@@ -60,7 +61,7 @@ fn text(session: &str, text: &str) -> OrreryEventInput {
     )
 }
 
-/// `[costs, sessions, counted, child runs]`
+/// `[costs, sessions, counted]`
 fn fold(events: impl IntoIterator<Item = OrreryEventInput>) -> Json {
     let mut all = RunUsageFold::default();
     for (seq, input) in events.into_iter().enumerate() {
@@ -74,13 +75,13 @@ fn fold(events: impl IntoIterator<Item = OrreryEventInput>) -> Json {
             journal: None,
         });
     }
-    let view = all.view(0);
-    let costs: Vec<Json> = view
+    let spend = all.spend();
+    let costs: Vec<Json> = spend
         .costs
         .iter()
-        .map(|cost| json!([cost.currency, cost.amount]))
+        .map(|(currency, amount)| json!([currency, amount]))
         .collect();
-    json!([costs, view.sessions, view.counted, view.child_runs])
+    json!([costs, spend.sessions, spend.counted])
 }
 
 #[test]
@@ -94,23 +95,23 @@ fn counts_a_session_once_at_its_highest_running_total_and_sums_sessions() {
         turn("b", "s"),
         cost("b", 1.0),
     ]);
-    assert_eq!(usage, json!([[["USD", 1.5]], 2, 2, 0]));
+    assert_eq!(usage, json!([[["USD", 1.5]], 2, 2]));
     // A crashed turn can end with a zeroed total; what was spent stays spent.
     assert_eq!(
         fold([turn("a", "s"), cost("a", 0.5), cost("a", 0.0)]),
-        json!([[["USD", 0.5]], 1, 1, 0])
+        json!([[["USD", 0.5]], 1, 1])
     );
 }
 
 #[test]
 fn keeps_not_reported_apart_from_zero() {
-    assert_eq!(fold([opened("a"), turn("a", "s")]), json!([[], 1, 0, 0]));
+    assert_eq!(fold([opened("a"), turn("a", "s")]), json!([[], 1, 0]));
     assert_eq!(
         fold([opened("a"), turn("a", "s"), cost("a", 0.0)]),
-        json!([[["USD", 0.0]], 1, 1, 0])
+        json!([[["USD", 0.0]], 1, 1])
     );
     // A session that never took a turn had nothing to report.
-    assert_eq!(fold([opened("a")]), json!([[], 0, 0, 0]));
+    assert_eq!(fold([opened("a")]), json!([[], 0, 0]));
 }
 
 #[test]
@@ -121,7 +122,7 @@ fn never_adds_two_currencies_together() {
         turn("b", "s"),
         cost_in("b", 2.0, "s", "EUR"),
     ]);
-    assert_eq!(usage, json!([[["USD", 1.0], ["EUR", 2.0]], 2, 2, 0]));
+    assert_eq!(usage, json!([[["USD", 1.0], ["EUR", 2.0]], 2, 2]));
 }
 
 mod a_fork {
@@ -164,7 +165,7 @@ mod a_fork {
     fn from_a_steps_start_takes_off_only_what_the_session_had_spent_by_then() {
         // 2 for the source, 0.5 of the fork's own.
         let usage = forked(from("build", Some("start")), [review(1.5)]);
-        assert_eq!(usage, json!([[["USD", 2.5]], 2, 2, 0]));
+        assert_eq!(usage, json!([[["USD", 2.5]], 2, 2]));
     }
 
     #[test]
@@ -203,7 +204,7 @@ mod a_fork {
 
     #[test]
     fn is_left_out_and_said_to_be_when_what_it_carried_is_not_settled() {
-        let left = json!([[["USD", 2.0]], 2, 1, 0]);
+        let left = json!([[["USD", 2.0]], 2, 1]);
         // Past both the total at the fork point and the source's later one.
         assert_eq!(forked(from("build", Some("start")), [review(2.25)]), left);
         // The log does not say which end, or which step.
@@ -217,7 +218,7 @@ mod a_fork {
             turn("f", "review"),
             review(1.0),
         ]);
-        assert_eq!(usage, json!([[], 2, 0, 0]));
+        assert_eq!(usage, json!([[], 2, 0]));
     }
 }
 

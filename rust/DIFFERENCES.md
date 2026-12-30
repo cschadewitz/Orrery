@@ -25,6 +25,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   without such an optional property (`received function`), and takes a `$ref` to such a definition that is
   missing for one that allows everything, where the Rust daemon refuses the workflow.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
+- An interval or a rate in an eval report can differ in its last digits, for a cosine and a logarithm are the
+  system's own.
 - The report of a dry run leaves out an assumption when a sensitive input is a part of the word `assumption`
   (`io`). The TypeScript answers with the word cut, `assumpt[REDACTED]n`, which every client's schema refuses.
 
@@ -113,6 +115,8 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
   a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
+- The patterns of an eval suite are matched in a process of the daemon itself with a hidden argument, not in
+  a worker thread. It is ended after the same time, and one that needs too much memory gives no grade.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.

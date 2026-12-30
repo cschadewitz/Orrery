@@ -1,4 +1,5 @@
-//! `setTimeout`, for the timers that work outlives: a deadline that fails a session, an idle limit.
+//! `setTimeout` and `setInterval`, for the timers that work outlives: a deadline that fails a session,
+//! an idle limit, a look every few seconds.
 
 use std::time::Duration;
 
@@ -30,6 +31,29 @@ impl Drop for Timeout {
     }
 }
 
+/// `setInterval(run, ms)`. Dropping it is `clearInterval`.
+#[derive(Debug)]
+#[must_use = "dropping an interval clears it"]
+pub struct Interval(AbortHandle);
+
+impl Interval {
+    pub fn new(ms: u64, run: impl Fn() + 'static) -> Self {
+        let task = crate::async_local::spawn(async move {
+            loop {
+                tokio::time::sleep(timer_delay(ms.max(1))).await;
+                run();
+            }
+        });
+        Interval(task.abort_handle())
+    }
+}
+
+impl Drop for Interval {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -38,7 +62,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn runs_once_when_its_time_has_come_and_not_after_it_was_dropped() {
+    async fn runs_when_its_time_has_come_and_not_after_it_was_dropped() {
         tokio::task::LocalSet::new().run_until(check()).await;
     }
 
@@ -60,5 +84,15 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(2)).await;
         assert_eq!(runs.get(), 2);
         drop(kept);
+        let runs = Rc::new(Cell::new(0));
+        let kept = Interval::new(10, {
+            let count = runs.clone();
+            move || count.set(count.get() + 1)
+        });
+        tokio::time::sleep(Duration::from_millis(35)).await;
+        assert_eq!(runs.get(), 3);
+        drop(kept);
+        tokio::time::sleep(Duration::from_millis(35)).await;
+        assert_eq!(runs.get(), 3);
     }
 }

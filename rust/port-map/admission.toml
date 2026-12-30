@@ -47,6 +47,36 @@ blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
 rust = ["rust/crates/orrery-control/src/control.rs"]
 
 [[source]]
+ts = "packages/daemon/src/evals/access.ts"
+state = "ported"
+blob = "04a9061f86a40c4cd80564677ee4e80ef4ea4bd1"
+rust = ["rust/crates/orrery-control/src/evals/access.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/index.ts"
+state = "ported"
+blob = "2f69ec29218a1a7161e8990a5458b6f04d73f2c4"
+rust = ["rust/crates/orrery-control/src/evals.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/methods.ts"
+state = "ported"
+blob = "e1aedde75f7f1c8e51aa4fb224adda641ed1fc04"
+rust = ["rust/crates/orrery-server/src/methods/evals.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/service.ts"
+state = "ported"
+blob = "26b1fdb8f038f0cebb445fee5e665e1e5f0241ad"
+rust = ["rust/crates/orrery-control/src/evals/service.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/views.ts"
+state = "ported"
+blob = "e1747af111415eb4f852a48937444e5d20c4cc45"
+rust = ["rust/crates/orrery-control/src/evals/views.rs"]
+
+[[source]]
 ts = "packages/daemon/src/execution-runtime.ts"
 state = "ported"
 blob = "44e727e66d18a0c734ff7436b2631b0779190526"
@@ -67,7 +97,7 @@ rust = ["rust/crates/orrery-control/src/live_input_notifications.rs"]
 [[source]]
 ts = "packages/daemon/src/maintenance.ts"
 state = "ported"
-blob = "c45fd0ee9a385060e95294fa25ae4cfdcb1003e4"
+blob = "329c9368b94eb4955572eda5afe173c3737570c2"
 rust = ["rust/crates/orrery-control/src/maintenance.rs"]
 
 [[source]]
@@ -355,6 +385,12 @@ ts = "packages/daemon/test/dry-run-methods.test.ts"
 state = "ported"
 blob = "a2df7f9fe44480e02eb9dd489a5c2417044bcaff"
 rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/evals-methods-2474.test.ts"
+state = "ported"
+blob = "fd648684bbb79cabbfb71296d66a917a277a10ee"
+rust = ["rust/crates/orrery-server/tests/it/evals_methods.rs"]
 
 [[test]]
 ts = "packages/daemon/test/execution-resume-authority.test.ts"

@@ -24,13 +24,15 @@ use crate::runtime_activity::RuntimeActivity;
 const INVENTORY_WAIT: Duration = Duration::from_millis(1000);
 
 /// The methods that make a run. The others may still go on while a drain finishes existing work.
-const NEW_ADMISSIONS: [&str; 6] = [
+const NEW_ADMISSIONS: [&str; 8] = [
     "runs.start",
     "runs.admit",
     "runs.recover",
     "requests.submit",
     "operator.admitRun",
     "operator.submitRequest",
+    "evals.start",
+    "evals.regrade",
 ];
 
 /// The runs that have not ended, by status.

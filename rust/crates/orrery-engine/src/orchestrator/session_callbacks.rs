@@ -31,7 +31,6 @@ use orrery_run::model::EventDraft;
 use orrery_run::run_context::RunContext;
 
 use super::Orchestrator;
-use super::step_context::own_human_input;
 
 /// The callbacks of one session. A pooled one moves from step to step, so each reads the step it
 /// works on when it is called.
@@ -59,7 +58,7 @@ impl SessionCallbacks {
         current: Rc<RefCell<String>>,
         hooks: Option<HookToolGate>,
     ) -> Rc<Self> {
-        let own_input = own_human_input(rc);
+        let own_input = engine.own_human_input(rc);
         Rc::new(SessionCallbacks {
             engine: engine.clone(),
             rc: rc.clone(),

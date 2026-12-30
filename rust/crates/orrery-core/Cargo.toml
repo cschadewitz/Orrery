@@ -27,10 +27,20 @@ sha2.workspace = true
 tokio.workspace = true
 url.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
+orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
+
+# Tries patterns for this crate's tests: they have no daemon's program to do it.
+[[bin]]
+name = "orrery-eval-patterns"
+test = false
+doc = false
 
 [[test]]
 name = "hooks"

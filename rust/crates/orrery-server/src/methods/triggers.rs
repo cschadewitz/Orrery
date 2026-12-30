@@ -12,7 +12,7 @@ use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource, MayReadPayloa
 use orrery_triggers::triggers_control::{TriggersControl, TriggersControlSource};
 use orrery_triggers::triggers_model::{TriggersModel, TriggersReadSource};
 
-use super::{MethodSources, row};
+use super::{MethodSources, evals, row};
 
 /// What a daemon's embedder has wired for the feedback triggers.
 #[derive(Clone, Default)]
@@ -60,13 +60,18 @@ fn may_read_payload(auth: DaemonAuthOptions) -> MayReadPayload {
     })
 }
 
-/// The trigger methods this daemon has a source for. A read-only daemon has the reads alone.
+/// The trigger methods this daemon has a source for, and among them those of evals. A read-only daemon has the
+/// reads alone.
 pub fn add(table: &mut MethodTable, sources: &MethodSources) {
     if let Some(model) = &sources.triggers {
         let schema = &TRIGGERS_LIST_PARAMS_SCHEMA;
         row!(table, with schema, model, "triggers.list", |triggers, params, _ctx| triggers.list(&params).await);
         let schema = &TRIGGERS_GET_PARAMS_SCHEMA;
         row!(table, with schema, model, "triggers.get", |triggers, params, _ctx| triggers.get(&params).await);
+    }
+    // Here because `hello` lists the methods in the order of the TypeScript's table.
+    if let Some(evals) = &sources.evals {
+        evals::add(table, evals);
     }
     if let Some(model) = &sources.triggers_control
         && sources.control.is_some()

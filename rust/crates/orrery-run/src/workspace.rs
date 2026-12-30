@@ -33,6 +33,9 @@ pub struct ProvisionInput {
     /// beyond the administrator's `allowedRefs` (#1852, `DirectAdmissionAuthority.gitRefAllowance`).
     /// Exact, never a pattern, and only together with `git_ref_object` equal to its `object`.
     pub allowed_git_ref: Option<GitRefAllowance>,
+    /// The commit a run without a `git_ref` starts from (#2471), as `base_commit()` named it earlier,
+    /// instead of what the base branch names now. Only a provider with `base_commit` honours it.
+    pub base_commit: Option<String>,
 }
 
 /// `GIT_REF`: a git ref a run may name, a fully qualified branch or tag (`refs/heads/…`,
@@ -122,6 +125,11 @@ pub trait WorkspaceProvider {
     /// the object it resolves to is the caller's to compare with the allowance's, and provisioning
     /// refuses the allowance with any other pin.
     async fn check_ref(&self, _git_ref: &str, _allowed: Option<&GitRefAllowance>) -> Option<Result<String>> {
+        None
+    }
+    /// The commit a root run's own checkout would start from now (#2471), without changing anything.
+    /// Refuses when root runs get no checkout of their own. `None`: they never do.
+    async fn base_commit(&self) -> Option<Result<String>> {
         None
     }
     /// A checkout of its own for a step that forks an earlier step's agent session (#1140), made

@@ -302,6 +302,7 @@ fn does_not_stop_a_persons_workflow_whose_id_looks_like_one_and_tells_it_from_an
 #[test]
 fn a_prompts_workflow_starts_only_as_a_trial() {
     local(async {
+        let _on = only_features(&["evals"]);
         let prompt_test = unlisted_workflow_id(UnlistedWorkflowKind::EvalPrompt, "mine");
         let one_off = one_off_workflow_id(ACTION, "sha256:00");
         for registered in [vec![], vec![plain(&prompt_test, "a person's")]] {

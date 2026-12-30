@@ -80,6 +80,7 @@ fn asks_a_claude_with_no_tools_only_the_callers_instructions_and_no_transcript()
             warm: true,
             model: Some("stand-in".to_owned()),
             usage: None,
+            cost: None,
         };
         assert_eq!(ask(&asker, "hello there").await.unwrap(), answer);
 

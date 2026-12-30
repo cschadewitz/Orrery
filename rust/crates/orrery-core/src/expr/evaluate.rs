@@ -10,7 +10,7 @@ use orrery_js::regexp::RegExp;
 use super::ast::{BinOp, Expr, ExprNode, UnaryOp};
 use super::coerce::coerce_workflow_string;
 use super::parser::parse_expression;
-use super::value::{JsValue, OBJECT_METHODS, js_error};
+use super::value::{JsValue, OBJECT_METHODS, inherits, js_error};
 use orrery_base::{ErrorCode, OrreryError};
 
 pub type ExprFunction = Rc<dyn Fn(&[JsValue]) -> Result<JsValue, OrreryError>>;
@@ -42,6 +42,7 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
             JsValue::Array(items) => count(items.len()),
             JsValue::String(s) => count(orrery_js::string::len(s)),
             JsValue::Object(entries) => count(entries.len()),
+            JsValue::Host(object) => count(object.keys().len()),
             _ => count(0),
         },
         "exists" => JsValue::Bool(!x.is_nullish()),
@@ -50,6 +51,7 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
             JsValue::String(s) => s.is_empty(),
             JsValue::Array(items) => items.is_empty(),
             JsValue::Object(entries) => entries.is_empty(),
+            JsValue::Host(object) => object.keys().is_empty(),
             JsValue::Bool(_) | JsValue::Number(_) | JsValue::Method(_) => false,
         }),
         "default" => {
@@ -70,7 +72,10 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
         "upper" => text(x).to_uppercase().into(),
         "trim" => orrery_js::string::trim(&text(x)).into(),
         "json" => x.json_text().into(),
-        "keys" => JsValue::array(x.entries().into_iter().map(|(k, _)| JsValue::String(k))),
+        "keys" => match x {
+            JsValue::Host(object) => JsValue::array(object.keys().into_iter().map(JsValue::String)),
+            _ => JsValue::array(x.entries().into_iter().map(|(k, _)| JsValue::String(k))),
+        },
         "values" => JsValue::array(x.entries().into_iter().map(|(_, v)| v)),
         "first" => x.as_array().and_then(<[_]>::first).cloned().unwrap_or_default(),
         "last" => x.as_array().and_then(<[_]>::last).cloned().unwrap_or_default(),
@@ -91,13 +96,10 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
             (JsValue::Array(items), wanted) => count(items.iter().filter(|v| v.strict_eq(wanted)).count()),
             _ => count(0),
         },
-        "pluck" => {
-            let key = arg(1).to_js_string();
-            JsValue::array(x.as_array().unwrap_or_default().iter().map(|v| match v {
-                JsValue::Array(_) | JsValue::Object(_) => v.property(&key),
-                _ => JsValue::Undefined,
-            }))
-        }
+        "pluck" => JsValue::array(x.as_array().unwrap_or_default().iter().map(|v| match v {
+            JsValue::Array(_) | JsValue::Object(_) | JsValue::Host(_) => v.property(&arg(1).to_js_string()),
+            _ => JsValue::Undefined,
+        })),
         "all" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().all(truthy))),
         "any" => JsValue::Bool(x.as_array().is_some_and(|items| items.iter().any(truthy))),
         "min" => JsValue::Number(extreme(args, f64::INFINITY, |a, b| {
@@ -114,15 +116,7 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
                 a
             }
         })),
-        "range" => {
-            let n = x.to_number();
-            // `Math.max(0, NaN)` is NaN, which as a length is 0.
-            let length = if n.is_nan() { 0.0 } else { n.max(0.0).trunc() };
-            if length > MAX_ARRAY_LENGTH {
-                return Some(Err(js_error("Invalid array length")));
-            }
-            JsValue::array((0..length as u64).map(|i| JsValue::Number(i as f64)))
-        }
+        "range" => return Some(range(x.to_number())),
         // What JavaScript finds on every object, and so in the table of functions.
         "toString" => "[object Undefined]".into(),
         "constructor" => x.clone(),
@@ -132,6 +126,16 @@ fn builtin(name: &str, args: &[JsValue]) -> Option<Evaluated> {
         }
         _ => return None,
     }))
+}
+
+/// `range(n)`: the whole numbers from 0 that are below `n`.
+pub(crate) fn range(n: f64) -> Evaluated {
+    // `Math.max(0, NaN)` is NaN, which as a length is 0.
+    let length = if n.is_nan() { 0.0 } else { n.max(0.0).trunc() };
+    if length > MAX_ARRAY_LENGTH {
+        return Err(js_error("Invalid array length"));
+    }
+    Ok(JsValue::array((0..length as u64).map(|i| JsValue::Number(i as f64))))
 }
 
 /// `Math.min`/`Math.max` over the arguments, arrays among them opened once. `pick` takes the one to
@@ -157,15 +161,27 @@ pub fn truthy(v: &JsValue) -> bool {
     v.truthy()
 }
 
+/// Whether a pattern, the second, matches in a text.
+pub type MatchesFunction = Rc<dyn Fn(&str, &str) -> Result<bool, OrreryError>>;
+
 #[derive(Clone, Default)]
 pub struct EvalOptions {
     /// Functions beside the built-ins, which they replace when they share a name.
     pub functions: HashMap<String, ExprFunction>,
+    /// Answers the `matches` operator in place of a regular expression tried here.
+    pub matches: Option<MatchesFunction>,
+    /// Told of each function call that is really made, before its arguments are read.
+    pub on_call: Option<Rc<dyn Fn(&str, &[Expr])>>,
 }
 
 pub fn evaluate_expression(src: &str, context: &JsValue, options: &EvalOptions) -> Result<JsValue, OrreryError> {
     let ast = parse_expression(src)?;
-    eval(&ast, context, options)
+    evaluate_ast(&ast, context, options)
+}
+
+/// [`evaluate_expression`] for an expression, or a part of one, that is already parsed.
+pub fn evaluate_ast(e: &Expr, context: &JsValue, options: &EvalOptions) -> Result<JsValue, OrreryError> {
+    eval(e, context, options)
 }
 
 pub fn evaluate_condition(src: &str, context: &JsValue, options: &EvalOptions) -> Result<bool, OrreryError> {
@@ -228,7 +244,7 @@ fn eval(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
                     eval(right, ctx, options)?
                 }
             }
-            Link::Operator(op, right) => binary(op, &value, &eval(right, ctx, options)?)?,
+            Link::Operator(op, right) => binary(op, &value, &eval(right, ctx, options)?, options)?,
         };
     }
     Ok(value)
@@ -252,6 +268,9 @@ fn eval_end(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
                     ErrorCode::ExpressionEval,
                     format!("unknown function {name}()"),
                 ));
+            }
+            if let Some(on_call) = &options.on_call {
+                on_call(name, args);
             }
             let args = args
                 .iter()
@@ -281,7 +300,7 @@ fn eval_end(e: &Expr, ctx: &JsValue, options: &EvalOptions) -> Evaluated {
     })
 }
 
-fn binary(op: BinOp, l: &JsValue, r: &JsValue) -> Evaluated {
+fn binary(op: BinOp, l: &JsValue, r: &JsValue, options: &EvalOptions) -> Evaluated {
     let text = |v: &JsValue| {
         if v.is_nullish() {
             "".into()
@@ -315,10 +334,9 @@ fn binary(op: BinOp, l: &JsValue, r: &JsValue) -> Evaluated {
             // `in` sees what an object inherits too.
             JsValue::Object(entries) => {
                 let key = l.to_js_string();
-                entries.contains_key(&*key)
-                    || matches!(&*key, "__proto__" | "constructor")
-                    || OBJECT_METHODS.contains(&&*key)
+                entries.contains_key(&*key) || inherits(&key)
             }
+            JsValue::Host(object) => object.has(&l.to_js_string()),
             JsValue::Undefined | JsValue::Null | JsValue::Bool(_) | JsValue::Number(_) | JsValue::Method(_) => false,
         }),
         BinOp::Contains => JsValue::Bool(match l {
@@ -327,8 +345,11 @@ fn binary(op: BinOp, l: &JsValue, r: &JsValue) -> Evaluated {
             _ => false,
         }),
         BinOp::Matches => {
-            let pattern = RegExp::new(&r.to_js_string(), "").map_err(OrreryError::foreign)?;
-            JsValue::Bool(pattern.test(&text(l)))
+            let (text, pattern) = (text(l), r.to_js_string());
+            JsValue::Bool(match &options.matches {
+                Some(matches) => matches(&text, &pattern)?,
+                None => RegExp::new(&pattern, "").map_err(OrreryError::foreign)?.test(&text),
+            })
         }
         BinOp::StartsWith => JsValue::Bool(text(l).starts_with(&*r.to_js_string())),
         BinOp::EndsWith => JsValue::Bool(text(l).ends_with(&*r.to_js_string())),

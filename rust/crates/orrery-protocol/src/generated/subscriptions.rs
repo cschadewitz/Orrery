@@ -46,6 +46,7 @@ pub const NOTIFICATION_METHODS: &[&str] = &[
     "dashboard.signin.changed",
     "coordinator.relay.call",
     "ui.changed",
+    "evals.changed",
 ];
 
 pub const RUN_CHANGED: &str = "run.changed";
@@ -76,6 +77,8 @@ pub const TRIGGERS_CHANGED: &str = "triggers.changed";
 
 pub const UI_CHANGED: &str = "ui.changed";
 
+pub const EVALS_CHANGED: &str = "evals.changed";
+
 /// What a `plan.changed` frame says has moved. Coarse on purpose: one kind per *area* of the
 /// plan surface, so a schedule table repaints because the schedule changed and not because a
 /// journal line was written.
@@ -104,6 +107,7 @@ orrery_schema::string_enum! {
         DashboardSigninChanged = "dashboard.signin.changed",
         CoordinatorRelayCall = "coordinator.relay.call",
         UiChanged = "ui.changed",
+        EvalsChanged = "evals.changed",
     }
 }
 
@@ -583,6 +587,23 @@ pub struct UiChangedParams {
     pub at: String,
 }
 
+/// `evals.changed` - an experiment changed: a trial started, finished or was graded, or the
+/// experiment started, ended, or was held or picked up again (2.176, #2474; behind the incubating
+/// `evals` flag, so only a daemon with the flag on sends it).
+///
+/// Store-wide subscriptions only, and only to a subscriber holding `runs.read` who may see the
+/// experiment. It carries its id and nothing of what changed; a client re-reads
+/// `evals.experiments.get`. Several changes close together come as one frame. It hears this daemon's
+/// writes, not another process's. A 2.175 client drops it as a method it does not know.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvalsChangedParams {
+    pub subscription_id: String,
+    pub experiment_id: String,
+    /// When the change was made, by the daemon's clock. Not a cursor.
+    pub at: String,
+}
+
 /// `subscribe` - start a push stream on this connection. HTTP has nowhere to push to, so this
 /// method only exists over the WebSocket endpoint; the daemon refuses it on `/rpc`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -673,14 +694,16 @@ pub static MEMORY_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305
 pub static TRIGGERS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
 /// `UiChangedParamsSchema`
 pub static UI_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+/// `EvalsChangedParamsSchema`
+pub static EVALS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1309);
 /// `SubscribeParamsSchema`
-pub static SUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
+pub static SUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
 /// `SubscribeResultSchema`
-pub static SUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
+pub static SUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
 /// `UnsubscribeParamsSchema`
-pub static UNSUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
+pub static UNSUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
 /// `UnsubscribeResultSchema`
-pub static UNSUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
+pub static UNSUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1315);
 /// `NOTIFICATION_PARAMS`
 pub static NOTIFICATION_PARAMS: SchemaTable = SchemaTable::new(&[
     ("run.changed", &super::GRAPH, 1289),
@@ -704,6 +727,7 @@ pub static NOTIFICATION_PARAMS: SchemaTable = SchemaTable::new(&[
     ("dashboard.signin.changed", &super::GRAPH, 1096),
     ("coordinator.relay.call", &super::GRAPH, 806),
     ("ui.changed", &super::GRAPH, 1308),
+    ("evals.changed", &super::GRAPH, 1309),
 ]);
 orrery_schema::parsed!(RunChangedParams, RUN_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(StepChangedParams, STEP_CHANGED_PARAMS_SCHEMA);
@@ -719,6 +743,7 @@ orrery_schema::parsed!(PlanChangedParams, PLAN_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(MemoryChangedParams, MEMORY_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(TriggersChangedParams, TRIGGERS_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(UiChangedParams, UI_CHANGED_PARAMS_SCHEMA);
+orrery_schema::parsed!(EvalsChangedParams, EVALS_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(SubscribeParams, SUBSCRIBE_PARAMS_SCHEMA);
 orrery_schema::parsed!(SubscribeResult, SUBSCRIBE_RESULT_SCHEMA);
 orrery_schema::parsed!(UnsubscribeParams, UNSUBSCRIBE_PARAMS_SCHEMA);

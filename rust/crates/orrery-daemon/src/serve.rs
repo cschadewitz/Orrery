@@ -37,8 +37,9 @@ use tokio::sync::Notify;
 use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
-use crate::continuation_recovery::ContinuationRecovery;
+use crate::continuation_recovery::{ContinuationRecovery, explicit_recovery};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
+use crate::evals::evals_source;
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
@@ -239,6 +240,8 @@ async fn serve_app(
         Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
         None => None,
     };
+    // Work that had not ended is taken up again by itself, except where a person has to ask for it.
+    let explicit_recovery = explicit_recovery(update.is_closed(), &loaded.config_dir);
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = &ends_with.launcher {
         launcher.look();
@@ -336,6 +339,13 @@ async fn serve_app(
         session_tools: peers.as_ref().map(Peers::session_tools),
         dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
         dashboard_hub: dashboard.hub,
+        evals: Some(evals_source(
+            context,
+            app,
+            &store_dir,
+            &loaded.config_dir,
+            !explicit_recovery,
+        )),
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
@@ -350,7 +360,7 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
-    let recovery = ContinuationRecovery::start(&daemon, update.is_closed(), &loaded.config_dir, app.logger.clone());
+    let recovery = ContinuationRecovery::start(&daemon, explicit_recovery, app.logger.clone());
     let admission_gates = hook_dispatch.as_ref().map(|dispatch| dispatch.admission_gates.clone());
     let consolidator = (memory.filter(|_| !read_only)).map(|memory| memory.consolidate(app, admission_gates));
     let feedback_triggers = match &auth_dir {
@@ -446,6 +456,7 @@ async fn serve_app(
     if let Some(last_recovery) = last_recovery {
         last_recovery.await;
     }
+    daemon.stop_evals().await;
     stopped?;
     release();
     daemon.close().await?;

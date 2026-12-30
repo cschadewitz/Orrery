@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use orrery_base::{Json, JsonObject, Result, json};
 use orrery_core::expr::JsValue;
-use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
+use orrery_core::template::{RenderOptions, TEMPLATE_AUTHORING_BOUNDS, TemplateRegistry, render_template};
 use orrery_js::json as js;
 use orrery_js::{regexp, string};
 use orrery_protocol::generated::templates::TemplatePreviewParamsFixtures;
@@ -16,7 +16,6 @@ use crate::refusals::invalid;
 
 /// The most text the fixtures may be, and the most that a preview may be.
 const MAX_PREVIEW: usize = 262_144;
-const MAX_OPERATIONS: u64 = 100_000;
 /// How much of the renderer's reason is repeated.
 const MAX_REASON: isize = 500;
 
@@ -56,8 +55,8 @@ impl Templates {
         };
         let options = RenderOptions {
             partials: Some(&partials),
-            max_output_length: Some(MAX_PREVIEW),
-            max_operations: Some(MAX_OPERATIONS),
+            max_output_length: Some(TEMPLATE_AUTHORING_BOUNDS.max_output_length),
+            max_operations: Some(TEMPLATE_AUTHORING_BOUNDS.max_operations),
             ..RenderOptions::default()
         };
         let text = render_template(&template.body, &context(&params.fixtures), &options).map_err(|error| {

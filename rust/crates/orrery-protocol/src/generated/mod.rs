@@ -24,6 +24,7 @@ pub mod devices;
 pub mod dry_run;
 pub mod envelope;
 pub mod errors;
+pub mod evals;
 pub mod event_support;
 pub mod files;
 pub mod first_run_fence;
@@ -449,6 +450,31 @@ pub use envelope::{
 pub use errors::{
     AUTH_ERROR_CODES, CONTROL_ERROR_CODES, DASHBOARD_ERROR_CODES, PROTOCOL_ERROR_CODES, PROTOCOL_ERROR_SCHEMA,
     ProtocolError,
+};
+pub use evals::{
+    EVAL_COUNTS_VIEW_SCHEMA, EVAL_EXPERIMENT_SUMMARY_VIEW_SCHEMA, EVAL_HELD_REASON_SCHEMA, EVAL_JUDGE_VIEW_SCHEMA,
+    EVAL_PROBLEM_VIEW_SCHEMA, EVAL_REPORT_VIEW_SCHEMA, EVAL_SUITE_VIEW_SCHEMA, EVAL_TRIAL_VERDICT_VIEW_SCHEMA,
+    EVAL_TRIAL_VIEW_SCHEMA, EVALS_CANCEL_METHOD, EVALS_CANCEL_PARAMS_SCHEMA, EVALS_CANCEL_RESULT_SCHEMA,
+    EVALS_EXPERIMENTS_GET_METHOD, EVALS_EXPERIMENTS_GET_PARAMS_SCHEMA, EVALS_EXPERIMENTS_GET_RESULT_SCHEMA,
+    EVALS_EXPERIMENTS_LIMIT_DEFAULT, EVALS_EXPERIMENTS_LIMIT_MAX, EVALS_EXPERIMENTS_LIST_METHOD,
+    EVALS_EXPERIMENTS_LIST_PARAMS_SCHEMA, EVALS_EXPERIMENTS_LIST_RESULT_SCHEMA, EVALS_PAGE_MAX_BYTES,
+    EVALS_PLAN_METHOD, EVALS_PLAN_PARAMS_SCHEMA, EVALS_PLAN_RESULT_SCHEMA, EVALS_PROBLEMS_MAX, EVALS_READ_METHODS,
+    EVALS_REGRADE_METHOD, EVALS_REGRADE_PARAMS_SCHEMA, EVALS_REGRADE_RESULT_SCHEMA, EVALS_START_METHOD,
+    EVALS_START_PARAMS_SCHEMA, EVALS_START_RESULT_SCHEMA, EVALS_SUITES_LIMIT_DEFAULT, EVALS_SUITES_LIMIT_MAX,
+    EVALS_SUITES_LIST_METHOD, EVALS_SUITES_LIST_PARAMS_SCHEMA, EVALS_SUITES_LIST_RESULT_SCHEMA,
+    EVALS_TRIALS_LIMIT_DEFAULT, EVALS_TRIALS_LIMIT_MAX, EVALS_TRIALS_LIST_METHOD, EVALS_TRIALS_LIST_PARAMS_SCHEMA,
+    EVALS_TRIALS_LIST_RESULT_SCHEMA, EVALS_WRITE_METHODS, EvalCountsView, EvalExperimentSummaryView,
+    EvalExperimentSummaryViewRegrading, EvalExperimentSummaryViewRegradingState, EvalExperimentSummaryViewState,
+    EvalHeldReason, EvalJudgeView, EvalProblemView, EvalReportView, EvalReportViewCases, EvalReportViewCasesVariants,
+    EvalReportViewComparisons, EvalReportViewComparisonsNotClear, EvalReportViewComparisonsVerdict,
+    EvalReportViewState, EvalReportViewVariants, EvalReportViewWorkspace, EvalSuiteView, EvalSuiteViewSuite,
+    EvalSuiteViewSuiteWorkspace, EvalTrialVerdictView, EvalTrialView, EvalTrialViewGrades, EvalsCancelParams,
+    EvalsCancelResult, EvalsExperimentsGetParams, EvalsExperimentsGetResult, EvalsExperimentsGetResultExperiment,
+    EvalsExperimentsGetResultExperimentVariants, EvalsExperimentsGetResultExperimentVariantsWorkflow,
+    EvalsExperimentsListParams, EvalsExperimentsListResult, EvalsPlanParams, EvalsPlanResult, EvalsPlanResultVariants,
+    EvalsPlanResultVariantsWorkflow, EvalsPlanResultWorkspace, EvalsRegradeParams, EvalsRegradeParamsTrials,
+    EvalsRegradeResult, EvalsStartParams, EvalsStartResult, EvalsSuitesListParams, EvalsSuitesListResult,
+    EvalsTrialsListParams, EvalsTrialsListParamsVerdict, EvalsTrialsListResult,
 };
 pub use event_support::{HOOK_VIA_SINCE, HookViaSince};
 pub use files::{
@@ -925,8 +951,9 @@ pub use status::{DISPLAY_STATUS_SCHEMA, DISPLAY_STATUSES, DisplayStatus};
 pub use subscriptions::{
     AGENT_CHANGED, AGENT_CHANGED_PARAMS_SCHEMA, AGENT_UPDATE, AGENT_UPDATE_PARAMS_SCHEMA, AgentChangedParams,
     AgentUpdateParams, CONFIG_CHANGED, CONFIG_CHANGED_PARAMS_SCHEMA, ConfigChangedParams, ConfigChangedParamsKind,
-    EVENT_APPENDED, EVENT_APPENDED_PARAMS_SCHEMA, EventAppendedParams, INPUT_ANSWERED, INPUT_ANSWERED_PARAMS_SCHEMA,
-    INPUT_INVALIDATED, INPUT_INVALIDATED_PARAMS_SCHEMA, INPUT_OPENED, INPUT_OPENED_PARAMS_SCHEMA, InputAnsweredParams,
+    EVALS_CHANGED, EVALS_CHANGED_PARAMS_SCHEMA, EVENT_APPENDED, EVENT_APPENDED_PARAMS_SCHEMA, EvalsChangedParams,
+    EventAppendedParams, INPUT_ANSWERED, INPUT_ANSWERED_PARAMS_SCHEMA, INPUT_INVALIDATED,
+    INPUT_INVALIDATED_PARAMS_SCHEMA, INPUT_OPENED, INPUT_OPENED_PARAMS_SCHEMA, InputAnsweredParams,
     InputInvalidatedParams, InputOpenedParams, MEMORY_CHANGED, MEMORY_CHANGED_PARAMS_SCHEMA, MemoryChangedParams,
     NOTIFICATION_METHOD_SCHEMA, NOTIFICATION_METHODS, NOTIFICATION_PARAMS, NotificationMethod, PLAN_CHANGE_KIND_SCHEMA,
     PLAN_CHANGE_KINDS, PLAN_CHANGED, PLAN_CHANGED_PARAMS_SCHEMA, PlanChangeKind, PlanChangedParams, RUN_CHANGED,

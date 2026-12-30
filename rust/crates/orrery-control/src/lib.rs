@@ -10,6 +10,7 @@ pub mod admission_retry;
 pub mod admit_field;
 pub mod continuation_admission;
 pub mod control;
+pub mod evals;
 pub mod execution_runtime;
 mod faults;
 pub mod hooks_model;

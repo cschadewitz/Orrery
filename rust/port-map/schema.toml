@@ -77,7 +77,7 @@ blob = "f17d858bab0211fba4f09ef9f940c18c69512d66"
 [[source]]
 ts = "packages/daemon/src/index.ts"
 state = "not-needed"
-blob = "7446867c6e19cac8b6ef388724da2cdf84a96fcc"
+blob = "4f698ef448641646673dd0c5fe22a17afd2b5d57"
 note = "re-exports only; each crate's lib.rs has its own"
 
 [[source]]
@@ -103,6 +103,12 @@ ts = "packages/protocol/src/artifacts.ts"
 state = "ported"
 blob = "22a2c39c4158925a5939e66e1cc3c3c6b3be791d"
 rust = ["rust/crates/orrery-protocol/src/artifacts.rs", "rust/crates/orrery-protocol/src/generated/artifacts.rs"]
+
+[[source]]
+ts = "packages/protocol/src/evals.ts"
+state = "ported"
+blob = "63dfae37e6fd8c00fff923d8c2dfd64e28b8a47e"
+rust = ["rust/crates/orrery-protocol/src/generated/evals.rs"]
 
 [[source]]
 ts = "packages/protocol/src/files.ts"
@@ -149,7 +155,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "9d582917c9b626b3b6c9f57fac0db7431a393631"
+blob = "37d66cf790613a55902023c3cea3daa0bfac38fa"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
@@ -179,7 +185,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "aa7eec08c9e02740664199bc9b6f72471df56f6f"
+blob = "d313404ceb45ef7e9c34bc7e702ec499fe5e65af"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]

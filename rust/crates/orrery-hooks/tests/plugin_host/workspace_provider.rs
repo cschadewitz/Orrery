@@ -67,6 +67,7 @@ fn provisioning_gives_the_plugin_the_fields_that_are_there() {
                     git_ref: "refs/heads/a".to_owned(),
                     object: "0".repeat(40),
                 }),
+                base_commit: None,
             })
             .await
             .unwrap();

@@ -107,6 +107,8 @@ pub struct StartRunOptions {
     pub git_ref: Option<String>,
     pub git_ref_object: Option<String>,
     pub allowed_git_ref: Option<GitRefAllowance>,
+    /// Trusted in-process only: the commit an eval trial's own checkout starts from (#2471).
+    pub base_commit: Option<String>,
     /// Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
     /// recorded yet (#2472). `start_run` refuses it.
     pub unrecorded: Option<Arc<WorkflowDefinition>>,

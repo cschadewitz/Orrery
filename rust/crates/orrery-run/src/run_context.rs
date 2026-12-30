@@ -18,7 +18,8 @@ use orrery_base::{
 };
 use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
 use orrery_core::is_terminal_status;
-use orrery_js::{json as js, regexp, string};
+use orrery_core::workflow::launch_work_item_problem;
+use orrery_js::{json as js, string};
 use orrery_model::Run;
 use orrery_model::media_types::is_binary_media_type;
 use orrery_store::{
@@ -802,7 +803,12 @@ impl RunContext {
         let declares_work_item = self.definition.inputs.contains_key("workItem");
         let context_item = match (&work_item, run.vars.get("workItem")) {
             (Some(item), _) => Some(js::to_value(item)),
-            (None, Some(item)) if declares_work_item => Some(checked_work_item(item)?.clone()),
+            (None, Some(item)) if declares_work_item => {
+                if let Some(problem) = launch_work_item_problem(item) {
+                    return Err(workflow_invalid(format!("vars.workItem {problem}")));
+                }
+                Some(item.clone())
+            }
             (None, _) => None,
         };
         if let Some(id) = run.work_item_id.as_ref().filter(|id| !id.is_empty())
@@ -878,24 +884,6 @@ fn child_run_ids(state: &RunState) -> Vec<String> {
 
 fn workflow_invalid(message: impl AsRef<str>) -> OrreryError {
     OrreryError::new(ErrorCode::WorkflowInvalid, message)
-}
-
-/// A work item a person gave as `--var workItem`, when it has what a workflow needs.
-fn checked_work_item(item: &Json) -> Result<&Json> {
-    let text = |name: &str| item.get(name).and_then(Json::as_str);
-    let filled = |name: &str| text(name).is_some_and(|text| !string::trim(text).is_empty());
-    let criteria = item.get("acceptanceCriteria").is_none_or(|criteria| {
-        let list = criteria.as_array();
-        list.is_some_and(|list| list.iter().all(Json::is_string))
-    });
-    let slug = regexp!(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$");
-    if text("slug").is_some_and(|text| slug.test(text)) && filled("title") && filled("description") && criteria {
-        Ok(item)
-    } else {
-        Err(workflow_invalid(
-            "vars.workItem requires a safe slug, title and description",
-        ))
-    }
 }
 
 #[async_trait(?Send)]

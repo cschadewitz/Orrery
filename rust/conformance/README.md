@@ -172,9 +172,12 @@ Install `bubblewrap` and `socat` too. The end of a hook's program is verified in
 passes and no delivery is tried again: `runs-hooked` is not played then, and the other scenarios with hooks compare
 little more than that refusal.
 
-`dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
+`dashboard-random`, `devices-random` and `evals-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
-a change to the dashboard's gate, to pairing or to what a phone may do.
+a change to the dashboard's gate, to pairing, to what a phone may do or to evals.
+
+`evals-cuts` cuts the journal of an experiment, and the log of a trial's run, after each of their events, and lets a
+daemon go on from there: play it after a change to what runs experiments or keeps them.
 
 `dry-runs-random` makes up workflows and what their agents, commands and people would answer, and plays each as a dry
 run. `ORRERY_COMPARE_SEED` works there too, and `DRY_RUNS=200` plays that many instead of 40.

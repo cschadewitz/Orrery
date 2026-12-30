@@ -23,6 +23,7 @@ fn encode(value: &JsValue) -> Value {
             .map(|(key, value)| (key.to_string(), encode(value)))
             .collect(),
         JsValue::Method(name) => json!({ "$": "method", "v": name }),
+        JsValue::Host(_) => json!({ "$": "host" }),
     }
 }
 

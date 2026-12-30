@@ -64,21 +64,21 @@ struct Step {
     turns: Option<Rc<StepTurns>>,
 }
 
-/// The port of its own that a run's questions go to, if they never go to a person: an eval trial (#2471)
-/// asks nobody, it parks. Neither the configured port nor live input is asked for it.
-///
-/// In TypeScript the runner of an experiment may name another port for a trial. The daemon has no such
-/// runner.
-pub(super) fn own_human_input(rc: &RunContext) -> Option<Rc<dyn HumanInputPort>> {
-    rc.state
-        .borrow()
-        .run
-        .eval_trial
-        .as_ref()
-        .map(|_| Rc::new(PausingHumanInput) as _)
-}
-
 impl Orchestrator {
+    /// The port of its own that a run's questions go to, if they never go to a person. Neither the
+    /// configured port nor live input is asked for them.
+    pub(super) fn own_human_input(&self, rc: &RunContext) -> Option<Rc<dyn HumanInputPort>> {
+        let ports = self.tree_human_input.borrow();
+        if !ports.is_empty()
+            && let Some(own) = self.run_ancestry(rc).iter().find_map(|run| ports.get(run))
+        {
+            return Some(own.clone());
+        }
+        // A trial no experiment is running here, resumed by hand say, still asks nobody: it parks.
+        let trial = rc.state.borrow().run.eval_trial.is_some();
+        trial.then(|| Rc::new(PausingHumanInput) as _)
+    }
+
     pub(super) async fn step_context(
         &self,
         rc: &Rc<RunContext>,
@@ -94,7 +94,7 @@ impl Orchestrator {
             None => self.peer_bridge(rc, &node_id, &node).await?,
         };
         let generation = rc.generation.borrow().clone();
-        let port = match (own_human_input(rc), &generation, self.generation_human_input.get()) {
+        let port = match (self.own_human_input(rc), &generation, self.generation_human_input.get()) {
             (Some(own), ..) => own,
             (None, Some(generation), Some(human_input)) => human_input(generation),
             _ => self.human_input.get(),

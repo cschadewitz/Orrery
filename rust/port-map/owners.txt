@@ -327,6 +327,7 @@ packages/daemon/src/secrets-model.ts               CONFIG
 packages/daemon/src/*admission*.ts                 ADMISSION
 packages/daemon/src/control.ts                     ADMISSION
 packages/daemon/src/execution-runtime.ts           ADMISSION
+packages/daemon/src/evals/**                       ADMISSION
 packages/daemon/src/maintenance.ts                 ADMISSION
 packages/daemon/src/revision-*.ts                  ADMISSION
 packages/daemon/src/request-*.ts                   ADMISSION
@@ -420,6 +421,7 @@ packages/daemon/test/input-*                       ADMISSION
 packages/daemon/test/operator-request*             ADMISSION
 packages/daemon/test/operator-answer*              ADMISSION
 packages/daemon/test/close-settlement*             ADMISSION
+packages/daemon/test/evals-*                       ADMISSION
 packages/daemon/test/host-workstreams*             HOSTS
 packages/daemon/test/audit-origin*                 SERVER
 packages/daemon/test/container-deployment*         SERVER

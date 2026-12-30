@@ -10,8 +10,8 @@ use crate::principal::{Permission, Principal, holds, holds_plan, workflow_allowe
 use crate::resources::RunAccessKind;
 use orrery_protocol::{
     AGENT_CHANGED, AGENT_UPDATE, CONFIG_CHANGED, COORDINATOR_CHANGED, COORDINATOR_UPDATE, DASHBOARD_SIGNIN_CHANGED,
-    EVENT_APPENDED, HOOKS_CHANGED, INPUT_ANSWERED, INPUT_INVALIDATED, INPUT_OPENED, MEMORY_CHANGED, PEERS_CHANGED,
-    PLAN_CHANGED, RUN_CHANGED, STEP_CHANGED, TRIGGERS_CHANGED, UI_CHANGED, WORKFLOWS_CHANGED,
+    EVALS_CHANGED, EVENT_APPENDED, HOOKS_CHANGED, INPUT_ANSWERED, INPUT_INVALIDATED, INPUT_OPENED, MEMORY_CHANGED,
+    PEERS_CHANGED, PLAN_CHANGED, RUN_CHANGED, STEP_CHANGED, TRIGGERS_CHANGED, UI_CHANGED, WORKFLOWS_CHANGED,
 };
 
 const RUN_NOTIFICATIONS: &[&str] = &[
@@ -74,6 +74,9 @@ impl Authorizer {
             COORDINATOR_CHANGED | COORDINATOR_UPDATE => holds(principal, Permission::CoordinatorUse),
             // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
             TRIGGERS_CHANGED => holds(principal, Permission::TriggersRead),
+            // Names an experiment and nothing in it. Which ones reach this subscriber is decided before
+            // this, by what they run and who started them (`EvalsService::changes_for`, #2474).
+            EVALS_CHANGED => holds(principal, Permission::RunsRead),
             // Names a view and carries no content. Whose views reach this subscriber is decided
             // before this, by who owns them (`UiViewService.changesFor`, #1967).
             UI_CHANGED => holds(principal, Permission::UiRead),

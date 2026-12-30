@@ -380,6 +380,21 @@ impl OwnedRootWorktree {
         self.advertised(&resolve(&[&self.options.repo]), git_ref).await
     }
 
+    /// The commit an owned root would start from now (#2471). Refuses where there is none to give.
+    pub async fn base_commit(&self) -> Result<String> {
+        if !self.available() {
+            return Err(refuse());
+        }
+        self.commit(&resolve(&[&self.options.repo]), None).await
+    }
+
+    /// The commit `name` stands for: the base branch's, unless another is named.
+    async fn commit(&self, repo: &str, name: Option<&str>) -> Result<String> {
+        let name = name.or(self.options.base_branch.as_deref()).unwrap_or("main");
+        let commit = format!("{name}^{{commit}}");
+        git(repo, ["rev-parse", "--verify", "--end-of-options", &commit]).await
+    }
+
     async fn admissible(&self, git_ref: &str, allowed: Option<&GitRefAllowance>) -> Result<()> {
         let refused = |why| Err(git_ref_refusal(git_ref, why));
         if !git_ref_pattern().test(git_ref) {
@@ -526,12 +541,13 @@ impl OwnedRootWorktree {
             }
             None => None,
         };
+        let pinned = input.base_commit.as_deref();
+        if pinned.is_some_and(|pinned| git_ref.is_some() || !git_object_pattern().test(pinned)) {
+            return Err(refuse());
+        }
         let base_commit = match &fetched {
             Some(fetched) => fetched.commit.clone(),
-            None => {
-                let base = format!("{}^{{commit}}", self.options.base_branch.as_deref().unwrap_or("main"));
-                git(&repo, ["rev-parse", "--verify", "--end-of-options", &base]).await?
-            }
+            None => self.commit(&repo, pinned).await?,
         };
         let receipt = Receipt {
             version: 1,

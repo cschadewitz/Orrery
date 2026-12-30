@@ -36,6 +36,12 @@ pub fn path_get<'a>(root: &'a Value, path: &str) -> Option<Cow<'a, Value>> {
     Some(Cow::Borrowed(cur))
 }
 
+/// One field of an artifact's data, as decisions, deliverable checks and eval graders read it: an
+/// exact top-level key wins when both it and a nested path exist.
+pub fn artifact_field_get<'a>(data: &'a Value, field: &str) -> Option<Cow<'a, Value>> {
+    data.get(field).map(Cow::Borrowed).or_else(|| path_get(data, field))
+}
+
 /// `path` with every `[12]` written as `.12`.
 fn dotted(path: &str) -> String {
     let mut out = String::with_capacity(path.len());

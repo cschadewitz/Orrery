@@ -2,14 +2,11 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 49793 of 298413 lines.
+# 45747 of 300184 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
 packages/agents/src/agent-profiles/pi.ts  (all 106 lines)
-packages/agents/src/ask-agent/errors.ts
-    AGENT_UNAVAILABLE_REASONS  48
-packages/agents/src/ask-agent/eval-judge.ts  (all 95 lines)
 packages/agents/src/capability-use.ts
     TRUSTED_EXECUTABLE_POLICY  142
 packages/agents/src/claude-sdk-adapter.ts  (all 550 lines)
@@ -136,13 +133,13 @@ packages/cli/src/commands/eval.ts  (all 488 lines)
 packages/cli/src/commands/hooks-client.ts  (all 308 lines)
 packages/cli/src/commands/hooks.ts  (all 731 lines)
 packages/cli/src/commands/index.ts
-    finish  221-229
-    attachEventPrinter  231-234
-    daemonAddress  237-243
-    daemonNamed  246-248
-    pingViaDaemon  254-295
-    discoveredModels  302-351
-    usesAgent  2234-2238
+    finish  222-230
+    attachEventPrinter  232-235
+    daemonAddress  238-244
+    daemonNamed  247-249
+    pingViaDaemon  255-296
+    discoveredModels  303-352
+    usesAgent  2245-2249
 packages/cli/src/commands/judge.ts  (all 131 lines)
 packages/cli/src/commands/launch-options.ts  (all 48 lines)
 packages/cli/src/commands/leases.ts  (all 67 lines)
@@ -201,19 +198,9 @@ packages/cli/src/typed-workspace-gate.ts
     durableNew  191-200
     syncDirectory  201-208
     createManagedTypedWorkspace  230-397
-packages/core/src/evals/artifacts.ts  (all 24 lines)
 packages/core/src/evals/from-run.ts  (all 273 lines)
-packages/core/src/evals/grade.ts  (all 387 lines)
-packages/core/src/evals/judge.ts  (all 300 lines)
-packages/core/src/evals/load.ts  (all 118 lines)
-packages/core/src/evals/pattern.ts  (all 126 lines)
-packages/core/src/evals/plan.ts  (all 39 lines)
-packages/core/src/evals/prompt.ts  (all 296 lines)
-packages/core/src/evals/reduce.ts  (all 226 lines)
-packages/core/src/evals/report.ts  (all 390 lines)
-packages/core/src/evals/statistics.ts  (all 158 lines)
-packages/core/src/evals/validate.ts  (all 273 lines)
-packages/core/src/evals/verdict.ts  (all 39 lines)
+packages/core/src/evals/reduce.ts
+    reduceExperiment  221-226
 packages/core/src/events/owned-fs.ts  (all 94 lines)
 packages/core/src/events/reduce.ts
     artifactsByName  388-396
@@ -247,7 +234,6 @@ packages/core/src/model/artifact.ts
     BUILTIN_ARTIFACT_KINDS  13-29
 packages/core/src/model/coordinator.ts
     CoordinatorTurnStatusSchema  151
-packages/core/src/model/evals.ts  (all 481 lines)
 packages/core/src/model/memory.ts
     sameOwner  150-151
     samePlace  153-158
@@ -342,7 +328,7 @@ packages/core/src/workflow/load.ts
 packages/core/src/workflow/one-off.ts
     oneOffDefinition  304-310
 packages/daemon/src/auth/audit.ts
-    MemoryAuditSink  148-153
+    MemoryAuditSink  151-156
 packages/daemon/src/auth/bootstrap.ts
     readLocalToken  72-81
 packages/daemon/src/auth/feedback-secret.ts
@@ -389,10 +375,6 @@ packages/daemon/src/triggers/trigger-principal.ts
 packages/engine/src/deferred-human-delivery.ts  (all 116 lines)
 packages/engine/src/disposable-file-read.ts  (all 309 lines)
 packages/engine/src/disposable-memory-read.ts  (all 322 lines)
-packages/engine/src/evals/experiment.ts  (all 364 lines)
-packages/engine/src/evals/grading.ts  (all 131 lines)
-packages/engine/src/evals/runner.ts  (all 284 lines)
-packages/engine/src/evals/trial-runs.ts  (all 351 lines)
 packages/engine/src/hooks/envelope.ts
     hookEnvelopeBound  124-126
 packages/engine/src/hooks/ran.ts  (all 48 lines)
@@ -647,6 +629,29 @@ packages/protocol/src/errors.ts
     CONTROL_ERROR_CODES  21-50
     AUTH_ERROR_CODES  53
     DASHBOARD_ERROR_CODES  62
+packages/protocol/src/evals.ts
+    EVALS_READ_METHODS  47-52
+    EVALS_WRITE_METHODS  58-63
+    EvalProblemViewSchema  84
+    EvalSuiteViewSchema  87-114
+    EvalsSuitesListResultSchema  122-128
+    EvalCountsViewSchema  134-144
+    EvalHeldReasonSchema  160-166
+    EvalExperimentSummaryViewSchema  169-193
+    EvalsExperimentsListResultSchema  205-217
+    CostsSchema  220
+    EvalCostViewSchema  221
+    IntervalSchema  222
+    EvalReportViewSchema  225-291
+    EvalsExperimentsGetResultSchema  299-317
+    EvalTrialViewSchema  325-344
+    EvalsTrialsListResultSchema  360-368
+    EvalJudgeViewSchema  374-385
+    EvalsPlanResultSchema  406-436
+    ExperimentResultSchema  443
+    EvalsStartResultSchema  445
+    EvalsCancelResultSchema  451
+    EvalsRegradeResultSchema  468
 packages/protocol/src/event-support.ts
     HOOK_VIA_SINCE  50
     actorForReader  58-69
@@ -880,27 +885,28 @@ packages/protocol/src/server-workflows.ts  (all 516 lines)
 packages/protocol/src/session-tools.ts
     SESSION_TOOLSET_NAMES  37
 packages/protocol/src/subscriptions.ts
-    notification  149-158
-    RunChangedParamsSchema  164-177
-    StepChangedParamsSchema  185-200
-    AgentUpdateParamsSchema  208-215
-    InputOpenedParamsSchema  219-243
-    InputAnsweredParamsSchema  247-251
-    InputInvalidatedParamsSchema  259-266
-    EventAppendedParamsSchema  274-276
-    AgentChangedParamsSchema  320-326
-    WorkflowsChangedParamsSchema  347-356
-    ConfigChangedParamsSchema  377-389
-    PLAN_CHANGE_KINDS  397
-    PlanChangeKindSchema  398
-    PlanChangedParamsSchema  425-434
-    MemoryChangedParamsSchema  445-449
-    TriggersChangedParamsSchema  461-473
-    UiChangedParamsSchema  504-511
-    NOTIFICATION_PARAMS  515-537
-    parseNotification  574-582
-    SubscribeResultSchema  610-615
-    UnsubscribeResultSchema  621-624
+    notification  151-160
+    RunChangedParamsSchema  166-179
+    StepChangedParamsSchema  187-202
+    AgentUpdateParamsSchema  210-217
+    InputOpenedParamsSchema  221-245
+    InputAnsweredParamsSchema  249-253
+    InputInvalidatedParamsSchema  261-268
+    EventAppendedParamsSchema  276-278
+    AgentChangedParamsSchema  322-328
+    WorkflowsChangedParamsSchema  349-358
+    ConfigChangedParamsSchema  379-391
+    PLAN_CHANGE_KINDS  399
+    PlanChangeKindSchema  400
+    PlanChangedParamsSchema  427-436
+    MemoryChangedParamsSchema  447-451
+    TriggersChangedParamsSchema  463-475
+    UiChangedParamsSchema  506-513
+    EvalsChangedParamsSchema  526-531
+    NOTIFICATION_PARAMS  535-558
+    parseNotification  596-604
+    SubscribeResultSchema  632-637
+    UnsubscribeResultSchema  643-646
 packages/protocol/src/tailnet.ts
     dockerImagesEnabled  91-93
     httpsConnectionsEnabled  101-103
@@ -960,7 +966,6 @@ packages/store/src/coordinator-store.ts
 packages/store/src/effect-outbox.ts
     HOOK_MCP_EFFECT_OUTBOX_DIR  336
     HookMcpEffectRecordSchema  343-346
-packages/store/src/experiment-store.ts  (all 245 lines)
 packages/store/src/feedback-binding-store.ts
     newFeedbackBindingId  55-57
     InMemoryFeedbackBindingStore  193-222
@@ -1028,10 +1033,6 @@ packages/store/src/workspace-identity.ts
 
 # Tests that import nothing the daemon reaches: do not port them either.
 
-packages/core/test/evals-graders-2467.test.ts  (all)
-packages/core/test/evals-judge-2468.test.ts  (all)
-packages/core/test/evals-reduce-2466.test.ts  (all)
-packages/core/test/evals-report-2469.test.ts  (all)
 packages/core/test/owned-fs-executions.test.ts  (all)
 packages/protocol/test/docker-images-flags-1863.test.ts  (all)
 packages/protocol/test/guard-decision-projection.test.ts  (all)

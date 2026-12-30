@@ -66,8 +66,9 @@ rust = ["rust/crates/orrery-store/src/execution_store.rs"]
 
 [[source]]
 ts = "packages/store/src/experiment-store.ts"
-state = "todo"
+state = "ported"
 blob = "a50648d6eff1b36bc18454b2c239e7aa36f0d58e"
+rust = ["rust/crates/orrery-store/src/experiment_store.rs"]
 
 [[source]]
 ts = "packages/store/src/feedback-binding-store.ts"
@@ -408,9 +409,9 @@ rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]
 ts = "packages/store/test/experiment-store.test.ts"
-state = "not-needed"
+state = "ported"
 blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"
-note = "the daemon never reaches experiment-store.ts"
+rust = ["rust/crates/orrery-store/tests/store/experiment_store.rs"]
 
 [[test]]
 ts = "packages/store/test/feedback-binding-store.test.ts"
@@ -450,15 +451,15 @@ rust = ["rust/crates/orrery-store/tests/store/event_observation.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/experiment-starter.ts"
-state = "not-needed"
+state = "ported"
 blob = "e1ebb72cb6f0aa5c4ec5e34c6e48c809c1d75a28"
-note = "the daemon never reaches experiment-store.ts"
+rust = ["rust/crates/orrery-store/tests/store/experiment_store.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/experiments.ts"
-state = "not-needed"
+state = "ported"
 blob = "d5c05da124327b1c429afa97c50b0a7fb7cb683f"
-note = "the daemon never reaches experiment-store.ts"
+rust = ["rust/crates/orrery-store/tests/store/experiments.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan-writer.ts"

@@ -162,6 +162,7 @@ impl GenerationLaunch {
             git_ref: options.git_ref,
             git_ref_object: options.git_ref_object,
             allowed_git_ref: options.allowed_git_ref,
+            base_commit: options.base_commit,
             sensitive_vars: list(options.sensitive_vars),
             protected_values: list(options.protected_values),
             ..StartRunOptions::default()

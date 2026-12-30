@@ -378,6 +378,7 @@ fn asks_on_a_throwaway_read_only_thread_and_takes_only_the_final_answer() {
                 input_tokens: 40,
                 output_tokens: 7,
             }),
+            cost: None,
         };
         assert_eq!(ask(&asker, "is it?").await.unwrap(), answer);
         assert_includes(

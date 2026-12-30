@@ -52,13 +52,15 @@ fn declared() -> Vec<&'static str> {
         "continuations.reconcile",
         WORKFLOWS_VALIDATE_INPUTS_OPERATION,
     ];
-    let lists: [&[&str]; 14] = [
+    let lists: [&[&str]; 16] = [
         &singles,
         protocol::operator_reads::OPERATOR_METHODS,
         protocol::dashboard::DASHBOARD_METHODS,
         protocol::dashboard_sessions::DASHBOARD_OWNER_METHODS,
         protocol::operator_sessions::OPERATOR_SESSION_METHODS,
         protocol::handshake::READ_METHODS,
+        protocol::evals::EVALS_READ_METHODS,
+        protocol::evals::EVALS_WRITE_METHODS,
         protocol::handshake::PLAN_READ_METHODS,
         protocol::handshake::CONTROL_METHODS,
         protocol::handshake::AGENT_METHODS,

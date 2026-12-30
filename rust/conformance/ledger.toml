@@ -870,6 +870,11 @@ how = "inside"
 node = 15
 
 [[suite]]
+file = "packages/daemon/test/evals-methods-2474.test.ts"
+how = "inside"
+node = 30
+
+[[suite]]
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
 node = 21

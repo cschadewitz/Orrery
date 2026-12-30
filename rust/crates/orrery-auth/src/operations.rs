@@ -514,6 +514,17 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("intake.get", needs(P::TriggersRead, R::Nothing)),
     // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
     ("triggers.setEnabled", needs(P::TriggersManage, R::Nothing).mutation()),
+    // Evals (#2474, incubating flag `evals`): answered only with the flag on. The service holds each
+    // call to the workflows an experiment runs and to who started it (orrery-control's evals/access.rs),
+    // and refuses the writes to anyone but a person, whatever grants they hold.
+    ("evals.suites.list", needs(P::RunsRead, R::Nothing)),
+    ("evals.experiments.list", needs(P::RunsRead, R::Nothing)),
+    ("evals.experiments.get", needs(P::RunsRead, R::Nothing)),
+    ("evals.trials.list", needs(P::RunsRead, R::Nothing)),
+    ("evals.plan", needs(P::RunsStart, R::Nothing)),
+    ("evals.start", needs(P::RunsStart, R::Nothing).mutation()),
+    ("evals.cancel", needs(P::RunsControl, R::Nothing).mutation()),
+    ("evals.regrade", needs(P::RunsStart, R::Nothing).mutation()),
     // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
     // configuration, like `config.get`; a view never carries a command, an address or hook output.
     ("hooks.list", needs(P::ConfigRead, R::Nothing)),

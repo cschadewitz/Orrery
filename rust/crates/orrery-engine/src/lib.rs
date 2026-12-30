@@ -3,6 +3,7 @@
 //! Piece: ENGINE. See rust/PORTING.md.
 
 pub mod dry_run;
+pub mod evals;
 pub mod executors;
 pub mod file_restore;
 pub mod orchestrator;

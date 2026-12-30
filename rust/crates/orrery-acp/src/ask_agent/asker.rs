@@ -28,6 +28,7 @@ use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::{AgentSession, ConfigOptionValue, TurnResult};
 use orrery_js::string;
 use orrery_model::agent::config_option_values;
+use orrery_model::evals::Cost;
 use orrery_model::{AgentSpec, SessionConfigOption, SessionConfigOptionSelect};
 use orrery_sys::fs::{self, RmOptions};
 use orrery_sys::os;
@@ -55,6 +56,8 @@ pub struct AgentAskerOptions {
     /// questions, so every session is held to it, and the one a question goes to is looked at again just
     /// before. Otherwise any sign-in will do.
     pub on_a_plan: bool,
+    /// `false`: no session is started ahead of the next question, for a caller that has only one.
+    pub starts_next: bool,
     /// Cancels the first start. After that, `close` ends the asker.
     pub signal: AbortSignal,
     pub logger: Rc<dyn Logger>,
@@ -70,6 +73,7 @@ impl AgentAskerOptions {
             system: system.into(),
             schema,
             on_a_plan: false,
+            starts_next: true,
             signal: AbortSignal::never(),
             logger: silent_logger(),
         }
@@ -86,7 +90,7 @@ pub struct AgentAskerIdentity {
     pub account: AgentAskAccount,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AgentAnswer {
     /// The model's text, unchecked.
     pub text: String,
@@ -96,6 +100,8 @@ pub struct AgentAnswer {
     pub warm: bool,
     pub model: Option<String>,
     pub usage: Option<AgentAskUsage>,
+    /// What the agent said the question cost: its own estimate, and absent when it said nothing.
+    pub cost: Option<Cost>,
 }
 
 /// Gets the running session the question is about to be handed to, in the same turn. A failure stops the
@@ -226,6 +232,32 @@ async fn remove_directory(cwd: &str) -> Result<()> {
         ..RmOptions::all()
     };
     Ok(fs::rm(cwd, options).await?)
+}
+
+/// What a session said while it had its question.
+#[derive(Default)]
+struct Heard {
+    text: RefCell<String>,
+    cost: RefCell<Option<Cost>>,
+}
+
+impl Heard {
+    fn update(&self, update: &SessionUpdate) {
+        // A running total for the session, and this question is all the session does.
+        if let SessionUpdate::UsageUpdate(usage) = update
+            && let Some(cost) = &usage.cost
+            && cost.amount.is_finite()
+            && cost.amount >= 0.0
+        {
+            *self.cost.borrow_mut() = Some(Cost {
+                currency: cost.currency.clone(),
+                amount: cost.amount,
+            });
+        }
+        if let Some(text) = update.agent_text() {
+            self.text.borrow_mut().push_str(text);
+        }
+    }
 }
 
 struct Asker {
@@ -455,9 +487,17 @@ impl Asker {
         if self.busy.replace(true) {
             return Err(self.fail(AgentAskFailure::Busy));
         }
-        let answered = self.ask_next(text, &signal, options.before_send).await;
+        let heard = Rc::new(Heard::default());
+        let answered = self.ask_next(text, &signal, options.before_send, &heard).await;
         self.busy.set(false);
-        answered.map_err(|error| self.failure(error, AskStep::Answer))
+        let cost = heard.cost.take();
+        match answered {
+            Ok(answer) => Ok(AgentAnswer { cost, ..answer }),
+            Err(error) => {
+                let failed = self.failure(error, AskStep::Answer);
+                Err(AgentAskFailed { cost, ..failed })
+            }
+        }
     }
 
     /// Asks the next session, and stops it.
@@ -466,13 +506,14 @@ impl Asker {
         text: &str,
         signal: &AbortSignal,
         before_send: Option<BeforeSend>,
+        heard: &Rc<Heard>,
     ) -> Result<AgentAnswer> {
         let slot = self.prepare();
         let warm = slot.opened.is_settled();
         // A cancelled wait leaves the session to the next question.
         let started = self.unless_cancelled(signal, slot.opened.clone()).await??;
         self.take(&slot);
-        let answered = self.ask_started(&started, text, signal, before_send).await;
+        let answered = self.ask_started(&started, text, signal, before_send, heard).await;
         self.stop(started);
         Ok(AgentAnswer { warm, ..answered? })
     }
@@ -483,15 +524,11 @@ impl Asker {
         text: &str,
         signal: &AbortSignal,
         before_send: Option<BeforeSend>,
+        heard: &Rc<Heard>,
     ) -> Result<AgentAnswer> {
         let (asked, session) = (&started.asked, &started.asked.session);
-        let said = Rc::new(RefCell::new(String::new()));
-        let hearing = said.clone();
-        let _said = session.on_update(Box::new(move |event| {
-            if let Some(text) = event.raw.agent_text() {
-                hearing.borrow_mut().push_str(text);
-            }
-        }));
+        let hearing = heard.clone();
+        let _heard = session.on_update(Box::new(move |event| hearing.update(&event.raw)));
         let (text, options) = asked.question(text);
         let typed = options.output_schema.is_some();
 
@@ -506,7 +543,9 @@ impl Asker {
         }
         let asking = session.clone();
         let turn = Promise::start(async move { asking.prompt(text.into(), options).await });
-        self.prepare();
+        if self.options.starts_next {
+            self.prepare();
+        }
 
         let ended = async {
             tokio::select! {
@@ -519,8 +558,7 @@ impl Asker {
         if started.tool_use.is_settled() {
             return Err(self.fail(AgentAskFailure::UsedATool).into());
         }
-        let said = said.take();
-        let text = answer_text(result, said, typed).map_err(|code| self.fail(code))?;
+        let text = answer_text(result, heard.text.take(), typed).map_err(|code| self.fail(code))?;
         let named = asked.report.model.borrow().clone();
         Ok(AgentAnswer {
             text,
@@ -528,6 +566,7 @@ impl Asker {
             warm: false,
             model: named.or_else(|| Some(MODEL.of(session)?.current_value)),
             usage: asked.report.usage.get(),
+            cost: None,
         })
     }
 

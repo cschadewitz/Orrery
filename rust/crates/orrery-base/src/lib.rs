@@ -40,7 +40,7 @@ pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_log
 pub use node_error::{NodeError, NodeResult, ThrownCode};
 pub use promise::{Promise, Resolver, caught, finish};
 pub use string_decoder::StringDecoder;
-pub use timeout::{Timeout, timer_delay};
+pub use timeout::{Interval, Timeout, timer_delay};
 pub use turn::next_turn;
 pub use work::{LocalBoxFuture, Work, carry};
 

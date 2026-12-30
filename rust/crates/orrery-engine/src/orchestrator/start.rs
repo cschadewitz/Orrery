@@ -703,10 +703,18 @@ impl Orchestrator {
                     git_ref: options.git_ref.clone(),
                     git_ref_object: git_ref_object.clone(),
                     allowed_git_ref: options.allowed_git_ref.clone(),
+                    base_commit: options.base_commit.clone(),
                 };
                 provider.provision(input).await?
             }
         };
+        if let Some(pinned) = &options.base_commit {
+            let made = workspace.root_provisioning.as_ref();
+            if made.is_none_or(|made| made.base_commit != *pinned) {
+                let message = "the workspace provider did not check out the commit this run was pinned to";
+                return Err(OrreryError::new(ErrorCode::RunState, message));
+            }
+        }
         // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
         if let Some(git_ref) = &options.git_ref {
             let made = workspace.root_provisioning.as_ref();

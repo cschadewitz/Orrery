@@ -129,6 +129,8 @@ packages/daemon/src/template-*.ts                  orrery-config
 packages/daemon/src/secrets-model.ts               orrery-config
 packages/daemon/src/*admission*.ts                 orrery-control
 packages/daemon/src/control.ts                     orrery-control
+packages/daemon/src/evals/methods.ts               orrery-server
+packages/daemon/src/evals/**                       orrery-control
 packages/daemon/src/execution-runtime.ts           orrery-control
 packages/daemon/src/maintenance.ts                 orrery-control
 packages/daemon/src/operator-commands.ts           orrery-control

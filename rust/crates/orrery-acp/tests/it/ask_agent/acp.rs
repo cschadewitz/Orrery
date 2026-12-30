@@ -22,7 +22,7 @@ fn acp_agent(b: &Bench) -> AgentSpec {
 }
 
 /// The stand-in with `env` beside its log, and what `more` changes of its configuration.
-fn acp_agent_with(b: &Bench, env: &[(&str, &str)], more: Value) -> AgentSpec {
+pub(super) fn acp_agent_with(b: &Bench, env: &[(&str, &str)], more: Value) -> AgentSpec {
     let mut spec = json!({
         "id": "other",
         "command": "node",
@@ -37,7 +37,7 @@ fn acp_agent_with(b: &Bench, env: &[(&str, &str)], more: Value) -> AgentSpec {
     agent(spec)
 }
 
-fn running(pid: &Value) -> bool {
+pub(super) fn running(pid: &Value) -> bool {
     orrery_sys::process::alive(pid.as_i64().expect("a pid"))
 }
 
@@ -46,7 +46,7 @@ fn exists(path: &Value) -> bool {
 }
 
 /// What each started agent logged of itself.
-fn starts(b: &Bench) -> Vec<Value> {
+pub(super) fn starts(b: &Bench) -> Vec<Value> {
     let mut lines = b.lines();
     lines.retain(|line| !line["env"].is_null());
     lines
@@ -71,6 +71,7 @@ fn answers_each_question_in_a_new_session_that_was_already_running() {
             warm: true,
             model: Some("large".to_owned()),
             usage: None,
+            cost: None,
         };
         assert_eq!(ask(&asker, "first").await.unwrap(), answer);
         asker.ready().await.unwrap();

@@ -19,6 +19,7 @@ pub mod config;
 pub mod continuation_admission;
 pub mod coordinator;
 pub mod elicitation;
+pub mod evals;
 pub mod features;
 pub mod feedback_triggers;
 pub mod hooks;

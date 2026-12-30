@@ -196,6 +196,9 @@ const TARGET_KEYS: &[&str] = &[
     // Hooks (#1944): which hook, which delivery. Ids only.
     "hookRef",
     "deliveryId",
+    // Evals (#2474): which experiment, of which suite.
+    "experimentId",
+    "suiteId",
 ];
 
 /// The first `length` UTF-16 units of an id.

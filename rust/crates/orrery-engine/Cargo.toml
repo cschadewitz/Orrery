@@ -15,6 +15,7 @@ workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 indexmap.workspace = true
+orrery-acp.workspace = true
 orrery-admission.workspace = true
 orrery-base.workspace = true
 orrery-claude.workspace = true
@@ -37,7 +38,6 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-orrery-acp.workspace = true
 orrery-auth.workspace = true
 orrery-hosts.workspace = true
 orrery-reads.workspace = true

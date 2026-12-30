@@ -28,6 +28,8 @@ mod effect_outbox_conformance;
 mod effect_outbox_kill;
 mod event_observation;
 mod event_range;
+mod experiment_store;
+mod experiments;
 mod feedback_binding_store;
 mod feedback_dispatch;
 mod feedback_lane_store;

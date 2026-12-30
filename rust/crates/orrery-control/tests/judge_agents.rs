@@ -59,6 +59,7 @@ impl RunningAgent for FakeAsker {
                 warm: true,
                 model: None,
                 usage: None,
+                cost: None,
             })
         })
     }
