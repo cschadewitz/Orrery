@@ -8,6 +8,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { Document, isMap, isScalar, isSeq } from "yaml";
+import { z } from "zod";
 import { OrreryError } from "../errors.js";
 import type { OrreryEvent } from "../events/events.js";
 import { reduceRun } from "../events/reduce.js";
@@ -23,10 +24,14 @@ import type { Artifact } from "../model/artifact.js";
 import type { RunState } from "../model/run.js";
 import { sensitiveInputNames, type WorkflowDefinition } from "../model/workflow.js";
 import { slugify } from "../plan/signals.js";
+import { unlistedWorkflowKind } from "../workflow/unlisted.js";
+import { EVAL_GIVEN_VAR } from "./prompt.js";
 import { pathGet } from "../util/path-get.js";
 
 /** What the public log holds in place of a protected value. */
 const REDACTED = "[REDACTED]";
+
+const GivenArtifacts = z.record(z.string(), z.string());
 
 /** On every suggested grader, so it stays marked after the text is pasted. */
 const SUGGESTED = "Suggested from what a run did, which may have been wrong. Check it.";
@@ -75,7 +80,17 @@ export function evalCaseFromRun({ events, definition, suite }: EvalCaseFromRunIn
     throw refuse("definition", `it ran ${run.workflowId} version ${run.workflowVersion}, not the definition given`);
 
   const created = events[0] as Extract<OrreryEvent, { type: "run.created" }>;
-  const { vars, missing } = launchInputs(created.payload.vars, run.provenance?.inputs, definition, refuse);
+  const { given, launched } = givenArtifacts(run.workflowId, created.payload.vars);
+  const { vars, missing } = launchInputs(launched, run.provenance?.inputs, definition, refuse);
+  const artifacts = Object.entries(given).filter(([, text]) => !redacted(text));
+  for (const [name, text] of Object.entries(given))
+    if (redacted(text))
+      missing.push({
+        name: `artifacts.${name}`,
+        why: "redacted",
+        writable: true,
+        message: `Not copied: the artifact ${JSON.stringify(name)} held a protected value. Fill it in without that value.`,
+      });
   const notes: string[] = [];
   const { gitRef, commit } = startOf(run.workspace.rootProvisioning, suite, notes);
   if (run.requestId || run.workItemId)
@@ -95,6 +110,7 @@ export function evalCaseFromRun({ events, definition, suite }: EvalCaseFromRunIn
   const evalCase = EvalCaseSchema.parse({
     id: unusedId(`run-${suffix}`, new Set(suite?.cases.map((c) => c.id))),
     vars,
+    ...(artifacts.length ? { artifacts: Object.fromEntries(artifacts) } : {}),
     graders,
     ...(gitRef === undefined ? {} : { gitRef }),
   });
@@ -106,6 +122,13 @@ export function evalCaseFromRun({ events, definition, suite }: EvalCaseFromRunIn
     ...(commit === undefined ? {} : { commit }),
     text: caseText(evalCase, [heading, ...missing.map((m) => m.message), ...notes]),
   };
+}
+
+/** The artifacts a prompt's trial was given (#2472), apart from its other launch vars, which carried them. */
+function givenArtifacts(workflowId: string, vars: Record<string, unknown>) {
+  const { [EVAL_GIVEN_VAR]: given, ...launched } = vars;
+  const own = unlistedWorkflowKind(workflowId) === "eval-prompt" ? GivenArtifacts.safeParse(given) : undefined;
+  return own?.success ? { given: own.data, launched } : { given: {}, launched: vars };
 }
 
 /** Whether redaction left its mark anywhere in a value, object keys included. */

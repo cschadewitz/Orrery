@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   EVAL_LIMITS,
   EvalCaseSchema,
+  evalCaseFromRun,
+  evalCaseVars,
+  OrreryEventSchema,
   evalPromptWorkflow,
   parseEvalSuite,
   TemplateRegistry,
@@ -261,6 +264,36 @@ describe("the artifacts a case gives", () => {
     };
     expect(errors("test-report")).toEqual([]);
     expect(errors("testReport")).toEqual(["cases.0.artifacts.testReport"]);
+  });
+
+  it("are artifacts again in a case made from the trial's run", () => {
+    const s = suite({ diff: "x" });
+    s.cases[0]!.artifacts = { spec: "Do it", secret: "[REDACTED]" };
+    const target = s.target as { template: string; agent: { role: string } };
+    const definition = evalPromptWorkflow(target, s, templates("Hi"));
+    const at = "2026-12-29T00:00:00.000Z";
+    const created = {
+      type: "run.created",
+      payload: {
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        workspace: { hostId: "local", cwd: "/w" },
+        vars: evalCaseVars(s.cases[0]!),
+      },
+    };
+    const events = [created, { type: "run.completed", payload: { outcome: "success" } }].map((e, seq) =>
+      OrreryEventSchema.parse({ ...e, id: `evt_${seq}`, runId: "run_01JABCDEFGHJKMNPQRST5M579G", seq, at }),
+    );
+    const made = evalCaseFromRun({ events, definition, suite: s });
+    expect(made.case).toMatchObject({ vars: { diff: "x" }, artifacts: { spec: "Do it" } });
+    expect(made.case.vars).toEqual({ diff: "x" });
+    expect(made.text).toContain("artifacts:\n    spec: Do it");
+    expect(made.missing.map((m) => [m.name, m.why])).toEqual([["artifacts.secret", "redacted"]]);
+    const again = validateEvalSuite(
+      { ...s, cases: [made.case] },
+      { templates: templates("{{ artifacts.spec.content }}") },
+    );
+    expect(again.errors).toEqual([]);
   });
 
   it("are refused for a workflow, and when there are too many or one is too long", () => {
