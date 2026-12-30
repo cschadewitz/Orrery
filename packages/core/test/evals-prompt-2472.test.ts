@@ -1,6 +1,11 @@
 // Testing one prompt template by itself (#2472): the workflow made for it, and what its cases leave out.
 import { describe, expect, it } from "vitest";
 import {
+  EVAL_LIMITS,
+  EvalCaseSchema,
+  evalCaseFromRun,
+  evalCaseVars,
+  OrreryEventSchema,
   evalPromptWorkflow,
   parseEvalSuite,
   TemplateRegistry,
@@ -130,9 +135,9 @@ describe("the values a case has to give", () => {
   });
 
   it("says once what no case can give", () => {
-    const { errors } = check("{{ artifacts.spec.content }}{{ request.title }}");
+    const { errors } = check("{{ choice }}{{ request.title }}");
     expect(errors.map((e) => [e.path, /"([^"]+)", which/.exec(e.message)?.[1]])).toEqual([
-      ["target.template", "artifacts.spec.content"],
+      ["target.template", "choice"],
       ["target.template", "request.title"],
     ]);
   });
@@ -224,6 +229,94 @@ describe("a prompt's variants and graders", () => {
     expect(validateEvalSuite(s, { templates: templates("Hi") }).errors.map((e) => e.path)).toEqual([
       "target.template",
       "variants.0.overrides.templatePack",
+    ]);
+  });
+});
+
+describe("the artifacts a case gives", () => {
+  const given = (body: string, artifacts?: Record<string, string>) => {
+    const s = suite();
+    if (artifacts) s.cases[0]!.artifacts = artifacts;
+    return validateEvalSuite(s, { templates: templates(body) }).errors.map((e) => e.path);
+  };
+  it.each([
+    ["{{ artifacts.spec.content }}", undefined, ["cases.0.artifacts.spec"]],
+    ["{{ inputs.testReport.content }}", { spec: "x" }, ["cases.0.artifacts.testReport"]],
+    ["{{ artifactsByKind['test-report'].content }}", { spec: "x" }, ["cases.0.artifacts"]],
+    ["{{ artifacts.spec.data.risk }}", { spec: "no front matter" }, ["cases.0.artifacts.spec"]],
+    ["{{ artifacts.spec.path }}", { spec: "x" }, ["target.template"]],
+    ["Hi", { spec: "---\nrisk: [\n---\nx" }, ["cases.0.artifacts.spec"]],
+    ["{{ artifacts.spec.data.risk }}", { spec: "---\nrisk: low\n---\nx" }, []],
+    ["{{ inputs.testReport.content }}{{ artifactsByKind['test-report'].content }}", { testReport: "x" }, []],
+    ["{{#if artifacts.review}}{{ artifacts.review.content }}{{/if}}", undefined, []],
+  ])("%s with %j", (body, artifacts, expected) => {
+    expect(given(body, artifacts)).toEqual(expected);
+  });
+
+  it("may share the name of what the prompt produces, but not only its kind", () => {
+    const s = suite();
+    s.graders[0] = { ...s.graders[0]!, artifact: "test-report" } as EvalSuite["graders"][number];
+    const registry = new TemplateRegistry();
+    registry.registerSource("---\nid: review\nproduces: test-report\n---\nHi");
+    const errors = (name: string) => {
+      s.cases[0]!.artifacts = { [name]: "x" };
+      return validateEvalSuite(s, { templates: registry }).errors.map((e) => e.path);
+    };
+    expect(errors("test-report")).toEqual([]);
+    expect(errors("testReport")).toEqual(["cases.0.artifacts.testReport"]);
+  });
+
+  it("are artifacts again in a case made from the trial's run", () => {
+    const s = suite({ diff: "x" });
+    s.cases[0]!.artifacts = { spec: "Do it", secret: "[REDACTED]" };
+    const target = s.target as { template: string; agent: { role: string } };
+    const definition = evalPromptWorkflow(target, s, templates("Hi"));
+    const at = "2026-12-29T00:00:00.000Z";
+    const created = {
+      type: "run.created",
+      payload: {
+        workflowId: definition.id,
+        workflowVersion: definition.version,
+        workspace: { hostId: "local", cwd: "/w" },
+        // A public log has the mark in names too.
+        vars: evalCaseVars({ ...s.cases[0]!, artifacts: { ...s.cases[0]!.artifacts, "notes-[REDACTED]": "harmless" } }),
+      },
+    };
+    const events = [created, { type: "run.completed", payload: { outcome: "success" } }].map((e, seq) =>
+      OrreryEventSchema.parse({ ...e, id: `evt_${seq}`, runId: "run_01JABCDEFGHJKMNPQRST5M579G", seq, at }),
+    );
+    const made = evalCaseFromRun({ events, definition, suite: s });
+    expect(made.case).toMatchObject({ vars: { diff: "x" }, artifacts: { spec: "Do it" } });
+    expect(made.case.vars).toEqual({ diff: "x" });
+    expect(made.case.artifacts).toEqual({ spec: "Do it" });
+    expect(made.text).not.toContain("harmless");
+    expect(made.text).toContain("artifacts:\n    spec: Do it");
+    expect(made.missing.map((m) => [m.name, m.why])).toEqual([
+      ["artifacts.secret", "redacted"],
+      ["artifacts.notes-[REDACTED]", "redacted"],
+    ]);
+    const again = validateEvalSuite(
+      { ...s, cases: [made.case] },
+      { templates: templates("{{ artifacts.spec.content }}") },
+    );
+    expect(again.errors).toEqual([]);
+  });
+
+  it("are refused for a workflow, and when there are too many or one is too long", () => {
+    const s = suite();
+    s.target = { workflow: "w" };
+    s.cases[0]!.artifacts = { spec: "x" };
+    expect(validateEvalSuite(s).errors.map((e) => e.path)).toEqual(["cases.0.artifacts"]);
+    const parse = (artifacts: unknown) => EvalCaseSchema.safeParse({ id: "a", artifacts }).success;
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`a${i}`, "x"]));
+    expect(parse(many(EVAL_LIMITS.artifacts))).toBe(true);
+    expect(parse(many(EVAL_LIMITS.artifacts + 1))).toBe(false);
+    expect(parse({ a: "x".repeat(EVAL_LIMITS.artifactChars + 1) })).toBe(false);
+  });
+
+  it("cannot be set through the var they travel in", () => {
+    expect(check("Hi", { orreryEvalArtifacts: {} }).errors.map((e) => e.path)).toEqual([
+      "cases.0.vars.orreryEvalArtifacts",
     ]);
   });
 });
