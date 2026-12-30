@@ -3,6 +3,7 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -320,17 +321,20 @@ const sharing = (error: unknown) => process.platform === "win32" && ["EPERM", "E
  * contention the lock was then held and waited for so much longer that optimistic appends, which
  * read before they lock, ran out of attempts.
  */
-const UNFILLED_MODE = 0o1500;
+const UNFILLED_MODE = process.platform === "darwin" ? 0o600 : 0o1500;
 /**
  * Whether only this protocol can have made a directory and be about to fill it. Older releases
- * call `mkdir` with 0777 less the umask, and a umask can take any of those bits away, the owner's
- * write permission included, but never add the sticky bit. So Linux needs the sticky bit. macOS
- * drops it from `mkdir`; there the directory must be closed to its owner, and that owner not root:
- * an older release that made such a directory cannot write its token into it.
+ * call `mkdir` with 0777 less the umask, and a umask can take any of those bits away, but never add
+ * the sticky bit. So Linux needs the sticky bit. macOS drops it from `mkdir`; there the directory
+ * must be closed to its owner, and that owner not root: an older release that made such a directory
+ * cannot write its token into it. It is closed by its search permission. Builds before that closed
+ * it by its write permission, 0500, and macOS lets no rename replace such a directory (EACCES), so
+ * they filled every lock in two steps.
  */
 export function marked(mode: number, uid: number, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform === "win32" || (mode & 0o700) !== 0o500) return false;
-  return platform === "linux" ? (mode & 0o1000) !== 0 : uid !== 0;
+  if (platform === "win32") return false;
+  if (platform === "linux") return (mode & 0o1700) === 0o1500;
+  return uid !== 0 && [0o600, 0o500].includes(mode & 0o700);
 }
 const CLAIM = /^\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f-]{36}\.lock$/;
 /** Dot-first and `.lock`-last: every listing of a store already leaves such a name out. */
@@ -339,7 +343,12 @@ const claimPrefix = (path: string, options: FileLockOptions) =>
 const claimPath = (path: string, options: FileLockOptions) =>
   join(dirname(path), `${claimPrefix(path, options)}${randomUUID()}.lock`);
 
-/** The unfilled directory at `path`, as a string that no other directory ever shares, or why there is none. */
+/**
+ * The unfilled directory at `path`, as a string that tells it from the next one there, or why there
+ * is none. Two may share it where a filesystem gives an inode out again at once and Linux, before
+ * 6.13, stamps times by the tick. A contender may then fill a live one's directory, which that one
+ * finds filled when it renames, so the lock still has one holder ({@link take}).
+ */
 async function unfilled(path: string): Promise<{ id: string } | "absent" | "other"> {
   try {
     const info = await lstat(path, { bigint: true });
@@ -412,9 +421,10 @@ async function take(
       // is still in place.
       if (["EEXIST", "ENOTEMPTY"].includes(codeOf(error) ?? "")) {
         // A mounted filesystem that never replaces a directory, so there the rename alone is
-        // exclusive, as on Windows.
-        rmdirSync(path);
+        // exclusive, as on Windows. Or, rarely, another contender filled ours: `unfilled` cannot
+        // always tell it from the one before it. Then neither step takes the lock, and it is waited for.
         try {
+          rmdirSync(path);
           renameSync(claim, path);
         } catch (refused) {
           if (["EEXIST", "ENOTEMPTY"].includes(codeOf(refused) ?? "")) return false;
@@ -430,6 +440,13 @@ async function take(
       } catch {
         await rmdir(path).catch(() => undefined);
         throw error;
+      }
+      // Two that took the directory for theirs both write, then both look, so at least one gives way.
+      // A power loss in between can leave both tokens. Nothing says which one held the lock, so it
+      // is not cleared: the timeout tells a person what to do.
+      if (readdirSync(path).length > 1) {
+        discard(path, token);
+        return false;
       }
       discard(claim, token);
     }
@@ -589,16 +606,18 @@ export async function withFileLock<T>(
     }
     await watch.look(path);
     if (Date.now() >= deadline) {
-      const empty = await readdir(path).then(
-        (names) => names.length === 0,
-        () => false,
+      const entries = await readdir(path).then(
+        (names) => names.length,
+        () => undefined,
       );
       throw new OrreryError(
         "STORE_LOCK_TIMEOUT",
         `lock ${path} still held after ${timeoutMs}ms` +
-          (empty
+          (entries === 0
             ? `. It is an empty directory, which names no holder: a process may have been ended while taking it. Stop every Orrery process that uses it, then remove that empty directory and try again`
-            : ""),
+            : (entries ?? 0) > 1
+              ? `. It holds ${entries} entries instead of one owner record, so its holder cannot be told and it is never cleared: a power loss may have interrupted several processes taking it. Do not remove any of them while a process they name may be running. Stop every Orrery process that uses this store, on every machine, then remove that whole lock directory and try again (docs/storage/file-locks.md, "Recovering a lock by hand")`
+              : ""),
         { path, timeoutMs, holder: await watch.evidence(path) },
       );
     }
