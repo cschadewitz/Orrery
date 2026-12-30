@@ -24,6 +24,7 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { runNotFound } from "./auth/errors.js";
 import { presentationRevision } from "./operator-commands.js";
 import { EvalTrials, passesTrialFilter } from "./eval-trials.js";
 import { isDeepStrictEqual } from "node:util";
@@ -53,6 +54,7 @@ import {
   isCoordinatorVia,
   isHookVia,
   OrreryError,
+  unlistedWorkflowKind,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -554,7 +556,14 @@ class Pass {
     const item = await this.workItem(summary.workItemId);
     if (item) return { name: item.title, workItem: workItemView(item) };
     const request = await this.request(summary.requestId);
-    return { name: request?.title ?? summary.workflowId };
+    // A one-off workflow's id is one Orrery made (#2446): its run is called what it was asked to do,
+    // and a graph inside it by its place there.
+    const [root, ...inner] = summary.workflowId.split(INLINE_WORKFLOW_SEPARATOR);
+    const named =
+      inner.length > 0 && unlistedWorkflowKind(root!) === "one-off"
+        ? inner.join(INLINE_WORKFLOW_SEPARATOR)
+        : (summary.oneOff?.task ?? summary.workflowId);
+    return { name: request?.title ?? named };
   }
 
   async runView(facts: RunFacts): Promise<RunSummaryView> {
@@ -1226,6 +1235,21 @@ export class ReadModel {
       if (facts?.summary.workflowId === def.id && !facts.summary.dryRun) versions.add(facts.summary.workflowVersion);
     }
     return [...versions].sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * The graph a one-off run recorded when it started (#2446), for saving it as a workflow. Only from
+   * the workflow-version store: no file ever held it. A run of a published workflow is refused, since
+   * that workflow can be copied itself, and so is a run below the one-off, whose graph is part of it.
+   */
+  async oneOffRunDefinition(runId: string): Promise<WorkflowDefinition> {
+    const [first] = await this.orc.eventsRange(runId, { limit: 1 });
+    if (first?.type !== "run.created") throw runNotFound(runId);
+    const { oneOff, workflowId, workflowVersion } = first.payload;
+    if (!oneOff) throw new OrreryError("CONFIG_INVALID", "Only a one-off run's graph can be saved as a workflow.");
+    const recorded = await this.orc.stores.workflows.get(workflowId, workflowVersion);
+    if (!recorded) throw new OrreryError("CONFIG_INVALID", "This store no longer has the graph that run started on.");
+    return recorded;
   }
 
   /**
