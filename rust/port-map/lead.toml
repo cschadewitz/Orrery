@@ -104,7 +104,7 @@ rust = ["rust/crates/orrery-daemon/src/typed_workspace.rs"]
 [[source]]
 ts = "packages/cli/src/update-bootstrap.ts"
 state = "ported"
-blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
+blob = "62eeff7d3521d3b4430fbde84b709e1a40ccdc41"
 rust = ["rust/crates/orrery-daemon/src/update_bootstrap.rs"]
 
 [[source]]
