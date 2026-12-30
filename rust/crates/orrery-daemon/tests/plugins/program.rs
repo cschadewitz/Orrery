@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
+use orrery_testkit::past_the_first_look;
 use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 
 use crate::installation::{Installation, TELL, TINY, node, repository, with_plugins};
@@ -117,7 +118,7 @@ impl Serving {
 
     fn call(&self, method: &str, params: Json) -> Json {
         let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
-        let mut answer = self.request("POST", "/rpc", &stringify(&body));
+        let mut answer = past_the_first_look(|| self.request("POST", "/rpc", &stringify(&body)));
         assert_eq!(answer["ok"], json!(true), "{method}: {answer}");
         answer["result"].take()
     }

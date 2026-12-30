@@ -37,7 +37,7 @@ use orrery_store_format::store_format_switch::{
 };
 use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{os, process};
-use orrery_testkit::{TempWorkspace, local};
+use orrery_testkit::{TempWorkspace, local, past_the_first_look};
 use pretty_assertions::assert_eq;
 use rustix::process::Signal;
 
@@ -428,21 +428,22 @@ impl Daemon {
     #[track_caller]
     fn ask(&self, method: &str, params: Json) -> Json {
         let body = stringify(&json!({ "kind": "request", "id": 1, "method": method, "params": params }));
-        let mut stream = TcpStream::connect(&self.address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        // 1.0, so that Node answers in one piece too, not in chunks.
-        write!(
-            stream,
-            "POST /rpc HTTP/1.0\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.address,
-            self.token,
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let answer = answer.split_once("\r\n\r\n").unwrap().1;
-        let mut answer: Json = parse(answer).unwrap();
+        let mut answer = past_the_first_look(|| {
+            let mut stream = TcpStream::connect(&self.address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            // 1.0, so that Node answers in one piece too, not in chunks.
+            write!(
+                stream,
+                "POST /rpc HTTP/1.0\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+                self.address,
+                self.token,
+                body.len()
+            )
+            .unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        });
         assert_eq!(answer["ok"], json!(true), "{method} {params}: {answer}");
         answer["result"].take()
     }

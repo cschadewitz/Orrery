@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
-use orrery_testkit::{TempWorkspace, without_old_names};
+use orrery_testkit::{TempWorkspace, past_the_first_look, without_old_names};
 
 const AUTHENTICATION: &str = "authentication: ";
 
@@ -141,8 +141,13 @@ impl Daemon {
 
     pub fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
         let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
-        let (status, answer) = self.request("POST", "/rpc", token, &stringify(&body));
-        (status, parse(&answer).unwrap())
+        let mut status = 0;
+        let answer = past_the_first_look(|| {
+            let (code, answer) = self.request("POST", "/rpc", token, &stringify(&body));
+            status = code;
+            parse(&answer).unwrap()
+        });
+        (status, answer)
     }
 
     pub fn hello(&self, token: Option<&str>) -> (u16, Json) {

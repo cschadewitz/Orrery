@@ -18,7 +18,7 @@ use orrery_js::json::{parse, stringify};
 use orrery_model::FeedbackBinding;
 use orrery_schema::Parse as _;
 use orrery_store::FileFeedbackBindingStore;
-use orrery_testkit::{TempWorkspace, local};
+use orrery_testkit::{TempWorkspace, local, past_the_first_look};
 use pretty_assertions::assert_eq;
 use rustix::process::{Pid, Signal, kill_process};
 
@@ -75,20 +75,22 @@ impl Daemon {
     /// The whole answer to one call.
     fn call(&self, method: &str, params: Json) -> Json {
         let body = stringify(&json!({ "kind": "request", "id": 1, "method": method, "params": params }));
-        let mut stream = TcpStream::connect(&self.address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        let token = self.token.as_ref();
-        let signed = token.map_or_else(String::new, |token| format!("Authorization: Bearer {token}\r\n"));
-        let head = format!(
-            "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\n{signed}\
-             Content-Length: {}\r\n\r\n",
-            self.address,
-            body.len()
-        );
-        write!(stream, "{head}{body}").unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        past_the_first_look(|| {
+            let mut stream = TcpStream::connect(&self.address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let token = self.token.as_ref();
+            let signed = token.map_or_else(String::new, |token| format!("Authorization: Bearer {token}\r\n"));
+            let head = format!(
+                "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\n{signed}\
+                 Content-Length: {}\r\n\r\n",
+                self.address,
+                body.len()
+            );
+            write!(stream, "{head}{body}").unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        })
     }
 
     fn refusal(&self, method: &str, params: Json) -> String {

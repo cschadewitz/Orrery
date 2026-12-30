@@ -12,7 +12,7 @@ use std::time::Duration;
 use orrery_base::{Json, json};
 use orrery_js::json::{parse, stringify};
 use orrery_protocol::{HOOK_ACT_METHODS, HOOK_READ_METHODS, HOOKS_DELIVERIES_LIST_METHOD, PROTOCOL_VERSION};
-use orrery_testkit::{assert_includes, local, until};
+use orrery_testkit::{assert_includes, local, past_the_first_look, until};
 use rustix::process::{Pid, Signal, kill_process};
 
 use crate::daemon::{HOOK_FILES, Host, Route};
@@ -75,22 +75,24 @@ impl Program {
     /// The answer to one request, as the wire has it.
     fn call(&self, method: &str, params: Json) -> Json {
         let body = stringify(&json!({ "kind": "request", "id": 1, "method": method, "params": params }));
-        let mut stream = TcpStream::connect(&self.address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
-        let signed = self.token.as_ref();
-        let signed = signed.map(|token| format!("Authorization: Bearer {token}\r\n"));
-        write!(
-            stream,
-            "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{}Content-Type: application/json\r\n\
-             Content-Length: {}\r\n\r\n{body}",
-            self.address,
-            signed.unwrap_or_default(),
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        past_the_first_look(|| {
+            let mut stream = TcpStream::connect(&self.address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            let signed = self.token.as_ref();
+            let signed = signed.map(|token| format!("Authorization: Bearer {token}\r\n"));
+            write!(
+                stream,
+                "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{}Content-Type: application/json\r\n\
+                 Content-Length: {}\r\n\r\n{body}",
+                self.address,
+                signed.unwrap_or_default(),
+                body.len()
+            )
+            .unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        })
     }
 
     /// The result of a request that must succeed.

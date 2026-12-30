@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
+use orrery_base::Json;
 use tokio::sync::oneshot;
 use tokio::task::LocalSet;
 use tokio::time::{Instant, sleep};
@@ -41,6 +42,23 @@ pub fn ended_process() -> u32 {
         .expect("a process");
     listing.wait().expect("its end");
     listing.id()
+}
+
+/// The answer to `ask`, a call to a daemon that has just started. Such a one goes through the admissions, and what
+/// comes meanwhile waits 100 ms for their list, as in the TypeScript daemon. A disk may take longer: the call has
+/// done nothing then, and is made again as a person would.
+pub fn past_the_first_look(mut ask: impl FnMut() -> Json) -> Json {
+    let begun = std::time::Instant::now();
+    loop {
+        let answer = ask();
+        let error = &answer["error"];
+        let held = error["code"] == "STORE_LOCK_TIMEOUT"
+            && (error["details"]["path"].as_str())
+                .is_some_and(|path| Path::new(path).ends_with("admission-retries/catalog.lock"));
+        if !held || begun.elapsed() > Duration::from_secs(30) {
+            return answer;
+        }
+    }
 }
 
 /// How long a test may take, on a slow machine too.

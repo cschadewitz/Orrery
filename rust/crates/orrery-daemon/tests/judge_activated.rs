@@ -50,7 +50,7 @@ use orrery_model::{RunState, RunStatus};
 use orrery_run::human_input::{HumanAnswer, HumanInputKind, HumanInputPort, HumanInputQuery, human_input_cancelled};
 use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
 use orrery_store::StoreBackend;
-use orrery_testkit::{Lines, TempWorkspace, assert_includes, local, until};
+use orrery_testkit::{Lines, TempWorkspace, assert_includes, local, past_the_first_look, until};
 use pretty_assertions::assert_eq;
 use tokio::net::TcpListener;
 
@@ -636,20 +636,22 @@ impl Served {
 
     fn call(&self, method: &str, params: Json) -> Json {
         let body = stringify(&json!({ "kind": "request", "id": 1, "method": method, "params": params }));
-        let mut stream = TcpStream::connect(&self.address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
-        write!(
-            stream,
-            "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\
-             Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.address,
-            self.token,
-            body.len()
-        )
-        .unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let answer = parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let answer = past_the_first_look(|| {
+            let mut stream = TcpStream::connect(&self.address).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            write!(
+                stream,
+                "POST /rpc HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\
+                 Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+                self.address,
+                self.token,
+                body.len()
+            )
+            .unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            parse(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+        });
         assert_eq!(answer["ok"], json!(true), "{method}: {answer}");
         answer["result"].clone()
     }

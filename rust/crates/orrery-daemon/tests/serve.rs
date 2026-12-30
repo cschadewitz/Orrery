@@ -6,7 +6,7 @@ use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
-use orrery_testkit::{TempWorkspace, without_old_names};
+use orrery_testkit::{TempWorkspace, past_the_first_look, without_old_names};
 use pretty_assertions::assert_eq;
 
 const AUTHENTICATION: &str = "authentication: ";
@@ -111,14 +111,13 @@ impl Daemon {
     fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
         let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
         let body = orrery_js::json::stringify(&body);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let answer = self.request("POST", "/rpc", token, &body);
-            // A lock that others hold for more than 100 ms, as on a busy disk: whoever asks may ask again.
-            if answer.1["error"]["code"] != json!("STORE_LOCK_TIMEOUT") || Instant::now() > deadline {
-                return answer;
-            }
-        }
+        let mut status = 0;
+        let answer = past_the_first_look(|| {
+            let (code, answer) = self.request("POST", "/rpc", token, &body);
+            status = code;
+            answer
+        });
+        (status, answer)
     }
 
     fn hello(&self, token: Option<&str>) -> (u16, Json) {
