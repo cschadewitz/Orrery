@@ -140,7 +140,7 @@ const FACES = [
   },
   {
     out: "NotoSansMath-Regular.woff2",
-    src: fontsource("noto-sans-math", "noto-sans-math-latin-400-normal"),
+    src: fontsource("noto-sans-math", "noto-sans-math-math-400-normal"),
     cover: SYMBOLS_MATH,
     symbolsOnly: true,
   },
