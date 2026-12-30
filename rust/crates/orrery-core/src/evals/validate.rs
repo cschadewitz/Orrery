@@ -24,7 +24,7 @@ use orrery_model::{
 use serde_json::json;
 
 use super::plan::{eval_answers_for, eval_graders_for, eval_trial_count};
-use super::prompt::{eval_prompt_issues, eval_prompt_workflow};
+use super::prompt::{eval_given_names, eval_prompt_issues, eval_prompt_workflow};
 use crate::expr::parse_expression;
 use crate::template::TemplateRegistry;
 
@@ -292,10 +292,22 @@ impl<'a> Checker<'a> {
                 .templates
                 .filter(|templates| templates.has(id))
                 .map(|templates| (target, templates));
+        } else {
+            for (i, case) in suite.cases.iter().enumerate() {
+                if case.artifacts.is_some() {
+                    let message = "only a case that tests a prompt template gives artifacts";
+                    self.error(format!("cases.{i}.artifacts"), message);
+                }
+            }
         }
         if let Some((target, templates)) = held {
             let definition = eval_prompt_workflow(target, suite, templates)?;
-            self.definitions.insert(None, Checked::new(Arc::new(definition)));
+            let mut checked = Checked::new(Arc::new(definition));
+            // It is all here, and a grader may also read what the cases give.
+            checked.offers.partial = false;
+            let given = eval_given_names(suite).into_iter().map(str::to_owned);
+            checked.offers.artifacts.extend(given);
+            self.definitions.insert(None, checked);
             self.errors.extend(eval_prompt_issues(target, suite, templates)?);
         }
 

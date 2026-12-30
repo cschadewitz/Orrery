@@ -69,5 +69,5 @@ impl Receipt {
 }
 
 /// `Receipt`
-pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 7);
 orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);

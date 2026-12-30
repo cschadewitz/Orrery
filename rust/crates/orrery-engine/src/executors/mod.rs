@@ -25,6 +25,8 @@ use agent_step::AgentExecutor;
 use basic::{DecisionExecutor, EndExecutor, GateExecutor, SetExecutor, StartExecutor};
 use containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
 
+use crate::evals::given::EvalGivenExecutor;
+
 /// `builtinExecutors()`: the node types that every workflow may use, the program-level and planning
 /// custom nodes among them.
 ///
@@ -34,7 +36,7 @@ use containers::{LoopExecutor, ParallelExecutor, SubworkflowExecutor};
 /// one, so the daemon registers them where it makes its registry.
 pub fn builtin_executors() -> NodeExecutorRegistry {
     let registry = NodeExecutorRegistry::new();
-    let builtin: [Rc<dyn NodeExecutor>; 17] = [
+    let builtin: [Rc<dyn NodeExecutor>; 18] = [
         Rc::new(StartExecutor),
         Rc::new(EndExecutor),
         Rc::new(SetExecutor),
@@ -50,6 +52,7 @@ pub fn builtin_executors() -> NodeExecutorRegistry {
         Rc::new(PlanScheduleExecutor),
         Rc::new(PlanDispatchExecutor),
         Rc::new(PlanAwaitExecutor),
+        Rc::new(EvalGivenExecutor),
         memory_evidence_executor(None),
         memory_consolidate_executor(None, None),
     ];

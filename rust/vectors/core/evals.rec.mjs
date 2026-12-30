@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import {
   chanceOfNoDifference,
   describeEvalComparison,
+  EVAL_GIVEN_VAR,
+  evalCaseVars,
   EvalEventSchema,
+  evalGivenKind,
   EvalGraderSchema,
   evalJudgeQuestion,
   evalPromptWorkflow,
@@ -96,6 +99,11 @@ const NAMES = [
   "workItem", "workItem.title", "workItem.slug", "run.id", "run.parent", "run.parent.id", "step.attempt", "workspace.branch",
   "memory", "now", "artifacts", "artifacts.spec", "artifacts.spec.content", "request.title", "deliverables", "nothing",
   "x", "x.y", "i", "vars[run.id]", "vars[x]", "run[vars.a]", "vars.list[i]", "'text'", "1", "true", "null",
+  "artifacts.spec", "artifacts.spec.content", "artifacts.spec.data.risk", "artifacts.spec.path", "artifacts.spec.size",
+  "artifacts.testReport.content", "artifacts.plan.data.items[0]", "artifacts[x]", "artifacts[x].kind", "artifacts[run.id]",
+  "inputs", "inputs.spec.content", "inputs.spec.data", "inputs.testReport", "inputs.testReport.data.a.b", "inputs.review.version",
+  "artifactsByKind", "artifactsByKind.spec.content", "artifactsByKind['test-report'].content", "artifactsByKind.generic.name",
+  "artifactsByKind.review.data.risk", "artifactsByKind.spec.nothing", "x.content", "x.data.risk",
 ]; // prettier-ignore
 const FUNCTIONS = [
   "default",
@@ -148,7 +156,7 @@ function body(make, depth = 0) {
       case 5:
         return `{{#each ${value()} as x${pick(["", ", i"])}}}${inside()}{{/each}}`;
       case 6:
-        return `{{#each ${pick(["vars.list", "vars.a", "deliverables", "keys(vars)", "range(2)"])} as x, i}}${inside()}{{/each}}`;
+        return `{{#each ${pick(["vars.list", "vars.a", "deliverables", "keys(vars)", "values(artifacts)", "keys(inputs)", "range(2)"])} as x, i}}${inside()}{{/each}}`;
       case 7:
         return `{{> ${pick(["part", "part", "other", "nowhere"])} }}`;
       default:
@@ -168,9 +176,31 @@ const caseVars = ({ pick, maybe }) => {
     on: maybe(() => true),
     off: maybe(() => pick([false, 0, ""])),
     workItem: maybe(() => pick([ITEM, ITEM, { ...ITEM, slug: "" }, { title: "One" }, "x", null]), 0.3),
+    [EVAL_GIVEN_VAR]: maybe(() => pick([{}, { spec: "x" }, null]), 0.03),
   };
   return Object.fromEntries(Object.entries(vars).filter(([, value]) => value !== undefined));
 };
+/** What a case gives: names whose kind is another's too, and front matter that is none, or not to be read. */
+const GIVEN_TEXTS = [
+  "Do it", "", "---\nrisk: low\n---\nDo it", "---\nrisk: null\nitems: [one, 2]\na: { b: .nan }\n---\n", '{ "risk": "high", "items": [] }',
+  "{ not: json", "---\nrisk: [\n---\nx", "---\n- 1\n---\n", "---\r\nrisk: é\r\n---\r\nürgent", "---\nd: 2026-12-29\n---\n{{ vars.a }}",
+]; // prettier-ignore
+const GIVEN_NAMES = [
+  "spec",
+  "spec",
+  "testReport",
+  "test-report",
+  "test_report",
+  "plan",
+  "review",
+  "Review",
+  "result",
+  "a",
+  "B-",
+  "x1Y2z",
+];
+const caseArtifacts = ({ pick, upTo, maybe }) =>
+  maybe(() => Object.fromEntries(Array.from({ length: upTo(4) }, () => [pick(GIVEN_NAMES), pick(GIVEN_TEXTS)])), 0.6);
 
 // ------------------------------------------------------------------------------- journals and reports
 
@@ -522,6 +552,7 @@ export default {
       return {
         // Its id is a digest of all of it, as written.
         workflow: evalPromptWorkflow(parsed.target, parsed, known).id,
+        vars: parsed.cases.map(evalCaseVars),
         ...validateEvalSuite(parsed, { templates: known }),
       };
     },
@@ -541,16 +572,30 @@ export default {
         const suite = {
           id: "s",
           target: { template: "review", agent: pick(["claude", { role: "reviewer" }, { id: "claude" }]) },
-          cases: Array.from({ length: 1 + upTo(2) }, (_, n) => ({ id: `c${n}`, vars: caseVars(make) })),
+          cases: Array.from({ length: 1 + upTo(2) }, (_, n) => ({
+            id: `c${n}`,
+            vars: caseVars(make),
+            artifacts: caseArtifacts(make),
+          })),
           variants: [
             { id: "a" },
             ...(upTo(2) ? [{ id: "b", overrides: { templatePack: pick(["strict", "none"]) } }] : []),
           ],
-          graders: [{ id: "g", type: "text", artifact: pick(["review", "result"]), contains: "x" }],
+          graders: [{ id: "g", type: "text", artifact: pick(["review", "result", "spec"]), contains: "x" }],
           answers: maybe(() => ({ ok: "go" }), 0.05),
         };
         yield { input: JSON.parse(JSON.stringify({ suite, templates })) };
       }
+    },
+  },
+  given: {
+    run: (name) => evalGivenKind(name),
+    *cases({ random }) {
+      const { pick, upTo } = maker(random);
+      const parts = ["a", "b", "Z", "Q", "test", "Report", "HTML", "1", "20", "_", "-", "__", "x".repeat(40)];
+      for (const name of GIVEN_NAMES) yield { input: name };
+      for (let i = 0; i < times(200); i++)
+        yield { input: pick(["a", "Z", "spec"]) + Array.from({ length: upTo(6) }, () => pick(parts)).join("") };
     },
   },
   fold: {

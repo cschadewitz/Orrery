@@ -527,7 +527,7 @@ pub struct PlanEventDispatchDeferred {
 }
 
 /// `patch`
-pub static PATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2060);
+pub static PATCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 2065);
 /// `PlanEventSchema`
-pub static PLAN_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2115);
+pub static PLAN_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2120);
 orrery_schema::parsed!(PlanEvent, PLAN_EVENT_SCHEMA);

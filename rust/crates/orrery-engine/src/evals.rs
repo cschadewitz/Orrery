@@ -2,6 +2,7 @@
 //! grades.
 
 pub mod experiment;
+pub mod given;
 pub mod grading;
 pub mod runner;
 pub mod trial_runs;

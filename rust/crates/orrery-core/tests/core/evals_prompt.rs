@@ -298,9 +298,9 @@ mod the_values_a_case_has_to_give {
 
     #[test]
     fn says_once_what_no_case_can_give() {
-        let errors = errors("{{ artifacts.spec.content }}{{ request.title }}", json!({}));
+        let errors = errors("{{ choice }}{{ request.title }}", json!({}));
         assert_eq!(paths(&errors), ["target.template", "target.template"]);
-        assert!(errors[0].message.contains("\"artifacts.spec.content\", which"));
+        assert!(errors[0].message.contains("\"choice\", which"));
         assert!(errors[1].message.contains("\"request.title\", which"));
     }
 
@@ -415,5 +415,117 @@ mod a_prompts_variants_and_graders {
             paths(&result.errors),
             ["target.template", "variants.0.overrides.templatePack"]
         );
+    }
+}
+
+mod the_artifacts_a_case_gives {
+    use indexmap::IndexMap;
+    use orrery_core::evals::eval_case_vars;
+    use orrery_model::generated::model_evals::{EVAL_CASE_SCHEMA, EVAL_LIMITS};
+    use orrery_model::{EvalTarget, EvalTargetWorkflow};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn artifacts(given: &[(&str, &str)]) -> Option<IndexMap<String, String>> {
+        let owned = given
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()));
+        Some(owned.collect())
+    }
+
+    fn given(body: &str, artifacts: Option<IndexMap<String, String>>) -> Vec<String> {
+        let mut suite = suite(&json!({}), "");
+        suite.cases[0].artifacts = artifacts;
+        let errors = validate(&suite, &templates(body)).errors;
+        errors.into_iter().map(|issue| issue.path).collect()
+    }
+
+    #[test]
+    fn are_what_the_template_reads() {
+        let spec = |text: &str| artifacts(&[("spec", text)]);
+        let both = "{{ inputs.testReport.content }}{{ artifactsByKind['test-report'].content }}";
+        let optional = "{{#if artifacts.review}}{{ artifacts.review.content }}{{/if}}";
+        let cases = [
+            ("{{ artifacts.spec.content }}", None, vec!["cases.0.artifacts.spec"]),
+            (
+                "{{ inputs.testReport.content }}",
+                spec("x"),
+                vec!["cases.0.artifacts.testReport"],
+            ),
+            (
+                "{{ artifactsByKind['test-report'].content }}",
+                spec("x"),
+                vec!["cases.0.artifacts"],
+            ),
+            (
+                "{{ artifacts.spec.data.risk }}",
+                spec("no front matter"),
+                vec!["cases.0.artifacts.spec"],
+            ),
+            ("{{ artifacts.spec.path }}", spec("x"), vec!["target.template"]),
+            ("Hi", spec("---\nrisk: [\n---\nx"), vec!["cases.0.artifacts.spec"]),
+            ("{{ artifacts.spec.data.risk }}", spec("---\nrisk: low\n---\nx"), vec![]),
+            (both, artifacts(&[("testReport", "x")]), vec![]),
+            (optional, None, vec![]),
+        ];
+        for (body, artifacts, expected) in cases {
+            assert_eq!(given(body, artifacts.clone()), expected, "{body} with {artifacts:?}");
+        }
+    }
+
+    #[test]
+    fn may_share_the_name_of_what_the_prompt_produces_but_not_only_its_kind() {
+        let mut whole = to_value(&suite(&json!({}), ""));
+        whole["graders"][0]["artifact"] = json!("test-report");
+        let mut registry = TemplateRegistry::default();
+        register(&mut registry, "id: review\nproduces: test-report", "Hi");
+        let mut errors = |name: &str| {
+            whole["cases"][0]["artifacts"] = json!({ name: "x" });
+            let suite: EvalSuite = json::from_value(whole.clone()).expect("a suite");
+            validate(&suite, &registry).errors
+        };
+        assert_eq!(errors("test-report"), []);
+        assert_eq!(paths(&errors("testReport")), ["cases.0.artifacts.testReport"]);
+    }
+
+    /// The rest of this TypeScript test makes a case from the trial's run, which only `orrery` does.
+    #[test]
+    fn travel_in_one_var_of_the_trials_run() {
+        let mut suite = suite(&json!({ "diff": "x" }), "");
+        assert_eq!(Value::Object(eval_case_vars(&suite.cases[0])), json!({ "diff": "x" }));
+        suite.cases[0].artifacts = artifacts(&[("spec", "Do it")]);
+        assert_eq!(
+            Value::Object(eval_case_vars(&suite.cases[0])),
+            json!({ "diff": "x", "orreryEvalArtifacts": { "spec": "Do it" } })
+        );
+        assert_eq!(validate(&suite, &templates("{{ artifacts.spec.content }}")).errors, []);
+    }
+
+    #[test]
+    fn are_refused_for_a_workflow_and_when_there_are_too_many_or_one_is_too_long() {
+        let mut suite = suite(&json!({}), "");
+        suite.target = EvalTarget::Workflow(EvalTargetWorkflow::new("w".to_owned()));
+        suite.cases[0].artifacts = artifacts(&[("spec", "x")]);
+        let checked = validate_eval_suite(&suite, &EvalValidationContext::default()).expect("checked");
+        assert_eq!(paths(&checked.errors), ["cases.0.artifacts"]);
+
+        let parses = |artifacts: Value| {
+            EVAL_CASE_SCHEMA
+                .parse(&json!({ "id": "a", "artifacts": artifacts }))
+                .is_ok()
+        };
+        let many = |count: i64| (0..count).map(|index| (format!("a{index}"), json!("x"))).collect();
+        assert!(parses(Value::Object(many(EVAL_LIMITS.artifacts))));
+        assert!(!parses(Value::Object(many(EVAL_LIMITS.artifacts + 1))));
+        assert!(!parses(
+            json!({ "a": "x".repeat(EVAL_LIMITS.artifact_chars as usize + 1) })
+        ));
+    }
+
+    #[test]
+    fn cannot_be_set_through_the_var_they_travel_in() {
+        let errors = errors("Hi", json!({ "orreryEvalArtifacts": {} }));
+        assert_eq!(paths(&errors), ["cases.0.vars.orreryEvalArtifacts"]);
     }
 }

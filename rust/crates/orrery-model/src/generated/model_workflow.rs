@@ -1548,51 +1548,51 @@ orrery_schema::string_enum! {
 }
 
 /// `ConditionSchema`
-pub static CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1659);
+pub static CONDITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1663);
 /// `hookListField`
-pub static HOOK_LIST_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1661);
+pub static HOOK_LIST_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1665);
 /// `NodeBaseSchema`
-pub static NODE_BASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1662);
+pub static NODE_BASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1666);
 /// `StartNodeSchema`
-pub static START_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
+pub static START_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1668);
 /// `EndNodeSchema`
-pub static END_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1666);
+pub static END_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1670);
 /// `CompletionPolicySchema`
-pub static COMPLETION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1671);
+pub static COMPLETION_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1675);
 /// `StepLimitsSchema`
-pub static STEP_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1672);
+pub static STEP_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
 /// `AgentNodeSchema`
-pub static AGENT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1693);
+pub static AGENT_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
 /// `DecisionSourceSchema`
-pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
+pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1709);
 /// `DecisionNodeSchema`
-pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1708);
+pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1712);
 /// `GateNodeSchema`
-pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1713);
+pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1717);
 /// `SetNodeSchema`
-pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1715);
+pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1719);
 /// `EdgeSchema`
-pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1716);
+pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1720);
 /// `SubworkflowRefSchema`
-pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1717);
+pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1721);
 /// `LoopNodeSchema`
-pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1718);
+pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1722);
 /// `ParallelNodeSchema`
-pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1719);
+pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1723);
 /// `SubworkflowNodeSchema`
-pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1721);
+pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1725);
 /// `CustomNodeSchema`
-pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1724);
+pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1728);
 /// `NodeDefSchema`
-pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1725);
+pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1729);
 /// `WorkflowGraphSchema`
-pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1726);
+pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1730);
 /// `WorkflowCapabilityScopeSchema`
-pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1727);
+pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1731);
 /// `WorkflowUsageLimitsSchema`
-pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1728);
+pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1732);
 /// `WorkflowDefinitionSchema`
-pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1729);
+pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1733);
 orrery_schema::parsed!(NodeBase, NODE_BASE_SCHEMA);
 orrery_schema::parsed!(StartNode, START_NODE_SCHEMA);
 orrery_schema::parsed!(EndNode, END_NODE_SCHEMA);

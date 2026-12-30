@@ -68,6 +68,7 @@ export const at = (play, more) => ({ id: play, vars: { play }, ...more });
 export const judge = { type: "judge", agent: { role: "critic" }, rubric: "It is good work.", artifacts: ["note"] };
 const target = { workflow: "evals-note" };
 const shared = { workspace: "shared", repeats: 1 };
+export const SPEC = "---\nrisk: low\nowners: [a, b]\n---\nDo it.\n\n{{ vars.play }} stays as it is.\n";
 export const SUITES = {
   works: {
     ...{ name: "It works", description: "Good and poor work.", target, ...shared, repeats: 2 },
@@ -103,6 +104,43 @@ export const SUITES = {
     cases: [at("good"), at("poor")],
     variants: [{ id: "plain" }, { id: "strict", overrides: { templatePack: "strict" } }],
     graders: [{ id: "good", type: "text", artifact: "review", contains: "good" }],
+  },
+  // The template reads what a case gives. One gives what the prompt is to make itself: that is never its result.
+  given: {
+    ...{ target: { template: "evals/against", agent: { role: "builder" } }, ...shared },
+    cases: [
+      at("reads", { artifacts: { spec: SPEC, testReport: "All pass." } }),
+      at("reads", { id: "none" }),
+      at("good", { artifacts: { review: "---\nscore: 0.1\n---\nAn old one." } }),
+      at("nothing", { artifacts: { review: "A good one, but old.", spec: SPEC, testReport: "" } }),
+    ],
+    graders: [
+      { id: "good", type: "text", artifact: "review", contains: "good" },
+      { id: "scored", type: "field", artifact: "review", field: "score", min: 0.5, required: false },
+      {
+        id: "told",
+        type: "expression",
+        when: "exists(artifacts.spec) && artifacts.spec.data.risk == 'low'",
+        required: false,
+      },
+      { id: "judged", ...judge, artifacts: ["review", "spec"], required: false },
+    ],
+  },
+  // What the template reads is not there, is none, or has no such field; one name is not for a case to give.
+  "not-given": {
+    ...{ target: { template: "evals/strictly-against", agent: { role: "builder" } }, ...shared },
+    cases: [
+      at("good"),
+      at("poor", { artifacts: { spec: "No front matter." } }),
+      at("quiet", { artifacts: { spec: "---\nrisk: [\n---\nx", testReport: "x" } }),
+      at("other", { vars: { play: "other", orreryEvalArtifacts: {} }, artifacts: { spec: SPEC, Review: "x" } }),
+    ],
+    graders: [{ id: "good", type: "text", artifact: "review", contains: "good" }],
+  },
+  "given-to-a-workflow": {
+    ...{ target, ...shared },
+    cases: [at("good", { artifacts: { spec: SPEC } })],
+    graders: [{ id: "ended", type: "outcome" }],
   },
   judges: {
     ...{ target: { workflow: "evals-says" }, ...shared },
@@ -180,6 +218,18 @@ const SAYS = flow(
 const template = (id, words) =>
   `---\nid: ${id}\nproduces: review\n---\n${words} play {{ vars.play }}. Write it to \`{{ deliverables[0].path }}\`.\n`;
 
+const GIVEN =
+  "{{ artifacts.spec.data.risk }}|{{ artifacts.spec.content }}|{{ inputs.testReport.content }}|" +
+  "{{ artifactsByKind['test-report'].name }}";
+/** By file: the template's id, and how it begins. */
+const TEMPLATES = {
+  "evals-review.md": ["evals/review", "Review it:"],
+  "evals-review-strict.md": ["strict/evals/review", "Review it strictly:"],
+  "evals-against.md": ["evals/against", `Review it by <<{{#if artifacts.spec}}${GIVEN}{{else}}nothing{{/if}}>>:`],
+  "evals-against-strict.md": ["strict/evals/against", "Review it by <<{{ artifacts.spec.content }}>>, strictly:"],
+  "evals-strictly-against.md": ["evals/strictly-against", `Review it by <<${GIVEN}>> {{ artifacts.spec.path }}:`],
+};
+
 /** The workspace with these suites and what they need. `edit` may change the rest of the configuration. */
 export function withSuites(workspace, suites, edit) {
   const dir = join(workspace, "evals-agent");
@@ -187,8 +237,10 @@ export function withSuites(workspace, suites, edit) {
   mkdirSync(join(workspace, "evals"));
   for (const [id, suite] of Object.entries(suites))
     writeFileSync(join(workspace, "evals", `${id}.yaml`), JSON.stringify({ id, ...suite }, undefined, 2));
-  writeFileSync(join(workspace, "evals-review.md"), template("evals/review", "Review it:"));
-  writeFileSync(join(workspace, "evals-review-strict.md"), template("strict/evals/review", "Review it strictly:"));
+  const templates = Object.entries(TEMPLATES).map(([name, [id, words]]) => {
+    writeFileSync(join(workspace, name), template(id, words));
+    return join(workspace, name);
+  });
   stage(workspace, {
     workflows: [...WORKFLOWS, SAYS],
     edit(config) {
@@ -198,7 +250,7 @@ export function withSuites(workspace, suites, edit) {
       });
       config.agents.push(agent("first"), agent("second"), agent("critic", { defaultModel: "mild-1" }));
       config.roles = { ...config.roles, builder: "first", critic: "critic" };
-      config.templates.push(join(workspace, "evals-review.md"), join(workspace, "evals-review-strict.md"));
+      config.templates.push(...templates);
       edit?.(config);
     },
   });
@@ -359,11 +411,19 @@ export async function session(session) {
 
   // ------------------------------------------------------------- the others, one after another
   const made = {};
-  for (const suiteId of ["asks", "prompt", "judges", "costly", "late"]) {
+  for (const suiteId of ["asks", "prompt", "given", "judges", "costly", "late"]) {
     const { id } = await ada.begin(suiteId);
     made[suiteId] = id;
     await ada.over(id);
     await ada.story(id);
+  }
+
+  // What a case gave is on its trial's run, beside what that made.
+  const { result: gave } = await ada.call("trials.list", { experimentId: made.given }, { quiet: true });
+  for (const { runId } of gave.trials) {
+    await daemon.call("runs.get", { runId });
+    await daemon.call("artifacts.list", { runId });
+    await daemon.call("runs.events", { runId, limit: 500 });
   }
 
   // ------------------------------------------------------------------------------ graded again
@@ -378,6 +438,9 @@ export async function session(session) {
     await ada.call("regrade", { experimentId: made.judges, ...params }, { quiet: params.trials.length === 2 });
     await ada.until(made.judges, ({ experiment }) => !experiment.regrading);
   }
+  await ada.call("regrade", { experimentId: made.given, trials: gave.trials.map(({ trialId }) => again(trialId)) });
+  await ada.until(made.given, ({ experiment }) => !experiment.regrading);
+  await ada.story(made.given);
   await as("bob").call("regrade", { experimentId: made.judges, trials: [again("fail.baseline.1")] });
   await ada.call("regrade", { experimentId: made.late, trials: [again("waits.baseline.1")] });
   await ada.story(made.judges);
@@ -410,7 +473,7 @@ export async function session(session) {
       await one.call("trials.list", { experimentId, limit: 2 });
     }
     if (name === "ada") continue;
-    for (const suiteId of ["works", "asks", "prompt", "broken"]) await one.call("plan", { suiteId });
+    for (const suiteId of ["works", "asks", "prompt", "not-given", "broken"]) await one.call("plan", { suiteId });
     // An owner would start it.
     if (name !== "bob") await one.call("start", { ...sent, experimentId: "exp_00000000000000000000000000" });
     await one.call("regrade", { experimentId: works, trials: [again(trials[0].trialId)] });

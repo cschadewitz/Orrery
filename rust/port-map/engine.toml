@@ -12,13 +12,19 @@ blob = "089f21abafe4cf6397f4aeb4b9d975b3b3c8a826"
 [[source]]
 ts = "packages/engine/src/evals/experiment.ts"
 state = "ported"
-blob = "3ad4e65377b050923549d6a39f0e7ad2b51be208"
+blob = "4aec9cbc4243a708836585269d29f7677a6b2f96"
 rust = ["rust/crates/orrery-engine/src/evals/experiment.rs"]
+
+[[source]]
+ts = "packages/engine/src/evals/given.ts"
+state = "ported"
+blob = "abfe99501ce9c2eb7201d341f39bea5076112290"
+rust = ["rust/crates/orrery-engine/src/evals/given.rs"]
 
 [[source]]
 ts = "packages/engine/src/evals/grading.ts"
 state = "ported"
-blob = "0289610e7c438ea5d1d815f6401b262d368a0304"
+blob = "437f223f4fe07fd7506b73dea8f3a8ea5bf85a6f"
 rust = ["rust/crates/orrery-engine/src/evals/grading.rs"]
 
 [[source]]
@@ -30,7 +36,7 @@ rust = ["rust/crates/orrery-engine/src/evals/runner.rs"]
 [[source]]
 ts = "packages/engine/src/evals/trial-runs.ts"
 state = "ported"
-blob = "b6aea3c7e56a68f9ec45dc2ae798cc3e2b2b1dc5"
+blob = "c44ad79972c2d1732eb80b558a9b80d96fe9130d"
 rust = ["rust/crates/orrery-engine/src/evals/trial_runs.rs"]
 
 [[source]]
@@ -60,7 +66,7 @@ rust = ["rust/crates/orrery-engine/src/executors/containers.rs"]
 [[source]]
 ts = "packages/engine/src/executors/index.ts"
 state = "ported"
-blob = "c731fdd9dcdcc417341172ee366e846a2150208d"
+blob = "dd9ce365685b5276c6ab84b0f52fb267a97a6eb2"
 rust = ["rust/crates/orrery-engine/src/executors/mod.rs"]
 
 [[source]]
@@ -398,7 +404,7 @@ note = "what an eval case reads of a run's log; making the case is the CLI's, in
 [[test]]
 ts = "packages/engine/test/evals-prompt-2472.test.ts"
 state = "ported"
-blob = "b7bb40002cca0f8ffbaab1f3e59da77f48230805"
+blob = "11c5ec176e2ea582e62790266063004fcc5ddd58"
 rust = ["rust/crates/orrery-engine/tests/engine/evals_prompt.rs"]
 
 [[test]]

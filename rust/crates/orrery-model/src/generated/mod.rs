@@ -4,6 +4,7 @@ pub mod config;
 pub mod coordinator_purge;
 pub mod coordinator_reduce;
 pub mod errors;
+pub mod evals_from_run;
 pub mod evals_judge;
 pub mod evals_load;
 pub mod evals_pattern;
@@ -113,7 +114,7 @@ pub use coordinator_reduce::{EMPTY_COORDINATOR_STATE, EmptyCoordinatorState};
 pub use evals_judge::{EVAL_JUDGE_LIMITS, EvalJudgeLimits};
 pub use evals_load::{EVAL_SUITE_BYTES, EVAL_SUITE_PATTERNS};
 pub use evals_pattern::{EVAL_PATTERN_LIMITS, EvalPatternLimits};
-pub use evals_prompt::EVAL_PROMPT_RESULT;
+pub use evals_prompt::{EVAL_GIVEN_NODE, EVAL_GIVEN_VAR, EVAL_PROMPT_RESULT};
 pub use evals_reduce::EXPERIMENT_REFUSALS;
 pub use events_events::{
     AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess,

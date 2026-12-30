@@ -13,28 +13,30 @@ use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Result, json, s
 use orrery_contracts::agents::HostSpec;
 use orrery_contracts::agents::registry::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::config::parse_orrery_config;
-use orrery_core::evals::{EvalJudgeAsk, parse_eval_suite};
+use orrery_core::evals::{EvalJudgeAnswer, EvalJudgeAsk, EvalJudgeReply, parse_eval_suite};
 use orrery_core::template::{TemplateRegistry, parse_prompt_template};
 use orrery_engine::evals::experiment::{
-    EvalEngine, PreparedExperiment, create_experiment, prepare_experiment, run_eval_experiment,
+    EvalEngine, PreparedExperiment, create_experiment, prepare_experiment, regrade_eval_trial, run_eval_experiment,
 };
 use orrery_engine::evals::runner::TrialSignals;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_hosts::LocalHost;
-use orrery_js::json::{parse, to_value};
+use orrery_js::json::{from_value, parse, to_value};
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryOptions};
 use orrery_model::evals::ExperimentState;
 use orrery_model::submission::{DirectAdmissionAuthority, DirectAdmissionCommand};
 use orrery_model::{
     EvalEventExperimentEndedOutcome as Ended, EvalGradeVerdict as Verdict, EvalSuite, EvalTarget, EvalTargetWorkflow,
-    EvalTrial, EvalTrialOutcome, EvalTrialStatus, MutationActor, PromptTemplate, RunOrigin, RunOutcome, RunStatus,
-    WorkflowDefinition,
+    EvalTrial, EvalTrialOutcome, EvalTrialStatus, EvalUsage, MutationActor, PromptTemplate, RunOrigin, RunOutcome,
+    RunStatus, WorkflowDefinition,
 };
 use orrery_run::generation::GenerationSnapshot;
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _, StartRunOptions};
 use orrery_run::workspace::LocalWorkspaceProvider;
-use orrery_store::{FileRetryClaimStore, JsonlExperimentJournal, RetryClaimStoreOptions, file_stores};
+use orrery_store::{
+    FileRetryClaimStore, JsonlExperimentJournal, RetryClaimStoreOptions, WorkflowVersionStore, file_stores,
+};
 use orrery_testkit::{ScriptedAgent, ScriptedAgents, TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
@@ -66,8 +68,11 @@ fn templates() -> Vec<PromptTemplate> {
         parse_prompt_template(&text, None).unwrap()
     };
     let about = "---\nid: about\n---\nWork in {{ workspace.cwd }}. {{ memory }}";
+    let against = "---\nid: against\nproduces: review\n---\n{{#if artifacts.spec}}{{ artifacts.spec.data.risk }}|\
+                   {{ artifacts.spec.content }}|{{ inputs.testReport.content }}|{{else}}no spec|{{/if}}END";
     vec![
         template("review", "Review this change: {{ vars.diff }}"),
+        parse_prompt_template(against, None).unwrap(),
         template(
             "strict/review",
             "Review this change as strictly as you can: {{ vars.diff }}",
@@ -80,22 +85,86 @@ struct World {
     dir: Rc<TempWorkspace>,
     engine: EvalEngine,
     generations: Rc<ConfigurationGenerations>,
+    kept: Rc<Kept>,
 }
 
 async fn world() -> World {
+    world_with(Own::default()).await
+}
+
+async fn world_with(own: Own) -> World {
     let dir = TempWorkspace::new();
     std::fs::create_dir(dir.join("work")).unwrap();
-    open(Rc::new(dir), Vec::new()).await.unwrap()
+    open_with(Rc::new(dir), own).await.unwrap()
+}
+
+fn finding() -> Json {
+    json!({ "body": "a finding" })
 }
 
 /// The daemon's configuration of `dir`, as another process would open it, with these workflows too.
 async fn open(dir: Rc<TempWorkspace>, extra: Vec<WorkflowDefinition>) -> Result<World> {
+    let own = Own {
+        extra,
+        ..Own::default()
+    };
+    open_with(dir, own).await
+}
+
+/// What one world has of its own.
+struct Own {
+    extra: Vec<WorkflowDefinition>,
+    /// Known to the engine only, not to the configuration.
+    unlisted: Option<WorkflowDefinition>,
+    /// What the agent does when it is asked for a review.
+    makes: Json,
+    judge: Option<EvalJudgeAsk>,
+}
+
+impl Default for Own {
+    fn default() -> Self {
+        Own {
+            extra: Vec::new(),
+            unlisted: None,
+            makes: finding(),
+            judge: None,
+        }
+    }
+}
+
+type Answer = Box<dyn Fn() -> Result<Option<WorkflowDefinition>>>;
+
+/// The recorded workflows, until `answer` is set: then every read gets that.
+struct Kept {
+    recorded: Rc<dyn WorkflowVersionStore>,
+    answer: RefCell<Option<Answer>>,
+}
+
+#[async_trait(?Send)]
+impl WorkflowVersionStore for Kept {
+    async fn get(&self, id: &str, version: &str) -> Result<Option<WorkflowDefinition>> {
+        if let Some(answer) = &*self.answer.borrow() {
+            return answer();
+        }
+        self.recorded.get(id, version).await
+    }
+
+    async fn put(&self, def: &WorkflowDefinition) -> Result<bool> {
+        self.recorded.put(def).await
+    }
+
+    async fn versions(&self, id: &str) -> Result<Vec<String>> {
+        self.recorded.versions(id).await
+    }
+}
+
+async fn open_with(dir: Rc<TempWorkspace>, own: Own) -> Result<World> {
     let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
     let first = ScriptedAgent {
         id: Some("first".to_owned()),
         state_file: Some(dir.join("agent.json")),
         prompt_log: Some(dir.join("prompts.log")),
-        ..ScriptedAgent::new(json!({ "kinds": { "review": [{ "body": "a finding" }] } }))
+        ..ScriptedAgent::new(json!({ "kinds": { "review": [own.makes] } }))
     };
     let config = parse_orrery_config(&json!({
         "hosts": [{ "id": "local", "type": "local" }],
@@ -123,13 +192,19 @@ async fn open(dir: Rc<TempWorkspace>, extra: Vec<WorkflowDefinition>) -> Result<
         },
     )?);
     let mut definitions = vec![workflow(BY_HAND)];
-    definitions.extend(extra);
+    definitions.extend(own.extra);
     let mut workflows = WorkflowRegistry::default();
-    for definition in definitions.clone() {
+    for definition in definitions.iter().cloned().chain(own.unlisted) {
         workflows.register(definition);
     }
+    let mut stores = file_stores(&path("store"), None, None)?;
+    let kept = Rc::new(Kept {
+        recorded: stores.workflows.clone(),
+        answer: RefCell::default(),
+    });
+    stores.workflows = kept.clone();
     let mut options = OrchestratorOptions::new(
-        file_stores(&path("store"), None, None)?,
+        stores,
         agents.clone(),
         Rc::new(workflows),
         Rc::new(TemplateRegistry::default()),
@@ -154,17 +229,22 @@ async fn open(dir: Rc<TempWorkspace>, extra: Vec<WorkflowDefinition>) -> Result<
             no_room: Cell::default(),
         }),
         validate_custom_node: None,
-        node_types: None,
+        node_types: Some(Rc::new({
+            let orchestrator = orchestrator.clone();
+            move || orchestrator.executors.types()
+        })),
         restore_plugin_executors: None,
     };
     let generations = Rc::new(ConfigurationGenerations::boot(options, &config, "test", Some(assets)).await?);
     orchestrator.generations.set(Some(generations.clone()));
-    let nobody: EvalJudgeAsk = Rc::new(|_, _, _| panic!("nobody is judged here"));
+    let judge: EvalJudgeAsk = own
+        .judge
+        .unwrap_or_else(|| Rc::new(|_, _, _| panic!("nobody is judged here")));
     let engine = EvalEngine {
         orchestrator,
         generations: generations.clone(),
         journal: Rc::new(JsonlExperimentJournal::new(&path("store"), Default::default())),
-        judge: Rc::new(move |_| nobody.clone()),
+        judge: Rc::new(move |_| judge.clone()),
         patterns: None,
         on_trial_run: None,
     };
@@ -172,6 +252,7 @@ async fn open(dir: Rc<TempWorkspace>, extra: Vec<WorkflowDefinition>) -> Result<
         dir,
         engine,
         generations,
+        kept,
     })
 }
 
@@ -399,6 +480,198 @@ mod an_experiment_on_a_prompt_template {
                 .workflows
                 .get(&pinned.id, &pinned.version);
             assert_eq!(kept.await.unwrap().as_ref(), prepared.prompt_workflow.as_deref());
+        });
+    }
+}
+
+mod the_artifacts_a_case_gives {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn give(suite: &mut EvalSuite, artifacts: &[(&str, &str)]) {
+        let owned = artifacts
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()));
+        suite.cases[0].artifacts = Some(owned.collect());
+    }
+
+    #[test]
+    fn reach_the_template_and_a_case_without_them_gives_none() {
+        let _on = on();
+        local(async {
+            let world = world().await;
+            let mut wanted = suite("");
+            let EvalTarget::Template(target) = &mut wanted.target else {
+                panic!("not a prompt")
+            };
+            target.template = "against".to_owned();
+            let spec = "---\nrisk: low\n---\nDo it";
+            give(&mut wanted, &[("spec", spec), ("testReport", "all pass")]);
+            let mut without = wanted.cases[0].clone();
+            without.id = "b".to_owned();
+            without.artifacts = None;
+            wanted.cases.push(without);
+            let id = world.create(wanted).await.experiment_id;
+            let state = world.run(&id).await;
+            let verdicts: Vec<_> = state.trials.iter().map(|trial| trial.grades[0].verdict).collect();
+            assert_eq!(verdicts, [Verdict::Pass, Verdict::Pass]);
+            let sent = world.prompts();
+            let sent: Vec<_> = sent.iter().map(|prompt| prompt.split("END").next().unwrap()).collect();
+            assert_eq!(sent, [format!("low|{spec}|all pass|").as_str(), "no spec|"]);
+        });
+    }
+
+    #[test]
+    fn are_never_graded_as_the_prompts_own_result() {
+        let _on = on();
+        local(async {
+            let made = (finding(), "an old one", Verdict::Pass);
+            let made_none = (json!({ "skip": true }), "an old finding", Verdict::Fail);
+            for (makes, given, verdict) in [made, made_none] {
+                let own = Own {
+                    makes: makes.clone(),
+                    ..Own::default()
+                };
+                let world = world_with(own).await;
+                let mut wanted = suite("");
+                give(&mut wanted, &[("review", given)]);
+                let id = world.create(wanted).await.experiment_id;
+                let trial = world.run(&id).await.trials.remove(0);
+                assert_eq!(trial.status, Some(EvalTrialStatus::Finished), "{makes}");
+                let verdicts: Vec<_> = trial.grades.iter().map(|grade| grade.verdict).collect();
+                assert_eq!(verdicts, [verdict], "{makes}");
+            }
+        });
+    }
+
+    fn judged() -> Json {
+        json!({
+            "id": "judged",
+            "type": "judge",
+            "required": true,
+            "agent": { "role": "reviewer" },
+            "rubric": "r",
+            "artifacts": ["review"],
+        })
+    }
+
+    /// Passes everything, and counts what it was asked.
+    fn passes(asked: Rc<Cell<usize>>) -> EvalJudgeAsk {
+        Rc::new(move |_, _, _| {
+            asked.set(asked.get() + 1);
+            Box::pin(async {
+                Ok(EvalJudgeReply {
+                    answer: EvalJudgeAnswer::Text(json!({ "verdict": "pass", "reason": "r" }).to_string()),
+                    agent_id: Some("first".to_owned()),
+                    model: None,
+                    usage: EvalUsage {
+                        turns: None,
+                        costs: Vec::new(),
+                        cost_complete: true,
+                    },
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn decide_nothing_when_the_trials_workflow_does_not_say_what_it_makes() {
+        type Read = fn(&WorkflowDefinition) -> Result<Option<WorkflowDefinition>>;
+        let reads: [(&str, Read); 3] = [
+            ("is missing", |_| Ok(None)),
+            ("cannot be read", |_| Err(OrreryError::plain("unreadable"))),
+            ("does not say what it makes", |made| {
+                let mut only_given = made.clone();
+                only_given.nodes.retain(|id, _| id == "given");
+                Ok(Some(only_given))
+            }),
+        ];
+        let _on = on();
+        local(async {
+            for (told, read) in reads {
+                for (makes, outcome) in [
+                    (json!({ "skip": true }), EvalTrialOutcome::Failure),
+                    (finding(), EvalTrialOutcome::Success),
+                ] {
+                    let asked = Rc::new(Cell::new(0));
+                    let own = Own {
+                        makes,
+                        judge: Some(passes(asked.clone())),
+                        ..Own::default()
+                    };
+                    let world = world_with(own).await;
+                    let mut wanted = suite("");
+                    wanted.graders.push(from_value(judged()).unwrap());
+                    give(&mut wanted, &[("review", "an old finding")]);
+                    let prepared = world.prepare(wanted).await.unwrap();
+                    let made = prepared.prompt_workflow.clone().unwrap();
+                    let id = create_experiment(&world.engine, prepared, None)
+                        .await
+                        .unwrap()
+                        .experiment_id;
+                    world.run(&id).await;
+
+                    asked.set(0);
+                    world.kept.answer.replace(Some(Box::new(move || read(&made))));
+                    let again = regrade_eval_trial(&world.engine, &id, "a.baseline.1", uninterrupted());
+                    let trial = again.await.unwrap().trials.remove(0);
+                    assert_eq!(trial.outcome, Some(outcome), "{told}");
+                    let grades: Vec<_> = trial
+                        .grades
+                        .iter()
+                        .map(|grade| (grade.grader_id.as_str(), grade.verdict))
+                        .collect();
+                    assert_eq!(
+                        grades,
+                        [("found", Verdict::Ungraded), ("judged", Verdict::Ungraded)],
+                        "{told}"
+                    );
+                    assert!(trial.grades[0].reason.contains("could not be read"), "{told}");
+                    assert_eq!(asked.get(), 0, "{told}");
+                }
+            }
+        });
+    }
+
+    const THEIRS: &str = "
+id: theirs
+name: Theirs
+start: start
+nodes:
+  start: { type: start }
+  given: { type: \"custom:eval-given\" }
+  done: { type: end }
+edges:
+  - { from: start, to: given }
+  - { from: given, to: done }
+";
+
+    #[test]
+    fn are_recorded_by_a_step_no_workflow_of_a_person_may_have() {
+        let _on = on();
+        local(async {
+            let theirs = workflow(THEIRS);
+            let own = Own {
+                unlisted: Some(theirs.clone()),
+                ..Own::default()
+            };
+            let world = world_with(own).await;
+            let orchestrator = &world.engine.orchestrator;
+            let checked = orchestrator.executors.validate_node(&theirs.nodes["given"]).unwrap();
+            assert_eq!(checked.errors.len(), 1);
+            let step = "custom:eval-given".to_owned();
+            assert!(orchestrator.executors.types().contains(&step));
+            let listed = world.generations.custom_node_types();
+            assert!(!listed.contains(&step), "{listed:?}");
+            orchestrator.stores().workflows.put(&theirs).await.unwrap();
+            let options = StartRunOptions {
+                workflow_id: Some("theirs".to_owned()),
+                workflow_version: Some("1".to_owned()),
+                ..StartRunOptions::default()
+            };
+            let run_id = orchestrator.start_run(options, None).await.unwrap();
+            assert_eq!(orchestrator.run(&run_id).await.unwrap().run.status, RunStatus::Failed);
         });
     }
 }

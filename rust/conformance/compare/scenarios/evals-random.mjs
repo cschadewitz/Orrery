@@ -18,8 +18,14 @@ const TRIALS = 70;
 const AT_ONCE = 8;
 const REQUESTS = 250;
 const JUNK = [null, true, 0, -1, 1.5, 1e21, "", " ", "x", "x\ny", "é\u0000", "\ud800", "x".repeat(501), [], [null], {}];
-const PLAYS = ["good", "poor", "quiet", "other", "varies", "nothing"];
+const PLAYS = ["good", "poor", "quiet", "other", "varies", "nothing", "reads"];
 const SAYS = ["pass", "fail", "unsure", "fenced", "score", "malformed", "lines", "tool", "refuses"];
+const TEXTS = [
+  "---\nrisk: low\nscore: 0.1\n---\nDo it.",
+  "---\nrisk: 3\n---\n",
+  "---\nrisk: {}\n---\n{{ vars.play }} good\r\nwork",
+  '---\n{ "risk": null, "score": 12 }\n---\njudged fail',
+];
 const NOTHING = "exp_00000000000000000000000000";
 
 /**
@@ -32,8 +38,8 @@ function suiteOf(id, random) {
   /** One of `right`, or in a suite that may be wrong now and then one of `wrong`. */
   const or = (right, wrong) => one(!good && maybe(0.12) ? wrong : right);
   const some = (most, make) => Array.from({ length: below(most + 1) }, (_, i) => make(i));
-  const kind = or(["note", "note", "note", "says", "says", "asks", "prompt"], ["gone"]);
-  const [artifact, other] = kind === "prompt" ? ["review", "note"] : ["note", "review"];
+  const kind = or(["note", "note", "note", "says", "says", "asks", "prompt", "given", "given"], ["gone"]);
+  const [artifact, other] = kind === "prompt" || kind === "given" ? ["review", "note"] : ["note", "review"];
   // The judges of one trial are asked at the same time, so which of two agents is first would be a matter of speed.
   const critic = one([{ role: "critic" }, { role: "critic" }, { id: "second" }]);
   const scalar = () => one([0.9, 0.2, 12, "12", "high", true, null, 1]);
@@ -109,8 +115,19 @@ function suiteOf(id, random) {
     says: { workflow: "evals-says" },
     asks: { workflow: "evals-asks" },
     prompt: { template: "evals/review", agent: or([{ role: "builder" }, { id: "second" }], [{ id: "gone" }]) },
+    given: { template: "evals/against", agent: or([{ role: "builder" }, { id: "second" }], [{ id: "gone" }]) },
     gone: one([{ workflow: "gone" }, { template: "gone", agent: { role: "builder" } }]),
   }[kind];
+  /** What a case gives the template: what it reads, what it is to make itself, or what nobody reads. */
+  const gives = () => ({
+    spec: one(TEXTS),
+    ...((good || maybe(0.7)) && { testReport: one(TEXTS) }),
+    ...(maybe(0.3) && {
+      [or(["review", "notes", "a"], ["Review", "", "no name"])]: or(TEXTS, ["---\na: [\n---\n", 1]),
+    }),
+  });
+  // The strict template always reads one, so then every case gives it.
+  const strict = maybe(0.6);
   const variant = (i) => ({
     id: or([`v${i}`], ["v0"]),
     ...(maybe(0.2) && { description: `The version ${i}.` }),
@@ -120,7 +137,8 @@ function suiteOf(id, random) {
         ...(kind !== "asks" && maybe(0.7) && { roles: { builder: or(["second"], ["gone"]) } }),
         ...(kind !== "asks" &&
           maybe(0.2) && { model: or([{ first: "mild-1", second: "mild-1" }], ["none", { gone: "x" }]) }),
-        ...(kind === "prompt" && maybe(0.5) && { templatePack: or(["strict"], ["gone"]) }),
+        ...((kind === "prompt" || (kind === "given" && (strict || !good))) &&
+          maybe(0.5) && { templatePack: or(["strict"], ["gone"]) }),
       },
     }),
   });
@@ -134,6 +152,7 @@ function suiteOf(id, random) {
       ...(maybe(0.2) && { description: `The case ${i}.` }),
       ...(maybe(0.2) && { graders: some(2, (j) => grader(10 + j)) }),
       ...(kind === "asks" && maybe(0.4) && { answers: answers() }),
+      ...((kind === "given" ? strict || maybe(0.7) : or([false], [true])) && { artifacts: gives() }),
     })),
     ...(maybe(0.7) && { variants: [0, ...some(1, (i) => i + 1)].map(variant) }),
     repeats: one([1, 1, 2]),

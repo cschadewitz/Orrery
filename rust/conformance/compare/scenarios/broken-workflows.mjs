@@ -64,6 +64,7 @@ const TOGETHER = {
   "no-such-role": around(agent({ agent: { role: "nobody" } })),
   "no-such-agent": around(agent({ agent: { id: "nobody" } })),
   "bad-expression": around({ type: "set", vars: { a: "=1 +", b: "=(", c: "={{ x }}", d: "=nosuch(1)" } }),
+  "eval-only-step": around({ type: "custom:eval-given" }),
   "no-such-default": around(decision({ defaultOption: "c" })),
   "same-option-twice": around(decision({ options: ["a", "a"] })),
   "edge-for-no-option": {

@@ -1,4 +1,4 @@
-# A suite that uses every field, for evals.rec.mjs to change one thing at a time.
+# A suite that uses every field but a case's `artifacts`, which only a prompt's may have, for evals.rec.mjs to change one thing at a time.
 id: every
 name: Every field
 description: All of it

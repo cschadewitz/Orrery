@@ -6,15 +6,16 @@
 //! the template says it `produces`, or `result`.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use indexmap::{IndexMap, IndexSet};
-use orrery_base::{OrreryError, Result, describe_error};
+use orrery_base::{Json, JsonObject, OrreryError, Result, describe_error};
 use orrery_js::json::{self, to_value};
 use orrery_model::model_evals::EvalTargetTemplate;
 use orrery_model::workflow::ValidationIssue;
 use orrery_model::{
-    ARTIFACT_KIND_SCHEMA, EVAL_PROMPT_RESULT, EvalCase, EvalSuite, EvalVariant, PromptTemplate,
-    WORKFLOW_DEFINITION_SCHEMA, WorkflowDefinition,
+    ARTIFACT_KIND_SCHEMA, EVAL_GIVEN_NODE, EVAL_GIVEN_VAR, EVAL_PROMPT_RESULT, EvalCase, EvalSuite, EvalVariant,
+    NodeDef, PromptTemplate, WORKFLOW_DEFINITION_SCHEMA, WorkflowDefinition,
 };
 use serde_json::json;
 
@@ -24,9 +25,16 @@ use crate::expr::{EvalOptions, JsValue, evaluate_ast, inherits, parse_expression
 use crate::template::{
     ExpressionUse, RenderOptions, TEMPLATE_AUTHORING_BOUNDS, TemplateRegistry, render_template, unknown_item,
 };
+use crate::util::frontmatter::extract_structured_data;
 use crate::workflow::{UnlistedWorkflowKind, launch_work_item_problem, unlisted_workflow_id};
 
+/// The id of the step that records what a case gives.
+pub const EVAL_GIVEN_STEP: &str = "given";
+
+const PROMPT_NODE: &str = "prompt";
 const WORK_ITEM: &str = "workItem";
+/// What stands in for the time of a run.
+const NOW: &str = "1970-01-01T00:00:00.000Z";
 
 fn gives_work_item(cases: &[EvalCase]) -> bool {
     cases.iter().any(|case| case.vars.contains_key(WORK_ITEM))
@@ -37,6 +45,42 @@ fn result_kind(template: Option<&PromptTemplate>) -> &str {
     let declared = template.and_then(|template| template.produces.as_deref());
     let usable = declared.filter(|kind| ARTIFACT_KIND_SCHEMA.parse(&json!(kind)).is_ok());
     usable.unwrap_or(EVAL_PROMPT_RESULT)
+}
+
+/// The launch vars of a case's trials.
+pub fn eval_case_vars(case: &EvalCase) -> JsonObject {
+    let mut vars: JsonObject = case.vars.clone().into_iter().collect();
+    if let Some(artifacts) = &case.artifacts {
+        vars.insert(EVAL_GIVEN_VAR.to_owned(), to_value(artifacts));
+    }
+    vars
+}
+
+/// The names of the artifacts that any case gives.
+pub fn eval_given_names(suite: &EvalSuite) -> Vec<&str> {
+    let given = suite.cases.iter().filter_map(|case| case.artifacts.as_ref());
+    let names: BTreeSet<&str> = given.flat_map(IndexMap::keys).map(String::as_str).collect();
+    names.into_iter().collect()
+}
+
+/// The kind of a given artifact, from its name: `testReport` is a `test-report`.
+pub fn eval_given_kind(name: &str) -> String {
+    let mut kind = String::with_capacity(name.len() + 2);
+    let mut before = None;
+    for char in name.chars() {
+        let starts_word = char.is_ascii_uppercase()
+            && before.is_some_and(|before: char| before.is_ascii_lowercase() || before.is_ascii_digit());
+        if starts_word {
+            kind.push('-');
+        }
+        kind.push(if char == '_' { '-' } else { char.to_ascii_lowercase() });
+        before = Some(char);
+    }
+    if ARTIFACT_KIND_SCHEMA.parse(&json!(kind)).is_ok() {
+        kind
+    } else {
+        "generic".to_owned()
+    }
 }
 
 /// The workflow a suite's prompt trials run. The same suite and template make the same definition,
@@ -52,24 +96,45 @@ pub fn eval_prompt_workflow(
     let name = template
         .and_then(|template| template.name.as_deref())
         .unwrap_or(&target.template);
+    let given = eval_given_names(suite);
+    // As inputs too, so a template finds one by `artifacts.<name>` or by `inputs.<name>`.
+    let inputs: Vec<Json> = given
+        .iter()
+        .map(|name| json!({ "name": name, "required": false }))
+        .collect();
+    let prompt = json!({
+        "type": "agent",
+        "agent": to_value(&target.agent),
+        "template": target.template,
+        "inputs": inputs,
+        "produces": [{ "kind": kind, "path": format!(".orrery/evals/{kind}.md") }],
+    });
+    let (nodes, edges) = if given.is_empty() {
+        (
+            json!({ "start": { "type": "start" }, PROMPT_NODE: prompt, "done": { "type": "end" } }),
+            json!([{ "from": "start", "to": PROMPT_NODE }, { "from": PROMPT_NODE, "to": "done" }]),
+        )
+    } else {
+        (
+            json!({
+                "start": { "type": "start" },
+                EVAL_GIVEN_STEP: { "type": EVAL_GIVEN_NODE },
+                PROMPT_NODE: prompt,
+                "done": { "type": "end" },
+            }),
+            json!([
+                { "from": "start", "to": EVAL_GIVEN_STEP },
+                { "from": EVAL_GIVEN_STEP, "to": PROMPT_NODE },
+                { "from": PROMPT_NODE, "to": "done" },
+            ]),
+        )
+    };
     let mut definition = json!({
         "id": "prompt",
         "name": format!("Prompt: {name}"),
         "start": "start",
-        "nodes": {
-            "start": { "type": "start" },
-            "prompt": {
-                "type": "agent",
-                "agent": to_value(&target.agent),
-                "template": target.template,
-                "produces": [{ "kind": kind, "path": format!(".orrery/evals/{kind}.md") }],
-            },
-            "done": { "type": "end" },
-        },
-        "edges": [
-            { "from": "start", "to": "prompt" },
-            { "from": "prompt", "to": "done" },
-        ],
+        "nodes": nodes,
+        "edges": edges,
     });
     // A run reads `workItem` from its vars only when its workflow says it takes one.
     if gives_work_item(&suite.cases) {
@@ -89,11 +154,48 @@ fn from_the_run() -> JsValue {
         "run": { "id": "run", "status": "running" },
         "step": { "attempt": 1 },
         "steps": {},
-        "now": "1970-01-01T00:00:00.000Z",
+        "now": NOW,
         "deliverables": [],
         "riskMatrix": {},
         "memory": "(memory)",
     }))
+}
+
+/// The kind, and so the name, of what a prompt target's workflow makes.
+pub fn eval_prompt_result(definition: &WorkflowDefinition) -> Option<&str> {
+    match definition.nodes.get(PROMPT_NODE)? {
+        NodeDef::Agent(step) => step.produces.first().map(|spec| spec.kind.as_str()),
+        _ => None,
+    }
+}
+
+/// What a template finds in an artifact a case gives. It has no `path`: there is no file.
+const GIVEN_FIELDS: [&str; 9] = [
+    "content",
+    "data",
+    "name",
+    "kind",
+    "version",
+    "mediaType",
+    "size",
+    "id",
+    "createdAt",
+];
+
+/// A given artifact as a template reads it.
+fn given_artifact(name: &str, kind: &str, content: &str) -> Result<JsValue> {
+    let data = extract_structured_data(content, Some("text/markdown"))?;
+    Ok(JsValue::object([
+        ("id", JsValue::string(name)),
+        ("version", JsValue::Number(1.0)),
+        ("mediaType", JsValue::string("text/markdown")),
+        ("size", JsValue::Number(content.len() as f64)),
+        ("createdAt", JsValue::string(NOW)),
+        ("name", JsValue::string(name)),
+        ("kind", JsValue::string(kind)),
+        ("content", JsValue::string(content)),
+        ("data", JsValue::from(Json::Object(data))),
+    ]))
 }
 
 /// The launch vars that a template reads by a name of their own.
@@ -138,7 +240,7 @@ pub fn eval_prompt_issues(
     }
     let work_items = gives_work_item(&suite.cases);
     let from_run = from_the_run();
-    for (i, EvalCase { vars, .. }) in suite.cases.iter().enumerate() {
+    'cases: for (i, EvalCase { vars, artifacts, .. }) in suite.cases.iter().enumerate() {
         let at = format!("cases.{i}.vars");
         if work_items {
             let problem = match vars.get(WORK_ITEM) {
@@ -150,18 +252,46 @@ pub fn eval_prompt_issues(
                 continue;
             }
         }
+        if vars.contains_key(EVAL_GIVEN_VAR) {
+            let path = format!("{at}.{EVAL_GIVEN_VAR}");
+            add(path, "is a name Orrery keeps for itself".to_owned());
+        }
+        let own_artifacts = format!("cases.{i}.artifacts");
+        let mut by_name: IndexMap<&str, JsValue> = IndexMap::new();
+        let mut by_kind: IndexMap<String, JsValue> = IndexMap::new();
+        for (name, content) in artifacts.iter().flatten() {
+            let kind = eval_given_kind(name);
+            // A grader finds the result by its kind too, and must not find this one in its place.
+            if kind == result && name != result {
+                let message = format!("is of the kind the prompt produces, so it must be called \"{result}\"");
+                add(format!("{own_artifacts}.{name}"), message);
+            }
+            let Ok(artifact) = given_artifact(name, &kind, content) else {
+                // The parser quotes what it could not read.
+                let message = "has front matter that cannot be read";
+                add(format!("{own_artifacts}.{name}"), message.to_owned());
+                continue 'cases;
+            };
+            by_name.insert(name, artifact.clone());
+            by_kind.insert(kind, artifact);
+        }
+        let by_name = JsValue::object(by_name);
+        let by_kind = JsValue::object(by_kind.iter().map(|(kind, artifact)| (kind.as_str(), artifact.clone())));
         let vars = JsValue::object(vars.iter().map(|(name, value)| (name.as_str(), JsValue::from(value))));
-        let nothing = || JsValue::object::<&str>([]);
         let own = NAMED_VARS.map(|name| (name.into(), own_property(&vars, name)));
         let own = own.into_iter().chain([
             ("vars".into(), vars.clone()),
-            ("artifacts".into(), nothing()),
-            ("artifactsByKind".into(), nothing()),
-            ("inputs".into(), nothing()),
+            ("artifacts".into(), by_name.clone()),
+            ("artifactsByKind".into(), by_kind.clone()),
+            ("inputs".into(), by_name.clone()),
         ]);
         let context = JsValue::object(from_run.entries().into_iter().chain(own));
         for template in used.values() {
             let reads = format!("the prompt template \"{}\" reads", template.id);
+            let cannot_give = |name: &str| {
+                let message = format!("{reads} \"{name}\", which a case cannot give");
+                add("target.template".to_owned(), message);
+            };
             let missing = |path: &[String], scope: &Scope<'_>| {
                 let (root, rest) = path
                     .split_first()
@@ -171,6 +301,12 @@ pub fn eval_prompt_issues(
                 }
                 let name = path.join(".");
                 let value = own_property(scope.values, root);
+                let asks_for_kind = root == "artifactsByKind";
+                let given = match root {
+                    "artifacts" | "inputs" => Some(&by_name),
+                    "artifactsByKind" => Some(&by_kind),
+                    _ => None,
+                };
                 if root == "vars" && !rest.is_empty() {
                     add(
                         format!("{at}.{}", rest.join(".")),
@@ -178,12 +314,32 @@ pub fn eval_prompt_issues(
                     );
                 } else if NAMED_VARS.contains(&root) && value.strict_eq(&own_property(&vars, root)) {
                     add(format!("{at}.{name}"), format!("is missing, and {reads} it"));
+                } else if let Some(given) = given.filter(|given| value.strict_eq(given)) {
+                    match rest {
+                        [] => cannot_give(&name),
+                        [_, field, ..] if !GIVEN_FIELDS.contains(&field.as_str()) => cannot_give(&name),
+                        [wanted, fields @ ..] if has_own(given, wanted) => {
+                            let path = if asks_for_kind {
+                                own_artifacts.clone()
+                            } else {
+                                format!("{own_artifacts}.{wanted}")
+                            };
+                            add(path, format!("has no \"{}\", and {reads} it", fields.join(".")));
+                        }
+                        [wanted, ..] if asks_for_kind => {
+                            let message = format!("gives none of kind \"{wanted}\", and {reads} one");
+                            add(own_artifacts.clone(), message);
+                        }
+                        [wanted, ..] => add(
+                            format!("{own_artifacts}.{wanted}"),
+                            format!("is missing, and {reads} it"),
+                        ),
+                    }
                 } else if !has(&context, root) && !matches!(value, JsValue::Undefined) {
                     // Something an {{#each}} went over: it came from the case, whatever it is called here.
                     add(at.clone(), format!("{reads} \"{name}\", which is missing"));
                 } else {
-                    let message = format!("{reads} \"{name}\", which a case cannot give");
-                    add("target.template".to_owned(), message);
+                    cannot_give(&name);
                 }
             };
             let on_expression = |src: &str, values: &JsValue, used: ExpressionUse| {
@@ -236,8 +392,12 @@ const MAX_HEIGHT: u32 = 250;
 /// Functions whose first argument may be missing: asking whether it is there is what they are for.
 const ASKS: [&str; 3] = ["exists", "empty", "bool"];
 
+fn has_own(object: &JsValue, name: &str) -> bool {
+    matches!(object, JsValue::Object(entries) if entries.contains_key(name))
+}
+
 fn has(object: &JsValue, name: &str) -> bool {
-    matches!(object, JsValue::Object(entries) if entries.contains_key(name)) || inherits(name)
+    has_own(object, name) || inherits(name)
 }
 
 /// `object[name]`, without what every object inherits.

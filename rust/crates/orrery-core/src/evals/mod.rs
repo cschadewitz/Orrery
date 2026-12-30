@@ -30,7 +30,10 @@ pub use pattern::{
     eval_patterns_main,
 };
 pub use plan::{eval_answers_for, eval_graders_for, eval_trial_count, eval_trial_id, plan_eval_trials};
-pub use prompt::{eval_prompt_issues, eval_prompt_workflow};
+pub use prompt::{
+    EVAL_GIVEN_STEP, eval_case_vars, eval_given_kind, eval_given_names, eval_prompt_issues, eval_prompt_result,
+    eval_prompt_workflow,
+};
 pub use reduce::{EvalEventInput, ExperimentFold, ExperimentRefusal, experiment_refusal, reduce_experiment};
 pub use report::{
     EvalCaseReport, EvalCaseVariant, EvalComparison, EvalComparisonVerdict, EvalCost, EvalCounts, EvalNotClearReason,

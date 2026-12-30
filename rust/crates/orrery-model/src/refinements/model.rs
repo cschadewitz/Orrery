@@ -8,6 +8,7 @@ use super::agent::is_absolute_path;
 use crate::config::{check_config, check_experimental_name};
 use crate::elicitation::is_reserved;
 use crate::feedback_triggers::*;
+use crate::model_evals::EVAL_LIMITS;
 use crate::planning::{check_dependency_ref, check_risk_matrix, complete_risk_matrix};
 use crate::request::leaves_service_vars_alone;
 use crate::run::to_gate_option;
@@ -47,6 +48,11 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "78d3c7c709e91feb",
         |form| all_differ(items(form, "fields").iter().filter_map(|item| field(item, "key"))),
     ),
+    Function::is("core/src/model/evals.ts#EvalCaseSchema", "06f595c418bd2077", |given| {
+        given
+            .as_object()
+            .is_some_and(|given| given.len() <= EVAL_LIMITS.artifacts as usize)
+    }),
     Function::issues(
         "core/src/model/evals.ts#EvalEventSchema",
         "a8db0803441bc200",
