@@ -40,6 +40,7 @@ pub fn program(mode: &str, methods: Option<&str>) -> PluginHostProgram {
     PluginHostProgram {
         node: std::env::var("ORRERY_ORACLE_NODE").unwrap_or_else(|_| "node".to_owned()),
         args: args.map(str::to_owned).collect(),
+        ..PluginHostProgram::default()
     }
 }
 

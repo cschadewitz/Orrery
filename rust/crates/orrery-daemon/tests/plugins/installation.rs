@@ -66,6 +66,7 @@ pub fn cli_host(env: &[(&str, &str)]) -> CliHost {
         plugin_host: file("packages/cli/src/plugin-host.ts"),
         assets: repository.to_string_lossy().into_owned(),
         version: Launch::default().version().to_owned(),
+        owned_fs_addon: None,
     }
 }
 

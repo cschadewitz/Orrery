@@ -25,11 +25,14 @@ const EXIT_GRACE: Duration = Duration::from_secs(2);
 const MOST_WAITING: usize = 4 * 1024 * 1024;
 
 /// How to start the plugin host.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PluginHostProgram {
     pub node: String,
     /// Loader flags, the host's entry file and nothing else.
     pub args: Vec<String>,
+    /// The Node addon that creates a file in the directory that was checked, on macOS and Windows. What it does
+    /// is built into this program; a plugin that wraps `fs.bound` calls the functions in its own process.
+    pub owned_fs_addon: Option<String>,
 }
 
 /// What the host's side said, in order.
@@ -104,6 +107,9 @@ impl HostProcess {
     pub fn start(program: &PluginHostProgram) -> io::Result<(HostProcess, Hearing)> {
         let mut command = Command::new(&program.node);
         command.args(&program.args).stdin(Stdio::piped()).stdout(Stdio::piped());
+        if let Some(addon) = &program.owned_fs_addon {
+            command.env("ORRERY_OWNED_FS_ADDON", addon);
+        }
         in_its_own_group(&mut command);
         let mut child = command.spawn()?;
         let pipes = child.stdin.take().zip(child.stdout.take());

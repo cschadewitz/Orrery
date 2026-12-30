@@ -21,7 +21,7 @@ use super::process::{Heard, Hearing, HostProcess, answer_of};
 use super::streams::{HostStreamReader, HostStreamWriter, Streams};
 
 /// The messages this client speaks. A host of another version is refused.
-const PROTOCOL: u64 = 2;
+const PROTOCOL: u64 = 3;
 /// How long the daemon's thread waits for a synchronous function of a plugin.
 const LONGEST_BLOCK: Duration = Duration::from_secs(30);
 /// How long a host whose input is closed gets to exit: longer than what [`PluginHost::stopping`] gives plugins.

@@ -5,11 +5,17 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   codexAppServerRequested,
   HostFileTooLarge,
+  LocalHost,
+  readBound,
+  SshHost,
+  writeBound,
+  writeCompatibility,
   type AgentHost,
   type AgentProcessHandle,
+  type OwnedFsBinding,
   type SpawnAgentOptions,
 } from "@orrery/agents";
-import type { AgentSpec } from "@orrery/core";
+import type { AgentSpec, HostSpec } from "@orrery/core";
 import { base64, type DaemonLink } from "./rpc.js";
 
 /**
@@ -19,6 +25,44 @@ import { base64, type DaemonLink } from "./rpc.js";
 const OUTPUT_GRACE_MS = 1_000;
 /** For how many processes that have exited `process.stderrTail` still answers. */
 const EXITED_KEPT = 100;
+
+/** What the daemon knows of a host without asking: what it is, and which of the optional things it can do. */
+export interface RegisteredHost {
+  id: string;
+  spec: HostSpec;
+  execStatus: boolean;
+  deliversSecrets: boolean;
+  /** Orrery's own class for this machine or for SSH, as `instanceof` has it. */
+  own?: "local" | "ssh";
+  /**
+   * That it has `fs.bound`: `orrery` when that is Orrery's own, which is the same on every host and which the
+   * daemon has too, or else what a plugin made of it.
+   */
+  bound?: "orrery" | "plugin";
+  /** That it has `fs.remoteOwned`, and whether with all that keeps to the identity of a file. */
+  remoteOwned?: { bound: boolean };
+}
+
+/**
+ * A capability that is not told of here is one that the daemon takes the host not to have. It then refuses, or for
+ * the files of a remote host goes without a check, as for any host that never had it.
+ */
+export function describeHost(host: AgentHost): RegisteredHost {
+  const { bound, remoteOwned } = host.fs;
+  const own = host instanceof LocalHost ? "local" : host instanceof SshHost ? "ssh" : undefined;
+  const has = (method: "stillBound" | "readBound" | "writeBound") => typeof remoteOwned?.[method] === "function";
+  const orrerys =
+    bound?.read === readBound && bound.write === writeBound && bound.writeCompatibility === writeCompatibility;
+  return {
+    id: host.id,
+    spec: host.spec,
+    execStatus: typeof host.execStatus === "function",
+    deliversSecrets: host.deliversSecrets === true,
+    ...(own && { own }),
+    ...(bound && { bound: orrerys ? "orrery" : "plugin" }),
+    ...(remoteOwned && { remoteOwned: { bound: has("stillBound") && has("readBound") && has("writeBound") } }),
+  };
+}
 
 /** Serve `host.*` and `process.*` over the hosts that `host` finds. */
 export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): void {
@@ -44,6 +88,7 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
   link.answer("host.fs.exists", async (p: OnHost<{ path: string }>) => host(p.host).fs.exists(p.path));
   link.answer("host.fs.existsMany", async (p: OnHost<{ paths: string[] }>) => host(p.host).fs.existsMany(p.paths));
   link.answer("host.fs.mkdirp", async (p: OnHost<{ path: string }>) => host(p.host).fs.mkdirp(p.path));
+  serveCheckedFiles(link, host);
   link.answer("host.exec", async (p: OnHost<{ command: string; options?: Parameters<AgentHost["exec"]>[1] }>) =>
     host(p.host).exec(p.command, p.options),
   );
@@ -51,6 +96,11 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
     host(p.host).execStatus!(p.command, { timeoutMs: p.timeoutMs }),
   );
   link.answerNow("host.joinPath", (p: OnHost<{ parts: string[] }>) => host(p.host).joinPath(...p.parts));
+  // For a driver that starts its own `ssh`. The daemon asks only what is an `SshHost`.
+  link.answerNow("host.ssh.baseArgs", (p: OnHost) => (host(p.host) as SshHost).baseArgs());
+  link.answerNow("host.ssh.remoteCommand", (p: OnHost<{ script: string }>) =>
+    (host(p.host) as SshHost).remoteCommand(p.script),
+  );
 
   link.answer("host.spawnAgent", async (p: OnHost<{ agent: AgentSpec; options: SpawnAgentOptions }>) => {
     const handle = await host(p.host).spawnAgent(p.agent, p.options);
@@ -97,6 +147,38 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
     };
     void handle.exited.then(over, (error: unknown) => over({ error: link.describe(error) }));
   }
+}
+
+/**
+ * The checked file access of a host, which the daemon uses for an agent's `fs/*` requests and for Orrery's own file
+ * tool. It asks only what `describeHost` said is there.
+ */
+function serveCheckedFiles(link: DaemonLink, host: (id: string) => AgentHost): void {
+  type On<P> = { host: string } & P;
+  type Bound = On<{ binding: OwnedFsBinding }>;
+  type BoundRead = Bound & { options?: { singleLink?: boolean; maxBytes?: number } };
+  type BoundWrite = Bound & { content: string };
+  const bound = (p: Bound) => host(p.host).fs.bound!;
+  link.answer("host.fs.bound.read", async (p: BoundRead) => bound(p).read(p.binding, p.options));
+  link.answer("host.fs.bound.write", async (p: BoundWrite) => bound(p).write(p.binding, p.content));
+  link.answer("host.fs.bound.writeCompatibility", async (p: BoundWrite) =>
+    bound(p).writeCompatibility(p.binding, p.content),
+  );
+  const remote = (p: { host: string }) => host(p.host).fs.remoteOwned!;
+  link.answer("host.fs.remoteOwned.resolve", async (p: On<{ path: string; roots: string[] }>) =>
+    remote(p).resolve(p.path, p.roots),
+  );
+  link.answer("host.fs.remoteOwned.read", async (p: On<{ io: string }>) => remote(p).read(p.io));
+  link.answer("host.fs.remoteOwned.write", async (p: On<{ io: string; content: string }>) =>
+    remote(p).write(p.io, p.content),
+  );
+  link.answer("host.fs.remoteOwned.stillBound", async (p: Bound & { path: string }) =>
+    remote(p).stillBound!(p.path, p.binding),
+  );
+  link.answer("host.fs.remoteOwned.readBound", async (p: BoundRead) =>
+    p.options ? remote(p).readBound!(p.binding, p.options) : remote(p).readBound!(p.binding),
+  );
+  link.answer("host.fs.remoteOwned.writeBound", async (p: BoundWrite) => remote(p).writeBound!(p.binding, p.content));
 }
 
 /** An ACP message stream as the lines of JSON that the daemon reads and writes. */

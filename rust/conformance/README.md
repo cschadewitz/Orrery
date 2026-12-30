@@ -161,12 +161,12 @@ unshare -m sh -c 'mount -t overlay overlay -o lowerdir="$PWD/rust/conformance/co
   exec "$@"' sh node rust/conformance/compare.mjs tailnet-ingress
 ```
 
-`ssh-hosts` signs in to an `sshd` of its own on this machine, so it needs `/usr/sbin/sshd` (`openssh-server`; as root also
-the directory `/run/sshd`). A scenario lists such files as `programs`, and variables that name a program as `needs`: it is
-not played where one is missing. `claude-code` and `codex-code` run the real Claude Code and the real
-Codex against a model of their own, with no account, and `claude-handover` and `codex-handover` let one daemon go on with
-what such an agent did in the other: the variables are those of the TypeScript suites. The job `agents` of
-`rust-daemon.yml` plays these four.
+`ssh-hosts` and `plugin-hosts` sign in to an `sshd` of their own on this machine, so they need `/usr/sbin/sshd`
+(`openssh-server`; as root also the directory `/run/sshd`). A scenario lists such files as `programs`, and variables
+that name a program as `needs`: it is not played where one is missing. `claude-code` and `codex-code` run the real
+Claude Code and the real Codex against a model of their own, with no account, and `claude-handover` and `codex-handover`
+let one daemon go on with what such an agent did in the other: the variables are those of the TypeScript suites. The job
+`agents` of `rust-daemon.yml` plays these four.
 
 Install `bubblewrap` and `socat` too. The end of a hook's program is verified in a sandbox, and without one no gate
 passes and no delivery is tried again: `runs-hooked` is not played then, and the other scenarios with hooks compare

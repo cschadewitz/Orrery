@@ -25,7 +25,7 @@ use pretty_assertions::assert_eq;
 use crate::sessions::{Sessions, assert_completed, end_turn, session};
 use crate::support::{Engine, starting, workflow};
 
-/// A host that counts what is started on it.
+/// A host that counts what is started on it. Like one that a plugin puts around another, it is none of Orrery's own.
 struct Watched {
     host: Rc<dyn AgentHost>,
     calls: Rc<Cell<usize>>,
@@ -296,11 +296,29 @@ fn preserves_existing_mixed_host_behavior_when_root_isolation_is_disabled() {
 #[cfg(target_os = "linux")]
 #[test]
 fn rejects_a_host_replaced_by_ssh_even_with_the_same_id_before_returning_a_pooled_session() {
+    rejects_a_host_replaced_by(|| {
+        let spec = json!({ "id": "local", "type": "ssh", "host": "unused.invalid" });
+        create_host(HostSpec::parse(&spec).unwrap())
+    });
+}
+
+/// TypeScript asks `host instanceof LocalHost`, which such a host is not, whatever its spec says.
+#[cfg(target_os = "linux")]
+#[test]
+fn rejects_a_host_replaced_by_one_that_only_says_that_it_is_this_machine() {
+    rejects_a_host_replaced_by(|| {
+        let host = create_host(HostSpec::parse(&json!({ "id": "local", "type": "local" })).unwrap());
+        let calls = Rc::default();
+        Rc::new(Watched { host, calls })
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn rejects_a_host_replaced_by(other: fn() -> Rc<dyn AgentHost>) {
     local(async {
-        let replace: BeforeTurn = Rc::new(|agents, turn| {
+        let replace: BeforeTurn = Rc::new(move |agents, turn| {
             if turn == 1 {
-                let spec = json!({ "id": "local", "type": "ssh", "host": "unused.invalid" });
-                agents.add_host(create_host(HostSpec::parse(&spec).unwrap())).unwrap();
+                agents.add_host(other()).unwrap();
             }
         });
         let fixture = Fixture::with("local", false, true, replace);

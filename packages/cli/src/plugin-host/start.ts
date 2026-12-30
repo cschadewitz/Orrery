@@ -8,7 +8,6 @@ import {
   WorkflowRegistry,
   type AgentSpec,
   type CapabilitiesConfig,
-  type HostSpec,
   type NodeDef,
   type OrreryConfig,
   type PromptTemplate,
@@ -32,7 +31,7 @@ import { loadPluginRuntime } from "../plugin-loading.js";
 import type { InstalledPluginRelease } from "../plugin-release.js";
 import { changesOf, hostChanged, refuseFromNow } from "./changes.js";
 import { Steps, type StepView } from "./context.js";
-import { serveHosts } from "./hosts.js";
+import { describeHost, serveHosts, type RegisteredHost } from "./hosts.js";
 import { LifecycleHost, type RegisteredLifecycle } from "./lifecycle.js";
 import { planClient } from "./plan.js";
 import { daemonLogger, notSupported, type DaemonLink, type ServedCall } from "./rpc.js";
@@ -61,7 +60,7 @@ interface Registered {
   templates: PromptTemplate[];
   workflows: WorkflowDefinition[];
   agents: {
-    hosts: { id: string; spec: HostSpec; execStatus: boolean; deliversSecrets: boolean }[];
+    hosts: RegisteredHost[];
     agents: AgentSpec[];
     roles: Record<string, string>;
     capabilities?: { catalog: CapabilitiesConfig; baseDir: string | undefined };
@@ -194,12 +193,7 @@ async function start(link: DaemonLink, params: StartParams): Promise<Registered>
     templates: changedTemplates(),
     workflows: changedWorkflows(),
     agents: {
-      hosts: changedHosts().map((host) => ({
-        id: host.id,
-        spec: host.spec,
-        execStatus: typeof host.execStatus === "function",
-        deliversSecrets: host.deliversSecrets === true,
-      })),
+      hosts: changedHosts().map(describeHost),
       agents: changedAgents(),
       roles: Object.fromEntries(Object.entries(agents.listRoles()).filter(([role, id]) => roles[role] !== id)),
       ...(JSON.stringify(agents.capabilities()) === capabilities ? {} : { capabilities: agents.capabilities() }),

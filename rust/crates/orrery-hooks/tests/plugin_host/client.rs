@@ -16,6 +16,7 @@ fn program(mode: &str) -> PluginHostProgram {
     PluginHostProgram {
         node: std::env::var("ORRERY_ORACLE_NODE").unwrap_or_else(|_| "node".to_owned()),
         args: vec![peer.to_owned(), mode.to_owned()],
+        ..PluginHostProgram::default()
     }
 }
 
@@ -354,7 +355,7 @@ fn a_host_that_does_not_come_up_is_refused() {
         assert!(error.message().contains("another version"), "{error}");
         let nowhere = PluginHostProgram {
             node: "/no/such/node".to_owned(),
-            args: Vec::new(),
+            ..PluginHostProgram::default()
         };
         let error = PluginHost::start(&nowhere, silent_logger()).await.unwrap_err();
         assert!(

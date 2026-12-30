@@ -119,6 +119,12 @@ pub trait AgentHost {
         false
     }
 
+    /// Whether this is Orrery's own host for this machine (`host instanceof LocalHost`), or a layer
+    /// over one. The spec does not say it: a host that a plugin made can have a `local` one too.
+    fn is_local_host(&self) -> bool {
+        false
+    }
+
     /// How this host's `ssh` is run, when it is one of Orrery's own SSH hosts
     /// (`host instanceof SshHost`), or a layer over one.
     fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
@@ -344,6 +350,9 @@ impl<T: HostLayer> AgentHost for T {
     }
     fn delivers_secrets(&self) -> bool {
         self.inner().delivers_secrets()
+    }
+    fn is_local_host(&self) -> bool {
+        self.inner().is_local_host()
     }
     fn ssh_transport(&self) -> Option<Rc<dyn SshTransport>> {
         self.inner().ssh_transport()

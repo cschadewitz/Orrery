@@ -98,6 +98,36 @@ pub struct RegisteredHost {
     pub spec: HostSpec,
     pub exec_status: bool,
     pub delivers_secrets: bool,
+    /// Orrery's own class, if it is of one.
+    pub own: Option<OwnHost>,
+    /// That the host reads and writes bound to a file's identity.
+    pub bound: Option<BoundBy>,
+    /// That it checks on the remote host itself what a path reaches.
+    pub remote_owned: Option<RegisteredRemoteOwned>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnHost {
+    /// `LocalHost`.
+    Local,
+    /// `SshHost`.
+    Ssh,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BoundBy {
+    /// Orrery's own functions, untouched.
+    Orrery,
+    /// What a plugin made of them, or its own.
+    Plugin,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct RegisteredRemoteOwned {
+    /// With all three methods that keep to a file's identity.
+    pub bound: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

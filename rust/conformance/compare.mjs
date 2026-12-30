@@ -72,6 +72,7 @@ const MINUTES = {
   "workflow-steps": 2,
   "dashboard-commands": 1.5,
   "dashboard-lan": 1.5,
+  "plugin-hosts": 1.5,
   "evals-cuts": 2,
   "evals-random": 1.5,
   "evals-worktrees": 1.5,

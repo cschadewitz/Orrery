@@ -178,6 +178,10 @@ impl AgentHost for LocalHost {
         true
     }
 
+    fn is_local_host(&self) -> bool {
+        true
+    }
+
     async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
         // Secrets (#336) are read here, immediately before the spawn, and only reach the child
         // through the variables its references name: every variable a secret on this host is read

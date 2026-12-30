@@ -22,6 +22,8 @@ pub struct CliHost {
     /// Where the CLI's own files are: the repository, or the directory of the one-file bundle.
     pub assets: String,
     pub version: String,
+    /// The addon for new files that the plugin host loads, from `ORRERY_OWNED_FS_ADDON`, which the desktop app sets.
+    pub owned_fs_addon: Option<String>,
 }
 
 fn invalid_host() -> OrreryError {
@@ -47,6 +49,7 @@ impl CliHost {
                 plugin_host: text("pluginHost")?,
                 assets: text("assets")?,
                 version: text("version")?,
+                owned_fs_addon: None,
             })
         };
         read().ok_or_else(invalid_host)
@@ -58,6 +61,7 @@ impl CliHost {
         PluginHostProgram {
             node: self.node.clone(),
             args,
+            owned_fs_addon: self.owned_fs_addon.clone(),
         }
     }
 }
@@ -143,10 +147,9 @@ impl Launch {
     }
 
     fn read(mut take: impl FnMut(&str) -> Option<String>, stdin: impl BufRead) -> Result<Launch> {
-        // The addon is a Node library. What it does is built into this program.
-        take("ORRERY_OWNED_FS_ADDON");
         let session_token = SessionTokenSource::take(&mut take);
         let mut take = |name| take(name).filter(|value| !value.is_empty());
+        let owned_fs_addon = take("ORRERY_OWNED_FS_ADDON");
         let host = take("ORRERY_DAEMON_HOST");
         let launch = Launch {
             host: None,
@@ -166,7 +169,10 @@ impl Launch {
         let host = orrery_js::json::parse(&host).map_err(|_| invalid_host())?;
         Ok(Launch {
             ends_with: (host.get("endsWith").and_then(Json::as_i64)).and_then(|process| process.try_into().ok()),
-            host: Some(CliHost::read(&host)?),
+            host: Some(CliHost {
+                owned_fs_addon,
+                ..CliHost::read(&host)?
+            }),
             installed_plugin_release: InstalledPluginRelease::read(&host, stdin)?,
             ..launch
         })
@@ -260,6 +266,7 @@ mod tests {
             (program.node.as_str(), program.args),
             ("/n", ["--import", "tsx", "/p"].map(str::to_owned).to_vec())
         );
+        assert_eq!(program.owned_fs_addon.as_deref(), Some("/addon.node"));
     }
 
     fn host(installed: &str) -> String {

@@ -15,7 +15,7 @@ const bytes = (stream, data) => {
 
 const [mode, own] = process.argv.slice(2);
 if (mode === "silent") process.exit(3);
-say({ op: "ready", protocol: mode === "newer" ? 3 : 2 });
+say({ op: "ready", protocol: mode === "newer" ? 4 : 3 });
 
 const cancelled = [];
 const answers = new Map();

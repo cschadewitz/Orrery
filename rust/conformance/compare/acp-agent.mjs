@@ -3,8 +3,8 @@
  * without the SDK, so that it can also say what the SDK would not send. Every message it gets is kept in
  * the file its second argument names: what Orrery sent is then compared like any other file.
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const [, , does, log] = process.argv;
@@ -23,14 +23,18 @@ if (does === "ends") process.exit(0);
 const waiting = new Map();
 let asked = 0;
 /** Send a request and resolve with its answer, `{ result }` or `{ error }`. */
-async function ask(method, params) {
-  await settle();
+async function request(method, params) {
   const id = `agent-${++asked}`;
   const answer = new Promise((resolve) => waiting.set(id, resolve));
   await send({ id, method, params });
   const { result, error } = await answer;
-  await settle();
   return result === undefined ? { error } : { result };
+}
+async function ask(method, params) {
+  await settle();
+  const answer = await request(method, params);
+  await settle();
+  return answer;
 }
 
 const sessionId = `session-of-${does}`;
@@ -330,6 +334,30 @@ const TURNS = {
     await put(at("lines.txt/under-a-file"), "?");
     await put(cwd, "?");
     await tell("fs/write_text_file", { sessionId, path: at("written.txt") });
+    return { result: { stopReason: "end_turn" } };
+  },
+  /** Files of the workspace, and links that lead out of it, to the folder that its environment names. */
+  async "follows-links"() {
+    const at = (...names) => join(cwd, "links", basename(log, ".jsonl"), ...names);
+    const outside = process.env.OUTSIDE;
+    mkdirSync(at("folder"), { recursive: true });
+    writeFileSync(at("plain.txt"), "inside\n");
+    symlinkSync(at("plain.txt"), at("within.txt"), "file");
+    symlinkSync(join(outside, "secret.txt"), at("out.txt"), "file");
+    symlinkSync(join(outside, "new.txt"), at("new.txt"), "file");
+    symlinkSync(outside, at("out"), "dir");
+    const answers = [];
+    const read = async (name) =>
+      answers.push(["read", name, await request("fs/read_text_file", { sessionId, path: at(name) })]);
+    const put = async (name) => {
+      const content = `by ${basename(log)}\n`;
+      answers.push(["write", name, await request("fs/write_text_file", { sessionId, path: at(name), content })]);
+    };
+    const there = ["plain.txt", "within.txt", "out.txt", "new.txt"];
+    for (const name of [...there, "out/secret.txt", "none.txt", "folder"]) await read(name);
+    for (const name of [...there, "out/made.txt", "fresh.txt", "made/deep/file.txt"]) await put(name);
+    for (const name of ["plain.txt", "fresh.txt"]) await read(name);
+    for (const answer of answers) await say(`${JSON.stringify(answer)}\n`);
     return { result: { stopReason: "end_turn" } };
   },
   /** Forms that Orrery puts to a person only if it can show them. */
