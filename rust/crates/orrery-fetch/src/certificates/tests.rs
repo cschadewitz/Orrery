@@ -117,6 +117,80 @@ fn it_may_give_its_name_the_old_way() {
     assert!(!common("server.test", &["other.test"]));
 }
 
+/// Each as `tls.checkServerIdentity` of Node 24 answers it.
+#[test]
+fn its_name_may_have_one_star_in_the_first_part() {
+    const HOSTS: [&str; 9] = [
+        "server.test",
+        "a.example.test",
+        "ab.example.test",
+        "axb.example.test",
+        "b.example.test",
+        "example.test",
+        "a.b.example.test",
+        "xn--a.example.test",
+        "a.test",
+    ];
+    for (name, hosts) in [
+        (
+            "*.example.test",
+            &[
+                "a.example.test",
+                "ab.example.test",
+                "axb.example.test",
+                "b.example.test",
+                "xn--a.example.test",
+            ][..],
+        ),
+        (
+            "a*.Example.test",
+            &["a.example.test", "ab.example.test", "axb.example.test"],
+        ),
+        (
+            "*b.example.test",
+            &["ab.example.test", "axb.example.test", "b.example.test"],
+        ),
+        ("a*b.example.test", &["ab.example.test", "axb.example.test"]),
+        ("*.b.example.test", &["a.b.example.test"]),
+        ("a.example.test.", &["a.example.test"]),
+        ("*.test", &[]),
+        ("*", &[]),
+        ("a.*.test", &[]),
+        ("*.*.example.test", &[]),
+        ("**.example.test", &[]),
+        ("*..example.test", &[]),
+        ("xn--*.example.test", &[]),
+        (".example.test", &[]),
+        (" *.example.test", &[]),
+        ("*.\u{e4}xample.test", &[]),
+    ] {
+        let covered: Vec<_> = HOSTS.into_iter().filter(|host| covers(name, host)).collect();
+        assert_eq!(covered, hosts, "{name:?}");
+    }
+}
+
+#[test]
+fn a_star_in_the_common_name_is_for_one_part_and_for_the_named_certificate_alone() {
+    let common = |alternatives: &[&str]| {
+        let alternatives: Vec<_> = alternatives.iter().map(|&name| name.to_owned()).collect();
+        alone(|params| {
+            params.subject_alt_names = CertificateParams::new(alternatives).unwrap().subject_alt_names;
+            params.distinguished_name = DistinguishedName::new();
+            params.distinguished_name.push(DnType::CommonName, "*.example.test");
+        })
+    };
+    let certificate = common(&[]);
+    let named = || vec![certificate.clone()];
+    assert!(accepts(named(), &certificate, "a.example.test", NOW));
+    for name in ["example.test", "a.b.example.test", "a.other.test", "127.0.0.1"] {
+        assert!(!accepts(named(), &certificate, name, NOW), "{name}");
+    }
+    // The same name in a certificate that nobody named.
+    assert!(!accepts(named(), &common(&[]), "a.example.test", NOW));
+    let elsewhere = common(&["server.test"]);
+    assert!(!accepts(vec![elsewhere.clone()], &elsewhere, "a.example.test", NOW));
+}
+
 #[test]
 fn it_must_have_signed_itself() {
     let authority = CertifiedIssuer::self_signed(CertificateParams::default(), KeyPair::generate().unwrap()).unwrap();
@@ -125,4 +199,25 @@ fn it_must_have_signed_itself() {
     let signed = params.signed_by(&KeyPair::generate().unwrap(), &authority).unwrap();
     // Node wants the one who signed it.
     assert!(!accepts(vec![signed.der().clone()], signed.der(), "server.test", NOW));
+}
+
+/// Not as Node, on purpose: rust/DIFFERENCES.md.
+#[test]
+fn what_an_authority_signed_names_its_server_among_the_alternatives() {
+    let authority = CertifiedIssuer::self_signed(
+        {
+            let mut params = CertificateParams::default();
+            params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+            params
+        },
+        KeyPair::generate().unwrap(),
+    )
+    .unwrap();
+    for (alternatives, valid) in [(vec!["server.test".to_owned()], true), (vec![], false)] {
+        let mut params = CertificateParams::new(alternatives).unwrap();
+        params.distinguished_name.push(DnType::CommonName, "server.test");
+        let signed = params.signed_by(&KeyPair::generate().unwrap(), &authority).unwrap();
+        let trusted = vec![authority.as_ref().der().clone()];
+        assert_eq!(accepts(trusted, signed.der(), "server.test", NOW), valid);
+    }
 }

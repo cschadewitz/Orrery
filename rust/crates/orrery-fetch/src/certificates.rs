@@ -126,21 +126,48 @@ fn serves(certificate: &X509Certificate<'_>) -> Option<bool> {
 
 /// Whether it names that server. One without any DNS name may do so by its common name, as few still do.
 fn is_for(der: &CertificateDer<'_>, certificate: &X509Certificate<'_>, name: &ServerName<'_>) -> Option<bool> {
-    let parsed = ParsedCertificate::try_from(der).ok()?;
-    if rustls::client::verify_server_name(&parsed, name).is_ok() {
-        return Some(true);
-    }
-    let ServerName::DnsName(name) = name else {
-        return Some(false);
+    let ServerName::DnsName(host) = name else {
+        let parsed = ParsedCertificate::try_from(der).ok()?;
+        return Some(rustls::client::verify_server_name(&parsed, name).is_ok());
     };
-    let others = certificate.subject_alternative_name().ok()?;
-    let mut others = others.iter().flat_map(|names| &names.value.general_names);
-    let mut common = certificate.subject().iter_common_name();
-    let wanted = name.as_ref().trim_end_matches('.');
-    Some(
-        !others.any(|name| matches!(name, GeneralName::DNSName(_)))
-            && common.any(|common| common.as_str().is_ok_and(|common| common.eq_ignore_ascii_case(wanted))),
-    )
+    let alternatives = certificate.subject_alternative_name().ok()?;
+    let alternatives = alternatives.iter().flat_map(|names| &names.value.general_names);
+    let mut names: Vec<_> = alternatives
+        .filter_map(|name| match name {
+            GeneralName::DNSName(name) => Some(*name),
+            _ => None,
+        })
+        .collect();
+    if names.is_empty() {
+        let common = certificate.subject().iter_common_name();
+        names.extend(common.filter_map(|name| name.as_str().ok()));
+    }
+    Some(names.into_iter().any(|name| covers(name, host.as_ref())))
+}
+
+/// Whether the name in a certificate, which may have one `*` in its first part, is `host`'s: `check` in Node's
+/// `lib/tls.js`.
+fn covers(name: &str, host: &str) -> bool {
+    let parts = |name: &str| -> Vec<String> {
+        let name = name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase();
+        name.split('.').map(str::to_owned).collect()
+    };
+    let (name, host) = (parts(name), parts(host));
+    let plain = |part: &String| !part.is_empty() && part.bytes().all(|byte| (0x21..0x80).contains(&byte));
+    if name.len() != host.len() || !name.iter().all(plain) || name[1..] != host[1..] {
+        return false;
+    }
+    // What stands for letters beyond ASCII is taken as it is written.
+    match name[0].split_once('*') {
+        Some((before, after)) if !name[0].contains("xn--") => {
+            !after.contains('*')
+                && name.len() > 2
+                && before.len() + after.len() <= host[0].len()
+                && host[0].starts_with(before)
+                && host[0].ends_with(after)
+        }
+        _ => name[0] == host[0],
+    }
 }
 
 #[cfg(test)]

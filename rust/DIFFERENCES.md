@@ -99,6 +99,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - `fetch` asks for `gzip` and `deflate`, never for `br` or `zstd`.
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` is not read. `NODE_EXTRA_CA_CERTS` is, and a server that signs its own
   certificate is trusted when that very certificate is named there.
+- A certificate that an authority signed has to name its server among its alternative names, as browsers want it.
+  Node takes the common name where there is none. For a certificate that signs itself and is named as trusted,
+  both do.
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
 - A request to APNs says its `content-length`. Node's HTTP/2 leaves it out.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
