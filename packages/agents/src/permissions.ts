@@ -66,6 +66,7 @@ import {
   isJudgedPermissionRule,
   isSidecarJudgedRule,
   isWildcardPermissionRule,
+  permissionMatchNarrowsByPath,
   OrreryError,
   PERMISSION_POLICY_FILENAME,
   LEGACY_PERMISSION_POLICY_FILENAME,
@@ -293,16 +294,26 @@ export interface PermissionRuleRecord {
  * not the agent sent the command apart from its title (`unverifiedExecuteAllowed`, #702
  * review). Every other kind of rule matches the call as a whole, as before, and a policy with
  * no `command` rule decides exactly as it did.
+ *
+ * A call that names several files is decided once for each when any rule names a path, and the
+ * strictest answer stands. A grant for one file so covers that file's part of the call only: an
+ * "always" on moving `a.md` to `b.md` does not carry `b.md` anywhere else. The exact call is
+ * still allowed, each of its files by its own rule. No call is decided more loosely this way:
+ * the first rule any of its files meets is still the first rule that file meets.
  */
 function decideByRules(policy: PermissionPolicy, call: PolicyCall, ctx?: PermissionEvalContext): PermissionExplanation {
-  const { kind, commandLike, claimed, claimedTitle, matches } = callFacts(call, ctx);
+  const { kind, commandLike, claimed, claimedTitle, matches, filesToDecide, anyOutside } = callFacts(call, ctx);
+  const origins = policy.origins?.length === policy.rules.length ? policy.origins : undefined;
+  // The file this pass decides for, by its place in the call; undefined decides the call whole.
+  let file: number | undefined;
   // Which form of the title this pass matches title rules by: the call's own, the claimed
   // `server: tool` (#1021), or another route's form of it (#1119 review). Only the first can allow.
   let byClaim = false;
   let form: string | undefined;
   // A pass that only looks for a deny (#1119 review): see the end.
   let denyOnly = false;
-  const matchesCall = (m: PermissionRule["match"], decision: PermissionDecision) => matches(m, decision, byClaim, form);
+  const matchesCall = (m: PermissionRule["match"], decision: PermissionDecision) =>
+    matches(m, decision, byClaim, form, file);
   // Once commands are restricted by their words, no allow decides an `execute`, an
   // unclassified call or one whose input carries a command (#702 review): skipping them lets a restriction later in the list still
   // be reached, and nothing approves a call whose command Orrery cannot vouch for.
@@ -318,6 +329,15 @@ function decideByRules(policy: PermissionPolicy, call: PolicyCall, ctx?: Permiss
       if (denyOnly && rule.decision !== "deny") continue;
       if (form !== undefined && (rule.decision === "allow" || m.titlePattern === undefined)) continue;
       if (!matchesCall(m, rule.decision)) continue;
+      // The title is the agent's own words, so a saved allow that names only a title cannot vouch
+      // for a file outside the workspace. Orrery saves such a rule only for a call that names none.
+      if (
+        anyOutside &&
+        rule.decision === "allow" &&
+        origins?.[ruleIndex]?.layer === "sidecar" &&
+        !permissionMatchNarrowsByPath(m)
+      )
+        continue;
       if (m.command !== undefined) {
         // A command is only ever an `execute`'s, and a part that is not there matches no rule.
         // A command rule never allows (`COMMAND_ALLOW_REFUSED`): the loaders refuse or ignore
@@ -335,7 +355,18 @@ function decideByRules(policy: PermissionPolicy, call: PolicyCall, ctx?: Permiss
     if (claimed && policy.default === "allow") return { decision: "ask", basis: "unverified-identity" };
     return { decision: policy.default, basis: "default" };
   };
-  const evaluate = (): PermissionExplanation => (restricted ? decideParts() : decide(undefined));
+  const files = filesToDecide(policy.rules);
+  const evaluateOnce = (): PermissionExplanation => (restricted ? decideParts() : decide(undefined));
+  const evaluate = (): PermissionExplanation => {
+    if (files.length === 0) return evaluateOnce();
+    let strictest: PermissionExplanation | undefined;
+    for (file of files) {
+      const found = evaluateOnce();
+      if (strictest === undefined || citedAhead(found, strictest)) strictest = found;
+    }
+    file = undefined;
+    return strictest!;
+  };
   // A policy with command rules: decide each part, take the strictest, and never allow. An
   // allow from an older rule, a kindless rule or the fallthrough is unverified (#702 review).
   const decideParts = (): PermissionExplanation => {
@@ -407,9 +438,25 @@ export function callFacts(
   claimedTitle: string | undefined;
   /**
    * Whether a rule's `match` holds, its title tested against the agent's title or, with
-   * `byClaim`, against the claimed `server: tool` (which no allow is ever matched by).
+   * `byClaim`, against the claimed `server: tool` (which no allow is ever matched by). A path in
+   * the match is compared with the call's file at `file`. Without one, an allow must hold for
+   * every file the call names, and a deny or an ask for any of them.
    */
-  matches: (m: PermissionRule["match"], decision: PermissionDecision, byClaim?: boolean, form?: string) => boolean;
+  matches: (
+    m: PermissionRule["match"],
+    decision: PermissionDecision,
+    byClaim?: boolean,
+    form?: string,
+    file?: number,
+  ) => boolean;
+  /**
+   * The files, by their place in the call, that `rules` must be decided for one at a time: one
+   * for each set of files the same path rules hold for, so that a call naming thousands takes no
+   * longer than its rules can tell apart. Empty when the call can be decided whole.
+   */
+  filesToDecide: (rules: readonly PermissionRule[]) => number[];
+  /** Whether any file the call names is outside the workspace, or cannot be told to be inside. */
+  anyOutside: boolean;
   /** Other forms of the call's title (`PolicyCall.titleForms`): each can restrict, never allow. */
   titleForms: readonly string[];
 } {
@@ -433,7 +480,7 @@ export function callFacts(
   const commandLike = kind === "other" || (rawCommand !== undefined && rawCommand !== null && rawCommand !== "");
   const cwd = ctx?.workspaceCwd;
   const locations = call.locations;
-  const paths = locations.flatMap((p) => permissionPathForms(p, cwd));
+  const paths = locations.map((p) => permissionPathForms(p, cwd));
   // Both are false for a call with no locations, so `scope` never matches one (#140).
   const allInside = locations.length > 0 && locations.every((p) => workspaceRelativePath(p, cwd) !== undefined);
   const anyOutside = locations.some((p) => workspaceRelativePath(p, cwd) === undefined);
@@ -462,30 +509,84 @@ export function callFacts(
     }
     return decision !== "allow" && claimedTitle !== undefined && test(claimedTitle);
   };
+  // A rule's paths in the forms a call's are compared in, worked out once per rule.
+  const wantedForms = new Map<PermissionRule["match"], { exact?: string[]; prefixes?: string[] }>();
+  const wantedBy = (m: PermissionRule["match"]) => {
+    let wanted = wantedForms.get(m);
+    if (wanted === undefined) {
+      const prefixes = m.pathPrefix ? permissionPathForms(m.pathPrefix, cwd).filter((p) => p !== "") : [];
+      wanted = {
+        ...(m.path === undefined ? {} : { exact: permissionPathForms(m.path, cwd) }),
+        ...(prefixes.length === 0 ? {} : { prefixes }),
+      };
+      wantedForms.set(m, wanted);
+    }
+    return wanted;
+  };
+  const isExact = (exact: readonly string[], forms: readonly string[]) => exact.some((w) => forms.includes(w));
+  const isUnder = (prefixes: readonly string[], forms: readonly string[]) =>
+    forms.some((p) => prefixes.some((prefix) => p.startsWith(prefix)));
+  const filesToDecide = (rules: readonly PermissionRule[]): number[] => {
+    if (paths.length < 2) return [];
+    const wanted = rules.map((rule) => wantedBy(rule.match)).filter((w) => w.exact || w.prefixes);
+    if (wanted.length === 0) return [];
+    const seen = new Set<string>();
+    const files: number[] = [];
+    for (const [index, forms] of paths.entries()) {
+      let held = "";
+      for (const [at, { exact, prefixes }] of wanted.entries()) {
+        if (exact && isExact(exact, forms)) held += `${at}=`;
+        if (prefixes && isUnder(prefixes, forms)) held += `${at}/`;
+      }
+      if (seen.has(held)) continue;
+      seen.add(held);
+      files.push(index);
+    }
+    return files;
+  };
   const matchesCall = (
     m: PermissionRule["match"],
     decision: PermissionDecision,
     byClaim = false,
     form?: string,
+    file?: number,
   ): boolean => {
+    const named = (holds: (forms: readonly string[]) => boolean): boolean => {
+      if (file !== undefined) return holds(paths[file]!);
+      return decision === "allow" ? paths.length > 0 && paths.every(holds) : paths.some(holds);
+    };
     // A command rule also reaches a command-like call of another kind, so its restriction is
     // not dodged by leaving the kind out or giving a wrong one.
     if (m.kind && m.kind !== kind && !(m.command !== undefined && commandLike)) return false;
     if (m.scope === "workspace" && !allInside) return false;
     if (m.scope === "outside-workspace" && !anyOutside) return false;
     if (m.titlePattern && !titleMatches(m.titlePattern, decision, byClaim, form)) return false;
-    if (m.path !== undefined) {
-      const wanted = permissionPathForms(m.path, cwd);
-      if (!wanted.some((w) => paths.includes(w))) return false;
-    }
-    if (m.pathPrefix) {
-      const prefixes = permissionPathForms(m.pathPrefix, cwd).filter((p) => p !== "");
-      if (prefixes.length > 0 && !paths.some((p) => prefixes.some((prefix) => p.startsWith(prefix)))) return false;
-    }
+    const { exact, prefixes } = wantedBy(m);
+    if (exact && !named((forms) => isExact(exact, forms))) return false;
+    if (prefixes && !named((forms) => isUnder(prefixes, forms))) return false;
     return true;
   };
   const claimed = claim !== undefined || call.approximate === true;
-  return { kind, commandLike, claimed, claimedTitle, matches: matchesCall, titleForms: call.titleForms ?? [] };
+  return {
+    kind,
+    commandLike,
+    claimed,
+    claimedTitle,
+    matches: matchesCall,
+    filesToDecide,
+    anyOutside,
+    titleForms: call.titleForms ?? [],
+  };
+}
+
+/** Whether `a` is the answer to give over `b`: the stricter, then one a rule gave, then the earlier rule's. */
+function citedAhead(a: PermissionExplanation, b: PermissionExplanation): boolean {
+  const stricter = strictness(a.decision) - strictness(b.decision);
+  if (stricter !== 0) return stricter > 0;
+  return (
+    (a.basis === "rule" ? (a.ruleIndex ?? Infinity) : Infinity) <
+    (b.basis === "rule" ? (b.ruleIndex ?? Infinity) : Infinity)
+  );
 }
 
 function strictness(decision: PermissionDecision): number {

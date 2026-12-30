@@ -67,6 +67,7 @@ export type { PermissionPolicyFile, RecordedPermissionRule } from "@orrery/core/
  * saving. Re-exported so a renderer reads the same list the daemon enforces.
  */
 export { experimentalWarningsTurnedOn, featureWarning } from "@orrery/core/schemas";
+export { isWildcardPermissionRule } from "@orrery/core/schemas";
 export type { FeatureFlag } from "@orrery/core/schemas";
 
 /**
