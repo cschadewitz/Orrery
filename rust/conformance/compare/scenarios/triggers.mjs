@@ -380,9 +380,21 @@ async function watched(session, tokens, runId) {
   await owner.request(4, "subscribe", { methods: ["triggers.nothing"] });
   await owner.request(5, "subscribe", { methods, since: 0 });
   owner.drain("the owner subscribes to what there is not");
+  // Features that a person saves for the next start: the look at the profile reads that file (#2626).
+  const config = join(session.workspace, "orrery.config.yaml");
+  const text = readFileSync(config, "utf8");
+  const features = async (step) => {
+    const { methods } = await daemon.must("hello", HELLO, { quiet: true });
+    const { agents, ...more } = await daemon.must("agents.list", {}, { quiet: true });
+    session.record(`the features ${step}`, { methods, agents: agents.length, more: Object.keys(more).sort() });
+  };
+  await features("before another configuration is saved");
+  writeFileSync(config, `${text}\nexperimental: { hooks: true, tailnet-hosts: true, agent-ui: true }\n`);
   // Enabled with work that is due under another profile: the next sweep suspends it again, and says so.
   await session.cli(["triggers", "enable", "fb-suspended"]);
   await owner.wait((message) => message.params?.bindingId === "fb-suspended", 45_000);
+  await features("after the look at the profile");
+  writeFileSync(config, text);
   // Time for a message that nobody should get.
   await new Promise((resolve) => setTimeout(resolve, 300));
   for (const [name, socket] of watching) {

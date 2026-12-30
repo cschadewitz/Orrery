@@ -30,13 +30,13 @@ use orrery_server::{
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
-use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileConfigReader};
+use orrery_triggers::feedback_profile::FeedbackProfileConfigReader;
 use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
 use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
-use crate::config_file::{LoadedConfig, load_config};
+use crate::config_file::{LoadedConfig, load_config, read_config};
 use crate::continuation_recovery::{ContinuationRecovery, explicit_recovery};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::evals::evals_source;
@@ -372,7 +372,7 @@ async fn serve_app(
                 workspace_id: &identity.workspace_id,
                 admissions: admission_retries,
                 reads: trigger_reads,
-                configuration: configuration(context, update),
+                configuration: configuration(context),
             };
             triggers::start(app, parts).await?
         }
@@ -467,19 +467,11 @@ async fn serve_app(
 }
 
 /// Reads the configuration that `serve` was started on, as it is now.
-fn configuration(context: &Context, update: &Rc<UpdateBootstrap>) -> FeedbackProfileConfigReader {
+fn configuration(context: &Context) -> FeedbackProfileConfigReader {
     let (cwd, file) = (context.cwd.clone(), config_path(context).map(str::to_owned));
-    let (update, version) = (update.clone(), context.launch.version().to_owned());
     Rc::new(move || {
         let (cwd, file) = (cwd.clone(), file.clone());
-        let (update, version) = (update.clone(), version.clone());
-        Box::pin(async move {
-            let loaded = load_config(&cwd, file.as_deref(), &update, &version).await?;
-            Ok(FeedbackProfileConfig {
-                config: loaded.config,
-                config_dir: loaded.config_dir,
-            })
-        })
+        Box::pin(async move { read_config(&cwd, file.as_deref()).await })
     })
 }
 

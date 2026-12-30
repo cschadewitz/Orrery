@@ -12,6 +12,7 @@ use orrery_protocol::first_run_fence::{first_run_layout, holds_first_run_ownersh
 use orrery_schema::{Parse as _, Segment, ZodError};
 use orrery_store_format::store_dir_migration::{AdoptLegacyStoreDirOptions, adopt_legacy_store_dir};
 use orrery_sys::fs;
+use orrery_triggers::feedback_profile::FeedbackProfileConfig;
 
 use crate::typed_workspace::assert_no_unowned_typed_workspace;
 use crate::update_bootstrap::UpdateBootstrap;
@@ -68,9 +69,8 @@ pub async fn load_config(
     };
     adopt_store_dir(&mut loaded, update, app_version).await?;
     update.enter(&loaded.config_dir, &loaded.store_dir()).await?;
-    // The daemon runs with the experimental features its workspace turned on (#1225): `experimental:`
-    // waits for a restart. It keeps them when the file is gone for a moment, as during a checkout: a
-    // running daemon reads its configuration again to check a trigger's profile.
+    // The daemon runs with the experimental features its workspace turned on (#1225). A change of
+    // `experimental:` waits for its next start: what a running daemon reads again is `read_config`'s.
     if loaded.config_file.is_some() {
         set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
     }
@@ -176,6 +176,28 @@ pub fn parse_config_file(file: &str, text: &str) -> Result<Json> {
     } else {
         orrery_yaml::parse(text)
     }
+}
+
+/// The configuration as its file reads now, and nothing more: `readConfig` in
+/// packages/cli/src/feedback-profile.ts. A running daemon asks, and [`load_config`] also turns the file's
+/// `experimental:` features on or off for the whole process, moves an old store and enters its update
+/// window: all of that waits for the daemon's next start.
+pub async fn read_config(cwd: &str, config_path: Option<&str>) -> Result<FeedbackProfileConfig> {
+    let file = match config_path {
+        Some(file) => Some(file.to_owned()),
+        None => find_config(cwd).await?,
+    };
+    let Some(file) = file else {
+        return Ok(FeedbackProfileConfig {
+            config: parse_config(&json!({})).map_err(OrreryError::foreign)?,
+            config_dir: path::resolve(&[cwd]),
+        });
+    };
+    let raw = parse_config_file(&file, &fs::read_text(&file).await?)?;
+    Ok(FeedbackProfileConfig {
+        config: parse_config(&raw).map_err(OrreryError::foreign)?,
+        config_dir: path::dirname(&path::resolve(&[&file])).to_owned(),
+    })
 }
 
 /// Orrery's own files in a config directory, as every session refuses them to its agent (C4-01).

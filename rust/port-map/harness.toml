@@ -799,6 +799,24 @@ blob = "bda8bce1facba4ca2eb3a05f5423d5ca8844a2d0"
 note = "The command line stays TypeScript, and runs the trials itself; the daemon has no part in these cases."
 
 [[test]]
+ts = "packages/cli/test/evals-live-2477.test.ts"
+state = "not-needed"
+blob = "5f7753985b5625f96d7c63ddc974a12346cdecf8"
+note = "The command line plays the experiment in its own process; no daemon runs."
+
+[[test]]
+ts = "packages/cli/test/evals-live-receipt-2477.test.ts"
+state = "not-needed"
+blob = "c2f5c78e6d26f5e63c4f3784521811f02351b7d8"
+note = "The command line plays the experiment in its own process; no daemon runs."
+
+[[test]]
+ts = "packages/cli/test/evals-live-receipt.ts"
+state = "not-needed"
+blob = "3ea61bfa9cf51a099475b943634156a9021fa6a4"
+note = "The command line plays the experiment in its own process; no daemon runs."
+
+[[test]]
 ts = "packages/cli/test/feedback-acceptance-1852.test.ts"
 state = "ported"
 blob = "7ec48be70dfe61016bb06fed4f67736f1ab1ceab"
@@ -837,8 +855,8 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/world.rs", "rust/crates/orrery
 [[test]]
 ts = "packages/cli/test/feedback-profile-449.test.ts"
 state = "ported"
-blob = "ad4f100b4346d8b7b5f66e6dbe495d330c55e597"
-rust = ["rust/crates/orrery-triggers/src/feedback_profile/tests.rs"]
+blob = "2685d12a659ab3ed6ac62febf1eaaff72fe1d735"
+rust = ["rust/crates/orrery-triggers/src/feedback_profile/tests.rs", "rust/crates/orrery-daemon/tests/config_opt_ins.rs"]
 note = "`orrery triggers enroll --update` stays TypeScript"
 
 [[test]]
@@ -1233,7 +1251,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-guard-1856.test.ts"
 state = "not-needed"
-blob = "13eae66b4340d6ffd2c40cfbbf77fc064469f746"
+blob = "c72256a0173c4a11d08ed7a3e8221e3ab6683c01"
 note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
@@ -1646,4 +1664,3 @@ ts = "packages/testing/test/two-daemons.test.ts"
 state = "covered"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
 note = "Runs with the Rust daemon as it is (rust/conformance/ledger.toml)."
-

@@ -2,7 +2,7 @@
 //! `loadConfig` and those about `findConfig` that go on to load what was found.
 
 use orrery_base::{ErrorCode, json};
-use orrery_daemon::config_file::{find_config, parse_config};
+use orrery_daemon::config_file::{find_config, parse_config, read_config};
 use orrery_js::json::stringify;
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
@@ -95,3 +95,24 @@ fn opens_a_store_kept_under_its_name_from_before_the_rename_moved_to_the_current
     });
 }
 // rename-keep-end
+
+/// What a running daemon reads again (#2626). An old store under its name from before the rename stays where
+/// it is: only a start moves it.
+#[test]
+fn reads_the_configuration_again_without_moving_an_old_store() {
+    local(async {
+        let dir = TempWorkspace::with_config("version: 1\n");
+        dir.write(".orca/runs/run_old.jsonl", ""); // rename-keep: the store's name from before the rename
+        let names = || {
+            let entries = std::fs::read_dir(dir.path()).unwrap();
+            let mut names: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let read = read_config(&text(dir.path()), None).await.unwrap();
+        assert_eq!((read.config.store_dir.as_str(), names()), (".orrery", before.clone()));
+        load(dir.path(), None).await.unwrap();
+        assert_ne!(names(), before);
+    });
+}
