@@ -109,6 +109,15 @@ interface ViewCalls {
   "workflowDrafts.redo": { params: { workflowId: string; expectedRevision: number }; result: WorkflowDraftView };
 }
 
+/** An edit held back here: the daemon in front is not the one its draft was read from. */
+const NOT_SENT = {
+  ok: false as const,
+  error: {
+    code: "CONNECTION_STALE" as const,
+    message: "The daemon changed or restarted since this edit was made, so it was not sent.",
+  },
+};
+
 const describe = (error: ProtocolError): string => error.message || error.code;
 
 /** Open (or resume) the draft of `workflowId` and keep it current. */
@@ -190,11 +199,17 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
    * say which daemon it was asked of. `here` is false when another connection is in front by now,
    * or was when the call reached the main process: nothing in the answer is this window's to draw,
    * the findings are `checking`, and the draft is read again once the window is told of the move.
+   *
+   * `of` is the daemon an edit's draft was read from. An edit that waited in the queue is not
+   * sent when another one is in front by its turn: a copied store can have the same draft at the
+   * same revision. Without a grant the scope named is one main never accepts, so a grant that
+   * appears on the way does not make this call good for it.
    */
   const ask = useCallback(
     async <M extends keyof ViewCalls>(
       method: M,
       params: ViewCalls[M]["params"],
+      of?: Daemon,
     ): Promise<{ daemon: Daemon; result: BridgeResult<ViewCalls[M]["result"]>; here: boolean }> => {
       const sentUnder = freshness.current;
       const daemon = readDaemon();
@@ -206,12 +221,16 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
           expected?: string,
         ): Promise<BridgeResult<ViewCalls[M]["result"]>>;
       };
-      // Without a grant there is no connection to name, and the daemon refuses on its own.
-      const expected =
-        authority === undefined ? undefined : connectionScopeOf(daemon.epoch, authority, daemon.identity);
-      const result = await bridge.call(method, params, expected);
+      const result =
+        of && !sameDaemon(of, daemon)
+          ? NOT_SENT
+          : await bridge.call(method, params, connectionScopeOf(daemon.epoch, authority, daemon.identity));
       const refused = !result.ok && result.error.code === "CONNECTION_STALE";
-      const here = !refused && sameDaemon(daemon, readDaemon());
+      const now = window.orrery.connection.read().authority;
+      // No access is an answer about this daemon, and is said; a later grant reads again.
+      const denied = refused && result !== NOT_SENT && authority === undefined && now === undefined;
+      if (denied) unsent.current = true;
+      const here = (!refused || denied) && sameDaemon(daemon, readDaemon());
       if (!here && live.current && sentUnder === freshness.current) {
         invalidate();
         // An edit that was not sent is said: the re-read will not show it.
@@ -219,7 +238,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
           setMessage(describe(result.error));
         unsent.current = refused;
         // Told of the new grant already, so no push is coming to start the re-read.
-        if (refused && window.orrery.connection.read().authority !== authority) again.current();
+        if (refused && now !== authority) again.current();
       }
       return { daemon, result, here };
     },
@@ -381,7 +400,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const mutate = useCallback(
     (method: "workflowDrafts.undo" | "workflowDrafts.redo") =>
       enqueue(async (draft, sentUnder) => {
-        const answer = await ask(method, { workflowId, expectedRevision: draft.revision });
+        const answer = await ask(method, { workflowId, expectedRevision: draft.revision }, heldFrom.current?.daemon);
         if (!answer.here) return;
         const { daemon, result } = answer;
         if (result.ok) {
@@ -396,7 +415,11 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const apply = useCallback(
     async (ops: DraftOperation[]): Promise<boolean> =>
       (await enqueue(async (draft, sentUnder) => {
-        const answer = await ask("workflowDrafts.apply", { workflowId, expectedRevision: draft.revision, ops });
+        const answer = await ask(
+          "workflowDrafts.apply",
+          { workflowId, expectedRevision: draft.revision, ops },
+          heldFrom.current?.daemon,
+        );
         // Applied where it was sent, or not sent at all; either way not this window's to show.
         if (!answer.here) return answer.result.ok;
         const { daemon, result } = answer;

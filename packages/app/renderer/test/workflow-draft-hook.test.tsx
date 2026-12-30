@@ -459,6 +459,77 @@ describe("useWorkflowDraft", () => {
         },
       );
 
+      it.each([
+        ["another daemon", COPY],
+        ["a new instance at the same address", { identity: COPY.identity }],
+      ])("does not send a queued edit, undo or redo to %s", async (_which, moved) => {
+        let answer!: (value: Answer) => void;
+        const answers: Record<string, () => Answer | Promise<Answer>> = {
+          "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
+          "workflowDrafts.review": () => new Promise<Answer>((resolve) => (answer = resolve)),
+          // The copied store has the same draft at the same revision: it would take the edit.
+          "workflowDrafts.get": () => got(view(5)),
+        };
+        const { fake, call } = drafts(answers);
+        const daemon = movableDaemonTarget();
+        fake.bridge.daemonConnection = daemon.bridge;
+        const sent = (method: string) => call.mock.calls.filter(([m]) => m === `workflowDrafts.${method}`).length;
+        const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
+        await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+        for (const edit of ["apply", "undo", "redo"] as const) {
+          let waiting!: Promise<unknown>;
+          await act(async () => {
+            void hook.result.current.review();
+            waiting = edit === "apply" ? hook.result.current.apply([{ op: "tidy" }]) : hook.result.current[edit]();
+          });
+          daemon.moveUntold(moved);
+          await act(async () => {
+            answer({ ok: true, result: {} });
+            await waiting;
+          });
+          expect(sent(edit)).toBe(0);
+          expect(shown(hook.result.current.state)).toEqual([5, "daemon"]);
+          expect(hook.result.current.checking).toBe(true);
+          expect(hook.result.current.message).toContain("so it was not sent");
+          await act(async () => daemon.tell());
+          expect(shown(hook.result.current.state)).toEqual([5, "other"]);
+          expect(hook.result.current.checking).toBe(false);
+          // Back on the first one for the next edit.
+          await act(async () =>
+            daemon.move({ epoch: 1, identity: { workspaceId: "workspace", instanceId: "daemon" } }),
+          );
+          expect(shown(hook.result.current.state)).toEqual([5, "daemon"]);
+        }
+      });
+
+      it("names a scope main never accepts while the app has no access, and reads again once it has", async () => {
+        const answers: Record<string, () => Answer | Promise<Answer>> = {
+          "workflowDrafts.get": () => got(view(4)),
+        };
+        const { fake, call } = drafts(answers);
+        fake.bridge.daemonConnection = movableDaemonTarget().bridge;
+        fake.bridge.workflowDrafts = {
+          call: (method: string, params: Record<string, unknown>, expected?: string) =>
+            fake.onExpected(expected, () => call(method, params) as never),
+        } as unknown as WorkflowDraftBridge;
+        const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
+        await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+        const { authority: _none, ...refused } = fake.connection;
+        await act(async () => fake.connect(refused));
+        // Main is given a grant before this call reaches it, and before the window hears.
+        fake.mainActionsConnection({
+          epoch: 1,
+          grant: 2,
+          identity: { workspaceId: "workspace", instanceId: "daemon" },
+        });
+        await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
+        expect(call.mock.calls.filter(([method]) => method === "workflowDrafts.apply")).toHaveLength(0);
+        expect(hook.result.current.message).toContain("so this was not sent");
+        await act(async () => fake.connect({ ...refused, authority: 2 }));
+        expect(shown(hook.result.current.state)).toEqual([4, "daemon"]);
+        expect(hook.result.current.checking).toBe(false);
+      });
+
       it.each(["before", "after"])(
         "reads again under the new grant when it hears of it %s its call is refused",
         async (when) => {
