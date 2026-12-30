@@ -21,7 +21,7 @@ use orrery_auth::principal::{Permission, PresetName, RunScope, local_principal};
 use orrery_auth::secret_use::{CredentialAuthority, secret_use_authority};
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource, MethodContext};
-use orrery_base::{Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
+use orrery_base::{Clock, Json, LocalBoxFuture, OrreryError, Result, Work, json, system_clock};
 use orrery_contracts::agents::registry::{AgentRegistry, AgentRegistryConfig};
 use orrery_contracts::agents::{AgentSession, HostSpec, OpenSessionOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
@@ -55,11 +55,12 @@ use orrery_run::generation::GenerationMaterial;
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{
     Orchestrator as OrchestratorSurface, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions,
-    run_lease_resource,
 };
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
-use orrery_store::{ExperimentAppend, ExperimentJournal, JsonlExperimentJournal, file_stores};
+use orrery_store::{
+    ExperimentAppend, ExperimentJournal, JsonlExperimentJournal, Lease, LeaseRequest, LeaseStore, file_stores,
+};
 use orrery_sys::crypto::random_uuid;
 use orrery_testkit::{ScriptedAgent, ScriptedAgents, TempWorkspace, assert_includes};
 use pretty_assertions::assert_eq;
@@ -249,7 +250,67 @@ impl Default for Options {
     }
 }
 
+/// A closed daemon in this process is not a process that is gone: a run it was just handing over can still take
+/// its lease, and then keeps it. After [`Leases::end`] it is one: it takes no lease any more, and those it has are
+/// freed, as the lapsed ones of a dead process are. For a store that no other daemon uses yet.
+struct Leases {
+    inner: Rc<dyn LeaseStore>,
+    over: Cell<bool>,
+    /// Held by each call that is taking one.
+    taking: Rc<()>,
+}
+
+impl Leases {
+    async fn end(&self) {
+        self.over.set(true);
+        until(async || (Rc::strong_count(&self.taking) == 1).then_some(())).await;
+        for lease in self.inner.list().await.unwrap() {
+            self.inner.force_release(&lease.resource).await.unwrap();
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl LeaseStore for Leases {
+    fn clock(&self) -> Option<Rc<dyn Clock>> {
+        self.inner.clock()
+    }
+
+    async fn with_ownership(&self, lease: &Lease, write: Work<'_>) -> Result<()> {
+        self.inner.with_ownership(lease, write).await
+    }
+
+    async fn acquire(&self, request: LeaseRequest) -> Result<Lease> {
+        if self.over.get() {
+            return Err(OrreryError::plain("the process is gone"));
+        }
+        let _taking = self.taking.clone();
+        self.inner.acquire(request).await
+    }
+
+    async fn renew(&self, lease: &Lease) -> Result<Option<Lease>> {
+        self.inner.renew(lease).await
+    }
+
+    async fn release(&self, lease: &Lease) -> Result<()> {
+        self.inner.release(lease).await
+    }
+
+    async fn get(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.get(resource).await
+    }
+
+    async fn list(&self) -> Result<Vec<Lease>> {
+        self.inner.list().await
+    }
+
+    async fn force_release(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.force_release(resource).await
+    }
+}
+
 struct World {
+    leases: Rc<Leases>,
     dir: Rc<TempWorkspace>,
     credentials: Rc<CredentialStore>,
     ownership: OwnershipStore,
@@ -332,8 +393,15 @@ async fn open(dir: Rc<TempWorkspace>, credentials: Rc<CredentialStore>, options:
     }
     let mut templates = TemplateRegistry::default();
     templates.register(template());
+    let mut stores = file_stores(&path("store"), None, None).unwrap();
+    let leases = Rc::new(Leases {
+        inner: stores.leases.clone(),
+        over: Cell::new(false),
+        taking: Rc::new(()),
+    });
+    stores.leases = leases.clone();
     let mut engine = OrchestratorOptions::new(
-        file_stores(&path("store"), None, None).unwrap(),
+        stores,
         agents.clone(),
         Rc::new(workflows),
         Rc::new(templates),
@@ -425,6 +493,7 @@ async fn open(dir: Rc<TempWorkspace>, credentials: Rc<CredentialStore>, options:
     daemon.evals = Some(evals);
     let daemon = start_daemon(daemon).await.unwrap();
     World {
+        leases,
         dir,
         credentials,
         ownership,
@@ -1223,14 +1292,7 @@ mod an_experiment_outlives_what_started_it {
             w.close().await;
             let before = w.state(&id).await;
             assert_eq!(before.ended, None);
-            // The old process is over, so its runs are nobody's: a lease of a process that is gone has lapsed.
-            // Cancelling through its closed orchestrator would not do, which neither drives nor lets go of them.
-            let leases = &w.orchestrator.stores().leases;
-            for trial in before.trials.iter().filter(|trial| trial.status.is_none()) {
-                if let Some(run_id) = &trial.run_id {
-                    leases.force_release(&run_lease_resource(run_id)).await.unwrap();
-                }
-            }
+            w.leases.end().await;
 
             let next = w.next(Options::default()).await;
             let got = next.ended(&owner, &id).await;
