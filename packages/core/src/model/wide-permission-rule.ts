@@ -62,14 +62,16 @@ interface Part {
   to: boolean;
 }
 
-/** The units of a pattern, each read where the last one ended. */
+/**
+ * The units of a pattern, each read where the last one ended. Each expression reads a character
+ * at most once: a rule comes from a file, and a long one must not hold up whoever loads it.
+ */
 const UNIT = {
-  group: /\((?:\?(?:<?[=!]|<[^>]*>|[a-z-]*:))?/y,
-  set: /\[((?:\\[^]|[^\]\\])*)\]/y,
+  group: /\((?:\?(?:<?[=!]|<[^<>]*>|[a-z-]*:))?/y,
   boundary: /\\[bB]/y,
   escaped: /\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|[tnrfv]|[^A-Za-z0-9])/y,
   choice: /\\[^]|\./y,
-  times: /(?:([*+?])|\{(\d+)(,?)(\d*)\})\??/y,
+  times: /(?:([*+?])|\{(\d+)(?:(,)(\d*))?\})\??/y,
 };
 
 /** The top-level alternatives of a valid pattern, read conservatively: what is not known counts for nothing. */
@@ -87,6 +89,16 @@ function readAlternatives(source: string): Part[] {
     return true;
   };
 
+  /** What stands between the brackets of the set that starts here, if one does. */
+  const set = (): string | undefined => {
+    if (source[at] !== "[") return undefined;
+    let end = at + 1;
+    while (end < source.length && source[end] !== "]") end += source[end] === "\\" ? 2 : 1;
+    const inside = source.slice(at + 1, end);
+    at = end + 1;
+    return inside;
+  };
+
   /** One unit without its quantifier: a character, a class or a group. */
   const atom = (): { literals: number; exact: boolean } => {
     const open = take(UNIT.group);
@@ -100,10 +112,10 @@ function readAlternatives(source: string): Part[] {
         exact: inner.every((part) => part.exact),
       };
     }
-    const set = take(UNIT.set);
-    if (set) {
+    const choices = set();
+    if (choices !== undefined) {
       // `[Gg]` is a spelling of one letter; a range, a negation or a longer set is a choice.
-      const few = /^(?!\^)(?:[^\\-]|\\[^A-Za-z0-9]){1,2}$/.test(set[1]!);
+      const few = /^(?!\^)(?:[^\\-]|\\[^A-Za-z0-9]){1,2}$/.test(choices);
       return { literals: few ? 1 : 0, exact: few };
     }
     if (take(UNIT.boundary)) return { literals: 0, exact: true };

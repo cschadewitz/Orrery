@@ -348,8 +348,17 @@ describe("deriving a rule: it must not be narrower than the request either", () 
         const before = whole(policy, "move", files);
         const now = decide(policy, ...files.map((f) => `${WS}/${f}`));
         expect(rank[now], JSON.stringify({ policy, files, before, now })).toBeGreaterThanOrEqual(rank[before]);
-        const both = policy.rules.find((r) => r.match.path !== undefined && r.match.pathPrefix !== undefined);
-        if (both && files.includes(both.match.path!) && !both.match.path!.startsWith(both.match.pathPrefix!)) apart++;
+        // A restriction whose path one file meets and whose prefix only another does.
+        const metApart = policy.rules.some(
+          ({ match: m, decision }) =>
+            decision !== "allow" &&
+            m.path !== undefined &&
+            m.pathPrefix !== undefined &&
+            files.includes(m.path) &&
+            files.some((f) => f.startsWith(m.pathPrefix!)) &&
+            !m.path.startsWith(m.pathPrefix),
+        );
+        if (metApart) apart++;
       }
       expect(apart).toBeGreaterThan(1_000);
     });
@@ -1351,6 +1360,20 @@ describe("wildcards in the sidecar", () => {
     // And the rules a prompt or a person scoped still apply.
     expect(at("edit", "Edit", `${dir}/docs/guide.md`)).toBe("allow");
     expect(at("edit", "Edit", `${dir}/src/a.ts`)).toBe("deny");
+  });
+
+  it("reads a long pattern in one pass, so a rule in the file cannot hold up whoever loads it", () => {
+    const long = 200_000;
+    for (const titlePattern of [
+      `a{${"0".repeat(long)}x`,
+      `a${"{0".repeat(long)}`,
+      `[${"[".repeat(long)}]`,
+      "[a]".repeat(long),
+    ]) {
+      const started = performance.now();
+      isWildcardPermissionRule({ match: { kind: "fetch", titlePattern }, decision: "allow" });
+      expect(performance.now() - started, titlePattern.slice(0, 10)).toBeLessThan(1_000);
+    }
   });
 
   it("keeps every rule Orrery writes itself, however short or odd its title or file name", () => {
