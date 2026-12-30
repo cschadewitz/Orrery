@@ -28,7 +28,6 @@ import {
   LocalWorkspaceProvider,
   Orchestrator,
   prepareExperiment,
-  runLeaseResource,
 } from "@orrery/engine";
 import {
   EVALS_CHANGED,
@@ -321,6 +320,29 @@ const working = (w: World, id: string) =>
     const turns = await w.orchestrator.stores.events.readTypes(runId, ["agent.turn.started"]);
     return turns.length > 0 ? { runId } : undefined;
   });
+
+/**
+ * A closed daemon in this process is not a process that is gone: a run it was just handing over can
+ * still take its lease, and then keeps it. What this answers makes it one: `w` takes no lease any more,
+ * and those it has are freed, as the lapsed ones of a dead process are. For a store only `w` uses yet.
+ */
+function endingProcess(w: World): () => Promise<void> {
+  const { leases } = w.orchestrator.stores;
+  const acquire = leases.acquire.bind(leases);
+  const taking = new Set<Promise<unknown>>();
+  let over = false;
+  vi.spyOn(leases, "acquire").mockImplementation(async (request) => {
+    if (over) throw new Error("the process is gone");
+    const taken = acquire(request);
+    taking.add(taken);
+    return await taken.finally(() => taking.delete(taken));
+  });
+  return async () => {
+    over = true;
+    await Promise.allSettled(taking);
+    for (const { resource } of await leases.list()) await leases.forceRelease(resource);
+  };
+}
 
 describe("the evals flag", () => {
   const methods = async (w: World, token: string) =>
@@ -705,6 +727,7 @@ describe("evals.cancel", () => {
 describe("an experiment outlives what started it", () => {
   it("is picked up by the next daemon, which does no finished trial again", async () => {
     const w = await setup();
+    const end = endingProcess(w);
     const { token } = await w.issue("laptop", "owner");
     await w.write("one.yaml", suite("one"));
     const { experimentId } = await w.start(token, "one");
@@ -713,11 +736,7 @@ describe("an experiment outlives what started it", () => {
     await w.close();
     const before = (await w.journal.state(experimentId))!;
     expect(before.ended).toBeUndefined();
-    // The old process is over, so its runs are nobody's: a lease of a process that is gone has lapsed.
-    // Cancelling through its closed orchestrator would not do, which neither drives nor lets go of them.
-    const { leases } = w.orchestrator.stores;
-    for (const { runId, status } of before.trials)
-      if (runId && !status) await leases.forceRelease(runLeaseResource(runId));
+    await end();
 
     const next = await setup({ dir: w.dir, credentials: w.credentials });
     const { experiment } = await ended(next, token, experimentId);
