@@ -19,8 +19,9 @@
 # Both keep a receipt and the report as an artifact, however they end (evals-live-receipt.ts): each
 # trial's outcome and grades, what was pinned, and what the proxy counted, calls still in flight
 # included. It is written before the first call and every two seconds, and says `accepted` only when all
-# of it was read and every check passed. A job is green only on such a receipt. No prompt, case,
-# artifact or key is in it. Reasons are a model's words, cut short.
+# of it was read and every check passed. A job is green only on such a receipt. Prompts,
+# case inputs, artifacts and the key are left out. Reasons are kept, cut short: a model may have
+# written them, and they may quote the example's made-up inputs.
 #
 # ADAPTER_VERSION is the one memory-live-acceptance.yml pins.
 name: Evals acceptance

@@ -7,8 +7,9 @@
  * `complete` only when the whole result was read and no call was left in flight, and `accepted` is
  * true only when every check passed after that.
  *
- * It is uploaded, so it holds no prompt, artifact, case input or key. Words a model wrote, or that
- * quote what one wrote, are cut short and cleaned: they are data to read, never instructions.
+ * It is uploaded. Prompts, artifacts, case inputs and the key are left out. A grade's or a trial's
+ * reason is kept, cut short and cleaned: a model may have written it, and it may quote the example's
+ * made-up inputs. Reasons are data to read, never instructions.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";

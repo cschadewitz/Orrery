@@ -268,7 +268,7 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
     expect((await tool("summary")).out).toContain("**Not accepted.** The receipt's status is incomplete.");
   });
 
-  it("fails the job's gate when the receipt is running, missing, unreadable or not accepted", async () => {
+  it("fails the job's gate when the receipt is running, missing or unreadable", async () => {
     receipt.accept();
     expect(await tool("check")).toMatchObject({ code: 1, err: expect.stringContaining("status running") });
     const { out } = await tool("summary");
@@ -280,38 +280,67 @@ if (which === "page") { ${script.page ?? 'console.log("# Eval: s");'} }
     expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining("no receipt") });
     expect(await tool("summary", other)).toMatchObject({ code: 0, out: expect.stringContaining("is unknown") });
     mkdirSync(other);
-    const claims = (usage: object, inFlightUsd: number | undefined, ...problems: unknown[]) =>
-      JSON.stringify({
-        status: "complete",
-        accepted: true,
-        problems: problems.length ? problems[0] : [],
-        spend: { inFlightUsd, usage },
-      });
-    // The same text with nothing missing passes, so each case below fails for what it leaves out.
-    writeFileSync(join(other, "evidence.json"), claims({ refusals: [], breaches: [] }, 0));
-    expect(await tool("check", other)).toMatchObject({ code: 0 });
-    for (const [content, says] of [
-      ['{"status":"comp', "cannot be read"],
-      ["null", "cannot be read"],
-      ['{"status":"complete","accepted":false}', "accepted false"],
-      ['{"status":"complete","accepted":"true"}', "accepted true"],
-      // It claims all is well, and the proxy's own account says otherwise or is not there.
-      ['{"status":"complete","accepted":true}', "final account"],
-      ['{"status":"complete","accepted":true,"problems":[]}', "final account"],
-      [claims({ refusals: [], breaches: [] }, 0, undefined), "list of problems is missing"],
-      [claims({ refusals: [], breaches: [] }, 0, "none"), "list of problems is missing"],
-      [claims({ refusals: [], breaches: [] }, 0, ["a hole"]), "a hole"],
-      [claims({ breaches: [] }, 0), "final account"],
-      [claims({ refusals: [] }, 0), "final account"],
-      [claims({ refusals: [], breaches: [] }, undefined), "final account"],
-      [claims({ refusals: [], breaches: ["late"] }, 0), "final account"],
-      [claims({ refusals: ["no"], breaches: [] }, 0), "final account"],
-      [claims({ refusals: [], breaches: [] }, 0.1), "final account"],
-    ] as const) {
-      writeFileSync(join(other, "evidence.json"), content);
-      expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining(says) });
-      expect(await tool("summary", other)).toMatchObject({ code: 0 });
+    writeFileSync(join(other, "evidence.json"), '{"status":"comp');
+    expect(await tool("check", other)).toMatchObject({ code: 1, err: expect.stringContaining("cannot be read") });
+    expect(await tool("summary", other)).toMatchObject({ code: 0 });
+  });
+
+  it("fails the job's gate on a receipt that claims to be accepted and leaves something out", async () => {
+    await run({});
+    receipt.accept();
+    await receipt.finish();
+    const file = join(dir, "evidence.json");
+    const whole = readFileSync(file, "utf8");
+    const says = async (content: string) => {
+      writeFileSync(file, content);
+      expect(await tool("summary")).toMatchObject({ code: 0, out: expect.stringContaining("Not accepted") });
+      const { code, err } = await tool("check");
+      expect(code).toBe(1);
+      return err;
+    };
+    expect(await says("null")).toContain("cannot be read");
+    const minimal = await says('{"status":"complete","accepted":true}');
+    for (const missing of ["list of problems", "final account", "experiment"]) expect(minimal).toContain(missing);
+
+    // The whole receipt with one thing changed. A value of undefined takes it out.
+    const cases: [path: string, value: unknown, says: string][] = [
+      ["accepted", false, "accepted false"],
+      ["accepted", "true", "accepted true"],
+      ["problems", undefined, "list of problems"],
+      ["problems", "none", "list of problems"],
+      ["problems", ["a hole"], "a hole"],
+      ["spend.usage", undefined, "final account"],
+      ["spend.usage.refusals", undefined, "final account"],
+      ["spend.usage.refusals", ["no"], "final account"],
+      ["spend.usage.breaches", undefined, "final account"],
+      ["spend.usage.breaches", ["late"], "final account"],
+      ["spend.inFlightUsd", undefined, "final account"],
+      ["spend.inFlightUsd", 0.1, "final account"],
+      ["experiment", undefined, "experiment"],
+      ["experiment.report", undefined, "experiment"],
+      ["experiment.report.complete", false, "experiment"],
+      ["experiment.report.counts", undefined, "experiment"],
+      ["experiment.pins", undefined, "experiment"],
+      ["experiment.pins.suiteRevision", undefined, "experiment"],
+      ["experiment.pins.workflows", {}, "experiment"],
+      ["experiment.trials", undefined, "experiment"],
+      ["experiment.trials", [], "experiment"],
+      ["experiment.trials.1", undefined, "experiment"],
+      ["experiment.trials.1.trialId", undefined, "experiment"],
+      ["experiment.trials.1.status", undefined, "experiment"],
+      ["experiment.trials.1.grades", [], "experiment"],
+    ];
+    for (const [path, value, expected] of cases) {
+      const changed = JSON.parse(whole) as Record<string, unknown>;
+      const keys = path.split(".");
+      const last = keys.pop()!;
+      const at = keys.reduce((o, key) => o[key] as Record<string, unknown>, changed);
+      at[last] = value;
+      expect(await says(JSON.stringify(changed)), path).toContain(expected);
     }
+    // Nothing but those changes made it fail.
+    writeFileSync(file, whole);
+    expect((await tool("check")).code).toBe(0);
   });
 
   it("fails the job's gate on a reply that passes its reservation after every check passed", async () => {
