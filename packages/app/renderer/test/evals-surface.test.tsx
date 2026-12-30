@@ -393,6 +393,8 @@ describe("starting one", () => {
     store.refuse("evals.start", { code: "AUTH_FORBIDDEN", message: "no" });
     fireEvent.click(within(region).getByRole("button", { name: /^Send the same 12\strials again$/ }));
     await waitFor(() => expect(text(region)).toContain("Sending it again was refused"));
+    expect(announced()).toMatch(/Sending it again was refused: .*It is not known whether this experiment started\./);
+    expect(announced()).not.toContain("Nothing was started");
     expect(text(region)).toContain("It is not known whether this experiment started.");
 
     store.refuse("evals.start", undefined);
