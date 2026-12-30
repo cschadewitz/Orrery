@@ -284,6 +284,76 @@ describe("deriving a rule: it must not be narrower than the request either", () 
         expect(decide({ default: "allow", rules: policyRules }, a, b)).toBe("deny");
     });
 
+    it("still restricts by a path and a prefix that different files meet, in either order", () => {
+      const both = { kind: "move", path: "a.md", pathPrefix: "secret/" } as const;
+      const [secret, open] = [`${WS}/secret/b.md`, `${WS}/open/b.md`];
+      for (const decision of ["deny", "ask"] as const) {
+        const policy: PermissionPolicy = { default: "allow", rules: [{ match: both, decision }] };
+        expect(decide(policy, a, secret)).toBe(decision);
+        expect(decide(policy, secret, a)).toBe(decision);
+        expect(decide(policy, c, secret, a)).toBe(decision);
+        expect(decide(policy, a, open)).toBe("allow");
+        expect(decide(policy, c, secret)).toBe("allow");
+        // An allow for each of the files, after it, does not lift it.
+        const lifted: PermissionPolicy = {
+          default: "allow",
+          rules: [
+            { match: both, decision },
+            { match: { path: "a.md" }, decision: "allow" },
+            { match: { pathPrefix: "secret/" }, decision: "allow" },
+          ],
+        };
+        expect(decide(lifted, a, secret)).toBe(decision);
+        expect(decide(lifted, secret, a)).toBe(decision);
+      }
+      // An allow that names both is met by a file that meets both, and by nothing less.
+      const allow: PermissionPolicy = { default: "ask", rules: [{ match: both, decision: "allow" }] };
+      expect(decide(allow, a, secret)).toBe("ask");
+    });
+
+    it("is never decided more loosely than by the first rule the call as a whole meets", () => {
+      // The decision as it was before calls were decided file by file: a path or a prefix is met
+      // by any of the call's files, each on its own, and the first rule met decides.
+      const names = ["a.md", "b.md", "secret/a.md", "secret/b.md", "docs/a.md"];
+      const whole = (policy: PermissionPolicy, kind: string, files: readonly string[]) =>
+        policy.rules.find(
+          ({ match: m }) =>
+            (m.kind === undefined || m.kind === kind) &&
+            (m.path === undefined || files.includes(m.path)) &&
+            (m.pathPrefix === undefined || files.some((f) => f.startsWith(m.pathPrefix!))),
+        )?.decision ?? policy.default;
+      const rank = { allow: 0, ask: 1, deny: 2 };
+      // A fixed sequence, so that a failure can be run again.
+      let seed = 2643;
+      const below = (n: number) => {
+        seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+        return (seed >>> 16) % n;
+      };
+      const from = <T>(list: readonly T[]): T => list[below(list.length)]!;
+      const decisions = ["allow", "ask", "deny"] as const;
+      let apart = 0;
+      for (let n = 0; n < 20_000; n++) {
+        const policy: PermissionPolicy = {
+          default: from(decisions),
+          rules: Array.from({ length: 1 + below(4) }, () => ({
+            match: {
+              ...(below(2) ? { kind: from(["move", "edit"] as const) } : {}),
+              ...(below(3) ? { path: from(names) } : {}),
+              ...(below(3) ? { pathPrefix: from(["secret/", "docs/", "a", "b.md"]) } : {}),
+            },
+            decision: from(decisions),
+          })),
+        };
+        const files = Array.from({ length: 1 + below(4) }, () => from(names));
+        const before = whole(policy, "move", files);
+        const now = decide(policy, ...files.map((f) => `${WS}/${f}`));
+        expect(rank[now], JSON.stringify({ policy, files, before, now })).toBeGreaterThanOrEqual(rank[before]);
+        const both = policy.rules.find((r) => r.match.path !== undefined && r.match.pathPrefix !== undefined);
+        if (both && files.includes(both.match.path!) && !both.match.path!.startsWith(both.match.pathPrefix!)) apart++;
+      }
+      expect(apart).toBeGreaterThan(1_000);
+    });
+
     it("keeps what a workspace-wide rule allows", () => {
       const wide: PermissionPolicy = {
         default: "ask",

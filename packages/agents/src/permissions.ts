@@ -298,8 +298,10 @@ export interface PermissionRuleRecord {
  * A call that names several files is decided once for each when any rule names a path, and the
  * strictest answer stands. A grant for one file so covers that file's part of the call only: an
  * "always" on moving `a.md` to `b.md` does not carry `b.md` anywhere else. The exact call is
- * still allowed, each of its files by its own rule. No call is decided more loosely this way:
- * the first rule any of its files meets is still the first rule that file meets.
+ * still allowed, each of its files by its own rule. No call is decided more loosely this way: a
+ * deny or an ask that holds for the call whole holds for at least one of its files, or for all of
+ * them when it names a `path` and a `pathPrefix` that different files meet (`matches`), and
+ * nothing that does not hold for the call whole can stand ahead of it for any file.
  */
 function decideByRules(policy: PermissionPolicy, call: PolicyCall, ctx?: PermissionEvalContext): PermissionExplanation {
   const { kind, commandLike, claimed, claimedTitle, matches, filesToDecide, anyOutside } = callFacts(call, ctx);
@@ -440,7 +442,9 @@ export function callFacts(
    * Whether a rule's `match` holds, its title tested against the agent's title or, with
    * `byClaim`, against the claimed `server: tool` (which no allow is ever matched by). A path in
    * the match is compared with the call's file at `file`. Without one, an allow must hold for
-   * every file the call names, and a deny or an ask for any of them.
+   * every file the call names, and a deny or an ask for any of them. A deny or an ask that names
+   * both a `path` and a `pathPrefix` holds too when one file meets the first and another the
+   * second, and then for every file: it is about the call, and no one file would show it.
    */
   matches: (
     m: PermissionRule["match"],
@@ -526,6 +530,19 @@ export function callFacts(
   const isExact = (exact: readonly string[], forms: readonly string[]) => exact.some((w) => forms.includes(w));
   const isUnder = (prefixes: readonly string[], forms: readonly string[]) =>
     forms.some((p) => prefixes.some((prefix) => p.startsWith(prefix)));
+  // Whether a rule's `path` and `pathPrefix` are both met, but by no one file: worked out once per rule.
+  const metApart = new Map<PermissionRule["match"], boolean>();
+  const isMetApart = (m: PermissionRule["match"], exact: readonly string[], prefixes: readonly string[]) => {
+    let apart = metApart.get(m);
+    if (apart === undefined) {
+      apart =
+        paths.some((forms) => isExact(exact, forms)) &&
+        paths.some((forms) => isUnder(prefixes, forms)) &&
+        !paths.some((forms) => isExact(exact, forms) && isUnder(prefixes, forms));
+      metApart.set(m, apart);
+    }
+    return apart;
+  };
   const filesToDecide = (rules: readonly PermissionRule[]): number[] => {
     if (paths.length < 2) return [];
     const wanted = rules.map((rule) => wantedBy(rule.match)).filter((w) => w.exact || w.prefixes);
@@ -562,6 +579,7 @@ export function callFacts(
     if (m.scope === "outside-workspace" && !anyOutside) return false;
     if (m.titlePattern && !titleMatches(m.titlePattern, decision, byClaim, form)) return false;
     const { exact, prefixes } = wantedBy(m);
+    if (file !== undefined && decision !== "allow" && exact && prefixes && isMetApart(m, exact, prefixes)) return true;
     if (exact && !named((forms) => isExact(exact, forms))) return false;
     if (prefixes && !named((forms) => isUnder(prefixes, forms))) return false;
     return true;
