@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { WorkflowDraftDryRunResult } from "@orrery/protocol";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
+import { movableDaemonTarget } from "./fake-bridge.js";
 import { draftBridge, type Doc } from "./fixtures-workflow-drafts.js";
 
 const teardown: (() => void)[] = [];
@@ -88,17 +89,9 @@ function answer(revision: number, params: Record<string, unknown>): WorkflowDraf
 async function openEditor() {
   const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
-  const drafts = draftBridge(fake, { base: FLOW, dryRun: answer });
-  let epoch = 1;
-  fake.bridge.daemonConnection = {
-    read: () => ({ epoch, url: "http://localhost:6722", source: "saved", environmentOverride: false }),
-    subscribe: () => () => {},
-    onShow: () => () => {},
-    show: () => {},
-    cancel: () => {},
-    activate: () => {},
-    connect: async () => ({ ok: true }),
-  } as unknown as NonNullable<typeof fake.bridge.daemonConnection>;
+  const drafts = draftBridge(fake, { base: FLOW, dryRun: answer, kept: true });
+  const daemon = movableDaemonTarget();
+  fake.bridge.daemonConnection = daemon.bridge;
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
@@ -106,7 +99,7 @@ async function openEditor() {
   await screen.findByRole("listbox", { name: "ai-sdlc draft graph" });
   await act(async () => {});
   return Object.assign(drafts, {
-    retarget: () => (epoch += 1),
+    retarget: () => daemon.move({ epoch: 2, identity: { workspaceId: "workspace", instanceId: "other" } }),
     regrant: () => fake.connect({ ...fake.connection, authority: (fake.connection.authority ?? 0) + 1 }),
   });
 }
@@ -202,7 +195,7 @@ describe("an agent step's prompt in the inspector (#1380)", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "ship" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Run a dry run" }));
     await waitFor(() => expect(dryCalls()).toHaveLength(1));
-    drafts.retarget();
+    await act(async () => drafts.retarget());
     select("build");
     fireEvent.click(within(inspector()).getByRole("button", { name: /Preview with a dry run|Run the dry run again/ }));
     await waitFor(() => expect(dryCalls()).toHaveLength(2));

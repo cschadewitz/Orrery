@@ -10,6 +10,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { WorkflowDraftView } from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { readDaemon } from "../src/workflow/create-offer.js";
 import { useWorkflowDraft } from "../src/workflow/editor/use-workflow-draft.js";
 import { readConnectionScope } from "../src/chrome/use-connection-scope.js";
 import { movableDaemonTarget } from "./fake-bridge.js";
@@ -173,8 +174,8 @@ describe("useWorkflowDraft", () => {
     await act(() => hook.result.current.redo());
     expect(hook.result.current.message).toBe("No.");
     await act(async () => expect(await hook.result.current.review()).toBeUndefined());
-    await act(async () => expect(await hook.result.current.publish("token")).toBeUndefined());
-    await act(async () => expect(await hook.result.current.discard()).toBe(false));
+    await act(async () => expect(await hook.result.current.publish("token", readDaemon())).toBeUndefined());
+    await act(async () => expect(await hook.result.current.discard(readDaemon())).toBe(false));
     expect(revisionOf(hook)).toBe(0);
   });
 
@@ -200,19 +201,19 @@ describe("useWorkflowDraft", () => {
       "workflowDrafts.publish": () => ({ ok: true, result: published }),
     });
     await act(async () => expect(await hook.result.current.review()).toEqual(review));
-    await act(async () => expect(await hook.result.current.publish("t-1")).toEqual(published));
-    expect(call).toHaveBeenLastCalledWith("workflowDrafts.publish", {
-      workflowId: "ai-sdlc",
-      expectedRevision: 0,
-      reviewToken: "t-1",
-    });
+    await act(async () => expect(await hook.result.current.publish("t-1", readDaemon())).toEqual(published));
+    expect(call).toHaveBeenLastCalledWith(
+      "workflowDrafts.publish",
+      { workflowId: "ai-sdlc", expectedRevision: 0, reviewToken: "t-1" },
+      readConnectionScope(),
+    );
     await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
     expect(call).toHaveBeenCalledTimes(3);
   });
 
   it("discards the draft, after which nothing more is sent", async () => {
     const { hook, call } = await ready({ "workflowDrafts.discard": () => ({ ok: true, result: { discarded: true } }) });
-    await act(async () => expect(await hook.result.current.discard()).toBe(true));
+    await act(async () => expect(await hook.result.current.discard(readDaemon())).toBe(true));
     await act(() => hook.result.current.undo());
     expect(call.mock.calls.map(([method]) => method)).toEqual(["workflowDrafts.open", "workflowDrafts.discard"]);
   });
@@ -353,7 +354,10 @@ describe("useWorkflowDraft", () => {
       await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
       let pending!: Promise<unknown>;
       act(() => {
-        pending = name === "publish" ? hook.result.current.publish("token-0") : hook.result.current.discard();
+        pending =
+          name === "publish"
+            ? hook.result.current.publish("token-0", readDaemon())
+            : hook.result.current.discard(readDaemon());
       });
       await waitFor(() => expect(call.mock.calls.some(([m]) => m === method)).toBe(true));
       await act(async () => change());
@@ -381,7 +385,7 @@ describe("useWorkflowDraft", () => {
       });
       let pending!: Promise<unknown>;
       act(() => {
-        pending = hook.result.current.publish("token-0");
+        pending = hook.result.current.publish("token-0", readDaemon());
       });
       await waitFor(() => expect(call.mock.calls.some(([m]) => m === "workflowDrafts.publish")).toBe(true));
       // `config.changed` from the publish's own activation, ahead of the publish's answer.
@@ -459,48 +463,109 @@ describe("useWorkflowDraft", () => {
         },
       );
 
-      it.each([
+      describe.each([
         ["another daemon", COPY],
         ["a new instance at the same address", { identity: COPY.identity }],
-      ])("does not send a queued edit, undo or redo to %s", async (_which, moved) => {
-        let answer!: (value: Answer) => void;
-        const answers: Record<string, () => Answer | Promise<Answer>> = {
-          "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
-          "workflowDrafts.review": () => new Promise<Answer>((resolve) => (answer = resolve)),
-          // The copied store has the same draft at the same revision: it would take the edit.
-          "workflowDrafts.get": () => got(view(5)),
+      ])("to %s", (_which, moved) => {
+        const HERE = { epoch: 1, identity: { workspaceId: "workspace", instanceId: "daemon" } };
+        type Controller = ReturnType<typeof useWorkflowDraft>;
+        const CALLS: Record<string, (now: Controller) => Promise<unknown>> = {
+          apply: (now) => now.apply([{ op: "tidy" }]),
+          undo: (now) => now.undo(),
+          redo: (now) => now.redo(),
+          review: (now) => now.review(),
+          publish: (now) => now.publish("token-5", HERE),
+          discard: (now) => now.discard(HERE),
+          dryRun: (now) => now.dryRun({}, 5, () => true),
         };
-        const { fake, call } = drafts(answers);
-        const daemon = movableDaemonTarget();
-        fake.bridge.daemonConnection = daemon.bridge;
-        const sent = (method: string) => call.mock.calls.filter(([m]) => m === `workflowDrafts.${method}`).length;
-        const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
-        await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
-        for (const edit of ["apply", "undo", "redo"] as const) {
-          let waiting!: Promise<unknown>;
-          await act(async () => {
-            void hook.result.current.review();
-            waiting = edit === "apply" ? hook.result.current.apply([{ op: "tidy" }]) : hook.result.current[edit]();
+
+        it.each(
+          Object.keys(CALLS).flatMap((name) => [
+            [name, "pressed before the window is told"],
+            [name, "waiting in the queue"],
+          ]),
+        )("does not send %s, %s", async (name, when) => {
+          let answer!: (value: Answer) => void;
+          const { fake, call } = drafts({
+            "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
+            // The copied store has the same draft at the same revision: it would take the call.
+            "workflowDrafts.get": () => got(view(5)),
+            ...(when === "waiting in the queue" && {
+              [name === "undo" ? "workflowDrafts.redo" : "workflowDrafts.undo"]: () =>
+                new Promise<Answer>((resolve) => (answer = resolve)),
+            }),
           });
-          daemon.moveUntold(moved);
-          await act(async () => {
-            answer({ ok: true, result: {} });
-            await waiting;
-          });
-          expect(sent(edit)).toBe(0);
+          const daemon = movableDaemonTarget();
+          fake.bridge.daemonConnection = daemon.bridge;
+          const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
+          await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+          let pressed!: Promise<unknown>;
+          if (when === "waiting in the queue") {
+            await act(async () => {
+              void (name === "undo" ? hook.result.current.redo() : hook.result.current.undo());
+              pressed = CALLS[name]!(hook.result.current);
+            });
+            daemon.moveUntold(moved);
+            await act(async () => answer({ ok: true, result: view(6) }));
+          } else {
+            daemon.moveUntold(moved);
+            await act(async () => void (pressed = CALLS[name]!(hook.result.current)));
+          }
+          await act(async () => expect((await pressed) || undefined).toBeUndefined());
+          expect(call.mock.calls.filter(([method]) => method === `workflowDrafts.${name}`)).toHaveLength(0);
           expect(shown(hook.result.current.state)).toEqual([5, "daemon"]);
           expect(hook.result.current.checking).toBe(true);
-          expect(hook.result.current.message).toContain("so it was not sent");
+          expect(hook.result.current.message).toContain("so nothing was sent");
           await act(async () => daemon.tell());
           expect(shown(hook.result.current.state)).toEqual([5, "other"]);
           expect(hook.result.current.checking).toBe(false);
-          // Back on the first one for the next edit.
-          await act(async () =>
-            daemon.move({ epoch: 1, identity: { workspaceId: "workspace", instanceId: "daemon" } }),
-          );
-          expect(shown(hook.result.current.state)).toEqual([5, "daemon"]);
-        }
+        });
+
+        it.each(["publish", "discard"])("does not %s there what was shown from the first one", async (name) => {
+          const { fake, call } = drafts({
+            "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
+            "workflowDrafts.get": () => got(view(5)),
+          });
+          const daemon = movableDaemonTarget();
+          fake.bridge.daemonConnection = daemon.bridge;
+          const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
+          await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+          // The other daemon's own draft is held by now; the press still names the first one.
+          await act(async () => daemon.move(moved));
+          expect(shown(hook.result.current.state)).toEqual([5, "other"]);
+          await act(async () => void (await CALLS[name]!(hook.result.current)));
+          expect(call.mock.calls.filter(([method]) => method === `workflowDrafts.${name}`)).toHaveLength(0);
+        });
       });
+
+      it.each(["review", "publish", "discard", "dryRun"] as const)(
+        "names the connection a %s is for, and drops an answer from before a move",
+        async (name) => {
+          let answer!: (value: Answer) => void;
+          const { fake, call } = drafts({
+            "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
+            [`workflowDrafts.${name}`]: () => new Promise<Answer>((resolve) => (answer = resolve)),
+          });
+          const daemon = movableDaemonTarget();
+          fake.bridge.daemonConnection = daemon.bridge;
+          const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
+          await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
+          const scope = readConnectionScope();
+          const now = hook.result.current;
+          let pressed!: Promise<unknown>;
+          await act(async () => {
+            if (name === "review") pressed = now.review();
+            else if (name === "publish") pressed = now.publish("token-5", readDaemon());
+            else if (name === "discard") pressed = now.discard(readDaemon());
+            else pressed = now.dryRun({}, 5, () => true);
+          });
+          expect(call.mock.calls.at(-1)).toEqual([`workflowDrafts.${name}`, expect.anything(), scope]);
+          daemon.moveUntold(COPY);
+          await act(async () => answer({ ok: true, result: { revision: 5 } }));
+          expect((await pressed) || undefined).toBeUndefined();
+          expect(hook.result.current.checking).toBe(true);
+        },
+      );
 
       it("names a scope main never accepts while the app has no access, and reads again once it has", async () => {
         const answers: Record<string, () => Answer | Promise<Answer>> = {

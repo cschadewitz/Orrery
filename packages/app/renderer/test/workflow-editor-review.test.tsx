@@ -141,6 +141,10 @@ async function openEditor(options: { targetBoundary?: boolean } = {}) {
     fake,
     calls,
     reload: () => controller.reload(),
+    /** Main, and what a read of it says, are on another daemon; the window has not been told. */
+    changeTargetUntold: () => {
+      target = { ...target, epoch: target.epoch + 1 };
+    },
     changeTarget: () => {
       target = { ...target, epoch: target.epoch + 1 };
       listeners.forEach((listener) => listener(target));
@@ -222,6 +226,29 @@ it("does not restore a pending review when a mutation is queued behind it", asyn
   await waitFor(() => expect(calls.some((call) => call.method === "workflowDrafts.apply")).toBe(true));
   expect(screen.queryByRole("button", { name: "Publish v2" })).toBeNull();
   await review();
+});
+
+it("publishes nothing when another daemon is in front before the window is told", async () => {
+  const { calls, changeTargetUntold } = await openEditor();
+  await review();
+  changeTargetUntold();
+  fireEvent.click(screen.getByRole("button", { name: "Publish v2" }));
+  // The review goes, and the draft bar says why.
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Publish v2" })).toBeNull());
+  expect(screen.getByText(/so nothing was sent/)).toBeTruthy();
+  expect(calls.filter((call) => call.method === "workflowDrafts.publish")).toHaveLength(0);
+});
+
+it("asks about another daemon's draft anew before discarding it", async () => {
+  const { calls, changeTarget } = await openEditor();
+  const discard = () => screen.getByRole("button", { name: /^Discard/ });
+  fireEvent.click(discard());
+  expect(discard().textContent).toBe("Discard every change");
+  await act(async () => changeTarget());
+  expect(discard().textContent).toBe("Discard draft");
+  fireEvent.click(discard());
+  await act(async () => {});
+  expect(calls.filter((call) => call.method === "workflowDrafts.discard")).toHaveLength(0);
 });
 
 it("does not accept a review queued for a revision changed by an earlier mutation", async () => {
