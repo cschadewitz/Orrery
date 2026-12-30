@@ -4,7 +4,7 @@
  * No daemon socket, credentials or agent process - the service, a config directory and a
  * stand-in for generation activation.
  */
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -126,6 +126,55 @@ describe("editing", () => {
     await expect(
       f.service.apply({ workflowId: "tiny", expectedRevision: 0, ops: [{ op: "removeNode", id: "extra" }] }, casey),
     ).rejects.toMatchObject({ code: "CONFIG_STALE" });
+  });
+
+  it("files pins under any graph and node name, and reaches no other object", async () => {
+    const f = await fixture();
+    await writeFile(
+      f.file,
+      TINY.replace(
+        "  done: { type: end }",
+        `  __proto__:
+    type: loop
+    maxIterations: 1
+    until: "true"
+    body:
+      graph:
+        start: s
+        nodes:
+          s: { type: start }
+          pinned: { type: end }
+          toString: { type: end }
+        edges: [{ from: s, to: pinned }]
+  done: { type: end }`,
+      ),
+    );
+    const { revision } = await f.service.open("tiny", casey);
+    const graph = [{ node: "__proto__" }];
+    const own = Object.getOwnPropertyDescriptor(Object.prototype, "toString")!;
+    try {
+      const placed = await f.service.apply(
+        { workflowId: "tiny", expectedRevision: revision, ops: [{ op: "place", graph, id: "pinned", x: 1, y: 2 }] },
+        casey,
+      );
+      expect(({} as Record<string, unknown>).pinned).toBeUndefined();
+      expect(Object.hasOwn(placed.layout.graphs, "__proto__")).toBe(true);
+      await f.service.apply(
+        {
+          workflowId: "tiny",
+          expectedRevision: placed.revision,
+          ops: [
+            { op: "unpin", graph, id: "toString" },
+            { op: "removeNode", graph, id: "toString" },
+          ],
+        },
+        casey,
+      );
+      expect(Object.hasOwn(Object.prototype, "toString")).toBe(true);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).pinned;
+      Object.defineProperty(Object.prototype, "toString", own);
+    }
   });
 
   it("renames through edges and start, keeping every comment", async () => {
@@ -762,5 +811,37 @@ describe("a covered coordinator call's draft check (#1891)", () => {
     await service.open("tiny", casey);
     await expect(plain.admit(async () => void created++)).rejects.toThrow("changed after the dry run read it");
     expect(created).toBe(0);
+  });
+});
+
+describe("a folder beside a published workflow that is a symlink", () => {
+  const linked = async (name: ".drafts" | ".layout") => {
+    const f = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "orrery-workflow-outside-"));
+    dirs.push(outside);
+    await symlink(outside, join(f.dir, "workflows", name), "junction");
+    return { ...f, outside };
+  };
+
+  it("is given no draft and no lock", async () => {
+    const { service, outside } = await linked(".drafts");
+    await expect(service.open("tiny", casey)).rejects.toThrow("workflows/.drafts is a symlink");
+    await expect(
+      service.apply({ workflowId: "tiny", expectedRevision: 0, ops: [{ op: "setWorkflow", name: "Moved" }] }, casey),
+    ).rejects.toThrow("workflows/.drafts is a symlink");
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it("is not read for a layout, and the workflow can still be looked at", async () => {
+    const { service, outside } = await linked(".layout");
+    const graphs = { "": { work: { x: 1, y: 2 } } };
+    await writeFile(join(outside, "tiny.json"), JSON.stringify({ v: 1, workflowId: "tiny", graphs }));
+    expect(await service.get("tiny", casey)).toEqual({
+      draft: null,
+      layout: { graphs: {} },
+      editable: false,
+      reason: expect.stringContaining("workflows/.layout is a symlink"),
+    });
+    await expect(service.open("tiny", casey)).rejects.toThrow("workflows/.layout is a symlink");
   });
 });
