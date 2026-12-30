@@ -367,6 +367,23 @@ fn a_host_that_does_not_come_up_is_refused() {
     });
 }
 
+#[test]
+fn a_host_is_told_of_the_addon_that_creates_files() {
+    local(async {
+        let owned_fs_addon = Some("/owned_fs.node".to_owned());
+        let program = PluginHostProgram {
+            owned_fs_addon,
+            ..program("plain")
+        };
+        let told = PluginHost::start(&program, silent_logger()).await.unwrap();
+        assert_eq!(
+            told.call("addon", json!({}), None).await.unwrap(),
+            Some(json!("/owned_fs.node"))
+        );
+        assert_eq!(host().await.call("addon", json!({}), None).await.unwrap(), None);
+    });
+}
+
 /// Ends the child that the peer's `leave` started.
 struct Left(i32);
 

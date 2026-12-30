@@ -90,6 +90,7 @@ const methods = {
     return "done";
   },
   garble: () => void process.stdout.write("this is no frame at all"),
+  addon: () => process.env.ORRERY_OWNED_FS_ADDON,
   // Once all it said is on its way.
   exit: () => new Promise(() => process.stdout.write("", () => process.exit(0))),
   // A child that has the host's own output, and stays: its process id.

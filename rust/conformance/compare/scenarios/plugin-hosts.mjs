@@ -104,7 +104,7 @@ export async function prepare(workspace, home) {
   ssh = OVER_SSH ? await startHosts(home) : { hosts: [{ id: "local", type: "local" }], close() {} };
   const outside = join(home, "outside");
   const like = (id) => ({ ...ssh.hosts.find((host) => host.id === id.split("-")[0]), id });
-  const { claude } = standInClaude(home);
+  const claude = CLAUDES.length > 0 ? standInClaude(home).claude : undefined;
   writeFileSync(join(workspace, "plugin.mjs"), PLUGIN);
   for (const id of HOSTS) {
     mkdirSync(join(outside, id), { recursive: true });
@@ -170,8 +170,9 @@ async function play({ serve, workspace, home, record }) {
   await daemon.call("runs.list", { limit: 100 });
   await daemon.stop();
 
-  logsOf(home).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines).map(withoutChance)));
-  rmSync(join(home, "claude-logs"), { recursive: true });
+  if (CLAUDES.length > 0)
+    logsOf(home).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines).map(withoutChance)));
+  rmSync(join(home, "claude-logs"), { recursive: true, force: true });
   // What each launch of Claude Code leaves on its host. The time of its last beat is told in the host's uptime.
   const launches = join(home, ".cache/orrery/claude-sdk");
   for (const name of existsSync(launches) ? readdirSync(launches) : [])
