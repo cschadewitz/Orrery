@@ -705,7 +705,12 @@ function Test-OrreryExisting($s) {
   $current = Get-RootPath $s "current.txt"
   if (Test-Present $current) {
     $selected = [IO.File]::ReadAllText($current).Trim()
-    if ($s.Update) { Test-OrreryUpdatable $s $selected; return }
+    if ($s.Update) {
+      # -Inspect recovers nothing: it judges the release an interrupted update will be put back to.
+      if ($null -ne (Get-PendingJournal $s)) { $selected = "v" + (Get-Lifecycle $s) }
+      Test-OrreryUpdatable $s $selected
+      return
+    }
     if ($selected -ne "v$($s.Version)") {
       Refuse "$current selects $selected, not v$($s.Version). Setup never changes which release a server runs: update the server instead (docs/MULTI-MACHINE.md)."
     }

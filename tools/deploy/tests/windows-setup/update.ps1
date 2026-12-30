@@ -287,6 +287,10 @@ agents:
   $run = Update-Server "exit-in-switching"
   Assert ($run.code -eq 9) "exit $($run.code), not 9"
   Assert (@(Get-Daemons).Count -eq 0) "a daemon runs"
+  $run = Invoke-Setup "trust" $Version @("-Update", "-Inspect")
+  Assert ($run.code -eq 0) "inspect exits $($run.code)"
+  Assert ($run.inspected.current -eq $FromVersion) "inspect says the server runs $($run.inspected.current)"
+  Assert (Test-Path $activation) "inspect recovered the update"
   $run = Update-Server
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "recover" "repaired" "put back v$([regex]::Escape($FromVersion))"
