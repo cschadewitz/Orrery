@@ -464,7 +464,14 @@ export function movableDaemonTarget() {
       },
     },
     move(next: Partial<DaemonTargetSnapshot>) {
+      this.moveUntold(next);
+      this.tell();
+    },
+    /** `read` asks the main process, so it can name another daemon before the push arrives: `tell`. */
+    moveUntold(next: Partial<DaemonTargetSnapshot>) {
       now = { ...now, ...next };
+    },
+    tell() {
       for (const listener of [...listeners]) listener(now);
     },
   };

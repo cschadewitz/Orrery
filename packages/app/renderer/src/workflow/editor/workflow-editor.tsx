@@ -90,18 +90,28 @@ export function WorkflowEditor({ workflowId, onClose, onPublished, onOpen }: Wor
       />
     );
   return (
-    <Editor draft={state.draft} controller={controller} onClose={onClose} onPublished={onPublished} onOpen={onOpen} />
+    <Editor
+      draft={state.draft}
+      daemon={state.daemon}
+      controller={controller}
+      onClose={onClose}
+      onPublished={onPublished}
+      onOpen={onOpen}
+    />
   );
 }
 
 function Editor({
   draft,
+  daemon,
   controller,
   onClose,
   onPublished,
   onOpen,
 }: {
   draft: WorkflowDraftView;
+  /** The daemon `draft` was read from. */
+  daemon: Daemon;
   controller: ReturnType<typeof useWorkflowDraft>;
   onClose: () => void;
   onPublished: (version: string) => void;
@@ -440,15 +450,14 @@ function Editor({
   const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
     /* The pattern is this draft's, so it is added where the draft was read from and nowhere else.
        While that is being read again, or another daemon is in front, nothing is sent. */
-    const from = controller.daemon;
-    const expected = from && writeConnection(from);
-    if (latest.current.checking || from === undefined || expected === undefined) return;
+    const expected = writeConnection(daemon);
+    if (latest.current.checking || expected === undefined) return;
     setRegistering(true);
     setUnregistered(undefined);
     const outcome = await registerWorkflowFolder(pattern, key, expected);
     setRegistering(false);
     if (outcome.ok) announce(outcome.message);
-    else setUnregistered({ why: outcome.message, revision: draft.revision, daemon: from });
+    else setUnregistered({ why: outcome.message, revision: draft.revision, daemon });
     await controller.reload();
   };
 
@@ -541,9 +550,7 @@ function Editor({
   const status =
     controller.conflict !== undefined
       ? `Reloaded: ${controller.conflict}`
-      : unregistered?.revision === draft.revision &&
-          controller.daemon &&
-          sameDaemon(unregistered.daemon, controller.daemon)
+      : unregistered?.revision === draft.revision && sameDaemon(unregistered.daemon, daemon)
         ? unregistered.why
         : controller.message !== undefined
           ? controller.message

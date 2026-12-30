@@ -41,6 +41,8 @@ async function openEditor() {
   teardown.push(fake.install());
   draftBridge(fake); // advertises the draft methods on the connection
   const added = new Set<string>();
+  /** What the daemon in front offers: a copied store has the same draft, under its own patterns. */
+  const front = { workflows: "flows/*.yaml", templates: "prompts/*.md" };
   const view = (): WorkflowDraftView => ({
     workflowId: "ai-sdlc",
     owner: { principalId: "local", you: true },
@@ -50,9 +52,9 @@ async function openEditor() {
     base: { version: "1", revision: "sha256:base", current: true, text: "", document: GRAPH },
     created: {
       path: "flows/ai-sdlc.yaml",
-      covered: added.has("flows/*.yaml"),
-      ...(added.has("flows/*.yaml") ? {} : { pattern: "flows/*.yaml" }),
-      ...(added.has("prompts/*.md") ? {} : { templatePattern: "prompts/*.md" }),
+      covered: added.has(front.workflows),
+      ...(added.has(front.workflows) ? {} : { pattern: front.workflows }),
+      ...(added.has(front.templates) ? {} : { templatePattern: front.templates }),
     },
     text: "",
     document: structuredClone(GRAPH),
@@ -66,8 +68,9 @@ async function openEditor() {
   fake.bridge.workflowDrafts = {
     call: async (method: string) => {
       if (method !== "workflowDrafts.get") return { ok: true, result: view() };
+      const draft = view();
       await reads();
-      return { ok: true, result: { draft: view(), layout: { graphs: {} }, editable: true } };
+      return { ok: true, result: { draft, layout: { graphs: {} }, editable: true } };
     },
   } as unknown as WorkflowDraftBridge;
   // `set` and `apply` are what reach a daemon: main has let them through.
@@ -87,7 +90,7 @@ async function openEditor() {
   fireEvent.click(await screen.findByRole("button", { name: /^(Edit|Continue editing)$/ }));
   await screen.findByRole("listbox", { name: "ai-sdlc draft graph" });
   const offer = (pattern: string) => screen.findByRole("button", { name: `Add ${pattern} to the configuration` });
-  return { fake, daemon, reads, set, apply, offer };
+  return { fake, daemon, front, reads, set, apply, offer };
 }
 
 describe.each(OFFERS)("adding a new draft's $key folder from the editor", ({ key, pattern }) => {
@@ -137,6 +140,43 @@ describe.each(OFFERS)("adding a new draft's $key folder from the editor", ({ key
     await waitFor(() => expect(button.getAttribute("aria-disabled")).not.toBe("true"));
     fireEvent.click(button);
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+  });
+
+  it("never adds the first daemon's pattern on another when its draft answers after the switch", async () => {
+    const { fake, daemon, front, reads, set, offer } = await openEditor();
+    let release = (): void => {};
+    reads.mockImplementation(() => new Promise<void>((resolve) => (release = resolve)));
+    await act(async () =>
+      fake.notify({
+        kind: "notification",
+        method: "config.changed",
+        params: {
+          subscriptionId: "sub-1",
+          document: "config",
+          revision: "next",
+          path: "/workspace/orrery.config.yaml",
+          at: "2026-12-29T12:00:00.000Z",
+        },
+      }),
+    );
+    expect((await offer(pattern)).getAttribute("aria-disabled")).toBe("true");
+    // Main, and what a read of it says, are on the other daemon; the window has not been told.
+    daemon.moveUntold(COPY);
+    front.workflows = "other-flows/*.yaml";
+    front.templates = "other-prompts/*.md";
+    reads.mockImplementation(async () => {});
+    await act(async () => release());
+    const old = await offer(pattern);
+    expect(old.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(old);
+    await act(async () => {});
+    expect(set).not.toHaveBeenCalled();
+
+    await act(async () => daemon.tell());
+    fireEvent.click(await offer(`other-${pattern}`));
+    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
+    expect([set.mock.calls[0]![0].edits[0]!.value].flat()).toEqual([`other-${pattern}`]);
+    expect(screen.queryByRole("button", { name: `Add ${pattern} to the configuration` })).toBeNull();
   });
 
   it("does not carry one daemon's refusal over to another's draft", async () => {
