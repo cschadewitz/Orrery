@@ -9,18 +9,29 @@
  * **A draft may be saved before it can run**, as a file may be: the suites list says what is still
  * wrong. Only what is not a suite at all cannot be saved. **A refused save keeps the draft**, and
  * when the file was changed by somebody else, Reload puts the person's changes on what it says now.
+ * **A save whose answer was lost is not a refused one**: the file is read again, and what is said is
+ * what it holds.
  */
-import { useCallback, useEffect, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import type { EvalProblemView, ProtocolError } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { DraftBar } from "../config/draft-bar.js";
 import { evalsEditUrl, evalsUrl, runUrl } from "../route-table.js";
 import { Button, MachineText, StateView, Text, counted, textClass } from "../ui/index.js";
 import { deriveWorkflowId } from "../workflow/new-workflow.js";
-import { refusalIssues, refusalWords, trialsWords } from "./evals-model.js";
+import { refusalIssues, refusalWords, settlesAct, trialsWords } from "./evals-model.js";
 import type { EvalAccess } from "./evals-surface.js";
 import { Sentence } from "./problem-list.js";
-import { draftKey, isDirty, useSuiteDrafts, type ArrivedCase, type SuiteDraft } from "./suite-drafts.js";
+import {
+  draftKey,
+  isDirty,
+  savedDraft,
+  settled,
+  useSuiteDrafts,
+  type ArrivedCase,
+  type SentSave,
+  type SuiteDraft,
+} from "./suite-drafts.js";
 import { Leftover, TypedField, useFocusOnOpen } from "./suite-fields.js";
 import {
   changesBetween,
@@ -32,6 +43,7 @@ import {
   newSuite,
   problemsOf,
   questionsOf,
+  same,
   setIn,
   stillAbout,
   textOf,
@@ -56,6 +68,10 @@ export interface SuiteEditorProps {
   onOpen: (url: string) => void;
 }
 
+const RELOAD = "Reload puts your changes on what it says now.";
+const UNKNOWN = "It is not known whether this was saved.";
+const isGone = (error: ProtocolError): boolean =>
+  (error.details as { reason?: unknown } | undefined)?.reason === "missing";
 const stemOf = (file: string): string => file.replace(/\.[^.]+$/, "");
 const emptyDraft = (): SuiteDraft => {
   const doc = newSuite();
@@ -99,7 +115,8 @@ export function SuiteEditor({ file, access, onOpen }: SuiteEditorProps): JSX.Ele
         file={file}
         draft={draft}
         change={(next) => update(key, (before) => (before === undefined ? before : next(before)))}
-        drop={() => update(key, () => undefined)}
+        moveTo={(to, next) => drafts.move(key, to, next)}
+        reread={read.reload}
         choices={choices.state.value}
         binding={choices.state.binding}
         access={access}
@@ -131,7 +148,8 @@ function SuiteForm({
   file,
   draft,
   change,
-  drop,
+  moveTo,
+  reread,
   choices,
   binding,
   access,
@@ -140,7 +158,8 @@ function SuiteForm({
   file: string | undefined;
   draft: SuiteDraft;
   change: (next: (before: SuiteDraft) => SuiteDraft) => void;
-  drop: () => void;
+  moveTo: (key: string, next: (before: SuiteDraft) => SuiteDraft) => void;
+  reread: () => void;
   choices: PartProps["choices"];
   binding: string;
   access: EvalAccess;
@@ -151,7 +170,18 @@ function SuiteForm({
   const acts = useSuiteActs();
   /* A file that has gone is saved as a new one, under the name it had. */
   const check = useSuiteCheck(doc, file, access.live);
-  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const sent = draft.sent;
+  const lost = sent !== undefined && !sent.sending;
+  const busy = reading || sent?.sending === true;
+  /* An answer may find the person elsewhere: the draft takes it, and nothing is said or opened. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [outcome, setOutcome] = useState<Outcome | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [openCase, setOpenCase] = useState<number | undefined>(() => {
@@ -183,37 +213,41 @@ function SuiteForm({
   const id = textOf(doc["id"]);
   const problemCount = problems.length + (result?.omittedProblems ?? 0);
 
+  /** `document` is in the file, and it is what `was` sent. */
+  const saved = (was: SentSave, key: string, document: Doc, revision: string, words: string): void => {
+    const next = (before: SuiteDraft): SuiteDraft => savedDraft(before, was.doc, document, revision);
+    if (file === undefined) moveTo(key, next);
+    else change(next);
+    if (!mounted.current) return;
+    setOutcome(undefined);
+    setNote(words);
+    announce(words);
+    if (file === undefined) onOpen(evalsEditUrl({ file: was.file }));
+  };
+
   const save = async (): Promise<void> => {
     const target = file ?? `${id}.yaml`;
-    setBusy(true);
+    const document = draft.revision === null ? inOrder(doc) : doc;
+    const sending: SentSave = { file: target, doc: document, sending: true };
+    const key = draftKey(target);
     setNote(undefined);
-    const answer = await acts.save(
-      { file: target, expectedRevision: draft.revision, document: draft.revision === null ? inOrder(doc) : doc },
-      binding,
-    );
-    setBusy(false);
-    if (answer === undefined) return;
+    setOutcome(undefined);
+    change((before) => ({ ...before, sent: sending }));
+    const answer = await acts.save({ file: target, expectedRevision: draft.revision, document }, binding);
     if (answer.ok) {
-      const { document, revision } = answer.result;
-      setOutcome(undefined);
-      /* What was typed while the save was out is a change to what was saved. */
-      change((before) => ({
-        base: document,
-        revision,
-        doc: mergeDraft(doc, before.doc, document).doc,
-        ...(before.arrived === undefined ? {} : { arrived: before.arrived }),
-      }));
-      announce(`Saved evals/${target}.`);
-      setNote(`Saved to evals/${target}.`);
-      if (file === undefined) {
-        drop();
-        onOpen(evalsEditUrl({ file: target }));
-      }
+      saved(sending, key, answer.result.document, answer.result.revision, `Saved to evals/${target}.`);
       return;
     }
     const { error } = answer;
+    if (!settlesAct(error)) {
+      /* The file is looked at below, now or when the daemon answers again. */
+      change((before) => ({ ...before, sent: { ...sending, sending: false, lost: error } }));
+      return;
+    }
+    change(settled);
+    if (!mounted.current) return;
     if (error.code === "REVISION_STALE" && file !== undefined) {
-      setOutcome({ doc, conflict: "Reload puts your changes on what it says now." });
+      setOutcome({ doc, conflict: RELOAD });
       announce(`${refusalWords("Nothing was saved", error)}. Your changes are still here.`);
       return;
     }
@@ -222,14 +256,60 @@ function SuiteForm({
     announce(refusal);
   };
 
+  /** What became of a save whose answer was lost: only the file can say. */
+  const look = async (was: SentSave): Promise<void> => {
+    const key = draftKey(was.file);
+    const where = `evals/${was.file}`;
+    setReading(true);
+    const answer = await acts.read(was.file);
+    if (!mounted.current) return;
+    setReading(false);
+    if (answer === undefined) return;
+    const because = `The answer to the save was lost (${(was.lost?.message ?? "no answer came").replace(/\.$/, "")}), so the file was read again.`;
+    if (answer.ok && same(answer.result.document, was.doc)) {
+      const { document, revision } = answer.result;
+      saved(was, key, document, revision, `${because} Your changes are in ${where}: it was saved.`);
+      return;
+    }
+    if (!answer.ok && !isGone(answer.error)) {
+      announce(UNKNOWN);
+      return;
+    }
+    let words: string;
+    if (!answer.ok) {
+      change((before) => ({ ...settled(before), ...(file === undefined ? {} : { base: {}, revision: null }) }));
+      words = `${because} ${where} is not there. Saving makes it from what is here.`;
+    } else if (answer.result.revision === draft.revision) {
+      change(settled);
+      words = `${because} ${where} is as it was before, without your changes. They are still here: save again.`;
+    } else if (file === undefined) {
+      change(settled);
+      words = `${because} There is a ${where}, and it is not what you have here. Look at it in the suites, or choose another id.`;
+    } else {
+      change(settled);
+      setOutcome({ doc, conflict: RELOAD });
+      words = `${because} ${where} is neither what it was nor what you sent, so someone else changed it. Your changes are still here.`;
+    }
+    setNote(words);
+    announce(words);
+  };
+  /* Once when an answer is lost, and once more each time the daemon answers again. */
+  const looking = useRef(look);
+  looking.current = look;
+  const lostSave = useRef(sent);
+  lostSave.current = sent;
+  useEffect(() => {
+    if (lost && access.live && lostSave.current !== undefined) void looking.current(lostSave.current);
+  }, [lost, access.live]);
+
   const reload = async (): Promise<void> => {
     if (file === undefined) return;
-    setBusy(true);
+    setReading(true);
     const answer = await acts.read(file);
-    setBusy(false);
+    setReading(false);
     if (answer === undefined) return;
     if (!answer.ok) {
-      const gone = (answer.error.details as { reason?: unknown } | undefined)?.reason === "missing";
+      const gone = isGone(answer.error);
       if (gone) change((before) => ({ ...before, base: {}, revision: null }));
       const words = gone
         ? `evals/${file} is no longer there. Saving makes it again from what is here.`
@@ -247,8 +327,9 @@ function SuiteForm({
       revision,
       doc: mergeDraft(before.base, before.doc, document).doc,
     }));
-    const words =
-      merged.clashes.length === 0
+    const words = same(merged.doc, document)
+      ? "The file already says what you have here. There is nothing to save."
+      : merged.clashes.length === 0
         ? "This is the file as it is now, with your changes on it. Nothing is saved yet."
         : `This is the file as it is now, with your changes on it. You and someone else both changed ${merged.clashes.join(", ")}: yours is what is here. Nothing is saved yet.`;
     setOutcome(undefined);
@@ -260,7 +341,11 @@ function SuiteForm({
     setOutcome(undefined);
     setNote(undefined);
     if (file === undefined) change(emptyDraft);
-    else change(({ base, revision }) => ({ base, revision, doc: base }));
+    else {
+      change(({ base, revision }) => ({ base, revision, doc: base }));
+      /* The file may have moved on since, and there is nothing here to keep it from being shown. */
+      reread();
+    }
     announce("Your changes were discarded.");
   };
 
@@ -336,6 +421,24 @@ function SuiteForm({
           <p className={`orrery-evals__refusal ${textClass("label")}`}>
             {`${outcome.refusal.replace(/\.$/, "")}. What you typed is still here.`}
           </p>
+        )}
+        {lost && (
+          <div className="orrery-evals__notice orrery-evals__arrived">
+            <p className={textClass("label")}>
+              {`${UNKNOWN} What you typed is still here, and the file is read again before anything else is saved.`}
+            </p>
+            {sent.lost !== undefined && <p className={textClass("caption")}>{sent.lost.message}</p>}
+            <div className="orrery-evals__actions">
+              <Button
+                size="sm"
+                disabled={reading || !access.live}
+                {...(access.live ? {} : { disabledReason: "No daemon is answering" })}
+                onClick={() => void look(sent)}
+              >
+                {reading ? "Looking…" : "Look again"}
+              </Button>
+            </div>
+          </div>
         )}
         {note !== undefined && <p className={`orrery-evals__notice ${textClass("label")}`}>{note}</p>}
         {draft.arrived !== undefined && (
@@ -435,9 +538,11 @@ function SuiteForm({
               })}
           {...(access.blocked !== undefined
             ? { disabledReason: access.blocked }
-            : whole
-              ? {}
-              : { disabledReason: "This is not a whole suite yet" })}
+            : lost
+              ? { disabledReason: UNKNOWN }
+              : whole
+                ? {}
+                : { disabledReason: "This is not a whole suite yet" })}
           returnFocus={() => title.current}
           onSave={() => void save()}
           onDiscard={discard}

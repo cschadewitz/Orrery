@@ -34,8 +34,14 @@ export function targetWords(target: EvalTarget): string {
   if ("workflow" in target) {
     return `Tests workflow ${target.workflow}${target.version === undefined ? "" : ` at version ${target.version}`}`;
   }
-  return `Tests prompt ${target.template}`;
+  const { template, agent } = target;
+  const given = typeof agent === "string" ? agent : "role" in agent ? `the ${agent.role} role` : agent.id;
+  return `Tests prompt ${template}, given to ${given}`;
 }
+
+/** Whether the versions run a workflow a person knows. A prompt is run in one Orrery makes for it,
+    under an id that says nothing. */
+export const namesWorkflows = (target: EvalTarget): boolean => "workflow" in target;
 
 /** Whether a suite can be started as it stands. `evals.plan` still checks more than the list does. */
 export const canStart = (view: EvalSuiteView): boolean => view.suite !== undefined && view.problems.length === 0;
@@ -144,6 +150,18 @@ export function costWords(cost: EvalCost, noun = "trial"): string | undefined {
   if (cost.costs.length === 0) return missing === 0 ? "nothing" : "not reported";
   const sum = cost.costs.map(costText).join(" + ");
   return missing === 0 ? sum : `${sum}, not known for ${missing} of ${counted(cost.of, noun)}`;
+}
+
+/** What the whole experiment's agents reported. Silence is said to be silence, never nothing spent. */
+export function spentWords(report: Pick<EvalReportView, "spent" | "variants">): string {
+  const of = report.variants.reduce((sum, { cost }) => sum + cost.of, 0);
+  const missing = report.variants.reduce((sum, { cost }) => sum + cost.of - cost.known, 0);
+  if (report.spent.length === 0) {
+    if (of === 0) return "no cost reported yet";
+    return missing === 0 ? "agents reported no cost" : "cost not reported, which does not mean zero";
+  }
+  const sum = report.spent.map(costText).join(" + ");
+  return `agents reported spending ${sum}${missing > 0 ? `, not known for ${counted(missing, "trial")}` : ""}`;
 }
 
 /** One trial's own cost, by the same rule. */
@@ -257,6 +275,28 @@ export const COMPARISON_MARK: Readonly<Record<EvalReportView["comparisons"][numb
 /** The daemon has no such experiment, rather than failing to read one. */
 export const isMissingExperiment = (error: ProtocolError): boolean =>
   error.code === "EXPERIMENT_INVALID" && (error.details as { reason?: unknown } | undefined)?.reason === "missing";
+
+/**
+ * The answers that prove an act did nothing: the app's own fence and credential checks, and the
+ * refusals the daemon makes before it writes anything. Any other error is no proof. The answer may
+ * have been lost after the daemon acted, or the daemon may have failed after it wrote, and a code
+ * this app does not know is read the same way, because saying "nothing happened" is the costly mistake.
+ */
+const SETTLES: ReadonlySet<string> = new Set([
+  "CONNECTION_STALE",
+  "AUTH_REQUIRED",
+  "AUTH_INVALID",
+  "AUTH_FORBIDDEN",
+  "METHOD_NOT_FOUND",
+  "EVAL_INVALID",
+  "REVISION_STALE",
+  "RUN_LEASED_ELSEWHERE",
+]);
+export const settlesAct = (error: ProtocolError): boolean => SETTLES.has(error.code) || isMissingExperiment(error);
+
+/** What an act that did not answer with success says: that it was not done, or that nobody knows. */
+export const failedActWords = (words: { not: string; unknown: string }, error: ProtocolError): string =>
+  settlesAct(error) ? refusalWords(words.not, error) : `${words.unknown}: ${error.message}`;
 
 /** What a refused start, continue or cancel says, led by what did not happen. */
 export function refusalWords(lead: string, error: ProtocolError): string {

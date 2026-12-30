@@ -9,11 +9,13 @@ import {
   costWords,
   experimentMark,
   experimentNotes,
+  failedActWords,
   limitLines,
   passRateWords,
   progressWords,
   refusalIssues,
   refusalWords,
+  spentWords,
   targetWords,
   trialCostWords,
   trialEndWords,
@@ -146,7 +148,12 @@ describe("a plan", () => {
 
   it("names a workflow with its version, or a prompt", () => {
     expect(targetWords({ workflow: "x", version: "2" })).toBe("Tests workflow x at version 2");
-    expect(targetWords({ template: "sdlc/review", agent: { id: "claude" } })).toBe("Tests prompt sdlc/review");
+    expect(targetWords({ template: "sdlc/review", agent: { id: "claude" } })).toBe(
+      "Tests prompt sdlc/review, given to claude",
+    );
+    expect(targetWords({ template: "sdlc/review", agent: { role: "reviewer" } })).toBe(
+      "Tests prompt sdlc/review, given to the reviewer role",
+    );
   });
 });
 
@@ -165,6 +172,20 @@ it("gives a rate with its interval, and none where no trial decided", () => {
   );
 });
 
+describe("what an experiment spent", () => {
+  const variant = (of: number, known: number) => ({ cost: { costs: [], of, known } });
+  const words = (spent: { amount: number; currency: string }[], ...variants: ReturnType<typeof variant>[]) =>
+    plain(spentWords({ spent, variants } as unknown as Parameters<typeof spentWords>[0]));
+  it("never calls a cost nobody reported zero", () => {
+    expect(words([], variant(4, 0), variant(4, 4))).toBe("cost not reported, which does not mean zero");
+    expect(words([], variant(4, 4))).toBe("agents reported no cost");
+    expect(words([], variant(0, 0))).toBe("no cost reported yet");
+    expect(words([{ amount: 1, currency: "USD" }], variant(4, 3))).toMatch(
+      /^agents reported spending .*, not known for 1 trial$/,
+    );
+  });
+});
+
 describe("a refusal", () => {
   it("leads with what did not happen, and says a moved connection or a missing right plainly", () => {
     expect(refusalWords("Nothing was started", { code: "EVAL_INVALID", message: "no such suite" })).toBe(
@@ -172,6 +193,14 @@ describe("a refusal", () => {
     );
     expect(refusalWords("Nothing was started", { code: "CONNECTION_STALE", message: "x" })).toContain("changed since");
     expect(refusalWords("Nothing was started", { code: "AUTH_FORBIDDEN", message: "x" })).toContain("your access");
+  });
+
+  it("says that nothing happened only for an answer that proves it", () => {
+    const words = { not: "Not done", unknown: "Not known" };
+    for (const code of ["CONNECTION_STALE", "AUTH_FORBIDDEN", "EVAL_INVALID", "RUN_LEASED_ELSEWHERE"])
+      expect(failedActWords(words, { code, message: "x" })).toMatch(/^Not done/);
+    for (const code of ["AGENT_TRANSPORT", "PROTOCOL_MESSAGE", "INTERNAL", "SOMETHING_NEW"])
+      expect(failedActWords(words, { code, message: "x" })).toBe("Not known: x");
   });
 
   it("lists the problems it carries, and nothing it cannot read", () => {

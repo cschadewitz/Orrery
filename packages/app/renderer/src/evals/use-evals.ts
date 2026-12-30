@@ -263,8 +263,8 @@ export function useSuiteCheck(
 }
 
 export interface SuiteActs {
-  /** Each answers `undefined` when the daemon or the grant moved meanwhile. */
-  save: (params: EvalsSuitesSaveParams, binding: string) => Promise<BridgeResult<EvalsSuitesSaveResult> | undefined>;
+  save: (params: EvalsSuitesSaveParams, binding: string) => Promise<BridgeResult<EvalsSuitesSaveResult>>;
+  /** The reads answer `undefined` when the daemon or the grant moved meanwhile. */
   read: (file: string) => Promise<BridgeResult<EvalsSuitesGetResult> | undefined>;
   caseFor: (runId: string, document: EvalSuiteDocument) => Promise<BridgeResult<EvalsCasesFromRunResult> | undefined>;
 }
@@ -285,7 +285,13 @@ export function useSuiteActs(): SuiteActs {
       return readConnectionScope() === scope ? answer : undefined;
     };
     return {
-      save: (params, binding) => ask((evals) => evals.save({ ...params, binding })),
+      save: async (params, binding) => {
+        const evals = window.orrery.evals;
+        if (evals === undefined) return { ok: false, error: NO_BRIDGE };
+        return evals
+          .save({ ...params, binding })
+          .catch((error: unknown) => ({ ok: false, error: { code: "AGENT_TRANSPORT", message: String(error) } }));
+      },
       read: (file) => ask(async (evals, expected) => readOn(await evals.suite({ expected, file }), expected)),
       caseFor: (runId, document) =>
         ask(async (evals, expected) => readOn(await evals.caseFromRun({ expected, runId, document }), expected)),

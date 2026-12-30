@@ -9,11 +9,11 @@
  * workflow.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EVALS_EDIT_METHODS, type EvalsSuitesSaveParams } from "@orrery/protocol";
 import { evalsEditUrl, evalsUrl, runUrl } from "../src/route-table.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
 import { SUITE_ID, digest } from "./fixtures-evals.js";
 import { FILE, installSuites, suiteDocument, type SuiteFiles } from "./fixtures-suites.js";
 import { RUNS, RUN_DETAILS } from "./fixtures.js";
@@ -334,6 +334,126 @@ describe("an existing suite", () => {
     await waitFor(async () => expect((await button("Save")).getAttribute("aria-disabled")).toBe("true"));
     fake.connect({ ...fake.connection, state: "live" });
     expect((await field("description")).value).toBe("x");
+  });
+});
+
+describe("a save whose answer is lost", () => {
+  const LOST = { code: "AGENT_TRANSPORT", message: "socket hang up" };
+  type Save = (params: EvalsSuitesSaveParams) => unknown;
+  /** The daemon does what `then` says, and its answer never arrives. */
+  const loseAnswer = (then: Save): void =>
+    fake.script({
+      "evals.suites.save": (params: EvalsSuitesSaveParams) => {
+        then(params);
+        return { ok: false, error: LOST };
+      },
+    });
+  const edit = async (): Promise<void> => {
+    mount(evalsEditUrl({ file: FILE }));
+    await screen.findByRole("heading", { name: "Edit Refund answers" });
+    await type("repeats", "5");
+  };
+  const press = async (): Promise<void> => void fireEvent.click(await button("Save"));
+
+  it("finds that the file has the changes, and says it was saved", async () => {
+    await edit();
+    loseAnswer(({ file, document }) => store.write(file, document));
+    await press();
+    await shows("it was saved");
+    expect(page()).toContain("socket hang up");
+    expect(page()).not.toContain("Nothing was saved");
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(hasUpdateDrafts()).toBe(false);
+  });
+
+  it("finds that the file does not have them, and keeps them to save again", async () => {
+    await edit();
+    loseAnswer(() => undefined);
+    await press();
+    await shows("is as it was before, without your changes");
+    expect((await field("repeats")).value).toBe("5");
+    expect((await button("Save")).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("finds somebody else's change, and offers to put the draft on it", async () => {
+    await edit();
+    loseAnswer(({ file }) => store.write(file, { ...suiteDocument(), description: "Theirs" }));
+    await press();
+    await shows("someone else changed it");
+    fireEvent.click(await button("Reload"));
+    await waitFor(async () => expect((await field("description")).value).toBe("Theirs"));
+    expect((await field("repeats")).value).toBe("5");
+  });
+
+  it("says that nobody knows while the file cannot be read, saves nothing more, and looks again", async () => {
+    await edit();
+    let down = true;
+    loseAnswer(({ file, document }) => store.write(file, document));
+    const held = (): unknown => {
+      const { n, document } = store.files.get(FILE)!;
+      return { ok: true, result: { file: FILE, revision: digest(n), document } };
+    };
+    fake.script({
+      "evals.suites.get": () => (down ? { ok: false, error: LOST } : held()),
+    } as Parameters<typeof fake.script>[0]);
+    await press();
+    await shows("It is not known whether this was saved");
+    await waitFor(async () => expect((await button("Look again")).getAttribute("aria-disabled")).toBeNull());
+    expect((await button("Save")).getAttribute("aria-disabled")).toBe("true");
+    /* It is still not known after a visit elsewhere. */
+    fake.link(evalsUrl());
+    await button("New suite…");
+    fake.link(evalsEditUrl({ file: FILE }));
+    await shows("It is not known whether this was saved");
+    expect((await field("repeats")).value).toBe("5");
+    down = false;
+    fake.connect({ ...fake.connection, state: "reconnecting" });
+    await waitFor(async () => expect((await button("Look again")).getAttribute("aria-disabled")).toBe("true"));
+    fake.connect({ ...fake.connection, state: "live" });
+    await shows("it was saved");
+    expect(saves()).toHaveLength(1);
+  });
+
+  it("opens a new suite's file when it is there, and keeps the draft when it is not", async () => {
+    mount(evalsEditUrl({ create: true }));
+    await type("name", "Shipping");
+    await type("target.workflow", "support-answer");
+    loseAnswer(() => undefined);
+    await waitFor(async () => expect((await button("Save")).getAttribute("aria-disabled")).toBeNull());
+    await press();
+    await shows("evals/shipping.yaml is not there");
+    expect((await field("name")).value).toBe("Shipping");
+    loseAnswer(({ file, document }) => store.write(file, document));
+    await press();
+    await screen.findByRole("heading", { name: "Edit Shipping" });
+    expect(hasUpdateDrafts()).toBe(false);
+  });
+
+  it("keeps a draft when the daemon starts again, which gives it another instance", async () => {
+    const connection = authoritativeDaemonTarget();
+    let target = connection.read();
+    const hear = new Set<() => void>();
+    mount(evalsEditUrl({ file: FILE }), () => {
+      fake.bridge.daemonConnection = {
+        ...connection,
+        read: () => target,
+        subscribe: (listener) => {
+          const on = (): void => listener(target);
+          hear.add(on);
+          return () => void hear.delete(on);
+        },
+      };
+    });
+    await screen.findByRole("heading", { name: "Edit Refund answers" });
+    await type("repeats", "5");
+    act(() => {
+      target = { ...target, identity: { workspaceId: "workspace", instanceId: "restarted" } };
+      for (const on of [...hear]) on();
+    });
+    await waitFor(async () => expect((await field("repeats")).value).toBe("5"));
+    expect(page()).toContain("1 change");
+    fireEvent.click(await button("Save"));
+    await waitFor(() => expect(store.files.get(FILE)!.document["repeats"]).toBe(5));
   });
 });
 

@@ -16,6 +16,12 @@ import { useFocusOnOpen } from "./suite-fields.js";
 import { entryOf, newSuite, withCase } from "./suite-model.js";
 import { useRunCase, useSuiteActs, useSuites } from "./use-evals.js";
 
+/** A draft that is being saved is not added to: what is saved has to be what the person saw. */
+const SAVING: ProtocolError = {
+  code: "EVAL_INVALID",
+  message: "a save of that suite has not been settled. Open the suite and look at it first",
+};
+
 export interface CaseFromRunProps {
   runId: string;
   access: EvalAccess;
@@ -73,6 +79,12 @@ export function CaseFromRun({ runId, access, onOpen }: CaseFromRunProps): JSX.El
     setBusy(true);
     setRefused(undefined);
     const draft = await start();
+    if (draft?.sent !== undefined) {
+      setBusy(false);
+      setRefused(SAVING);
+      announce(refusalWords("No case was made", SAVING));
+      return;
+    }
     const answer = draft && (await acts.caseFor(runId, draft.doc));
     setBusy(false);
     if (draft === undefined || answer === undefined) return;

@@ -42,8 +42,10 @@ import {
   isMissingExperiment,
   passRateWords,
   progressWords,
-  refusalWords,
+  failedActWords,
+  spentWords,
   suiteTitle,
+  namesWorkflows,
   targetWords,
   undecidedCounts,
   type TrialRef,
@@ -155,7 +157,10 @@ export function ExperimentPage({ experimentId, access, onOpen, onHeader, onPanel
       if (answer === undefined) return;
       const words = answer.ok
         ? "The experiment is being cancelled."
-        : refusalWords("It was not cancelled", answer.error);
+        : failedActWords(
+            { not: "It was not cancelled", unknown: "No answer says whether it was cancelled" },
+            answer.error,
+          );
       if (!answer.ok) setRefusal(words);
       announce(words);
       reload();
@@ -175,7 +180,12 @@ export function ExperimentPage({ experimentId, access, onOpen, onHeader, onPanel
     );
     setBusy(false);
     if (answer === undefined) return;
-    const words = answer.ok ? "The experiment goes on." : refusalWords("It was not continued", answer.error);
+    const words = answer.ok
+      ? "The experiment goes on."
+      : failedActWords(
+          { not: "It was not continued", unknown: "No answer says whether it was continued" },
+          answer.error,
+        );
     if (!answer.ok) setRefusal(words);
     announce(words);
     reload();
@@ -327,9 +337,7 @@ function Summary({
   refusal: string | undefined;
 }): JSX.Element {
   const mark = experimentMark(experiment);
-  const spent = costWords({ costs: report.spent, of: 1, known: 1 });
   const judging = costWords(report.judging, "judgement");
-  const notKnown = report.variants.reduce((sum, variant) => sum + variant.cost.of - variant.cost.known, 0);
   return (
     <header className="orrery-evals__summary">
       <Text style="title" as="h1">
@@ -356,9 +364,7 @@ function Summary({
           targetWords(experiment.target),
           `${counted(report.repeats, "repeat")} of each case`,
           report.workspace === "isolated" ? "a checkout for each trial" : "one workspace shared by all trials",
-          report.spent.length === 0
-            ? "agents reported no spending"
-            : `agents reported spending ${spent}${notKnown > 0 ? `, not known for ${counted(notKnown, "trial")}` : ""}`,
+          spentWords(report),
           ...(judging === undefined ? [] : [`judges' own cost: ${judging}`]),
         ].join(" · ")}
       </p>
@@ -414,7 +420,7 @@ function Versions({ result: { experiment, report } }: { result: EvalsExperiments
         className="orrery-evals__table"
         columns={[
           { key: "version", label: "Version" },
-          { key: "runs", label: "Runs" },
+          ...(namesWorkflows(experiment.target) ? [{ key: "runs", label: "Runs" }] : []),
           { key: "passed", label: "Passed", numeric: true },
           { key: "failed", label: "Failed", numeric: true },
           { key: "rate", label: "Pass rate (95% interval)", numeric: true },
