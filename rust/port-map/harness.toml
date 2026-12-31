@@ -733,7 +733,13 @@ note = "The commands other than serve, which stay TypeScript"
 [[test]]
 ts = "packages/cli/test/delegation-883.test.ts"
 state = "covered"
-blob = "0fc9fdc78f491ec2245201ba6acb73e657c80939"
+blob = "ac8a6396df090586d26baa3ecf4f17d219c6bbe2"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
+ts = "packages/cli/test/delegation-lost-connection-2606.test.ts"
+state = "covered"
+blob = "37f7bf0df7915456e2798927ab4f3b83f52f24c6"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

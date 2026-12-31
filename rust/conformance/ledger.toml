@@ -421,6 +421,13 @@ rust = "passing"
 rust_passed = 61
 
 [[suite]]
+file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
+how = "process"
+node = 16
+rust = "passing"
+rust_passed = 16
+
+[[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
 env = ["ORRERY_TWO_MACHINES=1"]
@@ -864,14 +871,14 @@ how = "inside"
 node = 6
 
 [[suite]]
-file = "packages/daemon/test/execution-resume-authority.test.ts"
-how = "inside"
-node = 15
-
-[[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
 how = "inside"
 node = 30
+
+[[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+node = 15
 
 [[suite]]
 file = "packages/daemon/test/files-2534.test.ts"

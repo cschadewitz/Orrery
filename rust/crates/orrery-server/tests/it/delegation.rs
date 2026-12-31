@@ -23,6 +23,7 @@ fn enrolling() -> MethodSources {
         config_dir: "/nowhere".to_owned(),
         config: Rc::new(move || config.clone()),
         receipts_dir: "/nowhere/delegations".to_owned(),
+        parent_active: None,
         principal: Rc::new(|_| Box::pin(async { Ok("delegate-hub".to_owned()) })),
         admitted: Rc::new(|| false),
         tunnel: None,

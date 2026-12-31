@@ -5,13 +5,15 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 use orrery_admission::configuration_generation::ConfigurationGenerations;
-use orrery_base::{Clock, Result, SystemClock, node_path as path};
+use orrery_base::{Clock, Logger, Result, SystemClock, node_path as path};
 use orrery_core::peers::PeerService;
 use orrery_delegation::capacity::RemoteCapacity;
+use orrery_delegation::cleanup::{DelegationActivity, DelegationCleanup, DelegationCleanupOptions};
 use orrery_delegation::factory::{
     DelegationOptions, RemoteChange, RemoteState, delegating_session_factory, receipt_member,
 };
 use orrery_delegation::purposes::{DEFAULT_PURPOSE, issuing_principal};
+use orrery_delegation::receipts::ParentActive;
 use orrery_delegation::remotes_model::{RemotesModel, RemotesSource};
 use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus};
 use orrery_model::RemoteDaemonSpec;
@@ -37,6 +39,8 @@ pub struct RemoteSessions {
     remotes: Vec<RemoteDaemonSpec>,
     /// Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
     pub capacity: Rc<RemoteCapacity>,
+    /// The delegated sessions open in this process (#2606).
+    activity: Rc<DelegationActivity>,
     daemon: Rc<Daemon>,
 }
 
@@ -47,6 +51,7 @@ impl RemoteSessions {
             store_dir: loaded.store_dir(),
             remotes: loaded.config.remotes.clone(),
             capacity: Rc::new(RemoteCapacity::new()),
+            activity: Rc::default(),
             daemon: Rc::default(),
         }
     }
@@ -72,6 +77,7 @@ impl RemoteSessions {
             DelegationOptions {
                 workspace_id: Some(Rc::new(workspace_id)),
                 capacity: Some(self.capacity.clone()),
+                activity: Some(self.activity.clone()),
                 on_remote_changed: Some(Rc::new(move |change| {
                     if let Some(bus) = changed.lifecycle.get() {
                         bus.publish_daemon(&remote_changed_record(change, SystemClock.iso_now()));
@@ -97,11 +103,13 @@ impl RemoteSessions {
         generations: Rc<ConfigurationGenerations>,
         workspace_id: String,
         writer: Option<FirstRunWriterHold>,
+        parent_active: ParentActive,
     ) -> RemotesModel {
         RemotesModel::new(RemotesSource {
             config_dir: self.config_dir.clone(),
             config: Rc::new(move || Rc::new(generations.current().snapshot.config.clone())),
             receipts_dir: self.receipts_dir(),
+            parent_active: Some(parent_active),
             principal: Rc::new(move |purpose| {
                 let principal = issuing_principal(purpose.unwrap_or(DEFAULT_PURPOSE), &workspace_id, &os::hostname());
                 Box::pin(async move { Ok(principal) })
@@ -109,6 +117,21 @@ impl RemoteSessions {
             admitted: Rc::new(move || writer.as_ref().is_none_or(FirstRunWriterHold::check)),
             tunnel: None,
             on_credential_check: None,
+        })
+    }
+
+    /// Settles what ended runs left going on a remote that could not be reached then (#2606).
+    pub fn clean_up(
+        &self,
+        generations: Rc<ConfigurationGenerations>,
+        parent_active: ParentActive,
+        logger: Rc<dyn Logger>,
+    ) -> DelegationCleanup {
+        let remotes = Rc::new(move || generations.current().snapshot.config.remotes.clone());
+        DelegationCleanup::start(DelegationCleanupOptions {
+            activity: self.activity.clone(),
+            logger,
+            ..DelegationCleanupOptions::new(remotes, &self.config_dir, self.receipts_dir(), parent_active)
         })
     }
 

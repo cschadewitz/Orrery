@@ -1,5 +1,6 @@
 //! Following an admitted remote run to its end: its log, its questions, its collaboration, and its cancel.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -10,34 +11,23 @@ use orrery_model::{
     OrreryEventPayload, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason, PeerParticipantState, PeerScope,
     PeerScopeRun,
 };
-use orrery_protocol::{DisplayStatus, InputsListResult, OpenInputView, RunsEventsResult, RunsGetResult};
+use orrery_protocol::{InputsListResult, OpenInputView, RunsEventsResult, RunsGetResult};
 use orrery_sys::crypto::random_uuid;
 
-use super::remote::{Bound, sleep};
-use super::{Ended, Followed, Session, Turn, TurnBridge};
+use super::remote::Bound;
+use super::settle::ended;
+use super::{Ended, Followed, ForwardedAnswer, Session, Turn, TurnBridge};
 use crate::peer_bridge::{LocalPeerBridgeEnd, PeerBridge};
 use crate::peer_bridge_remote::RemotePeerBridgeEnd;
 use crate::receipts::DelegationReceiptOutcome as Outcome;
-use crate::remote_client::{CallOptions, RemoteFault, RemoteUnreachable, js_string};
+use crate::remote_client::{RemoteFault, RemoteUnreachable, js_string};
 
-/// How long a cancel is read for before it is left to a later session to confirm.
-const CANCEL_CONFIRM_MS: i64 = 30_000;
-/// Refusals of `runs.cancel` that say only that the run is busy right now: send it again.
-const CANCEL_AGAIN: [&str; 3] = ["RUN_LEASED_ELSEWHERE", "RUN_STATE", "STORE_LOCK_TIMEOUT"];
+/// Refusals of `inputs.answer` that decide nothing: the answer is sent again while its question is open.
+const ANSWER_AGAIN: [&str; 2] = ["RUN_LEASED_ELSEWHERE", "STORE_LOCK_TIMEOUT"];
 /// Event pages read per follow round, so a long log cannot hold the loop past its checks.
 const MAX_PAGES_PER_ROUND: usize = 50;
 /// How deep a remote input's run may sit below the delegated run.
 const MAX_CHILD_DEPTH: usize = 8;
-
-/// How a run with this status ended; `None` while it may still go on.
-pub(super) fn ended(status: DisplayStatus) -> Option<Outcome> {
-    match status {
-        DisplayStatus::Succeeded => Some(Outcome::Succeeded),
-        DisplayStatus::Failed => Some(Outcome::Failed),
-        DisplayStatus::Cancelled => Some(Outcome::Cancelled),
-        _ => None,
-    }
-}
 
 /// How far a run was read.
 #[derive(Default)]
@@ -47,7 +37,15 @@ struct Read {
     /// result must be retried, never followed by more pages.
     terminal: bool,
     /// The questions already forwarded.
-    asked: HashSet<String>,
+    asked: Rc<RefCell<HashSet<String>>>,
+}
+
+/// What became of a remote question.
+#[derive(PartialEq)]
+enum Forwarded {
+    Done,
+    /// Whether it is this turn's could not be read: it is to be asked at a later poll.
+    Later,
 }
 
 impl Session {
@@ -146,10 +144,19 @@ impl Session {
         let params = json!({ "runId": turn.run_id });
         let open: InputsListResult = remote.ask("inputs.list", params, remote.within(bound)).await?;
         for input in open.inputs {
-            if read.asked.insert(input.id.clone()) {
-                let (session, turn) = (self.clone(), turn.clone());
+            let answer = turn.answers.borrow().get(&input.id).cloned();
+            if let Some(answer) = answer {
+                // Answered here and still open there: the answer was lost on the way (#2606).
+                self.send_answer(answer, turn);
+            } else if read.asked.borrow_mut().insert(input.id.clone()) {
+                let (session, turn, asked) = (self.clone(), turn.clone(), read.asked.clone());
                 // What it notes before its first wait comes before anything this round notes.
-                drop(Promise::start(async move { session.forward(input, turn).await }));
+                drop(Promise::start(async move {
+                    let id = input.id.clone();
+                    if session.forward(input, turn).await == Forwarded::Later {
+                        asked.borrow_mut().remove(&id);
+                    }
+                }));
             }
         }
         // The delegation bridge (#376): one pass both ways on every poll. A pass that fails on the way (a lost
@@ -211,16 +218,35 @@ impl Session {
     }
 
     /// Ask the parent an open remote input, and answer it on the remote with what the parent chose.
-    async fn forward(self: Rc<Self>, input: OpenInputView, turn: Rc<Turn>) {
-        let name = &self.remote.name;
-        // Not provable now is not owned; the follow loop has already moved on and will not ask it again.
-        if !self.owns(&turn, &input.run_id).await.unwrap_or(false) {
-            let fields = json!({
-                "profile": self.remote.profile, "runId": turn.run_id, "inputRunId": input.run_id,
-            });
-            self.logger.warn("remote input not on the delegated run", fields);
-            return;
+    async fn forward(self: Rc<Self>, input: OpenInputView, turn: Rc<Turn>) -> Forwarded {
+        match self.owns(&turn, &input.run_id).await {
+            Ok(_) if !self.may_answer(&turn) => {}
+            Ok(true) => self.ask_parent(input, turn).await,
+            Ok(false) => {
+                let fields = json!({
+                    "profile": self.remote.profile, "runId": turn.run_id, "inputRunId": input.run_id,
+                });
+                self.logger.warn("remote input not on the delegated run", fields);
+            }
+            Err(error) => {
+                // Not provable now (a lost connection, a busy log): the next poll that sees it open tries again.
+                let fields = json!({
+                    "profile": self.remote.profile, "inputRunId": input.run_id, "error": js_string(&error),
+                });
+                self.logger.debug("remote input's run could not be read yet", fields);
+                return Forwarded::Later;
+            }
         }
+        Forwarded::Done
+    }
+
+    /// Whether the turn may still ask and answer the remote's questions.
+    fn may_answer(&self, turn: &Turn) -> bool {
+        !turn.cancelled.get() && !turn.abort.signal().aborted() && self.now() <= turn.deadline
+    }
+
+    async fn ask_parent(self: &Rc<Self>, input: OpenInputView, turn: Rc<Turn>) {
+        let name = &self.remote.name;
         let Some(ask_permission) = self.ask_permission.as_ref().filter(|_| !input.options.is_empty()) else {
             self.note(format!("{name} asks \"{}\"; answer it on that daemon.", input.question));
             return;
@@ -261,95 +287,77 @@ impl Session {
                 return;
             }
         };
-        let Some(chosen) = chosen.filter(|_| !signal.aborted()) else {
+        let Some(chosen) = chosen else {
             return;
         };
         if !input.options.iter().any(|option| option.id == chosen) {
             return;
         }
-        // The remote re-drives its run under the answer and replies once it parks again or ends; the wait is
-        // bounded by this turn, and the follow loop sees the outcome either way.
-        let mut params = json!({ "requestId": input.id, "runId": input.run_id, "optionId": chosen });
-        if let Some(live) = &input.live {
-            params["live"] = json!(live.target);
-        }
-        params["resume"] = json!(true);
-        let within = self.remote.within_at_most(&turn.bound(), i64::MAX);
-        let Err(error) = self.remote.client.call("inputs.answer", params, within).await else {
+        let id = input.id.clone();
+        let answer = Rc::new(ForwardedAnswer {
+            input,
+            option_id: chosen,
+            sending: Cell::new(false),
+        });
+        turn.answers.borrow_mut().insert(id, answer.clone());
+        self.send_answer(answer, &turn);
+    }
+
+    /// Send the parent's answer, unless it is on its way already or the turn is being cancelled. An answer that
+    /// got no reply, or met a remote
+    /// that was only busy, stays in `Turn::answers`: the follow loop sends it again once it reads the question
+    /// as still open (#2606). It names the question exactly as the parent was asked it, so it can never answer
+    /// another one.
+    fn send_answer(self: &Rc<Self>, answer: Rc<ForwardedAnswer>, turn: &Rc<Turn>) {
+        if !self.may_answer(turn) || answer.sending.replace(true) {
             return;
-        };
-        let answered = RemoteFault::of(&error).is_some_and(|fault| fault.code == "INPUT_ANSWERED");
-        if answered || RemoteUnreachable::of(&error).is_some() {
-            return;
         }
-        let fields = json!({ "profile": self.remote.profile, "error": js_string(&error) });
-        self.logger.warn("forwarded answer refused", fields);
-        self.note(format!("{name} did not take the answer to \"{}\".", input.question));
+        let (session, turn) = (self.clone(), turn.clone());
+        drop(Promise::start(async move {
+            let (remote, input) = (&session.remote, &answer.input);
+            let mut params = json!({ "requestId": input.id, "runId": input.run_id, "optionId": answer.option_id });
+            if let Some(live) = &input.live {
+                params["live"] = json!(live.target);
+            }
+            params["resume"] = json!(true);
+            // The remote re-drives its run under the answer and replies once it parks again or ends; the wait is
+            // bounded by this turn, and the follow loop sees the outcome either way.
+            let within = remote.within_at_most(&turn.bound(), i64::MAX);
+            let Err(error) = remote.client.call("inputs.answer", params, within).await else {
+                return;
+            };
+            let refused = RemoteFault::of(&error).map(|fault| fault.code.as_str());
+            if refused == Some("INPUT_ANSWERED") {
+                return;
+            }
+            if RemoteUnreachable::of(&error).is_some() || refused.is_some_and(|code| ANSWER_AGAIN.contains(&code)) {
+                answer.sending.set(false);
+                return;
+            }
+            // Refused for good: it stays marked as sent, so it is not sent again.
+            let fields = json!({ "profile": remote.profile, "error": js_string(&error) });
+            session.logger.warn("forwarded answer refused", fields);
+            session.note(format!(
+                "{} did not take the answer to \"{}\".",
+                remote.name, input.question
+            ));
+        }));
     }
 
     // ------------------------------------------------------------------ cancel
 
-    /// The cancel of the turn's run: sent now, or already on its way. The run's terminal status once seen.
+    /// The cancel of the turn's run: sent now, or already on its way. The run's terminal status once seen. From
+    /// here on the turn answers nothing (#2606): an answer resumes the remote run, so its questions are
+    /// withdrawn, and an answer still on its way is given up, before the remote is asked to cancel. What the
+    /// remote already took cannot be recalled.
     pub(super) fn cancel_run(self: &Rc<Self>, turn: &Turn, reason: &'static str) -> Promise<Option<Outcome>> {
+        turn.abort.abort_default();
         let mut cancelling = turn.cancelling.borrow_mut();
         let cancelling = cancelling.get_or_insert_with(|| {
             let (session, run_id) = (self.clone(), turn.run_id.clone());
-            Promise::spawn(async move { session.cancel_and_confirm(&run_id, reason).await })
+            Promise::spawn(async move { session.settler.cancel_and_confirm(&run_id, reason).await })
         });
         cancelling.clone()
-    }
-
-    /// Cancel a remote run and read it until it is seen ended: its terminal status, or `None` when that could
-    /// not be seen (the cancel is then not taken as done).
-    pub(super) async fn cancel_and_confirm(&self, run_id: &str, reason: &str) -> Option<Outcome> {
-        let until = self.now() + CANCEL_CONFIRM_MS;
-        // What is left of the bound for one call or wait, capped at `cap`; 0 once it is spent.
-        let left = |cap: i64| (until - self.now()).min(cap).max(0);
-        let within = |cap: i64| CallOptions {
-            timeout_ms: Some(left(cap) as u64),
-            signal: None,
-        };
-        // Sent until the remote takes it or refuses it for good, between reads, within the bound: nothing is
-        // sent, read or waited for once it is spent, and each call gets only what is left.
-        let mut cancelled = false;
-        while left(1) > 0 {
-            if !cancelled {
-                cancelled = self.send_cancel(run_id, reason, within(10_000)).await;
-            }
-            if left(1) == 0 {
-                break;
-            }
-            // A failed read is made again while the bound lasts.
-            let params = json!({ "runId": run_id });
-            let state = self
-                .remote
-                .ask::<RunsGetResult>("runs.get", params, within(10_000))
-                .await;
-            if let Some(outcome) = state.ok().and_then(|state| ended(state.run.status)) {
-                return Some(outcome);
-            }
-            if left(1) == 0 {
-                break;
-            }
-            sleep(left(self.remote.poll_ms)).await;
-        }
-        let fields = json!({ "profile": self.remote.profile, "runId": run_id });
-        let logger = &self.logger;
-        logger.warn("could not confirm the remote run's cancellation", fields);
-        None
-    }
-
-    /// One `runs.cancel`: true once it needs no resending. A refusal that says the run is only busy now is sent
-    /// again: its lease held by the remote's own interpreter while it starts the run (`RUN_LEASED_ELSEWHERE`,
-    /// as when the cancel lands just after the admission), its log being written (`RUN_STATE`) or a store
-    /// briefly locked (`STORE_LOCK_TIMEOUT`). Any other refusal (a run that already ended, say) is final, and
-    /// what the run's state says decides.
-    async fn send_cancel(&self, run_id: &str, reason: &str, within: CallOptions) -> bool {
-        let params = json!({ "runId": run_id, "reason": reason });
-        match self.remote.client.call("runs.cancel", params, within).await {
-            Ok(_) => true,
-            Err(error) => RemoteFault::of(&error).is_some_and(|fault| !CANCEL_AGAIN.contains(&fault.code.as_str())),
-        }
     }
 
     // ------------------------------------------------------------------ collaboration
