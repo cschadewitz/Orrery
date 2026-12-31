@@ -8,8 +8,9 @@ same rules: every step idempotent, a re-run verifies and repairs instead of inst
 an installation this setup did not make is refused, only a release this setup verified and
 staged itself is ever started, and a failed run puts back everything it changed.
 
-It runs as the account that will run the daemon, with no administrator rights needed beyond
-what that account already has, and keeps everything under one per-user directory,
+It runs as the account that will run the daemon, which over SSH has to be an administrator:
+Windows lets no standard account read scheduled tasks and processes there (#2659). It needs no
+elevation beyond what that account already has, and keeps everything under one per-user directory,
 %LOCALAPPDATA%\orrery-server unless -Root says otherwise. Windows has no Python to run
 orrery-release.py, so this script verifies and stages the bundle itself:
 
@@ -18,7 +19,8 @@ orrery-release.py, so this script verifies and stages the bundle itself:
    confirmed   Under the fence, before any change: with -ExpectRoot and -ExpectCurrent,
                refuses unless the setup directory, and whether this is a first install
                (`none`) or a repair of VERSION, are still exactly what -Inspect showed.
-1. platform    Windows x64, Windows PowerShell 5.1 or newer, the Task Scheduler cmdlets.
+1. platform    Windows x64, Windows PowerShell 5.1 or newer, the Task Scheduler cmdlets, and an
+               account that can read this machine's scheduled tasks and processes.
 2. inventory   Refuses a machine with an Orrery installation this setup did not make (its
                directory, a scheduled task, a launcher on PATH or a running Orrery process):
                those are migrated by hand, never taken over.
@@ -501,6 +503,22 @@ function Get-Lifecycle($s) {
   return (Get-Selected (Get-Snapshot (Get-RootPath $s "current.txt")))
 }
 
+function Test-OrreryReads {
+  # Every later step reads scheduled tasks and processes, the inventory all of them. Over SSH, Windows
+  # denies both to a standard account (#2659). Any error in either list refuses, and so does a list
+  # without what is always there: some task, and this process. What a list does show is not a claim
+  # that Windows showed everything.
+  $why = "it was shown none"
+  try {
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
+    $self = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -eq $PID })
+    if ($tasks.Count -and $self.Count) { return }
+  } catch {
+    $why = ([string]$_.Exception.Message).Trim().TrimEnd(".")
+  }
+  Refuse "$(Get-Account) can't read this machine's scheduled tasks and processes ($why). Over SSH, that needs an administrator account. Nothing was changed."
+}
+
 function Test-OrreryPlatform($s) {
   if ($env:OS -ne "Windows_NT" -or -not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne "AMD64") {
     Refuse "This machine is not Windows x64 ($env:OS $env:PROCESSOR_ARCHITECTURE); this Orrery server bundle runs on Windows x64."
@@ -509,6 +527,7 @@ function Test-OrreryPlatform($s) {
   if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) {
     Refuse "The Task Scheduler cmdlets (ScheduledTasks) are not available. The Orrery server runs as a scheduled task."
   }
+  Test-OrreryReads
   $os = [Environment]::OSVersion.Version
   Send-Step "platform" "ok" "Windows $($os.Major).$($os.Minor).$($os.Build) x64, PowerShell $($PSVersionTable.PSVersion)"
 }
