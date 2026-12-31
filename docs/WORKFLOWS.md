@@ -1101,7 +1101,9 @@ the enrolled workspace and principal.
   could not be reached (cancelled, timed out, or its credential was refused), the daemon keeps
   trying to cancel the remote run, first every few seconds and then at most every 5 minutes, also
   after a restart. It uses the enrollment on file, so after a revoked credential it goes on once
-  you enroll again for the same workspace.
+  you enroll again for the same workspace under the same credential name. A `client` credential
+  with another name cannot see that run: cancel it on the remote, and check there before you
+  assume that the work and its cost have stopped.
 - **Artifacts come back** when the remote run succeeds. Each `produces` entry is matched to an
   artifact of the remote run's succeeded steps by `name` (or `kind`), checked against the
   remote's size and sha256, and written where the step collects it.

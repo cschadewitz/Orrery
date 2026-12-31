@@ -268,6 +268,11 @@ What to expect:
   submits the work a second time. An answer you give meanwhile is sent when the connection
   returns. If the parent's run ended meanwhile, the parent keeps trying to stop the worker's run
   until it is seen ended, and that work does not block enrolling the worker again.
+  Enrolling again only stops that run if the new credential may control it. One that
+  `orrery remote enroll` issues may, because it keeps the same name. A `client` credential
+  you issue by hand under another name sees only its own runs, so the old run goes on. Use the
+  same name, or cancel the run on the worker. Until the run list there shows it as ended,
+  assume that it is still working and spending.
 - **History.** The work is in the worker's run list, owned by the parent's principal and
   stating the parent run as its `origin`. The parent's step shows its progress and keeps
   its artifacts.
