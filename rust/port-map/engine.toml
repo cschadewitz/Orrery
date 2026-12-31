@@ -715,7 +715,7 @@ rust = ["rust/crates/orrery-daemon/tests/plugins/installation.rs", "rust/crates/
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/harness.ts"
 state = "not-needed"
-blob = "b93920a4873359d2e0df3b051e31ee85298f44ba"
+blob = "0227791c37f44ac32bbaabdb88cfac716a53949d"
 note = "forks one process for each step; the Rust tests start an App for each, with a plugin host of its own"
 
 [[test]]
