@@ -1,0 +1,621 @@
+/**
+ * Delegated work across a lost connection (#2606), with real `orrery serve` processes from the
+ * two-daemon fixture: an answer given while the remote cannot be reached arrives, a run cancelled
+ * then is stopped, and what an ended run left behind neither goes on nor blocks an enrollment.
+ *
+ * - Over SSH (where sshd is installed): a parent and a worker, with a switch on the way to sshd
+ *   that the test turns off and on, as a lost network would be.
+ * - Over a direct stream: the session and the daemon's clean-up alone against the worker, for the
+ *   cases the parent's own timing cannot be made to hit.
+ *
+ * Needs `pnpm run build` (it runs the compiled CLI); CI builds before it tests.
+ */
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { connect, createServer, type Socket } from "node:net";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AgentSpecSchema, RemoteDaemonSpecSchema } from "@orrery/core";
+import { LocalHost } from "@orrery/agents";
+import {
+  DelegationActivity,
+  delegationKey,
+  DelegationReceipts,
+  enrollmentFile,
+  openDaemonSession,
+  remoteProfile,
+  startDelegationCleanup,
+  type DelegationCleanupOptions,
+  type DelegationReceipt,
+} from "@orrery/daemon";
+import type { SshTunnel } from "@orrery/protocol/remote-access";
+import {
+  CLI_ENTRY,
+  loopbackSshd,
+  startTestDaemon,
+  type LoopbackSshd,
+  type TestDaemon,
+} from "@orrery/testing/two-daemons";
+import { repoRoot } from "@orrery/testing/child-bundle";
+
+const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
+const dirs: string[] = [];
+const tempDir = async (name: string) => {
+  const dir = await mkdtemp(join(tmpdir(), `orrery-2606-${name}-`));
+  dirs.push(dir);
+  return dir;
+};
+afterAll(async () => {
+  for (const dir of dirs) await rm(dir, { recursive: true, force: true });
+});
+
+const workflow = (id: string, agent: string, prompt: string, gated = false) => `
+id: ${id}
+name: ${id}
+start: s
+nodes:
+  s: { type: start }
+${gated ? '  ask: { type: gate, question: "Ship the report?", options: [ship, hold] }\n' : ""}  work:
+    type: agent
+    agent: { id: ${agent} }
+    prompt: "${prompt}"
+    produces:
+      - { kind: report, name: report, path: "out/report.md" }
+  done: { type: end }
+edges:
+${gated ? "  - { from: s, to: ask }\n  - { from: ask, to: work }" : "  - { from: s, to: work }"}
+  - { from: work, to: done }
+`;
+
+/** The worker: a gated workflow, and one whose agent works until it is stopped. */
+async function worker(): Promise<TestDaemon> {
+  const wf = await tempDir("worker-wf");
+  writeFileSync(join(wf, "gated.yaml"), workflow("w-gated", "quick", "{{ vars.prompt }}", true));
+  writeFileSync(join(wf, "long.yaml"), workflow("w-long", "long", "{{ vars.prompt }}"));
+  const agent = (id: string, delayMs: number) => ({
+    id,
+    command: process.execPath,
+    args: [SCRIPTED],
+    env: { ORRERY_PLAYBOOK_JSON: JSON.stringify({ kinds: { report: [{ body: "Done.", delayMs }] } }) },
+    permissions: { default: "allow" },
+  });
+  return startTestDaemon({
+    name: "worker",
+    config: JSON.stringify({
+      version: 1,
+      workflows: [join(wf, "*.yaml")],
+      templates: [],
+      agents: [agent("quick", 0), agent("long", 600_000)],
+    }),
+  });
+}
+
+async function call(daemon: TestDaemon, method: string, params: unknown, token?: string): Promise<any> {
+  const answer = await daemon.call(method, params, token);
+  if (!answer.ok) throw new Error(`${method}: ${answer.error.code}: ${answer.error.message}`);
+  return answer.result;
+}
+
+/** Admits a run; an admission refused only because the catalog was busy is sent again (#1018). */
+async function admit(daemon: TestDaemon, workflowId: string, token?: string, key: string = randomUUID()) {
+  return until("the admission", async () => {
+    const params = { workflowId, vars: { prompt: "report" }, idempotencyKey: key };
+    const answer = await daemon.call("runs.admit", params, token);
+    if (answer.ok) return (answer.result as { runId: string }).runId;
+    if (answer.error.code === "STORE_LOCK_TIMEOUT") return undefined;
+    throw new Error(`runs.admit: ${answer.error.code}: ${answer.error.message}`);
+  });
+}
+
+async function until<T>(what: string, read: () => Promise<T | undefined>, ms = 30_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    // A read that races a write to the run's log is refused with RUN_STATE; read again.
+    const value = await read().catch((error: unknown) => {
+      if (String(error).includes("RUN_STATE")) return undefined;
+      throw error;
+    });
+    if (value !== undefined) return value;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+const statusOf = async (daemon: TestDaemon, runId: string) =>
+  (await call(daemon, "runs.get", { runId })).run.status as string;
+const reaches = (daemon: TestDaemon, runId: string, status: string, ms?: number) =>
+  until(
+    `run ${runId} on ${daemon.name} to be ${status}`,
+    async () => ((await statusOf(daemon, runId)) === status ? true : undefined),
+    ms,
+  );
+const runsOf = async (daemon: TestDaemon, workflowId: string) =>
+  ((await call(daemon, "runs.list", {})).runs as { id: string; workflowId: string; status: string }[]).filter(
+    (r) => r.workflowId === workflowId,
+  );
+
+/** A TCP switch in front of a local port: `cut` drops every stream and refuses new ones until `restore`. */
+async function switched(port: number) {
+  const live = new Set<Socket>();
+  let down = false;
+  const server = createServer((client) => {
+    if (down) return void client.destroy();
+    const upstream = connect(port, "127.0.0.1");
+    for (const [from, to] of [
+      [client, upstream],
+      [upstream, client],
+    ] as const) {
+      live.add(from);
+      from.pipe(to);
+      from.on("error", () => to.destroy());
+      from.on("close", () => {
+        live.delete(from);
+        to.destroy();
+      });
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as { port: number }).port,
+    cut: () => {
+      down = true;
+      for (const socket of live) socket.destroy();
+    },
+    restore: () => {
+      down = false;
+    },
+    close: () => {
+      for (const socket of live) socket.destroy();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+type Switch = Awaited<ReturnType<typeof switched>>;
+
+/** Runs the CLI beside the daemon. Not `spawnSync`: the switch above runs in this process. */
+const cli = (daemon: TestDaemon, ...args: string[]) =>
+  new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [CLI_ENTRY, ...args],
+      {
+        cwd: daemon.dir,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: join(daemon.dir, "..", "home") },
+      },
+      (_error, stdout, stderr) => resolve({ status: child.exitCode ?? 1, stdout, stderr }),
+    );
+  });
+
+describe("a parent and a worker over SSH that goes down (#2606)", () => {
+  let sshd: LoopbackSshd | undefined;
+  let line: Switch;
+  let remote: TestDaemon;
+  let parent: TestDaemon;
+
+  beforeAll(async () => {
+    const bin = await tempDir("bin");
+    const shell = join(bin, "shell");
+    writeFileSync(
+      shell,
+      '#!/bin/sh\n[ -n "$SSH_ORIGINAL_COMMAND" ] || exit 0\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n',
+      { mode: 0o755 },
+    );
+    writeFileSync(join(bin, "orrery"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
+    sshd = await loopbackSshd({ forcedCommand: shell });
+    if (!sshd) return;
+    line = await switched(sshd.port);
+    remote = await worker();
+    const wf = await tempDir("parent-wf");
+    writeFileSync(join(wf, "gated.yaml"), workflow("p-gated", "to-gated", "report"));
+    writeFileSync(join(wf, "long.yaml"), workflow("p-long", "to-long", "report"));
+    parent = await startTestDaemon({
+      name: "parent",
+      config: JSON.stringify({
+        version: 1,
+        workflows: [join(wf, "*.yaml")],
+        templates: [],
+        remotes: [
+          {
+            id: "box",
+            name: "Box",
+            destination: `${userInfo().username}@127.0.0.1`,
+            sshPort: line.port,
+            identityFile: sshd.identity,
+            remotePort: remote.port,
+            serverCommand: join(bin, "orrery"),
+            serverConfig: join(remote.dir, "orrery.config.yaml"),
+          },
+        ],
+        agents: ["gated", "long"].map((n) => ({
+          id: `to-${n}`,
+          type: "orrery-daemon",
+          profile: "box",
+          workflow: `w-${n}`,
+        })),
+      }),
+    });
+    const enrolled = await cli(parent, "remote", "enroll", "box", "--host-key", sshd.hostKeyFingerprint);
+    expect(enrolled.status, enrolled.stderr).toBe(0);
+  }, 90_000);
+  afterAll(async () => {
+    await parent?.close();
+    await remote?.close();
+    await line?.close();
+    await sshd?.close();
+  });
+
+  const record = () =>
+    JSON.parse(readFileSync(join(parent.dir, "auth", "remotes", "box.json"), "utf8")) as { credentialId: string };
+  const left = () => new DelegationReceipts(join(parent.dir, ".orrery", "delegations")).open().receipts;
+  /** Starts the long work and waits for its run on the worker. */
+  const startLong = async () => {
+    const before = new Set((await runsOf(remote, "w-long")).map((r) => r.id));
+    const runId = await admit(parent, "p-long");
+    const there = await until("the worker's run", async () =>
+      (await runsOf(remote, "w-long")).find((r) => !before.has(r.id) && r.status === "running"),
+    );
+    await until("the receipt", async () => (left().some((r) => r.remoteRunId === there.id) ? true : undefined));
+    return { runId, there: there.id };
+  };
+
+  it("sends an answer given while the worker could not be reached, once it can be again", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    const runId = await admit(parent, "p-gated");
+    const input = await until("the forwarded question", async () =>
+      (await call(parent, "inputs.list", { runId })).inputs.at(0),
+    );
+    line.cut();
+    await call(parent, "inputs.answer", {
+      runId,
+      requestId: input.id,
+      optionId: "ship",
+      ...(input.live ? { live: input.live.target } : {}),
+    });
+    await new Promise((r) => setTimeout(r, 1_500));
+    line.restore();
+    await reaches(parent, runId, "succeeded");
+    expect((await runsOf(remote, "w-gated")).map((r) => r.status)).toEqual(["succeeded"]);
+  }, 90_000);
+
+  it("stops a run cancelled while the worker could not be reached, with nothing else delegated there", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    const { runId, there } = await startLong();
+    line.cut();
+    await call(parent, "runs.cancel", { runId });
+    await reaches(parent, runId, "cancelled", 60_000);
+    // The session gave up on the cancel; only the daemon itself can take it further now.
+    await until("the cancel to be left open", async () => (left()[0]?.state === "cancel-pending" ? true : undefined));
+    expect(await statusOf(remote, there)).toBe("running");
+    line.restore();
+    await reaches(remote, there, "cancelled", 60_000);
+    await until("the receipt to settle", async () => (left().length === 0 ? true : undefined));
+  }, 180_000);
+
+  it("enrolls again after a revoked credential ended the parent's run, and stops the run it left", async (ctx) => {
+    if (!sshd) return ctx.skip();
+    const running = await startLong();
+    // A delegation whose parent still goes on holds the enrollment, as before.
+    const early = await cli(parent, "remote", "enroll", "box", "--issue");
+    expect(early.stderr).toContain("still running on remote box");
+    expect(early.status).not.toBe(0);
+
+    const old = record().credentialId;
+    const revoked = await cli(remote, "auth", "revoke", old);
+    expect(revoked.status, revoked.stderr).toBe(0);
+    await reaches(parent, running.runId, "failed");
+    expect(await statusOf(remote, running.there)).toBe("running");
+    const again = await cli(parent, "remote", "enroll", "box", "--issue");
+    expect(again.status, again.stderr).toBe(0);
+    expect(record().credentialId).not.toBe(old);
+    // Under the new credential the daemon stops what the old one can no longer reach.
+    await reaches(remote, running.there, "cancelled", 60_000);
+    await until("the receipt to settle", async () => (left().length === 0 ? true : undefined));
+  }, 180_000);
+});
+
+describe("the session and the clean-up against a worker (#2606)", () => {
+  let remote: TestDaemon;
+  let token: string;
+  let line: Switch;
+  let scope: { workspaceId: string; principalId: string };
+  const spec = RemoteDaemonSpecSchema.parse({ id: "box", name: "Box", destination: "me@127.0.0.1", remotePort: 6722 });
+
+  beforeAll(async () => {
+    remote = await worker();
+    line = await switched(remote.port);
+    token = await issue("parent-direct");
+    const found = await call(remote, "operator.discover", {}, token);
+    scope = { workspaceId: found.target.workspaceId, principalId: found.principalId };
+  }, 60_000);
+  afterAll(async () => {
+    await line?.close();
+    await remote?.close();
+  });
+
+  async function issue(principal: string): Promise<string> {
+    const out = await cli(remote, "auth", "issue", principal, "--preset", "client", "--json");
+    if (out.status !== 0) throw new Error(`auth issue failed: ${out.stderr}`);
+    return (JSON.parse(out.stdout) as { token: string }).token;
+  }
+
+  const bindingOf = (workflowId: string, extra: Partial<DelegationReceipt["binding"]> = {}) => ({
+    ...scope,
+    credentialId: token.split(".")[1]!,
+    workflowId,
+    configGeneration: "generation-1",
+    enrollment: "an-earlier-enrollment",
+    target: "target-1",
+    ...extra,
+  });
+
+  /** A parent's directory with the worker enrolled, its receipts, and a clean-up over a stand-in tunnel. */
+  async function parentSide(enrollment: Partial<{ token: string; workspaceId: string; principalId: string }> = {}) {
+    const configDir = await tempDir("parent");
+    const secret = enrollment.token ?? token;
+    mkdirSync(join(configDir, "auth", "remotes"), { recursive: true });
+    writeFileSync(join(configDir, "auth", "remotes", "box.token"), secret, { mode: 0o600 });
+    const profile = remoteProfile(spec);
+    writeFileSync(
+      enrollmentFile(configDir, "box"),
+      JSON.stringify({
+        version: 1,
+        profile: "box",
+        route: {
+          destination: profile.destination,
+          sshPort: null,
+          jump: null,
+          remotePort: 6722,
+          serverCommand: null,
+          serverConfig: null,
+        },
+        keys: "keys",
+        workspaceId: enrollment.workspaceId ?? scope.workspaceId,
+        principalId: enrollment.principalId ?? scope.principalId,
+        credentialId: secret.split(".")[1],
+        enrolledAt: new Date().toISOString(),
+      }),
+    );
+    const receiptsDir = join(configDir, ".orrery", "delegations");
+    const receipts = new DelegationReceipts(receiptsDir);
+    const dialled = { count: 0 };
+    const tunnel = () => {
+      dialled.count++;
+      return {
+        open: async () => "",
+        connect: () => connect(line.port, "127.0.0.1"),
+        state: { phase: "open" },
+        close: async () => undefined,
+      } as unknown as SshTunnel;
+    };
+    const start = (extra: Partial<DelegationCleanupOptions> = {}) =>
+      startDelegationCleanup({
+        remotes: () => [spec],
+        configDir,
+        receiptsDir,
+        tunnel,
+        pollMs: 50,
+        lookMs: 50,
+        parentActive: async () => false,
+        ...extra,
+      });
+    const receipt = (parentRunId: string, given: Partial<DelegationReceipt> & Pick<DelegationReceipt, "state">) =>
+      receipts.write({
+        profile: "box",
+        parentRunId,
+        delegationId: `${parentRunId}_step`,
+        generation: 0,
+        key: delegationKey(parentRunId, `${parentRunId}_step`, 0),
+        binding: bindingOf("w-long"),
+        ...given,
+      });
+    const read = (parentRunId: string) => receipts.read(parentRunId, `${parentRunId}_step`);
+    return { receipts, dialled, start, receipt, read };
+  }
+
+  /** A run on the worker that the parent's credential admitted under a receipt's key. */
+  const longRun = async (key?: string) => {
+    const runId = await admit(remote, "w-long", token, key);
+    await reaches(remote, runId, "running");
+    return runId;
+  };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("asks a question later whose run could not be read at first, and answers it once", async () => {
+    const side = await parentSide();
+    let asked = 0;
+    let failed = false;
+    const session = await openDaemonSession({
+      agent: AgentSpecSchema.parse({ id: "to", type: "orrery-daemon", profile: "box", workflow: "w-gated" }),
+      host: new LocalHost({ id: "local", type: "local" }),
+      cwd: tmpdir(),
+      profile: "box",
+      remoteName: "Box",
+      transport: {
+        connect: () => connect(line.port, "127.0.0.1"),
+        failed: () => undefined,
+        close: async () => undefined,
+      },
+      token,
+      binding: bindingOf("w-gated"),
+      receipts: side.receipts,
+      pollMs: 100,
+      askPermission: async () => {
+        asked++;
+        // The line drops as the person answers, and comes back a moment later.
+        line.cut();
+        setTimeout(() => line.restore(), 500);
+        return "ship";
+      },
+    });
+    // The first read of the asking run fails as a lost connection does.
+    const owns = (session as any).owns.bind(session);
+    (session as any).owns = async (...args: unknown[]) => {
+      if (failed) return owns(...args);
+      failed = true;
+      throw new Error("no answer");
+    };
+    await expect(
+      session.prompt("ignored", {
+        timeoutMs: 30_000,
+        turn: {
+          runId: "run_ask",
+          stepRunId: "run_ask_step",
+          delegationId: "run_ask_step",
+          nodeId: "hand",
+          attempt: 1,
+          followUp: 0,
+          task: "report",
+          deliverables: [],
+        },
+      }),
+    ).resolves.toMatchObject({ stopReason: "end_turn" });
+    expect(failed).toBe(true);
+    expect(asked).toBe(1);
+    const runId = side.read("run_ask")!.remoteRunId!;
+    const { events } = await call(remote, "runs.events", { runId, limit: 200 });
+    expect(events.filter((e: { type: string }) => e.type === "human.answered")).toHaveLength(1);
+    await session.close();
+  }, 60_000);
+
+  it("stops what ended parents left, and leaves alone what a parent still uses", async () => {
+    const side = await parentSide();
+    const [ended, active, open, lost] = await Promise.all([longRun(), longRun(), longRun(), longRun()]);
+    side.receipt("run_ended", { state: "admitted", remoteRunId: ended });
+    side.receipt("run_active", { state: "admitted", remoteRunId: active });
+    side.receipt("run_open", { state: "admitted", remoteRunId: open });
+    // Its parent's status cannot be read: never guessed to have ended.
+    side.receipt("run_unknown", { state: "admitted", remoteRunId: active });
+    // Decided already, so it is stopped whatever its parent does now.
+    side.receipt("run_active_cancelled", { state: "cancel-pending", remoteRunId: lost });
+    const activity = new DelegationActivity();
+    let end!: () => void;
+    activity.opened("box", "run_open", new Promise<void>((resolve) => (end = resolve)));
+    const cleanup = side.start({
+      activity,
+      parentActive: async (runId) => {
+        if (runId === "run_unknown") throw new Error("the log could not be read");
+        return runId.startsWith("run_active");
+      },
+    });
+    try {
+      await reaches(remote, ended, "cancelled");
+      await reaches(remote, lost, "cancelled");
+      await until("both to settle", async () => (side.receipts.open().receipts.length === 3 ? true : undefined));
+      await pause(300);
+      expect(await statusOf(remote, active)).toBe("running");
+      expect(await statusOf(remote, open)).toBe("running");
+      expect(side.read("run_active")).toMatchObject({ state: "admitted", revision: 0 });
+      // Once its session is over it counts as left behind too.
+      end();
+      await reaches(remote, open, "cancelled");
+      // Nothing is dialled while nothing is left to settle.
+      await until("it to settle", async () => (side.read("run_open")?.state === "settled" ? true : undefined));
+      await pause(100);
+      const dialled = side.dialled.count;
+      await pause(400);
+      expect(side.dialled.count).toBe(dialled);
+    } finally {
+      await cleanup.close();
+      await call(remote, "runs.cancel", { runId: active });
+    }
+  }, 90_000);
+
+  it("fences an admission whose answer never came, or stops the run it made", async () => {
+    const side = await parentSide();
+    const made = side.receipt("run_made", { state: "submitting" });
+    const never = side.receipt("run_never", { state: "submitting" });
+    side.receipt("run_reserved", { state: "reserved" });
+    const runId = await longRun(made.key);
+    const cleanup = side.start();
+    try {
+      await reaches(remote, runId, "cancelled");
+      await until("all to settle", async () => (side.receipts.open().receipts.length === 0 ? true : undefined));
+    } finally {
+      await cleanup.close();
+    }
+    expect(side.read("run_made")).toMatchObject({ state: "settled", outcome: "cancelled", remoteRunId: runId });
+    expect(side.read("run_never")).toMatchObject({ state: "settled", outcome: "never-admitted" });
+    expect(side.read("run_reserved")).toBeUndefined();
+    // The fenced key admits nothing, however late it arrives.
+    const late = await remote.call(
+      "runs.admit",
+      { workflowId: "w-long", vars: { prompt: "report" }, idempotencyKey: never.key },
+      token,
+    );
+    expect(late.ok).toBe(false);
+  }, 60_000);
+
+  it("waits while the worker cannot be reached, and goes on when a session opens there", async () => {
+    const side = await parentSide();
+    const runId = await longRun();
+    side.receipt("run_down", { state: "cancel-pending", remoteRunId: runId });
+    const activity = new DelegationActivity();
+    line.cut();
+    const cleanup = side.start({ activity });
+    try {
+      await until("a first attempt", async () => (side.dialled.count > 0 ? true : undefined));
+      await pause(500);
+      // One attempt, then a wait: a worker that is down is not dialled at every look.
+      expect(side.dialled.count).toBe(1);
+      expect(side.read("run_down")).toMatchObject({ state: "cancel-pending" });
+      line.restore();
+      activity.opened("box", undefined, Promise.resolve());
+      await reaches(remote, runId, "cancelled", 3_000);
+    } finally {
+      line.restore();
+      await cleanup.close();
+    }
+  }, 60_000);
+
+  it("acts under a later enrollment of the same workspace only", async () => {
+    const other = await issue("parent-renewed");
+    const principalId = (await call(remote, "operator.discover", {}, other)).principalId as string;
+    expect(principalId).not.toBe(scope.principalId);
+    const side = await parentSide({ token: other, principalId });
+    const runId = await admit(remote, "w-long", other);
+    await reaches(remote, runId, "running");
+    side.receipt("run_known", { state: "admitted", remoteRunId: runId });
+    // Only the principal that sent a key can fence it: this one stays for that principal.
+    side.receipt("run_unanswered", { state: "submitting" });
+    const cleanup = side.start();
+    try {
+      await reaches(remote, runId, "cancelled");
+      await until("it to settle", async () => (side.read("run_known")?.state === "settled" ? true : undefined));
+      expect(side.read("run_unanswered")).toMatchObject({ state: "submitting", revision: 0 });
+    } finally {
+      await cleanup.close();
+    }
+
+    const elsewhere = await parentSide({ workspaceId: "another-workspace" });
+    elsewhere.receipt("run_elsewhere", { state: "admitted", remoteRunId: runId });
+    const idle = elsewhere.start();
+    await pause(400);
+    await idle.close();
+    expect(elsewhere.dialled.count).toBe(0);
+    expect(elsewhere.read("run_elsewhere")).toMatchObject({ state: "admitted", revision: 0 });
+  }, 60_000);
+
+  it("counts only the delegations of parents that still go on, and any it cannot read", async () => {
+    const side = await parentSide();
+    side.receipt("run_a", { state: "admitted", remoteRunId: "run_1" });
+    side.receipt("run_b", { state: "cancel-pending", remoteRunId: "run_2" });
+    side.receipt("run_c", { state: "settled", outcome: "succeeded", remoteRunId: "run_3" });
+    side.receipt("run_d", { state: "admitted", remoteRunId: "run_4", profile: "other" });
+    const active = async (runId: string) => runId === "run_a";
+    expect(await side.receipts.inUse("box")).toBe(2);
+    expect(await side.receipts.inUse("box", active)).toBe(1);
+    expect(await side.receipts.inUse("box", async () => false)).toBe(0);
+    expect(await side.receipts.inUse("box", active, "another-credential")).toBe(0);
+    // A settled file that is replaced is read again.
+    const settled = side.read("run_c")!;
+    const { version: _v, updatedAt: _u, outcome: _o, ...rest } = settled;
+    side.receipts.write({ ...rest, state: "admitted" });
+    expect(await side.receipts.inUse("box")).toBe(3);
+    writeFileSync(join(side.receipts.dir, "torn.json"), "{");
+    expect(await side.receipts.inUse("box", async () => false)).toBe(1);
+  });
+});

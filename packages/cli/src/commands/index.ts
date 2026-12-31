@@ -79,6 +79,7 @@ import {
   ReadModel,
   answerAndResume,
   startDaemon,
+  startDelegationCleanup,
   createDaemonIdentity,
   daemonHostResourceSource,
   daemonExecutionRuntime,
@@ -1726,6 +1727,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
         })
       : undefined;
+  // Whether a parent run may still use its delegations: an ended run is never taken up again (#2606).
+  const parentActive = async (runId: string) => (await app.orchestrator.peerRunStatus(runId)) === "live";
   // Work that had not ended is taken up again by itself, except where a person has to ask for it.
   const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
@@ -1791,6 +1794,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             config: () => app.generations.current.snapshot.config,
             receiptsDir: resolvePath(storeDir, "delegations"),
+            parentActive,
             principal: async (purpose = DEFAULT_PURPOSE) =>
               issuingPrincipal(purpose, { workspaceId, machineName: hostname() }),
             admitted: () => app.firstRunWriter?.check() ?? true,
@@ -2125,6 +2129,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             )?.profileDigest,
         })
       : undefined;
+  // What ended runs left going on a remote that could not be reached then (#2606).
+  const delegationCleanup =
+    !readOnly && !explicitRecovery
+      ? startDelegationCleanup({
+          remotes: () => app.generations.current.snapshot.config.remotes,
+          configDir: app.configDir,
+          receiptsDir: resolvePath(storeDir, "delegations"),
+          parentActive,
+          activity: app.delegationActivity,
+          logger: app.logger.child({ component: "delegation" }),
+        })
+      : undefined;
   // Hooks (#1937, experimental flag `hooks`): the daemon's own records on the lifecycle bus, which
   // exists only with the flag on.
   // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
@@ -2217,6 +2233,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();
+  await delegationCleanup?.close();
   consolidator?.close();
   await app.peers?.stop();
   await judgeAgentPool.close();

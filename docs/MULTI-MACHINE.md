@@ -265,7 +265,9 @@ What to expect:
   unlimited.
 - **Connection loss.** The step keeps the worker's run id and reattaches when ssh comes
   back, before the turn's deadline (`turnTimeoutMs`, 30 minutes by default). It never
-  submits the work a second time.
+  submits the work a second time. An answer you give meanwhile is sent when the connection
+  returns. If the parent's run ended meanwhile, the parent keeps trying to stop the worker's run
+  until it is seen ended, and that work does not block enrolling the worker again.
 - **History.** The work is in the worker's run list, owned by the parent's principal and
   stating the parent run as its `origin`. The parent's step shows its progress and keeps
   its artifacts.
