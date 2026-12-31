@@ -1983,6 +1983,8 @@ async function openPlanned(
     failure?: Error;
     /** Why cancellation was requested; set once, by the first requester. */
     cancelReason?: string;
+    /** The cancel was for the turn's own time limit. */
+    timedOut?: true;
     /** Armed when `session/cancel` is sent; fires if the agent never ends the turn. */
     grace?: ReturnType<typeof setTimeout>;
     /** Rejects the turn from outside the ACP request (the agent is wedged). */
@@ -1995,10 +1997,11 @@ async function openPlanned(
    * transport) never answers it, and the prompt request would otherwise hang
    * forever, taking the step, the run and `orchestrator.cancel()` with it.
    */
-  const requestCancel = (reason: string): void => {
+  const requestCancel = (reason: string, timedOut = false): void => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("cancelling turn", { reason, graceMs: cancelGraceMs });
     void conn.agent
@@ -2049,14 +2052,18 @@ async function openPlanned(
       const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
       options.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = options.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
         : undefined;
       try {
         const res = await Promise.race([
           conn.agent.request(acp.methods.agent.session.prompt, { sessionId: acpSessionId, prompt: blocks }),
           failed,
         ]);
-        return { stopReason: res.stopReason, durationMs: clock.now() - started };
+        return {
+          stopReason: res.stopReason,
+          durationMs: clock.now() - started,
+          ...(turn.timedOut && res.stopReason === "cancelled" ? { timedOut: true } : {}),
+        };
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;

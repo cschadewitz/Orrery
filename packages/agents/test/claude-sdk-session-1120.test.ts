@@ -338,9 +338,11 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     const signalled = session.prompt("slow", { signal: ac.signal });
     await until(() => texts(events).filter((t) => t === "working").length === 2);
     ac.abort("stop");
-    expect((await signalled).stopReason).toBe("cancelled");
+    const stopped = await signalled;
+    expect(stopped.stopReason).toBe("cancelled");
+    expect(stopped.timedOut).toBeUndefined();
 
-    expect((await session.prompt("slow", { timeoutMs: 200 })).stopReason).toBe("cancelled");
+    expect(await session.prompt("slow", { timeoutMs: 200 })).toMatchObject({ stopReason: "cancelled", timedOut: true });
     expect((await session.prompt("hello")).stopReason).toBe("end_turn");
     await expect(session.prompt("hello", { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "CANCELLED" });
   });

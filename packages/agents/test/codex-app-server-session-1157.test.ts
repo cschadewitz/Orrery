@@ -465,7 +465,10 @@ describe("account and usage limits (#1164)", () => {
     await settle();
     abort.abort("stop");
     await expect(cancelled).resolves.toMatchObject({ stopReason: "cancelled" });
-    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({ stopReason: "cancelled" });
+    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
     // past the cancel grace: the session was not stopped, and the held re-read still decides
     await new Promise((r) => setTimeout(r, 60));
     expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
@@ -1558,6 +1561,16 @@ describe("a turn", () => {
     expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
       threadId: "thr_1",
       turnId: "turn_1",
+    });
+    await session.close();
+  });
+
+  it("says that its time limit ended a running turn (#2671)", async () => {
+    const s = scriptedHost(turnPlaying(() => undefined, "none"));
+    const session = await open(s.host);
+    await expect(session.prompt("go", { timeoutMs: 50 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
     });
     await session.close();
   });

@@ -21,6 +21,8 @@ import { describeConfigOptions } from "./config-options.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
+  /** Set on a `cancelled` turn that Orrery cut off at `PromptOptions.timeoutMs` (#2671). */
+  timedOut?: true;
   durationMs: number;
   /**
    * For a cancelled turn on a driver that can tell (the Codex app-server driver, #1299), whether

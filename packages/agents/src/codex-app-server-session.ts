@@ -1198,6 +1198,8 @@ interface ActiveTurn {
   /** The review's findings as Codex wrote them up (its exitedReviewMode item), by the turn each names. */
   reviews: Map<string, string>;
   cancelReason?: string;
+  /** The cancel was for the turn's own time limit. */
+  timedOut?: true;
   /** Aborted when the turn is cancelled or ends: an ask still open then is no longer answered by anyone. */
   asks: AbortController;
   /** Resolved once turn/start answered with the turn's id, or the turn ended without one. */
@@ -4000,10 +4002,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return outcome;
   };
 
-  const requestCancel = (reason: string) => {
+  const requestCancel = (reason: string, timedOut = false) => {
     const turn = active;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     // The commands this cancel has to be shown to have ended (#1299).
     for (const key of openCommands) turn.cancelOwned.add(key);
     // An ask a person is answering is answered `cancel` now (#1159).
@@ -4799,12 +4802,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           breakSession(error);
           return error;
         };
+        /** Marks a cancelled turn that its time limit ended. */
+        const overLimit = () => (turn.timedOut ? { timedOut: true as const } : {});
         ended.catch(() => undefined);
         active = turn;
         const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
         options.signal?.addEventListener("abort", onAbort, { once: true });
         const timer = options.timeoutMs
-          ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+          ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
           : undefined;
         try {
           // The account gate, passed with no await between it and turn/start going out: a pending
@@ -4818,7 +4823,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               await Promise.race([check, woken]);
               delete turn.waking;
             }
-            if (turn.cancelReason) return { stopReason: "cancelled", durationMs: clock.now() - started };
+            if (turn.cancelReason)
+              return { stopReason: "cancelled", durationMs: clock.now() - started, ...overLimit() };
             const brokenSince = isBroken();
             if (brokenSince) throw brokenSince;
             if (accountProblem) throw accountProblem;
@@ -4836,7 +4842,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             } catch (error) {
               // Cancelled while it restarted: no turn was started.
               if (error instanceof RestartCancelled)
-                return { stopReason: "cancelled", durationMs: clock.now() - started };
+                return { stopReason: "cancelled", durationMs: clock.now() - started, ...overLimit() };
               throw error;
             } finally {
               if (restarting === r) restarting = undefined;
@@ -4919,6 +4925,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           return {
             stopReason,
             durationMs: clock.now() - started,
+            ...overLimit(),
             forkPoint: turnId,
             cancel: await cancelOutcome(turn),
           };
