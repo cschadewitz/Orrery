@@ -1221,6 +1221,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.189 (#2255; flag `coordinator`) says what answers in a coordinator thread: an optional `host`
+ * (`CoordinatorHostViewSchema`: `agentId`, `model`) on an open thread's view, and on
+ * `coordinator.threads.list` with the agent alone. A `host` without `agentId` means the daemon has no
+ * coordinator agent; no `host` means an older daemon, which a client shows as not reported.
+ * Numbered while 2.172-2.178, 2.180-2.182 and 2.184-2.188 were assigned to other changes, so a
+ * daemon at 2.189 does not by that alone have them.
+ * An addition.
+ */
+/**
  * 2.185 (#345) adds an optional `tokens` to the `usage` of a `runs.get`'s `operations`
  * (`RunTokensViewSchema`): the input, cached input and output tokens the run's agents reported, with
  * how many sessions that counts and how many of those are a lower bound. An `agent.update` carries the

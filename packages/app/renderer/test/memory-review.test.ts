@@ -58,6 +58,13 @@ describe("entryEyebrow and proposedBy", () => {
     expect(proposedBy({ origin: { kind: "agent", actor: "keeper" }, trust: "inferred" } as never)).toBe(
       "Learned from a finished request.",
     );
+    const from = (kind: string, ref: string) =>
+      proposedBy({ origin: { kind: "agent" }, trust: "inferred", sources: [{ kind, ref, at: "" }] } as never);
+    expect(from("run", "run_01M4M8A1WDAQMMX98Q6KJH7X8P")).toBe("Learned from a finished request.");
+    // As the engine writes it: the coordinator's thread and the call in it.
+    expect(from("event", "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB/call_1")).toBe(
+      "Proposed by the coordinator in a conversation.",
+    );
     expect(proposedBy({ origin: { kind: "agent", actor: "builder" }, trust: "stated" } as never)).toBe(
       "Proposed by an agent.",
     );

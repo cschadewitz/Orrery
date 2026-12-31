@@ -876,7 +876,8 @@ edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
       "pending",
     ]);
     for (let i = 0; i < 4; i++) {
-      await vi.waitUntil(() => run.held.length === i + 1);
+      // Each start waits on the journal's writes, which a busy Windows runner can hold past the default 1 s.
+      await vi.waitUntil(() => run.held.length === i + 1, { timeout: 10_000 });
       run.held[i]!.release(observed());
     }
     await dispatcher.settled();
