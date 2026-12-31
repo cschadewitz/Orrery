@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_base::{Json, OrreryError, Promise, Resolver, Result, json};
+use orrery_base::{Clock, Json, OrreryError, Promise, Resolver, Result, SystemClock, json};
 use orrery_delegation::cleanup::*;
 use orrery_delegation::daemon_session::DelegationTransport;
 use orrery_delegation::enrollment::{enrollment_file, route_of};
@@ -18,7 +18,7 @@ use orrery_delegation::remote::remote_profile;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::remote_access::{Connection, RemoteResult, RemoteTunnel, TunnelState};
-use orrery_testkit::{local, until};
+use orrery_testkit::{Lines, local, until};
 use tokio::time::sleep;
 
 use crate::session::prompt;
@@ -108,6 +108,10 @@ impl Side {
     }
 
     fn start(&self) -> DelegationCleanup {
+        self.start_with(|_| ())
+    }
+
+    fn start_with(&self, change: impl FnOnce(&mut DelegationCleanupOptions)) -> DelegationCleanup {
         let (worker, dialled, hangs, active) = (
             self.worker.clone(),
             self.dialled.clone(),
@@ -122,7 +126,7 @@ impl Side {
             };
             Box::pin(async move { active }) as _
         });
-        DelegationCleanup::start(DelegationCleanupOptions {
+        let mut options = DelegationCleanupOptions {
             activity: self.activity.clone(),
             tunnel: Some(Rc::new(move |_, _, _| {
                 dialled.set(dialled.get() + 1);
@@ -135,7 +139,9 @@ impl Side {
             poll_ms: Some(5),
             look_ms: Some(10),
             ..DelegationCleanupOptions::new(Rc::new(|| vec![spec()]), self.dir(), receipts, parent_active)
-        })
+        };
+        change(&mut options);
+        DelegationCleanup::start(options)
     }
 
     /// The remote run of a parent whose session ended while it was followed: its receipt stays `admitted`.
@@ -277,6 +283,56 @@ fn acts_under_a_later_enrollment_of_the_same_workspace_only() {
         pause(50).await;
         assert_eq!(side.state("run_unanswered"), Some(State::Submitting));
         cleanup.close().await;
+    });
+}
+
+/// Runs `then` once, when it is first asked for the time.
+struct Once<F: FnOnce()>(Cell<Option<F>>);
+
+impl<F: FnOnce()> Clock for Once<F> {
+    fn now(&self) -> i64 {
+        if let Some(then) = self.0.take() {
+            then();
+        }
+        SystemClock.now()
+    }
+}
+
+#[test]
+fn does_not_call_work_stopped_that_an_enrollment_replaced_meanwhile_may_not_settle() {
+    local(async {
+        let side = Rc::new(Side::new());
+        side.left_running("run_known").await;
+        side.write("run_unanswered", State::Submitting);
+        let lines = Lines::new();
+        // The clock is asked whether a wait is over after the record was read and before the clean-up connects:
+        // the enrollment is replaced in between, and may no longer fence the unanswered admission.
+        let replaced = side.clone();
+        let clock = Rc::new(Once(Cell::new(Some(move || {
+            "another".clone_into(&mut replaced.worker.principal.borrow_mut());
+            replaced.enroll("credential-2", WORKSPACE, "another");
+        }))));
+        let logger = lines.clone();
+        let cleanup = side.start_with(|options| {
+            options.clock = clock;
+            options.logger = logger;
+        });
+        until(|| side.state("run_known") == Some(State::Settled)).await;
+        until(|| lines.all().len() == 2).await;
+        cleanup.close().await;
+        let said = lines
+            .all()
+            .into_iter()
+            .map(|line| (line.message, line.fields["delegations"].clone()));
+        let expected = [
+            ("work left on a remote by ended runs was stopped".to_owned(), json!(1)),
+            (
+                "work left on a remote by ended runs is not stopped yet; it is tried again".to_owned(),
+                json!(1),
+            ),
+        ];
+        assert_eq!(said.collect::<Vec<_>>(), expected);
+        assert_eq!(side.state("run_unanswered"), Some(State::Submitting));
     });
 }
 

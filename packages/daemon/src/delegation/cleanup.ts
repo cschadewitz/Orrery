@@ -13,7 +13,9 @@
  * It acts only on the workspace the receipt was made in, as the remote's current enrollment names
  * it, and proves the daemon there like a session does. So it also stops the work of an earlier
  * enrollment, whose credential may be gone. A key can be fenced only by the principal that sent
- * it; a run whose id is known can be cancelled by whichever principal is enrolled now.
+ * it. A run can be cancelled by any principal that may control it there: the same one under a new
+ * credential, as a renewed enrollment is, or one that is not limited to its own runs. To another
+ * such a run is not there; it goes on, and its receipt stays open.
  *
  * Nothing is dialled while there is nothing to settle. A remote that cannot be reached is tried
  * again after a wait that doubles up to `MAX_WAIT_MS`; a session that opens there, or a new
@@ -144,7 +146,8 @@ export function startDelegationCleanup(options: DelegationCleanupOptions): Deleg
         options.tunnel,
         stop.signal,
       );
-      open = await settleLeftDelegations(
+      const allowed = mine.filter((receipt) => settleableUnder(receipt, enrollment));
+      const left = await settleLeftDelegations(
         {
           profile: remote.id,
           remoteName: profile.name,
@@ -157,8 +160,10 @@ export function startDelegationCleanup(options: DelegationCleanupOptions): Deleg
           stop: stop.signal,
           ...(options.pollMs ? { pollMs: options.pollMs } : {}),
         },
-        mine.filter((receipt) => settleableUnder(receipt, enrollment)),
+        allowed,
       );
+      // An enrollment that changed since it was first read may not settle all of them: those stay open.
+      open = mine.length - allowed.length + left;
     } catch (error) {
       failure = error;
     }

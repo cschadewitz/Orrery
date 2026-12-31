@@ -425,7 +425,8 @@ export class DelegationReceipts {
    * How many delegations to `profile` (under `credentialId`, when given) still matter to their
    * parent: not settled, and of a parent run that `parentActive` says has not ended (#2606; left
    * out, every parent counts as active). What an ended parent left behind is not in use: the
-   * daemon's clean-up settles it, under a later enrollment too. A receipt that cannot be read
+   * daemon's clean-up settles it, under a later enrollment too where that one may (`cleanup.ts`).
+   * A receipt that cannot be read
    * counts, so an enrollment never strands what it cannot see.
    */
   async inUse(profile: string, parentActive?: ParentActive, credentialId?: string): Promise<number> {

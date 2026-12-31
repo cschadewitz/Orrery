@@ -77,7 +77,7 @@ rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/cleanup.ts"
 state = "ported"
-blob = "4e77557686a5e6c1e4db31ddeaa574c92f02ccb2"
+blob = "3b066bad5568a2caa53888b89bcb21ffc5b7342d"
 rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
 
 [[source]]
@@ -125,7 +125,7 @@ rust = ["rust/crates/orrery-delegation/src/purposes.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/receipts.ts"
 state = "ported"
-blob = "cea55b628a2f64b4100b35a4ad5d1e5e248bfc2b"
+blob = "b43d3b1e874b005095f0879a8f2dc26aff09a7fa"
 rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
 
 [[source]]

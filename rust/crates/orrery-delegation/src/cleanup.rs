@@ -11,8 +11,10 @@
 //!
 //! It acts only on the workspace the receipt was made in, as the remote's current enrollment names it, and
 //! proves the daemon there like a session does. So it also stops the work of an earlier enrollment, whose
-//! credential may be gone. A key can be fenced only by the principal that sent it; a run whose id is known can
-//! be cancelled by whichever principal is enrolled now.
+//! credential may be gone. A key can be fenced only by the principal that sent it. A run can be cancelled by any
+//! principal that may control it there: the same one under a new credential, as a renewed enrollment is, or one
+//! that is not limited to its own runs. To another such a run is not there; it goes on, and its receipt stays
+//! open.
 //!
 //! Nothing is dialled while there is nothing to settle. A remote that cannot be reached is tried again after a
 //! wait that doubles up to `MAX_WAIT_MS`; a session that opens there, or a new enrollment, ends the wait.
@@ -305,10 +307,13 @@ impl Cleaner {
         let files = remote_files(&self.options.config_dir, remote);
         let tunnel = self.options.tunnel.as_ref();
         let connected = connect_enrolled(remote, &profile, &files, tunnel, Some(&self.stop)).await?;
-        let found = found
+        let count = found.len();
+        let allowed: Vec<_> = found
             .into_iter()
             .filter(|receipt| settleable_under(receipt, &connected.enrollment))
             .collect();
+        // An enrollment that changed since it was first read may not settle all of them: those stay open.
+        let kept = count - allowed.len();
         let left = SettleLeft {
             profile: remote.id.clone(),
             remote_name: profile.name,
@@ -322,6 +327,6 @@ impl Cleaner {
             poll_ms: self.options.poll_ms.filter(|ms| *ms != 0),
             stop: self.stop.clone(),
         };
-        settle_left_delegations(left, found).await
+        Ok(kept + settle_left_delegations(left, allowed).await?)
     }
 }

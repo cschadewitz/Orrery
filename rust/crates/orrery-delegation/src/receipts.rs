@@ -364,7 +364,7 @@ impl DelegationReceipts {
     /// How many delegations to `profile` (under `credential_id`, when given) still matter to their parent: not
     /// settled, and of a parent run that `parent_active` says has not ended (#2606; left out, every parent
     /// counts as active). What an ended parent left behind is not in use: the daemon's clean-up settles it,
-    /// under a later enrollment too. A receipt that cannot be read counts, so an enrollment never strands what
+    /// under a later enrollment too where that one may (`cleanup`). A receipt that cannot be read counts, so an enrollment never strands what
     /// it cannot see.
     pub async fn in_use(
         &self,

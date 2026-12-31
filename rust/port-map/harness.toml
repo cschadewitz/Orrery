@@ -739,7 +739,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/delegation-lost-connection-2606.test.ts"
 state = "covered"
-blob = "37f7bf0df7915456e2798927ab4f3b83f52f24c6"
+blob = "cb6350997f501a00ac5d53d46939104416b84364"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

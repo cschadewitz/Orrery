@@ -19,7 +19,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, RemoteDaemonSpecSchema } from "@orrery/core";
+import { AgentSpecSchema, RemoteDaemonSpecSchema, type Logger } from "@orrery/core";
 import { LocalHost } from "@orrery/agents";
 import {
   DelegationActivity,
@@ -394,8 +394,8 @@ describe("the session and the clean-up against a worker (#2606)", () => {
     await remote?.close();
   });
 
-  async function issue(principal: string): Promise<string> {
-    const out = await cli(remote, "auth", "issue", principal, "--preset", "client", "--json");
+  async function issue(principal: string, preset = "client"): Promise<string> {
+    const out = await cli(remote, "auth", "issue", principal, "--preset", preset, "--json");
     if (out.status !== 0) throw new Error(`auth issue failed: ${out.stderr}`);
     return (JSON.parse(out.stdout) as { token: string }).token;
   }
@@ -413,30 +413,33 @@ describe("the session and the clean-up against a worker (#2606)", () => {
   /** A parent's directory with the worker enrolled, its receipts, and a clean-up over a stand-in tunnel. */
   async function parentSide(enrollment: Partial<{ token: string; workspaceId: string; principalId: string }> = {}) {
     const configDir = await tempDir("parent");
-    const secret = enrollment.token ?? token;
     mkdirSync(join(configDir, "auth", "remotes"), { recursive: true });
-    writeFileSync(join(configDir, "auth", "remotes", "box.token"), secret, { mode: 0o600 });
-    const profile = remoteProfile(spec);
-    writeFileSync(
-      enrollmentFile(configDir, "box"),
-      JSON.stringify({
-        version: 1,
-        profile: "box",
-        route: {
-          destination: profile.destination,
-          sshPort: null,
-          jump: null,
-          remotePort: 6722,
-          serverCommand: null,
-          serverConfig: null,
-        },
-        keys: "keys",
-        workspaceId: enrollment.workspaceId ?? scope.workspaceId,
-        principalId: enrollment.principalId ?? scope.principalId,
-        credentialId: secret.split(".")[1],
-        enrolledAt: new Date().toISOString(),
-      }),
-    );
+    const enroll = (given: typeof enrollment) => {
+      const secret = given.token ?? token;
+      writeFileSync(join(configDir, "auth", "remotes", "box.token"), secret, { mode: 0o600 });
+      const profile = remoteProfile(spec);
+      writeFileSync(
+        enrollmentFile(configDir, "box"),
+        JSON.stringify({
+          version: 1,
+          profile: "box",
+          route: {
+            destination: profile.destination,
+            sshPort: null,
+            jump: null,
+            remotePort: 6722,
+            serverCommand: null,
+            serverConfig: null,
+          },
+          keys: "keys",
+          workspaceId: given.workspaceId ?? scope.workspaceId,
+          principalId: given.principalId ?? scope.principalId,
+          credentialId: secret.split(".")[1],
+          enrolledAt: new Date().toISOString(),
+        }),
+      );
+    };
+    enroll(enrollment);
     const receiptsDir = join(configDir, ".orrery", "delegations");
     const receipts = new DelegationReceipts(receiptsDir);
     const dialled = { count: 0 };
@@ -471,7 +474,7 @@ describe("the session and the clean-up against a worker (#2606)", () => {
         ...given,
       });
     const read = (parentRunId: string) => receipts.read(parentRunId, `${parentRunId}_step`);
-    return { receipts, dialled, start, receipt, read };
+    return { receipts, dialled, enroll, start, receipt, read };
   }
 
   /** A run on the worker that the parent's credential admitted under a receipt's key. */
@@ -810,12 +813,12 @@ describe("the session and the clean-up against a worker (#2606)", () => {
   }, 60_000);
 
   it("acts under a later enrollment of the same workspace only", async () => {
-    const other = await issue("parent-renewed");
+    // An identity that is not limited to its own runs.
+    const other = await issue("parent-renewed", "operator");
     const principalId = (await call(remote, "operator.discover", {}, other)).principalId as string;
     expect(principalId).not.toBe(scope.principalId);
     const side = await parentSide({ token: other, principalId });
-    const runId = await admit(remote, "w-long", other);
-    await reaches(remote, runId, "running");
+    const runId = await longRun();
     side.receipt("run_known", { state: "admitted", remoteRunId: runId });
     // Only the principal that sent a key can fence it: this one stays for that principal.
     side.receipt("run_unanswered", { state: "submitting" });
@@ -835,6 +838,73 @@ describe("the session and the clean-up against a worker (#2606)", () => {
     await idle.close();
     expect(elsewhere.dialled.count).toBe(0);
     expect(elsewhere.read("run_elsewhere")).toMatchObject({ state: "admitted", revision: 0 });
+  }, 60_000);
+
+  it("leaves a run open that the identity enrolled now may not see", async () => {
+    const other = await issue("parent-limited");
+    const principalId = (await call(remote, "operator.discover", {}, other)).principalId as string;
+    const side = await parentSide({ token: other, principalId });
+    const runId = await longRun();
+    side.receipt("run_hidden", { state: "admitted", remoteRunId: runId });
+    const cleanup = side.start();
+    await until("the attempt", async () => (side.read("run_hidden")?.state === "cancel-pending" ? true : undefined));
+    await pause(1_000);
+    await cleanup.close();
+    expect(await statusOf(remote, runId)).toBe("running");
+    expect(side.read("run_hidden")).toMatchObject({ state: "cancel-pending" });
+    // The principal that started it may.
+    const renewed = await parentSide();
+    renewed.receipt("run_hidden", { state: "cancel-pending", remoteRunId: runId });
+    const again = renewed.start();
+    try {
+      await reaches(remote, runId, "cancelled");
+    } finally {
+      await again.close();
+    }
+  }, 60_000);
+
+  it("does not call work stopped that an enrollment replaced meanwhile may not settle", async () => {
+    const other = await issue("parent-replaced", "operator");
+    const principalId = (await call(remote, "operator.discover", {}, other)).principalId as string;
+    const side = await parentSide();
+    side.receipt("run_known", { state: "admitted", remoteRunId: await longRun() });
+    side.receipt("run_unanswered", { state: "submitting" });
+    const said: [string, unknown][] = [];
+    const log = (message: string, fields?: unknown) => void said.push([message, fields]);
+    const logger = { debug: log, info: log, warn: log, error: log, child: () => logger } as unknown as Logger;
+    // The first attempt fails. The next reads the record, asks the clock whether its wait is over, and only then
+    // connects: the enrollment is replaced in between, and may no longer fence the unanswered admission.
+    let dials = 0;
+    let asked = 0;
+    const cleanup = side.start({
+      logger,
+      tunnel: () =>
+        ({
+          open: async () => {
+            if (++dials === 1) throw new Error("down");
+            return "";
+          },
+          connect: () => connect(line.port, "127.0.0.1"),
+          state: { phase: "open" },
+          close: async () => undefined,
+        }) as unknown as SshTunnel,
+      clock: {
+        now: () => {
+          if (dials > 0 && ++asked === 2) side.enroll({ token: other, principalId });
+          return Date.now() + (asked > 1 ? 60_000 : 0);
+        },
+        isoNow: () => new Date().toISOString(),
+      },
+    });
+    try {
+      const stopped = "work left on a remote by ended runs was stopped";
+      await until("it to say so", async () => said.find(([message]) => message === stopped));
+      expect(said.filter(([message]) => message === stopped)).toEqual([[stopped, { remote: "box", delegations: 1 }]]);
+      expect(side.read("run_known")).toMatchObject({ state: "settled" });
+      expect(side.read("run_unanswered")).toMatchObject({ state: "submitting", revision: 0 });
+    } finally {
+      await cleanup.close();
+    }
   }, 60_000);
 
   it("counts only the delegations of parents that still go on, and any it cannot read", async () => {
