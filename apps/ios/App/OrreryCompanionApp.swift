@@ -18,6 +18,9 @@
 // key. With `-orrery-phone-gate` as well, Attention leads with a phone gate (protocol 2.172,
 // `phone-gates.json`) that the fixture phone may answer Continue or Stop the run. The fixture flow
 // signs nothing and sends nothing.
+//
+// The Watch app (#2480) is fed by WatchBridge, started here before launch finishes so a refresh from
+// the Watch can start the app in the background. Fixture launches do not start it.
 
 import OrreryPairing
 import OrreryPush
@@ -121,16 +124,22 @@ enum LiveApp {
 /// The remote notification callbacks SwiftUI has no modifier for.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// No launch argument asks for the fixtures.
+    private static var isLive: Bool {
+        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
+        return fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments)
+    }
+
     func application(
         _ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         AttentionNotifications.install()
+        if Self.isLive { WatchBridge.shared.start(LiveApp.model) }
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
-        guard fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments) else { return }
+        guard Self.isLive else { return }
         LiveApp.model.pushTokenArrived([UInt8](deviceToken))
     }
 

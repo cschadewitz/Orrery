@@ -377,11 +377,13 @@ jobs:
           app="$ARCHIVE_PATH/Products/Applications/Orrery Companion.app"
           codesign --verify --strict --deep "$app"
           codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/archive.entitlements.plist"
+          codesign -d --entitlements - --xml "$app/Watch/Orrery Watch.app" > "$RUNNER_TEMP/archive.watch.plist"
           python3 scripts/archive-check.py \
             --mode signed \
             --app "$app" \
             --archive-info "$ARCHIVE_PATH/Info.plist" \
             --entitlements "$RUNNER_TEMP/archive.entitlements.plist" \
+            --watch-entitlements "$RUNNER_TEMP/archive.watch.plist" \
             --bundle-id "$BUNDLE_ID" \
             --version "$MARKETING_VERSION" \
             --build "$BUILD_NUMBER" \
@@ -431,10 +433,12 @@ jobs:
           app="$unpacked/Payload/Orrery Companion.app"
           codesign --verify --strict --deep "$app"
           codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/export.entitlements.plist"
+          codesign -d --entitlements - --xml "$app/Watch/Orrery Watch.app" > "$RUNNER_TEMP/export.watch.plist"
           python3 scripts/archive-check.py \
             --mode distribution \
             --app "$app" \
             --entitlements "$RUNNER_TEMP/export.entitlements.plist" \
+            --watch-entitlements "$RUNNER_TEMP/export.watch.plist" \
             --bundle-id "$BUNDLE_ID" \
             --version "$MARKETING_VERSION" \
             --build "$BUILD_NUMBER" \
