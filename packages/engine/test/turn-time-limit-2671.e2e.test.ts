@@ -36,7 +36,7 @@ edges: [{ from: s, to: work }, { from: work, to: after }, { from: after, to: e }
 `),
   );
 
-async function run(produces: string, kinds: Record<string, unknown[]>) {
+async function run(produces: string, kinds: Parameters<typeof harness>[0]["kinds"]) {
   const h = await harness({ kinds }, { workflows: workflows(produces) });
   dirs.push(h.dir);
   const state = await h.orchestrator.startAndRun({ workflowId: "limit" });
