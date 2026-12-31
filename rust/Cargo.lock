@@ -1665,6 +1665,7 @@ dependencies = [
  "orrery-auth",
  "orrery-base",
  "orrery-claude",
+ "orrery-codex",
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",

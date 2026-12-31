@@ -130,5 +130,5 @@ pub struct PeerLimitsInput {
 }
 
 /// `PeerLimitsSchema`
-pub static PEER_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
+pub static PEER_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
 orrery_schema::parsed!(PeerLimitsInput, PEER_LIMITS_SCHEMA);

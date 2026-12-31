@@ -125,6 +125,12 @@ fn fails_the_step_with_what_its_run_failed_with() {
         worker.slow.set(true);
         let session = parent.open(&worker, "remote-task").await;
         let notes = notes(&session);
+        let named = Rc::new(Cell::new(false));
+        let any = named.clone();
+        let _hearing = session.on_update(Box::new(move |event| {
+            let told = event.summary.media.is_some() || event.summary.media_omitted.is_some();
+            any.set(any.get() || told || !event.media.is_empty());
+        }));
         let running = prompt(&session, for_turn(parent.turn("run_1")));
         until(|| delegated(&notes)).await;
         worker.log(
@@ -132,7 +138,14 @@ fn fails_the_step_with_what_its_run_failed_with() {
             "step.failed",
             json!({ "stepRunId": "s", "willRetry": true, "error": { "code": "INTERNAL", "message": "no" } }),
         );
-        let update = json!({ "kind": "agent_message_chunk", "text": "Working on it" });
+        // What the remote run kept is named by its own id, in its own store (#2536): the parent is not told.
+        let media = json!([{
+            "id": "med_01JF0000000000000000000000", "mediaType": "image/png", "size": 1, "contentHash": "0".repeat(64),
+        }]);
+        let omitted = json!([{ "reason": "tooLarge", "detail": "Left out." }]);
+        let update = json!({
+            "kind": "agent_message_chunk", "text": "Working on it", "media": media, "mediaOmitted": omitted,
+        });
         worker.log(
             "run_remote_1",
             "agent.update",
@@ -158,6 +171,7 @@ fn fails_the_step_with_what_its_run_failed_with() {
                 "direct: the run is waiting for an answer.\n",
             ]
         );
+        assert!(!named.get());
         assert_eq!(parent.receipt("run_1").unwrap().outcome, Some(Outcome::Failed));
 
         // A retry is new work, under a key of its own.

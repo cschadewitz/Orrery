@@ -7,7 +7,7 @@ pub const HOOK_SCOPES: &[&str] = &["daemon", "workflow", "node"];
 
 /// `HOOK_LIST_SCHEMAS`
 pub static HOOK_LIST_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("daemon", &super::GRAPH, 1264),
-    ("workflow", &super::GRAPH, 1265),
-    ("node", &super::GRAPH, 1266),
+    ("daemon", &super::GRAPH, 1270),
+    ("workflow", &super::GRAPH, 1271),
+    ("node", &super::GRAPH, 1272),
 ]);

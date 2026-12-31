@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use super::events_hook_ran::{HookRanPayload, HookStricterEntry};
 use super::model_actor_via::ActorVia;
+use super::model_agent_media::{AgentMedia, AgentMediaOmitted};
 use super::model_agent_own_memory::AgentOwnMemoryRecord;
 use super::model_artifact::Artifact;
 use super::model_one_off::{RunOneOff, RunTurnLimit};
@@ -137,6 +138,14 @@ pub struct AgentUpdateSummary {
     /// A `usage_update`'s token totals (#345). Absent as `cost` is, and on logs written before v0.12.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tokens: Option<AgentTokens>,
+    /// The pictures and recordings this update returned (#2536, protocol 2.194; incubating flag
+    /// `remote-files`), each kept in the store before this event was appended. Never their bytes.
+    /// Absent when there were none, with the flag off, and on logs written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<Vec<AgentMedia>>,
+    /// The ones that were not kept, and why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_omitted: Option<Vec<AgentMediaOmitted>>,
 }
 
 impl AgentUpdateSummary {
@@ -155,6 +164,8 @@ impl AgentUpdateSummary {
             plan_entries: None,
             cost: None,
             tokens: None,
+            media: None,
+            media_omitted: None,
         }
     }
 }
@@ -2209,19 +2220,19 @@ impl HumanAnswered {
 }
 
 /// `EventJournalCorrelationSchema`
-pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 777);
+pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
 /// `MutationActorSchema`
-pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 778);
+pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 780);
 /// `ToolCallBodySchema`
-pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
+pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 781);
 /// `TokenCount`
-pub static TOKEN_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 780);
+pub static TOKEN_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 782);
 /// `AgentTokensSchema`
-pub static AGENT_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 782);
+pub static AGENT_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 784);
 /// `AgentUpdateSummarySchema`
-pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 790);
+pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 796);
 /// `OrreryEventSchema`
-pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 983);
+pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 989);
 orrery_schema::parsed!(EventJournalCorrelation, EVENT_JOURNAL_CORRELATION_SCHEMA);
 orrery_schema::parsed!(MutationActor, MUTATION_ACTOR_SCHEMA);
 orrery_schema::parsed!(ToolCallBody, TOOL_CALL_BODY_SCHEMA);

@@ -775,6 +775,7 @@ impl Session {
                 _ => SessionUpdate::AgentThoughtChunk(chunk),
             },
             summary,
+            media: Rc::default(),
             at: self.now(),
         });
     }

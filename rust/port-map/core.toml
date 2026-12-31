@@ -103,7 +103,7 @@ rust = ["rust/crates/orrery-core/src/events/event_payload.rs"]
 [[source]]
 ts = "packages/core/src/events/events.ts"
 state = "ported"
-blob = "73272c0d3c3ec5dcd3e8e21df090e14e8530eaa7"
+blob = "3634495b570e5e2fc7bdf9b07728d0ec4f186328"
 rust = ["rust/crates/orrery-core/src/events/actors.rs", "rust/crates/orrery-core/src/events/tool_body.rs"]
 
 [[source]]
@@ -180,7 +180,7 @@ rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
 [[source]]
 ts = "packages/core/src/ids.ts"
 state = "ported"
-blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
+blob = "14ef07980188234dc1a2b66119587fc0aa54ea25"
 rust = ["rust/crates/orrery-core/src/ids.rs"]
 
 [[source]]
@@ -188,6 +188,12 @@ ts = "packages/core/src/index.ts"
 state = "ported"
 blob = "4baeeda559e7e9576459fb8c50c7defdc3e89cad"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
+
+[[source]]
+ts = "packages/core/src/model/agent-media.ts"
+state = "ported"
+blob = "12f3b5e2f354d9eae90f3df689c029fc5a128d6a"
+rust = ["rust/crates/orrery-model/src/agent_media.rs", "rust/crates/orrery-model/src/generated/model_agent_media.rs"]
 
 [[source]]
 ts = "packages/core/src/model/artifact.ts"
@@ -548,6 +554,12 @@ ts = "packages/protocol/src/plan.ts"
 state = "ported"
 blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 rust = ["rust/crates/orrery-protocol/src/generated/plan.rs"]
+
+[[test]]
+ts = "packages/core/test/agent-media-2536.test.ts"
+state = "ported"
+blob = "83d89be52d86b1fec9ee73a62b805b4cd34a6bb3"
+rust = ["rust/crates/orrery-model/src/agent_media.rs"]
 
 [[test]]
 ts = "packages/core/test/capabilities.test.ts"

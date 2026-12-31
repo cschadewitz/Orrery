@@ -483,7 +483,7 @@ pub use files::{
     FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
     FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
-    FilesReadResult, FilesStatParams, FilesStatResult, OPAQUE_MEDIA_TYPE,
+    FilesReadResult, FilesStatParams, FilesStatResult, MEDIA_FILE_REF_SCHEMA, MediaFileRef, OPAQUE_MEDIA_TYPE,
 };
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,

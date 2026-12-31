@@ -17,14 +17,13 @@ use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_model::Artifact;
 use orrery_protocol::{FILE_MAX_BYTES, FileOmitted, FileOmittedReason, is_text_media_type};
-use orrery_store::{Redactor, Stores, protected_needles};
-use serde_json::Value;
+use orrery_store::Stores;
 
 use super::media_type::{MEDIA_HEAD_BYTES, served_media_type};
 use super::name::{Named, safe_file_name};
 use super::prepared_bodies::{Body, Prepared, PreparedBodies};
 use super::protected_bytes::{Redacted, holds_protected, redact_text_bytes};
-use super::{ResolvedFile, ServedFile};
+use super::{ResolvedFile, ServedFile, protected_values, redactor_of};
 use crate::read_model::require_artifact_readable;
 
 fn too_large(what: &str) -> FileOmitted {
@@ -98,6 +97,7 @@ fn prepare_body(stored: Vec<u8>, needles: &[String], declared: &str) -> Prepared
         media_type: served_media_type(declared, &bytes[..bytes.len().min(MEDIA_HEAD_BYTES)]),
         redacted,
         bytes: bytes.into(),
+        ..Body::default()
     })
 }
 
@@ -111,10 +111,7 @@ struct Now {
 async fn now(artifact: &Artifact, stores: &Stores) -> Result<Now> {
     let identity = stores.artifacts.body_identity(artifact).await;
     let body = identity.map_err(|error| without_name(error, artifact))?;
-    let inputs = stores.execution.get_inputs(&artifact.produced_by.run_id).await?;
-    let mut needles = inputs.map_or_else(Vec::new, |inputs| protected_needles(&inputs.secrets));
-    // An empty key of a protected object is no value to look for.
-    needles.retain(|needle| !needle.is_empty());
+    let needles = protected_values(stores, &artifact.produced_by.run_id).await?;
     let mut sorted: Vec<&String> = needles.iter().collect();
     sorted.sort();
     let from = json!([body, artifact.media_type, sorted]);
@@ -154,8 +151,7 @@ pub(super) async fn resolve(stores: &Rc<Stores>, prepared: &PreparedBodies, arti
             Prepared::Omitted(omitted) => return Ok(ResolvedFile::Omitted(omitted)),
             Prepared::Body(body) => body,
         };
-        let secrets: Vec<Value> = needles.into_iter().map(Value::String).collect();
-        let redactor = Redactor::new(&secrets);
+        let redactor = redactor_of(needles);
         let named = Named {
             name: &artifact.name,
             path: artifact.path.as_deref(),

@@ -41,6 +41,7 @@ pub mod memory_reduce;
 pub mod memory_search;
 pub mod model_actor_via;
 pub mod model_agent;
+pub mod model_agent_media;
 pub mod model_agent_own_memory;
 pub mod model_artifact;
 pub mod model_capabilities;
@@ -358,6 +359,10 @@ pub use model_agent::{
     SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption, SidecarJudgedPermissionRule,
     SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, TOOL_KIND_SCHEMA, ToolKind,
     WRITABLE_PERMISSION_POLICY_FILE_SCHEMA, WritablePermissionPolicyFile,
+};
+pub use model_agent_media::{
+    AGENT_MEDIA_ID, AGENT_MEDIA_ITEM_MAX_BYTES, AGENT_MEDIA_OMITTED_REASONS, AGENT_MEDIA_OMITTED_SCHEMA,
+    AGENT_MEDIA_PER_UPDATE, AGENT_MEDIA_RUN_MAX_BYTES, AGENT_MEDIA_SCHEMA, AgentMedia, AgentMediaOmitted,
 };
 pub use model_agent_own_memory::{
     AGENT_OWN_MEMORY_MODE_SCHEMA, AGENT_OWN_MEMORY_RECORD_SCHEMA, AGENT_OWN_MEMORY_SWITCH_SCHEMA, AgentOwnMemoryMode,

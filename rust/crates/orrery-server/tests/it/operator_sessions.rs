@@ -27,7 +27,7 @@ use orrery_contracts::agents::live_controls::{
 };
 use orrery_contracts::agents::{
     AgentRegistry, AgentSession, OpenSessionOptions, SessionUpdateEvent, SteerOptions, SteerOutcome, SteerResult,
-    Steering, TurnResult, summarize_update,
+    Steering, TurnResult,
 };
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_coordinator::gateway::{ActionApproval, CoordinatorApprovals, ReadApproval};
@@ -260,12 +260,7 @@ impl SessionFactory for Sessions {
                     // The turn is under way once the route reports it (#1888: the live delivery opens then).
                     let update = SessionUpdate::agent_message("working".to_owned());
                     if let Some(own) = own.upgrade() {
-                        own.updates.emit(&SessionUpdateEvent {
-                            session_id: SESSION.to_owned(),
-                            summary: summarize_update(&update),
-                            raw: update,
-                            at: 0,
-                        });
+                        own.updates.emit(&SessionUpdateEvent::new(SESSION, update, 0));
                     }
                 }
                 route.started.borrow().resolve(());

@@ -14,7 +14,7 @@ use orrery_base::{
 use orrery_contracts::acp::SessionUpdate;
 use orrery_contracts::agents::{
     AgentReportInput, HookTelemetrySource, SessionUpdateEvent, SteerOutcome, SteerResult, SubagentTask,
-    SubagentTaskStatus, TurnContext, TurnResult, summarize_update,
+    SubagentTaskStatus, TurnContext, TurnResult,
 };
 use orrery_mcp::mcp_relay::McpRelay;
 use orrery_sys::crypto::random_uuid;
@@ -422,12 +422,8 @@ impl Live {
     // ---- what the session's listeners hear -----------------------------------------------------
 
     pub(super) fn emit(&self, raw: SessionUpdate) {
-        self.updates.emit(&SessionUpdateEvent {
-            session_id: self.id.clone(),
-            summary: summarize_update(&raw),
-            raw,
-            at: self.o.clock.now(),
-        });
+        let event = SessionUpdateEvent::new(self.id.clone(), raw, self.o.clock.now());
+        self.updates.emit(&event);
     }
 
     // ---- the end -------------------------------------------------------------------------------

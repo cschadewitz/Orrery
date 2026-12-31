@@ -18,7 +18,7 @@ use orrery_contracts::acp::{SessionUpdate, StopReason, ToolCallUpdate};
 use orrery_contracts::agents::{
     AgentSession, ConfigOptionValue, LocalMcpCallContext, LocalMcpContent, LocalMcpServer, LocalMcpToolResult,
     OpenSessionOptions, PromptInput, PromptOptions, SessionConfigOption, SessionContinuity, SessionContinuityMode,
-    SessionContinuityReason, SessionUpdateEvent, TurnResult, UpdateListener, summarize_update,
+    SessionContinuityReason, SessionUpdateEvent, TurnResult, UpdateListener,
 };
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 
@@ -177,12 +177,8 @@ struct Scripted {
 
 impl Scripted {
     fn emit(&self, update: SessionUpdate) {
-        self.updates.emit(&SessionUpdateEvent {
-            session_id: self.acp_session_id.clone(),
-            summary: summarize_update(&update),
-            raw: update,
-            at: 0,
-        });
+        self.updates
+            .emit(&SessionUpdateEvent::new(self.acp_session_id.clone(), update, 0));
     }
 
     fn tool_update(&self, id: &str, fields: Json) -> ToolCallUpdate {

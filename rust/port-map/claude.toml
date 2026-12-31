@@ -103,7 +103,7 @@ rust = ["rust/crates/orrery-claude/src/secrets.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/session.ts"
 state = "ported"
-blob = "cf012150d5fbb255f875b92f85cabae12e93f59a"
+blob = "305882b87234343484b0897dede743ff200c1e5f"
 rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-claude/src/session/controls.rs", "rust/crates/orrery-claude/src/session/events.rs", "rust/crates/orrery-claude/src/session/file_rewinds.rs", "rust/crates/orrery-claude/src/session/handle.rs", "rust/crates/orrery-claude/src/session/live.rs", "rust/crates/orrery-claude/src/session/messages.rs", "rust/crates/orrery-claude/src/session/mod.rs", "rust/crates/orrery-claude/src/session/open.rs", "rust/crates/orrery-claude/src/session/redacted.rs", "rust/crates/orrery-claude/src/session/settings.rs", "rust/crates/orrery-claude/src/session/stopping.rs", "rust/crates/orrery-claude/src/session/turns.rs", "rust/crates/orrery-claude/src/session/wiring.rs"]
 
 [[source]]
@@ -411,7 +411,7 @@ rust = ["rust/crates/orrery-claude/tests/it/sandbox.rs", "rust/crates/orrery-gua
 [[test]]
 ts = "packages/agents/test/claude-sdk-session-1120.test.ts"
 state = "ported"
-blob = "9794348c9ec63fd8e6ffcf853dc695f03bb167a9"
+blob = "638cbb73f29845c5438dd7d56d79d75eb231f396"
 rust = ["rust/crates/orrery-claude/tests/it/session.rs"]
 
 [[test]]

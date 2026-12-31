@@ -159,7 +159,7 @@ impl From<HookEventName> for HookEvents {
 }
 
 /// `HookEventNameSchema`
-pub static HOOK_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 984);
+pub static HOOK_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 990);
 /// `HookEventsSchema`
-pub static HOOK_EVENTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 986);
+pub static HOOK_EVENTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 992);
 orrery_schema::parsed!(HookEvents, HOOK_EVENTS_SCHEMA);

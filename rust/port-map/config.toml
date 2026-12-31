@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-config/src/config_schema.rs"]
 [[source]]
 ts = "packages/daemon/src/read-model.ts"
 state = "ported"
-blob = "0d5f34524a2c341ffdb86245a5456fd23ed67297"
+blob = "403a69e4494d0f3d299be53fc719c60f845f379c"
 rust = ["rust/crates/orrery-reads/src/read_model"]
 
 [[source]]

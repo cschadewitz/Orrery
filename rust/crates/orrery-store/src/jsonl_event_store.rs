@@ -214,6 +214,9 @@ impl EventStore for JsonlEventStore {
             {
                 return Ok(None);
             }
+            if range.record_holds.as_ref().is_some_and(|text| !line.contains(&**text)) {
+                return Ok(None);
+            }
             let event = logs.parse_line(run_id, line, parse)?;
             match event {
                 Some(event) if matches_range(&event, &range)? => Ok(Some(event)),

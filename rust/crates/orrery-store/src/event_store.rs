@@ -58,6 +58,10 @@ pub struct EventRange {
     /// Of the `agent.update` events, only those that carry a cost or token totals (#1820, #345). A store
     /// skips the rest, the bulk of a log, without parsing them.
     pub usage_updates_only: bool,
+    /// A text in the record of every event `matches` accepts, such as an id in its payload (#2536): a
+    /// store on disk skips the records without it unparsed. Only a hint, so give `matches` as well. It
+    /// must need no JSON escaping.
+    pub record_holds: Option<String>,
     /// A further test on the parsed event, for filters the store cannot see in a raw line, such as
     /// a step run id in a payload. Applied after `types`, and counted against `limit` like `types`
     /// is, so paging stays correct through it. A failure ends the read there, and is what the read

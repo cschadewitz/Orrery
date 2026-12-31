@@ -125,6 +125,8 @@ id_prefixes! {
     PeerToken => "ptk",
     /// Eval experiment (#2464).
     Experiment => "exp",
+    /// A picture or recording an agent returned (#2536).
+    Media => "med",
     /// Session capability token, of any subject kind (#1855).
     SessionToken => "stk",
 }

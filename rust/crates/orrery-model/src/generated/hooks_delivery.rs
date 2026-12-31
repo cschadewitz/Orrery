@@ -5396,39 +5396,39 @@ impl HookDeliveryEnvelopeDaemonStoppingFull {
 }
 
 /// `HookDeliveryLimitsSchema`
-pub static HOOK_DELIVERY_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1862);
+pub static HOOK_DELIVERY_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1868);
 /// `HookDeliveryEnvelopeSchema`
-pub static HOOK_DELIVERY_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1975);
+pub static HOOK_DELIVERY_ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1981);
 /// `HOOK_DELIVERY_ENVELOPE_SCHEMAS`
 pub static HOOK_DELIVERY_ENVELOPE_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1865),
-    ("step.pre", &super::GRAPH, 1868),
-    ("prompt.pre", &super::GRAPH, 1871),
-    ("tool.pre", &super::GRAPH, 1874),
-    ("permission.request", &super::GRAPH, 1877),
-    ("step.completing", &super::GRAPH, 1880),
-    ("memory.admitting", &super::GRAPH, 1883),
-    ("run.started", &super::GRAPH, 1886),
-    ("run.paused", &super::GRAPH, 1889),
-    ("run.resumed", &super::GRAPH, 1892),
-    ("run.finished", &super::GRAPH, 1895),
-    ("step.started", &super::GRAPH, 1898),
-    ("step.waiting", &super::GRAPH, 1901),
-    ("step.finished", &super::GRAPH, 1904),
-    ("node.transition", &super::GRAPH, 1907),
-    ("agent.session.opened", &super::GRAPH, 1910),
-    ("agent.session.closed", &super::GRAPH, 1913),
-    ("tool.post", &super::GRAPH, 1916),
-    ("permission.decided", &super::GRAPH, 1919),
-    ("input.opened", &super::GRAPH, 1922),
-    ("input.answered", &super::GRAPH, 1925),
-    ("artifact.recorded", &super::GRAPH, 1928),
-    ("plan.changed", &super::GRAPH, 1931),
-    ("memory.changed", &super::GRAPH, 1934),
-    ("remote.changed", &super::GRAPH, 1937),
-    ("config.applied", &super::GRAPH, 1940),
-    ("daemon.started", &super::GRAPH, 1943),
-    ("daemon.stopping", &super::GRAPH, 1946),
+    ("run.admit", &super::GRAPH, 1871),
+    ("step.pre", &super::GRAPH, 1874),
+    ("prompt.pre", &super::GRAPH, 1877),
+    ("tool.pre", &super::GRAPH, 1880),
+    ("permission.request", &super::GRAPH, 1883),
+    ("step.completing", &super::GRAPH, 1886),
+    ("memory.admitting", &super::GRAPH, 1889),
+    ("run.started", &super::GRAPH, 1892),
+    ("run.paused", &super::GRAPH, 1895),
+    ("run.resumed", &super::GRAPH, 1898),
+    ("run.finished", &super::GRAPH, 1901),
+    ("step.started", &super::GRAPH, 1904),
+    ("step.waiting", &super::GRAPH, 1907),
+    ("step.finished", &super::GRAPH, 1910),
+    ("node.transition", &super::GRAPH, 1913),
+    ("agent.session.opened", &super::GRAPH, 1916),
+    ("agent.session.closed", &super::GRAPH, 1919),
+    ("tool.post", &super::GRAPH, 1922),
+    ("permission.decided", &super::GRAPH, 1925),
+    ("input.opened", &super::GRAPH, 1928),
+    ("input.answered", &super::GRAPH, 1931),
+    ("artifact.recorded", &super::GRAPH, 1934),
+    ("plan.changed", &super::GRAPH, 1937),
+    ("memory.changed", &super::GRAPH, 1940),
+    ("remote.changed", &super::GRAPH, 1943),
+    ("config.applied", &super::GRAPH, 1946),
+    ("daemon.started", &super::GRAPH, 1949),
+    ("daemon.stopping", &super::GRAPH, 1952),
 ]);
 orrery_schema::parsed!(HookDeliveryLimits, HOOK_DELIVERY_LIMITS_SCHEMA);
 orrery_schema::parsed!(HookDeliveryEnvelope, HOOK_DELIVERY_ENVELOPE_SCHEMA);

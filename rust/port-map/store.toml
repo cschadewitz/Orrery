@@ -37,7 +37,7 @@ rust = ["rust/crates/orrery-store/src/coordinator_store.rs"]
 [[source]]
 ts = "packages/store/src/document-store.ts"
 state = "ported"
-blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
+blob = "ea338ecf201e1b65907f9f6ca90801413b3fe44e"
 rust = ["rust/crates/orrery-store/src/document_store.rs"]
 
 [[source]]
@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-store/src/effect_outbox.rs"]
 [[source]]
 ts = "packages/store/src/event-store.ts"
 state = "ported"
-blob = "bb1858d68707f6d73ee029761fa6e46176021ff5"
+blob = "5300a5e58cae7ea54ca614a0c7c8c09d357749b9"
 rust = ["rust/crates/orrery-store/src/event_store.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "c3122bc9bc3d608cefd223955c2dc281abdb9722"
+blob = "d8c174ba0ca3ba9c6977c017f8b6eb3fa1c51841"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
 state = "ported"
-blob = "94541966fe3b3e3444c7d01dc92636201ca6d04b"
+blob = "1de97caf21847b0203a96da408e01375ff90acfb"
 rust = ["rust/crates/orrery-store/src/jsonl_event_store.rs"]
 
 [[source]]
@@ -153,6 +153,12 @@ ts = "packages/store/src/mailbox-store.ts"
 state = "ported"
 blob = "99671dde31ad749e3ed628f4522b5cf8a4416e22"
 rust = ["rust/crates/orrery-store/src/mailbox_store.rs"]
+
+[[source]]
+ts = "packages/store/src/media-store.ts"
+state = "ported"
+blob = "d345865a65ac2a96aea058bc797b0227adef5085"
+rust = ["rust/crates/orrery-store/src/media_store.rs"]
 
 [[source]]
 ts = "packages/store/src/memory-store.ts"
@@ -404,7 +410,7 @@ rust = ["rust/crates/orrery-store/tests/store/event_observation.rs", "rust/crate
 [[test]]
 ts = "packages/store/test/event-range.test.ts"
 state = "ported"
-blob = "19f9850776cbf812cee3bb447633bcb363944f9f"
+blob = "579ce0991b6c77e8d06d8a85a7ddb960ab121757"
 rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]
@@ -556,6 +562,12 @@ ts = "packages/store/test/legacy-sensitive-storage.test.ts"
 state = "ported"
 blob = "7fde65be730159be91b5b65e60f10cd002b54a3a"
 rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
+
+[[test]]
+ts = "packages/store/test/media-store-2536.test.ts"
+state = "ported"
+blob = "b4546d33e78c1fe201125a2afc42b5fbda144ad8"
+rust = ["rust/crates/orrery-store/tests/store/media_store.rs"]
 
 [[test]]
 ts = "packages/store/test/memory-held-fence-1941.test.ts"

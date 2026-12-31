@@ -124,7 +124,7 @@ rust = ["rust/crates/orrery-testkit/src/scripted_agent/stdio_mcp.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-coordinator.ts"
 state = "ported"
-blob = "96a37454bea5a2690f838243c40395a2945c6aa6"
+blob = "7f09779b8b58d99fcb1dff39c46ea365678929f0"
 rust = ["rust/crates/orrery-coordinator/tests/coordinator/scripted.rs"]
 
 [[source]]

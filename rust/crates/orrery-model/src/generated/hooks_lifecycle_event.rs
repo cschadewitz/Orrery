@@ -1109,38 +1109,38 @@ impl LifecycleEventDaemonStopping {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1991);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1997);
 /// `LifecycleEventSchema`
-pub static LIFECYCLE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2021);
+pub static LIFECYCLE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2027);
 /// `LIFECYCLE_EVENT_SCHEMAS`
 pub static LIFECYCLE_EVENT_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1992),
-    ("step.pre", &super::GRAPH, 1993),
-    ("prompt.pre", &super::GRAPH, 1994),
-    ("tool.pre", &super::GRAPH, 1995),
-    ("permission.request", &super::GRAPH, 1996),
-    ("step.completing", &super::GRAPH, 1997),
-    ("memory.admitting", &super::GRAPH, 1999),
-    ("run.started", &super::GRAPH, 2000),
-    ("run.paused", &super::GRAPH, 2001),
-    ("run.resumed", &super::GRAPH, 2002),
-    ("run.finished", &super::GRAPH, 2003),
-    ("step.started", &super::GRAPH, 2004),
-    ("step.waiting", &super::GRAPH, 2005),
-    ("step.finished", &super::GRAPH, 2006),
-    ("node.transition", &super::GRAPH, 2007),
-    ("agent.session.opened", &super::GRAPH, 2008),
-    ("agent.session.closed", &super::GRAPH, 2009),
-    ("tool.post", &super::GRAPH, 2010),
-    ("permission.decided", &super::GRAPH, 2011),
-    ("input.opened", &super::GRAPH, 2012),
-    ("input.answered", &super::GRAPH, 2013),
-    ("artifact.recorded", &super::GRAPH, 2014),
-    ("plan.changed", &super::GRAPH, 2015),
-    ("memory.changed", &super::GRAPH, 2016),
-    ("remote.changed", &super::GRAPH, 2017),
-    ("config.applied", &super::GRAPH, 2018),
-    ("daemon.started", &super::GRAPH, 2019),
-    ("daemon.stopping", &super::GRAPH, 2020),
+    ("run.admit", &super::GRAPH, 1998),
+    ("step.pre", &super::GRAPH, 1999),
+    ("prompt.pre", &super::GRAPH, 2000),
+    ("tool.pre", &super::GRAPH, 2001),
+    ("permission.request", &super::GRAPH, 2002),
+    ("step.completing", &super::GRAPH, 2003),
+    ("memory.admitting", &super::GRAPH, 2005),
+    ("run.started", &super::GRAPH, 2006),
+    ("run.paused", &super::GRAPH, 2007),
+    ("run.resumed", &super::GRAPH, 2008),
+    ("run.finished", &super::GRAPH, 2009),
+    ("step.started", &super::GRAPH, 2010),
+    ("step.waiting", &super::GRAPH, 2011),
+    ("step.finished", &super::GRAPH, 2012),
+    ("node.transition", &super::GRAPH, 2013),
+    ("agent.session.opened", &super::GRAPH, 2014),
+    ("agent.session.closed", &super::GRAPH, 2015),
+    ("tool.post", &super::GRAPH, 2016),
+    ("permission.decided", &super::GRAPH, 2017),
+    ("input.opened", &super::GRAPH, 2018),
+    ("input.answered", &super::GRAPH, 2019),
+    ("artifact.recorded", &super::GRAPH, 2020),
+    ("plan.changed", &super::GRAPH, 2021),
+    ("memory.changed", &super::GRAPH, 2022),
+    ("remote.changed", &super::GRAPH, 2023),
+    ("config.applied", &super::GRAPH, 2024),
+    ("daemon.started", &super::GRAPH, 2025),
+    ("daemon.stopping", &super::GRAPH, 2026),
 ]);
 orrery_schema::parsed!(LifecycleEvent, LIFECYCLE_EVENT_SCHEMA);

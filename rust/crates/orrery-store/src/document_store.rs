@@ -24,6 +24,7 @@ use crate::jsonl_event_store::JsonlEventStore;
 use crate::jsonl_log::Parser;
 use crate::lease_store::{FileLeaseStore, InMemoryLeaseStore, LeaseStore};
 use crate::mailbox_store::{InMemoryMailboxJournal, JsonlMailboxJournal, MailboxJournal};
+use crate::media_store::{FileMediaStore, InMemoryMediaStore, MediaStore};
 use crate::memory_store::{InMemoryMemoryJournal, JsonlMemoryJournal, MemoryJournal};
 use crate::plan_store::{PlanStores, file_plan_stores, memory_plan_stores};
 use crate::protected_event_store::ProtectedEventStore;
@@ -608,6 +609,9 @@ pub struct Stores {
     /// Peer mailboxes (#375, experimental flag `peer-collaboration`). Files on every durable
     /// backend. Nothing touches it while the flag is off.
     pub peers: Option<Rc<dyn MailboxJournal>>,
+    /// The bytes of pictures and audio agents returned (#2536, incubating flag `remote-files`). Files on
+    /// every durable backend. Nothing is put in it while the flag is off.
+    pub media: Option<Rc<dyn MediaStore>>,
     /// What this backend guarantees beyond the baseline contracts (#338).
     pub capabilities: Option<StoreCapabilityMatrix>,
     /// Present only on a backend that can commit several metadata collections together.
@@ -643,6 +647,7 @@ pub fn file_stores(dir: &str, clock: Option<Rc<dyn Clock>>, logger: Option<Rc<dy
         tool_telemetry: file_tool_telemetry_store(dir).map(|store| Rc::new(store) as Rc<dyn ToolTelemetryStore>),
         memory: Some(Rc::new(JsonlMemoryJournal::new(dir, clock.clone(), logger.clone()))),
         peers: Some(Rc::new(JsonlMailboxJournal::new(dir, clock, logger))),
+        media: Some(Rc::new(FileMediaStore::new(dir))),
         capabilities: Some(FILE_STORE_CAPABILITIES),
         unit_of_work: None,
         close: None,
@@ -671,6 +676,7 @@ pub fn memory_stores(clock: Option<Rc<dyn Clock>>) -> Stores {
         tool_telemetry: Some(Rc::new(InMemoryToolTelemetryStore::new())),
         memory: Some(Rc::new(InMemoryMemoryJournal::new(clock.clone()))),
         peers: Some(Rc::new(InMemoryMailboxJournal::new(clock))),
+        media: Some(Rc::new(InMemoryMediaStore::default())),
         capabilities: Some(MEMORY_STORE_CAPABILITIES),
         unit_of_work: None,
         close: None,

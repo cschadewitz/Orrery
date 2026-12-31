@@ -83,7 +83,7 @@ rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
 state = "ported"
-blob = "f37d26be003346ac30465653c07be7067fe74b64"
+blob = "2516ef7365e53791332da16fbd79d24a2cabedf8"
 rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
 
 [[source]]

@@ -8,8 +8,8 @@ use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{PermissionInvocation, TurnCollaboration, TurnContext};
 use orrery_model::{
-    OrreryEventPayload, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason, PeerParticipantState, PeerScope,
-    PeerScopeRun,
+    AgentUpdateSummary, OrreryEventPayload, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason,
+    PeerParticipantState, PeerScope, PeerScopeRun,
 };
 use orrery_protocol::{InputsListResult, OpenInputView, RunsEventsResult, RunsGetResult};
 use orrery_sys::crypto::random_uuid;
@@ -46,6 +46,16 @@ enum Forwarded {
     Done,
     /// Whether it is this turn's could not be read: it is to be asked at a later poll.
     Later,
+}
+
+/// A remote agent's update as the parent run logs it, without the media the remote run kept (#2536): those
+/// bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+fn relayed_update(update: AgentUpdateSummary) -> AgentUpdateSummary {
+    AgentUpdateSummary {
+        media: None,
+        media_omitted: None,
+        ..update
+    }
 }
 
 impl Session {
@@ -179,7 +189,7 @@ impl Session {
     fn relay(&self, payload: OrreryEventPayload) {
         let name = &self.remote.name;
         match payload {
-            OrreryEventPayload::AgentUpdate(agent) => self.emit(agent.update),
+            OrreryEventPayload::AgentUpdate(agent) => self.emit(relayed_update(agent.update)),
             OrreryEventPayload::StepScheduled(step) => {
                 self.note(format!("{name}: step {} started.", step.node_id));
             }

@@ -192,6 +192,36 @@ pub fn codex_item_update(item: &Value, phase: CodexItemPhase) -> Option<SessionU
                 ended(said)
             }
         }
+        "functionCallOutput" => {
+            // Only the pictures and recordings in it (#2536): what else a function returned, a link or
+            // file id included, is not reported.
+            if start {
+                started("functionCallOutput".to_owned(), "other")
+            } else {
+                let parts = list(item, "output").map(Vec::as_slice).unwrap_or_default();
+                let encoded = |url: Option<&str>| url.is_some_and(|url| regexp!(r"^data:", "i").test(url));
+                let media = parts
+                    .iter()
+                    .filter(|part| encoded(text(part, "image_url")) || encoded(text(part, "audio_url")));
+                let media: Vec<Value> = media.cloned().collect();
+                ended("completed").with_opt("rawOutput", (!media.is_empty()).then_some(media))
+            }
+        }
+        "imageGeneration" => {
+            if start {
+                started("imageGeneration".to_owned(), "other")
+            } else {
+                // Codex sends the picture in base64 without its type, or only a file id (#2536). The file it
+                // saved is named by a path on the host, which is not read here.
+                let ended = ended(if status.is_none() { "completed" } else { said });
+                match filled(item, "result") {
+                    Some(picture) => ended.with_content(vec![ToolCallContent::block(
+                        json!({ "type": "image", "data": picture, "mimeType": "image/*" }),
+                    )]),
+                    None => ended,
+                }
+            }
+        }
         "webSearch" => {
             if start {
                 started("Web search".to_owned(), "fetch")
@@ -199,8 +229,8 @@ pub fn codex_item_update(item: &Value, phase: CodexItemPhase) -> Option<SessionU
                 ended("completed")
             }
         }
-        // Image views and generation, review mode, sleep, and anything newer: reported as what
-        // Codex calls it.
+        // Image views (only a path on the host, which is not read), review mode, sleep, and anything
+        // newer: reported as what Codex calls it.
         other => {
             if start {
                 started(other.to_owned(), "other")

@@ -13,7 +13,7 @@ use orrery_base::{
 use orrery_contracts::acp::SessionUpdate;
 use orrery_contracts::agents::{
     AgentProcessHandle, AgentReportInput, AgentSpec, JudgePermission, LiveControlScope, SessionConfigOption,
-    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable, summarize_update,
+    SessionSecretPlan, SessionUpdateEvent, SshTransport, TurnDeliverable,
 };
 use orrery_guards::judged_lane::{JudgedAdvice, JudgedLane, ReloadPolicy};
 use orrery_guards::permissions::PermissionEvalContext;
@@ -683,12 +683,7 @@ impl Session {
     }
 
     pub fn emit(&self, update: SessionUpdate) {
-        let event = SessionUpdateEvent {
-            session_id: self.thread_id(),
-            summary: summarize_update(&update),
-            raw: update,
-            at: self.now(),
-        };
+        let event = SessionUpdateEvent::new(self.thread_id(), update, self.now());
         self.listeners.emit(&event);
     }
 

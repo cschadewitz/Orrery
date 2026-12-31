@@ -131,6 +131,12 @@ fn cases() -> Vec<(&'static str, EventRange)> {
         "back to a sequence number, limited" { before: Some(20), since: Some(5), limit: Some(3) }
         "back to one at or past the anchor" { before: Some(12), since: Some(12) }
         "back to before the start" { before: Some(6), since: Some(-1) }
+        "a filter with the text its events' records hold" {
+            matches: step_run_id_is("s2"), record_holds: Some("\"s2\"".to_owned())
+        }
+        "a filter with the text its events' records hold, backwards" {
+            matches: step_run_id_is("s2"), record_holds: Some("\"s2\"".to_owned()), before: Some(20), limit: Some(3)
+        }
         "only updates with usage" { usage_updates_only: true }
         "only updates with usage, limited" { types: types(&["agent.update"]), usage_updates_only: true, limit: Some(2) }
         "only updates with usage, back to a sequence number" {

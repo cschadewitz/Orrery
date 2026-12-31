@@ -42,6 +42,7 @@ mod intake_payloads;
 mod journal_sync;
 mod jsonl_log;
 mod lease_store;
+mod media_store;
 mod memory_held;
 mod memory_usage;
 mod old_store;

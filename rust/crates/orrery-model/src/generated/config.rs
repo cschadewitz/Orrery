@@ -1090,15 +1090,15 @@ impl Default for OrreryConfigCoordinatorMandates {
 }
 
 /// `ExperimentalOptInsSchema`
-pub static EXPERIMENTAL_OPT_INS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1405);
+pub static EXPERIMENTAL_OPT_INS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1411);
 /// `WorkspaceProviderConfigSchema`
-pub static WORKSPACE_PROVIDER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1416);
+pub static WORKSPACE_PROVIDER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1422);
 /// `MobilePushConfigSchema`
-pub static MOBILE_PUSH_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1426);
+pub static MOBILE_PUSH_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1432);
 /// `HumanInputConfigSchema`
-pub static HUMAN_INPUT_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1433);
+pub static HUMAN_INPUT_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1439);
 /// `OrreryConfigSchema`
-pub static ORRERY_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+pub static ORRERY_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
 orrery_schema::parsed!(WorkspaceProviderConfig, WORKSPACE_PROVIDER_CONFIG_SCHEMA);
 orrery_schema::parsed!(MobilePushConfig, MOBILE_PUSH_CONFIG_SCHEMA);
 orrery_schema::parsed!(HumanInputConfig, HUMAN_INPUT_CONFIG_SCHEMA);

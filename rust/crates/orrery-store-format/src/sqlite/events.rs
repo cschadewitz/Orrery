@@ -141,6 +141,10 @@ impl Chunk<'_> {
             clauses.push(format!("(type <> 'agent.update' OR {carried})"));
             params.extend(USAGE_NEEDLES.map(|needle| Value::from(needle.to_owned())));
         }
+        if let Some(text) = &self.range.record_holds {
+            clauses.push("instr(body, ?) > 0".to_owned());
+            params.push(text.clone().into());
+        }
         let (filter, order) = (clauses.join(" AND "), if backward { "DESC" } else { "ASC" });
         let mut sql = format!("SELECT body FROM events WHERE {filter} ORDER BY seq {order}");
         if let Some(limit) = self.limit {

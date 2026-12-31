@@ -21,6 +21,7 @@ use super::model::{
     AgentOwnMemoryRecord, AgentTokens, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries,
     ReportOmission, SessionConfigOption, TOOL_BODY_MAX_CHARS, TelemetryOmitted, ToolCallBody, tool_call_body,
 };
+use super::update_media::{AgentMediaItem, take_update_media};
 use crate::acp::{ContentBlock, SessionUpdate, StopReason, ToolCallUpdate, UsageUpdate};
 
 /// What became of the commands a cancelled turn was running (`TurnResult.cancel`, #1299).
@@ -153,8 +154,27 @@ impl Default for SteerOptions {
 pub struct SessionUpdateEvent {
     pub session_id: String,
     pub raw: SessionUpdate,
+    /// What the log may hold: a note where `raw` holds an encoded picture or recording.
     pub summary: AgentUpdateSummary,
+    /// The pictures and recordings taken out of the update (#2536), unchecked, for a listener that keeps
+    /// them; `summary` does not name them.
+    pub media: Rc<[AgentMediaItem]>,
     pub at: i64,
+}
+
+impl SessionUpdateEvent {
+    /// An agent's update as every route hands it to its session's listeners.
+    pub fn new(session_id: impl Into<String>, raw: SessionUpdate, at: i64) -> Self {
+        let (update, media) = take_update_media(&raw);
+        let summary = summarize(&update);
+        SessionUpdateEvent {
+            session_id: session_id.into(),
+            raw,
+            summary,
+            media: media.into(),
+            at,
+        }
+    }
 }
 
 /// What a prompt sends: a string, or ACP content blocks.
@@ -1046,6 +1066,10 @@ fn said(text: Option<&str>) -> Option<String> {
 
 /// Reduce an ACP update to the compact form stored in the event log.
 pub fn summarize_update(update: &SessionUpdate) -> AgentUpdateSummary {
+    summarize(&take_update_media(update).0)
+}
+
+fn summarize(update: &SessionUpdate) -> AgentUpdateSummary {
     let base = AgentUpdateSummary::new(update.kind().to_owned());
     match update {
         SessionUpdate::AgentMessageChunk(chunk)

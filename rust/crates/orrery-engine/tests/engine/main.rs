@@ -89,6 +89,7 @@ mod released_work_item;
 mod request_submission_correlation_integration;
 mod requests;
 mod run_lease;
+mod run_media;
 mod run_overrides;
 mod runtime_foundation_contract;
 mod scripted;
