@@ -59,6 +59,12 @@ function child(args: string[], env: Record<string, string> = {}): Promise<Ended>
 /** What ended processes leave beside a lock is tidied, and the lock itself is free. */
 const strays = async (dir: string) => (await readdir(dir)).filter((name) => /\.lock$/.test(name));
 
+/** The changes that need free space, as the preload tells them from the others. */
+const GROWS = /^(?:mkdir|writeFile|appendFile|open|link|copyFile|symlink)/;
+/** What a change was made to, without the pid and the random part of its name. */
+const target = (change: string) =>
+  change.replace(/^.* /, "").replace(/owner\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "*");
+
 describe("a first start that meets trouble at any one of its file changes", () => {
   let changes: string[];
   beforeAll(async () => {
@@ -81,21 +87,35 @@ describe("a first start that meets trouble at any one of its file changes", () =
       const points = changes.flatMap((change, i) => (torn === "0" || change.startsWith("writeFile") ? [i] : []));
       expect(points.length).toBeGreaterThan(2);
       const failed: unknown[] = [];
-      let stopped = 0;
       const worker = async () => {
         for (let i = points.shift(); i !== undefined; i = points.shift()) {
           const dir = await scratch();
-          const trouble = { INTERRUPT_AT: String(i + 1), INTERRUPT_TORN: torn, INTERRUPT_FULL: full };
+          const hits = join(await scratch(), "hits");
+          const trouble = {
+            INTERRUPT_AT: String(i + 1),
+            INTERRUPT_TORN: torn,
+            INTERRUPT_FULL: full,
+            INTERRUPT_HITS: hits,
+          };
           const first = await child(["start", dir], trouble);
           const next = await Promise.race([
             child(["start", dir]),
             new Promise<string>((resolve) => setTimeout(resolve, 15_000, "still waiting").unref()),
           ]);
-          // A full disk is reported, unless only removals were left to do.
-          const met = full ? first.code === 0 || first.err.includes("ENOSPC") : first.killed;
-          if (first.code !== 0) stopped++;
+          let met = first.killed;
+          let hit: string | undefined;
+          if (full) {
+            // The start failed at the first change from there on that needs space, and in `names`
+            // mode after it made that file and left it empty. Where no such change was left, it worked.
+            hit = (await readFile(hits, "utf8").catch(() => "")).split("\n")[0]!;
+            const grows = changes.slice(i).find((change) => GROWS.test(change));
+            const how = full === "names" && /^(?:writeFile|open)/.test(grows ?? "") ? "empty " : "refused ";
+            met = grows
+              ? hit.startsWith(how) && target(hit) === target(grows) && first.code !== 0 && first.err.includes("ENOSPC")
+              : hit === "" && first.code === 0;
+          }
           const works = met && typeof next === "object" && next.code === 0;
-          if (!works) failed.push({ before: changes[i], first, next });
+          if (!works) failed.push({ before: changes[i], hit, first, next });
           const id = works && (await readFile(join(dir, ".orrery", "workspace-identity", "id"), "utf8"));
           if (works && (await workspaceIdentity(join(dir, ".orrery"))) !== String(id).trim())
             failed.push({ before: changes[i], identity: id });
@@ -103,7 +123,6 @@ describe("a first start that meets trouble at any one of its file changes", () =
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
       expect(failed).toEqual([]);
-      expect(stopped).toBeGreaterThan(2);
     },
     120_000,
   );
