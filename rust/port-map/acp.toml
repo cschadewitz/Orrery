@@ -17,7 +17,7 @@ blob = "10656f0645542c7c6be9819dbdefea66848779de"
 [[source]]
 ts = "packages/agents/src/agent-profiles/own-memory.ts"
 state = "ported"
-blob = "7dc0c3bf3c7b554cdf6fc8ca7044925ab4c6bcaf"
+blob = "5024f54dcb096a17b0880c677a452c3253f7e57d"
 rust = ["rust/crates/orrery-guards/src/own_memory.rs"]
 
 [[source]]

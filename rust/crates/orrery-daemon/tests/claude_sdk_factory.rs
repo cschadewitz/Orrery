@@ -75,13 +75,13 @@ impl Factory {
         self.workspace.join(relative).to_str().unwrap().to_owned()
     }
 
-    /// A `claude` of version 2.1.357 that runs `before`, answers `auth status` with `auth`, and is the
+    /// A `claude` of version 2.1.358 that runs `before`, answers `auth status` with `auth`, and is the
     /// stand-in otherwise.
     fn claude(&self, name: &str, before: &str, auth: &str) -> String {
         let stand_in = repository().join("packages/agents/test/fixtures/claude-sdk-stand-in.mjs");
         let text = format!(
             r#"{before}
-if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then {auth}; fi
 STAND_IN_LOG="{}" exec {} "{}" "$@""#,
             self.at("stand-in.log"),

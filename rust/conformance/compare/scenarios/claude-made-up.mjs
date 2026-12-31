@@ -249,7 +249,7 @@ export function prepare(workspace, home) {
   writeFileSync(log, "");
   const command = join(home, "claude");
   writeScript(command, [
-    'if (process.argv[2] === "--version") { console.log("2.1.357 (Claude Code)"); process.exit(0); }',
+    'if (process.argv[2] === "--version") { console.log("2.1.358 (Claude Code)"); process.exit(0); }',
     'if (process.argv[2] === "auth") { console.log(\'{"loggedIn":true,"authMethod":"oauth_token"}\'); process.exit(0); }',
     `process.env.MADE_UP_LOG = ${JSON.stringify(log)};`,
     `import(${JSON.stringify(CLAUDE)});`,

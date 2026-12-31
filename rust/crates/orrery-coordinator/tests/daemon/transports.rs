@@ -430,7 +430,7 @@ mod claude_sdk {
             let preflight = ClaudeSdkPreflight {
                 executable: crates.join("orrery-claude/tests/it/claude").display().to_string(),
                 probe: ClaudeProbe {
-                    version: "2.1.357".to_owned(),
+                    version: "2.1.358".to_owned(),
                     auth_method: "claude.ai".to_owned(),
                     api_provider: "firstParty".to_owned(),
                 },

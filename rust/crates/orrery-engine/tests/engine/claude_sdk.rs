@@ -89,7 +89,7 @@ impl SessionFactory for ClaudeSdk {
         let preflight = ClaudeSdkPreflight {
             executable: self.executable.clone(),
             probe: ClaudeProbe {
-                version: "2.1.357".to_owned(),
+                version: "2.1.358".to_owned(),
                 auth_method: "claude.ai".to_owned(),
                 api_provider: "firstParty".to_owned(),
             },

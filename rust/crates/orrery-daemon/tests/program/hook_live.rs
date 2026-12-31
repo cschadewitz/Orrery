@@ -219,7 +219,7 @@ impl Owner {
     fn claude(&self) -> String {
         let stand_in = repository().join("packages/agents/test/fixtures/claude-sdk-stand-in.mjs");
         let text = format!(
-            r#"if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+            r#"if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}}'; exit 0; fi
 exec "{}" "{}" "$@""#,
             node(),

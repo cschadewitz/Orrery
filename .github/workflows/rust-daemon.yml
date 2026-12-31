@@ -170,7 +170,7 @@ jobs:
           # With the whole workspace, as the tests above were built.
           cargo test --locked --workspace --test claude
         env:
-          CLAUDE_CODE_VERSION: 2.1.357
+          CLAUDE_CODE_VERSION: 2.1.358
           ORRERY_REQUIRE_INSTALLED_AGENTS: 1
 
   agents:
@@ -181,7 +181,7 @@ jobs:
       CODEX_VERSION: 0.180.0
       CODEX_ADAPTER_VERSION: 2.18.0
       OTHER_CODEX_VERSION: 0.170.0
-      CLAUDE_CODE_VERSION: 2.1.357
+      CLAUDE_CODE_VERSION: 2.1.358
       CLAUDE_ADAPTER_VERSION: 0.109.1
       # The one of peers-native.yml, which offers no MCP over ACP.
       PEERS_ADAPTER_VERSION: 0.107.3

@@ -7,7 +7,7 @@ rust = ["rust/crates/orrery-guards/src/claude_code_options.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/attestation.ts"
 state = "ported"
-blob = "cb03876d717cf031b13c4426734030c4555c9544"
+blob = "9a7d56e841abb5d672b85ad401794a429706c3f6"
 rust = ["rust/crates/orrery-claude/src/attestation.rs"]
 
 [[source]]
@@ -109,7 +109,7 @@ rust = ["rust/crates/orrery-claude/src/session/checks.rs", "rust/crates/orrery-c
 [[source]]
 ts = "packages/agents/src/claude-sdk/tool-only.ts"
 state = "ported"
-blob = "fc65b87b3a17604f9f49b53fc2c6529476a0e4cb"
+blob = "a27f61e59c4c7a0e6baa6f733dee12439deb0c33"
 rust = ["rust/crates/orrery-claude/src/tool_only.rs"]
 
 [[source]]
@@ -237,7 +237,7 @@ rust = ["rust/crates/orrery-acp/tests/it/ask_agent/evidence.rs"]
 [[test]]
 ts = "packages/agents/test/ask-agent.test.ts"
 state = "ported"
-blob = "74d882c452714d39e15c7c6b4e1a566d60f89e0f"
+blob = "ccbaf4e6e3171555d28d9d81b468798fa9654afe"
 rust = ["rust/crates/orrery-acp/tests/it/ask_agent/acp.rs", "rust/crates/orrery-acp/tests/it/ask_agent/claude.rs", "rust/crates/orrery-acp/tests/it/ask_agent/codex.rs"]
 
 [[test]]
@@ -255,7 +255,7 @@ note = "tests the Node adapter itself, which stays TypeScript; the client's half
 [[test]]
 ts = "packages/agents/test/claude-sdk-attestation-1124.test.ts"
 state = "ported"
-blob = "f53c5735335fafb263bb89e7c5ecb70e211b6201"
+blob = "36571c4c17fd4d679f190c881864b35026d84b3f"
 rust = ["rust/crates/orrery-claude/tests/it/attestation.rs"]
 
 [[test]]
@@ -321,7 +321,7 @@ rust = ["rust/crates/orrery-claude/tests/it/judged_read.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-launch-1118.test.ts"
 state = "ported"
-blob = "0eb676e70659b3f9329d160ce4347a2b85c21e7d"
+blob = "c821e4ef54618f88c080cc05ebbf1722eccedfc6"
 rust = ["rust/crates/orrery-claude/tests/it/launch.rs"]
 
 [[test]]
@@ -375,7 +375,7 @@ rust = ["rust/crates/orrery-claude/tests/it/permissions.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-prewarm-1143.test.ts"
 state = "ported"
-blob = "85e6018f740625f5c070b8aad7cb74775556f629"
+blob = "9e75baab49dc3151e5636cf488e62b0019f00b23"
 rust = ["rust/crates/orrery-claude/tests/it/prewarm.rs"]
 
 [[test]]
@@ -393,7 +393,7 @@ rust = ["rust/crates/orrery-claude/tests/it/refusal_fallback.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
 state = "ported"
-blob = "0ba346ccb0f005d30a54123b1eed4a67b67c632e"
+blob = "fd90b5df4cfb0ef9894c48fdbe641293184d7aab"
 rust = ["rust/crates/orrery-claude/tests/it/remote.rs", "rust/crates/orrery-claude/tests/it/remote/machine.rs", "rust/crates/orrery-claude/tests/it/remote/script.rs"]
 
 [[test]]
@@ -417,7 +417,7 @@ rust = ["rust/crates/orrery-claude/tests/it/session.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-ssh-native-1130.test.ts"
 state = "ported"
-blob = "6b881a829de64713ae9d260b00f015c5883201bd"
+blob = "e1f0be2ea0414e6470bdc751352a684dfb974857"
 rust = ["rust/crates/orrery-claude/tests/it/ssh_native.rs", "rust/crates/orrery-claude/tests/it/ssh_native/loopback.rs"]
 
 [[test]]
@@ -511,7 +511,7 @@ note = "A test-only model of a proposal that was not taken: no production code i
 [[test]]
 ts = "packages/agents/test/own-memory-1399.test.ts"
 state = "ported"
-blob = "25d940c17c5b33fe8ac9b705f5bc3b1b630381a8"
+blob = "0386f54351d7bc59120e98c42dd158cd7ffef9fc"
 rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
 
 [[test]]

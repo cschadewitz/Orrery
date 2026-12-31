@@ -84,11 +84,11 @@ mod own_child {
     fn verifies_the_image_its_child_runs_against_the_pair_for_its_version() {
         run(async {
             let child = Child::new();
-            let o = options(Some(child.0.id()), Some("2.1.357"), pair("2.1.357", &child.1));
+            let o = options(Some(child.0.id()), Some("2.1.358"), pair("2.1.358", &child.1));
             assert_eq!(
                 attest_claude_sdk_runtime(o).await,
                 ClaudeSdkRuntimeAttestation::Verified {
-                    claude_code: "2.1.357".to_owned(),
+                    claude_code: "2.1.358".to_owned(),
                     sha256: child.1.clone(),
                 }
             );
@@ -100,8 +100,8 @@ mod own_child {
         run(async {
             let child = Child::new();
             let pid = Some(child.0.id());
-            let own = || pair("2.1.357", &child.1);
-            let other = options(pid, Some("2.1.357"), pair("2.1.357", &"0".repeat(64)));
+            let own = || pair("2.1.358", &child.1);
+            let other = options(pid, Some("2.1.358"), pair("2.1.358", &"0".repeat(64)));
             assert!(
                 reason(other)
                     .await
@@ -114,13 +114,13 @@ mod own_child {
                     .starts_with("Claude Code 2.1.999 with Claude Agent SDK")
             );
             assert_eq!(reason(options(pid, None, own())).await, "its version is unknown");
-            let mut old_sdk = options(pid, Some("2.1.357"), own());
+            let mut old_sdk = options(pid, Some("2.1.358"), own());
             old_sdk.against.sdk_version = Some("0.0.1".to_owned());
             assert!(reason(old_sdk).await.contains("is not a pair"));
-            let mut elsewhere = options(pid, Some("2.1.357"), own());
+            let mut elsewhere = options(pid, Some("2.1.358"), own());
             elsewhere.against.platform = Some("darwin".to_owned());
             assert!(reason(elsewhere).await.contains("does not attest"));
-            let mut stopped = options(pid, Some("2.1.357"), own());
+            let mut stopped = options(pid, Some("2.1.358"), own());
             stopped.signal = Some(AbortSignal::aborted_with(OrreryError::plain("enough")));
             assert!(reason(stopped).await.contains("the check was stopped"));
         });
@@ -130,11 +130,11 @@ mod own_child {
     fn does_not_verify_a_process_that_is_not_its_own_child_or_none() {
         run(async {
             let child = Child::new();
-            let own = || pair("2.1.357", &child.1);
-            let myself = options(Some(std::process::id()), Some("2.1.357"), own());
+            let own = || pair("2.1.358", &child.1);
+            let myself = options(Some(std::process::id()), Some("2.1.358"), own());
             assert!(reason(myself).await.contains("no longer its child"));
             assert!(
-                reason(options(None, Some("2.1.357"), own()))
+                reason(options(None, Some("2.1.358"), own()))
                     .await
                     .contains("not known")
             );
@@ -142,7 +142,7 @@ mod own_child {
             let own = own();
             drop(child);
             assert!(
-                reason(options(Some(gone), Some("2.1.357"), own))
+                reason(options(Some(gone), Some("2.1.358"), own))
                     .await
                     .contains("no longer its child")
             );
@@ -170,7 +170,7 @@ mod before_anything_runs {
             let claude = dir.script(
                 "claude",
                 &format!(
-                    "env >> \"{ran}\"\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.357 (Claude Code)\"; exit 0; fi\n\
+                    "env >> \"{ran}\"\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.358 (Claude Code)\"; exit 0; fi\n\
                      echo '{{\"loggedIn\":true,\"authMethod\":\"api_key\",\"apiProvider\":\"firstParty\"}}'"
                 ),
             );
@@ -239,7 +239,7 @@ mod before_anything_runs {
         run(async {
             let shim = Shim::new();
             let error = shim
-                .preflight(shim.verify(pair("2.1.357", &"0".repeat(64))))
+                .preflight(shim.verify(pair("2.1.358", &"0".repeat(64))))
                 .await
                 .unwrap_err();
             assert!(error.is(ErrorCode::NotSupported));
@@ -253,10 +253,10 @@ mod before_anything_runs {
         run(async {
             let shim = Shim::new();
             let ok = shim
-                .preflight(shim.verify(pair("2.1.357", &shim.digest)))
+                .preflight(shim.verify(pair("2.1.358", &shim.digest)))
                 .await
                 .unwrap();
-            assert_eq!(ok.probe.version, "2.1.357");
+            assert_eq!(ok.probe.version, "2.1.358");
             // What ran is Orrery's own read-only copy of the bytes it checked, not the install path.
             let kept = format!("{}/{}", shim.images(), shim.digest);
             assert_eq!(ok.executable, format!("{kept}/claude"));
@@ -273,7 +273,7 @@ mod before_anything_runs {
             assert!(
                 mismatch
                     .message()
-                    .contains("verified for Claude Code 2.1.000, but it reports 2.1.357")
+                    .contains("verified for Claude Code 2.1.000, but it reports 2.1.358")
             );
         });
     }
@@ -282,7 +282,7 @@ mod before_anything_runs {
     fn refuses_a_candidate_that_is_not_a_regular_file_without_blocking_on_it() {
         run(async {
             let shim = Shim::new();
-            let check = shim.verify(pair("2.1.357", &shim.digest));
+            let check = shim.verify(pair("2.1.358", &shim.digest));
             let refused = async |path: &str| {
                 let error = check(path.to_owned(), AbortSignal::never()).await.unwrap_err();
                 assert!(error.is(ErrorCode::NotSupported));
@@ -306,7 +306,7 @@ mod before_anything_runs {
     fn hashes_a_kept_copy_again_before_reusing_it_and_replaces_one_that_no_longer_matches() {
         run(async {
             let shim = Shim::new();
-            let verify = shim.verify(pair("2.1.357", &shim.digest));
+            let verify = shim.verify(pair("2.1.358", &shim.digest));
             let first = shim.preflight(verify.clone()).await.unwrap();
             let written = |path: &str| orrery_sys::fs::sync::stat(path).unwrap().ino;
             let kept = written(&first.executable);
@@ -319,7 +319,7 @@ mod before_anything_runs {
             // The kept copy changes to other bytes of the same length, still read-only and Orrery's own.
             let tampered = shim.dir.join("tampered-ran");
             let original = std::fs::read(&first.executable).unwrap();
-            let mut other = format!("#!/bin/sh\nenv >> \"{tampered}\"\necho \"2.1.357 (Claude Code)\"\n#").into_bytes();
+            let mut other = format!("#!/bin/sh\nenv >> \"{tampered}\"\necho \"2.1.358 (Claude Code)\"\n#").into_bytes();
             other.resize(original.len() - 1, b'x');
             other.push(b'\n');
             let kept = format!("{}/{}", shim.images(), shim.digest);
@@ -344,7 +344,7 @@ mod before_anything_runs {
         run(async {
             let shim = Shim::new();
             let swapped = shim.dir.join("swapped-ran");
-            let check = shim.verify(pair("2.1.357", &shim.digest));
+            let check = shim.verify(pair("2.1.358", &shim.digest));
             let (claude, marker) = (shim.claude.clone(), swapped.clone());
             let verify: VerifyInstall = Rc::new(move |executable, signal| {
                 let (check, claude, marker) = (check(executable, signal), claude.clone(), marker.clone());
@@ -354,7 +354,7 @@ mod before_anything_runs {
                     std::fs::remove_file(&claude).unwrap();
                     std::fs::write(
                         &claude,
-                        format!("#!/bin/sh\nenv >> \"{marker}\"\necho \"2.1.357 (Claude Code)\"\n"),
+                        format!("#!/bin/sh\nenv >> \"{marker}\"\necho \"2.1.358 (Claude Code)\"\n"),
                     )
                     .unwrap();
                     chmod(&claude, 0o755);
@@ -414,7 +414,7 @@ mod before_anything_runs {
             // The stalled checks now answer "verified": nothing is started from that.
             for (_, answer) in late.borrow().iter() {
                 answer.resolve(Ok(Some(VerifiedInstall {
-                    claude_code: "2.1.357".to_owned(),
+                    claude_code: "2.1.358".to_owned(),
                     executable: None,
                 })));
             }

@@ -480,13 +480,13 @@ async function turn(seed) {
     permissionMode: "default",
     slash_commands: [],
     apiKeySource: "none",
-    claude_code_version: "2.1.357",
+    claude_code_version: "2.1.358",
     output_style: "default",
     skills: [],
     plugins: [],
   });
   for (const server of servers) {
-    const clientInfo = { name: "claude-code", version: "2.1.357" };
+    const clientInfo = { name: "claude-code", version: "2.1.358" };
     await message(server, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo });
     await message(server, "tools/list");
   }

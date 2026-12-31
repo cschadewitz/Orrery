@@ -202,7 +202,7 @@ fn host() -> ClaudeSdkHostLevel {
         agent_id: "a".into(),
         host_id: "local".into(),
         executable: "/bin/claude".into(),
-        claude_code_version: Some("2.1.357".into()),
+        claude_code_version: Some("2.1.358".into()),
         env: env([("PATH", "/bin")]),
         setting_options: ClaudeSdkSettingOptions::default(),
         settings: Map::from_iter([("x".to_owned(), json!(1))]),

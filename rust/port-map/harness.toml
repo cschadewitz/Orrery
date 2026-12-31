@@ -142,7 +142,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
 state = "not-needed"
-blob = "4a56597b39203dfe467fd2a7b464c535cb536321"
+blob = "4f577b1cecc41ff3b67b65cc4a2a354037e212b2"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
@@ -276,7 +276,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude/main.rs", "rust/crates/orrery-da
 [[test]]
 ts = "packages/cli/test/claude-sdk-factory-1118.test.ts"
 state = "ported"
-blob = "67928b3af7ba8bae307714b13cadfc514268bc58"
+blob = "789e35de5ad908cfed6e1ad426d38a90cb2b4bcd"
 rust = ["rust/crates/orrery-daemon/tests/claude_sdk_factory.rs"]
 
 [[test]]
@@ -288,7 +288,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude_sdk_fallback_offer.rs"]
 [[test]]
 ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
 state = "ported"
-blob = "8827e2c698caa409b504584a7455693679fd16f5"
+blob = "17d5e8d387f25ae4152a2137fa77da51f27975df"
 rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
 
 [[test]]
@@ -1057,7 +1057,7 @@ note = "Runs whole against the Rust daemon (rust/conformance/ledger.toml); its c
 [[test]]
 ts = "packages/cli/test/hooks-tool-pre-ssh-1947.test.ts"
 state = "ported"
-blob = "ba65cfff5c3b5602a90d950b3b6920d77048ad27"
+blob = "46d63ae7f24fdc99065136de87be9bca904056ed"
 rust = ["rust/crates/orrery-daemon/tests/program/hook_live.rs"]
 
 [[test]]
@@ -1305,7 +1305,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-five-1856.test.ts"
 state = "covered"
-blob = "ce56ba8a129f50f358a986b4074a719a94d1a260"
+blob = "eab433726b5de6401bd62a6b5cc47401394e14ab"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

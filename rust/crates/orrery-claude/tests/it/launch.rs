@@ -30,7 +30,7 @@ fn fake_claude(dir: &TempDir, relative: &str, auth_status: &str, extra: &str) ->
         relative,
         &format!(
             r#"{extra}
-if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
 {auth_status}
 fi
@@ -323,7 +323,7 @@ fn passes_a_signed_in_claude_and_never_opens_the_credentials_file() {
         assert_eq!(
             result.probe,
             ClaudeProbe {
-                version: "2.1.357".to_owned(),
+                version: "2.1.358".to_owned(),
                 auth_method: "oauth_token".to_owned(),
                 api_provider: "firstParty".to_owned(),
             }
@@ -474,7 +474,7 @@ fn requires_version_to_exit_0_and_a_program_that_starts() {
             &dir,
             "claude",
             LOGGED_IN,
-            r#"if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 1; fi"#,
+            r#"if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 1; fi"#,
         );
         let error = preflight(&dir, &bin, Preflight::default()).await.unwrap_err();
         says(
@@ -501,7 +501,7 @@ fn keeps_none_of_the_clis_own_text_in_an_error_or_the_result() {
             "noisy",
             &format!("echo \"{SENTINEL} diagnostic\" >&2; echo \"{SENTINEL} not json\"; exit 2"),
             &format!(
-                "if [ \"$1\" = \"--version\" ]; then echo \"2.1.357 (Claude Code) {SENTINEL}\"; echo \"{SENTINEL}\" >&2; \
+                "if [ \"$1\" = \"--version\" ]; then echo \"2.1.358 (Claude Code) {SENTINEL}\"; echo \"{SENTINEL}\" >&2; \
                  exit 0; fi"
             ),
         );
@@ -513,11 +513,11 @@ fn keeps_none_of_the_clis_own_text_in_an_error_or_the_result() {
             &dir,
             "odd",
             &format!(r#"echo '{{"loggedIn":true,"authMethod":"{SENTINEL} x","apiProvider":"firstParty"}}'; exit 0"#),
-            &format!("if [ \"$1\" = \"--version\" ]; then echo \"2.1.357 (Claude Code) {SENTINEL}\"; exit 0; fi"),
+            &format!("if [ \"$1\" = \"--version\" ]; then echo \"2.1.358 (Claude Code) {SENTINEL}\"; exit 0; fi"),
         );
         let ok = preflight(&dir, &odd, Preflight::default()).await.unwrap();
         let probe = ClaudeProbe {
-            version: "2.1.357".to_owned(),
+            version: "2.1.358".to_owned(),
             auth_method: "unknown".to_owned(),
             api_provider: "firstParty".to_owned(),
         };
