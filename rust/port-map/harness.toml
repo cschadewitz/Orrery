@@ -50,7 +50,7 @@ rust = ["rust/crates/orrery-testkit/src/bare_remote.rs"]
 [[source]]
 ts = "packages/testing/src/child-bundle.ts"
 state = "not-needed"
-blob = "030417164e5cdb60ebc1c4dea264207775593b85"
+blob = "2b2e4a552f4fe7b76598384095d1ec4d34048060"
 note = "Bundles TypeScript programs for the TypeScript suites, which run.mjs runs with the Rust daemon as they are."
 
 [[source]]
@@ -148,7 +148,7 @@ note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs
 [[source]]
 ts = "packages/testing/src/two-machines.ts"
 state = "not-needed"
-blob = "628169622817d015d73cdfe379a25e5231f65ee7"
+blob = "29acd348f4ebd25e07db88150522798b90ba5f8c"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[test]]
@@ -586,7 +586,7 @@ note = "Tests only code in unreached.txt: nothing mounts the owned read or its s
 [[test]]
 ts = "packages/cli/test/controlled-standing-workflow/fixture.ts"
 state = "not-needed"
-blob = "7c42b3308014d2ed9d912bc20efb3e23e5527a39"
+blob = "025a6e17bc91f3d701e66ad6c87e2e1fc4a8f076"
 note = "Tests only code in unreached.txt: nothing mounts the owned read or its standing permissions."
 
 [[test]]
