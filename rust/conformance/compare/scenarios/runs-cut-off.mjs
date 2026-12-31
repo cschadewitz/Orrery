@@ -138,10 +138,21 @@ export async function session({ start, cli, home, record }) {
     JSON.parse(await cli(["auth", "issue", "starter", "--preset", "client", "--runs-scope", "owned", "--json"]));
   const kept = await issue();
   const as = { as: kept.token };
-  /** Say yes until the run is over. */
-  const agreeing = async (runId) => {
-    for (const end = Date.now() + 60_000; Date.now() < end; await wait(20)) {
-      for (const input of await questions(runId)) await answer(input, must);
+  /**
+   * Say yes until the run is over, first to `together` questions that are asked at once. What Claude does after one of
+   * them is told before the next one is answered, or the two would come in either order.
+   */
+  const agreeing = async (runId, by, together = 0) => {
+    for (const end = Date.now() + 60_000; Date.now() < end; together = 0, await wait(20)) {
+      for (const [n, input] of (await questions(runId, together)).entries()) {
+        const { lastSeq } = await must("runs.events", { runId }, quiet);
+        await answer(input, must);
+        const told = async () =>
+          (await must("runs.events", { runId }, quiet)).events.some(
+            ({ type, seq }) => type === "agent.update" && seq > lastSeq,
+          );
+        while (by === "claude" && n + 1 < together && Date.now() < end && !(await told())) await wait(20);
+      }
       if (settled(await must("runs.get", { runId }, quiet))) return;
     }
   };
@@ -176,7 +187,7 @@ export async function session({ start, cli, home, record }) {
         while (!existsSync(waits)) await wait(20);
         unlinkSync(waits);
       }
-      await agreeing(runId);
+      await agreeing(runId, by, actions[0].together?.length);
       record("the answer to runs.resume", await resumed);
       await until("runs.get", { runId }, settled);
       await finish(runId, play);

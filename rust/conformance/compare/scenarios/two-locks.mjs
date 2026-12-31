@@ -59,9 +59,9 @@ export async function session({ workspace, transcript, record, start }) {
 
   // The same locks, left by the dead. The configuration's is taken over only from a holder in this very
   // process space, whose end can be proved.
-  leaveLock(join(store, "risks.json.lock"));
+  await leaveLock(join(store, "risks.json.lock"));
   await second.call("risks.update", { planId, key: risks[0].key, status: "closed" });
-  leaveLock(join(workspace, "orrery.config.yaml.lock"), (await sampleHolder()).dead());
+  await leaveLock(join(workspace, "orrery.config.yaml.lock"), (await sampleHolder()).dead());
   const { revision } = (await second.must("config.get", { flatSchema: false })).config;
   await second.call("config.set", {
     document: "config",

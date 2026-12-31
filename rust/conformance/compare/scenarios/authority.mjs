@@ -1331,6 +1331,18 @@ export async function session(session) {
     .trimEnd()
     .split("\n")
     .map((line) => JSON.parse(line));
+  // A credential that is gone closes its connections and has its next question refused. Which is noted first is
+  // chance: the check that goes round can come between the loss and the question. That each is noted is not.
+  const gone = (line) => line?.code === "AUTH_INVALID" && line.reason === "revoked";
+  for (let from = 0; from < lines.length; from++) {
+    let to = from;
+    while (gone(lines[to])) to++;
+    const noted = lines
+      .slice(from, to)
+      .sort((one, other) => Number(one.event > other.event) - Number(one.event < other.event));
+    lines.splice(from, noted.length, ...noted);
+    from = to;
+  }
   lines.forEach(({ event, operation, outcome, code, actor }, index) =>
     record(`audit ${index + 1}: ${[event, operation, outcome, code, actor?.principal].join(" ")}`, lines[index]),
   );
