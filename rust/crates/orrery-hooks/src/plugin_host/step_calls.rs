@@ -308,6 +308,15 @@ struct ChildOptions {
     work_item_id: Option<String>,
 }
 
+/// As much as recording reads of the `spec` that a plugin gives. The store says whether it is any good.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArtifactNames {
+    kind: String,
+    name: Option<String>,
+    media_type: Option<String>,
+}
+
 /// The `extra` of `ctx.recordArtifact` that is plain, and all of `ctx.recordBinaryArtifact`'s.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -430,10 +439,12 @@ impl StepCall {
     }
 
     fn artifact_spec(&mut self) -> Result<ArtifactSpec> {
-        let mut spec: JsonObject = self.read("spec")?;
-        // Recording never reads it, so a plugin may well leave it out.
-        spec.entry("path").or_insert_with(|| "".into());
-        Ok(ArtifactSpec::parse(&Json::Object(spec))?)
+        let ArtifactNames { kind, name, media_type } = self.read("spec")?;
+        Ok(ArtifactSpec {
+            name,
+            media_type,
+            ..ArtifactSpec::new(kind, String::new())
+        })
     }
 
     async fn record_binary_artifact(mut self) -> Answer {

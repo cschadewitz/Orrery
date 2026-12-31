@@ -7,7 +7,7 @@ rust = ["rust/crates/orrery-store/src/admission_retry_store.rs"]
 [[source]]
 ts = "packages/store/src/artifact-store.ts"
 state = "ported"
-blob = "dac7d64f12fbe5b6ddde6cc4bbf21dbcb7dd2b2c"
+blob = "5db8a8d89443f4db0f8a392d1647c07ce8247595"
 rust = ["rust/crates/orrery-store/src/artifact_store.rs"]
 
 [[source]]
@@ -235,7 +235,7 @@ note = "the report of retained claims is the command line's, which stays in Type
 [[test]]
 ts = "packages/store/test/artifact-index.test.ts"
 state = "ported"
-blob = "fdcd65d4bc67febb3c104ec6817b525854b5dbe6"
+blob = "4c018028521acd4dc6d0a8afe844f3cf66bf7922"
 rust = ["rust/crates/orrery-store/tests/store/artifact_index.rs"]
 
 [[test]]

@@ -60,6 +60,7 @@ async function tour(ctx) {
     record({ kind: "tour-data", name: "tour-data" }, "", { json: { b: 1, a: ["x"] }, parents: [first.id] }));
   await attempt("artifact that is refused", () =>
     record({ kind: "tour-no", name: "tour-no" }, "No.", { check: (stored) => "it says " + stored }));
+  await attempt("artifact that no reader accepts", () => record({ kind: "Tour Report", name: "tour-odd" }, "No."));
   await attempt("inputs", async () => {
     const found = await ctx.resolveInputs([{ name: "tour", required: true }, { kind: "tour-data", required: true }, { name: "none" }]);
     return found.map((entry) => entry ?? "nothing");

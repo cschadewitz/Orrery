@@ -116,6 +116,25 @@ fn reads_back_everything_after_the_connection_closes_and_the_database_is_reopene
     });
 }
 
+/// From packages/store/test/artifact-index.test.ts.
+#[test]
+fn refuses_an_artifact_it_could_not_read_back_and_still_reads_the_others() {
+    let store = TempStore::made();
+    local(async {
+        let stores = sqlite(&store.dir);
+        put_artifact(&stores, "art_before", "run_1", "kept").await;
+        let mut odd = artifact("art_odd", "run_1", "odd");
+        odd.kind = "Test Report".to_owned();
+        let refused = stores.artifacts.put(odd, b"odd".to_vec()).await.unwrap_err();
+        assert_eq!(refused.code(), &ErrorCode::ArtifactInvalid);
+        let message = "artifact art_odd cannot be recorded: kind: artifact kinds are kebab-case";
+        assert_eq!(refused.message(), message);
+        let listed = stores.artifacts.list(ArtifactQuery::default()).await.unwrap();
+        assert_eq!(listed, [artifact("art_before", "run_1", "kept")]);
+        assert_eq!(stores.artifacts.content("art_before").await.unwrap(), "kept");
+    });
+}
+
 #[test]
 fn refuses_a_database_written_by_a_newer_schema_and_names_both_versions() {
     let store = TempStore::made();

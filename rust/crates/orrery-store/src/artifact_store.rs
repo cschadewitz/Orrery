@@ -16,7 +16,9 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, finish, json, node_path};
 use orrery_core::util::hash::sha256_bytes;
-use orrery_model::Artifact;
+use orrery_js::json as js;
+use orrery_model::{ARTIFACT_SCHEMA, Artifact};
+use orrery_schema::Issue;
 use orrery_sys::fs::{self, OpenFlags};
 use orrery_sys::{NodeError, SysResult, SysResultExt as _};
 
@@ -95,6 +97,19 @@ fn verify_blob(artifact: &Artifact, bytes: &[u8]) -> Result<()> {
 /// `/^[a-f0-9]{64}$/`
 fn is_blob_name(name: &str) -> bool {
     name.len() == 64 && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Every read of the index reads all of it, so one record that no reader accepts, such as a plugin's
+/// artifact of kind "Test Report", would hide every artifact of every run.
+fn refuse_unreadable(artifact: &Artifact) -> Result<()> {
+    let Err(error) = ARTIFACT_SCHEMA.safe_parse(&js::to_value(artifact)) else {
+        return Ok(());
+    };
+    let issue = |issue: &Issue| format!("{}: {}", issue.dotted(), issue.message);
+    let issues: Vec<_> = error.issues.iter().map(issue).collect();
+    let message = format!("artifact {} cannot be recorded: {}", artifact.id, issues.join("; "));
+    let details = json!({ "id": artifact.id, "issues": issues });
+    Err(OrreryError::new(ErrorCode::ArtifactInvalid, message).with_details(details))
 }
 
 /// Never interpret an invalid hash from an old or damaged index as a filesystem path.
@@ -306,6 +321,7 @@ impl ArtifactStore for FileArtifactStore {
     async fn put(&self, artifact: Artifact, content: Vec<u8>) -> Result<()> {
         let store = self.clone();
         finish(async move {
+            refuse_unreadable(&artifact)?;
             verify_blob(&artifact, &content)?;
             publish_blob(&store.blobs, &artifact, content).await?;
             store.index.record(&artifact).await

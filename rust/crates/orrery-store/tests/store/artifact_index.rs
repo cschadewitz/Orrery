@@ -1,6 +1,7 @@
 //! Artifact index writes are shared across instances and survive a torn tail (#102).
 
 use futures_util::future::join_all;
+use orrery_base::{ErrorCode, json};
 use orrery_js::json as js;
 use orrery_model::Artifact;
 use orrery_store::{ArtifactQuery, ArtifactStore, FileArtifactStore};
@@ -59,4 +60,27 @@ async fn never_exposes_valid_json_from_an_append_missing_its_commit_newline() {
     put(&store, "art_after").await;
     assert_eq!(store.get("art_uncommitted").await.unwrap(), None);
     assert_eq!(ids().await, ["art_before", "art_after"]);
+}
+
+/// With SQLite: orrery-store-format's `sqlite_store`.
+#[tokio::test(flavor = "local")]
+async fn refuses_a_record_it_could_not_read_back_and_still_reads_the_others() {
+    let dir = TempDir::new();
+    let store = FileArtifactStore::new(dir.path(), None);
+    put(&store, "art_before").await;
+    let mut odd = artifact("art_odd", b"art_odd");
+    odd.kind = "Test Report".to_owned();
+    let refused = store.put(odd, b"art_odd".to_vec()).await.unwrap_err();
+    assert_eq!(refused.code(), &ErrorCode::ArtifactInvalid);
+    let issue = "kind: artifact kinds are kebab-case";
+    assert_eq!(
+        refused.message(),
+        format!("artifact art_odd cannot be recorded: {issue}")
+    );
+    assert_eq!(refused.detail("issues"), Some(&json!([issue])));
+    let listed = list(&store).await;
+    assert!(listed.iter().map(|artifact| artifact.id.as_str()).eq(["art_before"]));
+    assert_eq!(store.content("art_before").await.unwrap(), "art_before");
+    // Refused before its body was written.
+    assert!(store.unreferenced_blobs().await.unwrap().is_empty());
 }
