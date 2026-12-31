@@ -19,8 +19,8 @@
  *   directory, its additional directories and the roots it reported), registered before the
  *   session is opened and kept until its process is gone (`SessionRoots`).
  * - **Containment**: this host's route, probed once (`hookContainment`). The runner decides: a
- *   command hook starts only inside a route, and only a pid namespace's end is `verified`, the one
- *   end any hook's answer is read from. Elsewhere command deliveries end `refused` (no route) or
+ *   command hook starts only inside a route, and its answer is read only from an end that counts: a
+ *   pid namespace's, or a Windows Job Object's. Elsewhere command deliveries end `refused` (no route) or
  *   `completion-unverified` (a cgroup leaf), and their gates take their failure decision.
  * - **Secrets**: the daemon owner's `secret.use`, audited (`hookSecretUseAuthority`).
  *
