@@ -663,71 +663,71 @@ orrery_schema::string_enum! {
 }
 
 /// `NotificationMethodSchema`
-pub static NOTIFICATION_METHOD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1290);
+pub static NOTIFICATION_METHOD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1292);
 /// `RunChangedParamsSchema`
-pub static RUN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1291);
+pub static RUN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1293);
 /// `StepChangedParamsSchema`
-pub static STEP_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1292);
+pub static STEP_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
 /// `AgentUpdateParamsSchema`
-pub static AGENT_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
+pub static AGENT_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1296);
 /// `InputOpenedParamsSchema`
-pub static INPUT_OPENED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1295);
+pub static INPUT_OPENED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1297);
 /// `InputAnsweredParamsSchema`
-pub static INPUT_ANSWERED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1296);
+pub static INPUT_ANSWERED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1298);
 /// `InputInvalidatedParamsSchema`
-pub static INPUT_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1297);
+pub static INPUT_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1299);
 /// `EventAppendedParamsSchema`
-pub static EVENT_APPENDED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1298);
+pub static EVENT_APPENDED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1300);
 /// `AgentChangedParamsSchema`
-pub static AGENT_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1299);
+pub static AGENT_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1301);
 /// `WorkflowsChangedParamsSchema`
-pub static WORKFLOWS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1300);
+pub static WORKFLOWS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1302);
 /// `ConfigChangedParamsSchema`
-pub static CONFIG_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1303);
+pub static CONFIG_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305);
 /// `PlanChangeKindSchema`
-pub static PLAN_CHANGE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1304);
+pub static PLAN_CHANGE_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1306);
 /// `PlanChangedParamsSchema`
-pub static PLAN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1306);
+pub static PLAN_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1308);
 /// `MemoryChangedParamsSchema`
-pub static MEMORY_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1307);
+pub static MEMORY_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1309);
 /// `TriggersChangedParamsSchema`
-pub static TRIGGERS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1309);
+pub static TRIGGERS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
 /// `UiChangedParamsSchema`
-pub static UI_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1310);
+pub static UI_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1312);
 /// `EvalsChangedParamsSchema`
-pub static EVALS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1311);
+pub static EVALS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
 /// `SubscribeParamsSchema`
-pub static SUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
+pub static SUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1316);
 /// `SubscribeResultSchema`
-pub static SUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1315);
+pub static SUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
 /// `UnsubscribeParamsSchema`
-pub static UNSUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1316);
+pub static UNSUBSCRIBE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1318);
 /// `UnsubscribeResultSchema`
-pub static UNSUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
+pub static UNSUBSCRIBE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1319);
 /// `NOTIFICATION_PARAMS`
 pub static NOTIFICATION_PARAMS: SchemaTable = SchemaTable::new(&[
-    ("run.changed", &super::GRAPH, 1291),
-    ("step.changed", &super::GRAPH, 1292),
-    ("agent.update", &super::GRAPH, 1294),
-    ("input.opened", &super::GRAPH, 1295),
-    ("input.answered", &super::GRAPH, 1296),
-    ("input.invalidated", &super::GRAPH, 1297),
-    ("event.appended", &super::GRAPH, 1298),
-    ("agent.changed", &super::GRAPH, 1299),
-    ("workflows.changed", &super::GRAPH, 1300),
-    ("config.changed", &super::GRAPH, 1303),
-    ("plan.changed", &super::GRAPH, 1306),
-    ("memory.changed", &super::GRAPH, 1307),
-    ("peers.changed", &super::GRAPH, 1216),
-    ("coordinator.changed", &super::GRAPH, 619),
-    ("coordinator.update", &super::GRAPH, 626),
-    ("triggers.changed", &super::GRAPH, 1309),
-    ("hooks.changed", &super::GRAPH, 1243),
-    ("dashboard.invalidated", &super::GRAPH, 1067),
-    ("dashboard.signin.changed", &super::GRAPH, 1098),
-    ("coordinator.relay.call", &super::GRAPH, 808),
-    ("ui.changed", &super::GRAPH, 1310),
-    ("evals.changed", &super::GRAPH, 1311),
+    ("run.changed", &super::GRAPH, 1293),
+    ("step.changed", &super::GRAPH, 1294),
+    ("agent.update", &super::GRAPH, 1296),
+    ("input.opened", &super::GRAPH, 1297),
+    ("input.answered", &super::GRAPH, 1298),
+    ("input.invalidated", &super::GRAPH, 1299),
+    ("event.appended", &super::GRAPH, 1300),
+    ("agent.changed", &super::GRAPH, 1301),
+    ("workflows.changed", &super::GRAPH, 1302),
+    ("config.changed", &super::GRAPH, 1305),
+    ("plan.changed", &super::GRAPH, 1308),
+    ("memory.changed", &super::GRAPH, 1309),
+    ("peers.changed", &super::GRAPH, 1218),
+    ("coordinator.changed", &super::GRAPH, 621),
+    ("coordinator.update", &super::GRAPH, 628),
+    ("triggers.changed", &super::GRAPH, 1311),
+    ("hooks.changed", &super::GRAPH, 1245),
+    ("dashboard.invalidated", &super::GRAPH, 1069),
+    ("dashboard.signin.changed", &super::GRAPH, 1100),
+    ("coordinator.relay.call", &super::GRAPH, 810),
+    ("ui.changed", &super::GRAPH, 1312),
+    ("evals.changed", &super::GRAPH, 1313),
 ]);
 orrery_schema::parsed!(RunChangedParams, RUN_CHANGED_PARAMS_SCHEMA);
 orrery_schema::parsed!(StepChangedParams, STEP_CHANGED_PARAMS_SCHEMA);

@@ -419,23 +419,23 @@ orrery_schema::string_enum! {
 }
 
 /// `InputKindSchema`
-pub static INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 286);
+pub static INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 288);
 /// `InputAgentSchema`
-pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 287);
+pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 289);
 /// `StandingRulePreviewSchema`
-pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 294);
+pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 296);
 /// `OpenInputViewSchema`
-pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 303);
+pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 305);
 /// `PendingRevisionSummarySchema`
-pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 304);
+pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 306);
 /// `revisionItems`
-pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 305);
+pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 307);
 /// `PendingRevisionsDiscoverySchema`
-pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 310);
+pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 312);
 /// `InputsListParamsSchema`
-pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 316);
+pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 318);
 /// `InputsListResultSchema`
-pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 319);
+pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 321);
 orrery_schema::parsed!(InputAgent, INPUT_AGENT_SCHEMA);
 orrery_schema::parsed!(StandingRulePreview, STANDING_RULE_PREVIEW_SCHEMA);
 orrery_schema::parsed!(OpenInputView, OPEN_INPUT_VIEW_SCHEMA);

@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "88b4a973f662d4cf3cc473c9f8792f39e9592638"
+blob = "d4c45de91cc00d9b6fdf238255c4ab0f9ee58ab3"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]

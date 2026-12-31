@@ -7,9 +7,10 @@ use std::fmt::Write as _;
 use orrery_base::json;
 use orrery_contracts::acp::{
     Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, RequestPermissionRequest, SessionUpdate, ToolCallContent,
-    ToolCallUpdate,
+    ToolCallUpdate, UsageUpdate,
 };
 use orrery_contracts::agents::{AgentReport, AgentReportInput, FileDiffChange, HookRunStatus};
+use orrery_js::json::number;
 use orrery_js::regexp;
 use orrery_js::string::slice;
 use serde_json::{Map, Value};
@@ -491,6 +492,37 @@ pub fn codex_token_usage_problem(usage: Option<&Value>) -> Option<&'static str> 
     window
         .is_some_and(|window| !(window.is_null() || window.is_number()))
         .then_some("token usage with a malformed context window")
+}
+
+/// The thread's token totals as an ACP `usage_update`, in the shape the Claude route uses. Codex counts
+/// the input its cache read and wrote within `inputTokens`, and gives no cost. A subagent's thread has
+/// totals of its own that are not in these: `partial` says so. The usage is one
+/// [`codex_token_usage_problem`] found nothing wrong with.
+pub fn codex_usage_update(usage: &Value, partial: bool) -> SessionUpdate {
+    let count = |of: &str, name: &str| {
+        let counts = usage.get(of);
+        counts.and_then(|counts| counts.get(name)?.as_f64()).unwrap_or_default()
+    };
+    let total = |name| count("total", name);
+    let (read, written) = (total("cachedInputTokens"), total("cacheWriteInputTokens"));
+    let mut tokens = json!({
+        "input": number(total("inputTokens") - read - written),
+        "cacheRead": number(read),
+        "cacheCreation": number(written),
+        "output": number(total("outputTokens")),
+    });
+    if partial {
+        tokens["partial"] = Value::Bool(true);
+    }
+    SessionUpdate::UsageUpdate(UsageUpdate {
+        used: count("last", "totalTokens"),
+        size: usage
+            .get("modelContextWindow")
+            .and_then(Value::as_f64)
+            .unwrap_or_default(),
+        cost: None,
+        meta: json!({ "orrery": { "tokens": tokens } }).as_object().cloned(),
+    })
 }
 
 /// The hook events whose hook decides a call: a failure there leaves the call without its

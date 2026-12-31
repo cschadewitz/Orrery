@@ -943,79 +943,79 @@ orrery_schema::string_enum! {
 pub type UiFeedbackTextParam = String;
 
 /// `UiSpecJsonSchema`
-pub static UI_SPEC_JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1479);
+pub static UI_SPEC_JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1481);
 /// `JsonSchemaSchema`
-pub static JSON_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1480);
+pub static JSON_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1482);
 /// `UiCatalogParamsSchema`
-pub static UI_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1481);
+pub static UI_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1483);
 /// `UiCatalogFieldSchema`
-pub static UI_CATALOG_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1482);
+pub static UI_CATALOG_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1484);
 /// `UiCatalogShapeSchema`
-pub static UI_CATALOG_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1484);
+pub static UI_CATALOG_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1486);
 /// `UiCatalogComponentSchema`
-pub static UI_CATALOG_COMPONENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1485);
+pub static UI_CATALOG_COMPONENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1487);
 /// `UiCatalogSourceSchema`
-pub static UI_CATALOG_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1487);
+pub static UI_CATALOG_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1489);
 /// `UiCatalogBodySchema`
-pub static UI_CATALOG_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1494);
+pub static UI_CATALOG_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1496);
 /// `UiCatalogResultSchema`
-pub static UI_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1495);
+pub static UI_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1497);
 /// `UiViewsValidateParamsSchema`
-pub static UI_VIEWS_VALIDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1496);
+pub static UI_VIEWS_VALIDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1498);
 /// `UiViewsValidateResultSchema`
-pub static UI_VIEWS_VALIDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1501);
+pub static UI_VIEWS_VALIDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1503);
 /// `UiViewTitleParamSchema`
-pub static UI_VIEW_TITLE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1502);
+pub static UI_VIEW_TITLE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1504);
 /// `UiViewNoteParamSchema`
-pub static UI_VIEW_NOTE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1503);
+pub static UI_VIEW_NOTE_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1505);
 /// `RevisionNumber`
-pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1504);
+pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1506);
 /// `UiFeedbackIdSchema`
-pub static UI_FEEDBACK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1505);
+pub static UI_FEEDBACK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1507);
 /// `UiViewRevisionInfoSchema`
-pub static UI_VIEW_REVISION_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1508);
+pub static UI_VIEW_REVISION_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1510);
 /// `UiViewSummarySchema`
-pub static UI_VIEW_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1512);
+pub static UI_VIEW_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1514);
 /// `UiViewsListParamsSchema`
-pub static UI_VIEWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1514);
+pub static UI_VIEWS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1516);
 /// `UiViewsListResultSchema`
-pub static UI_VIEWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1517);
+pub static UI_VIEWS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1519);
 /// `UiViewsGetParamsSchema`
-pub static UI_VIEWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1519);
+pub static UI_VIEWS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1521);
 /// `UiViewsGetResultSchema`
-pub static UI_VIEWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1523);
+pub static UI_VIEWS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1525);
 /// `UiViewsSaveParamsSchema`
-pub static UI_VIEWS_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1528);
+pub static UI_VIEWS_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1530);
 /// `UiProposeViewParamsSchema`
-pub static UI_PROPOSE_VIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1531);
+pub static UI_PROPOSE_VIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
 /// `UiViewsSaveResultSchema`
-pub static UI_VIEWS_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1532);
+pub static UI_VIEWS_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
 /// `UiViewsActivateParamsSchema`
-pub static UI_VIEWS_ACTIVATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
+pub static UI_VIEWS_ACTIVATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
 /// `UiViewsPinParamsSchema`
-pub static UI_VIEWS_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
+pub static UI_VIEWS_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
 /// `UiViewsRenameParamsSchema`
-pub static UI_VIEWS_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
+pub static UI_VIEWS_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
 /// `UiViewResultSchema`
-pub static UI_VIEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
+pub static UI_VIEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1538);
 /// `UiViewsDeleteParamsSchema`
-pub static UI_VIEWS_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
+pub static UI_VIEWS_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
 /// `UiViewsDeleteResultSchema`
-pub static UI_VIEWS_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1540);
+pub static UI_VIEWS_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1542);
 /// `UiFeedbackTextParamSchema`
-pub static UI_FEEDBACK_TEXT_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1541);
+pub static UI_FEEDBACK_TEXT_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
 /// `UiViewFeedbackItemSchema`
-pub static UI_VIEW_FEEDBACK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1542);
+pub static UI_VIEW_FEEDBACK_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1544);
 /// `UiFeedbackListParamsSchema`
-pub static UI_FEEDBACK_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+pub static UI_FEEDBACK_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1545);
 /// `UiFeedbackListResultSchema`
-pub static UI_FEEDBACK_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1545);
+pub static UI_FEEDBACK_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1547);
 /// `UiFeedbackAddParamsSchema`
-pub static UI_FEEDBACK_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1546);
+pub static UI_FEEDBACK_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1548);
 /// `UiFeedbackResolveParamsSchema`
-pub static UI_FEEDBACK_RESOLVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1547);
+pub static UI_FEEDBACK_RESOLVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
 /// `UiFeedbackResultSchema`
-pub static UI_FEEDBACK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1548);
+pub static UI_FEEDBACK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1550);
 orrery_schema::parsed!(UiCatalogParams, UI_CATALOG_PARAMS_SCHEMA);
 orrery_schema::parsed!(UiCatalogField, UI_CATALOG_FIELD_SCHEMA);
 orrery_schema::parsed!(UiCatalogShape, UI_CATALOG_SHAPE_SCHEMA);

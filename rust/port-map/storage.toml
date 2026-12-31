@@ -77,7 +77,7 @@ rust = ["rust/crates/orrery-store-format/src/sqlite/documents.rs"]
 [[source]]
 ts = "packages/store/src/sqlite/events.ts"
 state = "ported"
-blob = "e77c874e8b69ff61e9d99e0d6542330424535667"
+blob = "216e01c47ce6e8f3d3f8715ba95af9c98841ac3a"
 rust = ["rust/crates/orrery-store-format/src/sqlite/events.rs"]
 
 [[source]]

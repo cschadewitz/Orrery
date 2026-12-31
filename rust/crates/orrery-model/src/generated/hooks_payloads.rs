@@ -1533,137 +1533,137 @@ pub struct HookSummaryPayloadInputOpenedOptions {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1028);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1032);
 /// `count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1029);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1033);
 /// `code`
-pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1030);
+pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1034);
 /// `HookTextSchema`
-pub static HOOK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1031);
+pub static HOOK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1035);
 /// `HookPayloadModeSchema`
-pub static HOOK_PAYLOAD_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1032);
+pub static HOOK_PAYLOAD_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1036);
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1033);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1037);
 /// `HookContentSchema`
-pub static HOOK_CONTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1034);
+pub static HOOK_CONTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1038);
 /// `HookSummaryContentSchema`
-pub static HOOK_SUMMARY_CONTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1035);
+pub static HOOK_SUMMARY_CONTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1039);
 /// `HookSummaryPathSchema`
-pub static HOOK_SUMMARY_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1036);
+pub static HOOK_SUMMARY_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1040);
 /// `HookRunOriginSchema`
-pub static HOOK_RUN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1037);
+pub static HOOK_RUN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
 /// `HookStepEndSchema`
-pub static HOOK_STEP_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 1038);
+pub static HOOK_STEP_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
 /// `HookToolEndSchema`
-pub static HOOK_TOOL_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 1039);
+pub static HOOK_TOOL_END_SCHEMA: Schema = Schema::at(&super::GRAPH, 1043);
 /// `HookPermissionBasisSchema`
-pub static HOOK_PERMISSION_BASIS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1040);
+pub static HOOK_PERMISSION_BASIS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1044);
 /// `HookInputKindSchema`
-pub static HOOK_INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
+pub static HOOK_INPUT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1045);
 /// `HookMemoryKindSchema`
-pub static HOOK_MEMORY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
+pub static HOOK_MEMORY_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1046);
 /// `HookMemoryLevelSchema`
-pub static HOOK_MEMORY_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1043);
+pub static HOOK_MEMORY_LEVEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1047);
 /// `HookMemoryOwnerSchema`
-pub static HOOK_MEMORY_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1044);
+pub static HOOK_MEMORY_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1048);
 /// `HookMemoryPlaceSchema`
-pub static HOOK_MEMORY_PLACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1045);
+pub static HOOK_MEMORY_PLACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1049);
 /// `HookRemoteStateSchema`
-pub static HOOK_REMOTE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1046);
+pub static HOOK_REMOTE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1050);
 /// `storeDigest`
-pub static STORE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1047);
+pub static STORE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1051);
 /// `HOOK_PAYLOAD_SCHEMAS`
 pub static HOOK_PAYLOAD_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1050),
-    ("step.pre", &super::GRAPH, 1051),
-    ("prompt.pre", &super::GRAPH, 1052),
-    ("tool.pre", &super::GRAPH, 1054),
-    ("permission.request", &super::GRAPH, 1057),
-    ("step.completing", &super::GRAPH, 1060),
-    ("memory.admitting", &super::GRAPH, 1061),
-    ("run.started", &super::GRAPH, 1062),
-    ("run.paused", &super::GRAPH, 1064),
-    ("run.resumed", &super::GRAPH, 1065),
-    ("run.finished", &super::GRAPH, 1068),
-    ("step.started", &super::GRAPH, 1069),
-    ("step.waiting", &super::GRAPH, 1070),
-    ("step.finished", &super::GRAPH, 1071),
-    ("node.transition", &super::GRAPH, 1072),
-    ("agent.session.opened", &super::GRAPH, 1073),
-    ("agent.session.closed", &super::GRAPH, 1074),
-    ("tool.post", &super::GRAPH, 1077),
-    ("permission.decided", &super::GRAPH, 1084),
-    ("input.opened", &super::GRAPH, 1085),
-    ("input.answered", &super::GRAPH, 1086),
-    ("artifact.recorded", &super::GRAPH, 1087),
-    ("plan.changed", &super::GRAPH, 1088),
-    ("memory.changed", &super::GRAPH, 1089),
-    ("remote.changed", &super::GRAPH, 1090),
-    ("config.applied", &super::GRAPH, 1091),
-    ("daemon.started", &super::GRAPH, 1092),
-    ("daemon.stopping", &super::GRAPH, 1093),
+    ("run.admit", &super::GRAPH, 1054),
+    ("step.pre", &super::GRAPH, 1055),
+    ("prompt.pre", &super::GRAPH, 1056),
+    ("tool.pre", &super::GRAPH, 1058),
+    ("permission.request", &super::GRAPH, 1061),
+    ("step.completing", &super::GRAPH, 1064),
+    ("memory.admitting", &super::GRAPH, 1065),
+    ("run.started", &super::GRAPH, 1066),
+    ("run.paused", &super::GRAPH, 1068),
+    ("run.resumed", &super::GRAPH, 1069),
+    ("run.finished", &super::GRAPH, 1072),
+    ("step.started", &super::GRAPH, 1073),
+    ("step.waiting", &super::GRAPH, 1074),
+    ("step.finished", &super::GRAPH, 1075),
+    ("node.transition", &super::GRAPH, 1076),
+    ("agent.session.opened", &super::GRAPH, 1077),
+    ("agent.session.closed", &super::GRAPH, 1078),
+    ("tool.post", &super::GRAPH, 1081),
+    ("permission.decided", &super::GRAPH, 1088),
+    ("input.opened", &super::GRAPH, 1089),
+    ("input.answered", &super::GRAPH, 1090),
+    ("artifact.recorded", &super::GRAPH, 1091),
+    ("plan.changed", &super::GRAPH, 1092),
+    ("memory.changed", &super::GRAPH, 1093),
+    ("remote.changed", &super::GRAPH, 1094),
+    ("config.applied", &super::GRAPH, 1095),
+    ("daemon.started", &super::GRAPH, 1096),
+    ("daemon.stopping", &super::GRAPH, 1097),
 ]);
 /// `HOOK_FULL_PAYLOAD_SCHEMAS`
 pub static HOOK_FULL_PAYLOAD_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1094),
-    ("step.pre", &super::GRAPH, 1095),
-    ("prompt.pre", &super::GRAPH, 1096),
-    ("tool.pre", &super::GRAPH, 1097),
-    ("permission.request", &super::GRAPH, 1098),
-    ("step.completing", &super::GRAPH, 1099),
-    ("memory.admitting", &super::GRAPH, 1100),
-    ("run.started", &super::GRAPH, 1101),
-    ("run.paused", &super::GRAPH, 1102),
-    ("run.resumed", &super::GRAPH, 1103),
-    ("run.finished", &super::GRAPH, 1104),
-    ("step.started", &super::GRAPH, 1105),
-    ("step.waiting", &super::GRAPH, 1106),
-    ("step.finished", &super::GRAPH, 1107),
-    ("node.transition", &super::GRAPH, 1108),
-    ("agent.session.opened", &super::GRAPH, 1109),
-    ("agent.session.closed", &super::GRAPH, 1110),
-    ("tool.post", &super::GRAPH, 1111),
-    ("permission.decided", &super::GRAPH, 1112),
-    ("input.opened", &super::GRAPH, 1113),
-    ("input.answered", &super::GRAPH, 1114),
-    ("artifact.recorded", &super::GRAPH, 1116),
-    ("plan.changed", &super::GRAPH, 1117),
-    ("memory.changed", &super::GRAPH, 1118),
-    ("remote.changed", &super::GRAPH, 1119),
-    ("config.applied", &super::GRAPH, 1120),
-    ("daemon.started", &super::GRAPH, 1121),
-    ("daemon.stopping", &super::GRAPH, 1122),
+    ("run.admit", &super::GRAPH, 1098),
+    ("step.pre", &super::GRAPH, 1099),
+    ("prompt.pre", &super::GRAPH, 1100),
+    ("tool.pre", &super::GRAPH, 1101),
+    ("permission.request", &super::GRAPH, 1102),
+    ("step.completing", &super::GRAPH, 1103),
+    ("memory.admitting", &super::GRAPH, 1104),
+    ("run.started", &super::GRAPH, 1105),
+    ("run.paused", &super::GRAPH, 1106),
+    ("run.resumed", &super::GRAPH, 1107),
+    ("run.finished", &super::GRAPH, 1108),
+    ("step.started", &super::GRAPH, 1109),
+    ("step.waiting", &super::GRAPH, 1110),
+    ("step.finished", &super::GRAPH, 1111),
+    ("node.transition", &super::GRAPH, 1112),
+    ("agent.session.opened", &super::GRAPH, 1113),
+    ("agent.session.closed", &super::GRAPH, 1114),
+    ("tool.post", &super::GRAPH, 1115),
+    ("permission.decided", &super::GRAPH, 1116),
+    ("input.opened", &super::GRAPH, 1117),
+    ("input.answered", &super::GRAPH, 1118),
+    ("artifact.recorded", &super::GRAPH, 1120),
+    ("plan.changed", &super::GRAPH, 1121),
+    ("memory.changed", &super::GRAPH, 1122),
+    ("remote.changed", &super::GRAPH, 1123),
+    ("config.applied", &super::GRAPH, 1124),
+    ("daemon.started", &super::GRAPH, 1125),
+    ("daemon.stopping", &super::GRAPH, 1126),
 ]);
 /// `HOOK_SUMMARY_PAYLOAD_SCHEMAS`
 pub static HOOK_SUMMARY_PAYLOAD_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1123),
-    ("step.pre", &super::GRAPH, 1124),
-    ("prompt.pre", &super::GRAPH, 1125),
-    ("tool.pre", &super::GRAPH, 1127),
-    ("permission.request", &super::GRAPH, 1128),
-    ("step.completing", &super::GRAPH, 1129),
-    ("memory.admitting", &super::GRAPH, 1130),
-    ("run.started", &super::GRAPH, 1131),
-    ("run.paused", &super::GRAPH, 1132),
-    ("run.resumed", &super::GRAPH, 1133),
-    ("run.finished", &super::GRAPH, 1134),
-    ("step.started", &super::GRAPH, 1135),
-    ("step.waiting", &super::GRAPH, 1136),
-    ("step.finished", &super::GRAPH, 1137),
-    ("node.transition", &super::GRAPH, 1138),
-    ("agent.session.opened", &super::GRAPH, 1139),
-    ("agent.session.closed", &super::GRAPH, 1140),
-    ("tool.post", &super::GRAPH, 1142),
-    ("permission.decided", &super::GRAPH, 1143),
-    ("input.opened", &super::GRAPH, 1144),
-    ("input.answered", &super::GRAPH, 1145),
-    ("artifact.recorded", &super::GRAPH, 1146),
-    ("plan.changed", &super::GRAPH, 1147),
-    ("memory.changed", &super::GRAPH, 1148),
-    ("remote.changed", &super::GRAPH, 1149),
-    ("config.applied", &super::GRAPH, 1150),
-    ("daemon.started", &super::GRAPH, 1151),
-    ("daemon.stopping", &super::GRAPH, 1152),
+    ("run.admit", &super::GRAPH, 1127),
+    ("step.pre", &super::GRAPH, 1128),
+    ("prompt.pre", &super::GRAPH, 1129),
+    ("tool.pre", &super::GRAPH, 1131),
+    ("permission.request", &super::GRAPH, 1132),
+    ("step.completing", &super::GRAPH, 1133),
+    ("memory.admitting", &super::GRAPH, 1134),
+    ("run.started", &super::GRAPH, 1135),
+    ("run.paused", &super::GRAPH, 1136),
+    ("run.resumed", &super::GRAPH, 1137),
+    ("run.finished", &super::GRAPH, 1138),
+    ("step.started", &super::GRAPH, 1139),
+    ("step.waiting", &super::GRAPH, 1140),
+    ("step.finished", &super::GRAPH, 1141),
+    ("node.transition", &super::GRAPH, 1142),
+    ("agent.session.opened", &super::GRAPH, 1143),
+    ("agent.session.closed", &super::GRAPH, 1144),
+    ("tool.post", &super::GRAPH, 1146),
+    ("permission.decided", &super::GRAPH, 1147),
+    ("input.opened", &super::GRAPH, 1148),
+    ("input.answered", &super::GRAPH, 1149),
+    ("artifact.recorded", &super::GRAPH, 1150),
+    ("plan.changed", &super::GRAPH, 1151),
+    ("memory.changed", &super::GRAPH, 1152),
+    ("remote.changed", &super::GRAPH, 1153),
+    ("config.applied", &super::GRAPH, 1154),
+    ("daemon.started", &super::GRAPH, 1155),
+    ("daemon.stopping", &super::GRAPH, 1156),
 ]);
 orrery_schema::parsed!(HookText, HOOK_TEXT_SCHEMA);
 orrery_schema::parsed!(HookContent, HOOK_CONTENT_SCHEMA);

@@ -8,7 +8,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, JsonObject, OrreryError, Promise, Result, Subscription};
-use orrery_js::number;
+use orrery_js::{json, number};
+use orrery_schema::Parse as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;
@@ -17,8 +18,8 @@ use super::config_options::describe_config_options;
 use super::hook_telemetry::HookTelemetrySource;
 use super::live_controls::LiveSessionControls;
 use super::model::{
-    AgentOwnMemoryRecord, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries, ReportOmission,
-    SessionConfigOption, TOOL_BODY_MAX_CHARS, TelemetryOmitted, ToolCallBody, tool_call_body,
+    AgentOwnMemoryRecord, AgentTokens, AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries,
+    ReportOmission, SessionConfigOption, TOOL_BODY_MAX_CHARS, TelemetryOmitted, ToolCallBody, tool_call_body,
 };
 use crate::acp::{ContentBlock, SessionUpdate, StopReason, ToolCallUpdate, UsageUpdate};
 
@@ -1093,6 +1094,7 @@ pub fn summarize_update(update: &SessionUpdate) -> AgentUpdateSummary {
                     amount: cost.amount,
                     currency: cost.currency.clone(),
                 }),
+            tokens: usage_tokens(usage),
             ..base
         },
         SessionUpdate::Notice(notice) => AgentUpdateSummary {
@@ -1125,6 +1127,43 @@ fn tool_summary(call: &ToolCallUpdate, base: AgentUpdateSummary) -> AgentUpdateS
     }
 }
 
+/// The session's token totals, from the `_meta.orrery.tokens` Orrery's own Claude and Codex routes set:
+/// there `input` is what no cache served, here it is all of it. Left out when a count makes no sense.
+fn usage_tokens(usage: &UsageUpdate) -> Option<AgentTokens> {
+    let said = usage.meta.as_ref()?.get("orrery")?.get("tokens")?;
+    let cache_write = said.get("cacheCreation");
+    let input = js_number(said.get("input"))
+        + js_number(said.get("cacheRead"))
+        + cache_write.map_or(0.0, |count| js_number(Some(count)));
+    let mut tokens = JsonObject::new();
+    tokens.insert("input".to_owned(), json::number(input));
+    let copied = [
+        ("cachedInput", said.get("cacheRead")),
+        ("cacheWrite", cache_write),
+        ("output", said.get("output")),
+    ];
+    for (name, count) in copied {
+        if let Some(count) = count {
+            tokens.insert(name.to_owned(), count.clone());
+        }
+    }
+    if said.get("partial") == Some(&Value::Bool(true)) {
+        tokens.insert("partial".to_owned(), Value::Bool(true));
+    }
+    AgentTokens::parse(&Value::Object(tokens)).ok()
+}
+
+/// `Number(value)` of a count. A list or an object is not one.
+fn js_number(value: Option<&Value>) -> f64 {
+    match value {
+        Some(Value::Number(count)) => count.as_f64().unwrap_or(f64::NAN),
+        Some(Value::String(text)) => number::from_string(text),
+        Some(Value::Bool(yes)) => f64::from(u8::from(*yes)),
+        Some(Value::Null) => 0.0,
+        Some(Value::Array(_) | Value::Object(_)) | None => f64::NAN,
+    }
+}
+
 /// `12,345 of 200,000 context tokens used · ~$0.42 so far (estimate)`.
 fn describe_usage(usage: &UsageUpdate) -> String {
     let count = |value: f64| {
@@ -1134,7 +1173,13 @@ fn describe_usage(usage: &UsageUpdate) -> String {
             "?".to_owned()
         }
     };
-    let context = format!("{} of {} context tokens used", count(usage.used), count(usage.size));
+    // No size: the agent did not say how large its context window is.
+    let size = if usage.size > 0.0 {
+        format!(" of {}", count(usage.size))
+    } else {
+        String::new()
+    };
+    let context = format!("{}{size} context tokens used", count(usage.used));
     let Some(cost) = usage.cost.as_ref().filter(|cost| cost.amount.is_finite()) else {
         return context;
     };
@@ -1241,6 +1286,56 @@ mod tests {
         }
     }
 
+    /// Each expected value is what the TypeScript `summarizeUpdate` gives.
+    #[test]
+    fn keeps_the_token_totals_whose_counts_make_sense() {
+        let kept = |input: i64| Some(json!({"input": input, "cachedInput": 100, "output": 7}));
+        for (said, expected) in [
+            (
+                json!({"input": 5, "cacheRead": 100, "cacheCreation": 20, "output": 7}),
+                Some(json!({"input": 125, "cachedInput": 100, "cacheWrite": 20, "output": 7})),
+            ),
+            (json!({"input": 5, "cacheRead": 100, "output": 7}), kept(105)),
+            (
+                json!({"input": 5, "cacheRead": 100, "output": 7, "partial": true}),
+                Some(json!({"input": 105, "cachedInput": 100, "output": 7, "partial": true})),
+            ),
+            (
+                json!({"input": 5, "cacheRead": 100, "output": 7, "partial": "true"}),
+                kept(105),
+            ),
+            (json!({"input": 5.0, "cacheRead": 1e2, "output": 7}), kept(105)),
+            (json!({"input": -5, "cacheRead": 100, "output": 7}), kept(95)),
+            (json!({"input": "5", "cacheRead": 100, "output": 7}), kept(105)),
+            (json!({"input": null, "cacheRead": 100, "output": 7}), kept(100)),
+            (json!({"input": -105, "cacheRead": 100, "output": 7}), None),
+            (json!({"input": 1.5, "cacheRead": 100, "output": 7}), None),
+            (
+                json!({"input": 9_007_199_254_740_991_i64, "cacheRead": 1, "output": 7}),
+                None,
+            ),
+            (json!({"input": 5, "cacheRead": "100", "output": 7}), None),
+            (
+                json!({"input": 5, "cacheRead": 100, "cacheCreation": null, "output": 7}),
+                None,
+            ),
+            (json!({"cacheRead": 100, "output": 7}), None),
+            (json!({"input": 5, "output": 7}), None),
+            (json!({"input": 5, "cacheRead": 100}), None),
+            (json!({}), None),
+            (json!([]), None),
+            (json!("x"), None),
+            (json!(null), None),
+        ] {
+            let update = json!({"sessionUpdate": "usage_update", "used": 10, "size": 100, "_meta": {"orrery": {"tokens": said}}});
+            let mut wanted = json!({"kind": "usage_update", "text": "10 of 100 context tokens used"});
+            if let Some(tokens) = expected {
+                wanted["tokens"] = tokens;
+            }
+            assert_eq!(summary(update), wanted, "{said}");
+        }
+    }
+
     /// Each expected text is what the TypeScript `summarizeUpdate` gives.
     #[test]
     fn writes_numbers_of_any_size_as_a_browser_does() {
@@ -1269,9 +1364,14 @@ mod tests {
                 r#"{"sessionUpdate":"usage_update","used":-0,"size":200000,"cost":{"amount":-0.001,"currency":"USD"}}"#,
                 "0 of 200,000 context tokens used · ~$-0.00 so far (estimate)",
             ),
+            // An agent that did not say how large its context window is.
             (
                 r#"{"sessionUpdate":"usage_update","used":5,"size":0}"#,
-                "5 of 0 context tokens used",
+                "5 context tokens used",
+            ),
+            (
+                r#"{"sessionUpdate":"usage_update","used":1050,"size":-3,"cost":{"amount":1,"currency":"USD"}}"#,
+                "1,050 context tokens used · ~$1.00 so far (estimate)",
             ),
         ] {
             assert_eq!(

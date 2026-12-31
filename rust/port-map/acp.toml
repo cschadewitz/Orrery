@@ -124,7 +124,7 @@ rust = ["rust/crates/orrery-acp/src/providers/open_code.rs"]
 [[source]]
 ts = "packages/agents/src/session.ts"
 state = "ported"
-blob = "4bf2844ffe80c8a4db566456ba603ca0f79e9b6c"
+blob = "90ee2b86d718dcf8e0f47f718b5f09b71a8e307a"
 rust = ["rust/crates/orrery-contracts/src/agents/session.rs", "rust/crates/orrery-contracts/src/agents/open_session.rs", "rust/crates/orrery-contracts/src/agents/permission.rs", "rust/crates/orrery-contracts/src/agents/owned_fs.rs", "rust/crates/orrery-contracts/src/agents/local_mcp.rs"]
 
 [[source]]

@@ -220,19 +220,19 @@ orrery_schema::string_enum! {
 }
 
 /// `SearchKindSchema`
-pub static SEARCH_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1942);
+pub static SEARCH_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1944);
 /// `SearchParamsSchema`
-pub static SEARCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1950);
+pub static SEARCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1952);
 /// `Excerpt`
-pub static EXCERPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1951);
+pub static EXCERPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1953);
 /// `SearchEventHitSchema`
-pub static SEARCH_EVENT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1955);
+pub static SEARCH_EVENT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1957);
 /// `SearchArtifactHitSchema`
-pub static SEARCH_ARTIFACT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1956);
+pub static SEARCH_ARTIFACT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1958);
 /// `SearchHitSchema`
-pub static SEARCH_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1957);
+pub static SEARCH_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1959);
 /// `SearchResultSchema`
-pub static SEARCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1961);
+pub static SEARCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1963);
 orrery_schema::parsed!(SearchParams, SEARCH_PARAMS_SCHEMA);
 orrery_schema::parsed!(SearchEventHit, SEARCH_EVENT_HIT_SCHEMA);
 orrery_schema::parsed!(SearchArtifactHit, SEARCH_ARTIFACT_HIT_SCHEMA);

@@ -208,7 +208,10 @@ impl EventStore for JsonlEventStore {
             if !needles.is_empty() && !has_any(line, &needles) {
                 return Ok(None);
             }
-            if range.cost_updates_only && line.contains("\"type\":\"agent.update\"") && !line.contains(COST_NEEDLE) {
+            if range.usage_updates_only
+                && line.contains("\"type\":\"agent.update\"")
+                && !USAGE_NEEDLES.iter().any(|needle| line.contains(needle))
+            {
                 return Ok(None);
             }
             let event = logs.parse_line(run_id, line, parse)?;

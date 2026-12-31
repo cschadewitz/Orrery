@@ -453,7 +453,7 @@ rust = ["rust/crates/orrery-claude/tests/it/typed_result.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-usage-1127.test.ts"
 state = "ported"
-blob = "6455c3c42dcf20224ca5cca42fc333891cfafff3"
+blob = "fbd5e1da3f40ebc6defbaefdee954309988e2bbc"
 rust = ["rust/crates/orrery-claude/tests/it/usage.rs"]
 
 [[test]]

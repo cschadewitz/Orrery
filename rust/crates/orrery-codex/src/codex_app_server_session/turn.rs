@@ -23,6 +23,7 @@ use crate::json::{text, to_json};
 use crate::start::start;
 
 use super::asks::advised;
+use super::items::codex_usage_update;
 use super::outcomes::{codex_review_target, codex_stop_reason};
 use super::restart::is_restart_cancelled;
 use super::state::{ActiveTurn, Connection, HeldWords, Protection, Session, item_of, reason_of};
@@ -222,7 +223,15 @@ impl Session {
         turn.asks.abort_default();
         turn.know_turn_id();
         self.active.take();
+        // However the turn ended: what it used is spent. Once a turn, not at each model call.
+        self.report_token_usage();
         outcome
+    }
+
+    fn report_token_usage(&self) {
+        let Some(usage) = self.token_usage.take() else { return };
+        let partial = !self.subagents.borrow().is_empty();
+        self.emit(codex_usage_update(&usage, partial));
     }
 
     /// The connection the turn starts on, or `None` once the prompt was cancelled first. The account

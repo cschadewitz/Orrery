@@ -39,10 +39,13 @@ async fn fill(store: &dyn EventStore) {
             json!({ "stepRunId": step, "inputArtifactIds": [] }),
         ));
         for i in 0..5 {
-            let update = if i == 2 {
-                json!({ "kind": "usage_update", "cost": { "amount": i, "currency": "USD" } })
-            } else {
-                json!({ "kind": "agent_message_chunk", "text": format!("{i} \"cost\":{{") })
+            let update = match (i, step) {
+                // An agent may report tokens and no cost (#345).
+                (2, "s2") => {
+                    json!({ "kind": "usage_update", "tokens": { "input": 10, "cachedInput": 4, "output": 2 } })
+                }
+                (2, _) => json!({ "kind": "usage_update", "cost": { "amount": i, "currency": "USD" } }),
+                _ => json!({ "kind": "agent_message_chunk", "text": format!(r#"{i} "cost":{{ "tokens":{{"#) }),
             };
             script.push(event(
                 "agent.update",
@@ -64,10 +67,10 @@ fn step_run_id_is(step: &'static str) -> Option<EventTest> {
     }))
 }
 
-fn has_cost(event: &OrreryEvent) -> bool {
-    orrery_js::json::to_value(event)
-        .pointer("/payload/update/cost")
-        .is_some()
+fn has_usage(event: &OrreryEvent) -> bool {
+    let event = orrery_js::json::to_value(event);
+    let carries = |name| event.pointer(name).is_some();
+    carries("/payload/update/cost") || carries("/payload/update/tokens")
 }
 
 /// What `read_range` must equal: filter the whole log, then cut the page off the right end.
@@ -78,7 +81,7 @@ fn slice(all: &[OrreryEvent], range: &EventRange) -> Vec<OrreryEvent> {
         .iter()
         .filter(|event| types.is_empty() || types.iter().any(|kind| kind == event.event_type().as_str()))
         .filter(|event| {
-            !range.cost_updates_only || event.event_type() != OrreryEventType::AgentUpdate || has_cost(event)
+            !range.usage_updates_only || event.event_type() != OrreryEventType::AgentUpdate || has_usage(event)
         })
         .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event).unwrap()))
         .cloned()
@@ -128,10 +131,10 @@ fn cases() -> Vec<(&'static str, EventRange)> {
         "back to a sequence number, limited" { before: Some(20), since: Some(5), limit: Some(3) }
         "back to one at or past the anchor" { before: Some(12), since: Some(12) }
         "back to before the start" { before: Some(6), since: Some(-1) }
-        "only updates with a cost" { cost_updates_only: true }
-        "only updates with a cost, limited" { types: types(&["agent.update"]), cost_updates_only: true, limit: Some(2) }
-        "only updates with a cost, back to a sequence number" {
-            cost_updates_only: true, before: Some(20), since: Some(6), limit: Some(4)
+        "only updates with usage" { usage_updates_only: true }
+        "only updates with usage, limited" { types: types(&["agent.update"]), usage_updates_only: true, limit: Some(2) }
+        "only updates with usage, back to a sequence number" {
+            usage_updates_only: true, before: Some(20), since: Some(6), limit: Some(4)
         }
     }
 }

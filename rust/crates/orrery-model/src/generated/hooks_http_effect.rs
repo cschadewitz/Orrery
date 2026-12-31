@@ -179,14 +179,14 @@ orrery_schema::string_enum! {
 }
 
 /// `DeliveryId`
-pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1972);
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1976);
 /// `Attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1973);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1977);
 /// `Iso`
-pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1974);
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 1978);
 /// `HookHttpEffectIntentSchema`
-pub static HOOK_HTTP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1979);
+pub static HOOK_HTTP_EFFECT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1983);
 /// `HookHttpEffectOutcomeSchema`
-pub static HOOK_HTTP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1986);
+pub static HOOK_HTTP_EFFECT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1990);
 orrery_schema::parsed!(HookHttpEffectIntent, HOOK_HTTP_EFFECT_INTENT_SCHEMA);
 orrery_schema::parsed!(HookHttpEffectOutcome, HOOK_HTTP_EFFECT_OUTCOME_SCHEMA);

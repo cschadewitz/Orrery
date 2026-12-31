@@ -12,7 +12,9 @@ use indexmap::IndexMap;
 use orrery_base::{Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Result, Subscription, json, system_clock};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_js::json as js;
-use orrery_model::{EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType};
+use orrery_model::{
+    AgentUpdateSummary, EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
+};
 use sha2::{Digest as _, Sha256};
 
 use crate::schemas::check;
@@ -53,9 +55,9 @@ pub struct EventRange {
     /// Only these event types. Plain strings because the caller is usually a client: a type this
     /// build's engine does not emit matches nothing rather than failing.
     pub types: Option<Vec<String>>,
-    /// Of the `agent.update` events, only those that carry a cost (#1820). A store skips the rest,
-    /// the bulk of a log, without parsing them.
-    pub cost_updates_only: bool,
+    /// Of the `agent.update` events, only those that carry a cost or token totals (#1820, #345). A store
+    /// skips the rest, the bulk of a log, without parsing them.
+    pub usage_updates_only: bool,
     /// A further test on the parsed event, for filters the store cannot see in a raw line, such as
     /// a step run id in a payload. Applied after `types`, and counted against `limit` like `types`
     /// is, so paging stays correct through it. A failure ends the read there, and is what the read
@@ -216,8 +218,8 @@ pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> Result<bool> {
     {
         return Ok(false);
     }
-    if range.cost_updates_only
-        && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if update.update.cost.is_none())
+    if range.usage_updates_only
+        && matches!(&event.payload, OrreryEventPayload::AgentUpdate(update) if !has_usage(&update.update))
     {
         return Ok(false);
     }
@@ -227,9 +229,13 @@ pub fn matches_range(event: &OrreryEvent, range: &EventRange) -> Result<bool> {
     range.matches.as_ref().map_or(Ok(true), |matches| matches(event))
 }
 
-/// What the record of an `agent.update` with a cost always contains, for a store to pre-select on
-/// before it parses. Inside a string the quotes are escaped, so agent output cannot imitate it.
-pub const COST_NEEDLE: &str = r#""cost":{"#;
+fn has_usage(update: &AgentUpdateSummary) -> bool {
+    update.cost.is_some() || update.tokens.is_some()
+}
+
+/// One of these is in the record of every `agent.update` that carries usage, for a store to pre-select
+/// on before it parses. Inside a string the quotes are escaped, so agent output cannot imitate it.
+pub const USAGE_NEEDLES: [&str; 2] = [r#""cost":{"#, r#""tokens":{"#];
 
 /// What every event store does around the keeping of events: it stamps them and tells listeners.
 pub struct EventPublisher {

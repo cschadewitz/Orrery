@@ -436,6 +436,8 @@ pub(super) struct Session {
     /// The subagent threads Codex started for this session's thread, or for one of them (#1183), by
     /// thread id. Only their notifications and asks are taken from another thread than the session's.
     pub subagents: RefCell<IndexMap<String, Rc<CodexSubagent>>>,
+    /// What Codex last said the thread has used, until a turn's end has put it in the log (#345).
+    pub token_usage: RefCell<Option<Value>>,
     /// Each subagent turn Orrery saw start, and the session thread's turn it was for.
     pub subagent_turns: RefCell<HashMap<String, Option<String>>>,
     /// Set once Codex reported a command it was asked to stop as completed (#1299): the person
@@ -539,6 +541,7 @@ impl Session {
             command_news: Notify::new(),
             cancelled_turns: RefCell::default(),
             subagents: RefCell::default(),
+            token_usage: RefCell::default(),
             subagent_turns: RefCell::default(),
             cancel_not_carried_out: Cell::default(),
             checked_sandbox: RefCell::default(),

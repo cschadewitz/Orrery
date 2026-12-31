@@ -55,7 +55,7 @@ rust = ["rust/crates/orrery-store/src/effect_outbox.rs"]
 [[source]]
 ts = "packages/store/src/event-store.ts"
 state = "ported"
-blob = "4bcdc6d62f4dea24b4f7520626e0fe468d74daa5"
+blob = "bb1858d68707f6d73ee029761fa6e46176021ff5"
 rust = ["rust/crates/orrery-store/src/event_store.rs"]
 
 [[source]]
@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
 state = "ported"
-blob = "11626c0067eaeade88bcb132de86e04e2f86770f"
+blob = "94541966fe3b3e3444c7d01dc92636201ca6d04b"
 rust = ["rust/crates/orrery-store/src/jsonl_event_store.rs"]
 
 [[source]]
@@ -404,7 +404,7 @@ rust = ["rust/crates/orrery-store/tests/store/event_observation.rs", "rust/crate
 [[test]]
 ts = "packages/store/test/event-range.test.ts"
 state = "ported"
-blob = "27989621073bc4aeb9f8bcb6bb5f1916fc24cab6"
+blob = "19f9850776cbf812cee3bb447633bcb363944f9f"
 rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]

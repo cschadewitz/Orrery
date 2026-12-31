@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/factory.rs"]
 [[test]]
 ts = "packages/cli/test/codex-app-server-fork-real-1175.test.ts"
 state = "ported"
-blob = "a9ad100a08f367762e8f2884c449dc32c04e29fd"
+blob = "4694d64ac2d505a2c60bdfd3899c6d4d17688dbb"
 rust = ["rust/crates/orrery-daemon/tests/codex/fork.rs"]
 
 [[test]]

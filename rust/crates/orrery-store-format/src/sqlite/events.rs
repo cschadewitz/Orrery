@@ -24,8 +24,8 @@ use orrery_model::{
 };
 use orrery_schema::Parse as _;
 use orrery_store::{
-    COST_NEEDLE, DurableEventAppend, EventFilter, EventJournal, EventListener, EventObservation, EventObservations,
-    EventPublisher, EventRange, EventStore, EventSync, ObservationLimits, matches_range,
+    DurableEventAppend, EventFilter, EventJournal, EventListener, EventObservation, EventObservations, EventPublisher,
+    EventRange, EventStore, EventSync, ObservationLimits, USAGE_NEEDLES, matches_range,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, params, params_from_iter};
@@ -136,9 +136,10 @@ impl Chunk<'_> {
             clauses.push("seq > ?".to_owned());
             params.push(since.into());
         }
-        if self.range.cost_updates_only {
-            clauses.push("(type <> 'agent.update' OR instr(body, ?) > 0)".to_owned());
-            params.push(COST_NEEDLE.to_owned().into());
+        if self.range.usage_updates_only {
+            let carried = USAGE_NEEDLES.map(|_| "instr(body, ?) > 0").join(" OR ");
+            clauses.push(format!("(type <> 'agent.update' OR {carried})"));
+            params.extend(USAGE_NEEDLES.map(|needle| Value::from(needle.to_owned())));
         }
         let (filter, order) = (clauses.join(" AND "), if backward { "DESC" } else { "ASC" });
         let mut sql = format!("SELECT body FROM events WHERE {filter} ORDER BY seq {order}");
@@ -292,8 +293,8 @@ impl EventStore for SqliteEventStore {
     /// and filtered here until it has `limit` matching events - the same answer, still bounded by how
     /// far the matches are from the anchor rather than by the log.
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
-        // `cost_updates_only` is pre-selected in SQL and settled on the parsed event, like `matches`.
-        let filtered = range.matches.is_some() || range.cost_updates_only;
+        // `usage_updates_only` is pre-selected in SQL and settled on the parsed event, like `matches`.
+        let filtered = range.matches.is_some() || range.usage_updates_only;
         let limit = if filtered { Some(CHUNK) } else { range.limit };
         let mut out = Vec::new();
         let enough = |out: &Vec<_>| range.limit.is_some_and(|limit| out.len() as i64 >= limit);
