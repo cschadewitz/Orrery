@@ -137,6 +137,9 @@ pub struct LiveSessionDiagnosticsView {
     pub context: Option<LiveSessionDiagnosticsViewContext>,
     pub mcp_servers: Vec<LiveSessionDiagnosticsViewMcpServers>,
     pub tasks: Vec<LiveSessionDiagnosticsViewTasks>,
+    /// 2.181: the agent did not list its tasks. Not a value of `unavailable`, which an older client refuses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tasks_unavailable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub efforts: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,6 +171,7 @@ impl LiveSessionDiagnosticsView {
             context: None,
             mcp_servers,
             tasks,
+            tasks_unavailable: false,
             efforts: None,
             hooks: None,
             settings_apply: None,

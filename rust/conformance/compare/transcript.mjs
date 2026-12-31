@@ -97,6 +97,8 @@ const IDS = {
   enrollmentId: /./,
   policyRevision: /^[A-Za-z0-9_-]{16}$/,
   code: /^\d{6}$/,
+  // A terminal of Codex's.
+  taskId: /^\d{4,10}$/,
 };
 
 /** A number that stands by itself. An id of digits alone is known only there: random texts hold the same digits. */

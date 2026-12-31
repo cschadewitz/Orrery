@@ -184,22 +184,14 @@ impl LiveSessionControls for Controls {
         Ok(LiveSessionDiagnostics {
             model: Some("gpt-5".to_owned()),
             effort: Some("medium".to_owned()),
-            permission_mode: None,
-            permission_modes: vec![],
             turn_running: true,
             models: vec![LiveModelChoice {
                 value: "gpt-5".to_owned(),
                 name: "GPT-5".to_owned(),
                 description: None,
             }],
-            commands: vec![],
-            context: None,
-            mcp_servers: vec![],
-            tasks: vec![],
-            efforts: None,
-            hooks: None,
             settings_apply: Some(LiveSettingsApply::NextTurn),
-            unavailable: vec![],
+            ..LiveSessionDiagnostics::default()
         })
     }
 

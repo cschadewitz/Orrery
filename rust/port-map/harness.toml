@@ -392,7 +392,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/mcp.rs"]
 [[test]]
 ts = "packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts"
 state = "ported"
-blob = "95969d833dccc68914b6d4e5e1dfd8fbdfb97460"
+blob = "9fd3feb542c6752801508210cd7a4acab125e5ae"
 rust = ["rust/crates/orrery-daemon/tests/codex/orrery_tools.rs"]
 
 [[test]]

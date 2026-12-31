@@ -76,7 +76,7 @@ rust = ["rust/crates/orrery-contracts/src/agents/config_options.rs"]
 [[source]]
 ts = "packages/agents/src/live-controls.ts"
 state = "ported"
-blob = "38d64fc959b6ecceaafb1dc67bb1e3c2c1659b5e"
+blob = "c11c48762633463c8b531e6c243c0dfe6675fb6a"
 rust = ["rust/crates/orrery-contracts/src/agents/live_controls.rs"]
 
 [[source]]
@@ -190,7 +190,7 @@ rust = ["rust/crates/orrery-protocol/src/agent_ui.rs"]
 [[source]]
 ts = "packages/protocol/src/live-sessions.ts"
 state = "ported"
-blob = "44d857d4051778c779aa4dbdff03790801bde64e"
+blob = "e56b4c73cf4e5c055d585184aa07cbadbcf2ec6e"
 rust = ["rust/crates/orrery-protocol/src/live_sessions.rs"]
 
 [[test]]
