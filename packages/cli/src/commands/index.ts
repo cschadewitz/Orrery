@@ -43,9 +43,11 @@ import {
   JsonlCoordinatorJournal,
   JsonlExperimentJournal,
   jsonlIntakeJournal,
+  ProtectedIntakePayloadStore,
   workspaceIdentity,
 } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
+import { feedbackControl } from "../feedback-control.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
@@ -1729,7 +1731,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   // Feedback triggers' reads (#1852, #2152; experimental flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
-  // and changes once they start.
+  // and changes once they start. Beside them, pause, resume and cancel over the same stores (#454).
   const feedbackTriggerReads =
     !readOnly && authDir && featureEnabled("feedback-triggers")
       ? feedbackReads({
@@ -1737,6 +1739,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           workspaceId,
           bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
+          payloads: new ProtectedIntakePayloadStore(storeDir),
+        })
+      : undefined;
+  const feedbackTriggerControl =
+    feedbackTriggerReads && authDir
+      ? feedbackControl({
+          workspaceId,
+          bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
+          credentials: authDir.credentials,
+          orchestrator: app.orchestrator,
+          reads: feedbackTriggerReads,
         })
       : undefined;
   // Whether a parent run may still use its delegations: an ended run is never taken up again (#2606).
@@ -1787,7 +1800,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         }
       : {}),
     runtimeIdle: liveRuntime,
-    ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
+    ...(feedbackTriggerReads
+      ? { triggersSource: feedbackTriggerReads.source, intakeSource: feedbackTriggerReads.intake }
+      : {}),
+    ...(feedbackTriggerControl ? { triggersControlSource: feedbackTriggerControl } : {}),
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
     // Where the plain-language rule judge's setup stands (#701): the active generation's
