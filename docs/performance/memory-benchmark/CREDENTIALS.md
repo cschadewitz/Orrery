@@ -797,12 +797,12 @@ take the place of one the schedule started and that the gate's history counts.
   tasks, arms, seeds and providers by `plan.js --of ... --job ... --say`, and is given a
   proxy's socket file and state file for each provider, and no key.
 - **The time the run is given.** The run step has a limit of 300 minutes, under the job's 345,
-  and a step that is cut off leaves no report. So the command stops starting runs after 245
+  and a step that is cut off leaves no report. So the command stops starting runs after 265
   minutes (`--stop-after-minutes`): a run whose turn comes later is not started and is in the
   report by name as a run that did not complete. That is not a time by which the report is
   written. A run that was started is let finish: it can take the whole time of each of its
-  requests (`--request-timeout-ms`, 10 minutes, which the step says itself) and then its
-  cleanup, and the report is written after it. The 55 minutes between the two limits are
+  requests (`--request-timeout-ms`, 5 minutes, which the step says itself) and then its
+  cleanup, and the report is written after it. The 35 minutes between the two limits are
   that: 4 requests, the most a task has, and 15 minutes for what a run does outside its
   requests and for the report. The test holds the three numbers to each other and to the
   tasks, so a task with a request more moves the time. It is room and no promise: a run that

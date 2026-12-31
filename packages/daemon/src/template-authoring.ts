@@ -15,8 +15,10 @@ import {
   withoutReleasePlaceholders,
   renamePartial,
   renderTemplate,
+  TEMPLATE_AUTHORING_BOUNDS,
   sha256,
   pathInPlace,
+  redactCredentials,
   templateReferences,
   TemplateRegistry,
   validateWorkflow,
@@ -473,8 +475,7 @@ export class TemplateAuthoringService {
             if (!partialIds.includes(id)) partialIds.push(id);
             return registry.partials(id);
           },
-          maxOutputLength: 262_144,
-          maxOperations: 100_000,
+          ...TEMPLATE_AUTHORING_BOUNDS,
         },
       );
     } catch (error) {
@@ -1403,8 +1404,5 @@ function redactPreview(text: string, config: unknown): string {
   }
   walk(config);
   for (const needle of [...needles].sort((a, b) => b.length - a.length)) text = text.replaceAll(needle, "[REDACTED]");
-  return text.replace(
-    /(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g,
-    "[REDACTED]",
-  );
+  return redactCredentials(text);
 }

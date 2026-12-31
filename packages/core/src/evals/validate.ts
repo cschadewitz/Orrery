@@ -13,12 +13,19 @@ import { sensitiveInputNames, type SubworkflowRef, type WorkflowDefinition } fro
 import { validateWorkflowInputs } from "../workflow/inputs.js";
 import type { ValidationIssue, ValidationResult } from "../workflow/validate.js";
 import { evalAnswersFor, evalTrialCount } from "./plan.js";
+import { evalGivenNames, evalPromptIssues, evalPromptWorkflow, type EvalTemplates } from "./prompt.js";
 
 export interface EvalValidationContext {
   /** The definition a launch of this id would run; at `version` when one is named. */
   workflow?: (id: string, version?: string) => WorkflowDefinition | undefined;
   hasTemplate?: (id: string) => boolean;
   hasTemplatePack?: (pack: string) => boolean;
+  /**
+   * The prompt templates themselves. A suite that tests one needs them to be checked fully: which
+   * values its cases leave out, and what its result is called. They answer the two questions above
+   * when those are not given.
+   */
+  templates?: EvalTemplates;
   hasAgent?: (selector: AgentSelector) => boolean;
 }
 
@@ -67,10 +74,20 @@ function offersOf(definition: WorkflowDefinition): Offers {
   return offers;
 }
 
+const answersTo = (selector: AgentSelector, role: string): boolean =>
+  typeof selector === "string" ? selector === role : "role" in selector && selector.role === role;
+
 const artifactsRead = (grader: EvalGrader): string[] =>
   grader.type === "judge" ? grader.artifacts : "artifact" in grader ? [grader.artifact] : [];
 
-export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext = {}): ValidationResult {
+export function validateEvalSuite(suite: EvalSuite, context: EvalValidationContext = {}): ValidationResult {
+  const { templates } = context;
+  const ctx: EvalValidationContext = {
+    ...(templates
+      ? { hasTemplate: (id) => templates.has(id), hasTemplatePack: (pack) => templates.packs().includes(pack) }
+      : {}),
+    ...context,
+  };
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
   const error = (path: string, message: string) => void errors.push({ path, message });
@@ -113,7 +130,19 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       error("target.template", `no prompt template is called "${template.template}"`);
     if (ctx.hasAgent && !ctx.hasAgent(template.agent)) error("target.agent", "no agent answers to this");
   }
+  if (!template)
+    suite.cases.forEach((c, i) => {
+      if (c.artifacts) error(`cases.${i}.artifacts`, "only a case that tests a prompt template gives artifacts");
+    });
   const definitions = new Map<string, { definition: WorkflowDefinition; offers: Offers }>();
+  if (template && templates?.has(template.template)) {
+    const definition = evalPromptWorkflow(template, suite, templates);
+    // It is all here, and a grader may also read what the cases give.
+    const offers = { ...offersOf(definition), partial: false };
+    for (const name of evalGivenNames(suite)) offers.artifacts.add(name);
+    definitions.set("template", { definition, offers });
+    errors.push(...evalPromptIssues(template, suite, templates));
+  }
   const missing = new Set<string>();
   const definitionOf = (variant: EvalVariant, path: string) => {
     const own = variant.workflow;
@@ -147,9 +176,18 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
     const pack = variant.overrides?.templatePack;
     if (pack !== undefined && ctx.hasTemplatePack && !ctx.hasTemplatePack(pack))
       error(`${path}.overrides.templatePack`, `no template pack is called "${pack}"`);
+    else if (
+      pack !== undefined &&
+      template &&
+      templates?.has(template.template) &&
+      !templates.has(`${pack}/${template.template}`)
+    )
+      warn(`${path}.overrides.templatePack`, `changes nothing: "${pack}" has no "${template.template}" of its own`);
     for (const [role, agent] of Object.entries(variant.overrides?.roles ?? {}))
       if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
         error(`${path}.overrides.roles.${role}`, `no agent is called "${agent}"`);
+      else if (template && !answersTo(template.agent, role))
+        warn(`${path}.overrides.roles.${role}`, "changes nothing: the target's agent is not this role");
     // Keyed by agent. Only an agent knows which models it takes, so a model's own name is not checked.
     const model = variant.overrides?.model;
     for (const agent of typeof model === "object" ? Object.keys(model) : [])

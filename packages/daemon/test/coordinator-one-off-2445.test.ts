@@ -14,6 +14,7 @@ import { AgentRegistry, LocalHost, permissionPolicyPath } from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
+  ONE_OFF_GRAPH_FORMAT,
   TemplateRegistry,
   WorkflowDefinitionSchema,
   WorkflowRegistry,
@@ -26,6 +27,7 @@ import {
   CoordinatorOneOffActionArgsSchema,
   CoordinatorThreadResultSchema,
   OPERATOR_TOOLS,
+  readOneOffCard,
 } from "@orrery/protocol";
 import { InMemoryCoordinatorJournal } from "@orrery/store";
 import { scriptedCoordinatorFactory, type ScriptedCoordinatorStep } from "@orrery/testing";
@@ -243,9 +245,11 @@ async function setup(
   const said = (n: number) => records.flatMap((r) => r.calls)[n]!.result.content[0]!.text;
   const answer = (n: number) => JSON.parse(said(n)) as Record<string, unknown>;
   const tools = async () =>
-    ((await ok("coordinator.tools.list", { threadId })) as { tools: { name: string; effect: string }[] }).tools.filter(
-      (t) => t.name.includes("one_off"),
-    );
+    (
+      (await ok("coordinator.tools.list", { threadId })) as {
+        tools: { name: string; effect: string; description: string }[];
+      }
+    ).tools.filter((t) => t.name.includes("one_off"));
   return { ok, dir, live, started, turn, actions, decide, said, answer, tools, records, threadId };
 }
 
@@ -262,6 +266,8 @@ describe("which coordinators are offered the tools", () => {
       ["check_one_off_workflow", "read"],
       ["run_one_off_workflow", "run"],
     ]);
+    // The format the real-model test measured (#2441), word for word.
+    expect((await s.tools())[0]!.description).toContain(ONE_OFF_GRAPH_FORMAT);
     expect(OPERATOR_TOOLS.filter((t) => t.name.includes("one_off"))).toEqual([]);
     const all = (
       (await s.ok("coordinator.tools.list", { threadId: s.threadId })) as {
@@ -375,6 +381,7 @@ describe("run_one_off_workflow", () => {
         },
       ],
     });
+    expect(readOneOffCard(card!.args)).toMatchObject({ ok: true });
     // The digest a person approves covers the graph, the inputs, the limit and the generation.
     expect(card!.argsDigest).toBe(coordinatorDigest(card!.args));
     expect(s.started).toEqual([]);
@@ -429,6 +436,33 @@ describe("run_one_off_workflow", () => {
     await s.turn("add an export");
     expect(s.said(0)).toContain("over the 64 KiB");
     expect(await s.actions()).toEqual([]);
+  });
+
+  it("refuses a graph its card cannot show whole, with the reason, and raises no card", async () => {
+    // Valid to run, but two of its branches have one path, so the card cannot tell which was checked.
+    const suite = { workflow: "suite" };
+    const inner = {
+      start: "start",
+      nodes: { start: { type: "start" }, fan: { type: "parallel", branches: { b: suite } }, end: { type: "end" } },
+      edges: [
+        { from: "start", to: "fan" },
+        { from: "fan", to: "end" },
+      ],
+    };
+    const branches = { a: { graph: inner }, "a.graph.nodes.fan.branches.b": suite };
+    const graph = { ...GRAPH, nodes: { ...GRAPH.nodes, suite: { type: "parallel", branches } } };
+    const s = await setup([
+      [{ call: "check_one_off_workflow", arguments: { graph, inputs: ARGS.inputs } }, { say: "It is valid." }],
+      [{ call: "run_one_off_workflow", arguments: { ...ARGS, graph } }, { say: "I will rewrite it." }],
+    ]);
+    await s.turn("add an export");
+    expect(s.answer(0)).toMatchObject({ validation: { ok: true } });
+    await s.turn("run it");
+    expect(s.answer(1)).toMatchObject({
+      error: { code: "WORKFLOW_INVALID", message: expect.stringContaining("names one step twice") },
+    });
+    expect(await s.actions()).toEqual([]);
+    expect(s.started).toEqual([]);
   });
 
   it("starts nothing when it is denied", async () => {

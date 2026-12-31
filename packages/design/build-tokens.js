@@ -314,6 +314,32 @@ export const AGENT_HEALTH_PRESENTATION: Record<AgentHealth, {
 ${presentation(S.agentHealth, true)}
 };
 
+/**
+ * What an eval trial or a grade came to, how a variant compares with the baseline, and where an
+ * experiment is (#2475). None is a run status: they are drawn as a glyph in \`fg\` and the word in
+ * ink, never as a tinted chip.
+ */
+export type EvalVerdictMark = ${union(Object.keys(S.evalVerdict))};
+export const EVAL_VERDICT_PRESENTATION: Record<EvalVerdictMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalVerdict, true)}
+};
+
+export type EvalComparisonMark = ${union(Object.keys(S.evalComparison))};
+export const EVAL_COMPARISON_PRESENTATION: Record<EvalComparisonMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalComparison, true)}
+};
+
+export type EvalExperimentMark = ${union(Object.keys(S.evalExperimentState))};
+export const EVAL_EXPERIMENT_PRESENTATION: Record<EvalExperimentMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalExperimentState, true)}
+};
+
 export type HostAgentState = ${union(Object.keys(S.hostAgentState))};
 export const HOST_AGENT_STATES: readonly HostAgentState[] = [${Object.keys(S.hostAgentState).map(quote).join(", ")}] as const;
 /**

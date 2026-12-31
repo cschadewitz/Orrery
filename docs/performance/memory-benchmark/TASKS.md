@@ -116,7 +116,7 @@ summary lists, request by request, how often each arm was right the first time.
 
 ## What has not been measured yet
 
-The gate needs the **run-to-run spread** of these tasks: how far task success moves between
+The gate needs the **run-to-run spread** of these tasks: how far first-try success moves between
 identical runs with a hosted model, so that a five-point margin can be told from noise. That
 takes hosted models, which arrive with the baseline arms (#1390) and the scheduled workflow
 (#1392). Until it is recorded in `gate.json` (`success.measuredSpreadPoints`), the gate cannot

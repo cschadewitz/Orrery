@@ -9,9 +9,13 @@ works if the model can write a valid graph in one piece, so this is measured fir
 - **Six plain tasks** (`packages/cli/test/one-off-graph-tasks.ts`): a straight run, a review loop,
   parallel branches, a gate, a decision and a call to a published workflow. The words of a task never
   name the step type it needs.
-- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/cli/test/one-off-graph-check.ts`): about 3,250
+- **The format** (`ONE_OFF_GRAPH_FORMAT` in `packages/core/src/model/one-off.ts`): about 3,400
   characters, limited to the steps a one-off graph may use. The model reads it
-  as the description of the tool's `graph` argument.
+  as the description of the tool's `graph` argument. The coordinator's own `check_one_off_workflow`
+  carries the same text in its tool description, followed by where the names in a graph come from.
+  The result below is for the original text: the sentence on `{{ artifacts.NAME.content }}` was added
+  after that run, and that sentence and the coordinator's ending have not been tried with a real
+  model.
 - **One tool**, `check_one_off_workflow`, over Orrery's own check of a one-off graph
   (`checkOneOffWorkflow`, #2442) with no daemon behind it. It takes a complete graph and returns
   every problem with its place. Each task gets a fresh session and two tries.
@@ -36,7 +40,30 @@ good plan.
 
 ## Result
 
-Not run with a real model yet.
+**Six of six on the first try, so the format is kept.** One run on 2026-12-25 with Claude Haiku 5.5
+(`claude-haiku-5-5`) on Claude Code 2.1.357, at main `28025ce8`
+([run 51844348305](https://github.com/cschadewitz/orrery/actions/runs/51844348305)). It took 12 model
+calls, an estimated $0.36 at the proxy's rates, which are Claude Opus 5.5's list prices.
+
+| Task | First try valid | Structure asked for | Problems | How it was built |
+| --- | --- | --- | --- | --- |
+| straight | yes | yes | none | two agent steps, the summary passed on as a file |
+| review-loop | yes | yes | none | an edge back to the builder and a counter, no loop step |
+| parallel | yes | yes | none | two branches, then the reviewer reads both files |
+| gate | yes | yes | none | a gate; anything but approve ends the run as cancelled |
+| decision | yes | yes | none | the reviewer's verdict in front matter picks the branch |
+| published | yes | yes | none | an agent step, then the published workflow |
+
+There were no warnings either. Read by hand, one graph falls short of what was asked: the gate task
+says "show it to me", and its question only names the plan's file. The format says a question may
+hold an expression, but not that `{{ artifacts.NAME.content }}` shows a file's text. #2442 should add
+that when it takes the format over.
+
+What this does not show:
+
+- **A correction after a problem.** No graph had one, so no real model has used the second try.
+- **How often it works.** It is one sample of each task, with one model.
+- **That the graphs run.** None was started.
 
 ## Run it
 
