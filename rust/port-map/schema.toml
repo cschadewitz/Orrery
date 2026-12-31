@@ -207,6 +207,12 @@ blob = "d3b184d1ee2ad86cc1e11edcb57ca1ca5280d65d"
 rust = ["rust/crates/orrery-protocol/src/generated/operator_sessions.rs"]
 
 [[source]]
+ts = "packages/protocol/src/remote-files.ts"
+state = "not-needed"
+blob = "892f4148762920c6fbdbad486276a33488e7f274"
+note = "Only the desktop app uses it."
+
+[[source]]
 ts = "packages/protocol/src/run-follower.ts"
 state = "todo"
 blob = "88cc557d3243dc9ba4608c8214d2cb0e266963b3"
@@ -381,6 +387,12 @@ ts = "packages/protocol/test/one-off-card-2445.test.ts"
 state = "ported"
 blob = "8c316d7f790c7eeb7b0a4b3c31a9c72ce7e33823"
 rust = ["rust/crates/orrery-protocol/tests/one_off_card.rs"]
+
+[[test]]
+ts = "packages/protocol/test/remote-files.test.ts"
+state = "not-needed"
+blob = "abfba1ac474c19bddc8be614e01b7dc49fe38fd2"
+note = "Tests only remote-files.ts, which the daemon never reaches."
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

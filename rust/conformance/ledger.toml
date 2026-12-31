@@ -304,6 +304,14 @@ rust = "passing"
 rust_passed = 40
 
 [[suite]]
+file = "packages/app/test/smoke/remote-files-daemon.spec.ts"
+how = "browser"
+project = "smoke"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
 file = "packages/app/test/smoke/revision-workflow.spec.ts"
 how = "browser"
 project = "revision-workflow"

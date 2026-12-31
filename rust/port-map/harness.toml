@@ -99,7 +99,7 @@ rust = ["rust/crates/orrery-peers/tests/peers/injection.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-agent/agent.ts"
 state = "ported"
-blob = "af99b16f7e62b1a49ebcfc12fb34e144b7e5b587"
+blob = "e39cb0c4afd94ef2c81c6d3c92d3bd76db7b1bdc"
 rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs", "rust/crates/orrery-testkit/src/scripted_agent/calls.rs", "rust/crates/orrery-testkit/src/scripted_agent/rpc.rs"]
 note = "Played inside the test over ScriptedHost; the state file's lock is a directory of its own."
 
@@ -112,7 +112,7 @@ rust = ["rust/crates/orrery-testkit/src/scripted_agent/mod.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-agent/playbook.ts"
 state = "ported"
-blob = "b5fadf843d2faa7299451c91f178cf12aa3e75f7"
+blob = "89fe2ff32d2a50fa7627817570bf88415309c2b3"
 rust = ["rust/crates/orrery-testkit/src/scripted_agent/playbook.rs"]
 
 [[source]]

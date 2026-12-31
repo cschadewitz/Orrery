@@ -62,6 +62,7 @@ pub mod plan_control;
 pub mod read_projections;
 pub mod recovery;
 pub mod remote_access;
+pub mod remote_files;
 pub mod remotes;
 pub mod request_submission;
 pub mod revision_input;
@@ -854,6 +855,7 @@ pub use remote_access::{
     DEFAULT_SERVER_COMMAND, LEGACY_SERVER_COMMAND, RENAMED_SERVER_COMMAND, TAILNET_BINDING_SCHEMA,
     TAILSCALE_LOGIN_ORIGINS, TailnetBinding,
 };
+pub use remote_files::REMOTE_FILES_FLAG;
 pub use remotes::{
     LINK_PROOF_CONTEXT, LINK_PROOF_CREDENTIAL_HEADER, LINK_PROOF_CREDENTIAL_ID_SCHEMA, LINK_PROOF_NONCE_HEADER,
     LINK_PROOF_PATH, LINK_PROOF_RESULT_SCHEMA, LINK_PROOF_VALUE_SCHEMA, LinkProofCredentialId, LinkProofResult,
