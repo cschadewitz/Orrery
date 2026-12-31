@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/agents/src/acp-session.ts"
 state = "ported"
-blob = "ddc10f77cd319e386d7719483ffe57a27f27d032"
+blob = "7adc20c3423a326375739f17c617e6e02f85b170"
 rust = ["rust/crates/orrery-acp/src/acp_session.rs", "rust/crates/orrery-acp/src/acp_session/asks.rs", "rust/crates/orrery-acp/src/acp_session/files.rs", "rust/crates/orrery-acp/src/acp_session/mcp.rs", "rust/crates/orrery-acp/src/acp_session/session.rs", "rust/crates/orrery-acp/src/acp_session/start.rs", "rust/crates/orrery-acp/src/acp_session/state.rs"]
 
 [[source]]
@@ -220,7 +220,7 @@ rust = ["rust/crates/orrery-acp/tests/it/session.rs", "rust/crates/orrery-acp/te
 [[test]]
 ts = "packages/agents/test/acp-stable-boundary.test.ts"
 state = "ported"
-blob = "5bd95e99fbe0f1a49bcb17c82b6a101f1d606549"
+blob = "dc6548204c8f3192847b9f8a8362998b80659985"
 rust = ["rust/crates/orrery-acp/tests/it/stable_boundary.rs"]
 
 [[test]]

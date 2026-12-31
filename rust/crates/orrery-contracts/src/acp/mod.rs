@@ -1,4 +1,4 @@
-//! The Agent Client Protocol's shapes, as the TypeScript SDK (`@agentclientprotocol/sdk` 2.8.0)
+//! The Agent Client Protocol's shapes, as the TypeScript SDK (`@agentclientprotocol/sdk` 2.16.0)
 //! gives them to Orrery.
 //!
 //! Piece: ACP.

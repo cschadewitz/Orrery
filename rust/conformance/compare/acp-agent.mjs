@@ -218,6 +218,11 @@ const TURNS = {
       rawOutput: { ok: true, size: 9 },
     });
     await update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "t1",
+      content: [{ type: "session", sessionId: "child" }, { type: "session" }, { type: "hologram" }],
+    });
+    await update({
       sessionUpdate: "tool_call",
       toolCallId: "t2",
       title: "Run",
@@ -259,6 +264,17 @@ const TURNS = {
     await update({ sessionUpdate: "usage_update", used: "many", size: null });
     await update({ sessionUpdate: "notice", title: "Model changed", description: "Large was full" });
     await update({ sessionUpdate: "vendor_thing", anything: [1, 2] });
+    // What only a client that said so should be sent, well and badly formed.
+    for (const said of [
+      { sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p", content: "plan" } },
+      { sessionUpdate: "plan_removed", planId: "p" },
+      { sessionUpdate: "subagent_update", sessionId: "child", state: { state: "idle" } },
+      { sessionUpdate: "session_message", messageId: "m", content: [{ type: "text", text: "hidden" }] },
+      { sessionUpdate: "session_message_chunk", messageId: "m", content: { type: "text", text: "hidden" } },
+    ]) {
+      await update(said);
+      await update({ sessionUpdate: said.sessionUpdate });
+    }
     await update({ sessionUpdate: "agent_message_chunk" });
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text" } });
     await update({});

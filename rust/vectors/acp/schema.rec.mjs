@@ -30,6 +30,7 @@ const toolCall = {
     { type: "content", content: blocks[0] },
     { type: "diff", path: "/a", oldText: null, newText: "b", ...meta },
     { type: "terminal", terminalId: "t1" },
+    { type: "session", sessionId: "s2", ...meta },
   ],
   locations: [
     { path: "/a", line: 3 },
@@ -60,6 +61,7 @@ const configOptions = [
     options: [{ group: "g", name: "G", options: [{ value: "x", name: "X" }] }],
   },
   { id: "fast", name: "Fast", type: "boolean", currentValue: true, category: "own", ...meta },
+  { id: "speed", name: "Speed", type: "boolean", currentValue: false, category: "speed" },
 ];
 const updates = [
   { sessionUpdate: "user_message_chunk", content: blocks[1], messageId: "m1" },
@@ -91,6 +93,26 @@ const updates = [
   { sessionUpdate: "compaction_update", compactionId: "c", status: "completed", summary: [blocks[0]], error: null },
   { sessionUpdate: "compaction_summary_chunk", compactionId: "c", content: blocks[5] },
 ];
+const unadvertised = [
+  { sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p", content: "plan", path: "/a.md" } },
+  {
+    sessionUpdate: "plan_update",
+    plan: { type: "items", planId: "p", entries: [{ content: "a", priority: "high", status: "pending" }] },
+  },
+  { sessionUpdate: "plan_removed", planId: "p", ...meta },
+  {
+    sessionUpdate: "subagent_update",
+    sessionId: "child",
+    title: "Child",
+    capabilities: { cancel: {} },
+    state: { state: "idle", stopReason: "end_turn" },
+    cwd: "/a",
+    additionalDirectories: ["/b"],
+  },
+  { sessionUpdate: "session_message", messageId: "m", senderSessionId: "s", content: [blocks[0]] },
+  { sessionUpdate: "session_message_chunk", messageId: "m", content: blocks[0] },
+];
+const UNADVERTISED = new Set(unadvertised.map((update) => update.sessionUpdate));
 const form = {
   type: "object",
   title: "Q",
@@ -130,7 +152,7 @@ const bases = {
   ],
   read: [{ sessionId: "s", path: "/a", line: 1, limit: null, ...meta }],
   write: [{ sessionId: "s", path: "/a", content: "x", ...meta }],
-  notification: updates.map((update) => ({ sessionId: "s", update, ...meta })),
+  notification: [...updates, ...unadvertised].map((update) => ({ sessionId: "s", update, ...meta })),
   elicitation: [
     { mode: "form", sessionId: "s", toolCallId: "t", message: "Which?", requestedSchema: form, ...meta },
     { mode: "form", requestId: 4, message: "Which?", requestedSchema: { properties: {} } },
@@ -182,7 +204,10 @@ function change(value, random) {
 const group = (schema, of, changes) => ({
   run: (input) => {
     const read = schema.safeParse(input);
-    return read.success ? { read: read.data } : { wrong: read.error.format() };
+    if (!read.success) return { wrong: read.error.format() };
+    // Orrery's session drops these (UNADVERTISED_UPDATES in acp-session.ts).
+    if (UNADVERTISED.has(read.data.update?.sessionUpdate)) return { unadvertised: read.data.update.sessionUpdate };
+    return { read: read.data };
   },
   *cases({ random }) {
     for (const input of of) yield { input };
@@ -199,6 +224,6 @@ export default {
   permission: group(schemas.zRequestPermissionRequest, bases.permission, 120),
   read: group(schemas.zReadTextFileRequest, bases.read, 60),
   write: group(schemas.zWriteTextFileRequest, bases.write, 30),
-  notification: group(schemas.zSessionNotification, bases.notification, 320),
+  notification: group(schemas.zSessionNotification, bases.notification, 440),
   elicitation: group(schemas.zCreateElicitationRequest, bases.elicitation, 240),
 };
