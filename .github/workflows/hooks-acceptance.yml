@@ -66,6 +66,9 @@ on:
       - packages/cli/src/commands/index.ts
       - packages/testing/src/two-daemons.ts
       - "packages/*/test/hook*"
+      # Run by the reach job below; their names do not start with `hook`.
+      - packages/daemon/test/workflow-view-hooks-1947.test.ts
+      - packages/protocol/test/server-workflows-hooks-1947.test.ts
       - tools/hooks-acceptance/**
       - pnpm-lock.yaml
       - .github/workflows/hooks-acceptance.yml

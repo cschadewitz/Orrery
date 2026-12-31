@@ -19,16 +19,18 @@ on:
     # claude/mobile-** lets stacked mobile PRs (each based on the previous claude/mobile-*
     # branch) run before their base reaches feature/**.
     branches: [main, "feature/**", "claude/mobile-**"]
+    # Not packages/design/**: the app takes the design tokens only through the committed
+    # apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift, and `pnpm run design:check` (the CI
+    # check) fails when that file is behind packages/design. A token change that reaches the app
+    # therefore changes apps/ios/** and starts this workflow.
     paths:
       - apps/ios/**
-      - packages/design/**
       - packages/protocol/fixtures/mobile-v1/**
       - .github/workflows/ios-app.yml
   push:
     branches: [main, "feature/**"]
     paths:
       - apps/ios/**
-      - packages/design/**
       - packages/protocol/fixtures/mobile-v1/**
       - .github/workflows/ios-app.yml
   workflow_dispatch:

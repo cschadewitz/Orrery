@@ -66,6 +66,7 @@ on:
       - packages/protocol/src/**
       - packages/agents/src/**
       - packages/agents/test/secrets-ssh-native-336.test.ts
+      - packages/agents/test/ssh-file-bytes-native-2535.test.ts
       - packages/agents/src/capability-use.ts
       - packages/engine/src/capabilities.ts
       - packages/engine/test/capabilities-ssh-native-337.test.ts
