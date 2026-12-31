@@ -55,8 +55,14 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/http.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/index.ts"
 state = "ported"
-blob = "041ddd306e87c2a22970a118eeac2f6c3622da85"
+blob = "dc075a2ed9d1836f5537f47ada0be8f4470995ce"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/mod.rs"]
+
+[[source]]
+ts = "packages/agents/src/hook-runner/mcp.ts"
+state = "ported"
+blob = "70eb426b23834e38260bbfb26e6e5c45fb216324"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/mcp.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/outcome.ts"
@@ -110,13 +116,19 @@ rust = ["rust/crates/orrery-daemon/src/hook_daemon_records.rs"]
 [[source]]
 ts = "packages/cli/src/hook-dispatch-serve.ts"
 state = "ported"
-blob = "42b9187b899730dcfba7a20bb6919f1a876db826"
+blob = "45737fafba28016ce9a6e8167cd5629c31874904"
 rust = ["rust/crates/orrery-daemon/src/hook_dispatch_serve.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/admitted_generations.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/contexts.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/session_roots.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/test_source.rs"]
+
+[[source]]
+ts = "packages/cli/src/hook-mcp-serve.ts"
+state = "ported"
+blob = "b194121f55be4915cd665f731f53f9435625e55d"
+rust = ["rust/crates/orrery-daemon/src/hook_mcp_serve.rs"]
 
 [[source]]
 ts = "packages/cli/src/hook-trust-serve.ts"
 state = "ported"
-blob = "2bdaae0a702b063d8c45b6648bfce87fef330811"
+blob = "9ff1d4da536175d7193c99a1ab18b9d9dd4e7fe3"
 rust = ["rust/crates/orrery-daemon/src/hook_trust_serve.rs"]
 
 [[source]]
@@ -277,8 +289,9 @@ rust = ["rust/crates/orrery-model/src/hooks/strictest.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/tool-effect.ts"
-state = "todo"
+state = "ported"
 blob = "9f8a21f7d95710906ea87eea3f47353907045218"
+rust = ["rust/crates/orrery-model/src/generated/hooks_tool_effect.rs", "rust/crates/orrery-model/src/refinements/hooks.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/tool-handlers.ts"
@@ -289,7 +302,7 @@ rust = ["rust/crates/orrery-model/src/hooks/tool_handlers.rs", "rust/crates/orre
 [[source]]
 ts = "packages/core/src/hooks/trust-hash.ts"
 state = "ported"
-blob = "854e3a6f8b693e5527ef40c369c17478f9c9173d"
+blob = "fc45eed2fcd7aedaf6d8f40064f9cbce850ae1f0"
 rust = ["rust/crates/orrery-core/src/hooks/trust_hash.rs", "rust/crates/orrery-model/src/generated/hooks_trust_hash.rs"]
 
 [[source]]
@@ -343,7 +356,7 @@ rust = ["rust/crates/orrery-hooks/src/hooks/direct_run.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/dispatcher.ts"
 state = "ported"
-blob = "f761beaae3dcc234f9ef88b6f1d3e51c99596b48"
+blob = "af765558a871eb9529f4247852328e8277ed3cc1"
 rust = ["rust/crates/orrery-hooks/src/hooks/dispatcher.rs"]
 
 [[source]]
@@ -379,7 +392,7 @@ rust = ["rust/crates/orrery-hooks/src/hooks/gate_hooks.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/http.ts"
 state = "ported"
-blob = "6ac45344d797cb88e033926a8288d246d224d937"
+blob = "3a6c8d272c9d8d4e4878fe8f804e245392fe97ab"
 rust = ["rust/crates/orrery-hooks/src/hooks/http.rs"]
 
 [[source]]
@@ -421,7 +434,7 @@ rust = ["rust/crates/orrery-hooks/src/hooks/tool_gate.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/tools.ts"
 state = "ported"
-blob = "9e4fa265bdac59ba6e930a75679fb9a202651f94"
+blob = "021c82f58424bf120564f38dad13cc922273b634"
 rust = ["rust/crates/orrery-hooks/src/hooks/tools.rs"]
 
 [[source]]
@@ -575,6 +588,12 @@ blob = "cc5596a629a91f6d650990887104486aee0e5eaa"
 rust = ["rust/crates/orrery-hooks/tests/hook_http.rs"]
 
 [[test]]
+ts = "packages/agents/test/hook-runner-mcp-1943.test.ts"
+state = "ported"
+blob = "9aa5bc87cd1586c8ef954b19f0ce7d8ec1e97225"
+rust = ["rust/crates/orrery-hooks/tests/hook_mcp.rs"]
+
+[[test]]
 ts = "packages/agents/test/hook-runner-outcome-1935.test.ts"
 state = "ported"
 blob = "018c3691ac6fc4873321ebcf49a63db9bd19d0bc"
@@ -637,7 +656,7 @@ rust = ["rust/crates/orrery-core/tests/hooks/program_location.rs", "rust/crates/
 [[test]]
 ts = "packages/core/test/hooks-tool-handlers-1943.test.ts"
 state = "ported"
-blob = "32c10f9e7edef8768cd7c9023261e43f56a5bfa8"
+blob = "d1b2ed79868d99d3e3471a10355b264f55e3649b"
 rust = ["rust/crates/orrery-core/tests/hooks/tool_handlers.rs"]
 
 [[test]]
@@ -647,10 +666,16 @@ blob = "fcc8723014a9ec9bc8b981425fd29ee1c982ed99"
 rust = ["rust/crates/orrery-core/tests/hooks/trust_hash.rs"]
 
 [[test]]
+ts = "packages/daemon/test/hook-credential-1943.test.ts"
+state = "ported"
+blob = "0c36f73aa32e6868334daa413578c9d17e93017e"
+rust = ["rust/crates/orrery-auth/tests/it/hook_credential.rs"]
+
+[[test]]
 ts = "packages/daemon/test/hook-operator-1943.test.ts"
-state = "not-needed"
-blob = "b01f2d7faeab1e71b636cab841a8ee2af142f296"
-note = "tests hook-operator.ts, which the daemon never reaches (unreached.txt)"
+state = "ported"
+blob = "0187168192f0f282414d9f347af8037e6a1ecb05"
+rust = ["rust/crates/orrery-server/tests/it/hook_operator.rs"]
 
 [[test]]
 ts = "packages/daemon/test/hook-trust-1934.test.ts"

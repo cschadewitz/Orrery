@@ -23,14 +23,14 @@
 //!   `completion-unverified` (a cgroup leaf), and their gates take their failure decision.
 //! - **Secrets**: the daemon owner's `secret.use`, audited (`ServeHookDispatchOptions::authorize`).
 //!
+//! - **`mcp` and `orrery` hooks** (#1943), each call made with one current credential of the principal
+//!   that trusted the hook: `mcp` through `ServeHookMcp`, its observe deliveries through their own
+//!   outbox (`<store>/hook-mcp-effects/`); `orrery` through the executor the daemon hands back over its
+//!   guarded method table (`operator`). Until it does, and without token authentication, an `orrery`
+//!   hook calls nothing and fails (`forbidden`).
+//!
 //! Not wired, and why:
 //!
-//! - `mcp` hooks: there is no production MCP transport for a hook and no daemon grant check for one
-//!   yet (`HookMcpSettings`), so none is given: deliveries are `skipped: handler-unavailable` and the
-//!   gates count such a hook as failed (closed).
-//! - `orrery` hooks: their executor needs the daemon's guarded method table and a rule for which of
-//!   the trusting principal's credentials a call binds to; neither is handed out of the daemon yet,
-//!   so `orrery` hooks are unavailable likewise.
 //! - `hook.ran` for observe deliveries is not appended to the run's log (the run is usually over by
 //!   then, and its log has one writer): the journal holds every delivery and `hooks.deliveries.list`
 //!   reads it. The tool gates do append `hook.ran`, durably, before their answer is applied.
@@ -50,10 +50,11 @@ mod secret_use;
 mod session_roots;
 mod test_source;
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use orrery_auth::hook_credential::HookServerUseAuthority;
 use orrery_base::{
     AbortController, Json, LocalBoxFuture, Logger, Promise, Result, json, node_path as path, system_clock,
 };
@@ -62,32 +63,35 @@ use orrery_core::features::feature_enabled;
 use orrery_core::hooks::{HOOKS_FLAG, PathFlavour, hook_command_variables, run_hooks};
 use orrery_engine::orchestrator::ToolHookSessionScope;
 use orrery_hooks::hook_runner::{
-    AuthorizeHookSecretUse, HookContainmentChoice, HookProcessSlots, HookRunnerOptions, HookSecrets, hook_containment,
-    run_hook_command,
+    AuthorizeHookSecretUse, HookContainmentChoice, HookHttpSent, HookMcpClient, HookProcessSlots, HookRunnerOptions,
+    HookSecrets, hook_containment, run_hook_command,
 };
 use orrery_hooks::hooks::{
     HOOK_ADMISSION_GATES, HOOK_COMPLETION_GATES, HookBacklogAttention, HookCommandRunner, HookCompletionGates,
     HookDispatchProblem, HookDispatcher, HookDispatcherOptions, HookEnvelopeDaemon, HookEnvelopeRedaction,
     HookEnvelopeRun, HookEnvelopeScope, HookEnvelopeStep, HookGateFailure, HookGates, HookGatesOptions,
-    HookHttpEffects, HookHttpSettings, HookSetup, HookToolGate, HookToolGateOptions,
+    HookHttpEffects, HookHttpSettings, HookMcpEffects, HookOrreryAnswer, HookOrrerySettings, HookSetup,
+    HookToolFailure, HookToolGate, HookToolGateOptions,
 };
 use orrery_hooks::lifecycle::{
     LifecycleBus, LifecycleGateRunner, LifecycleSubscription, RawLifecycleEvent, chain_gate_runners,
 };
 use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
 use orrery_protocol::{HelloResultIdentity, PROTOCOL_VERSION, format_protocol_version};
+use orrery_server::OnHookOperator;
 use orrery_store::{
-    EffectOutbox, HOOK_EFFECT_OUTBOX_DIR, HookJournal, HookTrustStore, JsonlDurableInbox, JsonlDurableInboxOptions,
-    hook_http_effect_record_schema,
+    EffectOutbox, HOOK_EFFECT_OUTBOX_DIR, HOOK_MCP_EFFECT_OUTBOX_DIR, HookJournal, HookTrustStore, JsonlDurableInbox,
+    JsonlDurableInboxOptions, hook_http_effect_record_schema, hook_mcp_effect_record_schema,
 };
 use orrery_sys::crypto;
 
 use self::contexts::{HookContexts, allowed_urls, envelope_scope, local_host_id};
 use crate::bootstrap::App;
+use crate::hook_mcp_serve::{ServeHookMcp, ServeHookMcpOptions};
 use crate::hook_trust_serve::DaemonHookTrust;
 
 pub use self::admitted_generations::{AdmittedGenerations, Remembered};
-pub use self::secret_use::owner_secret_use;
+pub use self::secret_use::{hook_server_use, owner_secret_use};
 pub use self::session_roots::{SessionRoots, union_writable_roots};
 pub use self::test_source::{HookTestRuns, hook_test_source};
 
@@ -104,6 +108,9 @@ pub struct ServeHookDispatchOptions {
     /// Decides and audits, on the daemon owner's secret grants, each use a hook makes of a secret.
     /// Without it no hook is given one.
     pub authorize: Option<AuthorizeHookSecretUse>,
+    /// Decides and audits, on the credentials of the principal that trusted the hook, each use an `mcp`
+    /// hook makes of a catalog server. Without it no such hook is available.
+    pub servers: Option<HookServerUseAuthority>,
     /// This host's containment route; probed once by default.
     pub containment: Option<HookContainmentChoice>,
 }
@@ -122,6 +129,7 @@ impl ServeHookDispatchOptions {
                 protocol: format_protocol_version(&PROTOCOL_VERSION),
             },
             authorize: None,
+            servers: None,
             containment: None,
         }
     }
@@ -136,6 +144,8 @@ pub struct ServeHookDispatch {
     pub test: HooksTestSource,
     bus: LifecycleBus,
     dispatcher: HookDispatcher,
+    mcp: Option<ServeHookMcp>,
+    executor: Rc<OnceCell<HookOrrerySettings>>,
     stopping: AbortController,
     started: RefCell<Option<Promise<()>>>,
     subscription: RefCell<Option<LifecycleSubscription>>,
@@ -164,6 +174,9 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
     let limits = config.hooks.as_ref().and_then(|hooks| hooks.limits.as_ref());
     let max_concurrent = limits.and_then(|limits| limits.max_concurrent);
     let slots = HookProcessSlots::new(max_concurrent.unwrap_or(MAX_CONCURRENT_DEFAULT))?;
+    let version = options.daemon.orrery_version.clone();
+    let mcp = (options.servers).map(|authority| servers(&contexts, authority, &slots, &logger, version));
+    let executor: Rc<OnceCell<HookOrrerySettings>> = Rc::default();
     let setup = HookSetup {
         // The owner's secrets only, decided and audited at each use; read on the daemon's own host.
         secrets: options.authorize.map(|authorize| HookSecrets {
@@ -174,6 +187,8 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
         }),
         runner: Some(runner(containment.clone())),
         http: Some(HookHttpSettings::default()),
+        mcp: mcp.as_ref().map(ServeHookMcp::settings),
+        orrery: Some(late(&executor)),
         ..HookSetup::new(
             options.trust,
             options.daemon,
@@ -202,7 +217,12 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
     let route = containment.clone();
     let source = HooksTestSource {
         workspace_root: Some(setup.workspace_root.clone()),
-        setup: setup.clone(),
+        // A tool hook is tested by its deliveries alone.
+        setup: HookSetup {
+            mcp: None,
+            orrery: None,
+            ..setup
+        },
         roots: None,
         recorded: None,
         containment: Some(Rc::new(move || route.clone())),
@@ -222,6 +242,8 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
         test: hook_test_source(source, contexts.clone()),
         bus,
         dispatcher,
+        mcp,
+        executor,
         stopping,
         started: RefCell::default(),
         subscription: RefCell::default(),
@@ -229,6 +251,12 @@ pub async fn serve_hook_dispatch(app: &App, options: ServeHookDispatchOptions) -
 }
 
 impl ServeHookDispatch {
+    /// Take the daemon's executor for `orrery` hooks, once the daemon has built its guarded table.
+    pub fn operator(&self) -> OnHookOperator {
+        let executor = self.executor.clone();
+        Box::new(move |given| _ = executor.set(given))
+    }
+
     /// Recover the journal, then take live events. Resolves once recovery is done.
     pub fn start(&self) -> Result<Promise<()>> {
         if let Some(started) = &*self.started.borrow() {
@@ -258,6 +286,51 @@ impl ServeHookDispatch {
             subscription.close();
         }
         self.dispatcher.close().await;
+        if let Some(mcp) = &self.mcp {
+            mcp.settled().await;
+        }
+    }
+}
+
+/// The catalog servers that `mcp` hooks call.
+fn servers(
+    contexts: &Rc<HookContexts>,
+    authority: HookServerUseAuthority,
+    slots: &HookProcessSlots,
+    logger: &Rc<dyn Logger>,
+    version: String,
+) -> ServeHookMcp {
+    let (current, opened, writable) = (contexts.clone(), contexts.clone(), contexts.clone());
+    ServeHookMcp::new(ServeHookMcpOptions {
+        generation: Rc::new(move || current.current()),
+        session_directories: Rc::new(move || opened.sessions.directories()),
+        writable_roots: Rc::new(move |active, run_id| {
+            let contexts = writable.clone();
+            Box::pin(async move { contexts.server_roots(active, run_id.as_deref()).await })
+        }),
+        authority,
+        slots: slots.clone(),
+        logger: logger.clone(),
+        client_info: HookMcpClient {
+            name: "orrery".to_owned(),
+            version,
+        },
+    })
+}
+
+/// The daemon's executor, once there is one: until then an `orrery` hook calls nothing.
+fn late(executor: &Rc<OnceCell<HookOrrerySettings>>) -> HookOrrerySettings {
+    let executor = executor.clone();
+    HookOrrerySettings {
+        execute: Rc::new(move |call| match executor.get() {
+            Some(given) => (given.execute)(call),
+            None => Box::pin(async {
+                Ok(HookOrreryAnswer::Refused {
+                    code: HookToolFailure::Forbidden,
+                    sent: HookHttpSent::No,
+                })
+            }),
+        }),
     }
 }
 
@@ -362,21 +435,25 @@ fn dispatcher(
     journal: Rc<dyn HookJournal>,
     logger: &Rc<dyn Logger>,
 ) -> Result<HookDispatcher> {
+    let clock = system_clock();
+    let now: Rc<dyn Fn() -> String> = Rc::new(move || clock.iso_now());
     let inbox = JsonlDurableInbox::new(
         path::resolve(&[store_dir, HOOK_EFFECT_OUTBOX_DIR]),
         hook_http_effect_record_schema,
         JsonlDurableInboxOptions::default(),
     );
-    let clock = system_clock();
-    let effects = HookHttpEffects::new(
-        EffectOutbox::new(Rc::new(inbox)),
-        Rc::new(move || clock.iso_now()),
-        None,
+    let effects = HookHttpEffects::new(EffectOutbox::new(Rc::new(inbox)), now.clone(), None);
+    let inbox = JsonlDurableInbox::new(
+        path::resolve(&[store_dir, HOOK_MCP_EFFECT_OUTBOX_DIR]),
+        hook_mcp_effect_record_schema,
+        JsonlDurableInboxOptions::default(),
     );
+    let mcp_effects = HookMcpEffects::new(EffectOutbox::new(Rc::new(inbox)), now, None);
     let bus = bus.clone();
     let (backlogged, failed) = (logger.clone(), logger.clone());
     HookDispatcher::new(HookDispatcherOptions {
         http_effects: Some(effects),
+        mcp_effects: Some(mcp_effects),
         attention: Some(Rc::new(move |item: HookBacklogAttention| {
             backlogged.warn("hook deliveries are backlogged", json!({ "hookRef": item.hook_ref }));
         })),

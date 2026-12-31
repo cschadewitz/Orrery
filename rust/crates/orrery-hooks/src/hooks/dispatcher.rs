@@ -1110,6 +1110,8 @@ impl Inner {
                 tool: tool.clone(),
                 input: built.input,
                 principal_id: launch.principal_id,
+                server_definition: launch.server_definition,
+                run_id: entry.event.run_id.clone(),
                 timeout_seconds,
             };
             let result = run_hook_mcp(request, settings, options).await;

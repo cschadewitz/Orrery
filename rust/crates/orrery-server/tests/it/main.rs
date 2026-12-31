@@ -24,6 +24,7 @@ mod files;
 mod five_agents;
 mod guard;
 mod harness;
+mod hook_operator;
 mod host_readings;
 mod host_resources_mount;
 // The store of trusted hooks opens on Unix alone.

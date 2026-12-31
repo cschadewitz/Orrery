@@ -72,8 +72,9 @@ rust = ["rust/crates/orrery-reads/src/files/protected_bytes.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-operator.ts"
-state = "todo"
-blob = "dd7c382ff4c4e222e34dcd2e069f32332a726e9f"
+state = "ported"
+blob = "e7954a69afb89ab520bcd701650c815c6d426b54"
+rust = ["rust/crates/orrery-server/src/hook_operator.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-workstreams.ts"

@@ -109,7 +109,7 @@ rust = ["rust/crates/orrery-store/src/hook_pinned_program.rs"]
 [[source]]
 ts = "packages/store/src/hook-trust-store.ts"
 state = "ported"
-blob = "8620c8b999c1d7bebf005eba8f50cc1a622a9f45"
+blob = "80430b356dccb066e4002e8641e40e21b7267805"
 rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 
 [[source]]
@@ -524,7 +524,7 @@ note = "crates/orrery-store/tests/store/hook_journal.rs; the SQLite variant is t
 [[test]]
 ts = "packages/store/test/hook-trust-store-1934.test.ts"
 state = "covered"
-blob = "8d216dbf22462185f6ebf7d5af47e523ea44b415"
+blob = "d04392c2784934b0b89242ad05cf4a8379e51578"
 note = "crates/orrery-store/tests/store/hook_trust_store.rs"
 
 [[test]]

@@ -1012,6 +1012,12 @@ blob = "21c9f5a234e979c7782649dc75b6c76f527385dd"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
+ts = "packages/cli/test/hooks-mcp-stale-1943.test.ts"
+state = "ported"
+blob = "a25b55492dd53105cd1b55eb47f8ceb1ed96415b"
+rust = ["rust/crates/orrery-daemon/tests/hooks/mcp_serve.rs"]
+
+[[test]]
 ts = "packages/cli/test/hooks-serve-1950.test.ts"
 state = "ported"
 blob = "2a7d97b7ce92bcbf59ff3a309a80a7c9eac90566"
@@ -1029,6 +1035,12 @@ ts = "packages/cli/test/hooks-serve-test-roots-1944.test.ts"
 state = "ported"
 blob = "b5a0df06608110378f7b696d4d5679df97ace168"
 rust = ["rust/crates/orrery-daemon/tests/hooks/test_roots.rs"]
+
+[[test]]
+ts = "packages/cli/test/hooks-serve-tools-1943.test.ts"
+state = "covered"
+blob = "aa62b8d57ad7f987e30a1cfb2d392a72bbd3dd05"
+note = "Runs whole against the Rust daemon (rust/conformance/ledger.toml); its cases are also in rust/conformance/compare/scenarios/hook-tool-handlers.mjs"
 
 [[test]]
 ts = "packages/cli/test/hooks-tool-pre-ssh-1947.test.ts"

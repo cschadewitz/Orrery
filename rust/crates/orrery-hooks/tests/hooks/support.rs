@@ -200,6 +200,7 @@ impl HookTrustReader for Trust {
             program: command.then(|| self.program.clone()),
             program_digest: command.then(|| self.digest.clone()),
             interpreter: None,
+            server_definition: None,
         }))
     }
 
@@ -246,6 +247,7 @@ impl HookTrustReader for ProgramForAll {
             program: Some("/pinned/program".to_owned()),
             program_digest: Some(sha("p")),
             interpreter: None,
+            server_definition: None,
         }))
     }
 

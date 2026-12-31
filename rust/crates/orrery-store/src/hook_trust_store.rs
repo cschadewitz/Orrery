@@ -37,6 +37,9 @@
 //! points now, and checks the pinned copy. Only then does it hand out the pinned copy's path,
 //! which is the only file that runs: changing the original after the check changes nothing.
 //!
+//! **An `mcp` hook's server** (#1943) is what runs for it, so its definition in the catalog is part of
+//! both digests: a hook whose server is changed is `definition-changed` until it is trusted again.
+//!
 //! **The outbound boundary** (`current_sync`, #1942): a synchronous read of one reference's record,
 //! by the same reader rule, that an `http` send compares with the record its `check` saw as the
 //! last thing before the request is made, with no await in between. A revocation, or a re-trust
@@ -121,6 +124,8 @@ pub struct TrustedHook {
     pub program_digest: Option<String>,
     /// The interpreter or shell to run it with, by absolute path; absent when it runs directly.
     pub interpreter: Option<String>,
+    /// The digest of the `mcp` hook's server that the trust covers: the only one it may start.
+    pub server_definition: Option<String>,
 }
 
 impl HookTrustCheck {
@@ -155,7 +160,8 @@ pub struct HookTrustSubjectInput<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookTrustReview {
     pub r#ref: String,
-    /// [`hook_definition_digest`]: the hook's scope, source and whole definition as written.
+    /// [`hook_definition_digest`]: the hook's scope, source and whole definition as written, and its
+    /// `mcp` server's.
     pub definition_digest: String,
     /// The program's real path.
     pub program_path: Option<String>,
@@ -177,20 +183,31 @@ pub struct HookTrustInput<'a> {
 }
 
 /// The SHA-256 of the canonical JSON of a hook's scope, source and whole definition as written:
-/// what a reviewer names to say which definition they looked at.
-pub fn hook_definition_digest(hook: &DeclaredHook) -> String {
-    hook_digest(canonical_hook_json(&json!({
+/// what a reviewer names to say which definition they looked at. For an `mcp` hook it covers the
+/// digest of its server's definition too.
+pub fn hook_definition_digest(hook: &DeclaredHook, server_definition: Option<&str>) -> String {
+    let mut document = json!({
         "version": 1,
         "scope": hook.origin.scope(),
         "sourceId": hook_source_id(&hook.origin),
         "definition": js::to_value(&hook.definition),
-    })))
+    });
+    if let Some(definition) = server_definition {
+        document["serverDefinition"] = definition.into();
+    }
+    hook_digest(canonical_hook_json(&document))
 }
+
+/// The digest of a catalog server's definition as it is now (`mcp_server_definition_digest`), `None`
+/// when there is no such server.
+pub type ServerDefinitionNow = Rc<dyn Fn(&str) -> Option<String>>;
 
 #[derive(Clone, Default)]
 pub struct HookTrustStoreOptions {
     /// Required on Windows: the packaged first-run boundary (`windows_private_copy` in the daemon).
     pub privacy: Option<Rc<dyn PrivateCopyBackend>>,
+    /// Without it no `mcp` hook is trusted.
+    pub server_definition: Option<ServerDefinitionNow>,
     /// The platform whose rules apply; tests only.
     pub platform: Option<&'static str>,
     pub clock: Option<Rc<dyn Clock>>,
@@ -294,10 +311,11 @@ impl Part {
     }
 }
 
-/// Where a hook's program and interpreter really are, and the program's bytes.
+/// Where a hook's program and interpreter really are, the program's bytes, and its server's digest.
 struct Located {
     review: HookTrustReview,
     program: Option<HookProgramBytes>,
+    server_definition: Option<String>,
 }
 
 #[derive(Clone)]
@@ -309,6 +327,7 @@ pub struct HookTrustStore {
     clock: Rc<dyn Clock>,
     env: Option<Vec<(String, String)>>,
     real_path_of: Rc<dyn RealPathOf>,
+    server_definition: Option<ServerDefinitionNow>,
 }
 
 impl HookTrustStore {
@@ -330,7 +349,15 @@ impl HookTrustStore {
             clock: options.clock.unwrap_or_else(system_clock),
             env: options.env,
             real_path_of: options.real_path_of.unwrap_or_else(|| Rc::new(NativeRealPath)),
+            server_definition: options.server_definition,
         })
+    }
+
+    /// The digest of the server `hook` calls as defined now: `None` for a hook that is no `mcp` one, and
+    /// for a server that is not in the catalog.
+    fn server_definition(&self, hook: &DeclaredHook) -> Option<String> {
+        let server = &hook.definition.mcp.as_ref()?.server;
+        self.server_definition.as_ref()?(server)
     }
 
     /// `<store>/hooks`.
@@ -356,13 +383,15 @@ impl HookTrustStore {
         let Some(record) = state.records.swap_remove(&hook.r#ref) else {
             return untrusted(HookUntrustedReason::Untrusted);
         };
+        let server_definition = self.server_definition(hook);
         let subject = HookTrustSubject {
             origin: &hook.origin,
             definition: &hook.definition,
             program_digest: record.program_digest.as_deref(),
             interpreter_path: record.interpreter_path.as_deref(),
+            server_definition: server_definition.as_deref(),
         };
-        // An error: a command hook trusted as an `http` one, or the reverse.
+        // An error: a command hook trusted as an `http` one, or the reverse; or an `mcp` hook without its server.
         let hash = match hook_trust_hash(subject) {
             Ok(hash) if hash == record.trust_hash => hash,
             _ => return untrusted(HookUntrustedReason::DefinitionChanged),
@@ -373,6 +402,7 @@ impl HookTrustStore {
             program: None,
             program_digest: None,
             interpreter: None,
+            server_definition,
         };
         let Some(command) = &hook.definition.command else {
             return Ok(HookTrustCheck::Trusted(trusted));
@@ -443,7 +473,11 @@ impl HookTrustStore {
     /// program or interpreter that cannot be found or lies inside one of the subject's roots.
     pub async fn trust(&self, input: HookTrustInput<'_>) -> Result<HookTrustRecord> {
         let hook = input.subject.hook;
-        let Located { review, program } = self.locate(input.subject).await?;
+        let Located {
+            review,
+            program,
+            server_definition,
+        } = self.locate(input.subject).await?;
         let reviewed = input.reviewed;
         // The program's path is shown, not compared: its bytes (pinned below) are what run.
         let compared = [
@@ -472,6 +506,7 @@ impl HookTrustStore {
             definition: &hook.definition,
             program_digest: program.as_ref().map(|program| program.digest.as_str()),
             interpreter_path: review.interpreter_path.as_deref(),
+            server_definition: server_definition.as_deref(),
         })?;
         let record = HookTrustRecord {
             program_digest: review.program_digest,
@@ -493,17 +528,28 @@ impl HookTrustStore {
         Ok(record)
     }
 
-    /// Where `input.hook`'s program and interpreter really are, and the program's bytes.
+    /// Where `input.hook`'s program and interpreter really are, the program's bytes, and its server's digest.
     async fn locate(&self, input: HookTrustSubjectInput<'_>) -> Result<Located> {
+        let server_definition = self.server_definition(input.hook);
+        if let (Some(mcp), None) = (&input.hook.definition.mcp, &server_definition) {
+            return Err(refused(format!(
+                "the hook's MCP server '{}' is not in the capability catalog",
+                mcp.server
+            )));
+        }
         let mut review = HookTrustReview {
             r#ref: input.hook.r#ref.clone(),
-            definition_digest: hook_definition_digest(input.hook),
+            definition_digest: hook_definition_digest(input.hook, server_definition.as_deref()),
             program_path: None,
             program_digest: None,
             interpreter_path: None,
         };
         let Some(command) = &input.hook.definition.command else {
-            return Ok(Located { review, program: None });
+            return Ok(Located {
+                review,
+                program: None,
+                server_definition,
+            });
         };
         let real_path_of = &*self.real_path_of;
         let program = expand_hook_word(&command.program, input.variables)?;
@@ -533,6 +579,7 @@ impl HookTrustStore {
         Ok(Located {
             review,
             program: Some(program),
+            server_definition,
         })
     }
 

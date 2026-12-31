@@ -154,10 +154,10 @@ function byDelivery(lines, logOf) {
 }
 
 /**
- * What was sent over the web for a run's hooks, one list for each attempt, mixed as its journal is. Each hook
+ * What was sent over the web or to a tool server for a run's hooks, one list for each attempt, mixed as its journal is. Each hook
  * is told of one event after the other, but does not wait for the other hooks.
  */
-const HOOK_EFFECTS = /^\.orrery\/hook-effects\/[^/]+\.jsonl$/;
+const HOOK_EFFECTS = /^\.orrery\/hook-(mcp-)?effects\/[^/]+\.jsonl$/;
 function byEffect(lines) {
   const records = lines.filter(({ key }) => key);
   const effects = new Map();

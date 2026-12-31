@@ -31,6 +31,7 @@ use orrery_reads::hook_trust_attention::{HookTrustAttention, HookTrustAttentionO
 use orrery_store::{HookJournal, HookTrustStore, HookTrustStoreOptions, open_hook_journal, open_hook_trust_store};
 
 use crate::bootstrap::App;
+use crate::hook_mcp_serve::hook_server_definition;
 use crate::store_privacy::store_privacy;
 
 /// What the daemon knows of the owner's trust in its hooks.
@@ -50,8 +51,12 @@ pub fn daemon_hook_trust(app: &App, store_dir: &str) -> Result<Option<DaemonHook
     if !feature_enabled(HOOKS_FLAG) {
         return Ok(None);
     }
+    // As the active generation defines it: a server changed since ends trust in the hooks that use it.
+    let generations = app.generations.clone();
+    let server_definition = move |server: &str| hook_server_definition(&generations.current().snapshot.config, server);
     let options = HookTrustStoreOptions {
         privacy: store_privacy(),
+        server_definition: Some(Rc::new(server_definition)),
         ..HookTrustStoreOptions::default()
     };
     let store = Rc::new(open_hook_trust_store(store_dir, options)?);

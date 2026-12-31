@@ -177,6 +177,7 @@ impl HookTrustReader for Pinned {
             program: Some(self.0.clone()),
             program_digest: Some(sha("p")),
             interpreter: None,
+            server_definition: None,
         }))
     }
 }

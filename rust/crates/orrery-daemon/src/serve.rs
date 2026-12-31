@@ -42,7 +42,9 @@ use crate::continuation_recovery::{ContinuationRecovery, explicit_recovery};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::evals::evals_source;
 use crate::hook_daemon_records::publish_daemon_lifecycle;
-use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
+use crate::hook_dispatch_serve::{
+    ServeHookDispatch, ServeHookDispatchOptions, hook_server_use, owner_secret_use, serve_hook_dispatch,
+};
 use crate::hook_trust_serve::daemon_hook_trust;
 use crate::hooks::hooks_model;
 use crate::judge::{judge_agents, judge_sessions, judge_status_source};
@@ -217,6 +219,7 @@ async fn serve_app(
         Some(trust) if !read_only => {
             let options = ServeHookDispatchOptions {
                 authorize: Some(owner_secret_use(app, auth_dir.as_ref())),
+                servers: Some(hook_server_use(auth_dir.as_ref())),
                 ..ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version())
             };
             serve_hook_dispatch(app, options).await?
@@ -316,6 +319,8 @@ async fn serve_app(
         hooks: hook_trust
             .as_ref()
             .map(|trust| hooks_model(trust, hook_dispatch.as_ref(), read_only)),
+        // An `orrery` hook's calls (#1943) go through the daemon's own guarded table, handed back here.
+        on_hook_operator: hook_dispatch.as_ref().map(ServeHookDispatch::operator),
         judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
         operator: Some(operator_sources(
             app,

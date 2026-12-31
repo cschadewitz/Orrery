@@ -308,7 +308,7 @@ pub(crate) fn owned_by(authority: &dyn RunOwnerAuthority, owner: &str) -> Vec<Pr
     principals
 }
 
-fn joined<'a>(ids: impl Iterator<Item = &'a str>) -> String {
+pub(crate) fn joined<'a>(ids: impl Iterator<Item = &'a str>) -> String {
     let mut ids: Vec<&str> = ids.collect();
     ids.sort_by(|a, b| string::compare(a, b));
     ids.dedup();

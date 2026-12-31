@@ -100,6 +100,7 @@ impl HookTrustReader for Trusted {
             program: Some(self.0.clone()),
             program_digest: Some(format!("sha256:{}", sha256_hex("p"))),
             interpreter: None,
+            server_definition: None,
         }))
     }
 }

@@ -380,6 +380,7 @@ impl HookTrustReader for TrustsInPlace {
             program: Some(self.0.clone()),
             program_digest: Some(sha(&fs::read_to_string(&self.0).unwrap())),
             interpreter: Some(node().to_owned()),
+            server_definition: None,
         }))
     }
 }

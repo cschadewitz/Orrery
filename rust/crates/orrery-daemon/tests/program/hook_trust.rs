@@ -393,6 +393,7 @@ fn a_forged_record_is_not_trusted_without_a_private_pinned_copy() {
             definition: &hook.definition,
             program_digest: Some(&digest),
             interpreter_path: Some(&shell),
+            server_definition: None,
         });
         let record = json!({
             "ref": hook.r#ref,
