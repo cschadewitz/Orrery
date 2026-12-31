@@ -1,6 +1,6 @@
 /**
  * #2491: a process ended at any step of a first start, or of taking or releasing a lock, leaves
- * nothing that keeps the next start out; and two live processes still never hold one lock, also
+ * nothing that keeps the next start out, and neither does a disk that fills up at any step (#2607); and two live processes still never hold one lock, also
  * beside a release from before this, which takes it in two steps.
  */
 import { spawn } from "node:child_process";
@@ -59,7 +59,7 @@ function child(args: string[], env: Record<string, string> = {}): Promise<Ended>
 /** What ended processes leave beside a lock is tidied, and the lock itself is free. */
 const strays = async (dir: string) => (await readdir(dir)).filter((name) => /\.lock$/.test(name));
 
-describe("a first start ended before any one of its file changes", () => {
+describe("a first start that meets trouble at any one of its file changes", () => {
   let changes: string[];
   beforeAll(async () => {
     const dir = await scratch();
@@ -69,25 +69,32 @@ describe("a first start ended before any one of its file changes", () => {
   });
 
   it.each([
-    ["before it", "0"],
-    ["with a file it wrote left empty", "1"],
+    ["ended before it", "0", ""],
+    ["ended with a file it wrote left empty", "1", ""],
+    ["with the disk full from there on, #2607", "0", "all"],
+    ["with room left for names only from there on, #2607", "0", "names"],
   ])(
     "is followed by a start that works (%s)",
-    async (_, torn) => {
+    async (_, torn, full) => {
       // Two locks of the store, the credentials' lock, the format marker and the identity.
       expect(changes.length).toBeGreaterThan(posix ? 30 : 20);
       const points = changes.flatMap((change, i) => (torn === "0" || change.startsWith("writeFile") ? [i] : []));
       expect(points.length).toBeGreaterThan(2);
       const failed: unknown[] = [];
+      let stopped = 0;
       const worker = async () => {
         for (let i = points.shift(); i !== undefined; i = points.shift()) {
           const dir = await scratch();
-          const first = await child(["start", dir], { INTERRUPT_AT: String(i + 1), INTERRUPT_TORN: torn });
+          const trouble = { INTERRUPT_AT: String(i + 1), INTERRUPT_TORN: torn, INTERRUPT_FULL: full };
+          const first = await child(["start", dir], trouble);
           const next = await Promise.race([
             child(["start", dir]),
             new Promise<string>((resolve) => setTimeout(resolve, 15_000, "still waiting").unref()),
           ]);
-          const works = first.killed && typeof next === "object" && next.code === 0;
+          // A full disk is reported, unless only removals were left to do.
+          const met = full ? first.code === 0 || first.err.includes("ENOSPC") : first.killed;
+          if (first.code !== 0) stopped++;
+          const works = met && typeof next === "object" && next.code === 0;
           if (!works) failed.push({ before: changes[i], first, next });
           const id = works && (await readFile(join(dir, ".orrery", "workspace-identity", "id"), "utf8"));
           if (works && (await workspaceIdentity(join(dir, ".orrery"))) !== String(id).trim())
@@ -96,6 +103,7 @@ describe("a first start ended before any one of its file changes", () => {
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
       expect(failed).toEqual([]);
+      expect(stopped).toBeGreaterThan(2);
     },
     120_000,
   );
