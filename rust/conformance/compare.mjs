@@ -24,7 +24,7 @@ import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { contents, demoStore, notedLate, notesLost } from "./compare/workspace.mjs";
+import { contents, demoStore, isSame, notedLate, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)
@@ -266,10 +266,11 @@ async function compared(name) {
   };
   let { differences, reordered } = judged();
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
-  // always loses it still differs then. The Rust daemon notes a decision before the next question can stop the run, so
-  // one that it notes too late is a fault. The TypeScript one loses it in up to half of its plays on a slow disk.
-  for (let tries = 0; differences.length > 0 && tries < 6; tries++) {
-    if (other !== "node" && notedLate(right) > 0) break;
+  // always loses it still differs then. The Rust daemon writes every decision whose record was begun before the run
+  // stops, so one that it notes too late is a fault, and no reason to play again. The TypeScript one loses it in up to
+  // half of its plays on a slow disk.
+  const lateInRust = () => (other === "node" ? 0 : notedLate(right));
+  for (let tries = 0; differences.length > 0 && lateInRust() === 0 && tries < 6; tries++) {
     const [ours, theirs] = [right, left].map(notesLost);
     if (ours === theirs) break;
     const which = ours < theirs ? "the first daemon" : "the second";
@@ -282,10 +283,11 @@ async function compared(name) {
     keep(name, "left", left);
     keep(name, "right", right);
   }
-  const same = differences.length === 0 && right.troubles.length === 0;
+  const same = isSame(right, differences, other !== "node");
   console.log(
     `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );
+  if (lateInRust() > 0) console.log(`  decisions that Rust noted too late: ${lateInRust()}`);
   // What neither daemon came to is the same with both, and says little.
   const ranOut = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
   const never = new Set(ranOut(right));

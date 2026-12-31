@@ -288,6 +288,13 @@ export function notedLate({ transcript }) {
 }
 
 /**
+ * Whether what `played` left is as it should be, which had `differences` from the first daemon. A decision noted too
+ * late is a fault of the `rust` daemon even where the other one lost the same: the two are equal then.
+ */
+export const isSame = (played, differences, rust) =>
+  differences.length === 0 && played.troubles.length === 0 && !(rust && notedLate(played) > 0);
+
+/**
  * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
  * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
  */

@@ -328,6 +328,8 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       - name: Every suite that starts a daemon is in the ledger
         run: node rust/conformance/run.mjs check
+      - name: The comparison knows what is not the same
+        run: node --test rust/conformance/compare/workspace.test.mjs
       - name: Generated types
         if: ${{ !cancelled() }}
         run: |

@@ -379,6 +379,15 @@ impl RunContext {
         Ok(())
     }
 
+    /// The same for the record of something that was done while the run was driven. That its authority ended since
+    /// refuses the next thing, not the evidence of this one. The lease tells whether the log is still ours.
+    fn assert_recording(&self) -> Result<()> {
+        if self.interrupted().is_some() && !self.halted.get() {
+            return Ok(());
+        }
+        self.assert_driving()
+    }
+
     /// See the field of this name: `None` for a run that is still driven, or that stopped otherwise.
     pub fn interrupted(&self) -> Option<OrreryError> {
         self.interrupted.borrow().clone()
@@ -417,8 +426,13 @@ impl RunContext {
     /// waiting.
     pub async fn owned_write<T>(&self, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
         self.assert_driving()?;
+        self.fenced_write(Self::assert_driving, write).await
+    }
+
+    /// `write` under the run's lease, unless `may` refuses it once its turn has come.
+    async fn fenced_write<T>(&self, may: fn(&Self) -> Result<()>, write: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
         let driven = async || {
-            self.assert_driving()?;
+            may(self)?;
             write().await
         };
         let lease = self.lease.borrow().clone();
@@ -462,17 +476,29 @@ impl RunContext {
     /// permission decision. A failure goes to `failed`. The write may still be waiting for the run's lease
     /// when the step's own work is over, and a run that finishes gives the lease up, so a step calls
     /// `settle_detached` before it ends: otherwise the record is refused as an obsolete write and lost
-    /// (#1815).
+    /// (#1815). A record that was begun is still written when the run's authority ends meanwhile (`interrupt`):
+    /// the agent may have gone on with what was decided.
     pub fn emit_detached(self: &Rc<Self>, event: impl Into<EventDraft>, failed: impl FnOnce(&OrreryError) + 'static) {
         let (rc, event) = (self.clone(), event.into());
         let write = Promise::start(async move {
-            if let Err(error) = caught(rc.emit(event)).await {
+            if let Err(error) = caught(rc.record(event)).await {
                 failed(&error);
             }
         });
         let mut detached = self.detached.borrow_mut();
         detached.retain(|write| !write.is_settled());
         detached.push(write);
+    }
+
+    /// The write of `emit_detached`. As with every other one, nothing follows once this process is stopping.
+    async fn record(&self, event: EventDraft) -> Result<()> {
+        self.assert_driving()?;
+        let written = self.fenced_write(Self::assert_recording, async || self.write(event).await);
+        let written = Box::pin(written).await;
+        if self.halted.get() {
+            return std::future::pending().await;
+        }
+        written.map(drop)
     }
 
     /// Wait until every record begun with `emit_detached` is written or has failed.
@@ -520,8 +546,13 @@ impl RunContext {
         (vars, hidden.iter().map(|(_, name)| name.clone()).collect())
     }
 
-    async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
+    async fn append(&self, input: EventDraft) -> Result<OrreryEvent> {
         self.assert_driving()?;
+        self.write(input).await
+    }
+
+    /// Append an event that the caller has just found it may write.
+    async fn write(&self, mut input: EventDraft) -> Result<OrreryEvent> {
         // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
         // are structure (ids, field names), so only values are rewritten. A payload that cannot be
         // read back afterwards had a secret where the event has its structure: it is not written.

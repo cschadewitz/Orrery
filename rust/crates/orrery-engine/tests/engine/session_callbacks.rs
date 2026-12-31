@@ -29,8 +29,8 @@ use orrery_store::{Lease, LeaseRequest, LeaseStore};
 use orrery_testkit::{assert_includes, local, until};
 use pretty_assertions::assert_eq;
 
-use crate::sessions::{FailingEvents, Sessions, assert_completed, end_turn, engine, payloads, session};
-use crate::support::{Engine, starting};
+use crate::sessions::{FailingEvents, Sessions, agents, assert_completed, end_turn, engine, payloads, session};
+use crate::support::{Engine, starting, workflow};
 
 type Settle = Resolver<Result<Option<String>>>;
 
@@ -792,6 +792,92 @@ fn keeps_the_record_of_a_decision_when_the_next_question_finds_the_authority_end
             payloads(&engine, &run_id, OrreryEventType::HumanRequested).await,
             [] as [Json; 0]
         );
+    });
+}
+
+const SIDE_BY_SIDE: &str = r#"
+id: both
+name: both
+start: s
+nodes:
+  s: { type: start }
+  all: { type: parallel, branches: { a: { workflow: perm }, b: { workflow: perm } } }
+  e: { type: end }
+edges: [{ from: s, to: all }, { from: all, to: e }]
+"#;
+
+/// The authority ends while a question is open. What was decided beside it, in the same run and in the one next
+/// to it, is still being written then: it stays in both logs. Nothing that comes after does, and no question.
+#[test]
+fn keeps_the_records_of_decisions_beside_an_open_question_when_the_authority_ends() {
+    local(async {
+        let daemon = Rc::new(Daemon {
+            port: Rc::new(LiveHumanInput::new("daemon-1").unwrap()),
+            authority: orrery_base::AbortController::new(),
+        });
+        let (opened, beside) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(false)));
+        let refused = Rc::new(Cell::new(0));
+        let (held, refusals) = (daemon.clone(), refused.clone());
+        let sessions = turning(move |options| {
+            opened.set(opened.get() + 1);
+            let (asks, held, beside, refusals) = (opened.get() == 1, held.clone(), beside.clone(), refusals.clone());
+            async move {
+                let ask = options.ask_permission.clone().unwrap();
+                let never = orrery_base::AbortSignal::never;
+                if asks {
+                    let question = ask(permission_request("tool-1"), Some(invocation(never())), None);
+                    let decided = async {
+                        while held.port.pending_count() == 0 {
+                            tokio::task::yield_now().await;
+                        }
+                        allowed(&options, "tool-2");
+                        beside.set(true);
+                        Ok(())
+                    };
+                    let stopped = try_join(question, decided).await.unwrap_err();
+                    assert_eq!(stopped.details().unwrap()["executionResumeRequired"], true);
+                } else {
+                    while !beside.get() {
+                        tokio::task::yield_now().await;
+                    }
+                    allowed(&options, "tool-3");
+                    held.authority.abort("revoked");
+                }
+                allowed(&options, "too late");
+                let stopped = ask(permission_request("tool-4"), Some(invocation(never())), None).await;
+                refusals.set(refusals.get() + usize::from(stopped.is_err()));
+                stopped.map(drop)
+            }
+        });
+        let agent = json!({ "id": "fake", "command": "x", "permissions": { "default": "ask" } });
+        let engine = Engine::with([workflow(SIDE_BY_SIDE), workflow(ONE_STEP)], |options| {
+            options.agents = agents(json!([agent]));
+            options.session_factory = sessions;
+            options.live_input = Some(daemon);
+            options.stores.leases = SlowLeases::queued(options.stores.leases.clone());
+        });
+        let run_id = engine.open("both").await;
+        let stopped = engine.orchestrator.run(&run_id).await.unwrap_err();
+        assert_eq!(stopped.details().unwrap()["executionResumeRequired"], true);
+        assert_eq!(refused.get(), 2);
+        let mut decided = Vec::new();
+        for run_id in engine.orchestrator.stores().events.list_runs().await.unwrap() {
+            decided.extend(each(
+                &payloads(&engine, &run_id, OrreryEventType::AgentPermission).await,
+                "title",
+            ));
+            let types = engine.types(&run_id).await;
+            let ends = [
+                "human.answered",
+                "agent.turn.completed",
+                "run.cancelled",
+                "run.failed",
+                "run.completed",
+            ];
+            assert!(!types.iter().any(|found| ends.contains(found)), "{types:?}");
+        }
+        decided.sort_by_key(Json::to_string);
+        assert_eq!(decided, ["tool-2", "tool-3"]);
     });
 }
 
