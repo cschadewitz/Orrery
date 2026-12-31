@@ -18,6 +18,7 @@
  * tsconfig's paths, and npm dependencies - is inlined, because the bundle lives outside the
  * repository and could not resolve them.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
@@ -40,9 +41,8 @@ export interface ChildBundleOptions {
   external?: string[];
 }
 
-interface Compiler {
-  buildSync(options: Record<string, unknown>): { errors: unknown[] };
-}
+/** The build runs in this script's own process: it needs a plugin, which `buildSync` cannot take. */
+const BUILD_SCRIPT = join(repoRoot, "packages", "testing", "src", "child-bundle-build.mjs");
 
 const built = new Map<string, Record<string, string>>();
 
@@ -75,13 +75,13 @@ function build(outdir: string, options: ChildBundleOptions): void {
   // Resolve esbuild through the already-declared tsx tool, as the compiled retry worker does,
   // rather than through a phantom root dependency.
   const require = createRequire(join(repoRoot, "package.json"));
-  const compiler = createRequire(require.resolve("tsx/package.json"))("esbuild") as Compiler;
+  const esbuildFrom = require.resolve("tsx/package.json");
   // Another worker may be building the same bundle: each builds into its own directory and
   // the first rename wins; a loser drops its copy and uses the winner's identical one.
   const staging = `${outdir}.${process.pid}.${Date.now()}`;
   mkdirSync(staging, { recursive: true });
   try {
-    compiler.buildSync({
+    const buildOptions = {
       absWorkingDir: repoRoot,
       entryPoints: Object.fromEntries(
         Object.entries(options.entries).map(([entry, source]) => [entry, resolve(repoRoot, source)]),
@@ -108,7 +108,15 @@ function build(outdir: string, options: ChildBundleOptions): void {
       // init call.
       alias: { "zod/v4": zodEntry() },
       logLevel: "silent",
+    };
+    const result = spawnSync(process.execPath, [BUILD_SCRIPT, esbuildFrom], {
+      input: JSON.stringify(buildOptions),
+      encoding: "utf8",
+      env: { PATH: process.env["PATH"] ?? "" },
+      maxBuffer: 16 * 1024 * 1024,
     });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(result.stderr.trim() || `esbuild exited ${String(result.status)}`);
     try {
       renameSync(staging, outdir);
     } catch (error) {
