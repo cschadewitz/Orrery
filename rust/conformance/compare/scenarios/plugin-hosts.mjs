@@ -12,6 +12,7 @@ import { checkout, runs, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { SSHD, startHosts } from "../ssh.mjs";
 import { logsOf, standInClaude, told } from "../stand-in-claude.mjs";
+import { OWN_CHECKOUTS } from "../systems.mjs";
 
 const OVER_SSH = process.platform !== "win32";
 
@@ -161,7 +162,8 @@ async function play({ serve, workspace, home, record }) {
   const text = readFileSync(config, "utf8").replace(/^workspace:.*\n(?: .*\n)*/m, "");
   writeFileSync(config, `${text}workspace: ${JSON.stringify(provider)}\n`);
   daemon = await serve();
-  await whole("own-checkout");
+  // Refused as well where no run has a checkout of its own.
+  await (OWN_CHECKOUTS ? whole : begin)("own-checkout");
   await daemon.stop();
   writeFileSync(join(workspace, "look-alike"), "");
   daemon = await serve();
