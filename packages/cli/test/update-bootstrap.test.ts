@@ -6,22 +6,16 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { fsyncSync } from "node:fs";
-import {
-  ClosedUpdateWindow,
-  enterClosedFirstRunInspection,
-  enterUpdateWriter,
-  provisionUpdateWindow,
-  updateWindowHasPort,
-} from "@orrery/protocol/update-window";
+import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orrery/protocol/update-window";
 import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
+import { bindQuiescentConfiguration } from "../../app/src/main/first-run/recovery.js";
 import { randomUUID } from "node:crypto";
 import {
   fenceBoot,
   fenceDirectory,
   fenceHash,
-  fencePort,
   fenceWrite,
   acquireFirstRunFence,
 } from "@orrery/protocol/first-run-fence";
@@ -218,6 +212,7 @@ it("provisions 128 CLI fixtures with at most eight concurrent allocations", asyn
 });
 
 const cli = resolve("packages/cli/src/main.ts");
+const supervisor = resolve("packages/cli/test/fixtures/update-supervisor.ts");
 it("actual auth/init CLI routes refuse before protected writes while help remains usable", async () => {
   const f = await capturedFixture();
   // Three independent CLI processes, each paying for tsx to load the CLI: start them together
@@ -301,9 +296,9 @@ async function retainFirstRun(workspace: string) {
 }
 it.each<[string, "first" | "later" | undefined]>([
   ["", undefined],
-  // Slot 0 is the child's own, the rest are the update's while the child runs (#2698).
-  [", when its first-run port is the slot the update leaves to it", "first"],
-  [", when its first-run port is a slot the update holds", "later"],
+  // The update gives the shared slot to the child, which takes the first-run fence with it (#2698).
+  [", when its first-run port is its first update slot", "first"],
+  [", when its first-run port is a later update slot", "later"],
 ])(
   "starts the real authenticated same-boot closed first-run child without adoption, credential rotation or run/config control%s",
   async (_, overlap) => {
@@ -414,21 +409,67 @@ it("an ordinary writer leaves its own first-run port free, whichever slot it is"
     await lease?.close();
   }
 });
-it("refuses a shared first-run port that a recorded first-run writer holds, or an update that is not this one", async () => {
-  const f = await fixture(undefined, "later");
-  await retainFirstRun(f.workspace);
-  const store = join(f.workspace, ".orrery");
-  const enter = (owned: () => Promise<boolean>) =>
-    enterClosedFirstRunInspection(f.workspace, store, owned, updateWindowHasPort);
-  const writer = await acquireFirstRunFence(fenceDirectory(f.workspace), () => "recorded");
-  listeners.push(writer);
-  await expect(enter(() => Promise.resolve(true))).rejects.toMatchObject({ code: "EADDRINUSE" });
-  await new Promise<void>((done) => writer.close(() => done()));
-  await occupy(fencePort(fenceDirectory(f.workspace)));
-  let asked = 0;
-  await expect(enter(() => Promise.resolve(++asked === 1))).rejects.toMatchObject({ code: "EADDRINUSE" });
-  expect(asked).toBe(2);
-});
+it.each(["first", "later"] as const)(
+  "keeps a shared first-run port with the replacement when its app is killed (%s slot)",
+  async (slot) => {
+    const f = await fixture(undefined, slot);
+    await retainFirstRun(f.workspace);
+    await bootstrapLocalOwner(openAuthDirectory(join(f.workspace, "auth")));
+    const app = spawn(process.execPath, ["--import", "tsx", supervisor, f.control, f.workspace, cli], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(app);
+    let output = "";
+    await new Promise<void>((done, reject) => {
+      app.stdout.on("data", (chunk) => {
+        output += String(chunk);
+        if (output.includes("closed update validation: ")) done();
+      });
+      app.stderr.on("data", (chunk) => {
+        output += String(chunk);
+        if (/^error: /m.test(output)) reject(new Error(`The replacement refused: ${output}`));
+      });
+      app.once("exit", () => reject(new Error(`The app ended early: ${output}`)));
+    });
+    const [, pid, held] = /replacement (\d+) held (\w+)/.exec(output)!;
+    expect(held).toBe("true");
+    const alive = () => {
+      try {
+        process.kill(Number(pid), 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const killed = new Promise<void>((done) => app.once("exit", () => done()));
+      app.kill("SIGKILL");
+      await killed;
+      expect(alive()).toBe(true);
+      const before = await readdir(join(f.workspace, ".orrery-first-run-ownership"), { recursive: true });
+      const hash = fenceHash(await readFile(join(f.workspace, "orrery.config.yaml"), "utf8"));
+      const bind = () => bindQuiescentConfiguration(f.workspace, hash, hash, () => {});
+      // Nobody else gets in while the replacement lives: not the first-run fence, the app's own
+      // recovery, an ordinary writer, or the next app's update window.
+      await expect(acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined)).rejects.toMatchObject({
+        code: "EADDRINUSE",
+      });
+      await expect(bind()).rejects.toThrow();
+      await expect(enterUpdateWriter(f.workspace)).rejects.toThrow();
+      const next = new ClosedUpdateWindow(f.control);
+      owners.push(next);
+      expect(await next.capture()).toBe(false);
+      expect(await readdir(join(f.workspace, ".orrery-first-run-ownership"), { recursive: true })).toEqual(before);
+      process.kill(Number(pid), "SIGTERM");
+      await vi.waitFor(() => expect(alive()).toBe(false), 10_000);
+      // The same steps then succeed, so only the living replacement refused them.
+      await bind();
+      expect(await next.capture()).toBe(true);
+    } finally {
+      if (alive()) process.kill(Number(pid), "SIGKILL");
+    }
+  },
+);
 it("refuses a surviving first-run writer on the same boot", async () => {
   const f = await capturedFixture(async (f) => {
     await retainFirstRun(f.workspace);

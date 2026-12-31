@@ -1,6 +1,5 @@
 /** Closed read-only replacement inspection of an existing first-run store; no adoption. */
 import { lstatSync, readdirSync } from "node:fs";
-import type { Server } from "node:net";
 import { join, dirname, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -8,12 +7,10 @@ import {
   fenceBoot,
   fenceDirectory,
   fenceHash,
-  fencePort,
   fenceRead,
   firstRunAttempts,
   firstRunLayout,
   holdsFirstRunOwnership,
-  observeFirstRunFence,
   FenceBootSchema,
   FenceDirectorySchema,
   WriterSchema,
@@ -41,7 +38,6 @@ export async function enterClosedFirstRunInspection(
   configDir: string,
   storeDir: string,
   updateOwned: () => Promise<boolean>,
-  updateHasPort: (root: string, port: number) => boolean,
 ): Promise<void> {
   if (!(await updateOwned())) throw unavailable();
   for (const input of [configDir, storeDir]) {
@@ -60,21 +56,9 @@ export async function enterClosedFirstRunInspection(
   if (storeDir !== layout.store) throw unavailable();
   const workspace = fenceDirectory(configDir);
   let retained: z.infer<typeof WriterSchema> | undefined;
-  let kernel: Server | undefined;
-  try {
-    kernel = await acquireFirstRunFence(workspace, () => (retained ? fenceHash(JSON.stringify(retained)) : undefined));
-  } catch (error) {
-    // The first-run port can be one of this update's own slots (#2698). The update held every
-    // slot before it started this child, so no first-run writer was alive then, and none is
-    // admitted until the window reopens. The update then holds the port in the fence's place.
-    if (
-      (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ||
-      !updateHasPort(workspace.path, fencePort(workspace)) ||
-      (await observeFirstRunFence(workspace)) !== undefined ||
-      !(await updateOwned())
-    )
-      throw error;
-  }
+  const kernel = await acquireFirstRunFence(workspace, () =>
+    retained ? fenceHash(JSON.stringify(retained)) : undefined,
+  );
   try {
     const anchor = z
       .strictObject({ version: z.literal(1), workspace: FenceDirectorySchema, journal: FenceDirectorySchema })
@@ -116,7 +100,7 @@ export async function enterClosedFirstRunInspection(
       throw unavailable();
     // No runtime close capability: the kernel fence lasts until this inspection child exits.
   } catch (error) {
-    if (kernel) await new Promise<void>((done) => kernel.close(() => done()));
+    await new Promise<void>((done) => kernel.close(() => done()));
     throw error;
   }
 }
