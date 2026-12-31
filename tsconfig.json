@@ -59,6 +59,7 @@
     "vitest.config.ts",
     "vitest.renderer.config.ts",
     "vitest.global-setup.ts",
+    "vitest.poll-setup.ts",
     "packages/app/vite.config.ts"
   ],
   // The dashboard's web bundle is its own project (DOM lib, bundler resolution), as the

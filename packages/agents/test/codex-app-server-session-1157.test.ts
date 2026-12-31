@@ -3902,8 +3902,12 @@ describe("Codex subagent threads (#1183)", () => {
   });
 
   it("stops a subagent still working when the parent turn ends, and waits for Codex to report it ended", async () => {
+    // Only the first turn starts the subagent. The scripted Codex would give the second turn's the
+    // same turn id, which the session has already seen end, so it would wait out the whole grace.
+    let turns = 0;
     const s = scriptedHost(
       withSubagent(async (peer) => {
+        if (turns++ > 0) return;
         started(peer);
         subTurn(peer, "started");
       }),

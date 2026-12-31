@@ -63,6 +63,8 @@ const { values: args } = parseArgs({
     "agent-node": { type: "string" },
     phase: { type: "string", default: "all" },
     settle: { type: "string", default: "150" },
+    // Seconds between two looks at the daemon while settling.
+    poll: { type: "string", default: "5" },
     "config-out": { type: "string" },
     force: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
@@ -673,7 +675,7 @@ async function populate(call, workspace) {
     // Plans this batch cannot own never count, so the loop ends on the settle deadline then.
     const plansDone = planned.size === PROGRAMS.length;
     if (!pendingCancels && plansDone && answered.size >= expectedAnswers()) break;
-    await sleep(5000);
+    await sleep(Number(args.poll) * 1000);
   }
 
   mkdirSync(dirname(marker), { recursive: true });
