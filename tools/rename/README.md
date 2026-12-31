@@ -81,6 +81,6 @@ from the environment.
 | `rollback.sh [--log FILE]` | Undoes the log newest first, moving each record to `FILE.undone` once undone, so a rerun never undoes anything twice. It deletes only what the cutover created (the `ORRERY_` copies, DNS records, the redirect rule, the Pages domain and project; never the feed's Worker domain, which is Terraform's) and renames back. |
 | `relink-clones.sh [CLONE...]` / `relink-clones.ps1` | In each clone (default: the current directory), every remote URL naming `cschadewitz/Project_Orca` or `Project_Orca_Infra` (https or ssh) is pointed at the new name. GitHub's redirect keeps old clones working until then. |
 
-`tools/test/rename-cutover.test.js` runs `relink-clones.sh` and its rollback, and checks that the other
-scripts still parse. The tests that ran them against stand-ins for `gh`, `curl` and `az` were removed once the
-cutover was done (they are in the history up to #2708).
+`tools/test/rename-cutover.test.js` runs each script against stand-ins for `gh`, `curl` and `az`:
+the dry run changes nothing, a real run changes only what is missing and logs it, a rerun is a
+no-op, and rollback undoes the log.
