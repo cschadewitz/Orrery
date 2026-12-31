@@ -249,7 +249,8 @@ A `match` can name:
 - `kind`, the tool kind;
 - `titlePattern`, a regular expression over the tool call title;
 - `path` (exact) or `pathPrefix`. Paths match as written and relative to the workspace, so a
-  rule survives a new git worktree;
+  rule survives a new git worktree. A call that names several files, such as a move, is decided
+  for each of them and the strictest answer stands, so allowing one end does not allow the other;
 - `scope`: `workspace` when every location is inside the run's workspace, `outside-workspace`
   when any is not.
 
