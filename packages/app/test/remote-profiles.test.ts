@@ -163,7 +163,7 @@ class FakeServer {
       });
       return {
         code: 0,
-        stdout: JSON.stringify({ token, credential: { id, principal, expiresAt } }, null, 2),
+        stdout: JSON.stringify({ token, credential: { id, principal, label, expiresAt } }, null, 2),
         serverLines: [],
       };
     }
@@ -1049,7 +1049,7 @@ describe("automatic sign-in (#875)", () => {
     expect(command![4]).toBe("--preset");
     // An ordinary profile is a bounded client; owner only by the person's choice (#1740).
     expect(command![5]).toBe("client");
-    expect(command!.slice(-3)).toEqual(["--label", "orrery-app-lab", "--json"]);
+    expect(command!.slice(-3)).toEqual(["--label", expect.stringMatching(/^orrery-app-lab-[0-9a-f]{16}$/), "--json"]);
     const expiresAt = command![command!.indexOf("--expires-at") + 1]!;
     expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(89 * 24 * 3600_000);
     const [id] = server.live();
@@ -1435,7 +1435,10 @@ describe("automatic sign-in (#875)", () => {
     }
     // Output that is not Orrery's JSON is a failure too, never a stored token.
     server.fail = undefined;
-    vi.spyOn(server, "run").mockReturnValueOnce({ code: 0, stdout: "orrery_live_x", serverLines: [] });
+    const real = server.run.bind(server);
+    vi.spyOn(server, "run").mockImplementation((command) =>
+      command[2] === "issue" ? { code: 0, stdout: "orrery_live_x", serverLines: [] } : real(command),
+    );
     await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
     expect(profiles.list()[0]!.hasCredential).toBe(false);
     expect(tunnels.every((tunnel) => tunnel.closed === 1)).toBe(true);
@@ -1627,7 +1630,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
     expect(server.live()).toEqual([]);
   });
 
-  it("takes back a credential issued for another principal, and never stores it", async () => {
+  it("never stores a credential whose answer names another principal, and takes back its own", async () => {
     const { profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     const real = server.run.bind(server);
@@ -1641,7 +1644,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
       };
     });
     await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
-    expect(subs(server)).toEqual(["issue", "revoke"]);
+    expect(subs(server)).toEqual(["issue", "list", "revoke"]);
     expect(server.live()).toEqual([]);
     expect(profiles.list()[0]!.hasCredential).toBe(false);
   });
@@ -1746,13 +1749,13 @@ describe("a sign-in that fails leaves no credential on the server", () => {
     server.loseAnswers = 1;
     await expect(profiles.open("lab")).rejects.toThrow();
     const lost = server.credentials.get("cred00000001")!;
-    // As a second copy of this app's settings would hold: same principal and label, issued at another time.
+    // As a second copy of this app's settings would hold: same principal, asked for in the same millisecond.
     server.credentials.set("other0000001", {
       ...lost,
       token: "orca1.other0000001.x",
-      expiresAt: new Date(now).toISOString(),
+      label: "orrery-app-lab-0123456789abcdef",
     });
-    server.credentials.set("other0000002", { ...lost, token: "orca1.other0000002.x", principal: "someone-else" });
+    server.credentials.set("other0000002", { ...lost, token: "orca1.other0000002.x", label: "orrery-app-lab" });
     now += 1000;
     await (await profiles.open("lab")).release();
     expect(server.live().sort()).toEqual(["cred00000002", "other0000001", "other0000002"]);
@@ -1773,18 +1776,8 @@ describe("a sign-in that fails leaves no credential on the server", () => {
     expect(attempts(dir)).toHaveLength(1);
     // The slow command finished after all.
     const [, , , principal] = server.commands.find((c) => c[2] === "issue")!;
-    const lost = (attempts(dir) as { expiresAt: string }[])[0]!;
-    real([
-      "orrery",
-      "auth",
-      "issue",
-      principal!,
-      "--expires-at",
-      lost.expiresAt,
-      "--label",
-      "orrery-app-lab",
-      "--json",
-    ]);
+    const lost = (attempts(dir) as { expiresAt: string; label: string }[])[0]!;
+    real(["orrery", "auth", "issue", principal!, "--expires-at", lost.expiresAt, "--label", lost.label, "--json"]);
     expect(server.live()).toHaveLength(2);
     now += 60_000;
     await (await profiles.open("lab")).release();
@@ -1807,12 +1800,229 @@ describe("a sign-in that fails leaves no credential on the server", () => {
     expect(attempts(dir)).toEqual([]);
   });
 
-  it("asks for no credential while the attempt cannot be recorded", async () => {
+  /** Every `issue` answers as `change` makes it; everything else as the server does. */
+  const answerIssue = (server: FakeServer, change: (result: RemoteResult) => RemoteResult) => {
+    const real = server.run.bind(server);
+    return vi
+      .spyOn(server, "run")
+      .mockImplementation((command) => (command[2] === "issue" ? change(real(command)) : real(command)));
+  };
+  const other = { token: "orca1.unrelated001.x", principal: "ci-runner", expiresAt: "2027-06-01T00:00:00.000Z" };
+
+  it.each([0, 1])("never revokes another credential named in an answer it cannot use (exit %s)", async (code) => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.credentials.set("unrelated001", { ...other, revoked: false, label: "ci" });
+    // The shell prints someone else's credential: before this one's answer, then alone.
+    const spy = answerIssue(server, (result) => ({ ...result, code, stdout: `${other.token}\n${result.stdout}` }));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.live()).toEqual(["unrelated001"]);
+    spy.mockRestore();
+    answerIssue(server, () => ({ code, stdout: `${other.token}\n`, serverLines: [] }));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.credentials.size).toBe(3);
+    expect(server.live()).toEqual(["unrelated001"]);
+    expect(server.commands.filter((c) => c[2] === "revoke").map((c) => c.at(-1))).toEqual([
+      "cred00000001",
+      "cred00000002",
+    ]);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("never revokes the profile's own credential named in a failed renewal's answer", async () => {
+    let now = Date.now();
+    const { profiles, server } = store(undefined, undefined, { now: () => now });
+    profiles.save({ name: "Lab", destination: "lab" });
+    await (await profiles.open("lab")).release();
+    const { token } = server.credentials.get("cred00000001")!;
+    now += 80 * 24 * 3600_000;
+    answerIssue(server, () => ({ code: 0, stdout: `${token}\n`, serverLines: [] }));
+    const lease = await profiles.open("lab");
+    expect(lease.auth.read()).toBe(token);
+    await lease.release();
+    expect(server.live()).toEqual(["cred00000001"]);
+  });
+
+  it("settles two attempts asked for in the same millisecond each by its own label", async () => {
+    const now = Date.now();
+    const { dir, profiles, server } = store(undefined, undefined, { now: () => now });
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.loseAnswers = 1;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    // The list cannot be read, so the first one stays while the second is lost too.
+    server.loseAnswers = 2;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    const kept = attempts(dir) as { label: string; expiresAt: string }[];
+    expect(new Set(kept.map((a) => a.expiresAt)).size).toBe(1);
+    expect(new Set(kept.map((a) => a.label)).size).toBe(2);
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000003"]);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("keeps the attempt when the credential can be neither revoked nor put on the list to revoke", async () => {
+    let broken = true;
+    const { dir, profiles, server } = store(undefined, undefined, {
+      beforeRecordWrite: () => {
+        if (broken) throw new Error("disk full");
+      },
+    });
+    profiles.save({ name: "Lab", destination: "lab" });
+    const real = server.run.bind(server);
+    const spy = vi
+      .spyOn(server, "run")
+      .mockImplementation((command) =>
+        command[2] === "revoke" ? { code: 1, stdout: "", serverLines: ["error: disk full"] } : real(command),
+      );
+    // Issued and read, but its record cannot be written.
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "store-failed" });
+    expect(attempts(dir)).toHaveLength(1);
+    // Issued, and its answer cannot be read.
+    server.shellNoise = "Welcome\n";
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(attempts(dir)).toHaveLength(2);
+    expect(server.live()).toHaveLength(2);
+    broken = false;
+    spy.mockRestore();
+    server.shellNoise = "";
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000003"]);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("asks the server's list after any failure that may follow issuing, and keeps the attempt without it", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    const spy = answerIssue(server, () => ({ code: 1, stdout: "", serverLines: ["error: write EPIPE"] }));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.live()).toEqual([]);
+    expect(attempts(dir)).toEqual([]);
+    spy.mockRestore();
+    // Neither the answer nor the list can be read.
+    const real = server.run.bind(server);
+    const blind = vi.spyOn(server, "run").mockImplementation((command) => {
+      const result = real(command);
+      return { code: 1, stdout: "", serverLines: command[2] === "issue" ? [] : result.serverLines };
+    });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(attempts(dir)).toHaveLength(1);
+    expect(server.live()).toEqual(["cred00000002"]);
+    blind.mockRestore();
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000003"]);
+  });
+
+  it("asks the list also when the shell says there is no such command, which a wrapper may after issuing", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    const spy = answerIssue(server, () => ({ code: 126, stdout: "", serverLines: [] }));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-permission" });
+    expect(subs(server)).toEqual(["issue", "list", "revoke"]);
+    expect(server.live()).toEqual([]);
+    spy.mockRestore();
+    // No command at all: nothing says what was issued, so the attempt stays until the list does.
+    server.clis = [];
+    for (let i = 0; i < 34; i++) await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-missing" });
+    expect(attempts(dir)).toHaveLength(32);
+    server.clis = undefined;
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000002"]);
+  });
+
+  it.each(["label", "expiresAt"] as const)(
+    "never stores or revokes the credential of a readable answer with another %s",
+    async (field) => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab" });
+      // An older answer for this same installation, for a credential in use elsewhere.
+      let stale: { token: string; credential: Record<string, string> } | undefined;
+      const spy = answerIssue(server, (result) => {
+        const { credential } = JSON.parse(result.stdout) as { credential: Record<string, string> };
+        const old = {
+          label: "orrery-app-lab-0123456789abcdef",
+          expiresAt: "2027-06-01T00:00:00.000Z",
+        };
+        stale = {
+          token: "orca1.earlier00001.x",
+          credential: { ...credential, id: "earlier00001", [field]: old[field] },
+        };
+        server.credentials.set("earlier00001", {
+          token: stale.token,
+          principal: credential.principal!,
+          ...old,
+          revoked: false,
+        });
+        return { ...result, stdout: JSON.stringify(stale) };
+      });
+      await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+      expect(server.live()).toEqual(["earlier00001"]);
+      expect(profiles.list()[0]).toMatchObject({ hasCredential: false });
+      expect(attempts(dir)).toEqual([]);
+      spy.mockRestore();
+    },
+  );
+
+  it.each([false, true])(
+    "keeps the current credential when a renewal answers with it (records cannot be written: %s)",
+    async (broken) => {
+      let now = Date.now();
+      let fail = false;
+      const { dir, profiles, server } = store(undefined, undefined, {
+        now: () => now,
+        beforeRecordWrite: () => {
+          if (fail) throw new Error("disk full");
+        },
+      });
+      profiles.save({ name: "Lab", destination: "lab" });
+      await (await profiles.open("lab")).release();
+      const { token } = server.credentials.get("cred00000001")!;
+      now += 80 * 24 * 3600_000;
+      fail = broken;
+      // Everything as this attempt asked, but the credential is the one in use.
+      answerIssue(server, (result) => {
+        const { credential } = JSON.parse(result.stdout) as { credential: object };
+        return { ...result, stdout: JSON.stringify({ token, credential: { ...credential, id: "cred00000001" } }) };
+      });
+      const lease = await profiles.open("lab");
+      expect(lease.auth.read()).toBe(token);
+      await lease.release();
+      // The one it did issue is found by its label and revoked.
+      expect(server.live()).toEqual(["cred00000001"]);
+      expect(attempts(dir)).toEqual([]);
+    },
+  );
+
+  it("asks for no more at the limit of unsettled attempts, and drops none for a new one", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    const real = server.run.bind(server);
+    const spy = vi.spyOn(server, "run").mockImplementation((command) => {
+      real(command);
+      return { code: 1, stdout: "", serverLines: [] };
+    });
+    for (let i = 0; i < 34; i++) await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.credentials.size).toBe(32);
+    expect(attempts(dir)).toHaveLength(32);
+    spy.mockRestore();
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000033"]);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("asks for no credential while the attempt cannot be recorded, and still connects with one it has", async () => {
     const { dir, profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     mkdirSync(join(dir, "sign-in-attempts.json"));
     await expect(profiles.open("lab")).rejects.toMatchObject({ code: "store-failed" });
     expect(server.credentials.size).toBe(0);
+    rmSync(join(dir, "sign-in-attempts.json"), { recursive: true });
+    await (await profiles.open("lab")).release();
+    // Never replaced by a new file: it may name attempts that are not settled.
+    writeFileSync(join(dir, "sign-in-attempts.json"), "{");
+    await (await profiles.open("lab")).release();
+    await expect(profiles.remove("lab")).resolves.toBe("not-reached");
+    expect(readFileSync(join(dir, "sign-in-attempts.json"), "utf8")).toBe("{");
+    expect(server.live()).toEqual([]);
   });
 });
 

@@ -27,7 +27,6 @@ import {
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  issuedCredentialIds,
   LEGACY_SERVER_COMMAND,
   listedJson,
   type ConnectionProfile,
@@ -214,11 +213,15 @@ export function signInPreset(profile: Pick<ConnectionProfile, "readOnly" | "owne
   return profile.owner ? "owner" : "client";
 }
 
-export function credentialLabel(profile: ConnectionProfile): string {
-  return `orrery-app-${profile.id}`;
+/**
+ * A label of its own for every `auth issue`: what tells the credential it issued from any other
+ * in the server's list, also one asked for in the same millisecond or by a copy of these settings.
+ */
+export function newCredentialLabel(profile: ConnectionProfile): string {
+  return `orrery-app-${profile.id}-${randomBytes(8).toString("hex")}`;
 }
 
-export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date): string[] {
+export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date, label: string): string[] {
   return [
     serverCommand(profile),
     "auth",
@@ -229,7 +232,7 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "--expires-at",
     expiresAt.toISOString(),
     "--label",
-    credentialLabel(profile),
+    label,
     ...configArgs(profile),
     "--json",
   ];
@@ -261,53 +264,54 @@ const IssuedSchema = z.object({
   credential: z.object({
     id: z.string().regex(CREDENTIAL_ID),
     principal: z.string(),
-    expiresAt: z.string().datetime({ offset: true }).optional(),
+    label: z.string(),
+    expiresAt: z.string().datetime({ offset: true }),
   }),
 });
 
 export interface Issued {
   token: string;
   credentialId: string;
-  expiresAt: string | undefined;
+  expiresAt: string;
 }
 
 /**
  * What a command run by the server's Orrery CLI came to. A failure is classified from the exit
  * code and the server's error lines; neither is ever shown or logged, since a confused shell
- * could print anything.
+ * could print anything. A refusal does not say that nothing was issued, and an id in an answer
+ * that cannot be used is no proof of whose it is: the caller asks the server's own list.
+ * Accepted only as the answer to this very attempt: its principal, its label, its expiry, and
+ * none of the credentials the profile already has (`known`).
  */
-export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, principal: string): Issued {
-  // Issued, but the answer is not one to use (it failed after, or other text is around it):
-  // the caller takes back every credential whose token is in it.
-  const stray = issuedCredentialIds(result.stdout);
-  if (result.code !== 0 && stray.length) throw new StrayCredential(stray);
+export function issuedFrom(
+  result: RemoteResult,
+  profile: ConnectionProfile,
+  attempt: SignInAttempt,
+  known: readonly (string | undefined)[],
+): Issued {
   if (result.code !== 0) throw credentialRefusal(classifyFailure(result), profile);
   let parsed: z.infer<typeof IssuedSchema>;
   try {
     parsed = IssuedSchema.parse(JSON.parse(result.stdout));
   } catch {
-    if (stray.length) throw new StrayCredential(stray);
     throw credentialRefusal("cli-failed", profile);
   }
   const issued = { token: parsed.token, credentialId: parsed.credential.id, expiresAt: parsed.credential.expiresAt };
-  // Not the credential that was asked for (another principal, or a token that is not this
-  // credential's): never stored, and the caller takes it back.
-  if (parsed.credential.principal !== principal || tokenCredentialId(parsed.token) !== issued.credentialId)
-    throw new StrayCredential([...new Set([issued.credentialId, ...stray])]);
+  // Not the credential that was asked for, or a token that is not this credential's: never
+  // stored, and never revoked by the id it names.
+  if (
+    !askedFor(attempt, parsed.credential) ||
+    parsed.credential.label !== attempt.label ||
+    tokenCredentialId(parsed.token) !== issued.credentialId ||
+    known.includes(issued.credentialId)
+  )
+    throw credentialRefusal("cli-failed", profile);
   return issued;
 }
 
 /** The credential id a daemon token carries (`orca1.<id>.<secret>`). */
 export function tokenCredentialId(token: string): string | undefined {
   return /^orca1\.([A-Za-z0-9_-]{12})\.[A-Za-z0-9_-]+$/.exec(token)?.[1];
-}
-
-/** The server issued credentials, and none can be used as the one asked for. Revoke them; never store them. */
-export class StrayCredential extends Error {
-  override readonly name = "StrayCredential";
-  constructor(readonly credentialIds: readonly string[]) {
-    super("The server issued a credential that cannot be used");
-  }
 }
 
 export function classifyFailure(result: RemoteResult): CredentialSetupCode {
@@ -474,19 +478,27 @@ const AttemptSchema = z
   .object({
     profile: z.string().regex(PROFILE_ID),
     principal: z.string().max(64),
+    /** Of this attempt alone (`newCredentialLabel`). */
     label: z.string().max(200),
-    /** The expiry asked for: with the principal and label, what tells its credential from any other. */
+    /** The expiry asked for. */
     expiresAt: z.string().datetime({ offset: true }),
     startedAt: z.string().datetime({ offset: true }),
+    /** The command is known to have ended: what the server's list does not have, it did not issue. */
+    ended: z.literal(true).optional(),
     target: TargetSchema,
   })
   .strict();
 /** One `auth issue` whose outcome is not settled: the server may hold a credential nobody has. */
 export type SignInAttempt = z.infer<typeof AttemptSchema>;
 
-/** How long after it started an `auth issue` whose answer was lost may still issue its credential. */
+/**
+ * How long an `auth issue` whose answer was lost is looked for before "not in the server's list"
+ * settles it. A heuristic, not proof: nothing tells whether a command cut off from the app is
+ * still running there. One that issues even later leaves a credential that only its expiry ends.
+ */
 export const ATTEMPT_MAY_STILL_ISSUE_MS = 10 * 60_000;
-const MAX_ATTEMPTS = 256;
+/** Unsettled attempts one profile may have. At the limit it asks for no more; none is dropped for a new one. */
+export const MAX_UNSETTLED_ATTEMPTS = 32;
 
 /**
  * `sign-in-attempts.json`: each `auth issue` from just before it is run until its credential is
@@ -500,16 +512,16 @@ export class SignInAttempts {
     this.file = join(dir, "sign-in-attempts.json");
   }
 
+  /** Throws when there is a file that cannot be read, so no write replaces what it may hold. */
   private read(): SignInAttempt[] {
+    let text: string;
     try {
-      const parsed = z
-        .object({ version: z.literal(1), attempts: z.array(AttemptSchema) })
-        .safeParse(JSON.parse(readFileSync(this.file, "utf8")));
-      if (parsed.success) return parsed.data.attempts;
-    } catch {
-      // None yet, or unreadable: nothing is known to be unsettled.
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
     }
-    return [];
+    return z.object({ version: z.literal(1), attempts: z.array(AttemptSchema) }).parse(JSON.parse(text)).attempts;
   }
 
   private write(attempts: SignInAttempt[]): void {
@@ -517,7 +529,7 @@ export class SignInAttempts {
     const tmp = `${this.file}.${process.pid}.tmp`;
     const fd = openSync(tmp, "w", 0o600);
     try {
-      writeFileSync(fd, `${JSON.stringify({ version: 1, attempts: attempts.slice(-MAX_ATTEMPTS) })}\n`);
+      writeFileSync(fd, `${JSON.stringify({ version: 1, attempts })}\n`);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -529,13 +541,21 @@ export class SignInAttempts {
     return this.read().filter((attempt) => attempt.profile === profile);
   }
 
+  full(profile: string): boolean {
+    return this.of(profile).length >= MAX_UNSETTLED_ATTEMPTS;
+  }
+
   /** Before the command runs, so a crash right after it still leaves the attempt on record. */
   start(attempt: SignInAttempt): void {
     this.write([...this.read(), AttemptSchema.parse(attempt)]);
   }
 
+  ended(attempt: SignInAttempt): void {
+    this.write(this.read().map((a) => (a.label === attempt.label ? { ...a, ended: true as const } : a)));
+  }
+
   settled(attempt: SignInAttempt): void {
-    const left = this.read().filter((a) => !(a.profile === attempt.profile && a.expiresAt === attempt.expiresAt));
+    const left = this.read().filter((a) => a.label !== attempt.label);
     this.write(left);
   }
 
@@ -554,23 +574,25 @@ const ListedSchema = z.object({
   revokedAt: z.string().optional(),
 });
 
+/** Its principal and expiry are the ones this attempt asked for. */
+function askedFor(attempt: SignInAttempt, c: { principal: string; expiresAt?: string | undefined }): boolean {
+  return (
+    c.principal === attempt.principal &&
+    c.expiresAt !== undefined &&
+    Date.parse(c.expiresAt) === Date.parse(attempt.expiresAt)
+  );
+}
+
 /**
  * The live credentials an attempt left on the server, from the server's own list: exactly its
- * principal, label and expiry. `undefined` when the list could not be read.
+ * principal, label and expiry. `undefined` when that cannot be told: the list could not be read,
+ * or it has the attempt's label on a live credential that is otherwise not what was asked for.
  */
 export function leftBy(attempt: SignInAttempt, result: RemoteResult): string[] | undefined {
   const parsed = result.code === 0 ? z.array(ListedSchema).safeParse(listedJson(result.stdout)) : undefined;
   if (!parsed?.success) return undefined;
-  return parsed.data
-    .filter(
-      (c) =>
-        !c.revokedAt &&
-        c.principal === attempt.principal &&
-        c.label === attempt.label &&
-        c.expiresAt !== undefined &&
-        Date.parse(c.expiresAt) === Date.parse(attempt.expiresAt),
-    )
-    .map((c) => c.id);
+  const labelled = parsed.data.filter((c) => !c.revokedAt && c.label === attempt.label);
+  return labelled.every((c) => askedFor(attempt, c)) ? labelled.map((c) => c.id) : undefined;
 }
 
 /** Due for renewal under the policy, at `now`. A credential with no expiry never is. */

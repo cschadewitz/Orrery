@@ -167,9 +167,9 @@ No change.
 - On Linux, quitting the desktop app during a run, or a crash of the app, now also ends the run's agent. Before, the agent could go on working in the workspace on its own (#2656).
 - a failed automatic sign-in to an SSH profile no longer leaves a working credential on
   the server. Text printed by the server's shell start-up files made every attempt leave one, an
-  owner credential when the profile signs in as the owner, valid for up to 90 days. It is now
-  revoked at once. One left by a connection lost during the sign-in is revoked on the next
-  connect, or when the profile is removed.
+  owner credential when the profile signs in as the owner, valid for up to 90 days. The app
+  now finds it in the server's own credential list and revokes it. If the connection is lost
+  during the sign-in, that happens on the next connect, or when the profile is removed.
 
 #### cli
 
