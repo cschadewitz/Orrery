@@ -26,7 +26,7 @@ rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 [[source]]
 ts = "packages/store/src/file-lock.ts"
 state = "ported"
-blob = "b700eb54d9fba89bdbe104ca6dd641e2429128a7"
+blob = "8057871ee90c4632e6513b9a4c59d879a6c8d99e"
 rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/file_lock/claim.rs", "rust/crates/orrery-sys/src/identity.rs"]
 
 [[source]]
@@ -253,6 +253,12 @@ rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 ts = "packages/store/test/file-lock-still-held.test.ts"
 state = "ported"
 blob = "fd4ff10b54b10da5f0c306667793a3eb8313eda1"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-tidied.test.ts"
+state = "ported"
+blob = "fa2ce3a4e948c6ce79a2faea28bb73610405b1da"
 rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
