@@ -295,7 +295,7 @@ jobs:
         run: |
           set -euo pipefail
           play() {
-            node rust/conformance/compare.mjs --dir "$RUNNER_TEMP/side-by-side-$1" --receipts "$RUNNER_TEMP/receipts" "${@:2}" > "$RUNNER_TEMP/side-by-side-$1.log" 2>&1
+            node rust/conformance/compare.mjs --dir "$RUNNER_TEMP/side-by-side-$1" "${@:2}" > "$RUNNER_TEMP/side-by-side-$1.log" 2>&1
           }
           play claude claude-code claude-handover coordinator-code &
           claude=$!
@@ -304,18 +304,18 @@ jobs:
           failed=0
           wait "$claude" || failed=1
           wait "$codex" || failed=1
-          play acp opencode copilot-cli cline gemini-cli pi || failed=1
+          play acp --receipts "$RUNNER_TEMP/receipts" opencode copilot-cli cline gemini-cli pi || failed=1
           cat "$RUNNER_TEMP"/side-by-side-*.log
           # A scenario whose program is missing is not played, and is no failure of its own.
           test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 10 || failed=1
           exit "$failed"
-      # Each two plays that did not agree, also where the ones after them did, without the credentials that their
-      # daemons drew. The model is a stand-in, so there are no others.
-      - name: Keep the plays that did not agree
+      # What each two plays that did not agree have done, also where the ones after them did. Everybody can read it,
+      # so it is made of known words and numbers, and nothing is copied from a play (compare/receipts.mjs).
+      - name: Keep the receipts of plays that did not agree
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: real-agents-plays-that-did-not-agree
+          name: real-agents-receipts
           path: ${{ runner.temp }}/receipts/
           retention-days: 30
           if-no-files-found: ignore

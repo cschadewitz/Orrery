@@ -13,8 +13,8 @@
  * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
- * `--receipts <path>` leaves there each two plays that did not agree, also where a daemon then plays again, without the
- * credentials in them.
+ * `--receipts <path>` leaves there what each two plays that did not agree have done, also where a daemon then plays
+ * again, in words that hold no secret.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -209,7 +209,7 @@ function keep(name, side, result) {
   writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
 }
 
-/** With `--receipts`, the plays that did not agree stay there. */
+/** With `--receipts`, what the plays that did not agree have done stays there. */
 function keepReceipt(name, plays) {
   if (!flags.receipts) return;
   mkdirSync(flags.receipts, { recursive: true });

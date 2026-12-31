@@ -1,6 +1,6 @@
 /** What the comparison must not take for the same: `node --test rust/conformance/compare/verdict.test.mjs`. */
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { onlyAsides } from "./asides.mjs";
 import { half } from "./cuts.mjs";
@@ -288,50 +288,86 @@ test("where the numbers of a run's events are all alike, that of its last event 
   assert.equal(onlyAsides(left, right, differ), false, "it is of an event in the middle");
 });
 
-test("what is kept of two plays that did not agree has no credential in it, and still tells them apart", () => {
-  const drawn = (bytes) => `${randomBytes(bytes - 3).toString("base64url")}A1_z`;
-  const daemon = (says) => {
-    const [token, secret] = [`orca1.${drawn(9)}.${drawn(32)}`, drawn(32)];
-    const value = {
-      token,
-      header: `Bearer ${token}`,
-      credentialId: token.split(".")[1],
-      code: "123456",
-      at: "2026-12-31T14:19:38.276Z",
-      url: `http://127.0.0.1:4000/?ticket=${secret}`,
-      says,
-      [secret]: 1,
+/** The changes that put `text` into one place of `value` each: for a text, within one, for a number and as a name. */
+function* everywhereIn(value, text, number) {
+  for (const [name, item] of Object.entries(value)) {
+    if (typeof item === "string") {
+      yield () => (value[name] = text);
+      yield () => (value[name] = `${item} ${text}`);
+    } else if (typeof item === "number") yield () => (value[name] = number);
+    else if (item && typeof item === "object") yield* everywhereIn(item, text, number);
+    if (Array.isArray(value)) continue;
+    yield () => {
+      delete value[name];
+      value[text] = item;
     };
-    const play = {
-      transcript: [{ step: `with ${token}`, value }],
-      files: [{ step: "x", value: secret }],
-      troubles: [],
-    };
-    return { play, drawn: [token, token.split(".")[2], value.credentialId, secret, "123456"] };
-  };
-  const [left, right] = [daemon("yes"), daemon("no")];
-  const receipt = receiptOf({
-    why: "x",
-    left: left.play,
-    right: right.play,
-    differences: [
-      { path: `with ${left.drawn[0]}.says`, left: "yes", right: "no" },
-      { path: "its token", left: left.drawn[0], right: right.drawn[0] },
-    ],
-  });
-  const text = JSON.stringify(receipt);
-  for (const one of [...left.drawn, ...right.drawn]) assert.equal(text.includes(one), false, one);
-  const [{ step, value }] = receipt.left.transcript;
-  assert.equal(step, `with ${value.token}`);
-  assert.equal(value.header, `Bearer ${value.token}`);
-  assert.equal(value.url, `http://127.0.0.1:4000/?ticket=${receipt.left.files[0].value}`);
-  assert.notEqual(value.token, receipt.left.files[0].value);
-  assert.equal(value.at, "2026-12-31T14:19:38.276Z");
-  assert.deepEqual(receipt.right.transcript[0].value, { ...value, says: "no" });
+    yield () => (value[`${name}.${text}[1] keys`] = item);
+  }
+}
+
+/** The same for a play: what it calls its steps and files, and all that is in them. */
+function* everywhereInPlay({ transcript, files }, text, number) {
+  for (const one of [...transcript, ...files]) {
+    yield () => (one.step = text);
+    yield () => (one.step = `${one.step} ${text}`);
+    yield () => (one.step = `${text}/${one.step}`);
+    yield () => (one.value = text);
+    yield () => (one.value = number);
+    if (typeof one.value === "object") yield* everywhereIn(one.value, text, number);
+  }
+}
+
+test("what is kept of two plays that did not agree holds nothing that is in them, wherever it is", () => {
+  // As a credential may look by chance: no pattern would find it.
+  const [secret, code] = ["abcdefghijklmnopqrstuvwxyzabcdefghijklmnopq", 123456];
+  const places = [...everywhereInPlay(told([USAGE], []), secret, code)].length;
+  assert.ok(places > 400, `${places} places`);
+  for (let at = 0; at < places; at++) {
+    const [one, other] = [told([USAGE], []), told([], [])];
+    [...everywhereInPlay(one, secret, code)][at]();
+    const [left, right] = at % 2 === 0 ? [one, other] : [other, one];
+    const text = JSON.stringify(receiptOf({ why: "x", left, right, differences: differences(left, right) }));
+    assert.equal(/[a-z]{25}|\d{6}/.test(text), false, text);
+  }
+  // As a name that both have, on the way to where they differ.
+  const [left, right] = [told(), told()];
+  const under = (name) => (says) => ({ [name]: { text: says } });
+  for (const [name, way] of [
+    [secret, ".other.text"],
+    [`text.${secret}[7]x[123456] keys`, ".text.other.other.other.text"],
+  ]) {
+    [left.files.at(-1).value, right.files.at(-1).value] = ["yes", "no"].map(under(name));
+    const [{ at }] = receiptOf({ why: "x", left, right, differences: differences(left, right) }).differences;
+    assert.equal(at, way);
+  }
+});
+
+test("what is kept of two plays that did not agree tells what each did and where they differ", () => {
+  const [left, right] = [told([SETTINGS, USAGE]), told([SETTINGS, MORE_USAGE])];
+  answered(right).at(-1).seq = 99;
+  const receipt = receiptOf({ why: "x", left, right, differences: differences(left, right) });
   assert.deepEqual(receipt.differences, [
-    { path: `${step}.says`, left: "yes", right: "no" },
-    { path: "its token", left: value.token, right: value.token },
+    { in: "step 2", at: "[3].payload.update.text" },
+    { in: "step 2", at: "[10].seq", numbers: [10, 99] },
+    { in: "the log of run 1", at: ".lines[3].payload.update.text" },
+    { in: "the payload of event 4 of run 1", at: ".sealed.ciphertext[0].payload.update.text" },
   ]);
+  const events = [
+    "0 run.created, says 1",
+    "1 step.started, step 1, says 2",
+    "2 agent.update config_option_update, step 1, says 3",
+    "3 agent.update usage_update, step 1, says 4",
+    "4 agent.update tool_call, step 1, says 5",
+    "5 agent.permission, step 1, says 6",
+    "6 agent.update agent_message_chunk, step 1, says 7",
+    "7 step.started, step 2, says 2",
+    "8 agent.update usage_update, step 2, says 4",
+    "9 agent.update agent_message_chunk, step 2, says 8",
+    "10 run.completed, says 9",
+  ];
+  assert.deepEqual(receipt.left.runs, [{ last: 10, events, notes: [], files: [] }]);
+  assert.deepEqual(receipt.left.answers[1], { step: 2, method: "runs.events", lists: [events] });
+  assert.equal(receipt.right.runs[0].events[3], "3 agent.update usage_update, step 1, says 10");
 });
 
 test("a line is cut at the same place however long its trial took, and what became of the cut line is compared", () => {

@@ -19,21 +19,25 @@ function inLists(value, change) {
 }
 
 /** The lists of a run's events in `steps`. */
-function listsIn(steps) {
+export function listsIn(steps) {
   const lists = [];
   for (const { value } of steps) inLists(value, (list) => (lists.push(list.filter(isEvent)), list));
   return lists;
 }
 
 const RUN_LOG = /\bruns\/([^/]+)\.jsonl$/;
-/** The logs of a play by run, `{ id, events, last }`, as the runs began. `last` is the number of its last event. */
-const logsOf = ({ files }) =>
+/**
+ * The logs of a play by run, as the runs began: `events`, `notes` and `opened`, which are kept apart (`withNotesApart` in
+ * workspace.mjs), and `last`, the number of the last event.
+ */
+export const logsOf = ({ files }) =>
   files
     .filter(({ step }) => RUN_LOG.test(step))
     .map(({ step, value }) => {
       const events = (value.lines ?? []).filter(isEvent);
-      const last = events.length + (value.notes?.length ?? 0) + (value.files?.length ?? 0) - 1;
-      return { id: RUN_LOG.exec(step)[1], events, last };
+      const { notes = [], files: opened = [] } = value;
+      const last = events.length + notes.length + opened.length - 1;
+      return { step, id: RUN_LOG.exec(step)[1], events, notes, opened, last };
     })
     .filter(({ events }) => events.length > 0)
     .sort((a, b) => (a.events[0].at < b.events[0].at ? -1 : 1));

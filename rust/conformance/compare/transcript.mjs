@@ -60,7 +60,7 @@ const NEW = new RegExp(
 );
 
 /** `[literal, {kind, value}, literal, …]` */
-export function pieces(text) {
+function pieces(text) {
   const out = [];
   let at = 0;
   for (const match of text.matchAll(NEW)) {
@@ -103,7 +103,7 @@ const IDS = {
 const NUMBER = /(?<![0-9A-Za-z-])\d{4,10}(?![0-9A-Za-z-])/g;
 
 /** What a field called `key` holds that is new on each run, whatever it looks like. */
-export function kindOf(key, text) {
+function kindOf(key, text) {
   if (IDS[key]?.test(text)) return "id";
   return key === "hint" && /^[A-Za-z0-9_-]{22}$/.test(text) ? "hint" : undefined;
 }
@@ -299,7 +299,7 @@ class Comparison {
 }
 
 /** `text` with everything that may be new on each run replaced by its kind. */
-const masked = (text) =>
+export const masked = (text) =>
   pieces(text)
     .map((piece) => (typeof piece === "string" ? piece : `<${piece.kind}>`))
     .join("");
@@ -317,11 +317,13 @@ function compareSteps(comparison, left, right) {
   for (let i = 0; i < steps; i++) {
     const [a, b] = [left[i], right[i]];
     if (!a || !b || !comparison.text(a.step, b.step)) {
-      comparison.differences.push({ path: `step ${i + 1}`, left: a?.step, right: b?.step });
+      comparison.differences.push({ path: `step ${i + 1}`, step: i + 1, left: a?.step, right: b?.step });
       // The two no longer do the same things, so whatever follows would only be noise.
       break;
     }
+    const before = comparison.differences.length;
     comparison.values(a.step, a.value, b.value);
+    for (const one of comparison.differences.slice(before)) one.step = i + 1;
   }
 }
 
@@ -401,7 +403,8 @@ function compareFiles(comparison, one, other, before, unfinished) {
 }
 
 /**
- * What differs between two runs, `{ since, until, transcript, files }`: `differences`, `reordered`,
+ * What differs between two runs, `{ since, until, transcript, files }`: `differences`, with the number of the step if it
+ * is in an answer, and `reordered`,
  * one object for each two orders that the same keys have. With `unfinished` the files that a kill cut off are told
  * there, and are no difference: for daemons that are killed at any moment, not at a chosen one.
  */

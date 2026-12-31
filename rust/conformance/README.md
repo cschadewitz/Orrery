@@ -129,8 +129,9 @@ plays differ in nothing else (`compare/asides.mjs`), one daemon after the other 
 is compared again. An update that says something else, a wrong number, or anything else that differs as well, is a
 difference at once.
 
-With `--receipts <path>` each two plays that did not agree stay there, also where the next ones do. The credentials and
-ids that the daemons drew are named in them (`<token 1>`), so GitHub keeps those of the real agents for 30 days.
+With `--receipts <path>` what each two plays that did not agree have done stays there, also where the next ones do. A play
+may hold credentials anywhere, so a receipt has only known words and numbers (`compare/receipts.mjs`): the events of each
+run, where the plays differ, and which texts are the same. GitHub keeps those of the real agents for 30 days.
 
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
