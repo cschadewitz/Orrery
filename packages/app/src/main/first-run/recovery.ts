@@ -310,7 +310,7 @@ export async function bindQuiescentConfiguration(
     if (snapshot.effectiveHash === savedHash) return;
     if (snapshot.effectiveHash !== expectedHash || latest.settled) return refuse();
     const texts =
-      latest.texts[FOLDED_REBIND] || rebinds(Object.keys(latest.texts)).length >= MAX_REBINDS
+      latest.texts[FOLDED_REBIND] !== undefined || rebinds(Object.keys(latest.texts)).length >= MAX_REBINDS
         ? foldRebinds(latest.attempt, latest.texts)
         : latest.texts;
     write(
