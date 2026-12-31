@@ -1,5 +1,5 @@
 /**
- * The mobile companion's read contract, v1 (#472; incubating flag `mobile-companion`).
+ * The mobile companion's read contract, v1 (#472; experimental flag `mobile-companion`).
  *
  * A paired phone reads the daemon through `mobile.*` methods that answer one packet each, and
  * hears `mobile.invalidated` when something it read went stale. This module is that contract:
@@ -56,7 +56,7 @@
 import { z } from "zod";
 import { DISPLAY_STATUSES, DisplayStatusSchema } from "./status.js";
 
-/** The workstream's incubating flag (packages/core/src/features.ts). */
+/** The workstream's experimental flag (packages/core/src/features.ts). */
 export const MOBILE_COMPANION_FLAG = "mobile-companion";
 
 /** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */

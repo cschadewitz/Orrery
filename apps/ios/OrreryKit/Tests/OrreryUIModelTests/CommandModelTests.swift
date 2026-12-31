@@ -44,13 +44,14 @@ final class CommandModelTests: XCTestCase {
         XCTAssertTrue(CommandAccess.enabled.detail.contains("a notification never acts"))
     }
 
-    func testOnlyAPendingDurableGateWithCompleteEvidenceIsAnswerable() throws {
+    func testEveryGateIsAnsweredOnTheDesktop() throws {
         let items = try source().attention.data.items
-        XCTAssertEqual(
-            AnswerOffer.of(items[0]),
-            .answerable(runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable"))
-        guard case .desktopOnly = AnswerOffer.of(items[1]) else { return XCTFail("a live permission ask") }
-        guard case .desktopOnly = AnswerOffer.of(items[2]) else { return XCTFail("a failed run") }
+        // A pending durable gate with complete evidence, which a phone could name exactly: still
+        // the desktop, since what its options mean is author text the phone never gets.
+        XCTAssertEqual(AnswerOffer.of(items[0]), .desktopOnly(AnswerOffer.desktopText))
+        XCTAssertEqual(AnswerOffer.desktopText, "Answer this one in Orrery on your desktop.")
+        XCTAssertEqual(AnswerOffer.of(items[1]), .desktopOnly("Permission asks are answered on your desktop."))
+        XCTAssertEqual(AnswerOffer.of(items[2]), .desktopOnly("A failed run is reviewed on your desktop."))
     }
 
     func testOnlyARunThatHasNotEndedCanBeCancelled() {
@@ -58,35 +59,33 @@ final class CommandModelTests: XCTestCase {
             MobileDisplayStatus.allCases.filter(CancelOffer.allows), [.running, .waiting, .blocked, .held, .stale])
     }
 
-    func testTheFixtureServicePresentsTheGatesOptionsAndOnlyThose() async throws {
+    func testNoAnswerIsConfirmableOnThePhone() async throws {
         let service = try service()
-        let probe = CommandIntent.answer(
-            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
-            optionId: OptionProbe.optionId)
-        let probed = try await service.prepare(probe).get()
-        XCTAssertFalse(probed.actionable)
-        XCTAssertEqual(probed.blocked, .notAvailable)
-        XCTAssertEqual(probed.options, ["approve", "reject"])
-
-        var chosen = probe
-        chosen.payload = ["optionId": "approve"]
-        let presentation = try await service.prepare(chosen).get()
-        XCTAssertTrue(presentation.actionable)
-        let confirmation = CommandConfirmation(intent: chosen, presentation: presentation, host: "host.example.invalid")
-        XCTAssertTrue(confirmation.canConfirm)
-        XCTAssertEqual(confirmation.title, "Answer this decision?")
-        XCTAssertEqual(
-            confirmation.consequence,
-            "Record option approve as the answer to the decision waiting in run synthetic-run-waiting.")
-        XCTAssertEqual(
-            confirmation.followUp, "This records the answer only. The run continues when it is resumed on your desktop.")
-        XCTAssertEqual(
-            confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input", "Option"])
-
-        guard case .resolved(_, let resolution) = await service.confirm(presentation, intent: chosen) else {
-            return XCTFail("resolved")
+        // The old option probe, an id the gate declares and one it does not: the fixture service
+        // presents every answer as the daemon does, not available, with no options and no nonce.
+        let intents = ["orrery-phone-options", "approve", "roll-back"].map {
+            CommandIntent.answer(
+                runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
+                optionId: $0)
         }
-        XCTAssertEqual(CommandWords.outcome(resolution), "Answer recorded. The run continues when it is resumed on your desktop.")
+        for intent in intents {
+            let presentation = try await service.prepare(intent).get()
+            XCTAssertFalse(presentation.actionable)
+            XCTAssertEqual(presentation.blocked, .notAvailable)
+            XCTAssertNil(presentation.options)
+            XCTAssertNil(presentation.nonce)
+            XCTAssertFalse(CommandConfirmation(intent: intent, presentation: presentation, host: "h").canConfirm)
+        }
+        // Even a presentation that offered a nonce for an allowlisted-looking id is never
+        // confirmable here, and the id is not shown as the answer.
+        let offered = try MobileWire.parsePresentation(Fixtures.command("presentation")).get()
+        XCTAssertTrue(offered.actionable)
+        let intent = CommandIntent.answer(
+            runId: "synthetic-run-1", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1", optionId: "approve")
+        let confirmation = CommandConfirmation(intent: intent, presentation: offered, host: "h")
+        XCTAssertNil(confirmation.consequence)
+        XCTAssertFalse(confirmation.canConfirm)
+        XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input"])
     }
 
     func testACancelIsWordedAsRequestedUntilTheRunConfirms() async throws {
@@ -106,10 +105,11 @@ final class CommandModelTests: XCTestCase {
     }
 
     func testAnUnknownConsequenceOffersNothing() throws {
-        let value = Fixtures.command("presentation").setting("consequence", "key", to: .string("FUTURE_KEY"))
+        let cancel = try MobileWire.parsePresentation(Fixtures.command("presentation-cancel")).get()
+        let intent = CommandIntent.cancel(runId: try XCTUnwrap(cancel.target["runId"]))
+        XCTAssertTrue(CommandConfirmation(intent: intent, presentation: cancel, host: "h").canConfirm)
+        let value = Fixtures.command("presentation-cancel").setting("consequence", "key", to: .string("FUTURE_KEY"))
         let presentation = try MobileWire.parsePresentation(value).get()
-        let intent = CommandIntent.answer(
-            runId: "synthetic-run-1", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1", optionId: "approve")
         let confirmation = CommandConfirmation(intent: intent, presentation: presentation, host: "h")
         XCTAssertNil(confirmation.consequence)
         XCTAssertFalse(confirmation.canConfirm)

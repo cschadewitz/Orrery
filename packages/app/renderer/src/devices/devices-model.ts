@@ -63,7 +63,7 @@ export function scopeSummary(scope: DeviceScope, policy: DevicePolicy): string {
 
 /** What allowing commands means, said beside the control that allows them (#476). */
 export const COMMANDS_CONSEQUENCE =
-  "This phone can answer waiting decisions and cancel runs. Each command is confirmed on the iPhone with Face ID or passcode.";
+  "This phone can cancel runs. Each cancel is confirmed on the iPhone with Face ID or passcode. Gate answers stay on the desktop.";
 
 /**
  * Why the mode cannot be switched on a daemon from before protocol 2.171: it has no

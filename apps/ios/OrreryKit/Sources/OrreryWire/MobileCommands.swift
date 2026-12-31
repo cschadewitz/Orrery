@@ -82,6 +82,8 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
     public var consequenceText: String
     public var evidence: MobileEvidence
     /// The option ids an answer's gate offers. Ids only: an option's label stays on the desktop.
+    /// The daemon no longer sends them (gate answers stay on the desktop), and the app offers
+    /// nothing from them.
     public var options: [String]?
     public var actionable: Bool
     public var blocked: MobileCommandRefusal?

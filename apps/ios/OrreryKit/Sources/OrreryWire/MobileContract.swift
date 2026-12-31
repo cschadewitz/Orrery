@@ -3,7 +3,7 @@
 
 /// The limits and names of the mobile read contract, v1.
 public enum MobileContract {
-    /// The workstream's incubating flag.
+    /// The workstream's experimental flag.
     public static let flag = "mobile-companion"
     /// The packet schema major this build reads.
     public static let schemaMajor = 1

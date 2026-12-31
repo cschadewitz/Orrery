@@ -13,9 +13,9 @@
 // tapped alert opens Attention (no read is made), and `-orrery-request-notifications` asks for
 // alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
 //
-// Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may answer and
-// cancel, one that is view only, or one paired without a confirmation key. The fixture flow signs
-// nothing and sends nothing.
+// Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may cancel
+// (gate answers stay on the desktop), one that is view only, or one paired without a confirmation
+// key. The fixture flow signs nothing and sends nothing.
 
 import OrreryPairing
 import OrreryPush

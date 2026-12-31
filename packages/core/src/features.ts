@@ -123,9 +123,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "mobile-companion",
-    stage: "incubating",
+    stage: "experimental",
     issue: 472,
-    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+    summary:
+      "Pair a phone with the daemon so it can read runs and what needs attention, get attention alerts and, only where the owner allows it, cancel runs. Gate answers stay on the desktop.",
+    warning:
+      "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only: it can cancel runs only after you allow commands for it, and each cancel needs Face ID or the passcode on the phone. Gate answers are not available from the phone; answer them on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
   },
   {
     name: "one-off-workflows",

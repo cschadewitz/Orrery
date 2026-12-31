@@ -34,13 +34,9 @@ CONNECTIONS = ["connected", "offline", "reconnecting", "offline-empty", "revoked
 OTHER_TESTS = [
     "ScreenAuditTests/testConnectionStatesOnAttention()",
     "ScreenAuditTests/testNothingOffersToAct()",
-    # Commands (#476): the answer options, confirm sheets and outcome at both sizes.
-    "ScreenAuditTests/testAnswerOptionsStandard()",
-    "ScreenAuditTests/testAnswerOptionsLargest()",
-    "ScreenAuditTests/testAnswerConfirmStandard()",
-    "ScreenAuditTests/testAnswerConfirmLargest()",
-    "ScreenAuditTests/testAnswerOutcomeStandard()",
-    "ScreenAuditTests/testAnswerOutcomeLargest()",
+    # Commands (#476): a gate's answer stays on the desktop, and the cancel confirm sheet, at both sizes.
+    "ScreenAuditTests/testAnswerOnDesktopStandard()",
+    "ScreenAuditTests/testAnswerOnDesktopLargest()",
     "ScreenAuditTests/testCancelConfirmStandard()",
     "ScreenAuditTests/testCancelConfirmLargest()",
     "ScreenAuditTests/testViewOnlyPhonesSayHowToEnableCommands()",
