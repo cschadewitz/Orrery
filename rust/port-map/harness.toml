@@ -494,6 +494,12 @@ blob = "f8f8b824e0216f4516ade3ef12072d6bb104a9a3"
 rust = ["rust/crates/orrery-daemon/tests/plugins/generations.rs"]
 
 [[test]]
+ts = "packages/cli/test/config-start-2603.test.ts"
+state = "ported"
+blob = "6d17e34fa0d2d260bacb3c365dc44f6c1be34f75"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/config_start.rs"]
+
+[[test]]
 ts = "packages/cli/test/config-store-dir.test.ts"
 state = "not-needed"
 blob = "443bc400f4af31fa569e8b47d3951d8f854b55d3"

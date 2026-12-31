@@ -4,6 +4,7 @@
 
 mod app;
 mod config;
+mod config_start;
 mod experimental_warnings;
 mod model_choice;
 mod permission_rules;

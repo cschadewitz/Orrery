@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "9dce991a275f059f597f38d1d7f2c3a24ed7eb9a"
+blob = "09ddd70f794877d53aeacb917caeaf651a1738fd"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
@@ -147,7 +147,7 @@ note = "without the hints only a client reads"
 [[source]]
 ts = "packages/protocol/src/config.ts"
 state = "ported"
-blob = "ce635d619fb52eac9ca47dc235927b27981b2e8b"
+blob = "06caea143fc423f7524d6cbf465a387999225ff3"
 rust = ["rust/crates/orrery-protocol/src/config.rs", "rust/crates/orrery-protocol/src/generated/config.rs"]
 
 [[source]]
