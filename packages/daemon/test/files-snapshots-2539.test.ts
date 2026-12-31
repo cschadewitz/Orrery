@@ -66,7 +66,8 @@ describe("copies of workspace files", () => {
     await mkdir(dir, { recursive: true });
     const old = sha256("left behind");
     const inert = "staged-00000000-0000-4000-8000-000000000000";
-    const others = ["notes.txt", "staged-by-someone", `${old}.bak`, old.toUpperCase()];
+    // Capitals of another hash: on Windows and macOS those of `old` would be the same file.
+    const others = ["notes.txt", "staged-by-someone", `${old}.bak`, sha256("in capitals").toUpperCase()];
     for (const name of [old, inert, ...others]) await writeFile(join(dir, name), "left behind");
     await mkdir(join(dir, sha256("a folder")));
     await writeFile(join(root, "aimed-at"), "kept");
