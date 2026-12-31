@@ -13,16 +13,25 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkShards, compareFiles, filesOf, missedThresholds } from "../ci-suite.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  checkShards,
+  compareFiles,
+  coverageOf,
+  filesOf,
+  malformed,
+  missedThresholds,
+  SCOPES,
+  thresholdsOf,
+} from "../ci-suite.js";
 
 const own = { run: "7", candidate: "a".repeat(40), node: "v24.0.0", vitest: "5.1.2", system: "linux-x64" };
 const ok = { passed: 1, failed: 0, skipped: 0, todo: 0 };
 const shard = (number, files, change = {}) => ({
   name: `receipt-${number}.json`,
-  blob: `blob ${number}`,
+  blob: String(number).repeat(64),
   receipt: {
-    ...{ shard: number, total: 2, attempt: 1, identity: own, blob: `blob ${number}` },
+    ...{ shard: number, total: 2, attempt: 1, identity: own, blob: String(number).repeat(64) },
     files: Object.fromEntries(files.map((path) => [path, ok])),
     ...change,
   },
@@ -55,7 +64,7 @@ describe("the shards", () => {
     ["a third shard", [shard(1, ["a"]), shard(2, ["b"]), shard(3, ["c"])], "3 receipts for 2 shards"],
     [
       "another shard's blob",
-      [shard(1, ["a", "b"]), { ...shard(2, ["c"]), blob: "blob 1" }],
+      [shard(1, ["a", "b"]), { ...shard(2, ["c"]), blob: "1".repeat(64) }],
       "receipt-2.json is not the receipt of the blob beside it",
     ],
     ["a file run by both", [shard(1, ["a", "b"]), shard(2, ["b", "c"])], "b ran in two shards"],
@@ -68,10 +77,45 @@ describe("the shards", () => {
     ],
   ])("are refused with %s", (_, receipts, problem) => expect(problems(...receipts)).toContain(problem));
 
-  it.each(Object.keys(own))("are refused when one has another %s", (key) => {
-    const [first, ...rest] = problems(shard(1, ["a", "b"]), shard(2, ["c"], { identity: { ...own, [key]: "other" } }));
-    expect(first).toMatch(/^receipt-2\.json is from /);
-    expect(rest).toEqual([]);
+  it.each([
+    ["run", "8"],
+    ["candidate", "b".repeat(40)],
+    ["node", "v24.0.1"],
+    ["vitest", "5.1.3"],
+    ["system", "linux-arm64"],
+  ])("are refused when one has another %s", (key, value) => {
+    const other = shard(2, ["c"], { identity: { ...own, [key]: value } });
+    expect(problems(shard(1, ["a", "b"]), other)).toEqual([`receipt-2.json is from ${key} ${value}, not ${own[key]}`]);
+  });
+
+  it("are refused when a receipt is malformed, without repeating what it says", () => {
+    const { receipt } = shard(1, ["packages/a/test/a.test.ts"]);
+    expect(malformed(receipt)).toEqual([]);
+    const text = "::warning::SECRET";
+    for (const change of [
+      { more: text },
+      { shard: text },
+      { shard: 0 },
+      { attempt: 1.5 },
+      { total: "2" },
+      { blob: text },
+      { identity: { ...own, more: text } },
+      { identity: text },
+      ...Object.keys(own).map((key) => ({ identity: { ...own, [key]: text } })),
+      { identity: { ...own, node: "v24.0.0\nSECRET" } },
+      { files: {} },
+      { files: [text] },
+      ...[text, "../a", "/a", "a//b", "a/./b", "a\nb"].map((path) => ({ files: { [path]: ok } })),
+      ...[-1, 0.5, "1", null, NaN].map((passed) => ({ files: { a: { ...ok, passed } } })),
+      { files: { a: { ...ok, more: 1 } } },
+      { files: { a: text } },
+    ]) {
+      const wrong = malformed({ ...receipt, ...change });
+      expect(wrong, JSON.stringify(change)).toHaveLength(1);
+      expect(wrong[0]).not.toContain("SECRET");
+      expect(problems(shard(1, ["a", "b"]), shard(2, ["c"], change)).join("\n")).not.toContain("SECRET");
+    }
+    for (const none of [null, [], text, 1]) expect(malformed(none)).toHaveLength(1);
   });
 });
 
@@ -88,15 +132,55 @@ it("refuses a failed test, a file without one, a result it does not know and a f
   expect(() => filesOf({ testResults: [file("passed"), file("passed")] })).toThrow("twice");
 });
 
-it("refuses coverage below a threshold, and coverage without one", () => {
-  expect(missedThresholds({ lines: 91 }, { lines: 91 })).toEqual([]);
-  expect(missedThresholds({ lines: 90.9 }, { lines: 91 })).toHaveLength(1);
-  for (const none of [undefined, {}, { lines: 0 }]) expect(missedThresholds({ lines: 100 }, none)).toHaveLength(1);
+describe("the coverage in the receipt", () => {
+  const [all, renderer, node] = SCOPES;
+  const four = (value) => ({ statements: value, branches: value, functions: value, lines: value });
+  const set = { ...four(88), [renderer]: four(86), [node]: four(95) };
+  const reached = { [all]: four(90), [renderer]: four(90), [node]: four(96) };
+
+  it("is held to exactly the scopes that vitest.config.ts has", async () => {
+    vi.stubEnv("VITEST_SHARD_REPORT", "");
+    vi.resetModules();
+    const { default: config } = await import("../../vitest.config.ts");
+    vi.unstubAllEnvs();
+    const thresholds = thresholdsOf(config.test.coverage.thresholds);
+    expect(Object.keys(thresholds).toSorted()).toEqual(SCOPES.toSorted());
+    expect(missedThresholds(Object.fromEntries(SCOPES.map((scope) => [scope, four(100)])), thresholds)).toEqual([]);
+    expect(missedThresholds(Object.fromEntries(SCOPES.map((scope) => [scope, four(50)])), thresholds)).toHaveLength(12);
+  });
+
+  it("is refused below a threshold, without one, and for a scope that is missing or unknown", () => {
+    expect(missedThresholds(reached, thresholdsOf(set))).toEqual([]);
+    for (const scope of SCOPES) {
+      expect(missedThresholds({ ...reached, [scope]: { ...four(99), lines: 50 } }, thresholdsOf(set))).toHaveLength(1);
+      expect(missedThresholds({ ...reached, [scope]: undefined }, thresholdsOf(set))).toHaveLength(4);
+      expect(missedThresholds(reached, { ...thresholdsOf(set), [scope]: undefined })).toHaveLength(4);
+      expect(missedThresholds(reached, { ...thresholdsOf(set), [scope]: { ...four(1), lines: 0 } })).toHaveLength(1);
+    }
+    expect(missedThresholds(reached, thresholdsOf({ ...set, "**/other/**": four(1) }))).toHaveLength(1);
+    expect(missedThresholds(reached, thresholdsOf(undefined))).toHaveLength(12);
+  });
+
+  it("is summed over the files of each scope", () => {
+    const entry = (covered, total) => ({ ...four({ covered, total }) });
+    const at = (path) => resolve("packages/app", path);
+    expect(
+      coverageOf({
+        total: entry(2, 3),
+        [at("renderer/src/a.ts")]: entry(1, 3),
+        [at("renderer/src/deep/b.ts")]: entry(1, 3),
+        [at("src/c.ts")]: entry(9, 10),
+        [resolve("packages/core/src/d.ts")]: entry(0, 100),
+      }),
+    ).toEqual({ [all]: four(66.66), [renderer]: four(33.33), [node]: four(90) });
+    expect(coverageOf({ total: entry(1, 1) })).toEqual({ [all]: four(100), [renderer]: four(0), [node]: four(0) });
+  });
 });
 
 describe("with real Vitest shards", () => {
   const script = resolve("tools/ci-suite.js");
   const vitest = resolve("node_modules/vitest/vitest.mjs");
+  const reporter = resolve("tools/ci-blob-reporter.js");
   let dir;
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/^(VITEST|NODE_V8_COV)/.test(name)),
@@ -120,25 +204,36 @@ describe("with real Vitest shards", () => {
     writeFileSync(
       join(dir, "vitest.config.js"),
       `const least = Number(process.env.LEAST ?? 100);
-export default { test: { include: ["*.test.js"], coverage: { provider: "v8", include: ["used.js"], reporter: ["json-summary"],
-  thresholds: process.env.VITEST_SHARD_REPORT ? {} : { statements: least, branches: least, functions: least, lines: least } } } };
+const all = { statements: least, branches: least, functions: least, lines: least };
+export default { test: { include: ["*.test.js"], coverage: { provider: "v8", include: ["packages/**/*.js"], reporter: ["json-summary"],
+  thresholds: process.env.VITEST_SHARD_REPORT ? {} : { ...all, "**/packages/app/renderer/src/**": all, "**/packages/app/src/**": all } } } };
 `,
     );
-    writeFileSync(join(dir, "used.js"), "export const a = () => 1;\nexport const b = () => 2;\n");
+    for (const path of ["packages/app/src", "packages/app/renderer/src"]) {
+      mkdirSync(join(dir, path), { recursive: true });
+      writeFileSync(join(dir, path, "used.js"), "export const a = () => 1;\nexport const b = () => 2;\n");
+    }
     for (const name of ["a", "b"])
       writeFileSync(
         join(dir, `${name}.test.js`),
-        `import { expect, it } from "vitest";\nimport { ${name} } from "./used.js";
-it("runs", () => expect(${name}()).toBeGreaterThan(0));\nit.skip("later", () => {});\n`,
+        `import { expect, it } from "vitest";\nimport { ${name} } from "./packages/app/src/used.js";
+import { ${name} as shown } from "./packages/app/renderer/src/used.js";
+console.log("PRINTED at load");
+it("runs", { retry: 1 }, ({ task }) => {
+  console.error("PRINTED in a test");
+  task.meta.note = "NOTED";
+  if (task.result.retryCount === 0) throw new Error("THROWN at first");
+  expect(${name}() + shown()).toBeGreaterThan(0);
+});\nit.skip("later", () => {});\n`,
       );
     const git = (...args) =>
       execFileSync("git", ["-c", "user.name=CI", "-c", "user.email=ci@example.invalid", ...args], { cwd: dir });
     git("init", "-q");
-    git("add", "*.js");
+    git("add", "*.js", "packages");
     git("commit", "-qm", "suite");
     for (const SHARD of ["1", "2"]) {
       const out = [`--outputFile.blob=suite/blobs/blob-${SHARD}.json`, "--outputFile.json=shard.json"];
-      const args = ["run", "--coverage", `--shard=${SHARD}/2`, "--reporter=blob", "--reporter=json", ...out];
+      const args = ["run", "--coverage", `--shard=${SHARD}/2`, "--reporter=json", `--reporter=${reporter}`, ...out];
       passes([vitest, ...args], { VITEST_SHARD_REPORT: "1" });
       passes([script, "shard", "suite", "shard.json"], { SHARD });
     }
@@ -164,8 +259,8 @@ it("runs", () => expect(${name}()).toBeGreaterThan(0));\nit.skip("later", () => 
         { shard: 2, attempt: 1 },
       ],
       counts: { files: 2, passed: 2, failed: 0, skipped: 2, todo: 0 },
-      coverage: { statements: 100, lines: 100 },
-      thresholds: { statements: 100, lines: 100 },
+      coverage: Object.fromEntries(SCOPES.map((scope) => [scope, { statements: 100, lines: 100 }])),
+      thresholds: Object.fromEntries(SCOPES.map((scope) => [scope, { statements: 100, lines: 100 }])),
       files: { "a.test.js": one, "b.test.js": one },
     });
     // The suite in one job gives the same receipt, but for its one shard.
@@ -176,6 +271,14 @@ it("runs", () => expect(${name}()).toBeGreaterThan(0));\nit.skip("later", () => 
       shards: [{ shard: 1, attempt: 1 }],
     });
   }, 60_000);
+
+  it("leaves what the tests printed out of the blobs", () => {
+    for (const shard of [1, 2]) {
+      const blob = readFileSync(join(dir, `suite/blobs/blob-${shard}.json`), "utf8");
+      expect(blob).toContain("runs");
+      expect(blob).not.toMatch(/PRINTED|NOTED|THROWN/);
+    }
+  });
 
   it("fails the merge on a missed threshold, and the receipt when none was set", () => {
     expect(merge({ LEAST: "101" }).status).toBe(1);

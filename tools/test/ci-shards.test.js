@@ -57,7 +57,7 @@ it("runs a shard like the suite: same worker bound and temp directory, built fir
     SHARD_TOTAL: "${{ needs.runner.outputs.shard_total }}",
   });
   expect(step.run).toMatch(
-    /vitest run --coverage --shard="\$SHARD\/\$SHARD_TOTAL" \\\n\s+--reporter=default --reporter=blob /,
+    /vitest run --coverage --shard="\$SHARD\/\$SHARD_TOTAL" \\\n\s+--reporter=default --reporter=\.\/tools\/ci-blob-reporter\.js /,
   );
   // The reports hold absolute paths, so both jobs need the same image.
   expect(jobs.coverage["runs-on"]).toBe(test["runs-on"]);

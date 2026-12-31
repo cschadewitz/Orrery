@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 
@@ -22,6 +22,9 @@ const require = createRequire(import.meta.url);
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const local = (path) => relative(process.cwd(), path).split(sep).join("/");
 const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const METRICS = ["statements", "branches", "functions", "lines"];
+/** The whole suite, and the parts of the app that vitest.config.ts holds to thresholds of their own. */
+export const SCOPES = ["all", "**/packages/app/renderer/src/**", "**/packages/app/src/**"];
 const COUNTED = { passed: "passed", failed: "failed", skipped: "skipped", pending: "skipped", todo: "todo" };
 
 /** The run, commit and tools that every shard has to share. */
@@ -77,15 +80,20 @@ export function checkShards(receipts, { total, own, attempt, discovered }) {
   const files = {};
   const seen = new Map();
   for (const { name, blob, receipt } of receipts) {
+    const shape = malformed(receipt);
+    if (shape.length > 0) {
+      wrong.push(...shape.map((problem) => `${name} is malformed: ${problem}`));
+      continue;
+    }
     if (name !== `receipt-${receipt.shard}.json`) wrong.push(`${name} is the receipt of shard ${receipt.shard}`);
     if (seen.has(receipt.shard)) wrong.push(`shard ${receipt.shard} is there twice`);
     seen.set(receipt.shard, name);
     if (receipt.total !== total) wrong.push(`${name} is one of ${receipt.total} shards, not of ${total}`);
     if (blob !== receipt.blob) wrong.push(`${name} is not the receipt of the blob beside it`);
-    if (!isDeepStrictEqual(receipt.identity, own))
-      wrong.push(`${name} is from ${JSON.stringify(receipt.identity)}, not ${JSON.stringify(own)}`);
-    if (!Number.isInteger(receipt.attempt) || receipt.attempt < 1 || receipt.attempt > attempt)
-      wrong.push(`${name} is from attempt ${receipt.attempt} of ${attempt}`);
+    for (const key of Object.keys(own))
+      if (receipt.identity[key] !== own[key])
+        wrong.push(`${name} is from ${key} ${receipt.identity[key]}, not ${own[key]}`);
+    if (receipt.attempt > attempt) wrong.push(`${name} is from attempt ${receipt.attempt} of ${attempt}`);
     for (const [path, counts] of Object.entries(receipt.files)) {
       if (files[path]) wrong.push(`${path} ran in two shards`);
       files[path] = counts;
@@ -96,11 +104,90 @@ export function checkShards(receipts, { total, own, attempt, discovered }) {
   return { wrong: [...wrong, ...compareFiles(files, discovered)], files };
 }
 
-/** The whole-suite coverage that misses its threshold; a threshold that is not set misses too. */
-export const missedThresholds = (coverage, thresholds) =>
-  Object.entries(coverage)
-    .filter(([name, percent]) => !(thresholds?.[name] > 0 && percent >= thresholds[name]))
-    .map(([name, percent]) => `coverage of ${name} is ${percent}%, with a threshold of ${thresholds?.[name]}`);
+/** What is wrong with the shape of a receipt. Nothing of its content is repeated. */
+export function malformed(receipt) {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0;
+  const record = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  const keys = (value, names) => record(value) && isDeepStrictEqual(Object.keys(value).sort(), [...names].sort());
+  const path = (value) =>
+    /^[\w@.+()[\]-]+(?:\/[\w@.+()[\]-]+)*$/.test(value) &&
+    !value.split("/").some((part) => part === "." || part === "..");
+  const forms = {
+    run: /^(?:\d{1,20}|local)$/,
+    candidate: /^[0-9a-f]{40}$/,
+    node: /^v\d+\.\d+\.\d+$/,
+    vitest: /^\d+\.\d+\.\d+$/,
+    system: /^[a-z0-9]+-[a-z0-9]+$/,
+  };
+  if (!keys(receipt, ["shard", "total", "attempt", "identity", "blob", "files"])) return ["it has other fields"];
+  const { identity: from, files } = receipt;
+  const wrong = [];
+  for (const name of ["shard", "total", "attempt"])
+    if (!count(receipt[name]) || receipt[name] < 1) wrong.push(`its ${name} is no number above 0`);
+  if (typeof receipt.blob !== "string" || !/^[0-9a-f]{64}$/.test(receipt.blob)) wrong.push("its blob is no digest");
+  if (!keys(from, Object.keys(forms))) wrong.push("its identity has other fields");
+  else
+    for (const [name, form] of Object.entries(forms))
+      if (typeof from[name] !== "string" || !form.test(from[name])) wrong.push(`its ${name} is malformed`);
+  if (!record(files) || Object.keys(files).length === 0) return [...wrong, "it names no files"];
+  if (!Object.keys(files).every(path)) wrong.push("it names a file by something other than a path in the repository");
+  if (
+    !Object.values(files).every(
+      (counts) => keys(counts, ["passed", "failed", "skipped", "todo"]) && Object.values(counts).every(count),
+    )
+  )
+    wrong.push("its counts are malformed");
+  return wrong;
+}
+
+/** `{ scope: { metric: percent } }` from coverage-summary.json, for the thresholds' scopes. Vitest enforces them itself. */
+export function coverageOf(summaryJson) {
+  const { total, ...files } = summaryJson;
+  const percent = (entries, metric) => {
+    const sum = (key) => entries.reduce((all, entry) => all + entry[metric][key], 0);
+    // As istanbul rounds: down, to two digits.
+    return entries.length === 0
+      ? 0
+      : sum("total") === 0
+        ? 100
+        : Math.floor((sum("covered") * 1e4) / sum("total")) / 100;
+  };
+  return Object.fromEntries(
+    SCOPES.map((scope) => {
+      const entries =
+        scope === "all"
+          ? [total]
+          : Object.keys(files)
+              .filter((path) => matchesGlob(local(path), scope))
+              .map((path) => files[path]);
+      return [scope, Object.fromEntries(METRICS.map((metric) => [metric, percent(entries, metric)]))];
+    }),
+  );
+}
+
+/** The configured thresholds by scope. */
+export const thresholdsOf = (set = {}) => ({
+  ...Object.fromEntries(Object.entries(set).filter(([, value]) => typeof value === "object")),
+  all: Object.fromEntries(METRICS.filter((metric) => metric in set).map((metric) => [metric, set[metric]])),
+});
+
+/** Every scope without its four thresholds, or that misses one, and every scope this script does not know. */
+export function missedThresholds(coverage, thresholds) {
+  return [
+    ...Object.keys(thresholds)
+      .filter((scope) => !SCOPES.includes(scope))
+      .map((scope) => `${scope} has thresholds that the receipt does not cover`),
+    ...SCOPES.flatMap((scope) =>
+      METRICS.filter((metric) => {
+        const least = thresholds[scope]?.[metric];
+        return !(least > 0 && coverage[scope]?.[metric] >= least);
+      }).map(
+        (metric) =>
+          `${metric} of ${scope}: ${coverage[scope]?.[metric]}% covered, with a threshold of ${thresholds[scope]?.[metric]}`,
+      ),
+    ),
+  ];
+}
 
 /** The files that Vitest itself finds for the suite. */
 function discover() {
@@ -147,14 +234,11 @@ const summary = (files) =>
 
 /** The receipt of a finished suite, with the coverage it reached and had to reach. */
 async function finish(out, files, shards) {
-  const { total } = readJson("coverage/coverage-summary.json");
-  const names = ["statements", "branches", "functions", "lines"];
-  const coverage = Object.fromEntries(names.map((name) => [name, total[name].pct]));
+  const coverage = coverageOf(readJson("coverage/coverage-summary.json"));
   const { resolveConfig } = await import("vitest/node");
   const { test } = await resolveConfig({ root: process.cwd() });
-  const set = test.coverage.thresholds;
-  demand(missedThresholds(coverage, set));
-  const thresholds = Object.fromEntries(names.map((name) => [name, set[name]]));
+  const thresholds = thresholdsOf(test.coverage.thresholds);
+  demand(missedThresholds(coverage, thresholds));
   const counts = summary(files);
   writeFileSync(
     out,

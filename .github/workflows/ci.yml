@@ -575,7 +575,7 @@ jobs:
           SHARD_TOTAL: ${{ needs.runner.outputs.shard_total }}
         run: |
           pnpm exec vitest run --coverage --shard="$SHARD/$SHARD_TOTAL" \
-            --reporter=default --reporter=blob --reporter=json \
+            --reporter=default --reporter=./tools/ci-blob-reporter.js --reporter=json \
             --outputFile.blob="$RUNNER_TEMP/suite/blobs/blob-$SHARD.json" --outputFile.json="$RUNNER_TEMP/shard.json"
           node tools/ci-suite.js shard "$RUNNER_TEMP/suite" "$RUNNER_TEMP/shard.json"
 

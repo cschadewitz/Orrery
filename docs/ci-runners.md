@@ -42,12 +42,14 @@ Four green shards don't show by themselves that every test file ran. `tools/ci-s
 2. Before the merge, the receipts must be shards 1 to 4 of this run and commit, each with its own blob,
    no file in two of them, and together exactly the files `vitest list` finds. A re-run shard has a later
    attempt than the others; a shard that failed leaves nothing to merge.
-3. After it, the merged report must give each file the same counts, and the coverage must reach
-   thresholds that are really set.
+3. After it, the merged report must give each file the same counts, and the coverage of the whole suite,
+   the renderer and the app's Node half must each reach thresholds that are really set. Vitest enforces
+   the thresholds; this only keeps the receipt from claiming one that was missing.
 
-The result is the artifact `suite-receipt`, kept for 7 days: files, counts (skipped and todo too), coverage and
-thresholds. It holds no test name or output. A whole run on a self-hosted runner writes the same. The
-blobs also hold what the tests printed and stay for a day.
+The result is the artifact `suite-receipt`, kept for 7 days: files, counts (skipped and todo too), and coverage
+and thresholds by scope. It holds no test name or output. A whole run on a self-hosted runner writes the
+same. The blobs stay for a day and are written by `tools/ci-blob-reporter.js`, which leaves out what the
+tests printed.
 
 Why four: with the durations of one hosted run (1,627 files, 47.8 minutes at two workers), Vitest's
 split by path gives shards of 13.6, 12.3, 10.9 and 11.0 minutes. Six give 9.6 minutes for the longest
