@@ -203,45 +203,55 @@ it("provisions 128 CLI fixtures with at most eight concurrent allocations", asyn
 });
 
 const cli = resolve("packages/cli/src/main.ts");
-it("actual auth/init CLI routes refuse before protected writes while help remains usable", async () => {
+/** With an empty cache `tsx` compiles the whole CLI first: 6 s for these three at once, over 10 s on a busy machine. */
+const START_LIMIT_MS = 25_000;
+/** Runs the CLI, which must refuse by itself: one that the time limit ended has refused nothing. Returns what it says. */
+async function refusalOf(args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+  const ran = promisify(execFile)(process.execPath, ["--import", "tsx", cli, ...args], {
+    timeout: START_LIMIT_MS,
+    env: { ...process.env, ORRERY_UPDATE_LAUNCH: undefined, ORRERY_UPDATE_ATTEMPT: undefined, ...env },
+  });
+  const failed = await ran.then(
+    () => undefined,
+    (error: { code: number | null; signal: string | null; killed: boolean; stderr: string }) => error,
+  );
+  expect(failed).toMatchObject({ code: 1, signal: null, killed: false });
+  return failed!.stderr;
+}
+it("actual CLI routes that write refuse before protected writes while help remains usable", async () => {
   const f = await capturedFixture();
   // Three independent CLI processes, each paying for tsx to load the CLI: start them together
   // rather than one after another. Help writes nothing, so the check below still sees only what
   // the two refused routes could have left behind.
+  const before = await readdir(f.workspace, { recursive: true });
   const refusals = [
-    ["auth", "list", "--cwd", f.workspace],
-    ["init", "--dir", f.workspace],
-  ].map((args) =>
-    expect(
-      promisify(execFile)(process.execPath, ["--import", "tsx", cli, ...args], {
-        timeout: 10000,
-        env: { ...process.env, ORRERY_UPDATE_LAUNCH: undefined, ORRERY_UPDATE_ATTEMPT: undefined },
-      }),
-    ).rejects.toThrow(),
-  );
+    ["auth", "issue", "somebody", "--cwd", f.workspace],
+    ["submit", "A request", "--cwd", f.workspace],
+  ].map(async (args) => expect(await refusalOf(args)).toContain("Protected update window unavailable"));
   const [help] = await Promise.all([
     promisify(execFile)(process.execPath, ["--import", "tsx", cli, "--help", "--cwd", f.workspace], {
-      timeout: 10000,
+      timeout: START_LIMIT_MS,
     }),
     ...refusals,
   ]);
+  expect((await readdir(f.workspace, { recursive: true })).sort()).toEqual(before.sort());
   expect(await readdir(f.workspace)).not.toContain("auth");
   expect(help.stdout).toContain("usage:");
 });
 it("replacement capability refuses ordinary serve and auth commands rather than weakening authentication", async () => {
   const f = await capturedFixture();
   const permit = await f.owner.beginMigration();
-  const env = { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token };
+  const env = { ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token };
   // Each refusal is its own process and writes nothing, so they run together.
   await Promise.all(
     [
       ["serve", "--cwd", f.workspace],
       ["auth", "list", "--cwd", f.workspace],
       ["serve", "--cwd", f.workspace, "--read-only", "--no-resume", "--unauthenticated-loopback"],
-    ].map((args) =>
-      expect(
-        promisify(execFile)(process.execPath, ["--import", "tsx", cli, ...args], { timeout: 10000, env }),
-      ).rejects.toThrow(),
+    ].map(async (args) =>
+      expect(await refusalOf(args, env)).toContain(
+        "Closed replacement bootstrap requires authenticated read-only validation",
+      ),
     ),
   );
   expect(await readdir(f.workspace)).not.toContain("auth");
@@ -359,16 +369,11 @@ it("refuses uncertified plugin startup before module execution", async () => {
     );
   });
   const permit = await f.owner.beginMigration();
-  await expect(
-    promisify(execFile)(
-      process.execPath,
-      ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
-      {
-        timeout: 10000,
-        env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
-      },
-    ),
-  ).rejects.toThrow();
+  const refusal = await refusalOf(["serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"], {
+    ORRERY_UPDATE_ATTEMPT: permit.attempt,
+    ORRERY_UPDATE_LAUNCH: permit.token,
+  });
+  expect(refusal).toContain("cannot execute uncertified plugin initialization");
   expect(await readdir(f.workspace)).not.toContain("executed");
 });
 it("refuses a surviving first-run writer on the same boot", async () => {
@@ -381,16 +386,12 @@ it("refuses a surviving first-run writer on the same boot", async () => {
   const kernel = f.prepared;
   try {
     const permit = await f.owner.beginMigration();
-    await expect(
-      promisify(execFile)(
-        process.execPath,
-        ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
-        {
-          timeout: 10000,
-          env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
-        },
-      ),
-    ).rejects.toThrow();
+    const refusal = await refusalOf(["serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"], {
+      ORRERY_UPDATE_ATTEMPT: permit.attempt,
+      ORRERY_UPDATE_LAUNCH: permit.token,
+    });
+    // The first run still holds the workspace's port.
+    expect(refusal).toContain("EADDRINUSE");
   } finally {
     await new Promise<void>((done) => kernel.close(() => done()));
   }

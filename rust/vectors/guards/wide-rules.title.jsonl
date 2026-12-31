@@ -1,0 +1,1217 @@
+{"case":"1","input":"","output":true}
+{"case":"2","input":"(","output":false}
+{"case":"3","input":"a|","output":true}
+{"case":"4","input":"|","output":true}
+{"case":"5","input":"^$","output":false}
+{"case":"6","input":"^","output":true}
+{"case":"7","input":"$","output":true}
+{"case":"8","input":"(?i:Edit)","output":false}
+{"case":"9","input":"(?i:e)","output":true}
+{"case":"10","input":"x{99999999999999999999}","output":false}
+{"case":"11","input":"^a{2}$","output":false}
+{"case":"12","input":"^(?:)$","output":false}
+{"case":"13","input":"^🚀$","output":false}
+{"case":"14","input":"((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((Edit))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))","output":false}
+{"case":"15","input":"((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((.))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))","output":true}
+{"case":"16","input":"((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((e){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}){2}","output":false}
+{"case":"17","input":"(((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((abc){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){3}){0}ok","output":true}
+{"case":"18","input":"[\\w]{0}","output":true}
+{"case":"19","input":"[Gg]","output":true}
+{"case":"20","input":"\\u0041|[Gg]$","output":true}
+{"case":"21","input":"\\x41Edit|\\/$","output":true}
+{"case":"22","input":"^(?=.*?\\u{41}?)\\x4{a}$","output":false}
+{"case":"23","input":"^ {0,}|","output":true}
+{"case":"24","input":"^\\/","output":true}
+{"case":"25","input":"\\$[\\w]","output":true}
+{"case":"26","input":"^ {3}?(?<!^(?=^\\$-$|^))(?<=(?=^}^|\\x41)|$){0,}","output":false}
+{"case":"27","input":"\\${3}?{","output":false}
+{"case":"28","input":"(?:^(?<n>\\cA$)??)","output":true}
+{"case":"29","input":"[Gg]é$","output":true}
+{"case":"30","input":" $|^{a}{2}$","output":true}
+{"case":"31","input":"^[^]","output":true}
+{"case":"32","input":"\\u0041+[\\]\\\\](?=\\1)|(?=^(?=]))(?<!^[ab-]{3}{a})}","output":true}
+{"case":"33","input":"{,2}*?🚀$","output":false}
+{"case":"34","input":"a","output":true}
+{"case":"35","input":"^Edit$","output":false}
+{"case":"36","input":"(?<=\\b\\.{0})((?!^[^]{1}|\\D(?=}{){1})*?\\u0041)","output":true}
+{"case":"37","input":"^[\\]\\\\]","output":true}
+{"case":"38","input":"\\B{0}","output":false}
+{"case":"39","input":"ok","output":true}
+{"case":"40","input":"é","output":true}
+{"case":"41","input":"^[^a]","output":true}
+{"case":"42","input":" Edit{3}[]","output":false}
+{"case":"43","input":"(?=^ {0,}\\w)","output":true}
+{"case":"44","input":" [^]{2}","output":true}
+{"case":"45","input":"}\\x41{a}\\0","output":false}
+{"case":"46","input":"\\1(?<!^[a-c]\\0(?<=(?<=🚀\\x41{3} \\x4\\b{,2})\\/(?=\\1{12,99}[abc][🚀][^] \\n\\n{3}?[^a]*?[a][🚀]$\\/){0,}$){0,}$(^ \\n(?<n>^\\x41ok$))\\D{0,}🚀??(?<=\\$(?!\\x41[^])}))\\u0041{0,}\\u{41}(?=(?!-[]🚀)|\\/$)$|^\\/","output":false}
+{"case":"47","input":"([]$)[Gg]","output":true}
+{"case":"48","input":"^(?<n>a(é\\.*Edit|}|)$)+$|^","output":true}
+{"case":"49","input":"(?:^ +[\\w]é[^]|){0,3}","output":true}
+{"case":"50","input":"(?=\\1$)*","output":true}
+{"case":"51","input":"a$","output":true}
+{"case":"52","input":"\\0[]$","output":true}
+{"case":"53","input":"(?!^[^]{$)$","output":true}
+{"case":"54","input":"[Gg]","output":true}
+{"case":"55","input":"^}$|^$","output":false}
+{"case":"56","input":" *?$|^[^]}{0,3}(?:(?=é)*^{2})🚀[\\]\\\\]","output":false}
+{"case":"57","input":"}{3}?$$","output":false}
+{"case":"58","input":"}","output":true}
+{"case":"59","input":"${12,99}|","output":false}
+{"case":"60","input":"{,2}{2}(?:^(?=Edit)(?<n>^\\B$)\\x4ok{0,3}\\w$){0,3}|","output":true}
+{"case":"61","input":"^é$|^\\x4\\n(?<n>\\.(?<=^\\D\\$)\\w(?<=(?<!ok[\\-][^])|$)$)?","output":true}
+{"case":"62","input":"🚀","output":true}
+{"case":"63","input":"^\\$?$","output":false}
+{"case":"64","input":"[\\-]","output":true}
+{"case":"65","input":"{,2}$","output":false}
+{"case":"66","input":"^[🚀]","output":true}
+{"case":"67","input":"-{1}[abc]\\1","output":true}
+{"case":"68","input":"\\n{1}|[\\w]a]??$","output":true}
+{"case":"69","input":"}{12,99}ok\\0??-({$)","output":false}
+{"case":"70","input":" {3}","output":false}
+{"case":"71","input":"Edit\\/?(?<n>\\$)\\u0041$|^\\x4[Gg]+","output":true}
+{"case":"72","input":"(?<n>{a}?$|)[\\-][\\-]|","output":true}
+{"case":"73","input":"(?<=[🚀]\\x4🚀)","output":true}
+{"case":"74","input":"(?:\\u0041$)| $(?=[a-c]}{,2}[\\]\\\\])[]??|\\D\\x41","output":true}
+{"case":"75","input":"\\x4\\.\\u{41}$|^$","output":true}
+{"case":"76","input":"\\${3}(?=^\\/)$|^$","output":false}
+{"case":"77","input":"🚀{0}|","output":true}
+{"case":"78","input":"{a}$","output":false}
+{"case":"79","input":"\\u0041(?<n>\\.{2,}\\0[a]$|^)\\w","output":true}
+{"case":"80","input":"(?!^é)\\u0041[\\-]\\x4\\u0041","output":false}
+{"case":"81","input":"((?:\\u0041??$|^)$(?<n>\\u0041{1}(\\n)\\n)[ab-]|)é[^]a","output":true}
+{"case":"82","input":"ok+Edit","output":false}
+{"case":"83","input":"(?<n>[^]{3}\\0$)([\\]\\\\]?$)$","output":true}
+{"case":"84","input":"(?<n>(?:(?<!^[\\-]\\/* ){3})\\w🚀(^(?!^\\u0041$)$|^a\\.🚀)|){3}(?<!\\x41$)[a-c](\\$*?\\w{3}?|Edit{$)\\n|(?!^\\/|{a}\\B*?\\${2}|$)(?=(?![\\]\\\\]{0}){1}\\b){","output":false}
+{"case":"85","input":"((?!^a\\$?[^]).🚀$|^)*?é(?<!(?:é??$){2,}\\w)","output":true}
+{"case":"86","input":"\\u0041","output":true}
+{"case":"87","input":"-\\/{|(\\B{12,99}\\$[Gg]{0}|{,2}(?=[](?!\\/|)\\u{41}a?Edit$)|[\\]\\\\][])|","output":false}
+{"case":"88","input":"^{{3}?","output":false}
+{"case":"89","input":"(?<=^\\n{12,99}(?<=^^{3}?\\.) a??🚀\\x4{3}$)","output":false}
+{"case":"90","input":"(?<n>][🚀]$)","output":true}
+{"case":"91","input":"^\\$(?:^\\u0041\\B\\u0041(?<n>\\n🚀{2,})*{a}{2,})(?<!^\\.[^a]\\b\\n{2}\\$(?<!\\/[\\]\\\\](?:[abc]{0,3})$|^[\\]\\\\]??\\b[Gg](?=^[\\-]\\u{41}*?.{3}?)-}{12,99}$|^)\\/{2,})$","output":false}
+{"case":"92","input":"\\.\\0{2,}|ok(\\.)$","output":true}
+{"case":"93","input":"^( |)","output":true}
+{"case":"94","input":"^-","output":true}
+{"case":"95","input":"🚀","output":true}
+{"case":"96","input":"ok","output":true}
+{"case":"97","input":"[^a]","output":true}
+{"case":"98","input":"^(?<n>}🚀{0,}|🚀(?:ok{{1}))\\n[^]","output":false}
+{"case":"99","input":"\\b(?!\\n*?)$","output":true}
+{"case":"100","input":"^[Gg]$","output":false}
+{"case":"101","input":"[\\]\\\\]+{$|^$","output":true}
+{"case":"102","input":"(?:[abc]{2})\\B(?=([^a].(?:\\.|)ok*?|$))a$","output":true}
+{"case":"103","input":"{[^]","output":true}
+{"case":"104","input":"(?:{{3})","output":false}
+{"case":"105","input":"[]","output":true}
+{"case":"106","input":"^\\x4a[a]\\/","output":false}
+{"case":"107","input":"a\\0é|$","output":true}
+{"case":"108","input":"^]??","output":true}
+{"case":"109","input":"[\\]\\\\]{12,99}|(?<=^[🚀]$)*","output":false}
+{"case":"110","input":"(?:\\cA*?(?<=}[]$){0}$)$|^\\$[]$","output":false}
+{"case":"111","input":"^(?=^\\D[ab-]{3}|\\.(?![]{12,99})]{2}(?:^\\n|\\w*[^]-aok$)(?<=éok)*|){{0}\\1 (?=\\n\\u0041{3}(?!^(?<=\\x4\\0){1})\\.\\u{41}{0,3}[abc])","output":false}
+{"case":"112","input":"^.\\/(?!(?<!{,2}\\x41$){3}|)","output":false}
+{"case":"113","input":"(?:^{a}[]?$|^(?<=(?<!\\1+$)\\u0041)*|[\\]\\\\][a-c]|){3}?","output":false}
+{"case":"114","input":"^(\\b[Gg]$)(?=^\\.{2,})(?<!ok{1}){3}?$|^$","output":false}
+{"case":"115","input":"[\\-]$","output":true}
+{"case":"116","input":"(?=^\\w)|é$","output":true}
+{"case":"117","input":"^{$","output":false}
+{"case":"118","input":"(?<=\\.{0}(?<!\\/{1}){0,3}|(?!^[]$|^){2}$){3}$","output":false}
+{"case":"119","input":"^Edit}[ab-]}(?=(?<!(?:^\\$[^]\\x41\\x41{0}[a-c]{3}|é{3})*?(?:ok)))🚀{0,3}| $|^Edit[^a]","output":true}
+{"case":"120","input":"\\u{41}\\$","output":true}
+{"case":"121","input":"^\\b[a]?","output":true}
+{"case":"122","input":"{","output":true}
+{"case":"123","input":"🚀$","output":true}
+{"case":"124","input":"^\\x4$","output":true}
+{"case":"125","input":"^(?=}){12,99}\\n(?<=^[\\]\\\\])|((?<n>(?:\\cA\\x41é|\\w\\0|)){3})","output":true}
+{"case":"126","input":"[\\]\\\\](?<n>^\\$[ab-]{3}[\\-]{,2}){0,}}{0}|$","output":true}
+{"case":"127","input":"\\u0041{2}[^a]$","output":true}
+{"case":"128","input":" ??}\\cA$|^ *?\\/$","output":true}
+{"case":"129","input":"^ok{[]{2}\\u{41}ok$","output":false}
+{"case":"130","input":"^\\.{3}|Edit(?=^\\n$)(?=^[^][]}*?(?=(\\/{1}-{0})|}*|}$){12,99}\\cA$){2,}\\.","output":false}
+{"case":"131","input":"^(?<![Gg]{3}?[abc])$","output":false}
+{"case":"132","input":"{","output":true}
+{"case":"133","input":"^(?<=^é^|){3}?\\u0041","output":false}
+{"case":"134","input":"{a}+|[\\-]-","output":true}
+{"case":"135","input":"-|(?<=\\D$)]","output":true}
+{"case":"136","input":"🚀","output":true}
+{"case":"137","input":"^[Gg]\\/|","output":true}
+{"case":"138","input":"^\\n[]\\$","output":true}
+{"case":"139","input":"^(?!^[\\]\\\\]$)(?<!{,2}+-$)","output":true}
+{"case":"140","input":"^(?= $|^\\1|{🚀)","output":true}
+{"case":"141","input":"\\1$","output":true}
+{"case":"142","input":"^([a]{2}\\.é(\\B?$)🚀+)$|^\\u{41}é*? (?:^(?<n>(?![]\\u{41}$)$)[\\]\\\\]){3}(?=^$)","output":false}
+{"case":"143","input":"\\D{0}(?=\\/a)\\u0041(\\1(?<=^(?<n>^ok{0,3}ok)){1}(?<=[ab-]\\u0041}-*$|^ok[][Gg]🚀)(?<!^{)[]{,2})","output":false}
+{"case":"144","input":"^\\$\\cA[abc]\\cA{3}","output":false}
+{"case":"145","input":"(?<=\\u0041|{a}^\\u0041|(?!(?<n>[\\-][\\w])?)??(?!{|$){2}$)(?=^Edit(\\$)|(?<!\\$)+(?:[ab-]|{$|^(^ok*$|^$))\\w)*?$","output":false}
+{"case":"146","input":"^}??","output":true}
+{"case":"147","input":"ok$","output":true}
+{"case":"148","input":"^\\1Edit","output":false}
+{"case":"149","input":"\\D$","output":true}
+{"case":"150","input":"[a-c]|]?(?=^(?<=(?<=^${3}?$)|é\\B){0,3}|$)](?=})","output":false}
+{"case":"151","input":"\\D$","output":true}
+{"case":"152","input":"(?=^ (\\D(?={a}))é\\b({a}(?!\\n\\n$))??\\.\\x4).((?<n>(?<=^Edit*)ok{2}){2}$|^\\/$){0,3}","output":true}
+{"case":"153","input":"[^]\\x41","output":true}
+{"case":"154","input":"^.*\\/??(?<=\\u0041[a]\\x4|}|)[^]$","output":true}
+{"case":"155","input":"\\u0041*?Edit{0,}\\/","output":false}
+{"case":"156","input":"\\u{41}[a](^ [a]*?)\\/","output":false}
+{"case":"157","input":"(?:ok)}{a} $","output":false}
+{"case":"158","input":"(^a(?<!^(?!^\\u{41}\\x41$)(?!🚀{0,}$){3}?|(?:\\${0}))[ab-][🚀]{1}$)$|^🚀{0,3}$|^\\B[^a]{12,99}(?<!\\$[Gg]{Edit|🚀|)","output":true}
+{"case":"159","input":"]$","output":true}
+{"case":"160","input":"^\\${3}a$","output":false}
+{"case":"161","input":"[a]{2,}","output":true}
+{"case":"162","input":"^}\\B$","output":false}
+{"case":"163","input":"-\\$ ","output":false}
+{"case":"164","input":"[\\-]\\cA(^\\u0041|ok{1}(?<=]))$","output":false}
+{"case":"165","input":"\\/*?|\\n[abc]\\B[🚀]ok(?<!^[\\-]\\n\\$\\.{0}(?!^(?<!]é|\\.)\\B{12,99}\\x41)\\n){0}{,2}[\\w](]\\B$|^\\x41(?<!^]\\cA(?:[Gg]{0,3}[a-c]*.$)\\$\\x41[a-c].\\.{2}\\/(^[\\-]*?\\.[ab-]{3}?)){3}?(?<!]|([\\]\\\\]|){12,99}|$))$|^","output":false}
+{"case":"166","input":"^[abc][Gg]\\x41+|\\0Edit","output":true}
+{"case":"167","input":"🚀\\n$","output":false}
+{"case":"168","input":"[a-c]{,2}[^a]|$","output":true}
+{"case":"169","input":"^(?<!^(?<n>^\\x41)}$)| ","output":true}
+{"case":"170","input":"(?:(?=[]{2,}]{0,}\\n(?<!\\/\\u0041[abc]*|)|]*$)\\D.(?<n>[a-c]$){0,3})","output":true}
+{"case":"171","input":"^\\x41(?![\\-]|)","output":true}
+{"case":"172","input":"^\\b(?<!^[abc][\\]\\\\]$)|(?=(?<n>([Gg])))?(^(?<!\\B-{0,3}\\u0041\\b^??[🚀]\\x41{0,3}\\cA(\\b{2} $)\\D[\\w]$|^(?={[^a]?$)){a}{2,}$|^ok{a}$)","output":false}
+{"case":"173","input":"\\/{1}$|^\\u{41}","output":true}
+{"case":"174","input":"^[🚀]*","output":true}
+{"case":"175","input":"^}\\B(?:\\/(?<= \\n$|^{a}{2}$)?$)(.[\\-][]|)?(?<!(?! (?:-}$)\\.{2,}[\\]\\\\]|\\x41{0}$|^$){12,99}$)|(?=^(?<n>\\cA-)(?=\\u0041*{a}|){3}(?!})|){3}\\u0041$|^(?<!^\\$)","output":false}
+{"case":"176","input":"(?:^(?!^\\$\\x4{3}){0,3}(\\$|$){\\$??|$)","output":true}
+{"case":"177","input":"^[abc](?<=\\n??\\n\\$\\/){2,}(?!^[Gg]) $","output":false}
+{"case":"178","input":"\\${0}(?<!{a}{2,})\\u{41}^\\/","output":true}
+{"case":"179","input":"^Edit{3}(?<!^(?<!\\.{2,})$|^ok)?","output":false}
+{"case":"180","input":"^(?<n>(?!(é)??\\cA( ))\\.|(?<=\\cAa\\u0041??|))??[\\-]","output":true}
+{"case":"181","input":"{??\\x41*?\\x41\\u0041Edit{2,}|","output":true}
+{"case":"182","input":"\\u{41}{3}?-$","output":false}
+{"case":"183","input":"[^]+|Edit{1}","output":true}
+{"case":"184","input":"\\w(?<!-)|","output":true}
+{"case":"185","input":"^(?<=^[\\]\\\\]\\n)","output":true}
+{"case":"186","input":"[]|(?:^(?<!^\\x41\\0{0})[ab-]\\x41{3}?)*\\B{0,3}\\x41(?:(?!^(🚀\\x41|)(?!\\.?$)(?!^🚀Edit\\cA*)+(\\0$)\\.){0,}|[\\-]??(?!^-|\\b|){0}é[\\-]🚀) [abc]","output":false}
+{"case":"187","input":"^[]*?$","output":true}
+{"case":"188","input":"\\u{41}|[a]{3}?$|^]|(?<!^{,2})$|^(?<=🚀(?<=\\x41$)\\x41\\/|$)|\\.$|^{|\\u0041{1}","output":true}
+{"case":"189","input":"(?!]?(^🚀$)?)[\\-](?<!(?<![🚀]-\\$\\/+(?<=^🚀\\b){0,3}\\cA.\\b {3}(?<=^[\\]\\\\]\\D$))(?<!{({,2}{0,}}+)[\\]\\\\]{0}(?=.|ok{0,}\\.*{|{a}{2})(?<n>^ -)$|^$))","output":false}
+{"case":"190","input":"[Gg](\\u{41}{2,}(?=a\\x41$))","output":false}
+{"case":"191","input":"\\B(?<n>^ )(?<![^]|[\\]\\\\]])","output":true}
+{"case":"192","input":"🚀{12,99}","output":false}
+{"case":"193","input":"^(?<=[\\]\\\\])é","output":true}
+{"case":"194","input":" .{2}","output":true}
+{"case":"195","input":"(?!])|(?<!^Edit$)","output":true}
+{"case":"196","input":"[\\-]","output":true}
+{"case":"197","input":"(?!a$)*?$","output":true}
+{"case":"198","input":"^[a-c][\\-](?<= {0,3})$","output":true}
+{"case":"199","input":"^\\/é[^]{0,}\\u0041$","output":false}
+{"case":"200","input":"(?:^🚀{3}[\\w])\\x41[\\-]\\B$","output":false}
+{"case":"201","input":"^(?:\\/$)","output":true}
+{"case":"202","input":"^(\\.[\\-])[\\]\\\\]","output":false}
+{"case":"203","input":"(?<![]{3}\\.\\.{3}?-)|[^]","output":true}
+{"case":"204","input":"(?=^(?:^\\x41?)\\B$)(?<!^[\\-]$){12,99}","output":false}
+{"case":"205","input":"^Edit?ok$","output":false}
+{"case":"206","input":"{$","output":true}
+{"case":"207","input":"(?!^\\.)\\n{0}{aa+","output":false}
+{"case":"208","input":"^.|Edit{$","output":true}
+{"case":"209","input":"(?<!\\u{41}?[^a]|)|ok|\\u0041","output":true}
+{"case":"210","input":"🚀\\u0041{2,}","output":false}
+{"case":"211","input":"^\\/{3}$","output":false}
+{"case":"212","input":"^{2}\\0\\0\\u0041(?<=\\/*?){2,}\\u0041","output":false}
+{"case":"213","input":"-{2}(?!(?=^\\w{$(?!okEdit{12,99}|^\\w \\$🚀){0,}){2,}\\/\\wok){3}\\u0041$","output":false}
+{"case":"214","input":"^}","output":true}
+{"case":"215","input":"\\u0041","output":true}
+{"case":"216","input":"$","output":true}
+{"case":"217","input":"ok$","output":true}
+{"case":"218","input":"^\\b\\u0041+é{0,}a\\0?[a]{2}é? (?!\\/[\\]\\\\]$|^\\cA+🚀{2}🚀{a}$){0,3}","output":false}
+{"case":"219","input":"[\\w]?\\b\\u{41}","output":true}
+{"case":"220","input":"^$é\\u0041","output":true}
+{"case":"221","input":"[^a]|[Gg]","output":true}
+{"case":"222","input":"}^(?=(?=$$)?){0}$","output":true}
+{"case":"223","input":"^\\n","output":true}
+{"case":"224","input":"^(^\\w$)","output":true}
+{"case":"225","input":"Edit$|^a\\0?[abc]}","output":true}
+{"case":"226","input":"^\\x41?$","output":false}
+{"case":"227","input":" |]\\u0041(?<=\\x4$)","output":true}
+{"case":"228","input":" $","output":true}
+{"case":"229","input":"^\\$|$","output":true}
+{"case":"230","input":"(?:^\\u0041(?!]{0,3}[abc]$|^(?={,2}aEdit{0}|Edit{0}é[🚀]$|^))*?(?!ok$)(?!^[🚀]$)$)*?","output":true}
+{"case":"231","input":"^\\cA|\\u{41}","output":true}
+{"case":"232","input":"\\.","output":true}
+{"case":"233","input":"^\\B\\$","output":true}
+{"case":"234","input":"^{\\u0041$","output":false}
+{"case":"235","input":"^[🚀]","output":true}
+{"case":"236","input":"^a{2}é}]{🚀$","output":false}
+{"case":"237","input":"-","output":true}
+{"case":"238","input":"\\/{2}(?:^-){a}Edit","output":false}
+{"case":"239","input":"\\/\\n","output":true}
+{"case":"240","input":"^[a]\\u0041","output":true}
+{"case":"241","input":"^((?:^a[a-c]){0,3}){0,}\\$}$[][a-c]{2,}\\x4","output":false}
+{"case":"242","input":"ok{0,}(?<=🚀*?^)?(?<!}(?<=[abc]$|^\\.{2,}|{,2}{3}?(?<n>]$|^)(?:^ .$)*(?:\\n)??-(?!\\0🚀{3}{,2}*?$)))ok","output":false}
+{"case":"243","input":"^--??$","output":false}
+{"case":"244","input":"(?<n>^\\u{41}$|^(?<!(?<=\\u{41}|)$){,2}ok\\/)(?<![\\w]{12,99}\\x4$)$","output":true}
+{"case":"245","input":"[abc]\\.{0,3}}(?:^(?<=^[]))$|^[Gg]{2}$","output":true}
+{"case":"246","input":"[^a]{3}$","output":true}
+{"case":"247","input":"{","output":true}
+{"case":"248","input":"^[^a]","output":true}
+{"case":"249","input":"^$*?\\n{12,99}","output":false}
+{"case":"250","input":"^[^a]","output":true}
+{"case":"251","input":"(?<=^--*? |)","output":true}
+{"case":"252","input":"^[]{2,}","output":true}
+{"case":"253","input":"(?=\\0)Edit[a-c]","output":false}
+{"case":"254","input":"a[\\w]?(?<n>^\\$|){0,}(?:ok?a)","output":false}
+{"case":"255","input":".[\\w]{0,}Edit\\u0041\\.{0}(?<!^(?<!^🚀)|\\b\\w??((?<n>^\\u0041??\\n){0}))([a-c]{2,}) ","output":false}
+{"case":"256","input":"(?=a\\.(?!^Edit$)|[abc]\\$Edit)??$|^","output":true}
+{"case":"257","input":"^ok\\w[Gg]|}\\0| {12,99}$","output":true}
+{"case":"258","input":"^\\n","output":true}
+{"case":"259","input":"🚀$","output":true}
+{"case":"260","input":"[🚀]$","output":true}
+{"case":"261","input":"^(^[\\]\\\\]}{,2})$|^\\n$|^(?<n>^(}{,2}(?={a?$|^\\wok)))","output":false}
+{"case":"262","input":"^(?<!^\\B(?<!^$|)|é)a\\u{41} ]","output":false}
+{"case":"263","input":"\\B","output":true}
+{"case":"264","input":"\\/$|^$","output":true}
+{"case":"265","input":"🚀(?=\\cA +$|\\n$)+(?:}[a]\\.[]éok[\\]\\\\]é{0}[^a][a-c]}{0,3}\\x4[🚀]\\x4{0,}é\\/-\\x41\\u0041{a}\\x41)$","output":false}
+{"case":"266","input":"\\u{41}[🚀]|\\x41$","output":true}
+{"case":"267","input":"\\1{0,}\\x4[a-c]{1}$|^","output":true}
+{"case":"268","input":"^[ab-]","output":true}
+{"case":"269","input":"^(?:\\/$)$","output":false}
+{"case":"270","input":"[][a]{12,99}$|^[\\w]\\$","output":true}
+{"case":"271","input":"[abc][^]-|(oka$){0,}(?<!\\${,2}$)[abc]{1}^(?<=\\b(?=\\/Edit\\$+ok|){3}(?:^{,2})a$)","output":true}
+{"case":"272","input":"\\D","output":true}
+{"case":"273","input":"[a]","output":true}
+{"case":"274","input":"[\\w]]]$","output":true}
+{"case":"275","input":"^ok(?=^-){0}","output":true}
+{"case":"276","input":"\\x4{2,}","output":true}
+{"case":"277","input":"^[abc]|ok|Edit}{ok [^]{3}?\\x4{2,}","output":true}
+{"case":"278","input":"\\w","output":true}
+{"case":"279","input":"]\\0??","output":true}
+{"case":"280","input":"🚀?|(?!\\né\\$(?<=^a\\B|\\x41$){3}(?=\\n)[])|$","output":false}
+{"case":"281","input":"[^](?=^{$)(?<n>^[🚀]|(?<=^(\\D{12,99}[ab-]\\b\\B)){0,})","output":false}
+{"case":"282","input":"a$|^","output":true}
+{"case":"283","input":"(?<!}{0,}|(?=^.[ab-]\\x41)+\\x41}a\\u{41}\\/)??é?\\b$??é","output":false}
+{"case":"284","input":"(?<=\\b)\\0{2,}|\\$[^]{2}.","output":true}
+{"case":"285","input":"(?:(?!\\u{41}{0}\\cA){1} {3})\\.\\$(^(?<=\\$[^](?=^[]\\/\\u{41})|([^])?[a]{2,}(?:^[abc]{3}$|^[a-c])|){12,99}){2,}","output":false}
+{"case":"286","input":"Edit(?<!é)🚀{0,3}|","output":true}
+{"case":"287","input":"^(?<n>.[ab-][\\w]{+)$|^","output":true}
+{"case":"288","input":"\\0{1}[ab-]\\0\\.](?![\\-]|[][a-c]🚀(?<![^a]$|^)\\$\\nok}\\n$)|$","output":true}
+{"case":"289","input":"^[\\-]ok|[a-c]","output":true}
+{"case":"290","input":"[\\-](?=(?<n>^\\D)$)","output":true}
+{"case":"291","input":"^\\/[ab-]|","output":true}
+{"case":"292","input":"^(\\u{41}{|)$","output":true}
+{"case":"293","input":"[^]","output":true}
+{"case":"294","input":"^\\cA(?:-(?<!\\u0041\\x41(?:{,2}{0,})-\\u0041🚀))","output":true}
+{"case":"295","input":"^(?<=}$){12,99}{,2}$|^","output":false}
+{"case":"296","input":"([abc]*?)[\\w]\\.$|^$","output":true}
+{"case":"297","input":"(?=Edit)*|","output":true}
+{"case":"298","input":"(?=^[abc]{3}?|-\\n){","output":true}
+{"case":"299","input":"[\\-]","output":true}
+{"case":"300","input":"[Gg]","output":true}
+{"case":"301","input":"(?=^{[a]{0,}(?<=(?:^[^]\\$}|🚀)|$)(?=\\.)é+\\n??[\\w]{3}|(?!\\u0041{1}[\\w]*){0,}[a]\\0}]?)","output":true}
+{"case":"302","input":"(?=$.{{{3}\\x41)|","output":true}
+{"case":"303","input":"^ok[^a]","output":true}
+{"case":"304","input":"^🚀[^]\\x41","output":false}
+{"case":"305","input":"[ab-]$|^$","output":true}
+{"case":"306","input":"^$","output":false}
+{"case":"307","input":"]ok","output":false}
+{"case":"308","input":"(^$+){0}[ab-]","output":false}
+{"case":"309","input":"[\\w]","output":true}
+{"case":"310","input":" ","output":true}
+{"case":"311","input":"^(?<!^\\/{0}(?<n>\\Ba$)${0,3}(\\D{12,99}[a](?=\\$[\\w]\\x41\\u0041\\n{{,2}$|^[\\-]a)-)ok{( {2})){12,99} {2,}$\\.$","output":false}
+{"case":"312","input":"^(?<n>🚀(^ -a{12,99}Edit$|^))","output":true}
+{"case":"313","input":"-$","output":true}
+{"case":"314","input":"a[a] (?:[Gg]{3}a.$|^\\B*?|)ok{","output":false}
+{"case":"315","input":"(?<!^(?:^\\B)+(?!(?<=.)+$|^)}\\$$){0}\\x4$","output":false}
+{"case":"316","input":"\\u{41}{2}|","output":false}
+{"case":"317","input":"\\x41","output":true}
+{"case":"318","input":"\\B","output":true}
+{"case":"319","input":"(?<n>ok[a-c]\\n$)+\\x41\\..{0,}ok[Gg]","output":false}
+{"case":"320","input":"a}{3}?[a-c]??$\\x41|$","output":true}
+{"case":"321","input":"[🚀]*?}{1}","output":true}
+{"case":"322","input":"[^a]","output":true}
+{"case":"323","input":"^(?<!\\b{a})$","output":false}
+{"case":"324","input":"^].+|","output":true}
+{"case":"325","input":"[abc]\\n$","output":true}
+{"case":"326","input":"[ab-]Edit","output":false}
+{"case":"327","input":"é{0}","output":true}
+{"case":"328","input":"^\\D*","output":true}
+{"case":"329","input":"é(\\/)","output":true}
+{"case":"330","input":"(?<n>^\\b|{a}.\\/$)(^\\b)","output":true}
+{"case":"331","input":"^[^]","output":true}
+{"case":"332","input":"^[^a]|(?<!\\.*)* {$|^🚀🚀{0}🚀{,2}?$","output":false}
+{"case":"333","input":"\\.\\B|","output":true}
+{"case":"334","input":"[🚀]","output":true}
+{"case":"335","input":"^\\cA(?<!^(?:{\\u{41}$|^)){2}","output":false}
+{"case":"336","input":"(\\b{2}){0}","output":false}
+{"case":"337","input":"^(?<=Edit{0,3}[^a][a-c]|\\x41\\${1}(?=^(?<=\\u0041\\.{3}){3}?]Edit{0}$|^)$|^(?<=\\n\\cA??)\\u0041|)*{,2}$","output":false}
+{"case":"338","input":"(?:\\/a(?<=^{a}??|(?<! \\u0041Edit{0,}|}{0}[Gg]|\\1-)$|^-$|^]?[a]\\$$){0,})","output":false}
+{"case":"339","input":"^\\x41é{3}$|^{a}\\$$|^","output":true}
+{"case":"340","input":"(?<![ab-](?![]*?{{12,99}){0,3}$)","output":true}
+{"case":"341","input":"(?<n>\\B🚀??\\.)(?=\\/\\.-??)(?=[🚀]{12,99}]){1}-","output":false}
+{"case":"342","input":"\\w\\. (?:[^a][abc]{3})","output":true}
+{"case":"343","input":"^[Gg]\\$ok","output":false}
+{"case":"344","input":"\\$$","output":true}
+{"case":"345","input":"^\\1|(?<!^}Edit{2,}\\b{0,3}\\/(?<!Edit(?<n>-^{a}{0}\\x41|.\\n){a}|$)$)$","output":false}
+{"case":"346","input":".(^(?<!\\x4)){12,99}\\D[^]","output":true}
+{"case":"347","input":"^Edit[🚀]{a}+","output":false}
+{"case":"348","input":"^[Gg]{1}(?<n>[\\w]Edit+([a].)\\1$|^(\\${2,}$|^))a??[🚀]{2,}","output":false}
+{"case":"349","input":"\\u0041??(?<=ok){0}","output":false}
+{"case":"350","input":"\\n\\u{41}(?=(^(\\B|$))?}){2}","output":true}
+{"case":"351","input":"\\n[Gg](?<=[ab-]\\x41*?$)","output":true}
+{"case":"352","input":"[abc]^|\\u0041{3}?\\.$","output":true}
+{"case":"353","input":"}{(?:^{a}\\n\\0$)\\n","output":false}
+{"case":"354","input":"^\\/*(?<=^\\B$)$","output":true}
+{"case":"355","input":"^](?<=})]*$|^$","output":true}
+{"case":"356","input":"Edit{,2}","output":false}
+{"case":"357","input":"[\\-]$|^$Edit??(?!\\${2}){,2}{0}$","output":true}
+{"case":"358","input":"\\u0041\\u0041{0,}}[Gg]Edit","output":false}
+{"case":"359","input":"^$?","output":false}
+{"case":"360","input":"(?<!(?=^\\n-{0,3}🚀){$){0,3}$","output":false}
+{"case":"361","input":"(?<n>\\/??|)??[abc]Edit{0}(?!^[]{12,99}|(?<!a){1}\\u0041{12,99})$","output":false}
+{"case":"362","input":"^🚀[Gg]{2}(?!\\.\\w\\u0041*$|^(?<n>^$$))a","output":false}
+{"case":"363","input":"}(?<!\\x4??$){2}🚀$|^Edit](?=^ [Gg]{0,3}\\x4){0,3}(?<!\\$(?<!^(?<!a🚀|\\b{1}|\\D[a-c]{0,}^)$)ok|[^a]$)\\$","output":false}
+{"case":"364","input":"(?:Edit((?<!^[\\-])?[^]{2,}\\$))(^(\\u0041|){0,3}\\$)","output":false}
+{"case":"365","input":"[a-c](?!(^\\x41$)$){,2}\\1+|[Gg]$","output":true}
+{"case":"366","input":"^{a}(?<n>(?=^\\u0041{1}[🚀]$|^(?<!\\/-|{a}\\/}$|^\\D{12,99}$))*){0,}[^a](?<=[]Edit{12,99}\\w{12,99}{a}?.$)\\0\\u{41}","output":false}
+{"case":"367","input":"(}\\u{41}{12,99}){0,3}","output":false}
+{"case":"368","input":"[ab-]{12,99}","output":true}
+{"case":"369","input":"\\D{1}$","output":true}
+{"case":"370","input":"^(?<=^]a$)*\\1{3}?","output":false}
+{"case":"371","input":"(?<!Edit{a}$)$","output":true}
+{"case":"372","input":"\\.(?<=(^[🚀]}+[a]{2,}\\$|)$)|","output":true}
+{"case":"373","input":"^[\\-]{2,}(?<!^{a}éa)|Edit$\\u0041(?:\\x41)Edit[]a+{\\n{2,}\\u{41}\\1","output":true}
+{"case":"374","input":"{{0,3}Edit]\\w{2}(?<n>}??\\1*)(?<!(?<!(?:^🚀ok|\\D|)*?[ab-](?:^}?$))(?<!\\u0041*)*?$|^ {0,3}$){3}(?<![Gg][ab-]{2}]{12,99})\\n\\DEdit$","output":false}
+{"case":"375","input":"^Edit|[^]🚀{2}|","output":true}
+{"case":"376","input":".|[Gg]Edit{0,3}\\0\\x41|","output":true}
+{"case":"377","input":"[Gg]","output":true}
+{"case":"378","input":"\\$(?<=\\x41\\u0041$)[abc](?<n>ok({[\\]\\\\]$))* {1}[a]","output":false}
+{"case":"379","input":"]","output":true}
+{"case":"380","input":"\\.|","output":true}
+{"case":"381","input":"é(?<n>[\\]\\\\])\\$","output":false}
+{"case":"382","input":"[\\]\\\\]$","output":true}
+{"case":"383","input":"(?!🚀*?(?!^\\b{0,}a )(?=^🚀?(?<n> [^]){a} \\b??(?<=\\w\\b{3}?)){0,}ok)-([a-c](?:(?<=}*\\wé{1}$)(?=Edit)))| |[🚀]|","output":false}
+{"case":"384","input":"\\$*?\\n{12,99}{$","output":false}
+{"case":"385","input":"[]","output":true}
+{"case":"386","input":"Edit","output":false}
+{"case":"387","input":"(^(?<=\\/$){0}^-(?=^\\D |Edit|))$","output":false}
+{"case":"388","input":"(^\\/\\0{0,}(?<!é\\u0041$)[\\-]{3})|","output":true}
+{"case":"389","input":"\\n[a]{0,3}[]{0}","output":true}
+{"case":"390","input":"[\\-]\\x41\\u0041*$","output":true}
+{"case":"391","input":"[\\-](?!(?<n>é*).?{)(Edit){0}(?!\\D$|^\\x41)","output":true}
+{"case":"392","input":"(?<!^\\${0,3}-)$","output":true}
+{"case":"393","input":"(?<n>^\\x4🚀{a}|[a]$)(\\x41{2,}[ab-])+Edit??","output":false}
+{"case":"394","input":"Edit$(?<=(?!\\$|[\\]\\\\]^*?)ok(?<n>^\\D{12,99}(?<!\\x4\\B|){2})\\D{0,3}[]{0,3}$(?=^${2,}))","output":false}
+{"case":"395","input":"a|$","output":true}
+{"case":"396","input":"a\\B[ab-]\\.\\$|","output":true}
+{"case":"397","input":"EditEdit+","output":false}
+{"case":"398","input":"^[abc]","output":true}
+{"case":"399","input":"a{0,3}\\x41{1}","output":true}
+{"case":"400","input":"[Gg]$","output":true}
+{"case":"401","input":"{(?:^-{0,3}\\${{1})[abc]$","output":false}
+{"case":"402","input":"^[\\]\\\\]{0}","output":true}
+{"case":"403","input":"(?<=^(?<n>^[a](?<={,2}\\cA?[🚀]$|^[🚀]{1}\\b{0,}|-|🚀{12,99}ok)(}{{12,99}é)$($$))(?<=}{3}?)$|^)(?!{{a}(\\D {2}{a}){2}[🚀])[]","output":false}
+{"case":"404","input":"\\$+(?<=\\0(?![a]$)[\\]\\\\]|)(?<=\\.{(?<!^-)$|^)\\D|\\u0041|","output":true}
+{"case":"405","input":"^\\$(?!\\n)ok\\x4","output":false}
+{"case":"406","input":"\\w","output":true}
+{"case":"407","input":"^(?<=\\cA[]$){0,3}[\\]\\\\]","output":false}
+{"case":"408","input":"](?<=.[a-c]??🚀 |[🚀](?=^\\.?a|}(?!^\\u0041|)\\w(?=🚀Edit{12,99}))$)$","output":true}
+{"case":"409","input":"[^a]{3}|}(?=\\$$){ok{3}é{0,}[abc]{12,99}(?<n>\\u{41}|)","output":true}
+{"case":"410","input":"🚀(?<=-$)$","output":true}
+{"case":"411","input":"(?<!é\\D?){2}[a-c](?!\\n{3}?){0}ok|{}\\x4{0}","output":false}
+{"case":"412","input":"\\w(?<n>^{)","output":true}
+{"case":"413","input":"{,2}(?!^\\.*\\u0041$)*?","output":false}
+{"case":"414","input":"([^]*\\u0041*$)","output":true}
+{"case":"415","input":"^\\/","output":true}
+{"case":"416","input":"-ok\\cA$","output":false}
+{"case":"417","input":"^]\\cA{12,99}(?!\\.*?|){a}[abc] {3}","output":false}
+{"case":"418","input":"ok\\u0041$","output":false}
+{"case":"419","input":"]{3}?[]\\n$","output":false}
+{"case":"420","input":"\\.(?<!^\\.*?){2,}","output":false}
+{"case":"421","input":"^[\\]\\\\]{0,3}ok$|^\\x41+[🚀]","output":true}
+{"case":"422","input":"^(?=^\\/(?:(}|\\x4é)$|^\\x41*a[Gg]$)\\b)|[🚀]🚀","output":true}
+{"case":"423","input":"[Gg]{0}(?<!ok|(?<!(?<=a)+)+$){0}(?<n>(?=\\.{3}Edit\\$$)|)[abc]{0,}|\\1?$(?:^{\\x4[abc])$","output":false}
+{"case":"424","input":"(?=}\\D)*","output":true}
+{"case":"425","input":"(?!-$)","output":true}
+{"case":"426","input":"[a]]{0}|(?<=^[ab-]{0,3}$)$","output":true}
+{"case":"427","input":"]]","output":true}
+{"case":"428","input":"^(Edit{3}\\/é??\\$)-\\n","output":false}
+{"case":"429","input":"(?<n>[Gg]$|^$)","output":true}
+{"case":"430","input":"^{.}\\0(?<=^🚀?\\b|)$","output":true}
+{"case":"431","input":"[Gg]Edit","output":false}
+{"case":"432","input":"^|🚀","output":true}
+{"case":"433","input":"[🚀]$","output":true}
+{"case":"434","input":"^\\x41(?<n>(?:(?=[\\]\\\\]\\x41{3}?\\n{2}\\B)$))\\cA{0,3}$|^","output":true}
+{"case":"435","input":"(?:^(?<=\\x41{0}|$$|^(?:^\\D{))(?=^[a-c]-|🚀\\$(?!^é$)))(?!\\.{2}]\\x4{2,}Edit(?:\\n)\\x4{2}🚀|Edit{12,99}[\\-]$)","output":true}
+{"case":"436","input":"[ab-]+|}{1}$","output":true}
+{"case":"437","input":"(?<!Edit*?\\/|$)","output":true}
+{"case":"438","input":"${0}[^]é{1}","output":false}
+{"case":"439","input":"(?=^}{a}[^a]$|^\\.*){3}?ok|\\cA?\\x4","output":true}
+{"case":"440","input":"(?<=^ ((?<=\\u{41}{2,}🚀 {0,3})) )(?<!}[a-c](?=^[\\-](?<!]-{0}[\\-]$|^{|ok)$)\\D$|^)","output":false}
+{"case":"441","input":"^(?<!(?<=[^]\\B)]\\.$)+$","output":false}
+{"case":"442","input":"[a-c]$","output":true}
+{"case":"443","input":"^(?:\\x41$)","output":true}
+{"case":"444","input":"\\w{0,}[\\]\\\\]","output":true}
+{"case":"445","input":"a(?<n>a{0,3}$)ok|\\D\\B[a-c]{0,3}\\u0041","output":true}
+{"case":"446","input":"[\\-](?<n>\\B*?)","output":false}
+{"case":"447","input":"(?<={{[\\-])$","output":true}
+{"case":"448","input":"\\u0041(?<n>]-)??\\.]🚀*?","output":false}
+{"case":"449","input":"^({a}|(?!\\x4{1}}?)){0,3}.(?<=(^(?:[a][a-c]^)|))([🚀]{12,99})","output":false}
+{"case":"450","input":"^\\cA","output":true}
+{"case":"451","input":"(?! ){12,99}}","output":true}
+{"case":"452","input":"\\n\\B(?:\\n$)$","output":true}
+{"case":"453","input":"\\u0041","output":true}
+{"case":"454","input":"]??$|^a","output":true}
+{"case":"455","input":"-(?<!}$)","output":true}
+{"case":"456","input":"^\\u0041","output":true}
+{"case":"457","input":"^(?<n>^[]\\x4(?:(?:^[a-c]$)[\\]\\\\]?.{,2}|[^a]ok\\B|^🚀??){0}[^a] {3}?|(?=^a)?(?:-$)??)$","output":true}
+{"case":"458","input":"^\\cA{2,}","output":true}
+{"case":"459","input":"\\u{41}","output":true}
+{"case":"460","input":"{,2}+ ","output":false}
+{"case":"461","input":"^}-*?\\0*?[Gg]??$","output":true}
+{"case":"462","input":"(?<!-\\x41){2}🚀|\\.{0,3}Edit","output":false}
+{"case":"463","input":" $","output":true}
+{"case":"464","input":"(^\\x41\\u0041(?!(?<n>]$|^){2}|$)Edit)$|^\\x41{1}[^]","output":true}
+{"case":"465","input":"(?<=^)]","output":true}
+{"case":"466","input":"^{*","output":true}
+{"case":"467","input":"^(?<!^[]{2}.[\\-]$)","output":true}
+{"case":"468","input":"Edit(?<=(?=.{3})(?!^{{0,}[Gg]ok\\n$)]\\.(?:]a)a\\u{41}{2})","output":false}
+{"case":"469","input":"(?:[a-c]a{12,99})\\u{41}\\n(?<n>^ok\\.{0}$)$|^","output":true}
+{"case":"470","input":"{(?:^(^^)|)\\u0041\\x4","output":false}
+{"case":"471","input":"Edit?(?<=^]$|^}{1}(?!(?:^{a}{12,99}){0,}(?<=[^]{1}[a]$|^🚀\\x4{3}|]{a}$))+\\D})$","output":false}
+{"case":"472","input":"-$","output":true}
+{"case":"473","input":"(?<=\\Bé{12,99}$)","output":true}
+{"case":"474","input":"é","output":true}
+{"case":"475","input":"{\\b+ \\/\\x4","output":false}
+{"case":"476","input":"\\w-$|^","output":true}
+{"case":"477","input":"[🚀]??{,2}","output":false}
+{"case":"478","input":"\\b","output":true}
+{"case":"479","input":"{??\\B","output":true}
+{"case":"480","input":"^(?=$)(?<=^[🚀]$)\\u0041|-{[🚀](?!-{,2})$|^","output":true}
+{"case":"481","input":"{(?<![^a]{1}(?<n>^🚀{3}?){0,}(^[🚀]))*(?<![a-c]{0}[\\]\\\\]){2,}","output":false}
+{"case":"482","input":"^}??|[\\]\\\\]","output":true}
+{"case":"483","input":" |\\D$","output":true}
+{"case":"484","input":"\\.?\\b","output":true}
+{"case":"485","input":"\\x41 \\D(?:\\0$){0,3}$","output":true}
+{"case":"486","input":"\\.[^]","output":true}
+{"case":"487","input":"(?=\\x41{2}\\D{0}$)(?<![abc]é$|^)\\.(?=^ok){3}.$|^[a]?","output":true}
+{"case":"488","input":"^[\\]\\\\]$|^","output":true}
+{"case":"489","input":"(?!(?!Edit^{3})|(🚀{2,}\\$(?:^$??$)(?<n>Edit{0,3} ?\\u0041\\D|{)[Gg]🚀{0,}){{a}$) {,2}","output":false}
+{"case":"490","input":"^(?<n>^[Gg]})","output":true}
+{"case":"491","input":"[]","output":true}
+{"case":"492","input":"^(?<=\\.?(?!{ {0,3})){0,}\\D","output":false}
+{"case":"493","input":"{,2}\\x41\\n|","output":true}
+{"case":"494","input":"(?<n>(?![\\]\\\\]\\.)\\$?|([\\w][a])( \\cA(?=^^$|^\\1{3}?))$|^\\b[\\-])(?<=a{12,99}([abc]$|^$)(?:^}{2}))$","output":true}
+{"case":"495","input":"^ +|{,2}","output":true}
+{"case":"496","input":"^*?|\\w??(^\\x41)(^(?<=\\.{3}){0})(?=\\n{3}\\u0041{(?!\\.)(?=(?<!Edit\\$ \\u0041\\u{41}[a-c]{0,3}\\.{0,})\\$(?:\\.\\b\\$[\\]\\\\])?|){3}?[\\-]?|{,2}$)$","output":false}
+{"case":"497","input":"[Gg](?<=[\\-]?\\.[^][^a])${0}^","output":false}
+{"case":"498","input":"\\D|[\\w]{0}[^]\\/","output":true}
+{"case":"499","input":"ok[^a]|\\n$","output":true}
+{"case":"500","input":"é{0}Edit","output":false}
+{"case":"501","input":"[a]{3}","output":false}
+{"case":"502","input":"[Gg](?!\\cA*|)}??(?<n>(?:[\\-]*?|\\cA\\x41){3}\\/|$)|(?=[^]|)(?<=(?<= [ab-](?<!{a}{2}){0,})}(?:(?<!\\u{41}\\1[\\]\\\\]|)\\/(?<!\\/\\$\\D{,2}\\u0041é){3}?a[^]|$|a{0}a){1})$","output":false}
+{"case":"503","input":"^é{0,}","output":true}
+{"case":"504","input":"(?<n>\\$)]$","output":true}
+{"case":"505","input":"^ $","output":false}
+{"case":"506","input":"a(?:\\n\\n\\w|(?<=^(?!^\\u0041{12,99}|)[\\w]a$|^){3}]\\0{12,99}|(?<!(?:^{[ab-]){3}?\\.{2,})🚀[]|(?<!\\b){12,99}\\x41^{)🚀{0,}|\\n}$|^[abc][\\]\\\\]🚀\\n\\x4$","output":false}
+{"case":"507","input":"^[\\w](?<n>é\\1{3}[\\-]|[a-c](?=(^\\B)([^a]{0,}){12,99})$){0}(?<=^[\\w](?<!^[\\w]$)\\.*)\\cA$","output":true}
+{"case":"508","input":"^(?<!(?!a$){1}(?!Edit\\x41?[Gg](?:\\x41🚀$)(?!\\0|)*{,2}\\.\\D{12,99}(?!\\0\\x41|)[Gg][\\w][🚀][Gg](?<=🚀{2}^{a}{12,99}\\.[\\w]$)é$)*?(?<=(?=é|\\cA$|^ [ab-]{0,}[a])))\\u0041$","output":false}
+{"case":"509","input":"(?<n>^{$.{0}|-|$)ok{0,}}[\\w]","output":true}
+{"case":"510","input":"^\\0","output":true}
+{"case":"511","input":"}+Edit$|^ $","output":false}
+{"case":"512","input":"(?<n>^^|éok\\$\\u0041[\\w](?<=\\w|$)\\/)","output":true}
+{"case":"513","input":"^(?:{\\/$)","output":true}
+{"case":"514","input":"(?=^[a-c][\\]\\\\]{12,99}(?!\\/(?<n>Edit[\\-]{0}$\\1\\x41{0}okEdit$)é|){3}?$|^$)$","output":true}
+{"case":"515","input":"^[Gg]$|^","output":true}
+{"case":"516","input":"[]{3}","output":true}
+{"case":"517","input":"^(?<n>\\0{0,3}|[ab-][^]*?|ok(?!^\\x4)|-){3}?\\$(^\\0)*?","output":true}
+{"case":"518","input":"a{2,}-🚀|]?","output":true}
+{"case":"519","input":"é{2}(?<!-{2,}(?:^ok🚀[\\w]{0}|\\cAok)){12,99}\\1$","output":false}
+{"case":"520","input":"Edit{2,}[^]{2,}","output":false}
+{"case":"521","input":"\\u0041[\\]\\\\]","output":true}
+{"case":"522","input":"^$","output":false}
+{"case":"523","input":"^-(?<n>^\\u0041(?<=[a-c])[\\w][🚀][ab-]🚀*){1}(?:^(?:^\\u0041)Edit[^a])$|^","output":true}
+{"case":"524","input":"\\u0041\\u0041ok[a]","output":false}
+{"case":"525","input":"(?:(?<n>^([a]Edit$|^-{2,})(?<=\\n|))\\B|(?:^\\/[a-c]))","output":true}
+{"case":"526","input":"^\\1","output":true}
+{"case":"527","input":"^é","output":true}
+{"case":"528","input":"^(?<=-+[\\-]}? $)","output":true}
+{"case":"529","input":"^(?=(?<=[ab-]$)$)Edit\\$","output":false}
+{"case":"530","input":"^(?:^(?<!(?<=^{,2}))\\B)|","output":true}
+{"case":"531","input":"(?<n>-(?!a|\\u{41})\\x41|(?=(}*|[\\]\\\\])|$)(\\/)(?=\\/$|^)\\.🚀]{a}$){a}\\0|(?=(\\.*(?!\\D\\x41}[a]*[Gg]|\\w\\b$|^$Edit$)){3})((?=\\$?\\1$))\\/{3}? (?![\\-]a{2}(?=(^-?[^]$)\\cA$|^ )|){1}","output":false}
+{"case":"532","input":"é{2}$","output":true}
+{"case":"533","input":"^[]","output":true}
+{"case":"534","input":"^[\\w](?<=é\\$|\\w\\u0041)\\$$","output":true}
+{"case":"535","input":"[\\]\\\\]$|^$","output":true}
+{"case":"536","input":"[a]{0,}","output":true}
+{"case":"537","input":"^ {0}$","output":false}
+{"case":"538","input":"[^a]$","output":true}
+{"case":"539","input":" |[ab-][]$|^$","output":true}
+{"case":"540","input":"🚀{2}\\u{41}.|","output":true}
+{"case":"541","input":"\\n-","output":true}
+{"case":"542","input":"\\w(?:[^a]\\$a){0,}\\x41","output":true}
+{"case":"543","input":"\\D|[🚀]Edit*?[🚀]{0}(?!\\u{41}\\B$)$","output":true}
+{"case":"544","input":"🚀{0,}([a]?$)$","output":true}
+{"case":"545","input":"-{2,}|","output":true}
+{"case":"546","input":"]{1}([a])+","output":true}
+{"case":"547","input":"-{0,}","output":true}
+{"case":"548","input":"{*?Edit{0,3}.","output":false}
+{"case":"549","input":"^[a]{2,}","output":true}
+{"case":"550","input":"^(?:[Gg])\\b","output":true}
+{"case":"551","input":"\\.","output":true}
+{"case":"552","input":"\\${0}(?=\\u0041{*?){3}?\\x41|a","output":true}
+{"case":"553","input":"\\1|[abc]$","output":true}
+{"case":"554","input":"é","output":true}
+{"case":"555","input":"[ab-]$","output":true}
+{"case":"556","input":"é","output":true}
+{"case":"557","input":"]$","output":true}
+{"case":"558","input":"^\\x41*?\\b\\.","output":true}
+{"case":"559","input":"^\\/[\\w]??[\\]\\\\]","output":true}
+{"case":"560","input":"^{,2}{3}|","output":true}
+{"case":"561","input":"(?<n>\\x41??){0,3}(?=[\\w][a]]*?)","output":true}
+{"case":"562","input":"^ (?![\\-])??[🚀]","output":true}
+{"case":"563","input":"^(?:(?:^é{0})$){3}a","output":true}
+{"case":"564","input":"é\\n{2}$|^[^a](?=ok)+|","output":true}
+{"case":"565","input":"(?=^\\$){3}[\\w]$|^","output":true}
+{"case":"566","input":"[abc]🚀\\.$","output":false}
+{"case":"567","input":"^(?:(?:\\$]\\x41^){0,3}(?!(?<!^[]$){2,}\\/(?:^\\D)*?[](?:^\\$$)(^ *]{0,}|-)\\n$)|ok*?|).\\.$","output":false}
+{"case":"568","input":"^a|\\.(?<n>^(?=\\B{3}){2})(?!^\\u0041é$|^\\n)\\.{12,99}|[a]","output":false}
+{"case":"569","input":".","output":true}
+{"case":"570","input":"\\1\\u{41}","output":true}
+{"case":"571","input":"}","output":true}
+{"case":"572","input":"[a]\\.[^]}$","output":false}
+{"case":"573","input":"\\1","output":true}
+{"case":"574","input":"\\$$","output":true}
+{"case":"575","input":"\\0|$","output":true}
+{"case":"576","input":".$","output":true}
+{"case":"577","input":"\\u0041(?!^(?<!é}\\$*\\x4\\B.{1})(?<n>^|(?=^\\u0041{1}){0,}$){2}[](?<!^{a}) {1}]{[abc]$)","output":true}
+{"case":"578","input":"(?<= {0}$){0,3}\\1{12,99}\\x41","output":false}
+{"case":"579","input":"^{$","output":false}
+{"case":"580","input":"$$","output":true}
+{"case":"581","input":"\\x41\\..\\B$|^\\/{0,}\\u{41}\\$ok{0,}","output":true}
+{"case":"582","input":"^Edit(?:(?:a(?<n>^\\1$)))|[🚀](?<!^((^\\.[abc]|\\. a??\\.|{a})[]é$|^$)){3}?$","output":false}
+{"case":"583","input":"(?<!})","output":true}
+{"case":"584","input":"\\u0041","output":true}
+{"case":"585","input":" $|^a(?!🚀\\x41Edit(?=^.))\\0*?","output":true}
+{"case":"586","input":"-??\\b(?!\\${12,99}$)(?<=(?<=\\Dok|[🚀]{12,99})[🚀]*?)$","output":true}
+{"case":"587","input":"(?=(?<! )$){2}\\${0,}{(?:})|","output":true}
+{"case":"588","input":"[🚀]{3}?\\n(?<={,2}{0,}$)|\\$+(?=(?<n>^\\.)(?!}*)é\\.)}\\x41(?<=^\\B[🚀](?<!{a}){0})|\\w","output":false}
+{"case":"589","input":"((?<=^\\cA\\u{41}\\x41)(?<n>[a]$|^Edit$){0,}-[^]{0,3} |🚀[^]$)(?<=\\.][^a][🚀]\\x41[a-c]|$)[\\w][\\]\\\\](^^🚀){2}","output":false}
+{"case":"590","input":"^ {a}??","output":false}
+{"case":"591","input":".(?<n>^\\$$|^(]é){0,}(([a-c]\\1\\.-{\\x41{$))??[^a]$|^ (?:(\\.[ab-]){2}\\0(?!\\0{{2}\\u0041\\${1}$|^)??$|^[\\w]-$)\\.\\u{41}[abc]{0,3}){0,3}[]","output":true}
+{"case":"592","input":"é{2}\\.{(}\\/{0,}|$)","output":false}
+{"case":"593","input":"[Gg][ab-]ok","output":false}
+{"case":"594","input":"\\n\\n\\Bé{3}?","output":false}
+{"case":"595","input":"}","output":true}
+{"case":"596","input":"^[abc]","output":true}
+{"case":"597","input":"^\\cA|[^]\\${12,99}ok*","output":true}
+{"case":"598","input":"\\x4$","output":true}
+{"case":"599","input":"🚀}","output":false}
+{"case":"600","input":" \\n$","output":true}
+{"case":"601","input":"\\0$","output":true}
+{"case":"602","input":"${3}?","output":false}
+{"case":"603","input":"}$","output":true}
+{"case":"604","input":"^[ab-]{3}|$","output":true}
+{"case":"605","input":"{a}(?<!^(?<!Edit$){12,99})|]$","output":false}
+{"case":"606","input":"\\x41","output":true}
+{"case":"607","input":"\\/(?<n>^(^\\1)\\D$)\\.{2,}(?<!^])","output":false}
+{"case":"608","input":"\\.{0}|","output":true}
+{"case":"609","input":"^-[\\]\\\\]{3}?","output":false}
+{"case":"610","input":"\\u0041$|^","output":true}
+{"case":"611","input":"[\\w]{2,}[\\w]{\\1🚀\\n{0,3}[]{1}Edit?","output":false}
+{"case":"612","input":"(^{a}{0}-(?<=(?!^\\D{|a$)*?ok$|^(?:\\n{0,}\\B){1}[\\]\\\\]\\0éok)$)\\cA$","output":false}
+{"case":"613","input":"\\u0041|","output":true}
+{"case":"614","input":"(?:[^a])(?<=^([]{0}|)){0}|\\n$","output":false}
+{"case":"615","input":"(?<n>\\/{1})","output":true}
+{"case":"616","input":".(?:\\u0041{12,99}[Gg]\\.{12,99}(?=^(?=^\\0[🚀][🚀]){0,3}]$|^){2,}(?<n>(?:[^a]{12,99}\\1)$)) \\w\\x4(?:{,2}{2})\\B(^{((?:a|))|{$)","output":false}
+{"case":"617","input":"(?<=^^\\nEdit^(?<=^(?<=^\\B🚀??[^]{2}|^)(?<n>[\\-]{3}?)$|^🚀)??[🚀])[a-c]","output":false}
+{"case":"618","input":"(\\0{3}[Gg]é{2}[^])[^]*(?!^\\1$)$","output":false}
+{"case":"619","input":"[abc](?<=^é\\u0041){3}?|{a}","output":false}
+{"case":"620","input":"\\/[ab-]|(?<n>^\\x41$)[abc]","output":true}
+{"case":"621","input":"^[\\w]{0}\\B$","output":true}
+{"case":"622","input":"\\n","output":true}
+{"case":"623","input":"[\\-]$","output":true}
+{"case":"624","input":"^\\nEdit","output":false}
+{"case":"625","input":"^\\u0041","output":true}
+{"case":"626","input":"{,2}\\.","output":false}
+{"case":"627","input":"\\B\\D{12,99}\\b$","output":true}
+{"case":"628","input":"\\/|$","output":true}
+{"case":"629","input":"(?<![a-c]{12,99}[🚀]ok)$","output":true}
+{"case":"630","input":"(.{2,}\\/$)|[]","output":true}
+{"case":"631","input":"\\/","output":true}
+{"case":"632","input":"[] ","output":true}
+{"case":"633","input":"^\\x41","output":true}
+{"case":"634","input":"\\b|","output":true}
+{"case":"635","input":"\\/","output":true}
+{"case":"636","input":"[^a]}$","output":true}
+{"case":"637","input":"^ ","output":true}
+{"case":"638","input":"^(?!(?<n>^(?=\\0{))Edit)(?<!](?<!(?:^[\\]\\\\]){3}?$)$)??","output":false}
+{"case":"639","input":"]?","output":true}
+{"case":"640","input":"^🚀$|^[^a][Gg](?:[\\]\\\\](?<=(?<! )(?=})|ok[abc]{12,99}\\u0041[\\-](?=})$)$|^)","output":true}
+{"case":"641","input":" ","output":true}
+{"case":"642","input":"\\1(?=[a]{2}\\cA){1}\\b{,2}{2,}$","output":false}
+{"case":"643","input":"^(?<n>\\u0041\\1|(?<=[🚀])\\u0041(?=\\u0041})\\0é)","output":true}
+{"case":"644","input":"{a}","output":false}
+{"case":"645","input":" ","output":true}
+{"case":"646","input":"^(?={)(?=\\D*?|\\/?){0,}","output":true}
+{"case":"647","input":"^]{0,}$|^\\x4","output":true}
+{"case":"648","input":"{\\1{0,}\\u0041","output":true}
+{"case":"649","input":"[\\-]{3}?(?:\\.{2}[^a]{2,}.)","output":false}
+{"case":"650","input":"Edit","output":false}
+{"case":"651","input":"(?:ok)\\cA+(?<=](?<n>(?:^Edit.+[^]Edit$)[🚀]\\cA{0,}\\n{1}[\\]\\\\]|)){0,}$","output":false}
+{"case":"652","input":"\\x41$|^","output":true}
+{"case":"653","input":"-$","output":true}
+{"case":"654","input":"ok{12,99}","output":false}
+{"case":"655","input":"(?<!\\$)$","output":true}
+{"case":"656","input":"\\n ?","output":true}
+{"case":"657","input":"^ {2,}$","output":true}
+{"case":"658","input":"(?!{$)?\\.","output":true}
+{"case":"659","input":"^\\w{3}","output":true}
+{"case":"660","input":"Edit[a-c]$","output":false}
+{"case":"661","input":"}[ab-]$|^\\.(?=a{3}?[a-c]{2}){a}\\b","output":true}
+{"case":"662","input":"(?<=-$)(^(?=\\0*?\\u0041(?<n>^\\$|[a-c]|{[]$|^\\u0041+))$)","output":true}
+{"case":"663","input":"\\/","output":true}
+{"case":"664","input":"\\n{2,}","output":true}
+{"case":"665","input":"^(?=🚀\\n)[abc](?=a(?!]{1}\\1$)\\/}${,2}\\$(\\x4(?<=^\\u0041\\/$|^$)|(?<!\\x41){0,}(?=\\x41{2,}$)\\0|[^]$)$)\\/","output":false}
+{"case":"666","input":"}\\u0041$","output":true}
+{"case":"667","input":"\\u{41}{0}(?=^[ab-])","output":false}
+{"case":"668","input":"]\\B{0,3}^.{2,}","output":false}
+{"case":"669","input":".$","output":true}
+{"case":"670","input":"(?<!\\0|(?<=^(\\cA$|^[🚀]{3}).+$)\\0*)|[\\w]","output":true}
+{"case":"671","input":"^\\x4{0,}[a-c](?=[^a][ab-]-*?(?<n>ok\\$|{$)(?<=(?!^{a}ok}??))[\\w]\\0\\nEdit)*","output":true}
+{"case":"672","input":"^[abc]","output":true}
+{"case":"673","input":"^(?=\\1){,2}","output":false}
+{"case":"674","input":"[ab-]","output":true}
+{"case":"675","input":"(?!^}\\cA(?<=^[🚀]\\0\\x41){2,}\\x4é)","output":false}
+{"case":"676","input":"\\$a{2}.$","output":false}
+{"case":"677","input":"{a}??$","output":true}
+{"case":"678","input":"\\n {1}$","output":true}
+{"case":"679","input":"^[\\]\\\\]","output":true}
+{"case":"680","input":"^(?<![a-c]{0,}\\$$|^)\\b*?|(?<=[\\w]\\n(?=^\\x41a]|{,2}Edit\\0\\$\\.(?!^🚀--\\b$|^}?|{-\\$){1}🚀]{2,}[🚀][🚀]$)]?$|^[\\]\\\\])$","output":false}
+{"case":"681","input":"^--[🚀]","output":false}
+{"case":"682","input":"\\n$","output":true}
+{"case":"683","input":"^\\/$","output":false}
+{"case":"684","input":"a(?:(?=})}{12,99}[Gg](?<= []{2,}(?<=^é\\/){0}){0,3})é","output":false}
+{"case":"685","input":"ok$","output":true}
+{"case":"686","input":"]","output":true}
+{"case":"687","input":"(?:(?<=\\/{3}?{ {0,3}|)[abc](?:[\\]\\\\][^a]{3}$)?$){","output":true}
+{"case":"688","input":"(?<![\\]\\\\]{2}(?:\\$)$)","output":true}
+{"case":"689","input":"\\x4](?![\\-][^a]|$)*","output":true}
+{"case":"690","input":"[abc]$","output":true}
+{"case":"691","input":"^(?=\\Ba$|^$) \\$[Gg]{3}?","output":false}
+{"case":"692","input":"(?<n>\\$[🚀]{3}?[abc]a)(?!^}{3}){3}","output":false}
+{"case":"693","input":"\\x41(?:\\cA){{{0}\\n{12,99}","output":false}
+{"case":"694","input":".\\cA{2,}|","output":true}
+{"case":"695","input":"[🚀]","output":true}
+{"case":"696","input":"\\1{","output":true}
+{"case":"697","input":"é$","output":true}
+{"case":"698","input":"(^(?:^(?!é][]{0,3})é{0}|$){3}$)+","output":true}
+{"case":"699","input":"[a-c](?<=^{1}(?<n>\\w{2}(\\.{12,99})🚀{\\cA}|){2}$)🚀","output":false}
+{"case":"700","input":"^{{3}a","output":false}
+{"case":"701","input":"^(?<!\\n ?\\b$)[\\]\\\\]$","output":false}
+{"case":"702","input":" ([abc]{0,3})\\w","output":true}
+{"case":"703","input":"[\\-]??","output":true}
+{"case":"704","input":"(?=é{3}?\\n){12,99}\\D{12,99}","output":true}
+{"case":"705","input":"^[^]","output":true}
+{"case":"706","input":"[🚀]é(?<!🚀$|^$)[ab-](?<=ok$)?$","output":false}
+{"case":"707","input":"^\\x41{12,99}[\\]\\\\]\\b$|^[\\]\\\\]\\b{3}?$","output":false}
+{"case":"708","input":"]$","output":true}
+{"case":"709","input":"(?!(?!^}[^]ok\\/ok{0}( \\D$)\\.{2})$)+|\\cA{12,99}|\\.|\\w$|^-{12,99}[\\w]$","output":true}
+{"case":"710","input":"^ {0,3}$","output":false}
+{"case":"711","input":"^[abc](]|)$","output":true}
+{"case":"712","input":"}*?","output":true}
+{"case":"713","input":"\\x41","output":true}
+{"case":"714","input":"\\u0041}\\x4?[Gg][\\]\\\\]$","output":false}
+{"case":"715","input":"a{","output":true}
+{"case":"716","input":"(?:^(?<n> ){2,}(?<=(\\1\\B*?\\n{2}$|^\\1$))*?.$|^(?!^\\b{2,}})(?<=^{{0,3}))$","output":false}
+{"case":"717","input":"ok(?:^\\.Edit(?=a[ab-]|\\1{0})\\b|a\\1\\u0041{2,}$$|^[🚀]{0,}\\D|(?<=^\\$*|🚀{1}}.{0,3})(?<!a(?:^[\\-]\\bé$))){0}(?![\\]\\\\][\\-])(?<n>é)\\/$","output":false}
+{"case":"718","input":"[abc](?<n>^\\x4[ab-]ok([Gg]{12,99}|[]))\\cA$","output":false}
+{"case":"719","input":"^[]{12,99} $","output":true}
+{"case":"720","input":"(?=^[a]$)(?<!}{3}?[a]\\x41??)$|^[\\w]$","output":true}
+{"case":"721","input":"^(?<n>^(?<![^]){0} [Gg]{2}a-((\\u0041[ab-])|a){0}{,2}$|^(?<=[\\]\\\\]]ok🚀))(?:[Gg]$){12,99}","output":false}
+{"case":"722","input":"(?=(?=(?=^\\u{41}{1}$)}[ab-][^]{0,}(?<=[🚀]\\n[a]|🚀\\/))(?!^|(?<!^\\B[\\]\\\\]Editok+^{0,3}$){0}[\\]\\\\]\\Bok(^[ab-]$)$)(?:$$))$|^}\\0{3}(?<=[Gg]\\$\\u0041|){0}\\x4(]$|^){2,}}","output":false}
+{"case":"723","input":"\\n(?<=^[^]{0,})-","output":true}
+{"case":"724","input":"^$","output":false}
+{"case":"725","input":"^[]{12,99}(?<!^(?![ab-]{*?$)(?:^\\x4$)[Gg]){0,3}{$","output":false}
+{"case":"726","input":"^\\x41\\$$","output":false}
+{"case":"727","input":"[🚀]\\x41+(?:\\.|)$","output":true}
+{"case":"728","input":"^\\n\\.$","output":false}
+{"case":"729","input":"}+|","output":true}
+{"case":"730","input":"}.{0,}[\\w]\\1??\\n","output":true}
+{"case":"731","input":"\\u0041 +","output":true}
+{"case":"732","input":"[\\]\\\\]?\\x41{3}$","output":false}
+{"case":"733","input":" ","output":true}
+{"case":"734","input":"(?=\\.]$)$|^{a}","output":true}
+{"case":"735","input":"^ok\\cA$|^-\\B$|^","output":true}
+{"case":"736","input":"[🚀]ok[^a]+\\n$|^$","output":false}
+{"case":"737","input":"[\\w][a-c]{1}","output":true}
+{"case":"738","input":"^ \\0{3}$","output":true}
+{"case":"739","input":"\\/(?<=\\0?\\u0041{0,3}([a-c])\\/(?<!{{0,})-\\D$){0,}","output":false}
+{"case":"740","input":"^(?<=^é[abc]{2,}$)[a]*|[Gg]{0,3}","output":true}
+{"case":"741","input":"\\x41","output":true}
+{"case":"742","input":"(?:[🚀](?<n>[\\]\\\\](\\B[]{0}Edit{2,}\\..\\$[\\w] \\x41$)(\\x41{12,99}[\\-]{1})][]\\u0041(?=ok[ab-][🚀]$))a${3}Edit{a}(?<![a]){0,})","output":false}
+{"case":"743","input":"^Edit[^]","output":false}
+{"case":"744","input":"(?<!{a}*?)ok{3}}(?<!ok|\\b){12,99}|","output":false}
+{"case":"745","input":" (?<n>^[Gg](^a\\n|))","output":true}
+{"case":"746","input":"(?<n>{a}| (?:{??|$)*?)","output":true}
+{"case":"747","input":"^🚀{0}","output":true}
+{"case":"748","input":"\\$[Gg]{0,3}|{","output":true}
+{"case":"749","input":"{,2}[]{2,}","output":false}
+{"case":"750","input":"(?=\\.{2}$)$","output":true}
+{"case":"751","input":"^\\1{2}$","output":true}
+{"case":"752","input":"^\\w{2,}","output":true}
+{"case":"753","input":"Edit(?<n>[Gg])$|^-\\b","output":true}
+{"case":"754","input":"^(?<n>[🚀]*?][^]+$)","output":true}
+{"case":"755","input":"[]?\\1|","output":true}
+{"case":"756","input":"^[][]$","output":true}
+{"case":"757","input":"[ab-]","output":true}
+{"case":"758","input":"^(?!-}{2}(?!🚀\\w)\\B{3}?$|^ok{2}|.+.})(?<!^]){12,99}(?=(?<=^\\n|\\w(?<!\\0^^)$){3}?(?=^.$|^)(?=\\0]$){1}[a]$)\\1$","output":false}
+{"case":"759","input":"a|(?<=^\\x41\\.{12,99}$|^[abc]{1}|\\$[ab-][^][abc]{3}?\\$\\n|^{{2}[ab-]\\w[^]$)[abc]\\/(-)$","output":true}
+{"case":"760","input":"^(?=^]a$)","output":true}
+{"case":"761","input":"(?!🚀)\\u0041{2}[a]$|^\\x41$","output":false}
+{"case":"762","input":"[ab-](?!🚀{2}(?<n>\\x41)$)$","output":true}
+{"case":"763","input":"^\\B{1}","output":false}
+{"case":"764","input":"(?<![\\-])*?|[ab-]","output":false}
+{"case":"765","input":"^(?!Editok)(\\0$)(?<!})","output":true}
+{"case":"766","input":"[a]","output":true}
+{"case":"767","input":"\\x41$","output":true}
+{"case":"768","input":"[🚀](Edit|(?=^$$)$|^{a}[a-c]🚀?(?=^(?!\\u0041\\0[^]]}🚀)\\/{0}))\\w[Gg][\\w]*?","output":true}
+{"case":"769","input":"^é{2,}","output":true}
+{"case":"770","input":"[^]$","output":true}
+{"case":"771","input":"\\.*\\u0041|(?<=\\b\\/$|^)\\u0041|\\n|(?:^[abc]*?)|(?<n>[ab-]\\1)[abc]","output":true}
+{"case":"772","input":"é{3}?$","output":false}
+{"case":"773","input":"(?<=^\\b*?{\\u0041[^a]{{12,99}\\$*?(?<=\\b{3}?)a*?(?:^(?<n>]{2,} \\u0041){0})[\\w]$){2,}$|^","output":false}
+{"case":"774","input":"^\\cA\\/\\u0041Edit$","output":false}
+{"case":"775","input":"-$","output":true}
+{"case":"776","input":"\\b{(?<!^ |(?<n>{[a-c])\\$🚀$)","output":true}
+{"case":"777","input":"^\\/\\x4\\w","output":true}
+{"case":"778","input":"\\x41{2}(?=^(?!(?:\\$|\\$-$|^$)$))(?<n>[^a][a]{0,3}) |-(?<=[^]{0,})🚀","output":false}
+{"case":"779","input":"(?=\\B$)\\cAEdit^\\bé","output":false}
+{"case":"780","input":"éok$|^a(?<!^\\u0041??){12,99}","output":false}
+{"case":"781","input":"^é|","output":true}
+{"case":"782","input":"^é","output":true}
+{"case":"783","input":"(?<n>}$)$","output":true}
+{"case":"784","input":"^ok*?$","output":true}
+{"case":"785","input":"(?!\\w)$","output":true}
+{"case":"786","input":"^(?<!é)(?<=é$){12,99}-[^](\\Dé?$)\\0","output":false}
+{"case":"787","input":"\\n{2}(?!(?<!(?:\\.|🚀{1})$|^\\${2,}\\n){0}|$)*?(?<![a-c]\\w?)","output":false}
+{"case":"788","input":"(?=((?:\\b)[Gg])[a])\\/\\x4🚀{1}|(?:\\${12,99}|)$","output":true}
+{"case":"789","input":"\\n","output":true}
+{"case":"790","input":"^[Gg]$","output":false}
+{"case":"791","input":"[a]","output":true}
+{"case":"792","input":"[Gg]|","output":true}
+{"case":"793","input":"^-$","output":false}
+{"case":"794","input":"^-\\n","output":true}
+{"case":"795","input":"-","output":true}
+{"case":"796","input":"[ab-]{0,3}[\\-]}|{,2}\\u{41}\\x41","output":true}
+{"case":"797","input":"[🚀](?=^ \\/)","output":true}
+{"case":"798","input":"^(?:^}??(?<n>a[\\w])\\.$)$","output":true}
+{"case":"799","input":"(\\x41$)\\x41|","output":true}
+{"case":"800","input":"(?<n>]|$)*$","output":true}
+{"case":"801","input":"[abc]","output":true}
+{"case":"802","input":"(?<![abc]$)[\\]\\\\](?<!^\\b-\\w|)","output":true}
+{"case":"803","input":"(?<=\\D|\\b$)$","output":true}
+{"case":"804","input":"^[]\\/(?<=(^é\\1??$|^){1}$)é{0,3}|(?<n>(?:[\\]\\\\]$|^){2,}[ab-]$|^)$|^","output":true}
+{"case":"805","input":"\\n{,2}(?!ok(?:ok){2,}\\x4|$)\\b(?<n>^[abc][]{3}?)[\\w]ok","output":false}
+{"case":"806","input":"\\/$","output":true}
+{"case":"807","input":"^(?=(?:(?<![ab-]{0,3}[Gg]\\0[Gg]\\x41){0,}\\x4Edit*[\\-]){a}|$)?","output":false}
+{"case":"808","input":"(é){3}?[🚀]","output":false}
+{"case":"809","input":"^(?<!ok}\\0{0}(-(?!\\b {0}\\$-)$|^\\/{1}$))","output":true}
+{"case":"810","input":"^[Gg]\\/-\\1*?(?<=\\B)[abc]{1}$","output":false}
+{"case":"811","input":"\\$","output":true}
+{"case":"812","input":"(?=^\\x41|$)$","output":true}
+{"case":"813","input":"^\\x41\\u{41}$","output":true}
+{"case":"814","input":"(?=^\\x4??[Gg](?:([abc]*[^a]{3}){{0}[\\-]-)$)|(?= \\D{0}\\x41{a}[^a]$|^(?={(?=^ok{0}[^a]-??$)\\n-\\n).[🚀].{,2})\\/?[]{0,3}\\u0041","output":true}
+{"case":"815","input":"\\x4$","output":true}
+{"case":"816","input":"\\1?\\u0041🚀|{^","output":true}
+{"case":"817","input":"^a🚀🚀","output":false}
+{"case":"818","input":"\\B(?<!^(?!](?:^.{2})\\B)|$) 🚀?}","output":false}
+{"case":"819","input":"\\/","output":true}
+{"case":"820","input":"^\\0[\\]\\\\]","output":true}
+{"case":"821","input":"^é","output":true}
+{"case":"822","input":"[🚀]","output":true}
+{"case":"823","input":"(?!(?<n>[a]$))$","output":true}
+{"case":"824","input":"\\u0041{2,}[a-c]\\b","output":true}
+{"case":"825","input":"^\\u0041\\1 $","output":true}
+{"case":"826","input":" ","output":true}
+{"case":"827","input":"(\\x4$)\\.[Gg]{12,99}[]{3}(?<=^é{2,}$)(?!(^[\\w]\\$$)$|^)$","output":false}
+{"case":"828","input":"🚀?(?!^((^ok\\x41{3})([Gg])$)$){3}(?=é[Gg]\\D(?<=(?=[a]🚀$)(?!\\.])??\\.)??)+\\u0041|(?=(?=-\\$(?<=\\B\\n\\D{0,3}}{0}$)+(?:\\u0041|)\\/){[\\]\\\\] *$|^){1}(?:é)[\\]\\\\]{2}\\0*?\\$","output":false}
+{"case":"829","input":"[a]\\.[Gg]{12,99}","output":false}
+{"case":"830","input":"(ok(?<!\\b[\\]\\\\]))(?:^(?<=^^|[🚀]é*.[\\]\\\\]Edit$?$))(?![🚀]](?<n>(?<![a])🚀\\u0041\\u0041}\\1\\.$))","output":false}
+{"case":"831","input":"(?<!(?=^[abc]\\/.*?)$){.$","output":true}
+{"case":"832","input":"[]\\1$|^(?<!^\\/(?<=^{)\\b{,2}\\0[\\]\\\\](?!\\B)\\/$)(?=[🚀]{0,}|\\n)?a*?$","output":true}
+{"case":"833","input":"^[^]$","output":true}
+{"case":"834","input":"[a]|","output":true}
+{"case":"835","input":"^{,2}$|^(?<=^(?<=^[^][]|ok\\u0041$)?)","output":false}
+{"case":"836","input":"Edit{0,3}$$|^","output":true}
+{"case":"837","input":"}$|^\\x41","output":true}
+{"case":"838","input":"(?<=^\\$|)[abc](?<n>]é|)$\\.{$$??[a]^\\/{0}","output":false}
+{"case":"839","input":"(?<=^(?![^a]{0,}|))$","output":true}
+{"case":"840","input":"^é(?<n>^(^(?=^[\\-]é)(\\/$|^$)a|[ab-](?!\\.??|\\.)+\\D\\u{41}[\\w]+$)ok){1}$","output":false}
+{"case":"841","input":"^(?<!-(?<n>^\\u0041){0,3}\\u0041)","output":true}
+{"case":"842","input":"(?=é{0}[^a]{3}[\\]\\\\])[\\w]","output":true}
+{"case":"843","input":"[abc]{0,}|","output":true}
+{"case":"844","input":"\\B[\\w]{3}","output":true}
+{"case":"845","input":"^é|(?:Edit)\\u0041{3}(?<n>\\x41\\x41*?🚀$)","output":true}
+{"case":"846","input":"(?:\\/{12,99}\\x41)$","output":false}
+{"case":"847","input":"^(?<n>\\1$|^[])","output":true}
+{"case":"848","input":"(^-)(?=(?!}\\1{1}Edit|\\x41)+(?<=(--a{3}\\n\\u0041{12,99}|)$))[^]\\x4a{1}🚀(?<=é){3}","output":false}
+{"case":"849","input":"(?!(?<=\\w)|$)\\x41{12,99}-|\\u0041$|^","output":true}
+{"case":"850","input":"\\$ok","output":false}
+{"case":"851","input":"{é|(?<!^(?=[](ok$|^)$){3}a??[^a])","output":true}
+{"case":"852","input":"^é","output":true}
+{"case":"853","input":"^[a-c][ab-]([a-c]$){3}","output":true}
+{"case":"854","input":"^-|Edit","output":true}
+{"case":"855","input":"^(?<!^^|{[^](?<n>é) )|","output":true}
+{"case":"856","input":"^\\$","output":true}
+{"case":"857","input":"^[\\]\\\\]|(okEdita$)[a]","output":true}
+{"case":"858","input":"^\\1\\n","output":true}
+{"case":"859","input":"[a-c]$","output":true}
+{"case":"860","input":"\\x4^{0,}","output":false}
+{"case":"861","input":"^^\\n?|(\\u{41}(?:[^a]{3}(?<=^{a}[a-c]$){){2,}\\w){1}","output":true}
+{"case":"862","input":"[🚀]$","output":true}
+{"case":"863","input":" +$|^\\u{41}-","output":true}
+{"case":"864","input":"^(?!^[Gg]{0})","output":true}
+{"case":"865","input":"{(?:(?=^\\n|))*?","output":true}
+{"case":"866","input":"(?:\\n)+(?<n>é {2,}Edit[\\w][a-c]){0}((?=}(?!é🚀{0}{,2}){0,3}(?<![🚀]ok[\\w][\\-]{1}$)[^]) \\.*)[\\-]","output":false}
+{"case":"867","input":"{|(?=^[^a]|Edit{3}?\\B$)","output":true}
+{"case":"868","input":"{,2}","output":false}
+{"case":"869","input":"{{0}{,2}","output":false}
+{"case":"870","input":"^[\\-]$","output":false}
+{"case":"871","input":"Edit{0}[^](?<n>\\x41Edit\\/{0,})((?=[a-c]$)ok|$)$","output":false}
+{"case":"872","input":"^\\$+|[🚀]|[abc]ok([^a]*[Gg]){3}a","output":true}
+{"case":"873","input":"(?=^[\\]\\\\](?<=$a|)*{,2}$)","output":false}
+{"case":"874","input":"[][🚀](?!^  |)[Gg][a](?<![a-c]ok?(?<n>\\/$){,2})$","output":false}
+{"case":"875","input":"(?<!{a}{12,99}[a-c]\\$\\cA|\\x4$)$","output":true}
+{"case":"876","input":"\\cA","output":true}
+{"case":"877","input":"(?<n>(?! *?\\n{a}$|^(?=^[abc]){0,}(?<!Edit{,2})\\n|))","output":true}
+{"case":"878","input":"^(?:(?<![a-c](?=^Edit+🚀é$)|-$|^$))","output":true}
+{"case":"879","input":"(?!]🚀?$)","output":true}
+{"case":"880","input":"^(^a|éa)","output":true}
+{"case":"881","input":"[^]{3}?}??","output":true}
+{"case":"882","input":"\\n]$","output":true}
+{"case":"883","input":"^\\u0041|\\1(?=[🚀](?={,2}|[ab-]$)$|^-{12,99}(?<n>\\.\\u{41}))}\\.[\\w]??}","output":true}
+{"case":"884","input":"a","output":true}
+{"case":"885","input":"^(?<=\\x41[^a]|)([^a]-\\$$)((?<n>^{a}$)(?!^[^]$[\\w]\\x41)|)\\u{41}{2}[\\w]","output":false}
+{"case":"886","input":"(?!^aa)\\x41","output":true}
+{"case":"887","input":"]\\x41$|^$","output":true}
+{"case":"888","input":"(?<!(?<!^{\\n\\0é\\x41)|[ab-]-|)(?<!\\cA{0,}(?<n>^{a}(\\/?[Gg]))*?[Gg]+){2,}[^]$","output":false}
+{"case":"889","input":"\\x41|(?=(?<n>[]{3}\\x41))?🚀(?<![^]$)$","output":true}
+{"case":"890","input":"^[a][🚀]\\/\\${2,}|\\x41{0}","output":true}
+{"case":"891","input":"ok","output":true}
+{"case":"892","input":"^\\n{3}?é\\x41","output":false}
+{"case":"893","input":"^\\/\\B}(?!\\${3}\\n)$","output":false}
+{"case":"894","input":"\\u0041\\u0041(?<=^[\\]\\\\]\\cA[]\\/*\\B$)(?!^ok{0}(?=(?<n>Edit$))((?<!^🚀)$\\$([🚀]🚀))(?<!\\$$|^[\\-]]{3}\\/))|\\n\\$","output":true}
+{"case":"895","input":"[🚀]","output":true}
+{"case":"896","input":"\\${{2}|$","output":true}
+{"case":"897","input":"(?<![\\w]\\D{1})$","output":true}
+{"case":"898","input":"(?:^\\.??\\B+){2,}","output":false}
+{"case":"899","input":"^^[\\]\\\\]","output":true}
+{"case":"900","input":"^\\w","output":true}
+{"case":"901","input":"[\\w](?<=\\x4|\\/*?$|^ok{0}){0,3}|","output":false}
+{"case":"902","input":"$\\/|{(?<n>^[ab-]Edit)$","output":true}
+{"case":"903","input":"^[a-c]{12,99}(?=\\x41(?=^\\u0041)$)$","output":true}
+{"case":"904","input":"^[\\-]*$","output":true}
+{"case":"905","input":"^(?![\\]\\\\])","output":true}
+{"case":"906","input":" *?|(?=^\\w)$","output":true}
+{"case":"907","input":"^$\\w]Edit","output":false}
+{"case":"908","input":"]([a-c]*(?<!(?:\\.[a-c]??-]+))(?<!^]$)\\x41$|^é{3}$){2}","output":false}
+{"case":"909","input":"(?!\\$)]{2,}(?=\\B\\u0041\\B(?<n> {2,}|) {12,99})","output":true}
+{"case":"910","input":"🚀$?","output":false}
+{"case":"911","input":"[\\-]{(?<=\\x4{1}$|^a)","output":true}
+{"case":"912","input":"^\\cAa{0,}|\\u0041(?<!^🚀|\\x41[^a])$","output":true}
+{"case":"913","input":"Edit\\.","output":false}
+{"case":"914","input":"\\x4{3}?\\x41 ]}|(?<!(?<!^\\u{41}$)(?=(?<=^🚀ok$)*?\\w+)$)*?\\${a}*?","output":false}
+{"case":"915","input":"^((?<=^(?<n>\\n){3}?\\u0041\\x41*?)(?<!}$){0,3}$)","output":false}
+{"case":"916","input":"[ab-]{3}?[\\w]{0,}|","output":true}
+{"case":"917","input":"^a","output":true}
+{"case":"918","input":"-(?<n>\\x41$|^[\\w])[\\w]}\\b\\$??","output":true}
+{"case":"919","input":"(?<=[🚀])é(?=^\\B{2,}\\n|\\$|\\${2}$){2,}\\u0041\\cA","output":false}
+{"case":"920","input":"\\.(?<=^\\cA?$)[ab-]$","output":true}
+{"case":"921","input":"^\\n$|^(?<n>^Edit(?:[\\w]\\${2,}$){2,}é(-\\/)Edit(?:^\\cA$))|$","output":true}
+{"case":"922","input":"(?<!^\\w{3}?$|^(?<!(?:[^]$)[\\-]$|^\\.\\nok{2,}(?<n>^\\1{,2}))$)","output":true}
+{"case":"923","input":"^ok{0,}$","output":true}
+{"case":"924","input":"\\1","output":true}
+{"case":"925","input":"]","output":true}
+{"case":"926","input":"^(^\\u0041{0}$?){0}\\.\\u0041(^\\w{3})$","output":false}
+{"case":"927","input":"ok{0}$","output":true}
+{"case":"928","input":"^(?:-)(\\cA{,2}((?<!\\u0041)[\\]\\\\] \\x41Edit)\\w{2}Edit$)(?<=(?<n>-{2,}]*?)*$)}|$","output":true}
+{"case":"929","input":"\\x41Edit[^]{a}{0,3}-|(?<n>(?=]{0}))\\/{3}?([abc]$)??(?!(?<!]??[^a](\\w??))[\\]\\\\]\\x41$)é(?!^🚀(?!^[abc])|\\D(?<=\\/$|^$){0,}){3}?","output":false}
+{"case":"930","input":"^((?:^){0,}$|^\\x41??(?:[^]$))$","output":true}
+{"case":"931","input":"ok(?<=\\$?[^a]{2}[]{0}(?!(?<=🚀{2,}\\x41\\.){0}[🚀]$|^) (?<n>](?:-?|[Gg] *?\\x4\\u0041}){1})](?<={,2}\\B\\x4(?<!\\b)ok$)\\u0041)","output":false}
+{"case":"932","input":"^\\/(?<!\\$([Gg])|){3}?","output":false}
+{"case":"933","input":"a{a}{2}é??\\0","output":false}
+{"case":"934","input":"ok","output":true}
+{"case":"935","input":"^\\B[^]{1}","output":true}
+{"case":"936","input":"[abc]{3}$","output":true}
+{"case":"937","input":"\\D{0}","output":true}
+{"case":"938","input":"\\.|(?=\\cA[a]Edit{2,})}*}(?:^(?! ))\\b+","output":false}
+{"case":"939","input":"(?<=^[^a](?=^\\n{2}$)(?<!(ok|)\\n{0}$)[^])","output":true}
+{"case":"940","input":"(?=(?<!^[]{3}$)$)$","output":true}
+{"case":"941","input":"^(?!\\. $|^){0,}","output":true}
+{"case":"942","input":"\\u0041*$|^","output":true}
+{"case":"943","input":"(?!\\u0041[\\w][^a]]-[Gg])$","output":true}
+{"case":"944","input":"^[\\]\\\\]((?!(?<![\\]\\\\]|[abc][abc].{0,}\\D{Edit|🚀[\\]\\\\]{2})*))","output":false}
+{"case":"945","input":"]?🚀","output":true}
+{"case":"946","input":"{$","output":true}
+{"case":"947","input":"\\0Edit|$","output":true}
+{"case":"948","input":"[\\]\\\\](?:(?=^\\$*?$){12,99}\\x41)$","output":true}
+{"case":"949","input":"(?:{+$*{{12,99}(?![^a]{2,}$) (?!^\\x41{1}[\\w]$)){12,99}}","output":false}
+{"case":"950","input":"\\D|$","output":true}
+{"case":"951","input":"^\\.{3}(?!^[a-c])-|{ \\0\\$(?=\\${2,}ok[\\-]\\.é(?<n>^(?<=^\\$\\.|) *?$))","output":false}
+{"case":"952","input":"^ ","output":true}
+{"case":"953","input":"(?<=\\u0041|(?:^]{a}\\x41{12,99}$))\\/$","output":true}
+{"case":"954","input":"^EditEdit","output":false}
+{"case":"955","input":"([abc]\\x41$|^){3}?|[\\-]??","output":true}
+{"case":"956","input":"]{0,}","output":true}
+{"case":"957","input":"[ab-]$","output":true}
+{"case":"958","input":"]$","output":true}
+{"case":"959","input":"^(?:])[]?(?<=Edit\\u{41}|\\n$|^)[]|$","output":true}
+{"case":"960","input":"\\D","output":true}
+{"case":"961","input":"(?=\\u{41}$|^\\.)🚀","output":true}
+{"case":"962","input":"\\w\\n}\\$🚀[\\]\\\\]","output":false}
+{"case":"963","input":"{,2}([\\-]{0,3}$|^\\/(?<!{a}|(^okok??$|^.){3}?)\\$)$","output":false}
+{"case":"964","input":"^\\u0041(?!\\n{0,}$)ok?$","output":false}
+{"case":"965","input":"^\\.[\\w]|","output":true}
+{"case":"966","input":"(?!^[\\]\\\\]\\1$)(?=]])((?<=]{2,}\\1{2,}{$)\\u{41}|){0,}|\\1$","output":true}
+{"case":"967","input":"\\1","output":true}
+{"case":"968","input":"^}*?(?=^[^]{3}?[^a](?=(?<!^{\\x41{3}?)){3}?$|^(?:^é+\\u0041Edit\\$)|){12,99}$","output":true}
+{"case":"969","input":"}{0,}}{0}","output":true}
+{"case":"970","input":"[\\-]","output":true}
+{"case":"971","input":"Edit{2,}","output":false}
+{"case":"972","input":"^(?<n>{\\u{41}\\n|\\n$|^)??$","output":true}
+{"case":"973","input":"[🚀]$","output":true}
+{"case":"974","input":"[a](?<n>\\$$|(?=(?:]🚀??[abc]{1}[a-c]\\$\\u0041{3}$)*|)$)(?=(?:[]\\n?[^a]){3})","output":true}
+{"case":"975","input":"\\x4\\u{41}(?=\\.)|[]{\\w{0}","output":true}
+{"case":"976","input":"([🚀][\\-]{0,3}{,2})","output":false}
+{"case":"977","input":"\\D|(?<n>^$*?é]?)$","output":false}
+{"case":"978","input":"^[Gg]\\$$","output":false}
+{"case":"979","input":"^🚀{12,99}\\x4??(?<=])(?<!{\\u0041\\.{0,}]{3}|)(?<!(]\\u0041)(^\\u{41}??(?=^ {1}🚀)(?<n>[^a]{,2}{3}?$|^\\/$]{1}\\n)(^\\$$)(?:[ab-]{2} \\u0041{3}?\\$a$)(?=]\\u{41}\\w{2}$)|$)*?(?=(?![ab-][^])(?<!{[Gg]\\${0}))?[abc]-{2}(?=(\\w\\n|))){3}[]","output":false}
+{"case":"980","input":"\\b$","output":true}
+{"case":"981","input":"[ab-]","output":true}
+{"case":"982","input":"}","output":true}
+{"case":"983","input":"^(?<n>(?!(})[\\]\\\\])(?<!\\.)$)((?<!^{*[\\]\\\\]{12,99}$)$)(?<!^\\D(?<=\\cA|\\b(?=^a$)^)ok)|$","output":true}
+{"case":"984","input":"\\n{12,99}\\/{12,99}$","output":false}
+{"case":"985","input":"{,2}(?<=$?[^]|[ab-])a\\1","output":false}
+{"case":"986","input":"(?<!^\\x41])","output":true}
+{"case":"987","input":"\\0(?:[a-c]{2,}(?<!^\\$[\\-]*a){0}$){0}","output":false}
+{"case":"988","input":"(?<n>\\BEdit[abc]|((?=^]\\u0041))$){2,}","output":true}
+{"case":"989","input":"^\\x4{0,3}\\w{12,99}$","output":true}
+{"case":"990","input":" (^\\cA$|^Edit[abc]{2}🚀{3}^{2}(?<n>\\$|(?<=[Gg]{,2}*?])(-Edit[ab-]){1}$|^$)*)[🚀]{3}$","output":false}
+{"case":"991","input":"[ab-]*","output":true}
+{"case":"992","input":"^]??$|^-{0}","output":true}
+{"case":"993","input":"Edit|\\$}(?=^{)|","output":true}
+{"case":"994","input":"^{*?","output":true}
+{"case":"995","input":"}[^](?<n>^\\w)\\1{0,3}","output":true}
+{"case":"996","input":"\\b","output":true}
+{"case":"997","input":"^(?<=\\.|$){3}?","output":false}
+{"case":"998","input":"^\\u0041ok|\\x41\\x41(?:^\\0-|)(?<=^\\.(?<!^\\/$)[abc])*?$|^\\x41*","output":false}
+{"case":"999","input":" (?=[^]\\cA{3}?$)$","output":true}
+{"case":"1000","input":"^\\/","output":true}
+{"case":"1001","input":"(?<=(^(a){2,}(?=\\u{41}{2,}$))-+(?<!^\\cA$)[\\w]$|^[🚀](?<!^{,2}*)*(?=[a-c])+é{2}(?:^\\u0041$|^$){3}🚀)🚀(?=[abc]?)[a-c]{0,}\\x41{3}é$|^","output":false}
+{"case":"1002","input":"^\\1(^a[^a]{1}(?!\\n)$)(?:a{2,}\\n)(?<n>^(?<=(?:\\cA{1}}\\B|)*?)|$)","output":false}
+{"case":"1003","input":"^[\\w](?<=\\w*?\\/|$)\\${2,}\\/","output":false}
+{"case":"1004","input":"^🚀(?<=(?<n>^(\\.\\x41)??|(?!^[Gg]$|^ok{12,99}|[^]\\u{41}{3}?)$))*[^]$","output":false}
+{"case":"1005","input":"(?<n>^(?!^(?=\\.))){0,3}Edit{2,}(?:(?!^ {1}\\n$|^)( \\B[Gg]$)\\x41|{){12,99}$|^","output":true}
+{"case":"1006","input":"[a-c]*","output":true}
+{"case":"1007","input":"^Edit*(?!\\0{12,99}ok)$","output":false}
+{"case":"1008","input":"\\0[ab-][ab-]$","output":true}
+{"case":"1009","input":"^\\B{2}","output":false}
+{"case":"1010","input":"[^a]$|^-$|^(?<={,2}?(?=-\\n+-{0,}]\\.a)$){1}","output":false}
+{"case":"1011","input":" \\x41{0}","output":true}
+{"case":"1012","input":"[ab-]{2,}\\n$","output":true}
+{"case":"1013","input":"\\$?\\x41|(?<=[Gg]*a)","output":true}
+{"case":"1014","input":"[🚀]?(^\\u0041){0,3}ok\\x4$","output":false}
+{"case":"1015","input":" \\1(?=(?<!(?:\\D\\.\\b)))","output":true}
+{"case":"1016","input":"(?=\\/(?<n>\\n{3}\\cAEdit))]a{2,}","output":false}
+{"case":"1017","input":"(?=])[a]*?\\x41$","output":true}
+{"case":"1018","input":"^[a]","output":true}
+{"case":"1019","input":"^\\n}","output":true}
+{"case":"1020","input":" |(?:^-){3}^","output":true}
+{"case":"1021","input":"\\${0,3}[\\w]*?","output":true}
+{"case":"1022","input":"^\\$^{3}?$","output":false}
+{"case":"1023","input":"\\u0041+[\\-]","output":true}
+{"case":"1024","input":"\\b??a\\/*[abc]?(?<n>\\0[]{3}((?=^ {0})[abc]+[\\w]\\x41{2,}[a]é-\\x4$))+([\\]\\\\])$","output":false}
+{"case":"1025","input":"^[Gg]|$","output":true}
+{"case":"1026","input":"(?<n>(?!^\\b))??$|^[]$","output":true}
+{"case":"1027","input":"(?<n>(?:(?<=^^{3})[^a](?![\\]\\\\]\\cA{0}[ab-])^??)\\n(?=^(?<=-[a-c]a{3}?[^a][\\-]*))]{0}(?<=^[a-c]$|^[a]\\w\\.*?)(?<!ok(\\u0041\\0[]{2}){a})(?:a*(?<![ab-]{2,}$|^$?)$))\\n+","output":false}
+{"case":"1028","input":"^\\x4?|\\/(?<n>a\\.{2}}){0}{","output":true}
+{"case":"1029","input":"^\\/[\\-]|$","output":true}
+{"case":"1030","input":"(?:^\\w{0}ok|}*(?!(?![^]{3}?)|){0,3}|\\w])","output":true}
+{"case":"1031","input":" {12,99}(?!^(?![\\-]\\u0041\\.|)\\B$){2}\\$","output":false}
+{"case":"1032","input":"(?:}[abc]\\D)[^a]","output":true}
+{"case":"1033","input":"\\n\\D*[^a][\\-](?:\\/{0}][🚀]{2,}|{a})$|^$","output":false}
+{"case":"1034","input":"[abc]{0,}-}( {2,}$)[Gg]","output":false}
+{"case":"1035","input":"\\/$|^Edit\\u0041🚀","output":true}
+{"case":"1036","input":"^\\${3}?Edité","output":false}
+{"case":"1037","input":"é[abc]|$","output":true}
+{"case":"1038","input":"(?:Edit{(?!(?<! {1}$)\\.[^a]){3}?\\0{1}(?=^-{0,3}{,2}\\b(?!^^^[\\-]){2,}(?=[^]a]}$|^\\.$)\\x41(?<=\\0[ab-]{0,} *?[a-c]){0,3}(?<!\\u0041 +[\\]\\\\]{3}?\\x41$)|\\B)*(?<=é\\b\\x41[\\-]-)(?<n>\\0\\${1}))","output":false}
+{"case":"1039","input":"^]","output":true}
+{"case":"1040","input":"Edit","output":false}
+{"case":"1041","input":"^\\D{3}","output":true}
+{"case":"1042","input":"(?:^\\u0041{0,})é\\x4*?[a-c]|\\n*?","output":true}
+{"case":"1043","input":"^\\w(?:(?<=[ab-]){2,}{{12,99}$)[^]","output":false}
+{"case":"1044","input":"\\$\\cAEdit(?<!^\\/\\x4}(?!^ok🚀??)[🚀]$)(?:(?<n>[^]-*ok|$)(?!^\\.){12,99}\\B[^](?<!\\n\\u{41}$)\\b🚀\\b(?![]okEdit{0}(?!\\u0041[abc]) (\\$)) *) {,2}[^]{2}\\x4🚀[🚀]","output":false}
+{"case":"1045","input":"(?=-\\D$|^Edit??)$","output":true}
+{"case":"1046","input":"[^a]","output":true}
+{"case":"1047","input":"[^]*\\/$","output":true}
+{"case":"1048","input":"(?<=^(?<n>\\${0,3}$){3}?){3}?a[^]","output":false}
+{"case":"1049","input":"(?:^[a-c]$)|","output":true}
+{"case":"1050","input":"\\B(?!^[]\\x4|)](?:\\u0041[^a]{,2}$) ","output":false}
+{"case":"1051","input":"a","output":true}
+{"case":"1052","input":"}{3}?ok{0,3}","output":false}
+{"case":"1053","input":"^-\\u{41}| (?!}Edit{0,}(?:^(?<n>\\B*))}[Gg]{2,}-|){0}","output":false}
+{"case":"1054","input":".(é$)","output":true}
+{"case":"1055","input":"\\n\\x41\\/+","output":false}
+{"case":"1056","input":"[🚀]a","output":true}
+{"case":"1057","input":"\\x41(?<!a)","output":true}
+{"case":"1058","input":"[^]","output":true}
+{"case":"1059","input":"^(?:[^a]{1})$","output":true}
+{"case":"1060","input":"(^[\\]\\\\]{0,3})?","output":true}
+{"case":"1061","input":"[]*?(?<n>^((] {0,3}){1}]{2,})$)Edit\\n","output":false}
+{"case":"1062","input":"^{,2}\\0{1}[abc]{2}","output":false}
+{"case":"1063","input":"(?<!\\D+\\n\\x41{2}\\x4\\/(?<=🚀(?<n>{a}é)|{a}$|^é🚀$)Edit$|^)[\\]\\\\]$","output":true}
+{"case":"1064","input":"[^a]{12,99}é{3}(?=(?!{+{a}[\\]\\\\]{2}\\w$|^(?!ok{2,}\\u{41})🚀{2}\\x41{1}){0,3}|}\\/)$","output":false}
+{"case":"1065","input":"ok|(?<![]{0}[Gg]{0,3})","output":true}
+{"case":"1066","input":"(?<=\\$$)$","output":true}
+{"case":"1067","input":"^\\w{3}?","output":true}
+{"case":"1068","input":"^^\\${2} \\u0041-a","output":false}
+{"case":"1069","input":"🚀$","output":true}
+{"case":"1070","input":"(?<!(?<![^a])ok\\b)a\\x41|$","output":true}
+{"case":"1071","input":"^\\x41[\\-]a??","output":true}
+{"case":"1072","input":"(?<n>^(?=ok{0,3}){0,3})[\\w]","output":true}
+{"case":"1073","input":"[\\w]🚀\\w$","output":true}
+{"case":"1074","input":"^🚀{2,}$","output":false}
+{"case":"1075","input":"(?=^\\x4{|(?<=.[Gg]🚀{2}ok){12,99}|(?:é\\.+$)é[abc]{0,}|$|}[^]-{3}|[^a])*?","output":false}
+{"case":"1076","input":" $","output":true}
+{"case":"1077","input":"[Gg]}a(?<n>[^a]{1})$","output":false}
+{"case":"1078","input":"^\\DEdit-[a-c]{a}|(?<n>(?:.a)(?=^[🚀])+ok$)$|^$","output":false}
+{"case":"1079","input":"\\/(?!{\\.$)","output":true}
+{"case":"1080","input":"^a{0,3}","output":true}
+{"case":"1081","input":"ok[Gg][Gg]*{}Edit\\/$","output":false}
+{"case":"1082","input":"^-$","output":false}
+{"case":"1083","input":"[]]","output":true}
+{"case":"1084","input":"(^\\u{41}Edit(?<={(?<!-{0}$))[^]) ","output":false}
+{"case":"1085","input":"a??|\\.é","output":true}
+{"case":"1086","input":"^\\/","output":true}
+{"case":"1087","input":"\\1[a-c]","output":true}
+{"case":"1088","input":"^\\B{2,}[\\]\\\\].{2,}ok$","output":false}
+{"case":"1089","input":"^[Gg]\\u0041(?<!^{a}$)$","output":false}
+{"case":"1090","input":"(?:^[^a][abc])","output":true}
+{"case":"1091","input":"]{3}?|a}{2}a|(?=[a-c]{12,99}ok(^é?{a}{1})*?\\b{0,}\\/Edit)\\n*?|ok","output":false}
+{"case":"1092","input":"\\n","output":true}
+{"case":"1093","input":"^(?<n>Edit}\\/\\.)","output":false}
+{"case":"1094","input":"(?<={a})a[\\w]{1}","output":true}
+{"case":"1095","input":"-","output":true}
+{"case":"1096","input":"(?<n>(?<=^\\.)??){0,3}(?<!^(?<=\\D(?<=^🚀?|$)){$|^){0,3}(\\.{2,})+[🚀]","output":false}
+{"case":"1097","input":"\\/*?","output":true}
+{"case":"1098","input":" ","output":true}
+{"case":"1099","input":"\\n{0}","output":true}
+{"case":"1100","input":"[a-c]|$","output":true}
+{"case":"1101","input":"Edit*[abc]","output":false}
+{"case":"1102","input":"^[abc]","output":true}
+{"case":"1103","input":"a{3}$","output":false}
+{"case":"1104","input":"(?<=[🚀]{2,}$|^\\.(?<n>\\u{41}\\1)|){0,}","output":false}
+{"case":"1105","input":"(?<!^ok)|\\u{41}$","output":true}
+{"case":"1106","input":"(?<=[\\w])$","output":true}
+{"case":"1107","input":"\\$\\0$","output":true}
+{"case":"1108","input":"^ \\.","output":true}
+{"case":"1109","input":"-{0,}[\\-]","output":true}
+{"case":"1110","input":"^\\n{2,}","output":true}
+{"case":"1111","input":"$+}+Edit*?$","output":false}
+{"case":"1112","input":"(?<=^(?<!(?:\\u0041|)(?!\\b)|[a]$)){1}\\.[^]a{1}\\.*|]é|","output":false}
+{"case":"1113","input":"[a]{3}?(?!\\0(?!\\w)|)(?:\\n(^\\D[\\]\\\\]|(?<n>🚀 🚀|\\u0041){3}?é)((?<=^\\w[a]$)[Gg]|[\\w]^(?!\\/$)?\\cA}$)[\\w])$","output":false}
+{"case":"1114","input":"[\\w]}|Edit^*🚀\\n$","output":false}
+{"case":"1115","input":"]??\\cA","output":true}
+{"case":"1116","input":"(?<n>(^a[\\]\\\\]))$","output":true}
+{"case":"1117","input":"[ab-]","output":true}
+{"case":"1118","input":"Edit(?<n>\\w{12,99}\\$(?:[a-c]$)+(?<!(?<!🚀{){0}|(?<=\\B)?$))(?<!^\\1-[])\\D(?:^[^a]$)$","output":false}
+{"case":"1119","input":"^\\$|","output":true}
+{"case":"1120","input":"}{[\\w]}-{0}[abc]","output":false}
+{"case":"1121","input":"^\\n][Gg]\\x41$","output":false}
+{"case":"1122","input":"\\.[a]{1}","output":true}
+{"case":"1123","input":"(?:\\/\\cA(?<= $){2,}){1}\\.{3}?[Gg]{12,99}","output":false}
+{"case":"1124","input":"[a-c]é*","output":true}
+{"case":"1125","input":"(?!^é{0}]{2})\\u0041{{a}\\.[\\-]","output":false}
+{"case":"1126","input":"^\\u0041","output":true}
+{"case":"1127","input":"Edit\\u0041","output":false}
+{"case":"1128","input":"^-{0,}\\/$\\$\\w*?$","output":true}
+{"case":"1129","input":"^[Gg]","output":true}
+{"case":"1130","input":"^(?=^ (?<!^\\B$|^\\${12,99}ok{12,99}|🚀{0,}$))|(?=\\b)(?<n>\\B$)??$","output":true}
+{"case":"1131","input":"^é{0}$","output":false}
+{"case":"1132","input":"(?<=[abc](?:[^a]Edit🚀é{0}){0,})*$","output":false}
+{"case":"1133","input":"\\/","output":true}
+{"case":"1134","input":"\\$🚀","output":false}
+{"case":"1135","input":"^ (?=^é(?<=^(?!^\\n*?|\\.{0,}).)\\b)","output":true}
+{"case":"1136","input":"[\\w]","output":true}
+{"case":"1137","input":"\\D{0,}$","output":true}
+{"case":"1138","input":"é{2,}$|^","output":true}
+{"case":"1139","input":"^\\/","output":true}
+{"case":"1140","input":"Edit|$","output":true}
+{"case":"1141","input":"^\\u0041","output":true}
+{"case":"1142","input":"é","output":true}
+{"case":"1143","input":"\\/Edit","output":false}
+{"case":"1144","input":"$??","output":false}
+{"case":"1145","input":"Edit(?<n>\\/{3}(\\u{41} $))$","output":false}
+{"case":"1146","input":"é{0}🚀{2}|$","output":true}
+{"case":"1147","input":"^[\\w]{|","output":true}
+{"case":"1148","input":"^\\.$","output":false}
+{"case":"1149","input":"{[a]{3}?|\\.[\\w]{1}$","output":true}
+{"case":"1150","input":"^(?<n>\\ba{0,3}\\u0041|){0}(?<!(?=]$))$(?:^(?<=[🚀][\\w]\\D$)a-{0,3}\\D)(?=\\$(?:\\n$)$|^$)(?=^(?:\\.[abc]|)Edit)|(?: {$)\\u0041$|^\\B|(?!}-{12,99})(?= {,2}[\\-]]*?\\D(?:^(?!^ ]|\\u{41}|){1}(Edit[^a]){3}Edit|\\D))[ab-][\\-](?=\\0$)*$","output":true}
+{"case":"1151","input":"^\\/\\n","output":true}
+{"case":"1152","input":"^","output":true}
+{"case":"1153","input":"^(Edit[\\w]*[abc]])","output":false}
+{"case":"1154","input":"\\$ $","output":true}
+{"case":"1155","input":"[^](?<n>^[a-c]){12,99}[]?","output":true}
+{"case":"1156","input":"(?<=^\\x41{3}$)\\x41ok(?<n>[ab-]{3}?)(?:[Gg]{2,})(?!^??}Edit*?\\x41){3}} (?=\\$[^]\\x41{0}\\n+(?:^\\/{3})?-)🚀\\/[a-c]|","output":false}
+{"case":"1157","input":"(?<!\\.\\u{41}(?<![abc]$)(?<n>(?:^ -)$)|(?<!^\\D\\D)$)?-{\\u0041🚀a(?:\\0){2}","output":false}
+{"case":"1158","input":"\\x41(?<![\\w]\\w|(?<n>^a(?<=^Edit){12,99}){1}-??$|^)(?:^é(?:[a-c]$){,2}\\0\\u0041)","output":false}
+{"case":"1159","input":"\\n\\${0}$","output":true}
+{"case":"1160","input":"^\\n\\x41$","output":false}
+{"case":"1161","input":"\\$\\x41$","output":true}
+{"case":"1162","input":"-{0,}{ -","output":false}
+{"case":"1163","input":"^\\b{0}-}[]{3}?\\x4","output":false}
+{"case":"1164","input":"^ok[a-c]","output":true}
+{"case":"1165","input":"(?!\\cA)|a","output":true}
+{"case":"1166","input":"^\\u0041 {a}(?<=Edit?🚀{2,}$){0,3}(?<=a )","output":false}
+{"case":"1167","input":"\\u0041*?\\w[\\]\\\\]","output":true}
+{"case":"1168","input":"\\n??|","output":true}
+{"case":"1169","input":"\\n|((?<!é$)[^]*\\x4{12,99}^{2,})$|^\\x41^$|^\\1|\\w[a]","output":false}
+{"case":"1170","input":"^oka(?!🚀{3}$)","output":false}
+{"case":"1171","input":"^Edit[\\-]{1}$","output":false}
+{"case":"1172","input":"\\x41{12,99}","output":false}
+{"case":"1173","input":"(?!}(?!\\x4$|^\\.)\\$(?<!\\x41]{12,99}$){3})","output":false}
+{"case":"1174","input":"(?<n>.+\\b{0,}[\\w][ab-]|)","output":false}
+{"case":"1175","input":"a$","output":true}
+{"case":"1176","input":"^(?:^{)\\$\\x41","output":false}
+{"case":"1177","input":"(?<=(?![🚀] )\\D]{1})-[a]{2}","output":false}
+{"case":"1178","input":"(\\u0041[]){1}","output":true}
+{"case":"1179","input":"(?<n>\\/+|)","output":true}
+{"case":"1180","input":"Edit\\/\\u0041{3}?$|^a","output":true}
+{"case":"1181","input":"a(?<=Edit{0,}$)(?<n>[\\]\\\\]}$)\\u0041{0}$","output":false}
+{"case":"1182","input":"[a]{2}$","output":true}
+{"case":"1183","input":"ok?\\D","output":true}
+{"case":"1184","input":"(?<n>\\x41$)","output":true}
+{"case":"1185","input":"\\n{0}(?!^[a-c]])$","output":true}
+{"case":"1186","input":"\\u0041","output":true}
+{"case":"1187","input":"^[^](?:})$","output":true}
+{"case":"1188","input":"(?:(?<!(?<=[\\-]{2,}\\w{3}\\x41{0})[^a])[abc])$","output":true}
+{"case":"1189","input":"^\\x41*|]","output":true}
+{"case":"1190","input":"\\${0}[ab-]{2}[^a]??","output":true}
+{"case":"1191","input":"(?<=^{2,}\\u{41})*}{0,3}","output":false}
+{"case":"1192","input":"^Edit[\\w]","output":false}
+{"case":"1193","input":"^\\u0041é$","output":false}
+{"case":"1194","input":"^🚀|\\/(^{3}?$)$","output":false}
+{"case":"1195","input":"]\\n[a-c][\\w] ","output":false}
+{"case":"1196","input":"^ [\\w]","output":true}
+{"case":"1197","input":"}}+(?<n>\\$)(?:\\.{0}){2,}","output":false}
+{"case":"1198","input":"(?<!^[^]\\/(?:🚀{1}[a-c])\\w\\u0041(?!🚀$){3}$|^\\cA{1}$)*?^{3}?","output":false}
+{"case":"1199","input":"^🚀","output":true}
+{"case":"1200","input":"\\$","output":true}
+{"case":"1201","input":"(?!^ééok)\\D","output":true}
+{"case":"1202","input":"\\cA","output":true}
+{"case":"1203","input":"\\w?\\n{2,}$","output":true}
+{"case":"1204","input":"\\$\\x41(?<=\\cA)|((?=^\\1){1}ok[a-c]){1}éok","output":true}
+{"case":"1205","input":"[ab-]*{|$","output":true}
+{"case":"1206","input":"(?!(?<n>(?<=\\n*Edit-\\/[ab-]\\x41|\\n{2})(?!^.){3}$)a🚀)","output":true}
+{"case":"1207","input":"ok(?!\\u0041 {1}(?<n>^[abc](\\x4|[\\]\\\\]){2,}|(?:^é{1}|ok\\x41$)(?=\\cA{1})🚀\\n*{(?=\\x4$)[a]{0}|(?=^}{3}?é[\\w]*a??[\\-]){3}?|ok*?){)(?!\\n\\.\\1{2}|-[\\-]\\/$|^)(?<=(?<!🚀\\u{41}{12,99}$|^\\x4*?\\D\\.|\\u0041$)\\u{41})(?<=^🚀?\\w\\.{2,}{,2})","output":false}
+{"case":"1208","input":"(?<=\\x4{|)","output":true}
+{"case":"1209","input":"^\\.|\\cA$","output":true}
+{"case":"1210","input":"\\$","output":true}
+{"case":"1211","input":"[]","output":true}
+{"case":"1212","input":"[\\-]*?$","output":true}
+{"case":"1213","input":"é|","output":true}
+{"case":"1214","input":"([ab-])*","output":true}
+{"case":"1215","input":"(?<!\\/🚀+\\x41\\B{1}$){1}[^][\\]\\\\]{2,}","output":false}
+{"case":"1216","input":"(?:ok*)","output":true}
+{"case":"1217","input":"\\1$","output":true}

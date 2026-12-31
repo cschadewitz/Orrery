@@ -1,0 +1,6 @@
+{"case":"1","input":{"ref":"daemon/a","cursor":{"source":"run","key":"run_01JF8Z6W3K2M4N5P6Q7R8S9T0V","seq":3,"index":0}},"output":"hd_RHZWMGD11A99F7N9M9G1450Z8K"}
+{"case":"2","input":{"ref":"daemon/a","cursor":{"source":"run","key":"run_01JF8Z6W3K2M4N5P6Q7R8S9T0V","seq":3,"index":1}},"output":"hd_4CJ3Q8XHET01E0MJ3Q6F6PSGT3"}
+{"case":"3","input":{"ref":"daemon/b","cursor":{"source":"run","key":"run_01JF8Z6W3K2M4N5P6Q7R8S9T0V","seq":0,"index":0}},"output":"hd_YKHVSA36AD5NDVB2HQVBQCPDHH"}
+{"case":"4","input":{"ref":"workflow:ai-sdlc/notify","cursor":{"source":"plan","key":"plan_1","seq":12,"index":0}},"output":"hd_R1WNHHCKPR0YJV0KVHCTP8PTXB"}
+{"case":"5","input":{"ref":"node:ai-sdlc:build/é-notify","cursor":{"source":"memory","key":"ws","seq":7,"index":0}},"output":"hd_V0XMCD42CSRS2VV9ZDV4V5J01G"}
+{"case":"6","input":{"ref":"daemon/hello","cursor":{"source":"daemon","key":"boot-1","seq":0,"index":0}},"output":"hd_0JBP3R22D1BBJ9TQFRETJKV12W"}

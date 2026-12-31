@@ -885,6 +885,13 @@ describe("what sits beside the daemon follows the candidate's build rule (#704, 
     );
     const stray = [...workerFiles(top), { name: `${top}resources/daemon/other.js`, body: "x" }];
     expect(refusal(only(linux, tar(stray), at), linux)).toMatch(/bundled_daemon_layout/);
+    // The Rust daemon (incubating, #2519) and what it starts are in no release.
+    for (const name of ["orrery-daemon", "orrery-daemon.exe", "plugin-host.mjs", "claude-sdk-adapter.mjs"]) {
+      const file = { name: `resources/daemon/${name}`, body: "x" };
+      expect(refusal(only(win, zip([...workerFiles(), file]), at), win)).toMatch(/bundled_daemon_layout/);
+      const packed = tar([...workerFiles(top), { ...file, name: top + file.name }]);
+      expect(refusal(only(linux, packed, at), linux)).toMatch(/bundled_daemon_layout/);
+    }
     // A manifest that would not make the worker ESM, or an empty worker, is refused.
     expect(refusal(only(linux, tar(workerFiles(top, { manifest: '{"type":"commonjs"}\n' })), at), linux)).toMatch(
       /bundled_daemon_manifest/,

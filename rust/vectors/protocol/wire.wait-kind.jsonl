@@ -1,0 +1,8 @@
+{"case":"1","input":"human-input","output":"human"}
+{"case":"2","input":"dependencies","output":"dependency"}
+{"case":"3","input":"plan","output":"dependency"}
+{"case":"4","input":"agent-slot","output":"dependency"}
+{"case":"5","input":"child-run","output":"work"}
+{"case":"6","input":"agent-turn","output":"work"}
+{"case":"7","input":"","output":"work"}
+{"case":"8","input":null,"output":"work"}

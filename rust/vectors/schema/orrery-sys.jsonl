@@ -1,0 +1,2 @@
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"{{ run.id }}","ciphertext":"orrery-key","tag":"https://example.com"},true,"1ea6c8306bbb0bed"]
+[4,{"version":1,"algorithm":1.5,"ciphertext":"0123456789abcdef0123456789abcdef01234567","tag":"http://127.0.0.1:8080/dashboard/"},false,"b78d7cb3f57f1750"]

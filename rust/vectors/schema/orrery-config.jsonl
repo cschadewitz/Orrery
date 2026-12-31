@@ -1,0 +1,6 @@
+[2,{"text":"0123456789abcdef0123456789abcdef01234567","layout":{"graphs":{}}},true,"cb8a369086a4015b"]
+[2,{"text":{"length":"7"},"layout":{"graphs":{"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef":{"a..b":{"x":1e+21,"y":1}}},"zz top":false}},false,"a7fc9a9e5fe666d7"]
+[13,{"v":1,"workflowId":"2026-01-02T03:14:05.678Z","owner":"é","createdAt":"https://example.com/dashboard/","updatedAt":"constructor","revision":5,"base":{"version":"2026-01-02T03:04:05.678Z|run_1","revision":"a..b","text":"nul\u0000","layout":{"graphs":{"pause":{"1.2.3":{"x":0.5,"y":0}}}}},"text":"a","layout":{"graphs":{"https://example.com":{"http://127.0.0.1:8080/dashboard/":{"x":60,"y":60}},"constructor":{"a..b":{"x":0.5,"y":60}}," padded ":{}}},"past":[{"text":"/opt/node","layout":{"graphs":{"/srv/app":{"orrery-key":{"x":1000,"y":0.5}},"2026-01-02T03:04:05.678Z":{"main":{"x":1767323045678,"y":1000},"/opt/node":{"x":0,"y":0}}}}}],"future":[]},true,"9d76ed4bcf866866"]
+[13,3,false,"bbd8a4d458f8f6d8"]
+[14,{"v":1,"workflowId":"*","graphs":{"content-type":{}}},true,"af0f1d0420b99fe7"]
+[14,{"v":1,"workflowId":"src/index.ts","graphs":0},false,"abad2c74bff8ae3b"]

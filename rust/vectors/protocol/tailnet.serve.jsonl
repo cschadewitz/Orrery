@@ -1,0 +1,3 @@
+{"case":"a socket","input":{"socket":"/srv/orrery/run/ingress.sock"},"output":["serve","--bg","--https=443","unix:/srv/orrery/run/ingress.sock"]}
+{"case":"a capability","input":{"socket":"/s.sock","capability":"example.com/cap/orrery"},"output":["serve","--bg","--https=443","--accept-app-caps=example.com/cap/orrery","unix:/s.sock"]}
+{"case":"an empty capability","input":{"socket":"/s.sock","capability":""},"output":["serve","--bg","--https=443","unix:/s.sock"]}

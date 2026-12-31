@@ -1,0 +1,4 @@
+{"case":"1","input":[],"output":[]}
+{"case":"2","input":[""],"output":[]}
+{"case":"3","input":["plain"],"output":["plain"]}
+{"case":"4","input":["odd\"secret\\value\n1145","plain","odd\"secret\\value\n1145"],"output":["odd\"secret\\value\n1145","odd\\\"secret\\\\value\\n1145","plain"]}

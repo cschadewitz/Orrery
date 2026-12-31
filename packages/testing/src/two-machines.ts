@@ -23,9 +23,9 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRoot } from "./child-bundle.js";
 import type { RpcAnswer } from "./two-daemons.js";
@@ -98,6 +98,30 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
 }
 
 /**
+ * What makes `orrery serve` on a machine the Rust daemon (incubating flag `rust-daemon`, #2519) where
+ * this process is asked for it: the same three settings, and the program at the path it has here. The
+ * conformance runner's program (rust/conformance/program.mjs) notes its start and its panics in two
+ * files and becomes the daemon, so a machine sees those too.
+ */
+async function rustDaemonArgs(): Promise<string[]> {
+  const { ORRERY_DAEMON_IMPL, ORRERY_DAEMON_BIN, ORRERY_INCUBATING = "" } = process.env;
+  if (ORRERY_DAEMON_IMPL !== "rust" || !ORRERY_DAEMON_BIN) return [];
+  const settings = { ORRERY_DAEMON_IMPL, ORRERY_DAEMON_BIN, ORRERY_INCUBATING };
+  const { ORRERY_CONFORMANCE_BIN: daemon, ORRERY_CONFORMANCE_LOG: starts } = process.env;
+  const notes = daemon && starts ? [starts, join(dirname(ORRERY_DAEMON_BIN), "panics.jsonl")] : [];
+  for (const path of notes) {
+    // Written by the machine's own user. The directory they are in stays closed to others here.
+    await appendFile(path, "");
+    await chmod(path, 0o666);
+  }
+  return [
+    ...Object.entries(settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
+    ...[ORRERY_DAEMON_BIN, ...(daemon ? [daemon] : [])].flatMap((path) => ["-v", `${path}:${path}:ro`]),
+    ...notes.flatMap((path) => ["-v", `${path}:${path}`]),
+  ];
+}
+
+/**
  * The machines without the switch, for a fixture with its own (./tailnet-machines.ts): the image
  * to run, and any more `docker run` options its machines need. The ones named in `servers` run
  * another image whose own first process is systemd.
@@ -114,6 +138,7 @@ export async function startContainers(
   if (docker.status !== 0) throw new Error(`Machines were asked for but Docker is not usable: ${docker.stderr}`);
   const image = await options.image();
   const serverImage = options.servers?.names.length ? await options.servers.image() : undefined;
+  const daemon = await rustDaemonArgs();
   const id = randomBytes(4).toString("hex");
   const network = `orrery-machines-${id}`;
   const containers: string[] = [];
@@ -142,6 +167,7 @@ export async function startContainers(
         "--network-alias",
         name,
         ...(options.runArgs ?? []),
+        ...(server ? [] : daemon),
         server ? serverImage! : image,
       ]);
       containers.push(container);

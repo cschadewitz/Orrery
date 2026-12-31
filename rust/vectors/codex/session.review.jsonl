@@ -1,0 +1,9 @@
+{"case":"changes","input":{"type":"uncommittedChanges"},"output":{"type":"uncommittedChanges"}}
+{"case":"a branch","input":{"type":"baseBranch","branch":" main"},"output":{"type":"baseBranch","branch":" main"}}
+{"case":"a blank branch","input":{"type":"baseBranch","branch":"  "},"error":{"name":"OrreryError","code":"NOT_SUPPORTED","message":"agent codex: a code review target needs a branch name","details":{"agentId":"codex"}}}
+{"case":"a branch that is an option","input":{"type":"baseBranch","branch":"--upload-pack=x"},"error":{"name":"OrreryError","code":"NOT_SUPPORTED","message":"agent codex: a code review target needs a branch name","details":{"agentId":"codex"}}}
+{"case":"a commit","input":{"type":"commit","sha":"abcDEF12"},"output":{"type":"commit","sha":"abcDEF12","title":null}}
+{"case":"a commit with its title","input":{"type":"commit","sha":"abcd","title":"Fix"},"output":{"type":"commit","sha":"abcd","title":"Fix"}}
+{"case":"a short commit","input":{"type":"commit","sha":"abc"},"error":{"name":"OrreryError","code":"NOT_SUPPORTED","message":"agent codex: a code review target needs a commit sha","details":{"agentId":"codex"}}}
+{"case":"a commit that is no hash","input":{"type":"commit","sha":"HEAD~1"},"error":{"name":"OrreryError","code":"NOT_SUPPORTED","message":"agent codex: a code review target needs a commit sha","details":{"agentId":"codex"}}}
+{"case":"a commit with a line end","input":{"type":"commit","sha":"abcd\n"},"error":{"name":"OrreryError","code":"NOT_SUPPORTED","message":"agent codex: a code review target needs a commit sha","details":{"agentId":"codex"}}}

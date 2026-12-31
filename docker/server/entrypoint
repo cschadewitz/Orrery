@@ -270,6 +270,10 @@ serve() {
     first_start_config
   fi
   store_format
+  # The Rust daemon (incubating flag `rust-daemon`) takes the place of the Node process started
+  # here, and Node passes on no descriptor but the standard streams. The daemon reads nothing from
+  # its standard input, so the lock goes there; the daemon then keeps it from what it starts itself.
+  if [ "${ORRERY_DAEMON_IMPL:-}" = rust ]; then exec 0<&9; fi
   exec /usr/local/bin/orrery serve --port "${ORRERY_DOCKER_PORT:-6722}" "$@"
 }
 
