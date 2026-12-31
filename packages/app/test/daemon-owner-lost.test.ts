@@ -11,14 +11,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const OWNER = fileURLToPath(new URL("./fixtures/daemon-owner.ts", import.meta.url));
 const BUILD_DAEMON = fileURLToPath(new URL("../scripts/build-daemon.js", import.meta.url));
 
-/** An ACP agent whose turn does not end; it says when that turn began. */
+/** An ACP agent whose turn does not end, also not with its stdin; it says its process id once that turn began. */
 const AGENT = `
 const { writeFileSync } = require("node:fs");
+setInterval(() => {}, 1000);
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method } = JSON.parse(line);
   if (id === undefined || !method) return;
-  if (method === "session/prompt") return writeFileSync(process.argv[2], "");
+  if (method === "session/prompt") return writeFileSync(process.argv[2], String(process.pid));
   const results = {
     initialize: { protocolVersion: 1, agentCapabilities: {} },
     "session/new": { sessionId: "stand-in" },
@@ -115,7 +116,8 @@ function open() {
     };
     return { pid, token, tokenFile: tokenFile!, call };
   };
-  return { crash: () => app.kill("SIGKILL"), spawned, serving };
+  const quit = () => new Promise((resolve) => (app.once("exit", resolve), app.kill("SIGTERM")));
+  return { crash: () => app.kill("SIGKILL"), quit, spawned, serving };
 }
 
 // On Windows the bundle needs its native addons beside it, which this does not build.
@@ -128,14 +130,19 @@ posix(
     const first = await crashed.serving();
     // It answers when the run is over, which here it never is.
     void first.call("runs.start", { workflowId: "slow" }).catch(() => {});
-    await vi.waitFor(() => expect(existsSync(turn)).toBe(true), 20_000);
+    await vi.waitFor(() => expect(readFileSync(turn, "utf8")).not.toBe(""), 20_000);
     const [{ id: runId }] = (await first.call("runs.list")).runs;
+
+    const agent = Number(readFileSync(turn, "utf8"));
+    pids.push(agent);
 
     crashed.crash();
     // Not waiting for the first daemon: a person can open the app again at once.
     const reopened = await open().serving();
     expect(reopened.pid).not.toBe(first.pid);
     await vi.waitFor(() => expect(alive(first.pid)).toBe(false), 20_000);
+    // Nor does its agent go on working beside the reopened app.
+    await vi.waitFor(() => expect(alive(agent)).toBe(false), 12_000);
 
     // The first daemon's end took neither the credential nor the second daemon with it.
     expect(readFileSync(reopened.tokenFile, "utf8").trim()).toBe(reopened.token);
@@ -143,6 +150,22 @@ posix(
     expect((await reopened.call("runs.get", { runId })).run.status).toBe("cancelled");
   },
   90_000,
+);
+
+posix(
+  "an app that quits during a run takes the run's agent with it",
+  async () => {
+    const app = open();
+    const { pid, call } = await app.serving();
+    void call("runs.start", { workflowId: "slow" }).catch(() => {});
+    await vi.waitFor(() => expect(readFileSync(turn, "utf8")).not.toBe(""), 20_000);
+    const agent = Number(readFileSync(turn, "utf8"));
+    pids.push(agent);
+    await app.quit();
+    expect(alive(pid)).toBe(false);
+    await vi.waitFor(() => expect(alive(agent)).toBe(false), 2_000);
+  },
+  60_000,
 );
 
 posix(
