@@ -251,6 +251,27 @@ it("asks about another daemon's draft anew before discarding it", async () => {
   expect(calls.filter((call) => call.method === "workflowDrafts.discard")).toHaveLength(0);
 });
 
+it.each([
+  ["Review and publish", "review"],
+  ["Tidy layout", "apply"],
+  ["Undo", "undo"],
+  ["Redo", "redo"],
+  ["Run a dry run", "dryRun"],
+])("%s from a screen not redrawn yet is not sent to the daemon whose draft is already held", async (name, method) => {
+  const { calls, changeTarget } = await openEditor();
+  if (method === "dryRun") fireEvent.click(screen.getByRole("button", { name: "Dry run" }));
+  const button = await screen.findByRole("button", { name });
+  await act(async () => {
+    changeTarget();
+    // The other daemon's draft is read and held in here; React draws nothing until this ends.
+    await vi.waitFor(() => expect(calls.at(-1)?.method).toBe("workflowDrafts.get"));
+    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    fireEvent.click(button);
+  });
+  expect(calls.filter((call) => call.method === `workflowDrafts.${method}`)).toHaveLength(0);
+  expect(screen.getByText(/so nothing was sent/)).toBeTruthy();
+});
+
 it("does not accept a review queued for a revision changed by an earlier mutation", async () => {
   const { calls } = await openEditor();
   act(() => {

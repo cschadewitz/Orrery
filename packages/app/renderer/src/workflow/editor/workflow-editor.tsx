@@ -290,17 +290,17 @@ function Editor({
   const apply = useCallback(
     (ops: DraftOperation[]) => {
       invalidateReview();
-      return controller.apply(scoped(ops));
+      return controller.apply(scoped(ops), daemon);
     },
-    [controller, scoped, invalidateReview],
+    [controller, scoped, daemon, invalidateReview],
   );
   const undo = () => {
     invalidateReview();
-    return controller.undo();
+    return controller.undo(daemon);
   };
   const redo = () => {
     invalidateReview();
-    return controller.redo();
+    return controller.redo(daemon);
   };
 
   if (!graph)
@@ -434,7 +434,7 @@ function Editor({
     if (readOnly || controller.busy || controller.checking) return;
     const request = ++reviewRequest.current;
     const revision = draft.revision;
-    const result = await controller.review();
+    const result = await controller.review(daemon);
     if (
       result &&
       request === reviewRequest.current &&
@@ -481,7 +481,7 @@ function Editor({
 
   /* The fixtures were chosen against the revision on screen, so that is the revision asked
      for. The press is bound to its scope - this workflow's draft and owner, the daemon target
-     (its epoch) and the grant on it (its authority, which moves on the same target when access
+     (its epoch; the draft's own once another is in front) and the grant on it (its authority, which moves on the same target when access
      is refused or re-granted) - and that binding is checked again just before the call goes
      out and when its answer comes back; an answer from outside it is never shown. */
   const dryRun = async (fixtures: DryRunFixtures) => {
@@ -490,7 +490,7 @@ function Editor({
     const scope = {
       workflowId: draft.workflowId,
       owner: draft.owner.principalId,
-      epoch: window.orrery.daemonConnection?.read().epoch,
+      epoch: sameDaemon(daemon, readDaemon()) ? window.orrery.daemonConnection?.read().epoch : daemon.epoch,
       authority: window.orrery.connection.read().authority,
     };
     lastFixtures.current = { fixtures, ...scope };
@@ -506,7 +506,7 @@ function Editor({
       );
     };
     setDryNotice(undefined);
-    const answer = await controller.dryRun(fixtures, draft.revision, current);
+    const answer = await controller.dryRun(fixtures, draft.revision, daemon, current);
     if (!answer || !current()) return;
     if (answer.kind === "moved") {
       setDryNotice("The draft changed before the dry run started. Check the choices, then run it again.");

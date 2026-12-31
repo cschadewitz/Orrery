@@ -135,6 +135,8 @@ adds its folder only on the daemon whose catalog it was opened on.
 Every editor call about a draft - reading it, an edit, undo, redo, review, publish, discard, a dry
 run - goes to the daemon that draft was read from, or is not sent and the bar says so. A copied
 store can hold the same draft at the same revision, so the revision alone does not tell them apart.
+A press counts for the draft on the screen it was made on, even when the next daemon's draft has
+been read and is not drawn yet.
 A review is published where it was made, and **Discard** asks again when another daemon's draft is
 on screen.
 

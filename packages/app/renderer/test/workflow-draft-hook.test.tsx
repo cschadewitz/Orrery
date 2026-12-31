@@ -78,7 +78,7 @@ describe("useWorkflowDraft", () => {
       reason: "This app cannot edit workflows on this daemon.",
     });
     await act(() => result.current.reload());
-    expect(await result.current.apply([{ op: "tidy" }])).toBe(false);
+    expect(await result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false);
   });
 
   it("says why a draft could not be opened, by message or else by code", async () => {
@@ -112,8 +112,8 @@ describe("useWorkflowDraft", () => {
     let first!: Promise<boolean>;
     let second!: Promise<boolean>;
     act(() => {
-      first = hook.result.current.apply([{ op: "tidy" }]);
-      second = hook.result.current.apply([{ op: "tidy" }]);
+      first = hook.result.current.apply([{ op: "tidy" }], readDaemon());
+      second = hook.result.current.apply([{ op: "tidy" }], readDaemon());
     });
     await waitFor(() => expect(hook.result.current.busy).toBe(true));
     // The second waits for the first: one call is out, not two.
@@ -137,7 +137,7 @@ describe("useWorkflowDraft", () => {
         result: { draft: view(7), layout: { graphs: {} }, editable: true },
       }),
     });
-    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
+    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false));
     expect(call).toHaveBeenCalledWith("workflowDrafts.get", { workflowId: "ai-sdlc" }, readConnectionScope());
     expect(hook.result.current.conflict).toBe("The draft changed in another window.");
     expect(revisionOf(hook)).toBe(7);
@@ -151,7 +151,7 @@ describe("useWorkflowDraft", () => {
       "workflowDrafts.undo": () => refusal("CONFIG_STALE"),
       "workflowDrafts.get": () => reread,
     });
-    await act(() => hook.result.current.undo());
+    await act(() => hook.result.current.undo(readDaemon()));
     expect(hook.result.current.message).toBe("The daemon went away.");
     expect(revisionOf(hook)).toBe(0);
     reread = { ok: true, result: { draft: null, layout: { graphs: {} }, editable: true } };
@@ -168,12 +168,12 @@ describe("useWorkflowDraft", () => {
       "workflowDrafts.publish": no,
       "workflowDrafts.discard": no,
     });
-    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
+    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false));
     expect(hook.result.current.message).toBe("No.");
     act(() => hook.result.current.clearMessage());
-    await act(() => hook.result.current.redo());
+    await act(() => hook.result.current.redo(readDaemon()));
     expect(hook.result.current.message).toBe("No.");
-    await act(async () => expect(await hook.result.current.review()).toBeUndefined());
+    await act(async () => expect(await hook.result.current.review(readDaemon())).toBeUndefined());
     await act(async () => expect(await hook.result.current.publish("token", readDaemon())).toBeUndefined());
     await act(async () => expect(await hook.result.current.discard(readDaemon())).toBe(false));
     expect(revisionOf(hook)).toBe(0);
@@ -184,12 +184,12 @@ describe("useWorkflowDraft", () => {
     const { hook } = await ready({
       "workflowDrafts.apply": () => (refuse ? refusal("VALIDATION", "No.") : { ok: true, result: view(1) }),
     });
-    await act(() => hook.result.current.apply([{ op: "tidy" }]));
+    await act(() => hook.result.current.apply([{ op: "tidy" }], readDaemon()));
     expect(hook.result.current.message).toBe("No.");
     refuse = false;
-    await act(() => hook.result.current.undo());
+    await act(() => hook.result.current.undo(readDaemon()));
     expect(hook.result.current.message).toBeUndefined();
-    await act(() => hook.result.current.redo());
+    await act(() => hook.result.current.redo(readDaemon()));
     expect(revisionOf(hook)).toBe(2);
   });
 
@@ -200,21 +200,21 @@ describe("useWorkflowDraft", () => {
       "workflowDrafts.review": () => ({ ok: true, result: review }),
       "workflowDrafts.publish": () => ({ ok: true, result: published }),
     });
-    await act(async () => expect(await hook.result.current.review()).toEqual(review));
+    await act(async () => expect(await hook.result.current.review(readDaemon())).toEqual(review));
     await act(async () => expect(await hook.result.current.publish("t-1", readDaemon())).toEqual(published));
     expect(call).toHaveBeenLastCalledWith(
       "workflowDrafts.publish",
       { workflowId: "ai-sdlc", expectedRevision: 0, reviewToken: "t-1" },
       readConnectionScope(),
     );
-    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
+    await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false));
     expect(call).toHaveBeenCalledTimes(3);
   });
 
   it("discards the draft, after which nothing more is sent", async () => {
     const { hook, call } = await ready({ "workflowDrafts.discard": () => ({ ok: true, result: { discarded: true } }) });
     await act(async () => expect(await hook.result.current.discard(readDaemon())).toBe(true));
-    await act(() => hook.result.current.undo());
+    await act(() => hook.result.current.undo(readDaemon()));
     expect(call.mock.calls.map(([method]) => method)).toEqual(["workflowDrafts.open", "workflowDrafts.discard"]);
   });
 
@@ -228,7 +228,7 @@ describe("useWorkflowDraft", () => {
     answer(refusal("TRANSPORT", "late"));
     await reload;
     expect(hook.result.current.message).toBeUndefined();
-    expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false);
+    expect(await hook.result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false);
     expect(call.mock.calls.map(([method]) => method)).toEqual(["workflowDrafts.open", "workflowDrafts.get"]);
   });
   it("keeps the newest revision: a re-read older than an edit's result, or than a later re-read, is dropped (#182)", async () => {
@@ -243,7 +243,7 @@ describe("useWorkflowDraft", () => {
     // A plain re-read (a refused edit's) that answers after an edit's result is older news.
     let first!: Promise<void>;
     act(() => void (first = hook.result.current.reload()));
-    await act(async () => void (await hook.result.current.apply([{ op: "tidy" }])));
+    await act(async () => void (await hook.result.current.apply([{ op: "tidy" }], readDaemon())));
     expect(revisionOf(hook)).toBe(1);
     await act(async () => {
       answers[0]!(got(0));
@@ -283,7 +283,7 @@ describe("useWorkflowDraft", () => {
         },
       }),
     });
-    await act(async () => void (await hook.result.current.apply([{ op: "tidy" }])));
+    await act(async () => void (await hook.result.current.apply([{ op: "tidy" }], readDaemon())));
     expect(revisionOf(hook)).toBe(1);
     await act(() => hook.result.current.reload());
     expect(revisionOf(hook)).toBe(0);
@@ -372,7 +372,7 @@ describe("useWorkflowDraft", () => {
       // The draft the new target answered with is still the one held, and can be edited.
       expect(revisionOf(hook)).toBe(4);
       expect(hook.result.current.checking).toBe(false);
-      await act(async () => void (await hook.result.current.apply([{ op: "tidy" }])));
+      await act(async () => void (await hook.result.current.apply([{ op: "tidy" }], readDaemon())));
       expect(call.mock.calls.filter(([m]) => m === "workflowDrafts.apply").at(-1)![1].expectedRevision).toBe(4);
     });
 
@@ -445,7 +445,7 @@ describe("useWorkflowDraft", () => {
           const scope = readConnectionScope();
           await act(async () => {
             if (method === "workflowDrafts.get") void hook.result.current.reload();
-            else void hook.result.current.apply([{ op: "tidy" }]);
+            else void hook.result.current.apply([{ op: "tidy" }], readDaemon());
           });
           expect(call.mock.calls.at(-1)).toEqual([method, expect.anything(), scope]);
           expect(hook.result.current.checking).toBe(false);
@@ -470,13 +470,13 @@ describe("useWorkflowDraft", () => {
         const HERE = { epoch: 1, identity: { workspaceId: "workspace", instanceId: "daemon" } };
         type Controller = ReturnType<typeof useWorkflowDraft>;
         const CALLS: Record<string, (now: Controller) => Promise<unknown>> = {
-          apply: (now) => now.apply([{ op: "tidy" }]),
-          undo: (now) => now.undo(),
-          redo: (now) => now.redo(),
-          review: (now) => now.review(),
+          apply: (now) => now.apply([{ op: "tidy" }], HERE),
+          undo: (now) => now.undo(HERE),
+          redo: (now) => now.redo(HERE),
+          review: (now) => now.review(HERE),
           publish: (now) => now.publish("token-5", HERE),
           discard: (now) => now.discard(HERE),
-          dryRun: (now) => now.dryRun({}, 5, () => true),
+          dryRun: (now) => now.dryRun({}, 5, HERE, () => true),
         };
 
         it.each(
@@ -502,7 +502,7 @@ describe("useWorkflowDraft", () => {
           let pressed!: Promise<unknown>;
           if (when === "waiting in the queue") {
             await act(async () => {
-              void (name === "undo" ? hook.result.current.redo() : hook.result.current.undo());
+              void (name === "undo" ? hook.result.current.redo(HERE) : hook.result.current.undo(HERE));
               pressed = CALLS[name]!(hook.result.current);
             });
             daemon.moveUntold(moved);
@@ -521,7 +521,7 @@ describe("useWorkflowDraft", () => {
           expect(hook.result.current.checking).toBe(false);
         });
 
-        it.each(["publish", "discard"])("does not %s there what was shown from the first one", async (name) => {
+        it.each(Object.keys(CALLS))("does not %s there from a screen still showing the first one", async (name) => {
           const { fake, call } = drafts({
             "workflowDrafts.open": () => ({ ok: true, result: view(5) }),
             "workflowDrafts.get": () => got(view(5)),
@@ -533,8 +533,12 @@ describe("useWorkflowDraft", () => {
           // The other daemon's own draft is held by now; the press still names the first one.
           await act(async () => daemon.move(moved));
           expect(shown(hook.result.current.state)).toEqual([5, "other"]);
-          await act(async () => void (await CALLS[name]!(hook.result.current)));
+          await act(async () => expect((await CALLS[name]!(hook.result.current)) || undefined).toBeUndefined());
           expect(call.mock.calls.filter(([method]) => method === `workflowDrafts.${name}`)).toHaveLength(0);
+          expect(hook.result.current.message).toContain("so nothing was sent");
+          // The draft now held is that daemon's own and current: nothing is left waiting for a re-read.
+          expect(shown(hook.result.current.state)).toEqual([5, "other"]);
+          expect(hook.result.current.checking).toBe(false);
         });
       });
 
@@ -554,10 +558,10 @@ describe("useWorkflowDraft", () => {
           const now = hook.result.current;
           let pressed!: Promise<unknown>;
           await act(async () => {
-            if (name === "review") pressed = now.review();
+            if (name === "review") pressed = now.review(readDaemon());
             else if (name === "publish") pressed = now.publish("token-5", readDaemon());
             else if (name === "discard") pressed = now.discard(readDaemon());
-            else pressed = now.dryRun({}, 5, () => true);
+            else pressed = now.dryRun({}, 5, readDaemon(), () => true);
           });
           expect(call.mock.calls.at(-1)).toEqual([`workflowDrafts.${name}`, expect.anything(), scope]);
           daemon.moveUntold(COPY);
@@ -587,7 +591,7 @@ describe("useWorkflowDraft", () => {
           grant: 2,
           identity: { workspaceId: "workspace", instanceId: "daemon" },
         });
-        await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }])).toBe(false));
+        await act(async () => expect(await hook.result.current.apply([{ op: "tidy" }], readDaemon())).toBe(false));
         expect(call.mock.calls.filter(([method]) => method === "workflowDrafts.apply")).toHaveLength(0);
         expect(hook.result.current.message).toContain("so this was not sent");
         await act(async () => fake.connect({ ...refused, authority: 2 }));
@@ -608,7 +612,7 @@ describe("useWorkflowDraft", () => {
           const hook = renderHook(() => useWorkflowDraft("ai-sdlc"));
           await waitFor(() => expect(hook.result.current.state.phase).toBe("ready"));
           let edit!: Promise<boolean>;
-          await act(async () => void (edit = hook.result.current.apply([{ op: "tidy" }])));
+          await act(async () => void (edit = hook.result.current.apply([{ op: "tidy" }], readDaemon())));
           const regrant = () => act(async () => fake.connect({ ...fake.connection, authority: 2 }));
           if (when === "before") await regrant();
           await act(async () => answer(refusal("CONNECTION_STALE", "This was not sent.")));
@@ -644,8 +648,8 @@ describe("useWorkflowDraft", () => {
       let first!: Promise<boolean>;
       let second!: Promise<boolean>;
       act(() => {
-        first = hook.result.current.apply([{ op: "tidy" }]);
-        second = hook.result.current.apply([{ op: "tidy" }]);
+        first = hook.result.current.apply([{ op: "tidy" }], readDaemon());
+        second = hook.result.current.apply([{ op: "tidy" }], readDaemon());
       });
       await waitFor(() => expect(call.mock.calls.some(([method]) => method === "workflowDrafts.apply")).toBe(true));
       await act(async () => change());
