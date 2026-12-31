@@ -37,12 +37,17 @@
 //!    human principal and the device's credential; the audit log and every receipt record
 //!    `{ principalId, enrollmentId, via: "mobile" }`.
 //!
-//! Gate answers stay on the desktop: no author-defined gate is phone-safe (`phone_safe_gate`), so
-//! every `answer` preparation, whatever option it names, is `not-available`, with no option ids and
-//! no nonce, and nothing is recorded for it. An `answer` submission therefore never finds a nonce.
-//! An `answer` recorded before that (an upgrade) is never submitted again: its retry reads its
-//! receipt from the journal, read-only, and one that never settled is refused `not-available` with
-//! no effect, its record kept for `mobile.commandGet`. `cancel` is served as before.
+//! Gate answers stay on the desktop, except a phone gate (#476, protocol 2.172): a gate its workflow
+//! marked `phone: continue-or-stop` whose two options the daemon verified, on the definition the run
+//! pinned, as one that continues the run and one that stops it (`phone_safe_gate`; `phone_gate_of` in
+//! orrery-core). Its preparation shows Orrery's fixed words for that gate (`ANSWER_CONTINUE`,
+//! `ANSWER_STOP`) with the marker's ids and step name, never the question or a label, and the marker is
+//! part of the presentation revision, so a gate that changed between preparation and submission is
+//! refused. Every other gate's preparation, whatever option it names, is `not-available`, with no
+//! option ids and no nonce, and nothing is recorded for it. An `answer` recorded by a build from
+//! before phone gates (an upgrade) is never submitted again: its retry reads its receipt from the
+//! journal, read-only, and one that never settled is refused `not-available` with no effect, its
+//! record kept for `mobile.commandGet`. `cancel` is served as before.
 //!
 //! Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
 //! the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
@@ -63,11 +68,11 @@ use orrery_auth::devices::{
 };
 use orrery_auth::errors::{auth_forbidden, code_of};
 use orrery_auth::guard::Authorizer;
-use orrery_auth::method::RunListScope;
+use orrery_auth::method::{OperatorDecisionKind, OperatorDecisionTarget, RunListScope};
 use orrery_auth::principal::{MobilePermission, Permission, Principal, PrincipalKind, holds_mobile};
 use orrery_auth::resources::RunAccessKind;
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, iso_from_ms, json};
-use orrery_control::control::ControlModel;
+use orrery_control::control::{AnswerCall, ControlModel};
 use orrery_control::operator_commands::{
     OperatorAnswerCommand, OperatorCancelCommand, OperatorCommandEffects, OperatorCommandKind, OperatorCommandModel,
 };
@@ -76,14 +81,19 @@ use orrery_js::{buffer, string};
 use orrery_model::admission_retry::{RetryAuthority, RetryLookup, RetryOptions, RetryResult};
 use orrery_model::{MutationActor, RunStatus};
 use orrery_protocol::mobile::*;
-use orrery_protocol::{InputKind, InputsListParams, OpenInputView, OperatorCommandOutcome, RunsCancelParams};
+use orrery_protocol::{
+    InputKind, InputsAnswerParams, InputsListParams, OpenInputView, OpenInputViewPhoneGate, OperatorCommandOutcome,
+    RunsCancelParams,
+};
 use orrery_reads::ReadModel;
 use orrery_run::orchestrator::{AnswerGuard, CancelGuard};
 use orrery_schema::Parse as _;
 use orrery_sys::crypto;
 use sha2::{Digest as _, Sha256};
 
-use crate::mobile_facade::{MobileBucket, MobileFacade, MobileReadAuthority, MobileViewer, mobile_error};
+use crate::mobile_facade::{
+    MobileBucket, MobileFacade, MobileReadAuthority, MobileViewer, mobile_error, mobile_phone_gate,
+};
 
 // ------------------------------------------------------------------ refusals
 
@@ -199,6 +209,8 @@ pub struct MobilePresented {
     pub values: IndexMap<String, String>,
     pub evidence: MobileCommandPresentationEvidence,
     pub options: Option<Vec<String>>,
+    /// The phone gate an `answer` confirms (2.172). Part of the revision; sent only when actionable.
+    pub phone_gate: Option<MobilePhoneGate>,
     /// Why it cannot be submitted now. Absent: it can.
     pub blocked: Option<MobileCommandRefusal>,
     /// What the presentation rests on, opaque to the phone: it goes into the presentation revision,
@@ -402,6 +414,8 @@ impl MobileCommands {
             },
             // Option ids go only with a presentation that can be confirmed: a refused one names none.
             options: presented.options.filter(|_| nonce.is_some()).map(page),
+            // Likewise the phone gate: only a presentation the person can confirm carries it.
+            phone_gate: presented.phone_gate.filter(|_| nonce.is_some()),
             actionable: nonce.is_some(),
             blocked: presented.blocked,
             presentation_revision: revision,
@@ -523,20 +537,34 @@ impl MobileCommands {
             }
         };
 
-        let outcome = if kind == MobileCommandKind::Answer {
-            // Gate answers stay on the desktop, and a phone answer is never applied, not even one
-            // recorded before this daemon stopped offering them: such a record only reads its
-            // receipt from the journal (as `mobile.commandGet` does), and an answer that never
-            // settled is refused with no effect. The record is kept, so the lookup still reads it.
-            if !replay {
-                self.forget(&viewer, &params.command_id).await;
-                return Err(mobile_command_refused(Refusal::NotAvailable));
-            }
+        let outcome = if kind == MobileCommandKind::Answer && replay && !is_phone_gate_basis(&basis) {
+            // An answer recorded by a build from before phone gates is never applied, not even now:
+            // such a record only reads its receipt from the journal (as `mobile.commandGet` does),
+            // and an answer that never settled is refused with no effect. The record is kept, so the
+            // lookup still reads it.
             let status = handler.status(&target, &key, &actor).await?;
             recheck(&**authority, &viewer)?;
-            status
-                .filter(|status| !matches!(status, MobileHandlerOutcome::InProgress))
-                .ok_or_else(|| mobile_command_refused(Refusal::NotAvailable))?
+            settled(status).ok_or_else(|| mobile_command_refused(Refusal::NotAvailable))?
+        } else if kind == MobileCommandKind::Answer && replay {
+            // A phone gate answer again: the journal's receipt when it settled. Otherwise the gate is
+            // verified once more, exactly as it was confirmed, before the keyed answer runs (which
+            // recovers an interrupted one and never records it twice).
+            let status = handler.status(&target, &key, &actor).await?;
+            recheck(&**authority, &viewer)?;
+            match settled(status) {
+                Some(status) => status,
+                None => {
+                    let now = handler.present(&target, &payload, &actor).await?;
+                    recheck(&**authority, &viewer)?;
+                    if self.revision(&viewer, kind, &target, &payload, &now) != params.presentation_revision {
+                        return Err(mobile_command_refused(Refusal::Stale));
+                    }
+                    if let Some(blocked) = now.blocked {
+                        return Err(mobile_command_refused(blocked));
+                    }
+                    handler.submit(&target, &payload, &basis, &key, &actor).await?
+                }
+            }
         } else {
             match handler.submit(&target, &payload, &basis, &key, &actor).await {
                 Ok(outcome) => outcome,
@@ -638,6 +666,15 @@ impl MobileCommands {
             presented.evidence.artifact_ids,
             presented.options,
             presented.blocked,
+            // A phone gate's marker as verified now: a gate whose marker, options or effects changed
+            // since it was shown is a different presentation.
+            presented.phone_gate.as_ref().map(|gate| [
+                &gate.shape,
+                &gate.workflow_id,
+                &gate.step_name,
+                &gate.continue_option_id,
+                &gate.stop_option_id,
+            ]),
         ]));
         format!("mp1_{digest}")
     }
@@ -774,6 +811,11 @@ impl MobileCommands {
     }
 }
 
+/// The receipt of a command that is no longer on its way.
+fn settled(status: Option<MobileHandlerOutcome>) -> Option<MobileHandlerOutcome> {
+    status.filter(|status| !matches!(status, MobileHandlerOutcome::InProgress))
+}
+
 fn may_command(viewer: &MobileViewer) -> bool {
     let policy = viewer.policy.as_ref();
     policy.is_some_and(|policy| policy.mode == DeviceMode::Commands)
@@ -890,18 +932,40 @@ pub fn device_command_principal(viewer: &MobileViewer, permission: Permission) -
     })
 }
 
+/// A phone gate answer's basis: its #474 presentation revision behind this prefix.
+const PHONE_GATE_BASIS: &str = "phone-gate-v1:";
+
+/// Whether a recorded answer's basis is a phone gate's: one an earlier build wrote is not.
+pub fn is_phone_gate_basis(basis: &str) -> bool {
+    basis.starts_with(PHONE_GATE_BASIS)
+}
+
 /// Whether a person can answer this gate from a phone and see the same decision they would see on
-/// the desktop. Never, today. A gate's question, its option ids and its option labels are all its
-/// workflow author's text: an id such as `approve` or `yes` is a wire key, not a promise of what
-/// the option does (its label on the desktop may say "Roll back"), and the question that gives the
-/// options their meaning never reaches the phone. A phone could only show generic words for a
-/// choice that is valid on the wire, so it would confirm a different decision than the desktop
-/// shows. A future version would need a gate format whose canonical wording and decision context
-/// the daemon itself can verify as phone-safe, with no raw author text in the mobile reply, before
-/// this answers true for it. Until then every author-defined gate is answered on the desktop: its
-/// preparation, whatever option it names, is `not-available`, lists no options and offers no nonce.
-pub fn phone_safe_gate(_gate: &OpenInputView) -> bool {
-    false
+/// the desktop (#476, protocol 2.172). A gate's question, option ids and labels are its workflow
+/// author's text, and an id such as `approve` promises nothing about what the option does, so no
+/// gate is phone-safe by its words. A phone gate is: its workflow marked it
+/// `phone: continue-or-stop`, and the read model verified on the definition the run pinned
+/// (`ReadModel::input_phone_gate`, `phone_gate_of`) which of its exactly two options routes past it
+/// and which routes to an `end` that stops the run. The phone shows Orrery's sentence for that,
+/// built from the workflow id and the step name, never the author's text. Anything else, and
+/// anything that does not hold together here (a live ask, a Request revision, other options), is
+/// answered on the desktop: its preparation is `not-available`, lists no options and offers no nonce.
+///
+/// Gives the marker, and the #474 presentation revision the answer rests on.
+pub fn phone_safe_gate(gate: &OpenInputView) -> Option<(&OpenInputViewPhoneGate, &str)> {
+    let marker = gate.phone_gate.as_ref()?;
+    let revision = gate.presentation_revision.as_deref()?;
+    let offered = |id: &str| gate.options.iter().any(|option| option.id == id);
+    let safe = marker.shape == "continue-or-stop"
+        && gate.kind == InputKind::Decision
+        && gate.live.is_none()
+        && gate.revision.is_none()
+        && gate.revision_action_id.is_none()
+        && marker.continue_option_id != marker.stop_option_id
+        && gate.options.len() == 2
+        && offered(&marker.continue_option_id)
+        && offered(&marker.stop_option_id);
+    safe.then_some((marker, revision))
 }
 
 fn from_operator(response: RetryResult<OperatorCommandOutcome>) -> Result<MobileHandlerOutcome> {
@@ -1006,14 +1070,47 @@ fn field(fields: &MobileCommandFields, name: &str) -> Result<String> {
 /// The handlers the daemon registers today. `cancel` goes through #474's keyed operator command
 /// model, with the control model's cancel under the run's lease; its effect carries #474's guard,
 /// so the device's authority is checked again there, immediately before the cancellation is
-/// recorded. `answer` presents (always refused) and reads an earlier receipt by its key, but never
-/// submits. `launch` is not registered.
+/// recorded. `answer` goes through #474's keyed answer the same way, and only for a phone gate
+/// (`phone_safe_gate`): the answer is recorded, `resume: false`, and the run takes the gate's edge
+/// when it is resumed on the desktop. `launch` is not registered.
 pub fn operator_mobile_command_handlers(options: OperatorMobileCommandOptions) -> Vec<Rc<dyn MobileCommandHandler>> {
     let options = Rc::new(options);
     vec![Rc::new(AnswerHandler(options.clone())), Rc::new(CancelHandler(options))]
 }
 
 struct AnswerHandler(Rc<OperatorMobileCommandOptions>);
+
+struct AnswerEffect {
+    control: Rc<ControlModel>,
+    actor: MutationActor,
+}
+
+#[async_trait(?Send)]
+impl OperatorCommandEffects for AnswerEffect {
+    async fn answer(&self, command: &OperatorAnswerCommand, guard: AnswerGuard) -> Result<()> {
+        let answer = InputsAnswerParams {
+            run_id: Some(command.run_id.clone()),
+            resume: false,
+            ..InputsAnswerParams::new(command.request_id.clone(), command.option_id.clone())
+        };
+        let call = AnswerCall {
+            actor: Some(self.actor.clone()),
+            authority: None,
+            expected: Some(Rc::new(OperatorDecisionTarget {
+                run_id: command.run_id.clone(),
+                request_id: command.request_id.clone(),
+                step_run_id: command.step_run_id.clone(),
+                kind: OperatorDecisionKind::Decision,
+                guard: Some(guard),
+            })),
+        };
+        self.control.answer_input(answer, call).await.map(drop)
+    }
+
+    async fn cancel(&self, _: &OperatorCancelCommand, _: CancelGuard) -> Result<()> {
+        Err(unavailable())
+    }
+}
 
 #[async_trait(?Send)]
 impl MobileCommandHandler for AnswerHandler {
@@ -1044,8 +1141,8 @@ impl MobileCommandHandler for AnswerHandler {
         let mut waiting = listed.inputs.into_iter();
         let input = waiting.find(|input| input.id == request_id && input.run_id == run_id);
         let values = [("runId", &run_id), ("optionId", &option_id)];
-        let values = values.map(|(name, id)| (name.to_owned(), id.clone())).into();
-        let Some(input) = input.filter(|input| input.step_run_id == step_run_id) else {
+        let mut values: IndexMap<String, String> = values.map(|(name, id)| (name.to_owned(), id.clone())).into();
+        let Some(mut input) = input.filter(|input| input.step_run_id == step_run_id) else {
             return Ok(MobilePresented {
                 consequence: MobileConsequence::AnswerRecordOnly,
                 values,
@@ -1054,60 +1151,94 @@ impl MobileCommandHandler for AnswerHandler {
                     artifact_ids: vec![],
                 },
                 options: None,
+                phone_gate: None,
                 blocked: Some(Refusal::NotAvailable),
                 basis: "absent".to_owned(),
             });
         };
-        let phone_safe = phone_safe_gate(&input);
-        let options: Vec<String> = input.options.into_iter().map(|option| option.id).collect();
-        let mut ids: Vec<String> = input.artifacts.into_iter().map(|artifact| artifact.id).collect();
-        let completeness = if ids.len() > MOBILE_MAX_PAGE_SIZE as usize {
+        input.phone_gate = own.reads.input_phone_gate(&input).await;
+        let artifacts = &input.artifacts;
+        let completeness = if artifacts.len() > MOBILE_MAX_PAGE_SIZE as usize {
             MobileCompleteness::Truncated
         } else {
             MobileCompleteness::Complete
         };
-        // A live ask, free text, a gate with no declared options, a gate whose answer would compose
-        // a protected Request revision, and (today) every author-defined gate stay on the desktop.
-        let desktop_only = input.live.is_some()
-            || input.kind != InputKind::Decision
-            || options.is_empty()
-            || input.revision.is_some()
-            || input.revision_action_id.is_some()
-            || input.presentation_revision.is_none()
-            || !phone_safe;
-        let blocked = if desktop_only || !options.contains(&option_id) {
+        let ids = artifacts.iter().take(MOBILE_MAX_PAGE_SIZE as usize);
+        let evidence = MobileCommandPresentationEvidence {
+            completeness,
+            artifact_ids: ids.map(|artifact| artifact.id.clone()).collect(),
+        };
+        // Only a verified phone gate, and only one of its two options. A live ask, free text, a gate
+        // whose answer would compose a protected Request revision, and every unmarked gate stay on
+        // the desktop, and none of their option ids leaves.
+        // A phone with no confirmation key could never sign the answer: it is offered nothing.
+        let signing = actor.viewer.confirm_key.as_ref().is_some_and(|key| !key.is_empty());
+        let Some((marker, revision)) = phone_safe_gate(&input).filter(|_| signing) else {
+            return Ok(MobilePresented {
+                consequence: MobileConsequence::AnswerRecordOnly,
+                values,
+                evidence,
+                options: None,
+                phone_gate: None,
+                blocked: Some(Refusal::NotAvailable),
+                basis: input.presentation_revision.unwrap_or_else(|| "none".to_owned()),
+            });
+        };
+        let consequence = if option_id == marker.continue_option_id {
+            MobileConsequence::AnswerContinue
+        } else if option_id == marker.stop_option_id {
+            MobileConsequence::AnswerStop
+        } else {
+            MobileConsequence::AnswerRecordOnly
+        };
+        let blocked = if consequence == MobileConsequence::AnswerRecordOnly {
             Some(Refusal::NotAvailable)
         } else if completeness != MobileCompleteness::Complete {
             Some(Refusal::EvidenceIncomplete)
         } else {
             None
         };
-        ids.truncate(MOBILE_MAX_PAGE_SIZE as usize);
+        values.insert("workflowId".to_owned(), marker.workflow_id.clone());
+        values.insert("stepName".to_owned(), marker.step_name.clone());
         Ok(MobilePresented {
-            consequence: MobileConsequence::AnswerRecordOnly,
+            consequence,
             values,
-            evidence: MobileCommandPresentationEvidence {
-                completeness,
-                artifact_ids: ids,
-            },
-            // A gate's option ids are its author's text: none leaves for a gate answered on the desktop.
-            options: (!desktop_only).then_some(options),
+            evidence,
+            options: Some(vec![marker.continue_option_id.clone(), marker.stop_option_id.clone()]),
+            phone_gate: Some(mobile_phone_gate(marker.clone())),
             blocked,
-            basis: input.presentation_revision.unwrap_or_else(|| "none".to_owned()),
+            basis: format!("{PHONE_GATE_BASIS}{revision}"),
         })
     }
 
-    /// Never applied from a phone (see `phone_safe_gate`): no answer reaches the keyed command
-    /// model from here, so no retry of an old key can claim, recover or apply one.
     async fn submit(
         &self,
-        _target: &MobileCommandFields,
-        _payload: &MobileCommandFields,
-        _basis: &str,
-        _idempotency_key: &str,
-        _actor: &Rc<MobileCommandActor>,
+        target: &MobileCommandFields,
+        payload: &MobileCommandFields,
+        basis: &str,
+        idempotency_key: &str,
+        actor: &Rc<MobileCommandActor>,
     ) -> Result<MobileHandlerOutcome> {
-        Err(mobile_command_refused(Refusal::NotAvailable))
+        // Only a phone gate's answer is ever applied from a phone. A basis without the prefix was
+        // recorded before phone gates and is read-only (the surface never sends one here).
+        let revision = basis.strip_prefix(PHONE_GATE_BASIS);
+        let revision = revision.ok_or_else(|| mobile_command_refused(Refusal::NotAvailable))?;
+        let command = OperatorAnswerCommand {
+            presentation_revision: Some(revision.to_owned()),
+            ..OperatorAnswerCommand::new(
+                field(target, "runId")?,
+                field(target, "stepRunId")?,
+                field(target, "requestId")?,
+                field(payload, "optionId")?,
+            )
+        };
+        let effect = Rc::new(AnswerEffect {
+            control: self.0.control.clone(),
+            actor: actor.mutation_actor.clone(),
+        });
+        let authority = self.0.authority(actor, Permission::InputsAnswer);
+        let retry = RetryOptions::keyed(idempotency_key);
+        from_operator(self.0.commands.answer(&command, retry, authority, effect).await?)
     }
 
     async fn status(
@@ -1173,6 +1304,7 @@ impl MobileCommandHandler for CancelHandler {
                 artifact_ids: vec![],
             },
             options: None,
+            phone_gate: None,
             blocked: ended.then_some(Refusal::NotAvailable),
             // Open or ended, not the exact status: a run moving between steps is the same cancel.
             basis: if ended { "ended" } else { "open" }.to_owned(),

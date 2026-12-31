@@ -1913,119 +1913,119 @@ impl CoordinatorUpdateItemTool {
 /// `ThreadId`
 pub static THREAD_ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 436);
 /// `Title`
-pub static TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 489);
+pub static TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 491);
 /// `Code`
-pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 490);
+pub static CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 492);
 /// `RefId`
-pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 491);
+pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 493);
 /// `CoordinatorMandateStateSchema`
-pub static COORDINATOR_MANDATE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 492);
+pub static COORDINATOR_MANDATE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 494);
 /// `CoordinatorMandateViewSchema`
-pub static COORDINATOR_MANDATE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 493);
+pub static COORDINATOR_MANDATE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 495);
 /// `CoordinatorThreadSummaryViewSchema`
-pub static COORDINATOR_THREAD_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 499);
+pub static COORDINATOR_THREAD_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 501);
 /// `CoordinatorMessageViewSchema`
-pub static COORDINATOR_MESSAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 501);
+pub static COORDINATOR_MESSAGE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 503);
 /// `ChangedSeq`
-pub static CHANGED_SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 502);
+pub static CHANGED_SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 504);
 /// `CoordinatorTurnViewSchema`
-pub static COORDINATOR_TURN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 503);
+pub static COORDINATOR_TURN_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 505);
 /// `CoordinatorToolCallViewSchema`
-pub static COORDINATOR_TOOL_CALL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 506);
+pub static COORDINATOR_TOOL_CALL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 508);
 /// `CoordinatorActionViewSchema`
-pub static COORDINATOR_ACTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 510);
+pub static COORDINATOR_ACTION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 512);
 /// `CoordinatorWatchStateSchema`
-pub static COORDINATOR_WATCH_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 511);
+pub static COORDINATOR_WATCH_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 513);
 /// `CoordinatorFireStateSchema`
-pub static COORDINATOR_FIRE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 512);
+pub static COORDINATOR_FIRE_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 514);
 /// `CoordinatorWatchFireViewSchema`
-pub static COORDINATOR_WATCH_FIRE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 514);
+pub static COORDINATOR_WATCH_FIRE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 516);
 /// `CoordinatorWatchViewSchema`
-pub static COORDINATOR_WATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 523);
+pub static COORDINATOR_WATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 525);
 /// `CoordinatorNotificationViewSchema`
-pub static COORDINATOR_NOTIFICATION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 525);
+pub static COORDINATOR_NOTIFICATION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 527);
 /// `CoordinatorThreadViewSchema`
-pub static COORDINATOR_THREAD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 534);
+pub static COORDINATOR_THREAD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 536);
 /// `CoordinatorThreadsListCursorSchema`
-pub static COORDINATOR_THREADS_LIST_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 535);
+pub static COORDINATOR_THREADS_LIST_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 537);
 /// `CoordinatorThreadsListParamsSchema`
-pub static COORDINATOR_THREADS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 540);
+pub static COORDINATOR_THREADS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 542);
 /// `CoordinatorThreadsListResultSchema`
-pub static COORDINATOR_THREADS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 542);
+pub static COORDINATOR_THREADS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 544);
 /// `CoordinatorThreadCursorSchema`
-pub static COORDINATOR_THREAD_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 543);
+pub static COORDINATOR_THREAD_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 545);
 /// `CoordinatorThreadsGetParamsSchema`
-pub static COORDINATOR_THREADS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 549);
+pub static COORDINATOR_THREADS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 551);
 /// `CoordinatorThreadResultSchema`
-pub static COORDINATOR_THREAD_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 550);
+pub static COORDINATOR_THREAD_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 552);
 /// `CoordinatorThreadsOpenParamsSchema`
-pub static COORDINATOR_THREADS_OPEN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 552);
+pub static COORDINATOR_THREADS_OPEN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 554);
 /// `CoordinatorThreadsCloseParamsSchema`
-pub static COORDINATOR_THREADS_CLOSE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 554);
+pub static COORDINATOR_THREADS_CLOSE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 556);
 /// `CoordinatorSendParamsSchema`
-pub static COORDINATOR_SEND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 556);
+pub static COORDINATOR_SEND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 558);
 /// `CoordinatorSendResultSchema`
-pub static COORDINATOR_SEND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 557);
+pub static COORDINATOR_SEND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 559);
 /// `CoordinatorCancelTurnParamsSchema`
-pub static COORDINATOR_CANCEL_TURN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 558);
+pub static COORDINATOR_CANCEL_TURN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 560);
 /// `CoordinatorCancelRefusalSchema`
-pub static COORDINATOR_CANCEL_REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 559);
+pub static COORDINATOR_CANCEL_REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 561);
 /// `CoordinatorCancelTurnResultSchema`
-pub static COORDINATOR_CANCEL_TURN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 562);
+pub static COORDINATOR_CANCEL_TURN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 564);
 /// `CoordinatorStopParamsSchema`
-pub static COORDINATOR_STOP_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 563);
+pub static COORDINATOR_STOP_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 565);
 /// `CoordinatorStopResultSchema`
-pub static COORDINATOR_STOP_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 564);
+pub static COORDINATOR_STOP_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 566);
 /// `CoordinatorToolEffectSchema`
-pub static COORDINATOR_TOOL_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 565);
+pub static COORDINATOR_TOOL_EFFECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 567);
 /// `CoordinatorToolViewSchema`
-pub static COORDINATOR_TOOL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 568);
+pub static COORDINATOR_TOOL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 570);
 /// `CoordinatorToolsListParamsSchema`
-pub static COORDINATOR_TOOLS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 569);
+pub static COORDINATOR_TOOLS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 571);
 /// `CoordinatorToolsListResultSchema`
-pub static COORDINATOR_TOOLS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 571);
+pub static COORDINATOR_TOOLS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 573);
 /// `CoordinatorToolsCallParamsSchema`
-pub static COORDINATOR_TOOLS_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 572);
+pub static COORDINATOR_TOOLS_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 574);
 /// `CoordinatorToolsCallResultSchema`
-pub static COORDINATOR_TOOLS_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 573);
+pub static COORDINATOR_TOOLS_CALL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 575);
 /// `CoordinatorActionDetailViewSchema`
-pub static COORDINATOR_ACTION_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 574);
+pub static COORDINATOR_ACTION_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 576);
 /// `CoordinatorReviewedPublishSchema`
-pub static COORDINATOR_REVIEWED_PUBLISH_SCHEMA: Schema = Schema::at(&super::GRAPH, 579);
+pub static COORDINATOR_REVIEWED_PUBLISH_SCHEMA: Schema = Schema::at(&super::GRAPH, 581);
 /// `CoordinatorProposedViewSchema`
-pub static COORDINATOR_PROPOSED_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 586);
+pub static COORDINATOR_PROPOSED_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 588);
 /// `CoordinatorActionsListParamsSchema`
-pub static COORDINATOR_ACTIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 590);
+pub static COORDINATOR_ACTIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 592);
 /// `CoordinatorActionsListResultSchema`
-pub static COORDINATOR_ACTIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 592);
+pub static COORDINATOR_ACTIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 594);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 593);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 595);
 /// `CoordinatorActionsDecideParamsSchema`
-pub static COORDINATOR_ACTIONS_DECIDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 604);
+pub static COORDINATOR_ACTIONS_DECIDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 606);
 /// `CoordinatorDecideRefusalSchema`
-pub static COORDINATOR_DECIDE_REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 605);
+pub static COORDINATOR_DECIDE_REFUSAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 607);
 /// `CoordinatorActionsDecideResultSchema`
-pub static COORDINATOR_ACTIONS_DECIDE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 606);
+pub static COORDINATOR_ACTIONS_DECIDE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 608);
 /// `CoordinatorMandateDetailViewSchema`
-pub static COORDINATOR_MANDATE_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 607);
+pub static COORDINATOR_MANDATE_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 609);
 /// `CoordinatorMandatesListParamsSchema`
-pub static COORDINATOR_MANDATES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 610);
+pub static COORDINATOR_MANDATES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 612);
 /// `CoordinatorMandatesListResultSchema`
-pub static COORDINATOR_MANDATES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 612);
+pub static COORDINATOR_MANDATES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 614);
 /// `CoordinatorMandatesRevokeParamsSchema`
-pub static COORDINATOR_MANDATES_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 613);
+pub static COORDINATOR_MANDATES_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 615);
 /// `CoordinatorMandatesRevokeResultSchema`
-pub static COORDINATOR_MANDATES_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 614);
+pub static COORDINATOR_MANDATES_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 616);
 /// `CoordinatorWatchesCancelParamsSchema`
-pub static COORDINATOR_WATCHES_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 615);
+pub static COORDINATOR_WATCHES_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 617);
 /// `CoordinatorWatchesCancelResultSchema`
-pub static COORDINATOR_WATCHES_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 616);
+pub static COORDINATOR_WATCHES_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 618);
 /// `CoordinatorChangedParamsSchema`
-pub static COORDINATOR_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 617);
+pub static COORDINATOR_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 619);
 /// `CoordinatorUpdateItemSchema`
-pub static COORDINATOR_UPDATE_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 622);
+pub static COORDINATOR_UPDATE_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 624);
 /// `CoordinatorUpdateParamsSchema`
-pub static COORDINATOR_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 624);
+pub static COORDINATOR_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
 orrery_schema::parsed!(CoordinatorMandateView, COORDINATOR_MANDATE_VIEW_SCHEMA);
 orrery_schema::parsed!(CoordinatorThreadSummaryView, COORDINATOR_THREAD_SUMMARY_VIEW_SCHEMA);
 orrery_schema::parsed!(CoordinatorMessageView, COORDINATOR_MESSAGE_VIEW_SCHEMA);

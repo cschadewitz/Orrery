@@ -121,7 +121,7 @@ rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 [[source]]
 ts = "packages/daemon/src/methods.ts"
 state = "ported"
-blob = "2e887ec8bcf3a2fb31ebf78e506b89c7227614e5"
+blob = "5bc35a15e1ec8a24aece1b4a80360de60df6920c"
 rust = ["rust/crates/orrery-server/src/methods.rs", "rust/crates/orrery-server/src/methods/admissions.rs", "rust/crates/orrery-server/src/methods/agents.rs", "rust/crates/orrery-server/src/methods/config.rs", "rust/crates/orrery-server/src/methods/control.rs", "rust/crates/orrery-server/src/methods/coordinator.rs", "rust/crates/orrery-server/src/methods/devices.rs", "rust/crates/orrery-server/src/methods/hooks.rs", "rust/crates/orrery-server/src/methods/inputs.rs", "rust/crates/orrery-server/src/methods/judge.rs", "rust/crates/orrery-server/src/methods/mobile.rs", "rust/crates/orrery-server/src/methods/operator.rs", "rust/crates/orrery-server/src/methods/operator_reads.rs", "rust/crates/orrery-server/src/methods/peer_bridge.rs", "rust/crates/orrery-server/src/methods/plan.rs", "rust/crates/orrery-server/src/methods/reads.rs", "rust/crates/orrery-server/src/methods/remotes.rs", "rust/crates/orrery-server/src/methods/row.rs", "rust/crates/orrery-server/src/methods/secrets.rs", "rust/crates/orrery-server/src/methods/triggers.rs", "rust/crates/orrery-server/src/methods/ui.rs", "rust/crates/orrery-server/src/methods/files.rs"]
 
 [[source]]
@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-auth/src/notifications.rs"]
 [[source]]
 ts = "packages/daemon/src/server.ts"
 state = "ported"
-blob = "ba177592990c54e52ec36812fd0243786a0d1c50"
+blob = "ead890daa6569b80ea3e534f9a81840bb1283dd8"
 rust = ["rust/crates/orrery-server/src/server.rs", "rust/crates/orrery-server/src/server/coordinator.rs", "rust/crates/orrery-server/src/server/dashboard.rs", "rust/crates/orrery-server/src/server/dispatch.rs", "rust/crates/orrery-server/src/server/host_resources.rs", "rust/crates/orrery-server/src/server/mobile.rs", "rust/crates/orrery-server/src/server/operator.rs", "rust/crates/orrery-server/src/server/operator_reads.rs", "rust/crates/orrery-server/src/server/peers.rs", "rust/crates/orrery-server/src/server/routes.rs", "rust/crates/orrery-server/src/server/runtime_idle.rs", "rust/crates/orrery-server/src/server/views.rs", "rust/crates/orrery-server/src/http.rs", "rust/crates/orrery-server/src/http/wire.rs"]
 
 [[source]]
@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "73c7a8a06257b1a80ab12f3430f450f73281fcf5"
+blob = "88b4a973f662d4cf3cc473c9f8792f39e9592638"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]

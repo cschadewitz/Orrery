@@ -879,6 +879,14 @@ fn gives_a_failure_the_fixed_error_typescript_gives_it() {
     });
 }
 
+#[test]
+fn takes_a_gate_for_one_that_a_phone_may_answer_where_typescript_does() {
+    orrery_vectors::load("dashboard/mobile-commands.safe").check(|case| {
+        let gate = OpenInputView::parse(&case.input::<Json>()).unwrap();
+        Answer::json(&phone_safe_gate(&gate).is_some())
+    });
+}
+
 /// A command as the vectors give it, with what its handler says of it.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -891,23 +899,33 @@ struct Described {
     target: Json,
     payload: Json,
     presented: DescribedPresentation,
+    /// What the handler presents once the phone has the first.
+    changed: Option<DescribedPresentation>,
+    /// What it presents once the first submission is done.
+    later: Option<DescribedPresentation>,
+    /// What the journal then says of that one, when it has no receipt.
+    unsettled: Option<String>,
 }
 
 #[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DescribedPresentation {
     consequence: String,
     values: MobileCommandFields,
     evidence: MobileCommandPresentationEvidence,
     options: Option<Vec<String>>,
+    phone_gate: Option<MobilePhoneGate>,
     blocked: Option<Refusal>,
     basis: String,
 }
 
-/// A handler that does nothing but remember the key it was given.
+/// A handler that does nothing but remember what was asked of it.
 struct Describes {
     kind: MobileCommandKind,
-    presented: DescribedPresentation,
+    presented: RefCell<DescribedPresentation>,
+    unsettled: Option<String>,
     key: RefCell<Option<String>>,
+    calls: RefCell<Vec<String>>,
 }
 
 #[async_trait(?Send)]
@@ -921,13 +939,15 @@ impl MobileCommandHandler for Describes {
         _: &MobileCommandFields,
         _: &MobileCommandActor,
     ) -> Result<MobilePresented> {
-        let shown = self.presented.clone();
+        self.calls.borrow_mut().push("present".to_owned());
+        let shown = self.presented.borrow().clone();
         let mut consequences = MobileConsequence::ALL.into_iter();
         Ok(MobilePresented {
             consequence: consequences.find(|known| known.key() == shown.consequence).unwrap(),
             values: shown.values,
             evidence: shown.evidence,
             options: shown.options,
+            phone_gate: shown.phone_gate,
             blocked: shown.blocked,
             basis: shown.basis,
         })
@@ -936,10 +956,11 @@ impl MobileCommandHandler for Describes {
         &self,
         target: &MobileCommandFields,
         _: &MobileCommandFields,
-        _: &str,
+        basis: &str,
         idempotency_key: &str,
         _: &Rc<MobileCommandActor>,
     ) -> Result<MobileHandlerOutcome> {
+        self.calls.borrow_mut().push(format!("submit {basis}"));
         Ok(self.settled(target, idempotency_key))
     }
     async fn status(
@@ -948,7 +969,12 @@ impl MobileCommandHandler for Describes {
         idempotency_key: &str,
         _: &Rc<MobileCommandActor>,
     ) -> Result<Option<MobileHandlerOutcome>> {
-        Ok(Some(self.settled(target, idempotency_key)))
+        self.calls.borrow_mut().push("status".to_owned());
+        Ok(match self.unsettled.as_deref() {
+            None => Some(self.settled(target, idempotency_key)),
+            Some("absent") => None,
+            Some(_) => Some(MobileHandlerOutcome::InProgress),
+        })
     }
 }
 
@@ -973,8 +999,7 @@ impl MobileReadAuthority for Fixed {
     }
 }
 
-/// Prepare, submit and submit again one described command, as the recorder does: the second submission
-/// of an answer is of one that an earlier build recorded and settled.
+/// Prepare, submit and submit again one described command, as the recorder does.
 async fn submitted(described: Described) -> Json {
     const AT: i64 = 1_796_896_800_000;
     const CREDENTIAL: &str = "credential-1";
@@ -1028,12 +1053,18 @@ async fn submitted(described: Described) -> Json {
         Ok(())
     });
     enrolled.await.unwrap();
-    let basis = described.presented.basis.clone();
     let handler = Rc::new(Describes {
         kind: described.kind,
-        presented: described.presented,
+        presented: RefCell::new(described.presented),
+        unsettled: described.unsettled,
         key: RefCell::default(),
+        calls: RefCell::default(),
     });
+    let present = |next: Option<DescribedPresentation>| {
+        if let Some(next) = next {
+            handler.presented.replace(next);
+        }
+    };
     let clock: Rc<dyn Clock> = Rc::new(FakeClock::at(AT));
     let mobile = MobileCommands::new(MobileCommandsOptions {
         facade: Rc::new(Gate(MobileRateLimiter::new(HashMap::new(), clock.clone()))),
@@ -1076,35 +1107,26 @@ async fn submitted(described: Described) -> Json {
             json!({ "code": refusal.code, "details": refusal.details })
         }
     };
+    present(described.changed);
     let first = submit().await;
-    if described.kind == MobileCommandKind::Answer {
-        let revision = &shown.presentation_revision;
-        let earlier = DeviceCommandRecord {
-            command_id: described.command_id.clone(),
-            kind: described.kind.to_string(),
-            digest: command_digest(described.kind, &shown.target, &shown.payload, revision),
-            nonce: nonce.clone(),
-            presentation_revision: revision.clone(),
-            basis: Some(basis),
-            target: shown.target.clone(),
-            at: iso_from_ms(AT),
-        };
-        let recorded = registry.transaction(async |draft| {
-            draft.devices[0].commands.get_or_insert_default().push(earlier);
-            Ok(())
-        });
-        recorded.await.unwrap();
+    present(described.later);
+    let receipts = [first, submit().await];
+    let mut records = registry.read().unwrap().devices[0].commands.clone().unwrap_or_default();
+    let more = records.len().saturating_sub(1);
+    let mut record = records
+        .drain(..)
+        .next()
+        .map_or_else(|| json!({}), |record| to_value(&record));
+    if let Some(kept) = record.as_object_mut().unwrap().shift_remove("nonce") {
+        assert_eq!(kept, json!(nonce));
     }
-    let again = submit().await;
-    let records = registry.read().unwrap().devices[0].commands.clone().unwrap();
-    let mut record = to_value(&records[0]);
-    assert_eq!(
-        record.as_object_mut().unwrap().shift_remove("nonce"),
-        Some(json!(nonce))
-    );
-    let key = handler.key.take();
-    let records = records.len();
-    json!({ "presentation": shown, "records": records, "record": record, "key": key, "receipts": [first, again] })
+    let mut result = json!({ "presentation": shown, "record": record, "more": more });
+    if let Some(key) = handler.key.take() {
+        result["key"] = json!(key);
+    }
+    result["calls"] = json!(handler.calls.take());
+    result["receipts"] = json!(receipts);
+    result
 }
 
 #[test]

@@ -135,6 +135,12 @@ pub struct OpenInputView {
     pub step_run_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
+    /// A gate a paired phone may answer (protocol 2.172, #476): its workflow marked it
+    /// `phone: continue-or-stop` and the daemon verified, on the definition the run pinned, which of
+    /// its two options continues the run and which stops it. Absent on every other input. The desktop
+    /// shows it as "Can be answered from your phone"; nothing else changes about the card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_gate: Option<OpenInputViewPhoneGate>,
     /// The agent held open by this ask, when there is one (protocol 1.6, #248). A `permission`
     /// always has one - an `ask` reaches a person only through a live agent session - and a
     /// `decision` or `question` opened by a workflow gate has none, so its absence is the
@@ -184,6 +190,7 @@ impl OpenInputView {
             run_name,
             step_run_id,
             node_id: None,
+            phone_gate: None,
             agent: None,
             standing: None,
             work_item: None,
@@ -342,6 +349,21 @@ pub struct StandingRulePreviewRefusedRefused {
     pub detail: String,
 }
 
+/// A gate a paired phone may answer (protocol 2.172, #476): its workflow marked it
+/// `phone: continue-or-stop` and the daemon verified, on the definition the run pinned, which of
+/// its two options continues the run and which stops it. Absent on every other input. The desktop
+/// shows it as "Can be answered from your phone"; nothing else changes about the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenInputViewPhoneGate {
+    pub shape: String,
+    /// The run's root workflow id.
+    pub workflow_id: String,
+    pub step_name: String,
+    pub continue_option_id: String,
+    pub stop_option_id: String,
+}
+
 /// The standing rule each direction of an "always" answer would write (protocol 2.8, #702).
 /// Present on a `permission` ask that recorded its tool call; absent on a gate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,17 +425,17 @@ pub static INPUT_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 287);
 /// `StandingRulePreviewSchema`
 pub static STANDING_RULE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 294);
 /// `OpenInputViewSchema`
-pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 301);
+pub static OPEN_INPUT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 303);
 /// `PendingRevisionSummarySchema`
-pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 302);
+pub static PENDING_REVISION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 304);
 /// `revisionItems`
-pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 303);
+pub static REVISION_ITEMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 305);
 /// `PendingRevisionsDiscoverySchema`
-pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 308);
+pub static PENDING_REVISIONS_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 310);
 /// `InputsListParamsSchema`
-pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 314);
+pub static INPUTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 316);
 /// `InputsListResultSchema`
-pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 317);
+pub static INPUTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 319);
 orrery_schema::parsed!(InputAgent, INPUT_AGENT_SCHEMA);
 orrery_schema::parsed!(StandingRulePreview, STANDING_RULE_PREVIEW_SCHEMA);
 orrery_schema::parsed!(OpenInputView, OPEN_INPUT_VIEW_SCHEMA);

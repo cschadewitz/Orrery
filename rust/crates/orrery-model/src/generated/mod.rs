@@ -95,6 +95,7 @@ pub mod util_jsonl;
 pub mod util_legacy_names;
 pub mod util_logger;
 pub mod workflow_one_off;
+pub mod workflow_phone_gate;
 pub mod workflow_unlisted;
 
 pub use config::{
@@ -676,6 +677,7 @@ pub use template_render::{TEMPLATE_AUTHORING_BOUNDS, TemplateAuthoringBounds};
 pub use trackers_import::{TRACKER_MAPPING_SCHEMA, TrackerMapping, TrackerMappingPresence};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
+pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};
 
 /// Every schema of this crate's TypeScript.
 pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(

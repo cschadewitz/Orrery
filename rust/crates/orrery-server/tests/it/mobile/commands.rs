@@ -3,9 +3,9 @@
 //! The mobile command surface through the real authenticated daemon, the file retry journal, the file
 //! device registry, the real engine and the file run store: a phone cancels a run, confirmed with its
 //! enrolled confirmation key over the daemon's nonce and authorized by the device's own credential
-//! alone, and nothing else. Gate answers stay on the desktop: every author-defined gate is refused
-//! from a phone, whatever its option ids and labels, until a phone-safe gate format exists. Launch is
-//! refused.
+//! alone, and answers a phone gate (#476, 2.172): a gate its workflow marked `phone: continue-or-stop`,
+//! with Orrery's words and none of the author's. Every unmarked gate stays on the desktop, whatever its
+//! option ids and labels. Launch is refused.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -50,7 +50,7 @@ use orrery_js::json::{from_value, to_value};
 use orrery_model::admission_retry::{
     AdmissionRetryFaults, RetryAuthority, RetryAuthorityFn, RetryLookup, RetryOptions, RetryResult,
 };
-use orrery_model::{MutationActor, OrreryEvent, RunState, RunStatus};
+use orrery_model::{MutationActor, OrreryEvent, RunState, RunStatus, WorkflowDefinition};
 use orrery_plan::MemoryAdmissionStore;
 use orrery_protocol::InputsAnswerParams;
 use orrery_protocol::generated::operator_mutations::OPERATOR_MUTATION_CONTRACTS;
@@ -64,7 +64,10 @@ use orrery_run::orchestrator::{
 };
 use orrery_schema::Parse as _;
 use orrery_server::{DaemonHandle, DaemonOptions, DevicesSource, MethodSources, OperatorSources, start_daemon};
-use orrery_store::{FileRetryClaimStore, Lease, LeaseRequest, LeaseStore, RetryClaimStoreOptions, Stores, file_stores};
+use orrery_store::{
+    FileRetryClaimStore, Lease, LeaseRequest, LeaseStore, RetryClaimStoreOptions, Stores, WorkflowVersionStore,
+    file_stores,
+};
 use orrery_sys::crypto::random_uuid;
 use orrery_testkit::assert_includes;
 use pretty_assertions::{assert_eq, assert_ne};
@@ -135,6 +138,64 @@ edges: [{{from: start, to: gate}}, {edges}]
 "#
     )
 }
+
+/// Author text planted in phone gates (#476, 2.172): the question, each label, a consequence, a node's
+/// name and a later step's prompt. None of it may reach any mobile reply.
+const PLANTED: [&str; 6] = [
+    "PLANTED-QUESTION-4c1e",
+    "PLANTED-LABEL-CONTINUE-4c1e",
+    "PLANTED-LABEL-STOP-4c1e",
+    "PLANTED-CONSEQUENCE-4c1e",
+    "PLANTED-NAME-4c1e",
+    "PLANTED-PROMPT-4c1e",
+];
+
+/// A phone gate, `deploy`: `ship` continues past it, `halt` routes to an end that stops the run.
+const RELEASE: &str = r#"id: release
+name: Release
+version: "1"
+start: start
+nodes:
+  start: {type: start}
+  deploy:
+    type: gate
+    name: "PLANTED-NAME-4c1e"
+    phone: continue-or-stop
+    question: "PLANTED-QUESTION-4c1e"
+    options:
+      - {id: ship, label: "PLANTED-LABEL-CONTINUE-4c1e", consequence: "PLANTED-CONSEQUENCE-4c1e"}
+      - {id: halt, label: "PLANTED-LABEL-STOP-4c1e"}
+  publish: {type: set, vars: {published: true}}
+  stopped: {type: end, outcome: cancelled}
+  done: {type: end}
+edges:
+  - {from: start, to: deploy}
+  - {from: deploy, to: stopped, when: "choice == 'halt'"}
+  - {from: deploy, to: publish, when: "choice == 'ship'"}
+  - {from: publish, to: done}
+"#;
+
+/// The same marked gate, continuing into a step whose prompt is author text (a plugin's node).
+const PROMPTED: &str = r#"id: prompted
+name: Prompted
+version: "1"
+start: start
+nodes:
+  start: {type: start}
+  approve-build:
+    type: gate
+    phone: continue-or-stop
+    question: "PLANTED-QUESTION-4c1e"
+    options: [{id: go, label: "PLANTED-LABEL-CONTINUE-4c1e"}, {id: stop, label: "PLANTED-LABEL-STOP-4c1e"}]
+  build: {type: "custom:notes", description: "PLANTED-NAME-4c1e", prompt: "PLANTED-PROMPT-4c1e"}
+  stopped: {type: end, outcome: failure}
+  done: {type: end}
+edges:
+  - {from: start, to: approve-build}
+  - {from: approve-build, to: build, when: "choice == 'go'"}
+  - {from: approve-build, to: stopped}
+  - {from: build, to: done}
+"#;
 
 /// Opens no session.
 struct NoAgents;
@@ -349,9 +410,35 @@ impl Parked {
     }
 }
 
+/// The definitions that runs pinned, of which one can be changed where it is kept.
+struct Definitions {
+    kept: Rc<dyn WorkflowVersionStore>,
+    edited: RefCell<Option<WorkflowDefinition>>,
+}
+
+#[async_trait(?Send)]
+impl WorkflowVersionStore for Definitions {
+    async fn get(&self, id: &str, version: &str) -> Result<Option<WorkflowDefinition>> {
+        let edited = self.edited.borrow().clone();
+        match edited.filter(|edited| edited.id == id && edited.version == version) {
+            Some(edited) => Ok(Some(edited)),
+            None => self.kept.get(id, version).await,
+        }
+    }
+
+    async fn put(&self, def: &WorkflowDefinition) -> Result<bool> {
+        self.kept.put(def).await
+    }
+
+    async fn versions(&self, id: &str) -> Result<Vec<String>> {
+        self.kept.versions(id).await
+    }
+}
+
 struct Fixture {
     daemon: DaemonHandle,
     engine: Rc<Engine>,
+    definitions: Rc<Definitions>,
     leases: Rc<Leases>,
     control: Rc<ControlModel>,
     commands: Rc<OperatorCommandModel>,
@@ -383,8 +470,13 @@ impl Fixture {
             file: stores.leases.clone(),
             on_cancel: RefCell::default(),
         });
+        let definitions = Rc::new(Definitions {
+            kept: stores.workflows.clone(),
+            edited: RefCell::default(),
+        });
         let stores = Stores {
             leases: leases.clone(),
+            workflows: definitions.clone(),
             ..stores
         };
         let review = parse_workflow(REVIEW, "review.yaml").unwrap();
@@ -394,6 +486,8 @@ impl Fixture {
         for gate in GATES {
             workflows.register(parse_workflow(&gated(gate), "gated.yaml").unwrap());
         }
+        workflows.register(parse_workflow(RELEASE, "release.yaml").unwrap());
+        workflows.register(parse_workflow(PROMPTED, "prompted.yaml").unwrap());
         let engine = Engine::new(OrchestratorOptions {
             human_input: Some(Rc::new(PausingHumanInput)),
             ..OrchestratorOptions::new(
@@ -482,6 +576,7 @@ impl Fixture {
         let mut fixture = Fixture {
             daemon: start_daemon(options).await.unwrap(),
             engine,
+            definitions,
             leases,
             control,
             commands,
@@ -533,6 +628,11 @@ impl Fixture {
     /// A run of `review`.
     async fn parked(&self) -> Parked {
         self.parked_with(&self.review).await
+    }
+
+    /// A run of the workflow of this id.
+    async fn parked_in(&self, workflow_id: &str) -> Parked {
+        self.parked_with(&self.command_for(workflow_id).await).await
     }
 
     async fn parked_with(&self, command: &Json) -> Parked {
@@ -1318,7 +1418,7 @@ mod gate_answers_stay_on_the_desktop {
     /// Every way a phone can ask about this gate's answer is refused `not-available` with no nonce, no
     /// option ids and none of the gate's own words, and changes nothing.
     async fn refuses_gate(f: &Fixture, workflow_id: &str, question: &str, options: [(&str, &str); 2]) {
-        let run = f.parked_with(&f.command_for(workflow_id).await).await;
+        let run = f.parked_in(workflow_id).await;
         let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
         let commands = || {
             let records = f.audit.records.borrow();
@@ -1433,6 +1533,288 @@ mod gate_answers_stay_on_the_desktop {
     }
 }
 
+mod phone_gates {
+    use pretty_assertions::{assert_eq, assert_ne};
+
+    use super::*;
+
+    fn release_gate() -> Json {
+        json!({
+            "shape": "continue-or-stop",
+            "workflowId": "release",
+            "stepName": "deploy",
+            "continueOptionId": "ship",
+            "stopOptionId": "halt",
+        })
+    }
+
+    fn option(id: &str) -> Json {
+        json!({ "optionId": id })
+    }
+
+    /// The gate of this run as `mobile.attention` lists it.
+    async fn item(f: &Fixture, phone: &Handset, run: &Parked) -> Option<Json> {
+        let listed = f.call(&phone.token, "mobile.attention", json!({})).await;
+        let items = value(&listed)["data"]["items"].as_array().unwrap();
+        let mut gates = items.iter().filter(|item| item["source"] == json!("gate"));
+        gates.find(|item| item["runId"] == json!(run.run_id)).cloned()
+    }
+
+    /// The gate of this run as the desktop lists it.
+    async fn listed(f: &Fixture, run: &Parked) -> Json {
+        let listed = f.ask("inputs.list", json!({ "runId": run.run_id })).await;
+        value(&listed)["inputs"][0].clone()
+    }
+
+    /// Nothing that could be confirmed, and no more of the gate than that.
+    #[track_caller]
+    fn not_offered(presentation: &MobileCommandPresentation) {
+        assert!(!presentation.actionable);
+        assert_eq!(to_value(&presentation.blocked), json!("not-available"));
+        assert_eq!(presentation.nonce, None);
+        assert_eq!(presentation.options, None);
+        assert_eq!(presentation.phone_gate, None);
+    }
+
+    /// Resume on the desktop, as the person would, and wait for the run to finish.
+    async fn resumed(f: &Fixture, run: &Parked) -> Json {
+        value(&f.ask("runs.resume", run.on_run()).await);
+        let ended = async || f.events(run, "run.completed").await.pop();
+        until(async || ended().await.is_some()).await;
+        ended().await.unwrap()
+    }
+
+    #[test]
+    fn lists_a_marked_gate_with_its_verified_marker_for_a_phone_that_may_answer_it_and_the_desktop_says_so() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            assert_eq!(item(&f, &phone, &run).await.unwrap()["phoneGate"], release_gate());
+            // The desktop's inputs.list carries the same marker, beside the author's own text.
+            let shown = listed(&f, &run).await;
+            assert_includes(&shown, json!({ "question": PLANTED[0], "phoneGate": release_gate() }));
+            // An unmarked gate has none, on either side.
+            let review = f.parked().await;
+            assert_eq!(item(&f, &phone, &review).await.unwrap().get("phoneGate"), None);
+            assert_eq!(listed(&f, &review).await.get("phoneGate"), None);
+            f.close().await;
+        });
+    }
+
+    #[test]
+    fn answers_continue_once_with_exactly_one_effect_and_the_run_goes_on_past_the_gate_when_resumed() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            let shown = f.prepare(&phone, "answer", run.answer_target(), option("ship")).await;
+            assert_includes(
+                &shown,
+                json!({
+                    "actionable": true,
+                    "consequence": { "key": "ANSWER_CONTINUE" },
+                    "phoneGate": release_gate(),
+                    "options": ["ship", "halt"],
+                }),
+            );
+            assert!(shown.consequence.text.contains("continues past deploy"));
+            assert_eq!(f.answers(&run).await, 0);
+            let params = f.signed(&phone, &shown);
+            let receipt = f.submit(&phone, &params).await;
+            assert_includes(
+                &MobileCommandReceipt::parse(value(&receipt)).unwrap(),
+                json!({
+                    "state": "resolved",
+                    "kind": "answer",
+                    "outcome": "recorded",
+                    "replayed": false,
+                    "runId": run.run_id,
+                    "attribution": { "principalId": "owner", "enrollmentId": phone.enrollment_id, "via": "mobile" },
+                }),
+            );
+            let answered = f.events(&run, "human.answered").await;
+            assert_eq!(answered.len(), 1);
+            assert_includes(&answered[0], json!({ "payload": { "answer": "ship" } }));
+            assert_eq!(f.cancels(&run).await, 0);
+            // Recorded, not resumed: the run is still parked until the desktop resumes it.
+            assert_eq!(f.status(&run.run_id).await, RunStatus::Paused);
+            // Again under the same id: the original receipt, and still one answer.
+            let again = f.submit(&phone, &params).await;
+            let original = json!({ "state": "resolved", "replayed": true, "outcome": "recorded" });
+            assert_includes(value(&again), original);
+            let found = f.get(&phone, &params["commandId"]).await;
+            assert_includes(value(&found), json!({ "state": "resolved", "outcome": "recorded" }));
+            assert_eq!(f.answers(&run).await, 1);
+            // Answered: nothing to confirm any more.
+            not_offered(&f.prepare(&phone, "answer", run.answer_target(), option("halt")).await);
+            assert_includes(&resumed(&f, &run).await, json!({ "payload": { "outcome": "success" } }));
+            assert_eq!(f.cancels(&run).await, 0);
+            f.close().await;
+        });
+    }
+
+    #[test]
+    fn answers_stop_the_run_once_and_the_run_stops_at_the_gate_when_resumed() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            let shown = f.prepare(&phone, "answer", run.answer_target(), option("halt")).await;
+            let expected =
+                json!({ "actionable": true, "consequence": { "key": "ANSWER_STOP" }, "phoneGate": release_gate() });
+            assert_includes(&shown, expected);
+            let receipt = f.submit(&phone, &f.signed(&phone, &shown)).await;
+            assert_includes(value(&receipt), json!({ "state": "resolved", "outcome": "recorded" }));
+            let answered = f.events(&run, "human.answered").await;
+            assert_eq!(answered.len(), 1);
+            assert_includes(&answered[0], json!({ "payload": { "answer": "halt" } }));
+            // The phone's answer is the only effect: no cancel, no second answer.
+            assert_eq!(f.cancels(&run).await, 0);
+            assert_includes(
+                &resumed(&f, &run).await,
+                json!({ "payload": { "outcome": "cancelled" } }),
+            );
+            // The publish step never ran.
+            let steps = f.events(&run, "step.scheduled").await;
+            assert!(steps.iter().all(|step| step["payload"]["nodeId"] != json!("publish")));
+            f.close().await;
+        });
+    }
+
+    #[test]
+    fn refuses_an_option_the_gate_does_not_declare_and_the_cancel_surface_is_unchanged() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            not_offered(&f.prepare(&phone, "answer", run.answer_target(), approve()).await);
+            let cancel = f.prepare(&phone, "cancel", run.on_run(), json!({})).await;
+            assert_includes(
+                &cancel,
+                json!({ "actionable": true, "consequence": { "key": "CANCEL_RUN" } }),
+            );
+            assert_eq!(cancel.phone_gate, None);
+            let receipt = f.submit(&phone, &f.signed(&phone, &cancel)).await;
+            assert_includes(value(&receipt), json!({ "outcome": "cancelled" }));
+            assert_eq!(f.answers(&run).await, 0);
+            f.close().await;
+        });
+    }
+
+    /// The other ways in which a gate can change under a phone are in orrery-dashboard's vectors
+    /// (`mobile-commands.submitted`): there the gate is what the test says it is.
+    #[test]
+    fn refuses_a_gate_edited_after_it_was_read_at_prepare_and_at_submit() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            let ask = async || f.prepare(&phone, "answer", run.answer_target(), option("ship")).await;
+            // Its effects swapped after the phone read it, and then its marker gone: the definition is no
+            // longer the one the run pinned, so the confirmed revision does not hold and nothing is offered.
+            let swapped = RELEASE.replace("'halt'", "'other'").replace("'ship'", "'halt'");
+            let swapped = swapped.replace("'other'", "'ship'");
+            let unmarked = RELEASE.replace("    phone: continue-or-stop\n", "");
+            for edited in [&swapped, &unmarked] {
+                assert_ne!(edited, RELEASE);
+                let shown = ask().await;
+                assert!(shown.actionable);
+                let edited = parse_workflow(edited, "release.yaml").unwrap();
+                f.definitions.edited.replace(Some(edited));
+                refused(&f.submit(&phone, &f.signed(&phone, &shown)).await, "stale");
+                not_offered(&ask().await);
+                assert_eq!(item(&f, &phone, &run).await.unwrap().get("phoneGate"), None);
+                f.definitions.edited.take();
+            }
+            assert_eq!(f.answers(&run).await, 0);
+            assert_eq!(f.status(&run.run_id).await, RunStatus::Paused);
+            // A policy change between prepare and submit spends the nonce, as for any command.
+            let shown = ask().await;
+            f.set_policy(&phone, json!({ "mode": "commands" })).await;
+            refused(&f.submit(&phone, &f.signed(&phone, &shown)).await, "nonce");
+            assert_eq!(f.answers(&run).await, 0);
+            f.close().await;
+        });
+    }
+
+    #[test]
+    fn never_gives_a_read_only_ungranted_keyless_or_out_of_scope_phone_the_marker() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let ungranted = Enrolling {
+                grant: Some(false),
+                ..Enrolling::of(DeviceMode::Commands)
+            };
+            let keyless = Enrolling {
+                confirm_key: false,
+                ..Enrolling::of(DeviceMode::Commands)
+            };
+            let out_of_scope = Enrolling {
+                scope: scope(Some(&["review"]), RunScope::All),
+                ..Enrolling::of(DeviceMode::Commands)
+            };
+            // The scoped-out phone does not see the item at all; the others see it with no marker. A
+            // keyless phone could never sign: it is prepared nothing it could confirm.
+            for (enrolling, seen, code) in [
+                (Enrolling::of(DeviceMode::ReadOnly), true, Some("AUTH_FORBIDDEN")),
+                (ungranted, true, Some("AUTH_FORBIDDEN")),
+                (keyless, true, None),
+                (out_of_scope, false, Some("RUN_NOT_FOUND")),
+            ] {
+                let phone = f.enroll(enrolling).await;
+                let listed = f.call(&phone.token, "mobile.attention", json!({})).await;
+                let listed = value(&listed).to_string();
+                assert!(
+                    !listed.contains("phoneGate") && !listed.contains("\"ship\""),
+                    "{listed}"
+                );
+                assert_eq!(item(&f, &phone, &run).await.is_some(), seen);
+                let asked = f.ask_to(&phone, "answer", run.answer_target(), option("ship")).await;
+                match code {
+                    Some(code) => failed(&asked, code),
+                    None => not_offered(&MobileCommandPresentation::parse(value(&asked)).unwrap()),
+                }
+            }
+            assert_eq!(f.answers(&run).await, 0);
+            f.close().await;
+        });
+    }
+
+    #[test]
+    fn sends_none_of_the_authors_words_in_any_mobile_reply() {
+        run(async {
+            let f = Fixture::start().await;
+            let mut replies = Vec::new();
+            for (workflow_id, [on, stop]) in [("release", ["ship", "halt"]), ("prompted", ["go", "stop"])] {
+                let run = f.parked_in(workflow_id).await;
+                let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+                let gate = item(&f, &phone, &run).await.unwrap();
+                assert_includes(&gate["phoneGate"], json!({ "continueOptionId": on }));
+                for method in ["mobile.session", "mobile.attention", "mobile.runs", "mobile.catalog"] {
+                    replies.push(f.call(&phone.token, method, json!({})).await);
+                }
+                replies.push(f.call(&phone.token, "mobile.run", run.on_run()).await);
+                replies.push(f.ask_to(&phone, "answer", run.answer_target(), option(stop)).await);
+                let shown = f.ask_to(&phone, "answer", run.answer_target(), option(on)).await;
+                let params = f.signed(&phone, &MobileCommandPresentation::parse(value(&shown)).unwrap());
+                let receipt = f.submit(&phone, &params).await;
+                assert_includes(value(&receipt), json!({ "outcome": "recorded" }));
+                replies.extend([shown, receipt, f.get(&phone, &params["commandId"]).await]);
+                replies.push(f.call(&phone.token, "mobile.attention", json!({})).await);
+                replies.push(f.call(&phone.token, "mobile.run", run.on_run()).await);
+            }
+            for reply in &replies {
+                value(reply);
+                let reply = reply.to_string();
+                assert!(PLANTED.iter().all(|planted| !reply.contains(planted)), "{reply}");
+            }
+            f.close().await;
+        });
+    }
+}
+
 mod an_answer_recorded_by_an_earlier_build {
     use pretty_assertions::assert_eq;
 
@@ -1487,9 +1869,9 @@ mod an_answer_recorded_by_an_earlier_build {
     /// The device record an earlier build wrote for a phone answer, before applying it: the command's
     /// digest, the nonce it was signed over and the gate's #474 revision as its basis. Gives the
     /// submission that build's phone would retry with, signed over that nonce.
-    async fn legacy_answer(f: &Fixture, phone: &Handset, run: &Parked) -> Json {
+    async fn legacy_answer(f: &Fixture, phone: &Handset, run: &Parked, option_id: &str) -> Json {
         let fields = |value: Json| from_value::<MobileCommandFields>(value).unwrap();
-        let (target, payload) = (fields(run.answer_target()), fields(approve()));
+        let (target, payload) = (fields(run.answer_target()), fields(json!({ "optionId": option_id })));
         let presentation_revision = format!("mp1_{}", "L".repeat(43));
         let nonce = random_uuid().replace('-', "");
         let command_id = new_command_id();
@@ -1550,7 +1932,7 @@ mod an_answer_recorded_by_an_earlier_build {
             let f = Fixture::start().await;
             let run = f.parked().await;
             let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
-            let params = legacy_answer(&f, &phone, &run).await;
+            let params = legacy_answer(&f, &phone, &run, "approve").await;
             // Retried after the upgrade, twice: refused, and nothing is claimed, answered or resumed.
             for _ in 0..2 {
                 refused(&f.submit(&phone, &params).await, "not-available");
@@ -1581,12 +1963,34 @@ mod an_answer_recorded_by_an_earlier_build {
     }
 
     #[test]
+    fn keeps_one_recorded_for_a_gate_that_is_now_a_phone_gate_read_only_too() {
+        run(async {
+            let f = Fixture::start().await;
+            let run = f.parked_in("release").await;
+            let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
+            let params = legacy_answer(&f, &phone, &run, "ship").await;
+            refused(&f.submit(&phone, &params).await, "not-available");
+            let key = key(&phone, &params);
+            let claimed = f.commands.status(OperatorCommandKind::Answer, &key, &*owner(&f)).await;
+            assert!(matches!(claimed.unwrap(), RetryLookup::Absent));
+            assert_eq!(f.answers(&run).await, 0);
+            assert_eq!(recorded(&f, &phone, &params), 1);
+            // A phone gate answer the person confirms now is applied as usual.
+            let shown = f.prepare(&phone, "answer", run.answer_target(), json!({ "optionId": "ship" }));
+            let receipt = f.submit(&phone, &f.signed(&phone, &shown.await)).await;
+            assert_includes(value(&receipt), json!({ "outcome": "recorded" }));
+            assert_eq!(f.answers(&run).await, 1);
+            f.close().await;
+        });
+    }
+
+    #[test]
     fn reads_a_completed_ones_receipt_unchanged_and_read_only() {
         run(async {
             let f = Fixture::start().await;
             let run = f.parked().await;
             let phone = f.enroll(Enrolling::of(DeviceMode::Commands)).await;
-            let params = legacy_answer(&f, &phone, &run).await;
+            let params = legacy_answer(&f, &phone, &run, "approve").await;
             // The earlier build applied it through #474's keyed answer, under the phone's key.
             let command = OperatorAnswerCommand {
                 presentation_revision: Some(run.presentation_revision.clone()),

@@ -1715,7 +1715,7 @@
 {"k":"literal","v":["gate"]}
 {"k":"default","of":1711,"v":[{"id":"approve","label":"approve"},{"id":"reject","label":"reject"}],"oi":"defaulted"}
 {"k":"optional","of":1663,"oi":"optional","oo":1}
-{"k":"object","shape":[["name",14],["description",14],["maxAttempts",123],["meta",647],["hooks",1665],["revision",1713],["type",1714],["question",3],["options",1715],["autoApproveWhen",1716],["autoOption",14]]}
+{"k":"object","shape":[["name",14],["description",14],["maxAttempts",123],["meta",647],["hooks",1665],["revision",1713],["type",1714],["question",3],["options",1715],["autoApproveWhen",1716],["autoOption",14],["phone",14]]}
 {"k":"literal","v":["set"]}
 {"k":"object","shape":[["name",14],["description",14],["maxAttempts",123],["meta",647],["hooks",1665],["type",1718],["vars",344]]}
 {"k":"object","shape":[["from",13],["to",13],["when",1716],["label",14]]}

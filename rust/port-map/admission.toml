@@ -261,7 +261,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/dry_run.rs"]
 [[source]]
 ts = "packages/protocol/src/inputs.ts"
 state = "ported"
-blob = "ec9ee3497915f6f163b490ebdf9c28331a192d3a"
+blob = "ea62b2d83c0b2c28f073cfbd2d2847d07c2b6e81"
 rust = ["rust/crates/orrery-protocol/src/inputs.rs"]
 
 [[source]]

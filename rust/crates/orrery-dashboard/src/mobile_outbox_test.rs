@@ -309,6 +309,7 @@ impl World {
             owner: SourceOwner::Available,
             opened_at: self.iso(),
             artifact_ids: None,
+            phone_gate: None,
         }
     }
     fn ask_as(&self, request_id: impl Into<String>) -> MobileSourceAttention {

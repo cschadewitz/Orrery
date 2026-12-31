@@ -3,11 +3,11 @@
 // the fixed error each failure becomes.
 import { generateKeyPairSync, sign } from "node:crypto";
 import { OrreryError } from "@orrery/core";
-import { ProtocolFault, mobileCommandSigningMessage } from "@orrery/protocol";
+import { OpenInputViewSchema, ProtocolFault, mobileCommandSigningMessage } from "@orrery/protocol";
 import { DeviceRegistry } from "../../../packages/daemon/src/auth/devices.js";
 import {
-  commandDigest,
   MobileCommands,
+  phoneSafeGate,
   sanitizeMobileCommandError,
 } from "../../../packages/daemon/src/mobile-commands.js";
 
@@ -15,11 +15,13 @@ const AT = "2026-12-10T10:00:00.000Z";
 const CREDENTIAL = "credential-1";
 
 /**
- * Prepare, submit and submit again one command that `presented` describes. A phone's answer is never
- * applied: its first submission is refused and leaves no record, and the second is of one that an
- * earlier build recorded and settled.
+ * Prepare, submit and submit again one command that `presented` describes. `changed` is what the
+ * handler presents once the phone has it, and `later` what it presents once the first submission is
+ * done. `unsettled` is what the journal then says of that one, when it has no receipt.
  */
-async function submitted({ workspaceId, enrollmentId, policyRevision, commandId, kind, target, payload, presented }) {
+async function submitted(described) {
+  const { workspaceId, enrollmentId, policyRevision, commandId, kind, target, payload, unsettled } = described;
+  let { presented } = described;
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const confirmKey = publicKey.export({ format: "der", type: "spki" }).toString("base64");
   const scope = { workflows: "*", runs: "all" };
@@ -51,7 +53,8 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
   };
   const authority = { current: () => viewer };
   let key;
-  const settled = async (idempotencyKey) => {
+  const calls = [];
+  const settled = (idempotencyKey) => {
     key = idempotencyKey;
     return { state: "resolved", replayed: false, outcome: "recorded", runId: target.runId };
   };
@@ -62,9 +65,18 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
     handlers: [
       {
         kind,
-        present: async () => presented,
-        submit: (_target, _payload, _basis, idempotencyKey) => settled(idempotencyKey),
-        status: (_target, idempotencyKey) => settled(idempotencyKey),
+        async present() {
+          calls.push("present");
+          return presented;
+        },
+        async submit(_target, _payload, basis, idempotencyKey) {
+          calls.push(`submit ${basis}`);
+          return settled(idempotencyKey);
+        },
+        async status(_target, idempotencyKey) {
+          calls.push("status");
+          return unsettled === undefined ? settled(idempotencyKey) : { state: unsettled };
+        },
       },
     ],
     now: () => new Date(AT),
@@ -76,18 +88,13 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
   const signature = sign("sha256", Buffer.from(mobileCommandSigningMessage(signed), "utf8"), privateKey);
   const params = { commandId, kind, target, payload, presentationRevision, signature: signature.toString("base64") };
   const submit = () => commands.submit(params, authority).catch(({ code, details }) => ({ code, details }));
+  presented = described.changed ?? presented;
   const first = await submit();
-  if (kind === "answer") {
-    const digest = commandDigest(kind, target, payload, presentationRevision);
-    const { basis } = presented;
-    await registry.transaction((draft) => {
-      draft.devices[0].commands.push({ commandId, kind, digest, nonce, presentationRevision, basis, target, at: AT });
-    });
-  }
+  presented = described.later ?? presented;
   const receipts = [first, await submit()];
-  const records = registry.read().devices[0].commands;
-  const { nonce: _spent, ...record } = records[0];
-  return { presentation, records: records.length, record, key, receipts };
+  const [recorded, ...more] = registry.read().devices[0].commands ?? [];
+  const { nonce: _spent, ...record } = recorded ?? {};
+  return { presentation, record, more: more.length, key, calls, receipts };
 }
 
 const command = {
@@ -104,6 +111,25 @@ const answer = {
 };
 const artifacts = Array.from({ length: 101 }, (_, i) => `art_${i}`);
 const recorded = { consequence: "ANSWER_RECORD_ONLY", values: { runId: "run_1", optionId: "approve" } };
+
+const phoneGate = {
+  shape: "continue-or-stop",
+  workflowId: "release",
+  stepName: "deploy",
+  continueOptionId: "ship",
+  stopOptionId: "halt",
+};
+const gate = {
+  consequence: "ANSWER_CONTINUE",
+  values: { runId: "run_1", optionId: "ship", workflowId: "release", stepName: "deploy" },
+  evidence: { completeness: "complete", artifactIds: ["art_1"] },
+  options: ["ship", "halt"],
+  phoneGate,
+  basis: "phone-gate-v1:pr1_c87d2f4f9076cfb4b45d7922c6aec29765488cfa",
+};
+const stopped = { consequence: "ANSWER_STOP", values: { ...gate.values, optionId: "halt" } };
+const continues = { ...answer, payload: { optionId: "ship" }, presented: gate };
+const gone = { ...recorded, evidence: gate.evidence, blocked: "not-available", basis: gate.basis };
 
 const CODES = {
   OrreryError: [
@@ -148,7 +174,87 @@ const REASONS = [
   "no such reason",
 ];
 
+/** A gate as the read model gives it, once it has verified the mark. */
+const listed = {
+  id: "hin_1",
+  presentationRevision: "pr1_0",
+  kind: "decision",
+  question: "Ship it?",
+  options: [
+    { id: "ship", label: "Ship" },
+    { id: "hold", label: "Hold" },
+  ],
+  context: {},
+  runId: "run_1",
+  runName: "Release",
+  stepRunId: "step_1",
+  requestedAt: AT,
+  waitingMs: 1,
+  artifacts: [],
+  nodeId: "deploy",
+  phoneGate: {
+    shape: "continue-or-stop",
+    workflowId: "release",
+    stepName: "deploy",
+    continueOptionId: "ship",
+    stopOptionId: "hold",
+  },
+};
+const boundary = {
+  target: {
+    runId: listed.runId,
+    stepRunId: listed.stepRunId,
+    requestId: listed.id,
+    destinationId: "draft",
+    expectedRevision: "rev_1",
+  },
+  capability: {
+    actionId: "hold",
+    destinationNodeId: "draft",
+    composition: "replace-revision-slot",
+    payload: { kind: "text", maxBytes: 4096 },
+  },
+  destinationDescription: "The draft",
+};
+const live = {
+  target: {
+    runId: listed.runId,
+    stepRunId: listed.stepRunId,
+    requestId: listed.id,
+    instanceId: "i",
+    sessionId: "s",
+    turnId: "t",
+    invocationId: "n",
+  },
+  state: "pending",
+};
+const marked = (changes) => ({ phoneGate: { ...listed.phoneGate, ...changes } });
+const [ship, hold] = listed.options;
+const other = { id: "other", label: "Other" };
+
 export default {
+  safe: {
+    run: (input) => phoneSafeGate(OpenInputViewSchema.parse(input)),
+    cases: Object.entries({
+      "as it was verified": {},
+      "its options the other way round": { options: [hold, ship] },
+      "what the options do the other way round": marked({ continueOptionId: "hold", stopOptionId: "ship" }),
+      "not marked": { phoneGate: undefined },
+      "of a shape that is not known": marked({ shape: "approve-or-reject" }),
+      "a permission": { kind: "permission" },
+      "a question": { kind: "question" },
+      "asked live": { live },
+      "a boundary of revision": { revision: boundary },
+      "an option that only a revision may take": { revisionActionId: "hold" },
+      "without a revision of what it shows": { presentationRevision: undefined },
+      "one option that does both": marked({ stopOptionId: "ship" }),
+      "one option": { options: [ship] },
+      "three options": { options: [ship, hold, other] },
+      "the same option twice": { options: [ship, ship] },
+      "another option in place of the one that stops": { options: [ship, other] },
+      "another option in place of the one that continues": { options: [other, hold] },
+    }).map(([name, changes]) => ({ name, input: { ...listed, ...changes } })),
+  },
   submitted: {
     run: submitted,
     cases: [
@@ -218,6 +324,67 @@ export default {
           },
         },
       },
+      {
+        name: "an answer of an earlier build that never settled",
+        input: {
+          ...answer,
+          unsettled: "absent",
+          presented: {
+            ...recorded,
+            evidence: { completeness: "complete", artifactIds: [] },
+            options: ["approve"],
+            basis: "pr1_c87d2f4f9076cfb4b45d7922c6aec29765488cfa",
+          },
+        },
+      },
+      { name: "a phone gate's answer", input: continues },
+      {
+        name: "a phone gate that is stopped",
+        input: { ...continues, payload: { optionId: "halt" }, presented: { ...gate, ...stopped } },
+      },
+      {
+        name: "a phone gate whose step's name needs escapes",
+        input: {
+          ...continues,
+          presented: {
+            ...gate,
+            values: { ...gate.values, stepName: '{runId} "é" \\ 😀' },
+            phoneGate: { ...phoneGate, stepName: '{runId} "é" \\ 😀' },
+          },
+        },
+      },
+      {
+        name: "a phone gate with more evidence than a page",
+        input: {
+          ...continues,
+          presented: {
+            ...gate,
+            evidence: { completeness: "truncated", artifactIds: artifacts },
+            blocked: "evidence-incomplete",
+          },
+        },
+      },
+      ...Object.entries({
+        "whose options have changed places": {
+          ...gate,
+          phoneGate: { ...phoneGate, continueOptionId: "halt", stopOptionId: "ship" },
+        },
+        "whose step has another name": { ...gate, phoneGate: { ...phoneGate, stepName: "deploy-prod" } },
+        "of another workflow": { ...gate, phoneGate: { ...phoneGate, workflowId: "release-2" } },
+        "of another shape": { ...gate, phoneGate: { ...phoneGate, shape: "yes-or-no" } },
+        "that is none any more": gone,
+      }).flatMap(([what, changed]) => [
+        { name: `a phone gate ${what} when it is confirmed`, input: { ...continues, changed } },
+        {
+          name: `a phone gate ${what} when its answer is finished`,
+          input: { ...continues, later: changed, unsettled: "in-progress" },
+        },
+        { name: `a phone gate ${what} once its answer has settled`, input: { ...continues, later: changed } },
+      ]),
+      ...["absent", "in-progress"].map((unsettled) => ({
+        name: `a phone gate's answer that was interrupted: ${unsettled}`,
+        input: { ...continues, unsettled },
+      })),
     ],
   },
   failures: {

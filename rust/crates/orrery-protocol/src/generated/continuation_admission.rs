@@ -212,19 +212,19 @@ impl RunsContinueResultInProgress {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 711);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 713);
 /// `ContinuationCommandSchema`
-pub static CONTINUATION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 717);
+pub static CONTINUATION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 719);
 /// `RunsContinueParamsSchema`
-pub static RUNS_CONTINUE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 719);
+pub static RUNS_CONTINUE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
 /// `ContinuationsGetParamsSchema`
-pub static CONTINUATIONS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
+pub static CONTINUATIONS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 723);
 /// `ContinuationsReconcileParamsSchema`
-pub static CONTINUATIONS_RECONCILE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
+pub static CONTINUATIONS_RECONCILE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 723);
 /// `ContinuationReceiptSchema`
-pub static CONTINUATION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 725);
+pub static CONTINUATION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 727);
 /// `RunsContinueResultSchema`
-pub static RUNS_CONTINUE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 728);
+pub static RUNS_CONTINUE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 730);
 orrery_schema::parsed!(ContinuationCommand, CONTINUATION_COMMAND_SCHEMA);
 orrery_schema::parsed!(RunsContinueParams, RUNS_CONTINUE_PARAMS_SCHEMA);
 orrery_schema::parsed!(ContinuationsGetParams, CONTINUATIONS_GET_PARAMS_SCHEMA);

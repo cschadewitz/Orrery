@@ -126,6 +126,13 @@ for (const kind of ["active", "empty", "partial", "denied"]) {
   base(`operator host ${kind}`, "OperatorHostResourcesResultSchema", snapshot);
 }
 
+// Named for the packet they are of, as the others.
+const gates = read("mobile-v1/phone-gates.json");
+const ofGate = (id) => `mobile ${id} of a phone gate`;
+base(ofGate("attention"), "MobileAttentionPacketSchema", gates.attention);
+for (const id of ["presentation-continue", "presentation-stop"])
+  base(ofGate(id), "MobileCommandPresentationSchema", gates[id]);
+
 /** `value` with each edit made: `[path, value]` sets a value, `[path]` removes one. */
 function edited(value, edits) {
   const box = { value: structuredClone(value) };
@@ -258,6 +265,17 @@ export default {
         for (const edits of changes(value, name === "endpoint" ? 25 : name.includes("host") ? 50 : 16, random))
           yield { input: { base: name, edits } };
       }
+      for (const entry of gates.cases)
+        yield { name: entry.id, input: { base: ofGate(entry.base), edits: editsOf(gates[entry.base], entry.changes) } };
+      // Its step's name is counted in characters, not in what they take.
+      for (const length of [80, 81])
+        yield {
+          name: `a step's name of ${length} characters`,
+          input: {
+            base: ofGate("presentation-stop"),
+            edits: [[["phoneGate", "stepName"], "🚀".repeat(length)]],
+          },
+        };
     },
   },
   packets: {
@@ -297,6 +315,9 @@ export default {
       yield { name: "a long text", input: { base: "mobile artifact", edits: [[["data", "text"], long]] } };
       yield { name: "a list", input: { base: "dashboard session", edits: [[[], []]] } };
       yield { name: "a text", input: { base: "mobile session", edits: [[[], "session"]] } };
+      for (const { id, base, changes } of gates.cases)
+        if (base === "attention")
+          yield { name: id, input: { base: ofGate(base), edits: editsOf(gates[base], changes) } };
     },
   },
   invalidated: {
@@ -380,6 +401,11 @@ export default {
       { input: ["CANCEL_RUN", {}] },
       { input: ["ANSWER_RECORD_ONLY", { runId: "{optionId}", optionId: "$&" }] },
       { input: ["LAUNCH_WORKFLOW", { workflowId: "deploy" }] },
+      ...["ANSWER_CONTINUE", "ANSWER_STOP"].flatMap((key) => [
+        { input: [key, { runId: "run-1", workflowId: "release", stepName: "deploy", optionId: "ship" }] },
+        { input: [key, { runId: "{stepName}", workflowId: "a$&b", stepName: "{runId}" }] },
+        { input: [key, { runId: "run-1" }] },
+      ]),
     ],
   },
 };

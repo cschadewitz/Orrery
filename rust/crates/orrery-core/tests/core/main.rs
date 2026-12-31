@@ -32,6 +32,7 @@ mod peers_contract;
 mod peers_reducer;
 mod peers_schemas;
 mod peers_vectors;
+mod phone_gate;
 mod plan;
 mod reduce;
 mod reduce_vectors;

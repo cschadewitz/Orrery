@@ -252,7 +252,7 @@ rust = ["rust/crates/orrery-model/src/workflow_inputs.rs"]
 [[source]]
 ts = "packages/core/src/model/workflow.ts"
 state = "ported"
-blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
+blob = "275c41f1035edbbe85cc1c50cd66a06e32d71f2c"
 rust = ["rust/crates/orrery-model/src/workflow.rs"]
 
 [[source]]
@@ -420,7 +420,7 @@ rust = ["rust/crates/orrery-core/src/workflow/graph.rs"]
 [[source]]
 ts = "packages/core/src/workflow/index.ts"
 state = "ported"
-blob = "7a14fa92040c1926eb5b4d7e2d368c653f600b55"
+blob = "b815f3f35753cbacf7a7479a7dcb7429d430f827"
 rust = ["rust/crates/orrery-core/src/workflow/mod.rs"]
 
 [[source]]
@@ -442,6 +442,12 @@ blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
+ts = "packages/core/src/workflow/phone-gate.ts"
+state = "ported"
+blob = "1787c723a474f4ff8f43d5a6ec05a7a285f5e930"
+rust = ["rust/crates/orrery-core/src/workflow/phone_gate.rs"]
+
+[[source]]
 ts = "packages/core/src/workflow/unlisted.ts"
 state = "ported"
 blob = "9163d1f2dc21dcf3b2a25e7c03d63f3c74b3b138"
@@ -450,7 +456,7 @@ rust = ["rust/crates/orrery-core/src/workflow/unlisted.rs"]
 [[source]]
 ts = "packages/core/src/workflow/validate.ts"
 state = "ported"
-blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
+blob = "5f7ff8212eb9ae3c8665a4468efe2720d259699b"
 rust = ["rust/crates/orrery-core/src/workflow/validate.rs"]
 
 [[source]]
@@ -661,6 +667,12 @@ rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 ts = "packages/core/test/owned-fs-executions.test.ts"
 state = "todo"
 blob = "1e770c7bb2dbe892cd28859d25981178d1c3149d"
+
+[[test]]
+ts = "packages/core/test/phone-gate-476.test.ts"
+state = "ported"
+blob = "ae314ac868d206c54d3eca5d7319780a45bcde23"
+rust = ["rust/crates/orrery-core/tests/core/phone_gate.rs"]
 
 [[test]]
 ts = "packages/core/test/plan.test.ts"
