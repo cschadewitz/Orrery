@@ -221,6 +221,11 @@ const SERVED = {
 
 /** What a daemon needs to note what it was told, and what it needs at the end of a turn. */
 const [NOTED_MS, ENDS_MS] = [120, 1_000];
+/**
+ * How long it waits before a call that writes to the run's log itself. The call before it goes there by another way,
+ * and neither daemon promises which of two that close together is written first: 120 ms were too few on Windows once.
+ */
+const WRITES_MS = 1_000;
 
 /** Ask the SDK these things at once and resolve with the answers, which are logged. */
 async function askAll(requests) {
@@ -385,12 +390,14 @@ async function turn(seed) {
       runs = answer?.behavior === "allow";
     }
     // Now and then a call that was refused, that names no use, or whose input is another by now.
-    if (server && (runs || chance(0.2)))
+    if (server && (runs || chance(0.2))) {
+      if (REMEMBERS.includes(served)) await pause(WRITES_MS);
       await message(server, "tools/call", {
         name: served,
         arguments: chance(0.9) ? its : input(tool),
         ...(chance(0.9) && { _meta: { "claudecode/toolUseId": chance(0.95) ? id : pick(calls) } }),
       });
+    }
     if (chance(0.1))
       say("tool_progress", { tool_use_id: id, tool_name: tool, parent_tool_use_id: null, elapsed_time_seconds: 3 });
     if (chance(0.95))
