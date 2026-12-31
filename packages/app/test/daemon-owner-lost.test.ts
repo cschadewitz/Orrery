@@ -102,7 +102,13 @@ function open() {
   const spawned = said().then(({ pid }) => (pids.push(pid), pid));
   const serving = async () => {
     await spawned;
-    const { pid, url, tokenFile } = await said();
+    // A first start that failed is tried again, and that daemon's process is said too before one serves.
+    let line = await said();
+    while (line.url === undefined) {
+      pids.push(line.pid);
+      line = await said();
+    }
+    const { pid, url, tokenFile } = line;
     const token = readFileSync(tokenFile!, "utf8").trim();
     const call = async (method: string, params: object = {}) => {
       const response = await fetch(`${url}/rpc`, {
