@@ -26,7 +26,7 @@ import {
 } from "@orrery/core";
 import {
   BaseEventStore,
-  COST_NEEDLE,
+  USAGE_NEEDLES,
   matchesRange,
   type DurableEventAppend,
   type EventObservation,
@@ -115,8 +115,8 @@ export class SqliteEventStore extends BaseEventStore {
     const { after, before, limit, since } = range;
     const backward = before !== undefined;
     const types = range.types?.length ? range.types : undefined;
-    // `costUpdatesOnly` is pre-selected in SQL and settled on the parsed event, like `match`.
-    const filtered = range.match !== undefined || range.costUpdatesOnly === true;
+    // `usageUpdatesOnly` is pre-selected in SQL and settled on the parsed event, like `match`.
+    const filtered = range.match !== undefined || range.usageUpdatesOnly === true;
     const out: OrreryEvent[] = [];
     let cursor: number | undefined = backward ? before : after;
     for (;;) {
@@ -135,9 +135,9 @@ export class SqliteEventStore extends BaseEventStore {
         clauses.push("seq > ?");
         params.push(since);
       }
-      if (range.costUpdatesOnly) {
-        clauses.push("(type <> 'agent.update' OR instr(body, ?) > 0)");
-        params.push(COST_NEEDLE);
+      if (range.usageUpdatesOnly) {
+        clauses.push(`(type <> 'agent.update' OR ${USAGE_NEEDLES.map(() => "instr(body, ?) > 0").join(" OR ")})`);
+        params.push(...USAGE_NEEDLES);
       }
       let sql = `SELECT body FROM events WHERE ${clauses.join(" AND ")} ORDER BY seq ${backward ? "DESC" : "ASC"}`;
       if (want !== undefined) {

@@ -196,6 +196,75 @@ const open = (host: AgentHost, more: Partial<Parameters<typeof openCodexAppServe
     ...more,
   });
 
+describe("token usage (#345)", () => {
+  const TOTAL = {
+    totalTokens: 1050,
+    inputTokens: 1000,
+    cachedInputTokens: 800,
+    cacheWriteInputTokens: 100,
+    outputTokens: 50,
+    reasoningOutputTokens: 20,
+  };
+  const used = (peer: Peer, times: number) =>
+    peer.notify("thread/tokenUsage/updated", {
+      threadId: "thr_1",
+      turnId: "turn_1",
+      tokenUsage: {
+        total: Object.fromEntries(Object.entries(TOTAL).map(([k, n]) => [k, n * times])),
+        last: TOTAL,
+        modelContextWindow: times === 1 ? 272_000 : null,
+      },
+    });
+  const run = async (play: (peer: Peer) => void, status = "completed") => {
+    const s = scriptedHost({
+      ...BASE,
+      "turn/start": (_msg, peer) => {
+        setImmediate(() => {
+          play(peer);
+          const error = status === "failed" ? { message: "no", codexErrorInfo: null, additionalDetails: null } : null;
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status, error } });
+        });
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    });
+    const session = await open(s.host);
+    const said: unknown[] = [];
+    session.onUpdate((e) => said.push(e.summary));
+    await session.prompt("go").catch(() => undefined);
+    await session.close();
+    return said;
+  };
+
+  it("logs the thread's running totals once a turn, however many model calls it made", async () => {
+    expect(await run((peer) => (used(peer, 1), used(peer, 2)))).toEqual([
+      {
+        kind: "usage_update",
+        // Codex did not say how large the context window is.
+        text: "1,050 context tokens used",
+        tokens: { input: 2000, cachedInput: 1600, cacheWrite: 200, output: 100 },
+      },
+    ]);
+    expect(await run((peer) => used(peer, 1))).toMatchObject([{ text: "1,050 of 272,000 context tokens used" }]);
+  });
+
+  it("keeps what a failed turn used, and says nothing for a turn that reported none", async () => {
+    expect(await run((peer) => used(peer, 1), "failed")).toMatchObject([{ tokens: { input: 1000, output: 50 } }]);
+    expect(await run(() => undefined)).toEqual([]);
+  });
+
+  it("says the totals leave work out once Codex started a subagent", async () => {
+    const said = await run((peer) => {
+      peer.notify("item/completed", {
+        threadId: "thr_1",
+        turnId: "turn_1",
+        item: { type: "subAgentActivity", id: "i1", kind: "started", agentThreadId: "thr_2", agentPath: "/root/a" },
+      });
+      used(peer, 1);
+    });
+    expect(said).toMatchObject([{ tokens: { input: 1000, partial: true } }]);
+  });
+});
+
 describe("account and usage limits (#1164)", () => {
   const CHATGPT = (userId = "user-1") => ({
     account: { type: "chatgpt", email: "someone@example.com", planType: "pro", workspaceName: null },

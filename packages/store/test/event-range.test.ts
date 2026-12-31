@@ -49,6 +49,8 @@ function script(): OrreryEventInput[] {
     },
     { type: "run.started", runId: RUN, payload: {} },
   ];
+  // An agent may report tokens and no cost (#345).
+  const tokens = { input: 10, cachedInput: 4, output: 2 };
   for (const stepRunId of ["s1", "s2", "s3"]) {
     out.push({ type: "step.started", runId: RUN, payload: { stepRunId, inputArtifactIds: [] } });
     for (let i = 0; i < 5; i++)
@@ -60,8 +62,11 @@ function script(): OrreryEventInput[] {
           sessionId: `sess-${stepRunId}`,
           update:
             i === 2
-              ? { kind: "usage_update", cost: { amount: i, currency: "USD" } }
-              : { kind: "agent_message_chunk", text: `${i} "cost":{` },
+              ? {
+                  kind: "usage_update",
+                  ...(stepRunId === "s2" ? { tokens } : { cost: { amount: i, currency: "USD" } }),
+                }
+              : { kind: "agent_message_chunk", text: `${i} "cost":{ "tokens":{` },
         },
       });
     out.push({
@@ -88,7 +93,10 @@ function slice(all: OrreryEvent[], range: EventRange): OrreryEvent[] {
   const matching = all.filter(
     (e) =>
       (!range.types?.length || range.types.includes(e.type)) &&
-      (!range.costUpdatesOnly || e.type !== "agent.update" || e.payload.update.cost !== undefined) &&
+      (!range.usageUpdatesOnly ||
+        e.type !== "agent.update" ||
+        e.payload.update.cost !== undefined ||
+        e.payload.update.tokens !== undefined) &&
       (!range.match || range.match(e)),
   );
   if (range.before !== undefined) {
@@ -122,9 +130,9 @@ const CASES: [string, EventRange][] = [
   ["back to a sequence number, limited", { before: 20, since: 5, limit: 3 }],
   ["back to one at or past the anchor", { before: 12, since: 12 }],
   ["back to before the start", { before: 6, since: -1 }],
-  ["only updates with a cost", { costUpdatesOnly: true }],
-  ["only updates with a cost, limited", { types: ["agent.update"], costUpdatesOnly: true, limit: 2 }],
-  ["only updates with a cost, back to a sequence number", { costUpdatesOnly: true, before: 20, since: 6, limit: 4 }],
+  ["only updates with usage", { usageUpdatesOnly: true }],
+  ["only updates with usage, limited", { types: ["agent.update"], usageUpdatesOnly: true, limit: 2 }],
+  ["only updates with usage, back to a sequence number", { usageUpdatesOnly: true, before: 20, since: 6, limit: 4 }],
 ];
 
 describe("event store ranged reads", () => {
