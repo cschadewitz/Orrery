@@ -22,7 +22,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
-import { shareOf } from "./share.mjs";
+import { partOf } from "./compare/parts.mjs";
 import { onlyAsides } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
@@ -36,66 +36,6 @@ const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)
   .filter((name) => name.endsWith(".mjs"))
   .map((name) => name.slice(0, -4));
-
-/** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
-const MINUTES = {
-  authority: 8,
-  "asks-ended": 7.5,
-  "claude-made-up": 7,
-  "judge-claude": 6.5,
-  "phone-alerts": 6.5,
-  "ssh-hosts": 6.5,
-  claude: 5,
-  delegations: 5,
-  "delegations-taken": 5,
-  "claude-stood-still": 4.5,
-  "judge-agent-claude": 4.5,
-  "judge-setup": 4.5,
-  "damaged-store": 3.5,
-  "wire-fleet": 3.5,
-  "agent-commands": 3,
-  "delegations-bridged": 3,
-  "hook-answers": 3,
-  "hook-tools": 3,
-  "runs-cut-off": 3,
-  "tailnet-ingress": 3,
-  "acp-random": 2.5,
-  "coordinator-commands": 2.5,
-  "delegations-pooled": 2.5,
-  "hooks-random": 2.5,
-  "judge-agent": 2.5,
-  permissions: 2.5,
-  "wire-coordinator-link-issued": 2.5,
-  "coordinator-crashes": 2,
-  files: 2,
-  "hook-commands": 2,
-  "phones-handover": 2,
-  "wire-coordinator-link-records": 2,
-  "wire-coordinator-link-watches": 2,
-  "wire-coordinator-linked-ends": 2,
-  "wire-evals": 2,
-  "wire-remotes": 2,
-  "workflow-steps": 2,
-  "dashboard-commands": 1.5,
-  "dashboard-lan": 1.5,
-  "plugin-hosts": 1.5,
-  "evals-cuts": 2,
-  "evals-random": 1.5,
-  "evals-worktrees": 1.5,
-  grants: 1.5,
-  "hook-programs": 1.5,
-  "hooks-handover": 1.5,
-  judge: 1.5,
-  program: 1.5,
-  startup: 1.5,
-  "stopped-as-a-service": 1.5,
-  "stood-still": 1.5,
-  triggers: 1.5,
-  watchers: 1.5,
-  "wire-cli-peers": 1.5,
-  "wire-cli-ui": 1.5,
-  "wire-coordinator-link-watch-ends": 1.5,
-};
 
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
@@ -112,24 +52,7 @@ const { values: flags, positionals } = parseArgs({
     receipts: { type: "string" },
   },
 });
-/**
- * The scenarios that ask for a port by its number. Two of them at once on one machine could meet there, so they
- * all go to the first lane, where one plays after the other.
- */
-const FIXED_PORTS = new Set(["dashboard-lan", "startup", "wire-dashboard-lan", "wire-remotes", "wire-session"]);
-const weight = (name) => MINUTES[name] ?? 0.5;
-const shared = shareOf(positionals.length > 0 ? positionals : names, flags.share, weight);
-const laned = new Set(
-  shareOf(
-    shared.filter((name) => !FIXED_PORTS.has(name)),
-    flags.lane,
-    weight,
-  ),
-);
-const chosen =
-  flags.lane === undefined
-    ? shared
-    : shared.filter((name) => laned.has(name) || (FIXED_PORTS.has(name) && flags.lane.startsWith("1/")));
+const chosen = partOf(positionals.length > 0 ? positionals : names, flags.share, flags.lane);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);

@@ -546,17 +546,18 @@ jobs:
           # Two halves of the share beside each other, as `agents` plays Claude Code beside Codex: a play waits
           # for its daemon and its agents far more than it computes, and each comparison has a store, a home and
           # ports of its own. The scenarios that name a port all play in the first half.
+          # Each says what it does as it goes, with its lane in front, so a cut-off job keeps what both said.
           play() {
-            node rust/conformance/compare.mjs --bin "$program" --share "$SHARE" --lane "$1/2" > "$RUNNER_TEMP/lane-$1.log" 2>&1
+            node rust/conformance/compare.mjs --bin "$program" --share "$SHARE" --lane "$1/2" 2>&1 \
+              | while IFS= read -r line || [ -n "$line" ]; do printf 'lane %s | %s\n' "$1" "$line"; done
           }
           play 1 &
           first=$!
           play 2 &
           second=$!
           failed=0
-          wait "$first" || failed=1
-          wait "$second" || failed=1
-          cat "$RUNNER_TEMP"/lane-*.log
+          wait "$first" || { echo "::error::lane 1 failed"; failed=1; }
+          wait "$second" || { echo "::error::lane 2 failed"; failed=1; }
           exit "$failed"
 
   handover:
