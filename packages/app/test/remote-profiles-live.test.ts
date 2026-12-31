@@ -232,7 +232,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     // First connect: issued on the server, stored in the slot, accepted by the daemon.
     const lease = await profiles.open(view.id);
     const issued = liveCredentials();
-    expect(issued).toMatchObject([{ label: `orrery-app-${view.id}` }]);
+    expect(issued).toMatchObject([{ label: expect.stringMatching(`^orrery-app-${view.id}-[0-9a-f]{16}$`) }]);
     expect(issued[0]!.principal).toMatch(/^desktop-live-desktop-[a-z2-7]{16}$/);
     const client = new DaemonClient(lease.url, lease.transport.fetch, {
       auth: lease.auth,
@@ -294,7 +294,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
         owner: true,
       });
       for (let i = 0; i < 2; i++) await expect(profiles.open(view.id)).rejects.toMatchObject({ code: "cli-failed" });
-      const issued = auth.credentials.list().filter((c) => c.label === `orrery-app-${view.id}`);
+      const issued = auth.credentials.list().filter((c) => c.label?.startsWith(`orrery-app-${view.id}-`));
       expect(issued).toHaveLength(2);
       expect(issued.filter((c) => !c.revokedAt)).toEqual([]);
     },

@@ -386,15 +386,6 @@ export interface RemoteResult {
 export const RENAMED_SERVER_COMMAND = "orca-cli"; // rename-keep: the CLI's name on a server installed before the rename
 
 /**
- * The ids of the credentials a server CLI's output holds the token of. The command may have
- * issued one although its answer cannot be read: a shell start-up file that prints text puts
- * that around the JSON. Only for taking such a credential back, never for using it.
- */
-export function issuedCredentialIds(stdout: string): string[] {
-  return [...new Set([...stdout.matchAll(/\borca1\.([A-Za-z0-9_-]{12})\.[A-Za-z0-9_-]/g)].map((match) => match[1]!))];
-}
-
-/**
  * `auth list --json`'s answer as unchecked JSON, also when the server's shell printed lines
  * before it. `undefined` when no list can be read from it. An empty list counts only when it is
  * the whole output: among other text, `[]` may be anything.
