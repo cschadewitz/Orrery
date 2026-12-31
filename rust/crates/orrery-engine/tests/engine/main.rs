@@ -108,6 +108,7 @@ mod sessions;
 mod sibling_visibility;
 mod start;
 mod step_caps;
+mod step_output_placeholder;
 mod stopped_writes_2597;
 mod streaming_append_failure;
 mod support;

@@ -240,7 +240,7 @@ rust = ["rust/crates/orrery-model/src/generated/model_plan.rs", "rust/crates/orr
 [[source]]
 ts = "packages/core/src/model/run.ts"
 state = "ported"
-blob = "c2c58aa73fa196007d9be7d63178dc1efe3dc7c2"
+blob = "30b812b8f7d5a2b342f0fd1877acd0f9b086cd90"
 rust = ["rust/crates/orrery-model/src/run.rs"]
 
 [[source]]

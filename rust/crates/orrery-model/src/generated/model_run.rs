@@ -457,7 +457,9 @@ impl DryRun {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DryRunAgentFixture {
-    /// Deliverable content by the produces entry's `name`, else its `kind`.
+    /// What the step delivers, by artifact name: a produces entry's `name`, else its `kind`; or for
+    /// its `output`, `review` or `command`, that one's `name`, else the node id (#1809). A typed
+    /// result is JSON of `output.schema`; a command's is JSON `{ exitCode?, stdout?, stderr? }`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<IndexMap<String, String>>,
     /// Fail this visit instead, as an agent that did not deliver would.

@@ -201,7 +201,7 @@ rust = ["rust/crates/orrery-admission/src/direct_admission.rs", "rust/crates/orr
 [[source]]
 ts = "packages/engine/src/dry-run.ts"
 state = "ported"
-blob = "f38b41c93f9093259051e0ada878ab9ff18e5feb"
+blob = "40f7854c1d11e50be483e78469e7d9d23c2f836f"
 rust = ["rust/crates/orrery-engine/src/dry_run.rs"]
 
 [[source]]
@@ -389,7 +389,7 @@ rust = ["rust/crates/orrery-server/tests/it/dry_run_authority.rs"]
 [[test]]
 ts = "packages/daemon/test/dry-run-methods.test.ts"
 state = "ported"
-blob = "a2df7f9fe44480e02eb9dd489a5c2417044bcaff"
+blob = "b1ba4fdd73e76d006c9776f24747277883186cc1"
 rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
 
 [[test]]
@@ -733,8 +733,8 @@ rust = ["rust/crates/orrery-admission/tests/it/continuation_admission.rs"]
 [[test]]
 ts = "packages/engine/test/dry-run.test.ts"
 state = "ported"
-blob = "c0a838de7724df197e38a29704f51d9a36ee98e4"
-rust = ["rust/crates/orrery-engine/tests/engine/dry_run.rs"]
+blob = "9dfb72cecbda4589441b1d8833b4e729ca0638de"
+rust = ["rust/crates/orrery-engine/tests/engine/dry_run.rs", "rust/crates/orrery-engine/tests/engine/dry_run/recorded_steps.rs"]
 
 [[test]]
 ts = "packages/engine/test/revision-input-journal.test.ts"

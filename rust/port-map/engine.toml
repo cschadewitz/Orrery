@@ -149,6 +149,12 @@ blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
 rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 
 [[source]]
+ts = "packages/engine/src/step-output-placeholder.ts"
+state = "ported"
+blob = "2348f81a3a0429d04c6eeef00972f6fa1515cf62"
+rust = ["rust/crates/orrery-engine/src/dry_run/step_output_placeholder.rs"]
+
+[[source]]
 ts = "packages/engine/src/turn-limit.ts"
 state = "ported"
 blob = "6a4de2fdc6789dda04346614f8081f67389e29a0"
@@ -831,6 +837,12 @@ ts = "packages/engine/test/step-caps-1138.test.ts"
 state = "ported"
 blob = "59832936e6469893971414d3cf82e1ebcc72d82b"
 rust = ["rust/crates/orrery-engine/tests/engine/step_caps.rs"]
+
+[[test]]
+ts = "packages/engine/test/step-output-placeholder.test.ts"
+state = "ported"
+blob = "9cea48398cf557a56e3c0bcda572d5d8fcb08132"
+rust = ["rust/crates/orrery-engine/tests/engine/step_output_placeholder.rs"]
 
 [[test]]
 ts = "packages/engine/test/stopped-writes-2597.test.ts"
