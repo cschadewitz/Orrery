@@ -9,7 +9,8 @@
  *
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
  * `--show <n>` prints more differences, `--orders` prints which objects have their keys in another order,
- * and `--share 2/4` plays the second quarter of the scenarios.
+ * and `--share 2/4` plays the second quarter of the scenarios. `--lane 1/2` plays one half of that share, for two
+ * comparisons that run beside each other on one machine, each in a directory of its own.
  * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
@@ -105,12 +106,30 @@ const { values: flags, positionals } = parseArgs({
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
     share: { type: "string" },
+    lane: { type: "string" },
     sqlite: { type: "boolean", default: false },
     dir: { type: "string" },
     receipts: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
+/**
+ * The scenarios that ask for a port by its number. Two of them at once on one machine could meet there, so they
+ * all go to the first lane, where one plays after the other.
+ */
+const FIXED_PORTS = new Set(["dashboard-lan", "startup", "wire-dashboard-lan", "wire-remotes", "wire-session"]);
+const weight = (name) => MINUTES[name] ?? 0.5;
+const shared = shareOf(positionals.length > 0 ? positionals : names, flags.share, weight);
+const laned = new Set(
+  shareOf(
+    shared.filter((name) => !FIXED_PORTS.has(name)),
+    flags.lane,
+    weight,
+  ),
+);
+const chosen =
+  flags.lane === undefined
+    ? shared
+    : shared.filter((name) => laned.has(name) || (FIXED_PORTS.has(name) && flags.lane.startsWith("1/")));
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
