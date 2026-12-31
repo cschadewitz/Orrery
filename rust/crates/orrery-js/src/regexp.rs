@@ -112,9 +112,12 @@ impl RegExp {
             |reason: &str| SyntaxError::new(format!("Invalid regular expression: /{pattern}/{flags}: {reason}"));
         let unicode = seen.contains(['u', 'v']);
         let nested = seen.contains('v');
-        let elements = tokens::clamped(elements(pattern, unicode, nested), nested);
+        let elements = tokens::halved(tokens::clamped(elements(pattern, unicode, nested), nested), nested);
         if unicode && signs_an_escape(&elements) {
             return Err(invalid("Invalid Unicode escape"));
+        }
+        if tokens::has_too_many_captures(&elements, nested) {
+            return Err(invalid("Too many captures"));
         }
         let engine = Engine::new(&elements, &seen).map_err(|error| invalid(reason(pattern, &error.text)))?;
         let mut apart = None;
@@ -591,6 +594,28 @@ macro_rules! regexp {
 #[cfg(test)]
 mod tests {
     use super::RegExp;
+
+    #[test]
+    fn a_long_list_of_alternatives_is_read_in_order_and_takes_no_deep_stack() {
+        let words: Vec<_> = (0..32_767).map(|word| format!("w{word}(x)?")).collect();
+        let list = format!("^(?:{})$", words.join("|"));
+        let short = std::thread::Builder::new().stack_size(1024 * 1024);
+        let done = short.spawn(move || {
+            let list = RegExp::new(&list, "").unwrap();
+            let found = list.exec("w32766x").unwrap();
+            // Each group is still at its own place.
+            assert_eq!((found.len(), found.get(32_767)), (32_768, Some("x")));
+            assert!(!list.test("w32767"));
+            // The first that fits, not the longest.
+            let first = RegExp::new(&"a|ab|".repeat(200_000), "").unwrap();
+            assert_eq!(first.exec("ab").unwrap().text(), "a");
+            RegExp::new(&"(a)".repeat(32_768), "").unwrap_err();
+            for broken in ["(a|", "a|b)|"] {
+                RegExp::new(&broken.repeat(100), "").unwrap_err();
+            }
+        });
+        done.unwrap().join().unwrap();
+    }
 
     #[test]
     fn a_named_group_that_took_no_part_is_replaced_by_nothing() {

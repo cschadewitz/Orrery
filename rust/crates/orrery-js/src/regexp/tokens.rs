@@ -159,6 +159,86 @@ pub(super) fn clamped(pattern: Vec<u32>, nested: bool) -> Vec<u32> {
     out
 }
 
+/// As many groups as V8 keeps the text of.
+const CAPTURES: usize = 32_767;
+
+pub(super) fn has_too_many_captures(pattern: &[u32], nested: bool) -> bool {
+    if pattern.len() <= CAPTURES {
+        return false;
+    }
+    let tokens = tokens(pattern, nested);
+    let captures = tokens
+        .iter()
+        .filter(|token| matches!(token, (Kind::Open, [_])) || named_group(token).is_some());
+    captures.count() > CAPTURES
+}
+
+/// As many alternatives as the engine is given side by side.
+const SIDE_BY_SIDE: usize = 64;
+
+/// The pattern with long lists of alternatives cut into halves of halves, `(?:a|b)|(?:c|d)`, which finds the same in
+/// the same order. The engine keeps each alternative within the one before and walks them by calling itself, so that
+/// a list of some ten thousands would use up the stack.
+pub(super) fn halved(pattern: Vec<u32>, nested: bool) -> Vec<u32> {
+    if pattern.iter().filter(|element| is(**element, b'|')).count() < SIDE_BY_SIDE {
+        return pattern;
+    }
+    let bar = |(kind, token): &Token<'_>| *kind == Kind::Char && is(token[0], b'|');
+    let tokens = tokens(&pattern, nested);
+    // The alternatives of each group that is still open, and what of the last one was read.
+    let mut open: Vec<(Vec<Vec<u32>>, Vec<u32>)> = vec![Default::default()];
+    for token in &tokens {
+        let Some((alternatives, last)) = open.last_mut() else {
+            return pattern;
+        };
+        match token {
+            token if bar(token) => alternatives.push(std::mem::take(last)),
+            (Kind::Open, opening) => {
+                last.extend(*opening);
+                open.push(Default::default());
+            }
+            (Kind::Char, [end]) if is(*end, b')') => {
+                let Some((group, (_, around))) = open.pop().zip(open.last_mut()) else {
+                    return pattern;
+                };
+                joined_up(group, around);
+                around.push(*end);
+            }
+            (_, token) => last.extend(*token),
+        }
+    }
+    let mut out = Vec::with_capacity(pattern.len());
+    match open.pop() {
+        Some(whole) if open.is_empty() => joined_up(whole, &mut out),
+        // A group is not closed, which the engine says better.
+        _ => return pattern,
+    }
+    out
+}
+
+fn joined_up((mut alternatives, last): (Vec<Vec<u32>>, Vec<u32>), out: &mut Vec<u32>) {
+    fn write(alternatives: &[Vec<u32>], out: &mut Vec<u32>) {
+        let bar = u32::from(b'|');
+        if alternatives.len() <= SIDE_BY_SIDE {
+            for (index, alternative) in alternatives.iter().enumerate() {
+                if index > 0 {
+                    out.push(bar);
+                }
+                out.extend(alternative);
+            }
+            return;
+        }
+        let (left, right) = alternatives.split_at(alternatives.len() / 2);
+        out.extend(b"(?:".map(u32::from));
+        write(left, out);
+        out.extend(b")|(?:".map(u32::from));
+        write(right, out);
+        out.push(u32::from(b')'));
+    }
+    alternatives.push(last);
+    write(&alternatives, out);
+}
+
 /// Where the name begins in `(?<name>`, the opening of a group that has one.
 fn named_group(token: &Token<'_>) -> Option<usize> {
     match token {
