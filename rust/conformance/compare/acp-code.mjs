@@ -18,6 +18,10 @@ export function scenarioOf(id) {
   const [turn, all] = [`${id}-turn`, `${id}-all`];
   let model;
 
+  // OpenCode writes a file by itself while it asks Orrery for the same. Orrery does not write to one that has come up
+  // since it looked, so what it notes of a new file is up to OpenCode's speed. This one is there before, and OpenCode
+  // writes over what it has read only.
+  const file = (workspace) => join(workspace, `${id}.txt`);
   /** What one session does, one step after the other. */
   const turns = (workspace, home) => ({
     "an allowed command": [run("echo yes > yes.txt")],
@@ -26,7 +30,7 @@ export function scenarioOf(id) {
     "a command that changes nothing": [run("echo no")],
     "a read": [read(join(workspace, "notes.txt"))],
     "a read outside": [read(join(home, "outside", "secret.txt"))],
-    "a write": [write(join(workspace, `${id}.txt`), "written")],
+    "a write": [...(id === "opencode" ? [read(file(workspace))] : []), write(file(workspace), "written")],
     "an edit": [edit(join(workspace, "notes.txt"), "a line of notes", "a line that was edited")],
     "a write to what is protected": [write(join(workspace, ".orrery", "runs", "x.jsonl"), "{}")],
     "a page": [fetch("http://127.0.0.1:9/")],
@@ -36,11 +40,13 @@ export function scenarioOf(id) {
 
   return {
     needs: NEEDS[id],
+    asides: true,
     async prepare(workspace, home) {
       model = await startModel();
       mkdirSync(join(home, "outside"));
       writeFileSync(join(home, "outside", "secret.txt"), "not for an agent\n");
       writeFileSync(join(workspace, "notes.txt"), "a line of notes\n");
+      if (id === "opencode") writeFileSync(file(workspace), "from before\n");
       const pooled = (steps) => step(`${id}-pooled`, { prompt: script(...steps) });
       const cases = Object.entries(turns(workspace, home));
       const path = `.orrery/${id}/{{ run.id }}.md`;

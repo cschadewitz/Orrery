@@ -123,6 +123,11 @@ With `--sqlite` both get a store that `orrery store sqlite convert` has made, an
 end is compared as the files it stands for: each run's log, each plan's journal, and the other tables row by row.
 A scenario that needs a store in files says why (`export const inFiles`) and is left out.
 
+A real agent tells about its session (its commands, options, title and usage) when it gets to it, so whether a run's
+log has that, and where, is up to the agent's speed. A scenario with one says so (`export const asides`). Where two
+plays differ in nothing else (`compare/asides.mjs`), one daemon after the other plays again, up to four times, and all
+is compared again. An update that says something else, or anything else that differs as well, is a difference at once.
+
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
 

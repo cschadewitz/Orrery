@@ -5,6 +5,7 @@
  */
 import { chmodSync, cpSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { half } from "../cuts.mjs";
 import { everyFeature } from "../features.mjs";
 import { credentialsOf } from "./wire-auth.mjs";
 import { at, evalsOf, judge, withSuites } from "./wire-evals.mjs";
@@ -117,8 +118,6 @@ export async function session({ workspace, start, record }) {
     });
 
   // In the middle of a line, and once a person had stopped it.
-  // Always at the same place: how long a line is depends on how long its trial took.
-  const half = (line) => line.slice(0, line.indexOf('"type"') + 12);
   const finished = events.findIndex((line) => typeOf(line) === "trial.finished");
   for (const last of MENDS_LINES ? [started, finished, finished + 1] : [])
     await goOn(

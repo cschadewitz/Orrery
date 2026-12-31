@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
+import { onlyAsides } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
@@ -271,12 +272,26 @@ async function compared(name) {
   // stops, so one that it notes too late is a fault, and no reason to play again. The TypeScript one loses it in up to
   // half of its plays on a slow disk.
   const lateInRust = () => (other === "node" ? 0 : notedLate(right));
-  for (let tries = 0; differences.length > 0 && lateInRust() === 0 && tries < 6; tries++) {
+  const differ = (one, two) => compareRuns(one, two, store.before, []).differences.length > 0;
+  /** Which daemon plays again, and why. */
+  const another = (tries) => {
     const [ours, theirs] = [right, left].map(notesLost);
-    if (ours === theirs) break;
-    const which = ours < theirs ? "the first daemon" : "the second";
-    console.log(`once more ${name}, for ${which} alone lost a note of a run that stopped, on a slow disk`);
-    if (ours < theirs) left = await measure();
+    if (ours !== theirs) return [ours < theirs, "it alone lost a note of a run that stopped, on a slow disk"];
+    // Which of the two heard its agent as usual is not known, so they take turns.
+    if (scenario.asides && tries < 4 && onlyAsides(left, right, differ))
+      return [
+        tries % 2 === 0,
+        "its agent said something about its session at another moment, and nothing else differs",
+      ];
+    return undefined;
+  };
+  for (let tries = 0; differences.length > 0 && lateInRust() === 0 && tries < 6; tries++) {
+    const [ofFirst, why] = another(tries) ?? [];
+    if (!why) break;
+    console.log(`once more ${name}, by ${ofFirst ? "the first daemon" : "the second"}: ${why}`);
+    // What did not agree stays beside what is compared in the end.
+    if (flags.dir) for (const [side, seen] of Object.entries({ left, right })) keep(name, `${side}-${tries + 1}`, seen);
+    if (ofFirst) left = await measure();
     else right = await play(scenario, other);
     ({ differences, reordered } = judged());
   }

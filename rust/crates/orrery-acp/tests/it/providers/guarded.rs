@@ -244,6 +244,36 @@ fn difference(mut ours: Value, mut theirs: Value) -> Option<String> {
     })
 }
 
+/// Only the order of refusals without an id is left out of the comparison: not how many there are, nor what they say,
+/// nor the order of what is asked of the agent, nor which answer is whose.
+#[test]
+fn a_refusal_that_is_missing_or_changed_is_a_difference() {
+    let batch = json!({ "id": null, "error": { "code": -32600, "message": "Invalid request: no batches" } });
+    let broken =
+        |data: u32| json!({ "id": null, "error": { "code": -32600, "message": "Invalid request", "data": data } });
+    let answer = |id: u32, result: &str| json!({ "id": id, "result": result });
+    let asked = |method: &str| json!({ "id": 1, "method": method });
+    let heard = |heard: &[&Value]| json!({ "told": [], "heard": heard });
+    let differs = |ours: &[&Value], theirs: &[&Value]| difference(heard(ours), heard(theirs)).is_some();
+    let (one, two) = (broken(1), broken(2));
+
+    assert!(!differs(&[&batch, &one, &one], &[&one, &batch, &one]));
+    assert!(differs(&[&batch, &one], &[&one, &batch, &one]), "one is missing");
+    assert!(
+        differs(&[&batch, &batch, &one], &[&one, &batch, &one]),
+        "another came twice"
+    );
+    assert!(differs(&[&batch, &two], &[&one, &batch]), "one has other data");
+    let (yes, no) = (answer(1, "yes"), answer(1, "no"));
+    let (yes_to_2, no_to_2) = (answer(2, "yes"), answer(2, "no"));
+    assert!(differs(&[&yes, &no_to_2], &[&no, &yes_to_2]), "the answers are swapped");
+    let (new, prompt) = (asked("session/new"), asked("session/prompt"));
+    assert!(
+        differs(&[&prompt, &new], &[&new, &prompt]),
+        "it was asked in another order"
+    );
+}
+
 #[test]
 fn a_guarded_session_goes_as_in_the_typescript() {
     if !orrery_vectors::recorded_here("acp/guarded") {
