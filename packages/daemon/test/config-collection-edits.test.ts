@@ -129,6 +129,16 @@ describe("comment-preserving ordered collection lowering", () => {
     expect(() => lowerConfigEdits("x: 1\nx: 2\n", [{ kind: "set", path: ["x"], value: 3 }])).toThrow();
   });
 
+  it("starts a list in an empty document at its first entry only", () => {
+    expect(lowerConfigEdits("", [{ kind: "set", path: ["hosts", 0], value: "a" }])).toBe("hosts:\n  - a\n");
+    for (const path of [
+      ["hosts", 4_000_000_000],
+      ["hosts", 1],
+      ["hosts", 0, "roles", 2],
+    ])
+      expect(() => lowerConfigEdits("", [{ kind: "set", path, value: "a" }])).toThrow("cannot preserve");
+  });
+
   it("allows only one representation and refuses deletion encoded as an undefined set", () => {
     expect(
       ConfigSetParamsSchema.safeParse({
