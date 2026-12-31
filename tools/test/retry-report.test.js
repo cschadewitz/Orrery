@@ -16,7 +16,7 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("the full-suite step", () => {
-  const steps = parse(readFileSync(resolve(".github/workflows/ci.yml"), "utf8")).jobs.check.steps;
+  const steps = parse(readFileSync(resolve(".github/workflows/ci.yml"), "utf8")).jobs.runtime.steps;
   const step = steps.find((s) => s.name === "Test with coverage");
 
   /** Runs the step's own script with a stand-in `pnpm` that prints its arguments. */

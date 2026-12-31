@@ -11,7 +11,7 @@ const workflow = (name) => parse(readFileSync(new URL(`../../.github/workflows/$
 const publishJobs = workflow("release-publish.yml").jobs;
 const release = [...publishJobs.check.steps, ...publishJobs.verify.steps];
 const ciJobs = workflow("ci.yml").jobs;
-const ci = ciJobs.check.steps;
+const ci = ciJobs.runtime.steps;
 const RETRY = "Retry admission acceptance (CLI and ACP)";
 const position = (steps, run) => steps.findIndex((step) => step.run === run);
 const named = (steps, name) => steps.find((step) => step.name === name);

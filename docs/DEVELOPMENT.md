@@ -120,8 +120,8 @@ then has to install the new version, which the release note must say.
   hosted runners. Every Vitest step is also capped at one less than the available CPUs. See
   [CI runners](ci-runners.md).
 - **The main verdict** is `check (node 24)`, on every PR and main push. The rulesets of release lines
-  and `feature/**` branches require it by name. Typecheck, format, lint and the design tokens run beside
-  it in `static checks (node 24)`, and it passes only if they do.
+  and `feature/**` branches require it by name. It passes only when `static checks (node 24)`
+  (typecheck, design tokens, format, lint) and `runtime tests (node 24)`, which run side by side, both do.
 - **Selection.** Audited ordinary prose gets light text and local-link checks. Package source
   and test changes run the affected package domains and their consumers. Core, store,
   protocol, testing, security, configuration, non-import dependency triggers, mixed changes and

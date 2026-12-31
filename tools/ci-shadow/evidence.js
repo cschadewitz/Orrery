@@ -233,7 +233,10 @@ const filePassed = (file) =>
 const samePaths = (report, expected) =>
   isDeepStrictEqual(sorted(report.files.map((file) => file.path)), sorted(expected));
 
-export function compareLane(plan, evidence, { repo, trusted, node, job, source }) {
+const STATIC_STEPS = ["Typecheck", "Design tokens are current", "Format", "Lint"];
+
+/** `job` ran the tests, `statics` the static checks beside them, and `verdict` is the required check on both. */
+export function compareLane(plan, evidence, { repo, trusted, node, job, statics, verdict, source }) {
   const selectedSteps = job?.steps?.filter((step) => step.name === "Test selected files") ?? [];
   const selected = selectedSteps.length === 1 && selectedSteps[0].conclusion === "success";
   const result = {
@@ -253,6 +256,13 @@ export function compareLane(plan, evidence, { repo, trusted, node, job, source }
     add("cancelled_job");
   } else if (job.conclusion === "skipped") add("full_suite_not_run");
   else if (job.conclusion !== "success") add("incomplete_or_failed_job");
+  for (const [name, other] of [
+    ["static", statics],
+    ["verdict", verdict],
+  ]) {
+    if (!other) add(`missing_${name}_job`);
+    else if (other.conclusion !== "success") add(`unsuccessful_${name}_job`);
+  }
   if (!evidence) {
     add("missing_evidence");
     return result;
@@ -310,9 +320,13 @@ export function compareLane(plan, evidence, { repo, trusted, node, job, source }
     )
       add("unproven_or_ambiguous_reduced_execution");
   }
-  required.push("Typecheck", "Design tokens are current", "Format", "Lint");
-  for (const name of required) {
-    const steps = job?.steps?.filter((step) => step.name === name) ?? [];
+  // Each step has to be in the job that runs it: the runtime job cannot vouch for a static check.
+  const expectedSteps = [
+    ...required.map((name) => ({ name, from: job })),
+    ...STATIC_STEPS.map((name) => ({ name, from: statics })),
+  ];
+  for (const { name, from } of expectedSteps) {
+    const steps = from?.steps?.filter((step) => step.name === name) ?? [];
     result.checks.push({
       name,
       conclusion:
@@ -362,7 +376,13 @@ export function compareLane(plan, evidence, { repo, trusted, node, job, source }
 
 export function compareFullEvidence(plan, lanes, input) {
   const compared = CI_NODES.map((node) =>
-    compareLane(plan, lanes[node]?.evidence, { ...input, node, job: lanes[node]?.job }),
+    compareLane(plan, lanes[node]?.evidence, {
+      ...input,
+      node,
+      job: lanes[node]?.job,
+      statics: lanes[node]?.statics,
+      verdict: lanes[node]?.verdict,
+    }),
   );
   // Selected execution can be verified without claiming evidence about omitted tests.
   const baseline = compared.filter((lane) => lane.status === "compared").map((lane) => lane.node);

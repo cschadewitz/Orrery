@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Chooses where `check` runs: Tyler's self-hosted runners when one is idle, GitHub-hosted
+  # Chooses where `runtime` runs: Tyler's self-hosted runners when one is idle, GitHub-hosted
   # otherwise. Any failure to ask (DNS, timeout, non-200, bad JSON) counts as zero.
   # Set the repository variable CI_FORCE_HOSTED to `true` to skip the self-hosted runners
   # (e.g. when a job queued on them); re-run the workflow to apply it.
@@ -124,8 +124,7 @@ jobs:
           echo "idle self-hosted runners: ${idle}"
 
   # Typecheck, tokens, format and lint read the sources only, so they run beside the build and tests
-  # instead of in front of them. `check` waits for this job in its last step, so a green
-  # `check (node 24)` still means that these passed too.
+  # instead of in front of them. `check` needs both jobs.
   static:
     name: static checks (node 24)
     runs-on: ubuntu-24.04
@@ -182,14 +181,10 @@ jobs:
           ESLINT_CONCURRENCY: "2"
         run: pnpm run lint
 
-  check:
-    name: check (node ${{ matrix.node }})
+  runtime:
+    name: runtime tests (node ${{ matrix.node }})
     needs: runner
     if: ${{ !cancelled() }}
-    permissions:
-      contents: read
-      # To read the result of `static` in the last step.
-      actions: read
     runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
     env:
       # Worker cap from the picked runner (see the `runner` job); unset elsewhere means 2
@@ -401,6 +396,8 @@ jobs:
         shell: bash
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
+          # Node documents V8 coverage as less precise for functions read from its compile cache.
+          NODE_DISABLE_COMPILE_CACHE: "1"
 
       # A green job alone would hide a test the retry rescued. Advisory; it cannot change the verdict.
       - name: Report tests rescued by a retry
@@ -531,38 +528,6 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # `check (node 24)` is the name the rulesets of release lines and feature branches require, so it
-      # speaks for `static` as well. That job is normally done long before this step. It is read
-      # through the API rather than with `needs`, which would hold this job back until it finished.
-      # `filter=latest` keeps a passed `static` valid when only this job is re-run.
-      - name: Require the static checks
-        timeout-minutes: 60
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOBS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=100
-        run: |
-          failures=0
-          while :; do
-            # The token goes to curl on stdin, not in its arguments.
-            if state=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
-              curl -fsS --max-time 30 --config - -H "Accept: application/vnd.github+json" "$JOBS_URL" |
-              jq -er '[.jobs[] | select(.name == "static checks (node 24)")]
-                | if length == 1 then "\(.[0].status) \(.[0].conclusion // "none")" else error("not one static job") end'); then
-              failures=0
-              case "$state" in
-                "completed success") echo "static checks passed"; exit 0 ;;
-                completed*) echo "::error::static checks (node 24): ${state#completed }. See that job."; exit 1 ;;
-              esac
-            else
-              failures=$((failures + 1))
-              if [ "$failures" -ge 10 ]; then
-                echo "::error::could not read the result of static checks (node 24)"; exit 1
-              fi
-            fi
-            sleep "${POLL_SECONDS:-15}"
-          done
-        shell: bash
-
       # Retain actual full/selected suite evidence; job steps authenticate execution mode.
       # Always retain sanitized failure/missing-result evidence. Failure here cannot
       # mask or override any existing step, job, coverage or required-check outcome.
@@ -580,3 +545,22 @@ jobs:
           path: ${{ runner.temp }}/ci-shadow-evidence/evidence.json
           if-no-files-found: warn
           retention-days: 7
+
+  # The verdict. The rulesets of release lines and feature branches require this name, so it stands
+  # for both jobs above: anything but success in either one, a skip or a cancellation included, fails
+  # it. It checks nothing out and holds no permissions, so no code under test can reach it.
+  check:
+    name: check (node 24)
+    needs: [static, runtime]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both jobs
+        env:
+          STATIC: ${{ needs.static.result }}
+          RUNTIME: ${{ needs.runtime.result }}
+        run: |
+          echo "static checks: $STATIC; runtime tests: $RUNTIME"
+          [ "$STATIC" = success ] && [ "$RUNTIME" = success ]

@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const workflow = (name) => parse(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8"));
 
-const ci = workflow("ci.yml").jobs.check.steps;
+const ci = workflow("ci.yml").jobs.runtime.steps;
 const smoke = workflow("app-smoke.yml").jobs.smoke.steps;
 const named = (steps, name) => steps.find((step) => step.name === name);
 const index = (steps, name) => steps.findIndex((step) => step.name === name);

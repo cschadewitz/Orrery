@@ -62,14 +62,19 @@ const job = () => ({
     "Retry admission acceptance (CLI and ACP)",
     "Test with coverage",
     "Smoke test the compiled build",
-    "Typecheck",
-    "Design tokens are current",
-    "Format",
-    "Lint",
   ].map((name) => ({ name, conclusion: "success" })),
 });
-const compare = (e = evidence(), j = job(), p = plan(), options = {}) =>
-  compareFullEvidence(p, { 24: { evidence: e, job: j } }, { repo, trusted: candidate, source, ...options });
+const staticJob = () => ({
+  conclusion: "success",
+  steps: STATIC_STEPS.map((name) => ({ name, conclusion: "success" })),
+});
+const beside = () => ({ statics: staticJob(), verdict: { conclusion: "success", steps: [] } });
+const compare = (e = evidence(), j = job(), p = plan(), options = {}, others = {}) =>
+  compareFullEvidence(
+    p,
+    { 24: { evidence: e, job: j, ...beside(), ...others } },
+    { repo, trusted: candidate, source, ...options },
+  );
 const raw = () => ({
   success: true,
   numTotalTests: 2,
@@ -154,7 +159,7 @@ it.each(["missing", "failed", "stale", "cancelled"])(
     const result = compareFullEvidence(
       selectedPlan(),
       {
-        24: { evidence: kind === "missing" ? null : baseline, job: baselineJob },
+        24: { evidence: kind === "missing" ? null : baseline, job: baselineJob, ...beside() },
       },
       { repo, trusted: candidate, source },
     );
@@ -168,23 +173,47 @@ it.each([
   "Retry admission acceptance (CLI and ACP)",
   "Test with coverage",
   "Smoke test the compiled build",
-  "Typecheck",
-  "Design tokens are current",
-  "Format",
-  "Lint",
+  ...STATIC_STEPS,
 ])("full fallback still requires successful %s evidence", (name) => {
   const p = plan();
   p.wouldRun.tier = "full";
-  const j = job();
-  j.steps.push({ name: "Test selected files", conclusion: "skipped" });
-  expect(compare(evidence(), j, p).lanes[0].status).toBe("compared");
+  const runtime = job();
+  runtime.steps.push({ name: "Test selected files", conclusion: "skipped" });
+  const statics = staticJob();
+  const j = STATIC_STEPS.includes(name) ? statics : runtime;
+  expect(compare(evidence(), runtime, p, {}, { statics }).lanes[0].status).toBe("compared");
   for (const conclusion of ["failure", "skipped", "cancelled"]) {
     j.steps.find((step) => step.name === name).conclusion = conclusion;
-    expect(compare(evidence(), j, p).lanes[0].status).toBe("unknown");
-    expect(compare(evidence(), j, p).lanes[0].reasons).toContain("missing_or_unsuccessful_required_step");
+    expect(compare(evidence(), runtime, p, {}, { statics }).lanes[0].status).toBe("unknown");
+    expect(compare(evidence(), runtime, p, {}, { statics }).lanes[0].reasons).toContain(
+      "missing_or_unsuccessful_required_step",
+    );
   }
   j.steps = j.steps.filter((step) => step.name !== name);
-  expect(compare(evidence(), j, p).lanes[0].status).toBe("unknown");
+  expect(compare(evidence(), runtime, p, {}, { statics }).lanes[0].status).toBe("unknown");
+});
+
+it.each([
+  ["statics", "static"],
+  ["verdict", "verdict"],
+])("needs the %s job itself, once and successful", (key, name) => {
+  const with_ = (value) => compare(evidence(), job(), plan(), {}, { [key]: value }).lanes[0];
+  expect(with_(beside()[key]).status).toBe("compared");
+  expect(with_(null)).toMatchObject({ status: "unknown", reasons: expect.arrayContaining([`missing_${name}_job`]) });
+  for (const conclusion of ["failure", "skipped", "cancelled", "timed_out", null])
+    expect(with_({ ...beside()[key], conclusion })).toMatchObject({
+      status: "unknown",
+      reasons: expect.arrayContaining([`unsuccessful_${name}_job`]),
+    });
+});
+
+it("does not take a static step from the runtime job", () => {
+  const j = { ...job(), steps: [...job().steps, ...staticJob().steps] };
+  const lane = compare(evidence(), j, plan(), {}, { statics: { conclusion: "success", steps: [] } }).lanes[0];
+  expect(lane).toMatchObject({
+    status: "unknown",
+    reasons: expect.arrayContaining(["missing_or_unsuccessful_required_step"]),
+  });
 });
 
 it("rejects retired Node 22 evidence and does not consume it as a CI lane", () => {
@@ -193,8 +222,8 @@ it("rejects retired Node 22 evidence and does not consume it as a CI lane", () =
   const stale = compareFullEvidence(
     selectedPlan(),
     {
-      22: { evidence: evidence(22), job: job() },
-      24: { evidence: wrongRuntime, job: selectedJob() },
+      22: { evidence: evidence(22), job: job(), ...beside() },
+      24: { evidence: wrongRuntime, job: selectedJob(), ...beside() },
     },
     { repo, trusted: candidate, source },
   );
@@ -219,9 +248,12 @@ it.each([24])("requires explicit successful documentation execution on Node %s",
       ].map((name) => ({ name, conclusion: "skipped" })),
     ],
   };
-  const check = () =>
-    compareFullEvidence(p, { [node]: { evidence: e, job: j } }, { repo, trusted: candidate, source }).lanes[0];
+  const check = (others = beside()) =>
+    compareFullEvidence(p, { [node]: { evidence: e, job: j, ...others } }, { repo, trusted: candidate, source })
+      .lanes[0];
   expect(check()).toMatchObject({ status: "docs_verified", execution: "docs" });
+  expect(check({ ...beside(), statics: null }).status).toBe("unknown");
+  expect(check({ ...beside(), verdict: { conclusion: "failure" } }).status).toBe("unknown");
   j.steps[0].conclusion = "failure";
   expect(check().status).toBe("unknown");
   j.steps[0].conclusion = "skipped";
@@ -531,7 +563,10 @@ it("rejects prior runner workflow bytes even with exact source identities", asyn
   expect(() => readJSON(join(output, "comparison.json"))).toThrow();
 });
 
-it.each(["complete", "stale_after_read", "malformed_artifact", "missing_static_job"])(
+const JOB_PROBLEMS = ["missing", "duplicate", "earlier_attempt", "other_run"].flatMap((problem) =>
+  ["runtime", "static", "check"].map((name) => `${problem}_${name}`),
+);
+it.each(["complete", "stale_after_read", "malformed_artifact", ...JOB_PROBLEMS])(
   "complete consumer pipeline preserves %s evidence",
   async (mode) => {
     const { dir, base, trusted, merge } = pipelineHistory();
@@ -552,13 +587,20 @@ it.each(["complete", "stale_after_read", "malformed_artifact", "missing_static_j
       }
       if (path === "/pulls/1") return p;
       if (path.endsWith("/jobs")) {
-        // As ci.yml runs them: the static steps are in a job of their own.
-        const isStatic = (step) => STATIC_STEPS.includes(step.name);
-        const steps = job().steps;
-        const own = { conclusion: "success", run_id: 123, run_attempt: 1 };
-        const jobs = [{ ...own, name: "check (node 24)", steps: steps.filter((step) => !isStatic(step)) }];
-        if (mode !== "missing_static_job")
-          jobs.push({ ...own, name: "static checks (node 24)", steps: steps.filter(isStatic) });
+        const own = { run_id: 123, run_attempt: 1 };
+        const jobs = [
+          { ...job(), ...own, name: "runtime tests (node 24)" },
+          { ...staticJob(), ...own, name: "static checks (node 24)" },
+          { conclusion: "success", steps: [], ...own, name: "check (node 24)" },
+        ];
+        const changed = /^(missing|duplicate|earlier_attempt|other_run)_(runtime|static|check)$/.exec(mode);
+        if (changed) {
+          const at = ["runtime", "static", "check"].indexOf(changed[2]);
+          if (changed[1] === "missing") jobs.splice(at, 1);
+          if (changed[1] === "duplicate") jobs.push(jobs[at]);
+          if (changed[1] === "earlier_attempt") jobs[at].run_attempt = 0;
+          if (changed[1] === "other_run") jobs[at].run_id = 122;
+        }
         return { total_count: jobs.length, jobs };
       }
       if (path.endsWith("/artifacts"))

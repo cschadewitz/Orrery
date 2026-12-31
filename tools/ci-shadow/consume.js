@@ -226,9 +226,14 @@ export async function consume({ repo, out, event, trusted, apiRead = api, artifa
   const artifacts = await listWith(apiRead, `/actions/runs/${run.id}/artifacts`, "artifacts");
   const lanes = {};
   for (const node of CI_NODES) {
-    const matchingJobs = jobs.filter(
-      (job) => job.name === `check (node ${node})` && job.run_id === run.id && job.run_attempt === run.run_attempt,
-    );
+    // The verdict and the two jobs it needs, each one exactly once in this attempt. After a partial
+    // re-run the jobs carry different attempts, and the lane stays unknown.
+    const exact = (name) => {
+      const found = jobs.filter(
+        (job) => job.name === `${name} (node ${node})` && job.run_id === run.id && job.run_attempt === run.run_attempt,
+      );
+      return found.length === 1 ? found[0] : null;
+    };
     const named = artifacts.filter(
       (artifact) => artifact.name === `ci-full-evidence-${run.id}-${run.run_attempt}-node-${node}`,
     );
@@ -243,16 +248,13 @@ export async function consume({ repo, out, event, trusted, apiRead = api, artifa
         artifactState = "unknown_or_stale";
       }
     } else if (named.length > 1) artifactState = "ambiguous";
-    // Typecheck, tokens, format and lint run in their own job beside `check`; the lane needs both.
-    const statics = jobs.filter(
-      (job) =>
-        job.name === `static checks (node ${node})` && job.run_id === run.id && job.run_attempt === run.run_attempt,
-    );
-    const job =
-      matchingJobs.length === 1 && statics.length === 1
-        ? { ...matchingJobs[0], steps: [...(matchingJobs[0].steps ?? []), ...(statics[0].steps ?? [])] }
-        : null;
-    lanes[node] = { evidence, job, artifactState };
+    lanes[node] = {
+      evidence,
+      job: exact("runtime tests"),
+      statics: exact("static checks"),
+      verdict: exact("check"),
+      artifactState,
+    };
   }
   // The source attempt and live PR identities must still match after reading artifacts.
   const after = await apiRead(`/actions/runs/${runId}`);

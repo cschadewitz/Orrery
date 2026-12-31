@@ -1,6 +1,6 @@
 # CI runner selection
 
-The `check` job in [`ci.yml`](../.github/workflows/ci.yml) runs on one of Tyler's
+The `runtime` job (`runtime tests (node 24)`) in [`ci.yml`](../.github/workflows/ci.yml) runs on one of Tyler's
 self-hosted runners (label `tyler`) when one is idle and on a GitHub-hosted `ubuntu-24.04` runner
 otherwise. This page covers how that choice is made, how to override it, and what
 the self-hosted runners can and cannot reach. It does not change what CI verifies;
@@ -14,7 +14,7 @@ logs mask it; fork and Dependabot runs get no secrets and so use hosted runners)
 idle runner count (`{"Orrery": <idle runners>}`) from it. With the secret unset, the picker
 selects GitHub-hosted runners.
 
-| Picker result | `check` runs on | Vitest workers | pnpm cache |
+| Picker result | `runtime` runs on | Vitest workers | pnpm cache |
 | --- | --- | --- | --- |
 | at least one runner is idle | `[self-hosted, linux, x64, tyler]` | 20 | none (see below) |
 | none is, or any failure | `ubuntu-24.04` | 2 | `setup-node` `cache: pnpm` |
@@ -25,7 +25,7 @@ A bare idle count lets a burst of runs all see the same free slots, so `pick run
 it POSTs `{"repo": ..., "reserve": "<run id>-<attempt>"}` with a GitHub OIDC token (`permissions: id-token: write`,
 audience `runner-hub`). The hub checks the token, then answers 1 if it reserved a slot (the job goes to the self-hosted
 runners) or 0 if the job would wait there longer than `HUB_RESERVE_MAX_WAIT_SECONDS` (it runs GitHub-hosted, which would
-have been no slower). The reservation is released when the `check` job reaches the queue. A request without a valid
+have been no slower). The reservation is released when the `runtime` job reaches the queue. A request without a valid
 token still gets the idle count, from any address, as before. See the hub's `docs/SCHEDULING.md`.
 
 The token goes only to an `https://` health URL, and curl is held to https even across a redirect: any other URL is not
@@ -72,20 +72,22 @@ neither did switching coverage off. Those settings do not reach ArrayBuffer memo
 `--logHeapUsage` shows live heap per test file, but it does not show ArrayBuffers.
 Sampling `process.memoryUsage().arrayBuffers` in each test process does.
 
-Only `check` moves. `pick runner` and `static checks (node 24)` always run on GitHub-hosted runners.
+Only `runtime` moves. `pick runner`, `static checks (node 24)` and `check (node 24)` always run on
+GitHub-hosted runners.
 
-## Static checks beside the tests
+## The jobs and the verdict
 
-Typecheck, the design tokens, format and lint read the sources only, so `static checks (node 24)` runs
-them next to `check` instead of `check` running them before its build and tests. The rulesets of
-release lines and feature branches require the one name `check (node 24)`, so its last step,
-`Require the static checks`, reads the static job's result from the Actions API (`actions: read`) and fails
-unless that job succeeded. The static job is normally done long before; if it is still queued or
-running, the step waits for it, for up to an hour. It is a step and not a `needs`, because `needs` would hold the
-tests back again.
+- `static checks (node 24)`: typecheck, the design tokens, format and lint. They read the sources
+  only, so they run beside the build and tests instead of in front of them.
+- `runtime tests (node 24)`: build, retry acceptance, the suite with coverage, the compiled smoke and
+  the launch checks.
+- `check (node 24)`: needs both and passes only if both succeeded. A failure, a skip or a
+  cancellation of either one fails it. The rulesets of release lines and feature branches require
+  this name. The job checks nothing out and holds no permissions.
 
-Both jobs classify the change themselves (`tools/ci-shadow/docs.js`) as a step, so neither waits for
-a job that only does that.
+The first two classify the change themselves (`tools/ci-shadow/docs.js`) as a step, so neither waits
+for a job that only does that. When a static check fails the tests still run to the end, which
+costs their runner minutes and reports both results in one round.
 
 ## Lint memory
 
@@ -151,7 +153,7 @@ no earlier run. Without the cache the full suite with coverage at 20 workers too
 98 s, against about 79 s with it (three runs each; the machine was not idle).
 
 The runners keep one copy in the `vitest-order` volume, mounted read-only for jobs at
-`/var/cache/vitest-order`; the `check` job copies it into place before the tests run.
+`/var/cache/vitest-order`; the `runtime` job copies it into place before the tests run.
 Jobs never write it. The runner stack updates it after a job exits, only when GitHub
 reports that this runner just completed a successful `push` to `main` and the workspace
 is at that commit, and only from entries it rebuilds itself (passing files, numeric
@@ -161,7 +163,7 @@ missing, stale or wrong one costs speed, never correctness.
 ## Temporary files
 
 Each self-hosted runner container mounts `/tmp` as a 512 MB `tmpfs` that starts empty; the
-suite at 20 workers outgrew it (ENOSPC, December 2026). The `check` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so
+suite at 20 workers outgrew it (ENOSPC, December 2026). The `runtime` job sets `TMPDIR` to `$RUNNER_TEMP/tmp` before anything else runs, so
 `os.tmpdir()`, `mktemp` and other tools that honor `TMPDIR` write to the job's own temp
 directory, which the runner clears between jobs. That keeps the test suite's temporary
 repositories off `/tmp` when `/tmp` is short and the job's temp directory has room. It is
@@ -173,7 +175,7 @@ when a job does run out.
 ## Known limit: the idle count is a snapshot
 
 The choice is made once, when `pick runner` runs. If another job takes the last idle
-runner after that, `check` queues on the self-hosted label until a runner frees.
+runner after that, `runtime` queues on the self-hosted label until a runner frees.
 It does not fall back to hosted by itself.
 
 ## Forcing GitHub-hosted runners
@@ -219,11 +221,11 @@ with it, not here. What this repository's workflows can rely on: each runner tak
 one job and is reset before the next; jobs run as a non-root user with no host mounts
 and no Docker socket; their only route out is a proxy that refuses private and
 loopback destinations; and the only credential a job holds is its `GITHUB_TOKEN`
-(`ci.yml` keeps `persist-credentials: false` and read-only permissions: `contents`, and in `check` also `actions`). PR code
+(`ci.yml` keeps `permissions: contents: read` and `persist-credentials: false`). PR code
 (install, build and test steps) runs on these machines, so treat them as running
 untrusted-by-default code.
 
-In this repository `ci.yml`'s `check` job selects the `tyler` label on its own. The Linux jobs of `app-smoke.yml` (manual runs and release calls),
+In this repository `ci.yml`'s `runtime` job selects the `tyler` label on its own. The Linux jobs of `app-smoke.yml` (manual runs and release calls),
 and `release-publish.yml`'s `verify` job ("verify the merge commit", the release's test work, with a read-only token, `ci.yml`'s worker cap and pnpm cache choice for the runner it gets, and single-threaded lint whatever the runner's `ESLINT_CONCURRENCY` says),
 use it too when the health endpoint reports at least one idle runner, and GitHub-hosted
 `ubuntu-24.04` otherwise; [`tools/linux-runner.js`](../tools/linux-runner.js) makes that
