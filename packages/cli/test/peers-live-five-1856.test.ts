@@ -1058,9 +1058,10 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
           expect(farOwn[0]!.deliveries.map((d) => d.recipient)).toEqual([there("lead")]);
           // lead's mirror on the remote: the bridge took the reply home once.
           expect(farOwn[0]!.deliveries[0]).toMatchObject({ state: "received", attempts: 1 });
-          expect(remoteTeam.get("far")!.state).toBe("closed");
-          // The other mirrors' states are recorded, not asserted: a mirror of a participant still open
-          // on the parent when far's run ended (late, always) is left registered on the remote.
+          // Every mirror closed with far's run, late's too, which was still open on the parent (#2368).
+          expect([...remoteTeam.values()].map((p) => [p.label, p.state]).sort()).toEqual(
+            LABELS.map((l) => [l, "closed"]).sort(),
+          );
 
           // ---- what Claude Code sent the model (seen at the gate), never what the model said.
           const sent = (role: Label) => gate!.seen.filter((s) => s.role === role).map((s) => viewOf(s.request));
