@@ -16,6 +16,9 @@ use super::model_plan::WorkItemPriority;
 /// optional capability does not change it. An adapter states the version it meets.
 pub const TRACKER_CONTRACT_VERSION: i64 = 1;
 
+/// The incubating flag everything here is behind.
+pub const TRACKERS_FLAG: &str = "planning-trackers";
+
 /// The planning fields the contract knows. A provider's other fields are not planning fields here.
 pub const TRACKER_FIELDS: &[&str] = &[
     "title",

@@ -2570,4 +2570,10 @@ pub static TYPES: &[(&str, u32, Again)] = &[
         2470,
         again::<super::trackers_import::TrackerMapping>,
     ),
+    ("Timestamp", 2471, again::<String>),
+    (
+        "TrackerSourceRecordSchema",
+        2478,
+        again::<super::trackers_sync::TrackerSourceRecord>,
+    ),
 ];

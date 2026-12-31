@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon
 [[source]]
 ts = "packages/cli/src/commands/index.ts"
 state = "ported"
-blob = "572455ced43fee63a8b06ae7a15ab54255e74300"
+blob = "f2139c144e736648c17b04b25a46efcb090ad2c6"
 rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
 note = "The command serve. The other commands stay TypeScript."
 

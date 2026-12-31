@@ -118,6 +118,8 @@ const SWITCHES: &[&str] = &[
     "join",
     "restart",
     "json",
+    "all",
+    "full",
     "mine",
     "shareable",
     "not-worse",

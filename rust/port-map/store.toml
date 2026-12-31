@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "d8c174ba0ca3ba9c6977c017f8b6eb3fa1c51841"
+blob = "23198dcf5b27eb667c0f6de299cf96c223a0b24a"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -195,6 +195,12 @@ ts = "packages/store/src/tool-telemetry-store.ts"
 state = "ported"
 blob = "4dca53d54b1b7866225039293b16fbb7791ae654"
 rust = ["rust/crates/orrery-store/src/tool_telemetry_store.rs"]
+
+[[source]]
+ts = "packages/store/src/tracker-source-store.ts"
+state = "not-needed"
+blob = "47f21a6022348fe9f41ffc595fdbba0d3f9f940f"
+note = "Only `orrery trackers` uses it."
 
 [[source]]
 ts = "packages/store/src/ui-view-store.ts"
@@ -660,6 +666,12 @@ ts = "packages/store/test/tool-telemetry-store-1000.test.ts"
 state = "ported"
 blob = "b0946b12ac983503967bdcffc2bc3811b7eda156"
 rust = ["rust/crates/orrery-store/tests/store/tool_telemetry_store.rs"]
+
+[[test]]
+ts = "packages/store/test/tracker-source-store-349.test.ts"
+state = "not-needed"
+blob = "93af73030b5efccfef4e207327ca9bb50684608f"
+note = "Tests only tracker-source-store.ts, which the daemon never reaches."
 
 [[test]]
 ts = "packages/store/test/ui-view-store.test.ts"

@@ -87,6 +87,7 @@ pub mod template_deliverables;
 pub mod template_registry;
 pub mod template_render;
 pub mod trackers_import;
+pub mod trackers_sync;
 #[cfg(test)]
 mod typed;
 pub mod ui_view_reduce;
@@ -583,13 +584,13 @@ pub use model_trackers::{
     TRACKER_FIELD_CAPABILITY_SCHEMA, TRACKER_FIELD_OWNER_SCHEMA, TRACKER_FIELD_SCHEMA, TRACKER_FIELDS,
     TRACKER_ITEM_REF_SCHEMA, TRACKER_ITEM_SCHEMA, TRACKER_NOTE_SCHEMA, TRACKER_RELATION_SCHEMA, TRACKER_SOURCE_SCHEMA,
     TRACKER_STATE_SCHEMA, TRACKER_WRITE_INTENT_SCHEMA, TRACKER_WRITE_OUTCOME_SCHEMA, TRACKER_WRITE_REASON_SCHEMA,
-    TrackerCapabilities, TrackerCapabilitiesIncremental, TrackerCapabilitiesPrecondition, TrackerCheckpoint,
-    TrackerDraft, TrackerField, TrackerFieldCapability, TrackerFieldCapabilityRead, TrackerFieldOwner, TrackerItem,
-    TrackerItemAssignees, TrackerItemRef, TrackerNote, TrackerNoteCode, TrackerRelation, TrackerRelationItem,
-    TrackerRelationUnresolved, TrackerRelationUnresolvedReason, TrackerSource, TrackerState, TrackerStateReason,
-    TrackerStateStatus, TrackerWriteIntent, TrackerWriteIntentTrackerCreate, TrackerWriteIntentTrackerCreateFields,
-    TrackerWriteIntentTrackerUpdate, TrackerWriteOutcome, TrackerWriteOutcomeKind, TrackerWriteOutcomeOutcome,
-    TrackerWriteReason,
+    TRACKERS_FLAG, TrackerCapabilities, TrackerCapabilitiesIncremental, TrackerCapabilitiesPrecondition,
+    TrackerCheckpoint, TrackerDraft, TrackerField, TrackerFieldCapability, TrackerFieldCapabilityRead,
+    TrackerFieldOwner, TrackerItem, TrackerItemAssignees, TrackerItemRef, TrackerNote, TrackerNoteCode,
+    TrackerRelation, TrackerRelationItem, TrackerRelationUnresolved, TrackerRelationUnresolvedReason, TrackerSource,
+    TrackerState, TrackerStateReason, TrackerStateStatus, TrackerWriteIntent, TrackerWriteIntentTrackerCreate,
+    TrackerWriteIntentTrackerCreateFields, TrackerWriteIntentTrackerUpdate, TrackerWriteOutcome,
+    TrackerWriteOutcomeKind, TrackerWriteOutcomeOutcome, TrackerWriteReason,
 };
 pub use model_ui_view::{
     UI_SPEC_DIGEST_SCHEMA, UI_SPEC_TEXT_SCHEMA, UI_VIEW_AUTHOR_SCHEMA, UI_VIEW_EVENT_SCHEMA, UI_VIEW_FEEDBACK_SCHEMA,
@@ -681,6 +682,9 @@ pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
 pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
 pub use template_render::{TEMPLATE_AUTHORING_BOUNDS, TemplateAuthoringBounds};
 pub use trackers_import::{TRACKER_MAPPING_SCHEMA, TrackerMapping, TrackerMappingPresence};
+pub use trackers_sync::{
+    TRACKER_SOURCE_RECORD_SCHEMA, TrackerSourceRecord, TrackerSourceRecordScan, TrackerSourceRecordState,
+};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
 pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};

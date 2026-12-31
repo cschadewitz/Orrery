@@ -167,7 +167,9 @@ fn pinned(secrets: &SecretsConfig, host: &dyn Fn(&str) -> Option<HostSpec>, id: 
     let purpose = match secret_purpose(def) {
         Some(SecretPurpose::FeedbackSource) => FeedbackSecretPurpose::Source,
         Some(SecretPurpose::FeedbackPublisher) => FeedbackSecretPurpose::Publisher,
-        Some(SecretPurpose::ReviewJudge) | None => return refuse(FeedbackSecretRefusal::WrongPurpose),
+        Some(SecretPurpose::ReviewJudge | SecretPurpose::TrackerSource) | None => {
+            return refuse(FeedbackSecretRefusal::WrongPurpose);
+        }
     };
     // Config validation refuses a pin not written canonically; refuse it here too.
     if canonical_api_destination(destination).as_deref() != Some(destination) {

@@ -246,7 +246,7 @@ rust = ["rust/crates/orrery-model/src/run.rs"]
 [[source]]
 ts = "packages/core/src/model/trackers.ts"
 state = "not-needed"
-blob = "4f04ac0f1ced1a22f27121b0845b20d0bedecd62"
+blob = "92a537db3e4db9180d7bda8e2fbd49a5a8a5ea53"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
@@ -354,13 +354,13 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 [[source]]
 ts = "packages/core/src/trackers/import.ts"
 state = "not-needed"
-blob = "f70c24647221c197446d3c50a40737e78051ee7f"
+blob = "1aebdc9e1306000a3468a7a2bfdb47f36ef4de36"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/trackers/index.ts"
 state = "not-needed"
-blob = "353e5624e34a8ecadfddea7da1131cdf073171cf"
+blob = "5b806229b3710991c49b8d5e3e94e1e2168f1637"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
@@ -368,6 +368,12 @@ ts = "packages/core/src/trackers/ownership.ts"
 state = "not-needed"
 blob = "08fcf5e533b7130d7f95eb8f436211ab23f2ae7a"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/sync.ts"
+state = "not-needed"
+blob = "890d762fcca49a39f01dc9261679f31f81390245"
+note = "Only `orrery trackers` uses it."
 
 [[source]]
 ts = "packages/core/src/trackers/write.ts"
