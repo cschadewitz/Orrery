@@ -64,7 +64,7 @@ export {
   type DataTableRow,
 } from "./data-table.js";
 export { focusAfterLeaving } from "./focus-after-leaving.js";
-export { NBSP, counted, countedOf, unit } from "./count.js";
+export { NBSP, bytesInWords, counted, countedOf, unit } from "./count.js";
 export { elideTrail, sameElision, type Elision, type TrailMeasurement } from "./crumb-elision.js";
 export { formatAbsolute, formatDuration, formatRelative } from "./format-time.js";
 export { KeyValueList, type KeyValueListProps } from "./key-value-list.js";
@@ -120,6 +120,7 @@ export { StatusDot, type StatusDotProps } from "./status-dot.js";
 export { Text, textClass, type TextProps } from "./text.js";
 export { useTick } from "./ticker.js";
 export { Duration, Time, type DurationProps, type TimeProps } from "./time.js";
+export { useKeepFocus, type KeepFocusProps } from "./use-keep-focus.js";
 export { valueText, type ValueText } from "./value-text.js";
 export { ViewFrame, type ViewFrameProps } from "./view-frame.js";
 export {

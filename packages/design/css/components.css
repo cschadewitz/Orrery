@@ -1950,6 +1950,43 @@
   font-family: var(--font-mono);
   max-width: var(--measure-prose);
 }
+/* A version that is a file (#2538): the preview, or two of them, where the body would be. It
+   scrolls as the body does, so the header stays put over a short window. */
+.orrery-artifact__files {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: auto;
+}
+.orrery-artifact__files > * {
+  flex: none;
+}
+/* The switch between an SVG's picture and its text, over either of them. */
+.orrery-artifact__as {
+  display: flex;
+  padding: var(--space-3) var(--space-3) 0;
+}
+/* The one size control of two pictures, where each would have its own. */
+.orrery-artifact__size {
+  align-self: flex-end;
+}
+/* Always two columns, and equal: a comparison stacked is not side by side. */
+.orrery-artifact__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.orrery-artifact__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+}
 .orrery-diff__line {
   display: block;
   padding: 0 var(--space-2);
@@ -1960,6 +1997,109 @@
 }
 .orrery-diff__line--del {
   background: var(--diff-remove-bg);
+}
+
+/* ---------- a file of a run: picture, recording, video or card (#2538) ---------- */
+
+.orrery-file {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-base);
+}
+/* The name over the type and size, in every width a file is shown at: beside another one there
+   is no room for both on a line, and a card is this and nothing else. */
+.orrery-file__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.orrery-file__what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+/* type: mono-id */
+.orrery-file__name {
+  max-width: 100%;
+  font-family: var(--font-mono);
+  color: var(--ink-primary);
+}
+/* type: caption. The type is what gives way: it can be as long as its producer made it. */
+.orrery-file__facts {
+  display: flex;
+  max-width: 100%;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+/* The frame's height never depends on what is in it. The one track is the frame, so a picture's
+   `max-*: 100%` is measured against it; `safe` keeps the start of a larger one reachable. */
+.orrery-file__frame {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: safe center;
+  height: var(--file-frame-height);
+  overflow: hidden;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+  background: var(--surface-sunken);
+}
+.orrery-file__frame[data-size="actual"] {
+  overflow: auto;
+}
+/* The frame clips, so its ring is inside it. */
+.orrery-file__frame:focus-visible {
+  outline-offset: calc(-1 * var(--stroke-focus));
+}
+/* Never larger than it is: a small picture blown up says less, not more. */
+.orrery-file__picture {
+  grid-area: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
+  background: var(--picture-ground);
+}
+.orrery-file__frame[data-size="actual"] > .orrery-file__picture {
+  max-width: none;
+  max-height: none;
+}
+/* Not half a picture under "Loading the file": it is shown when it is whole. */
+.orrery-file__picture[data-loading] {
+  visibility: hidden;
+}
+.orrery-file__video {
+  width: 100%;
+  height: 100%;
+}
+/* A recording has nothing to look at but its controls. */
+.orrery-file[data-kind="audio"] > .orrery-file__frame {
+  height: auto;
+  min-height: calc(3 * var(--control-md));
+  padding: var(--space-2);
+}
+.orrery-file__audio {
+  width: 100%;
+}
+.orrery-file[data-kind="other"] > .orrery-file__frame {
+  height: auto;
+}
+.orrery-file__says {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  text-align: center;
+  color: var(--ink-secondary);
+}
+.orrery-file__says > p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- shell ---------- */

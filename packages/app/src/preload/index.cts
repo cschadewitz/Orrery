@@ -46,6 +46,7 @@ import type {
   OrreryBridge,
   WorkspaceSnapshot,
 } from "../bridge.js";
+import type { FilesBridge } from "../files-bridge.js";
 import type { UpdateSnapshot } from "../update-contract.js";
 import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } from "../server-update.js";
 import type { MacUpdateView } from "../mac-update-contract.js";
@@ -76,6 +77,8 @@ const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
 const tailnetPresence = ipcRenderer.sendSync("orrery:fleet.tailnetPresenceEnabled") === true;
 /** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
 const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
+/** Files of runs (#2537): the incubating `remote-files` flag, as main reads it. */
+const remoteFiles = ipcRenderer.sendSync("orrery:files.enabled") === true;
 
 /** `expected`: the connection a sheet was opened on; main refuses the call on any other (`expected-connection.ts`). */
 const call = <T,>(channel: string, params?: unknown, expected?: string): Promise<BridgeResult<T>> =>
@@ -575,6 +578,14 @@ const bridge: OrreryBridge = {
     list: (params = {}) => call("orrery:artifacts.list", params),
     get: (params) => call("orrery:artifacts.get", params),
   },
+  ...(remoteFiles
+    ? {
+        files: {
+          open: (params) => call("orrery:files.open", params),
+          release: (params) => call("orrery:files.release", params),
+        } satisfies FilesBridge,
+      }
+    : {}),
   workflows: {
     list: (params = {}, expected) => call("orrery:workflows.list", params, expected),
     get: (params) => call("orrery:workflows.get", params),
