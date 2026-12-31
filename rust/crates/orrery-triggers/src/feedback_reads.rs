@@ -1,12 +1,20 @@
 //! The trigger reads `orrery serve` answers with the flag on (#1852, #2152; experimental flag
 //! `feedback-triggers`): `triggers.list` and `triggers.get` over the stores the pipeline writes
-//! (`feedback_files`), instead of only a test's fake source.
+//! (`feedback_files`), and `intake.list` and `intake.get` over the intake journal and its protected
+//! payloads (#454).
 //!
 //! Reader paths never write. Every method here reads a file whole and parses it (the binding store,
 //! the lane, batch and intent documents, the effect outbox's and the intake journal's logs); none
 //! takes a lock, repairs a torn tail, creates a directory or moves a cursor. The poller's health is
 //! the poller's own in-memory record, and changes are what this process's pipeline reports after a
 //! cycle, ids only. A source health is `unknown` until this process has polled it.
+//!
+//! The intake reads show a binding and its observation as they stood at one moment (`current`),
+//! though they are in two files: the binding is read before and after the journal, and the answer
+//! is given only when both reads found the same generation. A generation is the digest of the whole
+//! stored binding, its revision and its credential's id included, so it changes with every write and
+//! a binding enrolled again under the same id never repeats one: equal at both ends means unchanged
+//! between them, when the journal was read.
 //!
 //! Experimental, not a certified guard: each read lists its store whole (none is paged on disk), so
 //! a read costs what the stores hold.
@@ -18,20 +26,23 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{Listeners, Result, Subscription};
+use orrery_base::{ErrorCode, Listeners, OrreryError, Result, Subscription, json};
 use orrery_model::{
-    FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, FeedbackEffectIntent, FeedbackEffectOutcome,
+    FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, FeedbackEffectIntent, FeedbackEffectOutcome, FeedbackEvent,
     FeedbackEventState, FeedbackLane, FeedbackLaneKey,
 };
 use orrery_protocol::generated::triggers::TriggerEventCountsView;
 use orrery_store::generated::feedback_lane_store::{StoredFeedbackBatch, StoredFeedbackIntent};
+use orrery_store::generated::intake_payloads::FeedbackPayload;
 use orrery_store::{
-    DocumentStore as _, EffectOutbox, FeedbackLaneStore, FileFeedbackBindingStore, IntakeJournal, IntakeQuery,
-    JsonFileDocumentStore, feedback_outbox_id,
+    DocumentStore as _, EffectOutbox, FeedbackLaneStore, FileFeedbackBindingStore, IntakeJournal, IntakePayloadStore,
+    IntakeQuery, JsonFileDocumentStore, document_version, feedback_content_digest, feedback_outbox_id,
 };
 
 use crate::feedback_files::{feedback_batches, feedback_intents, feedback_lane_store, feedback_outbox_inbox};
 use crate::github::{IntakeHealth, IntakeHealthState};
+use crate::intake_model::{IntakeBinding, IntakePayload, IntakeReadSource, IntakeSnapshot};
+use crate::triggers_control::TriggerHeldRun;
 use crate::triggers_model::{
     RunTriggerView, TriggerChange, TriggerChangeListener, TriggerEffectRecord, TriggerSourceHealth, TriggerSourceState,
     TriggersReadSource,
@@ -48,6 +59,8 @@ pub struct FeedbackReadsWiring {
     pub bindings: Rc<FileFeedbackBindingStore>,
     /// Only `events` is called.
     pub journal: Rc<dyn IntakeJournal>,
+    /// The protected payloads behind the journal; only `get` is called.
+    pub payloads: Rc<dyn IntakePayloadStore>,
 }
 
 /// Every source's health now, as the poller records it.
@@ -69,6 +82,7 @@ impl FeedbackReads {
             workspace_id: wiring.workspace_id,
             bindings: wiring.bindings,
             journal: wiring.journal,
+            payloads: wiring.payloads,
             listeners: Listeners::new(),
             health: RefCell::default(),
         }))
@@ -76,6 +90,42 @@ impl FeedbackReads {
 
     pub fn source(&self) -> Rc<dyn TriggersReadSource> {
         self.0.clone()
+    }
+
+    pub fn workspace_id(&self) -> &str {
+        &self.0.workspace_id
+    }
+
+    /// What `intake.list` and `intake.get` read.
+    pub fn intake(&self) -> Rc<dyn IntakeReadSource> {
+        self.0.clone()
+    }
+
+    /// The runs the binding's lanes hold now, for a pause that also cancels: each lane's active batch
+    /// whose dispatch intent recorded its admitted run. A run that has ended may still be among them.
+    pub async fn held_runs(&self, binding: &FeedbackBinding) -> Result<Vec<TriggerHeldRun>> {
+        let stores = &self.0;
+        let mut held = Vec::new();
+        for lane in stores.lanes(binding).await? {
+            let Some(batch_id) = lane.active_batch_id else { continue };
+            let batch = stores.lanes.get_batch(&batch_id).await?;
+            let intent = stores.lanes.get_intent(&batch_id).await?;
+            let run_id = intent
+                .and_then(|intent| intent.receipt)
+                .and_then(|receipt| receipt.run_id);
+            let (Some(batch), Some(run_id)) = (batch, run_id) else {
+                continue;
+            };
+            if batch.binding_id == binding.binding_id {
+                held.push(TriggerHeldRun {
+                    run_id,
+                    binding_id: batch.binding_id,
+                    batch_id: batch.batch_id,
+                    binding_revision: batch.binding_revision,
+                });
+            }
+        }
+        Ok(held)
     }
 
     /// The poller whose health the reads show; until then every source is `unknown`.
@@ -108,17 +158,108 @@ pub fn trigger_source_health(health: IntakeHealth) -> TriggerSourceHealth {
     }
 }
 
+/// How often `current` reads again when the binding was written while it read.
+const SNAPSHOT_ATTEMPTS: usize = 5;
+
+/// The binding as the intake reads hold it; see the module comment for its generation.
+fn intake_binding(binding: &FeedbackBinding) -> IntakeBinding {
+    IntakeBinding {
+        repository_id: binding.repository_id,
+        generation: document_version(binding),
+    }
+}
+
 /// The stores of one workspace, read as they are at each call.
 struct StoredTriggers {
     workspace_id: String,
     bindings: Rc<FileFeedbackBindingStore>,
     journal: Rc<dyn IntakeJournal>,
+    payloads: Rc<dyn IntakePayloadStore>,
     lanes: FeedbackLaneStore,
     batches: JsonFileDocumentStore<StoredFeedbackBatch>,
     intents: JsonFileDocumentStore<StoredFeedbackIntent>,
     outbox: EffectOutbox<FeedbackEffectIntent, FeedbackEffectOutcome>,
     listeners: Listeners<TriggerChange>,
     health: RefCell<Option<ReadIntakeHealth>>,
+}
+
+impl StoredTriggers {
+    /// The binding, by id, when it is this workspace's.
+    async fn ours(&self, binding_id: &str) -> Result<Option<FeedbackBinding>> {
+        let binding = self.bindings.get(binding_id).await?;
+        Ok(binding.filter(|binding| binding.workspace_id == self.workspace_id))
+    }
+
+    /// Every observation under the binding, in the journal's order.
+    async fn observations(&self, binding: &FeedbackBinding) -> Result<impl Iterator<Item = FeedbackEvent>> {
+        let query = IntakeQuery::default();
+        let entries = self.journal.events(binding.repository_id, query).await?;
+        let events = entries.into_iter().map(|entry| entry.event);
+        Ok(events.filter(|event| event.source.binding_id == binding.binding_id))
+    }
+}
+
+#[async_trait(?Send)]
+impl IntakeReadSource for StoredTriggers {
+    async fn binding(&self, binding_id: &str) -> Result<Option<IntakeBinding>> {
+        Ok(self.ours(binding_id).await?.as_ref().map(intake_binding))
+    }
+
+    async fn events(&self, binding_id: &str, after: Option<i64>, limit: usize) -> Result<Vec<FeedbackEvent>> {
+        let Some(binding) = self.ours(binding_id).await? else {
+            return Ok(vec![]);
+        };
+        let observations = self.observations(&binding).await?;
+        let later = observations.filter(|event| after.is_none_or(|after| event.observation_seq > after));
+        Ok(later.take(limit).collect())
+    }
+
+    async fn current(&self, binding_id: &str, event_id: &str) -> Result<IntakeSnapshot> {
+        let mut before = self.ours(binding_id).await?;
+        for _ in 0..SNAPSHOT_ATTEMPTS {
+            let Some(binding) = before else {
+                return Ok(IntakeSnapshot {
+                    binding: None,
+                    event: None,
+                });
+            };
+            let event = self
+                .observations(&binding)
+                .await?
+                .find(|event| event.event_id == event_id);
+            let after = self.ours(binding_id).await?;
+            let held = intake_binding(&binding);
+            if after.as_ref().map(intake_binding).as_ref() == Some(&held) {
+                return Ok(IntakeSnapshot {
+                    binding: Some(held),
+                    event,
+                });
+            }
+            before = after;
+        }
+        let message = format!("{binding_id} kept changing while it was read; read it again");
+        let details = json!({ "bindingId": binding_id, "eventId": event_id });
+        Err(OrreryError::new(ErrorCode::RevisionStale, message).with_details(details))
+    }
+
+    async fn payload(&self, event: &FeedbackEvent) -> Result<Option<IntakePayload>> {
+        // The store refuses a payload that is not this event's own, or not of its digest.
+        let Some(payload) = self.payloads.get(event).await? else {
+            return Ok(None);
+        };
+        let content_digest = feedback_content_digest(&payload);
+        let (body, path, line) = match payload {
+            FeedbackPayload::ReviewComment(comment) => (comment.body, Some(comment.path), comment.line),
+            FeedbackPayload::Review(review) => (review.body, None, None),
+            FeedbackPayload::IssueComment(comment) => (comment.body, None, None),
+        };
+        Ok(Some(IntakePayload {
+            content_digest,
+            body,
+            path,
+            line,
+        }))
+    }
 }
 
 #[async_trait(?Send)]
@@ -130,8 +271,7 @@ impl TriggersReadSource for StoredTriggers {
     }
 
     async fn binding(&self, binding_id: &str) -> Result<Option<FeedbackBinding>> {
-        let binding = self.bindings.get(binding_id).await?;
-        Ok(binding.filter(|binding| binding.workspace_id == self.workspace_id))
+        self.ours(binding_id).await
     }
 
     async fn lanes(&self, binding: &FeedbackBinding) -> Result<Vec<FeedbackLane>> {
@@ -186,19 +326,12 @@ impl TriggersReadSource for StoredTriggers {
             superseded: 0,
             tombstoned: 0,
         };
-        let Some(binding) = self.binding(binding_id).await? else {
+        let Some(binding) = self.ours(binding_id).await? else {
             return Ok(counts);
         };
         // The latest observation of each event decides its state.
-        let entries = self
-            .journal
-            .events(binding.repository_id, IntakeQuery::default())
-            .await?;
         let mut latest = HashMap::new();
-        for event in entries.into_iter().map(|entry| entry.event) {
-            if event.source.binding_id != binding_id {
-                continue;
-            }
+        for event in self.observations(&binding).await? {
             let seen = latest
                 .entry(event.event_id)
                 .or_insert((event.observation_seq, event.state));

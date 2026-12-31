@@ -496,9 +496,9 @@ pub struct TriggersSetEnabledResult {
     pub state: FeedbackBindingState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The runs a cancel asked to stop, by id; empty without `cancel`.
+    /// The runs a cancel stopped, by id; empty without `cancel`.
     pub cancelled: Vec<String>,
-    /// Runs a cancel could not stop, with why (they are still running).
+    /// Runs a cancel is not known to have stopped, with why: refused, already ended, or still stopping.
     pub not_cancelled: Vec<TriggersSetEnabledResultNotCancelled>,
 }
 
@@ -625,7 +625,7 @@ pub struct TriggerDetailViewBaseline {
     pub completed_at: String,
 }
 
-/// Runs a cancel could not stop, with why (they are still running).
+/// Runs a cancel is not known to have stopped, with why: refused, already ended, or still stopping.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TriggersSetEnabledResultNotCancelled {

@@ -26,13 +26,11 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl, PeerRunStatus};
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
 use orrery_triggers::feedback_profile::FeedbackProfileConfigReader;
-use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
 use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
@@ -301,11 +299,9 @@ async fn serve_app(
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
-    let feedback = TriggerSources {
-        reads: trigger_reads.as_ref().map(FeedbackReads::source),
-        ..TriggerSources::default()
-    };
-    feedback.mount(&auth, &mut sources);
+    if let (Some(auth_dir), Some(reads)) = (&auth_dir, &trigger_reads) {
+        triggers::sources(app, loaded, auth_dir, reads).mount(&auth, &mut sources);
+    }
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port: port(flags.text("port"))?,

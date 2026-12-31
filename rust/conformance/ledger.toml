@@ -467,6 +467,13 @@ rust = "passing"
 rust_passed = 1
 
 [[suite]]
+file = "packages/cli/test/feedback-serve-454.test.ts"
+how = "process"
+node = 2
+rust = "passing"
+rust_passed = 2
+
+[[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4

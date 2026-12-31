@@ -841,6 +841,12 @@ blob = "7ec48be70dfe61016bb06fed4f67736f1ab1ceab"
 rust = ["rust/crates/orrery-daemon/tests/feedback/acceptance.rs"]
 
 [[test]]
+ts = "packages/cli/test/feedback-control-454.test.ts"
+state = "ported"
+blob = "7214f5819f3e72f9150225e66b2273ccc68e9e19"
+rust = ["rust/crates/orrery-daemon/tests/feedback/control.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
+
+[[test]]
 ts = "packages/cli/test/feedback-failure-matrix-1852.test.ts"
 state = "ported"
 blob = "967126d635f398aea924c28a6e2b27632003b550"
@@ -867,7 +873,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/child.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-fixture.ts"
 state = "ported"
-blob = "687fada4510fa575607d006920579d319415f659"
+blob = "183ea88bee2fbca7373e002846645e4d893e1e95"
 rust = ["rust/crates/orrery-daemon/tests/feedback/world.rs", "rust/crates/orrery-daemon/tests/feedback/daemon.rs", "rust/crates/orrery-daemon/tests/feedback/session.rs"]
 
 [[test]]
@@ -886,7 +892,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_pipeline/tests/publisher_token
 [[test]]
 ts = "packages/cli/test/feedback-reads-2152.test.ts"
 state = "ported"
-blob = "11d31d65f4e2ffdf7ab21ffe864c4e662fe14f96"
+blob = "0d4ee3b7f257ac231069c22c0285378770d2381c"
 rust = ["rust/crates/orrery-daemon/tests/feedback/reads.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
 
 [[test]]
@@ -894,6 +900,12 @@ ts = "packages/cli/test/feedback-sealed-verify-1852.test.ts"
 state = "ported"
 blob = "b6a1bee6cb2371e3a8a3a870e8228470277a6e59"
 rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify/tests.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/tests/start.rs"]
+
+[[test]]
+ts = "packages/cli/test/feedback-serve-454.test.ts"
+state = "covered"
+blob = "7f44e53a996a77cdda04815b30b8eb7491544452"
+note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
 ts = "packages/cli/test/feedback-triggers-experimental-warning-1852.test.ts"

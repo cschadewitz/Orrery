@@ -3,13 +3,14 @@
 //! context to the event its interpreter writes) or parked (appended under the lease). From
 //! packages/engine/test/cancel-guard-474.test.ts.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, json, system_clock};
 use orrery_contracts::agents::{AgentRegistry, AgentRegistryConfig, AgentSession, OpenSessionOptions};
 use orrery_model::config::parse_orrery_config;
 use orrery_model::{OrreryEventPayload, RunCancelled, RunStatus};
+use orrery_run::human_input::PausingHumanInput;
 use orrery_run::orchestrator::{CancelGuard, Orchestrator as _};
 use orrery_testkit::{FakeSession, local};
 use pretty_assertions::assert_eq;
@@ -27,6 +28,28 @@ nodes:
   work: { type: agent, agent: { role: coder }, prompt: "go" }
   e: { type: end }
 edges: [{ from: s, to: work }, { from: work, to: e }]
+"#;
+
+const ASKING: &str = r#"
+id: asking
+name: Asking
+start: s
+nodes:
+  s: { type: start }
+  gate: { type: decision, source: { kind: human, question: "Which?" }, options: [a, b] }
+  e: { type: end }
+edges: [{ from: s, to: gate }, { from: gate, to: e }]
+"#;
+
+const PARENT: &str = r#"
+id: parent
+name: Parent
+start: s
+nodes:
+  s: { type: start }
+  child: { type: subworkflow, workflow: asking }
+  e: { type: end }
+edges: [{ from: s, to: child }, { from: child, to: e }]
 "#;
 
 struct App {
@@ -61,8 +84,9 @@ impl App {
             ..AgentRegistryConfig::default()
         };
         let agents = AgentRegistry::from_config(config, system_clock(), None, |host| Rc::new(Machine(host)));
-        let engine = Engine::with([workflow(WORKFLOW)], |options| {
+        let engine = Engine::with([WORKFLOW, ASKING, PARENT].map(workflow), |options| {
             options.agents = Rc::new(agents.unwrap());
+            options.human_input = Some(Rc::new(PausingHumanInput));
             options.session_factory = Rc::new(Opening(open));
         });
         App { engine, running }
@@ -135,5 +159,37 @@ fn refuses_a_live_runs_cancel_whose_check_fails_with_no_abort() {
         app.cancel(&run_id, "operator", None).await.unwrap();
         assert_eq!(in_time(done).await.unwrap().run.status, RunStatus::Cancelled);
         assert_eq!(app.cancelled(&run_id).await[0].command_id, None);
+    });
+}
+
+#[test]
+fn checks_before_each_run_of_a_parked_tree_children_first_and_a_refusal_cancels_none_of_them() {
+    local(async {
+        let app = App::new();
+        let orchestrator = &app.engine.orchestrator;
+        let parent = app.engine.start_and_run("parent", json!({})).await;
+        assert_eq!(parent.run.status, RunStatus::Paused);
+        let children: Vec<_> = parent.steps.values().flat_map(|step| &step.child_run_ids).collect();
+        let (parent, child) = (&parent.run.id, children[0]);
+        let revoked = guard("op_revoked", || Err(OrreryError::new(ErrorCode::RunState, "revoked")));
+        let refused = app.cancel(parent, "operator", revoked).await.unwrap_err();
+        assert_eq!(refused.message(), "revoked");
+        for run_id in [parent, child] {
+            assert_eq!(app.cancelled(run_id).await, []);
+            let state = orchestrator.get_state(run_id).await.unwrap();
+            assert_eq!(state.run.status, RunStatus::Paused);
+        }
+
+        let checks = Rc::new(Cell::new(0));
+        let counted = checks.clone();
+        let counting = guard("op_tree", move || {
+            counted.set(counted.get() + 1);
+            Ok(())
+        });
+        app.cancel(parent, "operator", counting).await.unwrap();
+        assert_eq!(checks.get(), 2);
+        assert_eq!(app.cancelled(parent).await[0].command_id.as_deref(), Some("op_tree"));
+        // The marker is the named run's alone.
+        assert_eq!(app.cancelled(child).await[0].command_id, None);
     });
 }
