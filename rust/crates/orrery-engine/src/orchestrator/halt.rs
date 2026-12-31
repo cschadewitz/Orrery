@@ -120,6 +120,10 @@ impl Orchestrator {
         };
         let authority = live.execution_signal(&rc.id);
         if authority.aborted() {
+            // A decision made just before may still wait to be written, and a run that is stopped writes nothing
+            // more: the agent would have been allowed something that the run's log does not say. Only here,
+            // because questions that are asked at once are recorded in their order.
+            rc.settle_detached().await;
             return Err(self.interrupt_tree(rc));
         }
         let lost = {

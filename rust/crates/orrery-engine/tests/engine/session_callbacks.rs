@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use futures_util::future::try_join_all;
+use futures_util::future::{try_join, try_join_all};
 use indexmap::IndexMap;
 use orrery_base::{Clock, ErrorCode, Json, Promise, Resolver, Result, Work, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
@@ -19,7 +19,7 @@ use orrery_core::features::only_features;
 use orrery_engine::orchestrator::OrchestratorOptions;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::elicitation::encode_elicitation_answer;
-use orrery_model::{OrreryEventType, RunState, RunStatus, StepStatus};
+use orrery_model::{OrreryEventPayload, OrreryEventType, RunState, RunStatus, StepStatus};
 use orrery_run::human_input::{
     HumanAnswer, HumanInputKind, HumanInputPort, HumanInputQuery, auto_human_input, human_input_cancelled,
 };
@@ -478,6 +478,19 @@ fn records_which_rule_decided_without_what_the_public_log_must_not_hold() {
 struct SlowLeases {
     inner: Rc<dyn LeaseStore>,
     slow: Rc<Cell<bool>>,
+    /// If given, one write waits for the other, in the order in which they came, as with files.
+    queue: Option<tokio::sync::Mutex<()>>,
+}
+
+impl SlowLeases {
+    /// Writes that come one after another, each of them slow.
+    fn queued(inner: Rc<dyn LeaseStore>) -> Rc<Self> {
+        Rc::new(SlowLeases {
+            inner,
+            slow: Rc::new(Cell::new(true)),
+            queue: Some(tokio::sync::Mutex::default()),
+        })
+    }
 }
 
 #[async_trait(?Send)]
@@ -486,6 +499,10 @@ impl LeaseStore for SlowLeases {
         self.inner.clock()
     }
     async fn with_ownership(&self, lease: &Lease, write: Work<'_>) -> Result<()> {
+        let _turn = match &self.queue {
+            Some(queue) => Some(queue.lock().await),
+            None => None,
+        };
         if self.slow.get() {
             for _ in 0..500 {
                 tokio::task::yield_now().await;
@@ -539,7 +556,11 @@ fn keeps_the_record_of_a_decision_whose_write_is_still_waiting_when_the_turn_end
         });
         let engine = make(ONE_STEP, &sessions, "per-step", |options| {
             let inner = options.stores.leases.clone();
-            options.stores.leases = Rc::new(SlowLeases { inner, slow });
+            options.stores.leases = Rc::new(SlowLeases {
+                inner,
+                slow,
+                queue: None,
+            });
         });
         let state = engine.start_and_run("perm", json!({})).await;
         assert_completed(&state);
@@ -672,6 +693,105 @@ fn a_live_ask_names_the_turn_that_holds_it_and_ends_with_the_turn() {
         assert_eq!(asked.await["liveDecision"], identity);
         turn.abort("the turn ended");
         assert_completed(&done.await.unwrap());
+    });
+}
+
+/// A decision that needed nobody, told from the session's callback.
+fn allowed(options: &OpenSessionOptions, title: &str) {
+    options.on_permission.clone().unwrap()(PermissionInfo {
+        title: title.to_owned(),
+        decision: "allow".to_owned(),
+        ..PermissionInfo::default()
+    });
+}
+
+/// An agent may bring several calls at once. What was decided about them and what a person is asked about them
+/// is in the log in the order of the calls, however slow the writes are.
+#[test]
+fn records_the_questions_of_calls_made_at_once_in_the_order_of_the_calls() {
+    local(async {
+        let turn = Rc::new(orrery_base::AbortController::new());
+        let held = turn.clone();
+        let sessions = turning(move |options| {
+            let signal = held.signal();
+            async move {
+                let ask = options.ask_permission.clone().unwrap();
+                allowed(&options, "tool-1");
+                let second = ask(permission_request("tool-2"), Some(invocation(signal.clone())), None);
+                let others = async {
+                    allowed(&options, "tool-3");
+                    ask(permission_request("tool-4"), Some(invocation(signal)), None).await
+                };
+                assert_eq!(try_join(second, others).await?, (None, None));
+                Ok(())
+            }
+        });
+        let daemon = Rc::new(Daemon {
+            port: Rc::new(LiveHumanInput::new("daemon-1").unwrap()),
+            authority: orrery_base::AbortController::new(),
+        });
+        let live = daemon.clone();
+        let engine = Rc::new(make(ONE_STEP, &sessions, "per-step", |options| {
+            options.live_input = Some(live);
+            options.stores.leases = SlowLeases::queued(options.stores.leases.clone());
+        }));
+        let run_id = engine.open("perm").await;
+        let (orchestrator, driven) = (engine.orchestrator.clone(), run_id.clone());
+        let done = Promise::spawn(async move { orchestrator.run(&driven).await });
+        while daemon.port.pending_count() < 2
+            || payloads(&engine, &run_id, OrreryEventType::StepWaiting).await.len() < 3
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        turn.abort("the turn ended");
+        assert_completed(&done.await.unwrap());
+        let events = engine.orchestrator.stores().events.read(&run_id).await.unwrap();
+        let calls = events.iter().filter_map(|event| match &event.payload {
+            OrreryEventPayload::AgentPermission(decided) => Some(decided.title.clone()),
+            OrreryEventPayload::HumanRequested(asked) => {
+                Some(asked.context["toolCall"]["toolCallId"].as_str().unwrap().to_owned())
+            }
+            _ => None,
+        });
+        assert_eq!(calls.collect::<Vec<_>>(), ["tool-1", "tool-2", "tool-3", "tool-4"]);
+    });
+}
+
+/// The next question finds that the run may not go on and stops it, and a stopped run writes nothing more. What
+/// was decided before is still being written then.
+#[test]
+fn keeps_the_record_of_a_decision_when_the_next_question_finds_the_authority_ended() {
+    local(async {
+        let daemon = Rc::new(Daemon {
+            port: Rc::new(LiveHumanInput::new("daemon-1").unwrap()),
+            authority: orrery_base::AbortController::new(),
+        });
+        let held = daemon.clone();
+        let sessions = turning(move |options| {
+            let held = held.clone();
+            async move {
+                allowed(&options, "tool-1");
+                held.authority.abort("revoked");
+                let ask = options.ask_permission.unwrap();
+                let live = invocation(orrery_base::AbortSignal::never());
+                let refused = ask(permission_request("tool-2"), Some(live), None).await.unwrap_err();
+                assert_eq!(refused.details().unwrap()["executionResumeRequired"], true);
+                Err(refused)
+            }
+        });
+        let engine = make(ONE_STEP, &sessions, "per-step", |options| {
+            options.live_input = Some(daemon);
+            options.stores.leases = SlowLeases::queued(options.stores.leases.clone());
+        });
+        let run_id = engine.open("perm").await;
+        let stopped = engine.orchestrator.run(&run_id).await.unwrap_err();
+        assert_eq!(stopped.details().unwrap()["executionResumeRequired"], true);
+        let decided = payloads(&engine, &run_id, OrreryEventType::AgentPermission).await;
+        assert_eq!(each(&decided, "title"), ["tool-1"]);
+        assert_eq!(
+            payloads(&engine, &run_id, OrreryEventType::HumanRequested).await,
+            [] as [Json; 0]
+        );
     });
 }
 

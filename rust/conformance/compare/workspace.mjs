@@ -266,6 +266,7 @@ function backToTheTurn(before, event) {
  * these. A run that is cancelled with its agent's question open notes that the step went back to the agent's turn,
  * and one that lost it ends without. A run that stops where it stands, such as one whose starter may no longer have
  * it run, writes nothing from then on. A decision made just before may come too late: the daemon's own log says so.
+ * For that last one the Rust daemon does wait (rust/DIFFERENCES.md).
  */
 export function notesLost({ files, transcript }) {
   const lost = (events) => {
@@ -275,10 +276,15 @@ export function notesLost({ files, transcript }) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
+  const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
+  return logs.length + notedLate({ transcript });
+}
+
+/** How many of them are decisions, by the daemon's own log. */
+export function notedLate({ transcript }) {
   const late = ({ line, fields }) =>
     line?.endsWith("WARN  permission audit append failed") && fields?.error?.code === "RUN_STATE";
-  const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
-  return logs.length + transcript.flatMap(({ value }) => value?.stderr ?? []).filter(late).length;
+  return transcript.flatMap(({ value }) => value?.stderr ?? []).filter(late).length;
 }
 
 /**

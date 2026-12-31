@@ -24,7 +24,7 @@ import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { contents, demoStore, notesLost } from "./compare/workspace.mjs";
+import { contents, demoStore, notedLate, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)
@@ -266,8 +266,10 @@ async function compared(name) {
   };
   let { differences, reordered } = judged();
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
-  // always loses it still differs then.
-  for (let tries = 0; differences.length > 0 && tries < 2; tries++) {
+  // always loses it still differs then. The Rust daemon notes a decision before the next question can stop the run, so
+  // one that it notes too late is a fault. The TypeScript one loses it in up to half of its plays on a slow disk.
+  for (let tries = 0; differences.length > 0 && tries < 6; tries++) {
+    if (other !== "node" && notedLate(right) > 0) break;
     const [ours, theirs] = [right, left].map(notesLost);
     if (ours === theirs) break;
     const which = ours < theirs ? "the first daemon" : "the second";
