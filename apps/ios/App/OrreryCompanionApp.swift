@@ -14,7 +14,7 @@
 // alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
 //
 // Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may cancel
-// (gate answers stay on the desktop), one that is view only, or one paired without a confirmation
+// (gate answers stay on the desktop, except a phone gate's), one that is view only, or one paired without a confirmation
 // key. With `-orrery-phone-gate` as well, Attention leads with a phone gate (protocol 2.172,
 // `phone-gates.json`) that the fixture phone may answer Continue or Stop the run. The fixture flow
 // signs nothing and sends nothing.

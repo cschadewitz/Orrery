@@ -1245,8 +1245,8 @@ export class DaemonClient {
 
   /**
    * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
-   * it cancel runs, each confirmed on the iPhone with Face ID or passcode (gate answers stay on
-   * the desktop). The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * it cancel runs and answer continue-or-stop gates, each confirmed on the iPhone with Face ID or
+   * passcode (other gates stay on the desktop). The daemon keeps the artifact-body grant it holds, in the same transaction. Called
    * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
    * its place.
    */

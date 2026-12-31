@@ -1,8 +1,8 @@
 // Mobile commands from the phone's side (#476; docs/daemon-security.md, "Mobile commands").
 //
-// Gate answers stay on the desktop until a phone-safe gate format exists: the daemon refuses every
-// one from a phone (`not-available`, no option ids, no nonce), and the app sends no answer
-// preparation.
+// Gate answers stay on the desktop, except a phone gate's (protocol 2.172): the daemon refuses every
+// other one from a phone (`not-available`, no option ids, no nonce), and the app sends no answer
+// preparation for it.
 //
 // The person taps Cancel run. The phone asks the daemon to present exactly that
 // command (`mobile.commandPrepare`), shows what it would do, and only on confirmation signs

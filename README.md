@@ -111,6 +111,7 @@ elsewhere, set `ORRERY_DAEMON_URL`. **File ▸ Open a store…** opens a workspa
 | Settings | `orrery.config.yaml` as a short form (Edit YAML under Advanced), the permission sidecar, and the app's own preferences. |
 | Machines | Every daemon you watch side by side, with pools and host resources. Writes go to the focused one. |
 | Views | Screens an agent designed for you. Only on a daemon with the experimental `agent-ui` feature on. |
+| Memory | The notes Orrery keeps across requests. Only on a daemon with the experimental `project-memory` feature on. |
 
 The command palette (answer, cancel, resume, start a run, waive, decide, reopen, update a
 risk, release a claim) works across them.
@@ -184,7 +185,7 @@ See [PLANNING](docs/PLANNING.md).
 | `packages/design` | The design system as code: tokens, generator, CSS component layer, contrast tests. |
 | `packages/testing` | A scripted ACP agent for tests and the demo. |
 | `packages/maintenance-mcp` | A read-only maintenance contract. Not an active host-management service. |
-| `apps/ios` | The iPhone companion app (incubating). |
+| `apps/ios` | The iPhone companion app and its view-only Apple Watch app (experimental). |
 | `docker/server` | The server image: Dockerfile, compose files and sandbox profiles. |
 | `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml` and `plan-resume.yaml`, plus `memory-consolidate.yaml` for project memory and `address-feedback.yaml` for feedback triggers (both experimental). |
 | `templates/` | Prompt templates per SDLC stage and program step, for memory and feedback, plus the `strict` pack. |
