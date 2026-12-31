@@ -36,7 +36,8 @@ impl Engine {
         // By `v` alone the engine would compare letters as without a flag.
         let flags = if nested { format!("{flags}u") } else { flags.to_owned() };
         Ok(Self {
-            regex: Regex::from_unicode(pattern.into_iter(), &*flags)?,
+            // The engine keeps a copy of what is to come at each `{`, which must not be the whole rest of a list.
+            regex: Regex::from_unicode(pattern.iter().copied(), &*flags)?,
             copies,
             unicode: flags.contains('u'),
         })

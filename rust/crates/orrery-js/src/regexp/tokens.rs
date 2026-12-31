@@ -75,10 +75,16 @@ fn escape(after: &[u32]) -> usize {
     }
 }
 
-/// How long `<name>` is, if that is what comes.
+/// How long `<name>` is, if that is what comes. No name holds a `<`: a pattern that begins many and ends none is
+/// so read once, and not once for each.
 fn named(after: &[u32]) -> Option<usize> {
-    let end = after.iter().position(|element| is(*element, b'>'))?;
-    is(*after.first()?, b'<').then_some(end + 1)
+    let [angle, name @ ..] = after else {
+        return None;
+    };
+    let end = name
+        .iter()
+        .position(|element| is(*element, b'<') || is(*element, b'>'))?;
+    (is(*angle, b'<') && is(name[end], b'>')).then_some(end + 2)
 }
 
 fn class(rest: &[u32], nested: bool) -> usize {

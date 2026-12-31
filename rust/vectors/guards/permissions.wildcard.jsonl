@@ -96,7 +96,7 @@
 {"case":"96","input":{"match":{"path":"./src//a.ts"},"decision":"deny"},"output":false}
 {"case":"97","input":{"match":{},"decision":"ask"},"output":false}
 {"case":"98","input":{"match":{"kind":"read","pathPrefix":"src"},"decision":"deny"},"output":false}
-{"case":"99","input":{"match":{"kind":"fetch","titlePattern":"."},"decision":"allow"},"output":false}
+{"case":"99","input":{"match":{"kind":"fetch","titlePattern":"."},"decision":"allow"},"output":true}
 {"case":"100","input":{"match":{"path":"/w/repository/a.ts","scope":"outside-workspace"},"decision":"allow"},"output":true}
 {"case":"101","input":{"match":{"kind":"read","path":"/w/repo"},"decision":"ask"},"output":false}
 {"case":"102","input":{"match":{"titlePattern":"(","pathPrefix":"/w/repo/src"},"decision":"deny"},"output":false}

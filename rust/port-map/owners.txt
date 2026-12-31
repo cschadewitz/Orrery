@@ -12,6 +12,7 @@ packages/core/src/model/capabilities.ts             CORE
 packages/core/src/model/elicitation.ts             ACP
 packages/core/src/model/tool-execution-guards.ts   ACP
 packages/core/src/model/strict-permission.ts       GUARDS
+packages/core/src/model/wide-permission-rule.ts    GUARDS
 packages/core/src/model/tool-telemetry.ts          HOOKS
 packages/core/src/model/coordinator.ts             COORDINATOR
 packages/core/src/model/feedback-triggers.ts       TRIGGERS

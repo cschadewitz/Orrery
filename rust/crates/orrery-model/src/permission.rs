@@ -12,6 +12,7 @@ use crate::command_words::{
     McpToolClaim, command_catches, mcp_tool_title, neutral_part, parse_command, parse_command_pattern, quote_word,
 };
 use crate::model_agent::{ConfiguredPermissionRule, ConfiguredPermissionRuleDecision};
+use crate::wide_permission_rule::{is_root_path, is_wide_path_prefix, title_pattern_names_something};
 use crate::{
     JudgedMcpTool, JudgedNetwork, JudgedPermissionRule, PermissionDecision, PermissionRule, PermissionRuleMatch,
     PermissionRuleMatchScope, SidecarJudgedPermissionRule, SidecarPermissionRule, SidecarPermissionRuleGrantedFor,
@@ -510,8 +511,9 @@ pub fn same_permission_rule(a: &PermissionRule, b: &PermissionRule) -> bool {
 /// the sidecar on the Config surface narrows a kind by a path, a prefix, the workspace or a
 /// title. Neither writes an `allow` that names no kind (`{}`), or names one and nothing that
 /// narrows it: `{kind: execute}`, `{kind: read, scope: outside-workspace}`, a title pattern that
-/// matches any title, a path or prefix that normalises to nothing — the workspace root, which
-/// `derive_permission_rules` refuses for the same reason. And an `execute` allow is a wildcard
+/// names nothing (`.*`, `.`, `\w`; `title_pattern_names_something`), a path or prefix that is the
+/// workspace root, which `derive_permission_rules` refuses for the same reason, or one that covers a
+/// whole file system or home directory. And an `execute` allow is a wildcard
 /// whatever it names: a path or a scope is only the directory it ran in, and a title or
 /// command words are display text that does not prove what runs (#702 review).
 ///
@@ -531,19 +533,16 @@ pub fn is_wildcard_permission_rule(rule: &PermissionRule) -> bool {
     if m.command.is_some() || m.kind.is_none_or(|kind| kind == ToolKind::Execute) {
         return true;
     }
-    let by_title = m.title_pattern.as_deref().is_some_and(|p| !matches_every_title(p));
-    let by_path = [&m.path, &m.path_prefix]
-        .into_iter()
-        .flatten()
-        .any(|p| !normalize_permission_path(p).is_empty());
-    !by_title && !by_path && m.scope != Some(PermissionRuleMatchScope::Workspace)
+    let by_title = m.title_pattern.as_deref().is_some_and(title_pattern_names_something);
+    !by_title && !permission_match_narrows_by_path(m) && m.scope != Some(PermissionRuleMatchScope::Workspace)
 }
 
-/// A pattern that matches an empty title and a title of one meaningless character matches by
-/// position rather than by content (`""`, `.*`, `^`, `$`), so it matches every title. An
-/// invalid pattern is not a wildcard; whether it should load at all is a separate question.
-fn matches_every_title(pattern: &str) -> bool {
-    RegExp::new(pattern, "").is_ok_and(|pattern| pattern.test("") && pattern.test("\0"))
+/// Whether a match's path or prefix says which files it is about. One that names a whole file
+/// system or home directory does not (`/`, `/h`, `../..`), nor does the workspace root.
+pub fn permission_match_narrows_by_path(m: &PermissionRuleMatch) -> bool {
+    let path = m.path.as_deref().map(normalize_permission_path);
+    let prefix = m.path_prefix.as_deref().map(normalize_permission_path);
+    path.is_some_and(|path| !is_root_path(&path)) || prefix.is_some_and(|prefix| !is_wide_path_prefix(&prefix))
 }
 
 /* ----------------------------- path handling ------------------------------ */

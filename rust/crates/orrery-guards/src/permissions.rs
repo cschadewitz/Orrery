@@ -50,6 +50,7 @@ pub use resolve::*;
 pub use sidecar::*;
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_js::regexp::RegExp;
@@ -57,8 +58,8 @@ use orrery_model::command_words::{
     CommandPart, command_catches, mcp_tool_title, neutral_part, parse_command, parse_command_pattern,
 };
 use orrery_model::permission::{
-    PermissionBasis, PermissionExplanation, PermissionPolicy, permission_path_forms, unverified_execute_allowed,
-    workspace_relative_path,
+    PermissionBasis, PermissionExplanation, PermissionPolicy, PermissionRuleLayer, permission_match_narrows_by_path,
+    permission_path_forms, unverified_execute_allowed, workspace_relative_path,
 };
 use orrery_model::{PermissionDecision, PermissionRuleMatch, PermissionRuleMatchScope};
 use serde_json::Value;
@@ -98,12 +99,7 @@ pub fn explain_permission(
     if protected::protected_location(call, ctx).is_some() {
         return PermissionExplanation::new(PermissionDecision::Deny, PermissionBasis::Protected);
     }
-    let mut found = Rules {
-        policy,
-        call,
-        facts: call_facts(call, ctx),
-    }
-    .decide();
+    let mut found = Rules::new(policy, call, ctx).decide();
     if let (Some(index), Some(origins)) = (found.rule_index, &policy.origins)
         && origins.len() == policy.rules.len()
     {
@@ -122,6 +118,16 @@ enum TitleForm<'a> {
     Other(&'a str),
 }
 
+/// One pass over the rules.
+#[derive(Clone, Copy)]
+struct Pass<'a> {
+    form: TitleForm<'a>,
+    /// It only looks for a deny (#1119 review): see the end of `Rules::decide`.
+    deny_only: bool,
+    /// The file it decides for, by its place in the call; `None` decides the call whole.
+    file: Option<usize>,
+}
+
 /// One call decided by a policy's rules, first match wins, with nothing ahead of it.
 ///
 /// A `command` rule (#702) is matched per simple command: an `execute` call's command is split
@@ -132,13 +138,39 @@ enum TitleForm<'a> {
 /// not the agent sent the command apart from its title (`unverified_execute_allowed`, #702
 /// review). Every other kind of rule matches the call as a whole, as before, and a policy with
 /// no `command` rule decides exactly as it did.
+///
+/// A call that names several files is decided once for each when any rule names a path, and the
+/// strictest answer stands. A grant for one file so covers that file's part of the call only: an
+/// "always" on moving `a.md` to `b.md` does not carry `b.md` anywhere else. The exact call is
+/// still allowed, each of its files by its own rule. No call is decided more loosely this way: a
+/// deny or an ask that holds for the call whole holds for at least one of its files, or for all of
+/// them when it names a `path` and a `pathPrefix` that different files meet (`matches_paths`), and
+/// nothing that does not hold for the call whole can stand ahead of it for any file.
 struct Rules<'a> {
     policy: &'a PermissionPolicy,
     call: &'a PolicyCall,
     facts: CallFacts<'a>,
+    /// The paths of each rule, worked out once.
+    wanted: Vec<WantedPaths>,
+    /// The files to decide for one at a time, by their place in the call. Empty when the call is
+    /// decided whole.
+    files: Vec<usize>,
 }
 
-impl Rules<'_> {
+impl<'a> Rules<'a> {
+    fn new(policy: &'a PermissionPolicy, call: &'a PolicyCall, ctx: Option<&'a PermissionEvalContext>) -> Self {
+        let facts = call_facts(call, ctx);
+        let wanted: Vec<_> = policy.rules.iter().map(|rule| facts.wanted_by(&rule.r#match)).collect();
+        let files = facts.files_to_decide(&wanted);
+        Self {
+            policy,
+            call,
+            facts,
+            wanted,
+            files,
+        }
+    }
+
     /// Once commands are restricted by their words, no allow decides an `execute`, an
     /// unclassified call or one whose input carries a command (#702 review): skipping them lets a
     /// restriction later in the list still be reached, and nothing approves a call whose command
@@ -184,24 +216,47 @@ impl Rules<'_> {
 
     /// `deny_only`: a pass that only looks for a deny (#1119 review).
     fn pass(&self, form: TitleForm<'_>, deny_only: bool) -> PermissionExplanation {
+        let whole = Pass {
+            form,
+            deny_only,
+            file: None,
+        };
+        let answers = self.files.iter().map(|&file| {
+            self.pass_once(Pass {
+                file: Some(file),
+                ..whole
+            })
+        });
+        answers
+            .reduce(|strictest, found| {
+                if cited_ahead(&found, &strictest) {
+                    found
+                } else {
+                    strictest
+                }
+            })
+            .unwrap_or_else(|| self.pass_once(whole))
+    }
+
+    fn pass_once(&self, pass: Pass<'_>) -> PermissionExplanation {
         if self.restricted() {
-            self.decide_parts(form, deny_only)
+            self.decide_parts(pass)
         } else {
-            self.first_match(None, form, deny_only)
+            self.first_match(None, pass)
         }
     }
 
     /// A policy with command rules: decide each part, take the strictest, and never allow. An
     /// allow from an older rule, a kindless rule or the fallthrough is unverified (#702 review).
-    fn decide_parts(&self, form: TitleForm<'_>, deny_only: bool) -> PermissionExplanation {
+    fn decide_parts(&self, pass: Pass<'_>) -> PermissionExplanation {
         let parts = self.call.command_text().map(|text| parse_command(&text).parts);
         let parts: Vec<_> = parts.iter().flatten().filter(|part| !neutral_part(part)).collect();
         let decisions: Vec<_> = if parts.is_empty() {
-            vec![self.first_match(None, form, deny_only)]
+            vec![self.first_match(None, pass)]
         } else {
             parts
                 .into_iter()
-                .map(|part| self.first_match(Some(part), form, deny_only))
+                .map(|part| self.first_match(Some(part), pass))
                 .collect()
         };
         // The first denied part is what denied the call. Otherwise it is asked, and the record cites
@@ -220,27 +275,34 @@ impl Rules<'_> {
             .unwrap_or_else(|| PermissionExplanation::new(PermissionDecision::Ask, PermissionBasis::CommandRestricted))
     }
 
-    fn first_match(&self, part: Option<&CommandPart>, form: TitleForm<'_>, deny_only: bool) -> PermissionExplanation {
+    fn first_match(&self, part: Option<&CommandPart>, pass: Pass<'_>) -> PermissionExplanation {
         let restricted = self.restricted();
         let claimed = self.facts.claimed;
-        let other_form = matches!(form, TitleForm::Other(_));
+        let other_form = matches!(pass.form, TitleForm::Other(_));
         // In a pass by another route's form of the title, only the title restrictions that form
         // meets count, all of them and not only the first: no allow or other rule can end the pass
         // ahead of a deny, and what it found only ever adds to the call's own answer (#1303 review).
         let mut strictest: Option<PermissionExplanation> = None;
-        for (index, rule) in self.policy.rules.iter().enumerate() {
+        for (index, (rule, wanted)) in self.policy.rules.iter().zip(&self.wanted).enumerate() {
             let m = &rule.r#match;
             let allows = rule.decision == PermissionDecision::Allow;
             if (restricted || claimed) && allows {
                 continue;
             }
-            if deny_only && rule.decision != PermissionDecision::Deny {
+            if pass.deny_only && rule.decision != PermissionDecision::Deny {
                 continue;
             }
             if other_form && (allows || m.title_pattern.is_none()) {
                 continue;
             }
-            if !self.facts.matches_form(m, rule.decision, form) {
+            if !self.facts.matches_but_for_paths(m, rule.decision, pass.form)
+                || !self.facts.matches_paths(wanted, rule.decision, pass.file)
+            {
+                continue;
+            }
+            // The title is the agent's own words, so a saved allow that names only a title cannot vouch
+            // for a file outside the workspace. Orrery saves such a rule only for a call that names none.
+            if self.facts.any_outside && allows && self.is_saved(index) && !permission_match_narrows_by_path(m) {
                 continue;
             }
             if let Some(command) = &m.command {
@@ -278,6 +340,45 @@ impl Rules<'_> {
         }
         PermissionExplanation::new(self.policy.default, PermissionBasis::Default)
     }
+
+    /// Whether the rule at `index` comes from the sidecar, as far as the loader said.
+    fn is_saved(&self, index: usize) -> bool {
+        let origins = self.policy.origins.as_deref().unwrap_or_default();
+        origins.len() == self.policy.rules.len()
+            && origins
+                .get(index)
+                .is_some_and(|origin| origin.layer == PermissionRuleLayer::Sidecar)
+    }
+}
+
+/// Whether `a` is the answer to give over `b`: the stricter, then one a rule gave, then the earlier
+/// rule's.
+fn cited_ahead(a: &PermissionExplanation, b: &PermissionExplanation) -> bool {
+    let place = |found: &PermissionExplanation| {
+        let by_rule = found.basis == PermissionBasis::Rule;
+        found.rule_index.filter(|_| by_rule).unwrap_or(usize::MAX)
+    };
+    let (a_strictness, b_strictness) = (strictness(a.decision), strictness(b.decision));
+    a_strictness > b_strictness || (a_strictness == b_strictness && place(a) < place(b))
+}
+
+/// The forms a rule's paths are compared with a call's in. A prefix with no form but the workspace
+/// root holds for every call, as one that is not there.
+struct WantedPaths {
+    exact: Option<Vec<String>>,
+    prefixes: Option<Vec<String>>,
+    /// Both are met by files of the call, but by no one file.
+    met_apart: bool,
+}
+
+fn is_exact(exact: &[String], forms: &[String]) -> bool {
+    exact.iter().any(|wanted| forms.contains(wanted))
+}
+
+fn is_under(prefixes: &[String], forms: &[String]) -> bool {
+    forms
+        .iter()
+        .any(|path| prefixes.iter().any(|prefix| path.starts_with(prefix.as_str())))
 }
 
 /// The facts about one call that every rule is matched against: its kind, whether it could be a
@@ -296,8 +397,10 @@ pub struct CallFacts<'a> {
     title: &'a str,
     approximate: bool,
     cwd: Option<Cow<'a, str>>,
-    paths: Vec<String>,
+    /// The forms of each file the call names.
+    paths: Vec<Vec<String>>,
     all_inside: bool,
+    /// Whether any file the call names is outside the workspace, or cannot be told to be inside.
     any_outside: bool,
 }
 
@@ -328,11 +431,7 @@ pub fn call_facts<'a>(call: &'a PolicyCall, ctx: Option<&'a PermissionEvalContex
         title_forms: &call.title_forms,
         title: &call.title,
         approximate: call.approximate,
-        paths: call
-            .locations
-            .iter()
-            .flat_map(|p| permission_path_forms(p, cwd))
-            .collect(),
+        paths: call.locations.iter().map(|p| permission_path_forms(p, cwd)).collect(),
         // Both are false for a call with no locations, so `scope` never matches one (#140).
         all_inside: !call.locations.is_empty() && call.locations.iter().all(inside),
         any_outside: !call.locations.iter().all(inside),
@@ -341,7 +440,8 @@ pub fn call_facts<'a>(call: &'a PolicyCall, ctx: Option<&'a PermissionEvalContex
 }
 
 impl CallFacts<'_> {
-    /// Whether a rule's `match` holds, its title tested against the agent's title.
+    /// Whether a rule's `match` holds, its title tested against the agent's title. An allow must
+    /// hold for every file the call names, and a deny or an ask for any of them.
     pub fn matches(&self, m: &PermissionRuleMatch, decision: PermissionDecision) -> bool {
         self.matches_form(m, decision, TitleForm::Own)
     }
@@ -358,6 +458,15 @@ impl CallFacts<'_> {
     }
 
     fn matches_form(&self, m: &PermissionRuleMatch, decision: PermissionDecision, form: TitleForm<'_>) -> bool {
+        self.matches_but_for_paths(m, decision, form) && self.matches_paths(&self.wanted_by(m), decision, None)
+    }
+
+    fn matches_but_for_paths(
+        &self,
+        m: &PermissionRuleMatch,
+        decision: PermissionDecision,
+        form: TitleForm<'_>,
+    ) -> bool {
         // A command rule also reaches a command-like call of another kind, so its restriction is
         // not dodged by leaving the kind out or giving a wrong one.
         if m.kind.is_some_and(|kind| kind.as_str() != self.kind) && !(m.command.is_some() && self.command_like) {
@@ -368,26 +477,79 @@ impl CallFacts<'_> {
             Some(PermissionRuleMatchScope::OutsideWorkspace) if !self.any_outside => return false,
             _ => {}
         }
-        if let Some(pattern) = m.title_pattern.as_deref().filter(|pattern| !pattern.is_empty())
-            && !self.title_matches(pattern, decision, form)
-        {
-            return false;
-        }
+        let pattern = m.title_pattern.as_deref().filter(|pattern| !pattern.is_empty());
+        pattern.is_none_or(|pattern| self.title_matches(pattern, decision, form))
+    }
+
+    fn wanted_by(&self, m: &PermissionRuleMatch) -> WantedPaths {
         let cwd = self.cwd.as_deref();
-        if let Some(path) = &m.path
-            && !permission_path_forms(path, cwd).iter().any(|w| self.paths.contains(w))
-        {
-            return false;
+        let prefix = m.path_prefix.as_deref().filter(|prefix| !prefix.is_empty());
+        let mut prefixes = prefix.map_or_else(Vec::new, |prefix| permission_path_forms(prefix, cwd));
+        prefixes.retain(|p| !p.is_empty());
+        let exact = m.path.as_deref().map(|path| permission_path_forms(path, cwd));
+        let prefixes = (!prefixes.is_empty()).then_some(prefixes);
+        let met_apart = exact.as_ref().zip(prefixes.as_ref()).is_some_and(|(exact, prefixes)| {
+            let mut met = self
+                .paths
+                .iter()
+                .map(|forms| (is_exact(exact, forms), is_under(prefixes, forms)));
+            let found = met.try_fold((false, false), |(path, prefix), (here, there)| {
+                (!(here && there)).then_some((path || here, prefix || there))
+            });
+            found == Some((true, true))
+        });
+        WantedPaths {
+            exact,
+            prefixes,
+            met_apart,
         }
-        if let Some(prefix) = m.path_prefix.as_deref().filter(|prefix| !prefix.is_empty()) {
-            let mut prefixes = permission_path_forms(prefix, cwd);
-            prefixes.retain(|p| !p.is_empty());
-            let under = |path: &String| prefixes.iter().any(|prefix| path.starts_with(prefix.as_str()));
-            if !prefixes.is_empty() && !self.paths.iter().any(under) {
-                return false;
+    }
+
+    /// The files, by their place in the call, that rules must be decided for one at a time: one
+    /// for each set of files the same path rules hold for, so that a call naming thousands takes no
+    /// longer than its rules can tell apart. Empty when the call can be decided whole.
+    fn files_to_decide(&self, wanted: &[WantedPaths]) -> Vec<usize> {
+        let (exact, prefixes): (Vec<_>, Vec<_>) = wanted
+            .iter()
+            .map(|wanted| (wanted.exact.as_ref(), wanted.prefixes.as_ref()))
+            .unzip();
+        let exact: Vec<_> = exact.into_iter().flatten().collect();
+        let prefixes: Vec<_> = prefixes.into_iter().flatten().collect();
+        if self.paths.len() < 2 || (exact.is_empty() && prefixes.is_empty()) {
+            return vec![];
+        }
+        let mut seen = HashSet::new();
+        let mut files = vec![];
+        for (index, forms) in self.paths.iter().enumerate() {
+            let exact = exact.iter().map(|exact| is_exact(exact, forms));
+            let held: Vec<bool> = exact
+                .chain(prefixes.iter().map(|prefixes| is_under(prefixes, forms)))
+                .collect();
+            if seen.insert(held) {
+                files.push(index);
             }
         }
-        true
+        files
+    }
+
+    /// A path in the match is compared with the call's file at `file`. Without one, an allow must
+    /// hold for every file the call names, and a deny or an ask for any of them. A deny or an ask
+    /// that names both a `path` and a `pathPrefix` holds too when one file meets the first and
+    /// another the second, and then for every file: it is about the call, and no one file would
+    /// show it.
+    fn matches_paths(&self, wanted: &WantedPaths, decision: PermissionDecision, file: Option<usize>) -> bool {
+        let named = |holds: &dyn Fn(&Vec<String>) -> bool| match file {
+            Some(file) => self.paths.get(file).is_some_and(holds),
+            None if decision == PermissionDecision::Allow => !self.paths.is_empty() && self.paths.iter().all(holds),
+            None => self.paths.iter().any(holds),
+        };
+        if file.is_some() && decision != PermissionDecision::Allow && wanted.met_apart {
+            return true;
+        }
+        let exact = wanted.exact.as_ref();
+        let prefixes = wanted.prefixes.as_ref();
+        exact.is_none_or(|exact| named(&|forms| is_exact(exact, forms)))
+            && prefixes.is_none_or(|prefixes| named(&|forms| is_under(prefixes, forms)))
     }
 
     fn title_matches(&self, pattern: &str, decision: PermissionDecision, form: TitleForm<'_>) -> bool {

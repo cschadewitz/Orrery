@@ -35,6 +35,7 @@ pub mod run;
 pub mod secrets;
 pub mod submission;
 pub mod tool_telemetry;
+mod wide_permission_rule;
 pub mod workflow;
 pub mod workflow_inputs;
 

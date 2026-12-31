@@ -1,5 +1,5 @@
 //! Made-up commands, calls and policies, answered as the TypeScript answers them
-//! (`rust/vectors/guards/{command-words,permissions,title-patterns}.rec.mjs`).
+//! (`rust/vectors/guards/{command-words,permissions,title-patterns,wide-rules}.rec.mjs`).
 
 use orrery_contracts::acp::ToolCallUpdate;
 use orrery_guards::permissions::{PermissionEvalContext, explain_permission, judged_policy_rule};
@@ -110,6 +110,13 @@ struct Policy {
     rules: Vec<PermissionRule>,
     #[serde(default)]
     commands_restricted: bool,
+    origins: Option<Vec<Origin>>,
+}
+
+#[derive(Deserialize)]
+struct Origin {
+    layer: String,
+    index: usize,
 }
 
 #[derive(Deserialize)]
@@ -126,10 +133,23 @@ struct Asked {
 }
 
 fn explained(asked: Asked, call: &PolicyCall) -> Value {
+    let origin = |origin: Origin| policy::PermissionRuleOrigin {
+        layer: match &*origin.layer {
+            "config" => policy::PermissionRuleLayer::Config,
+            "sidecar" => policy::PermissionRuleLayer::Sidecar,
+            _ => policy::PermissionRuleLayer::Default,
+        },
+        index: origin.index,
+        file: None,
+        revision: None,
+        capped: false,
+    };
+    let origins = asked.policy.origins;
     let policy = policy::PermissionPolicy {
         default: asked.policy.default,
         rules: asked.policy.rules,
         commands_restricted: asked.policy.commands_restricted,
+        origins: origins.map(|origins| origins.into_iter().map(origin).collect()),
         ..Default::default()
     };
     let ctx = PermissionEvalContext {
@@ -141,6 +161,7 @@ fn explained(asked: Asked, call: &PolicyCall) -> Value {
         "decision": found.decision,
         "basis": found.basis.as_str(),
         "ruleIndex": found.rule_index,
+        "origin": found.origin.map(|origin| json!({ "layer": origin.layer.as_str(), "index": origin.index })),
     }))
 }
 
@@ -154,8 +175,7 @@ fn decides_an_acp_ask() {
     });
 }
 
-#[test]
-fn decides_a_call_of_another_route() {
+fn decides_calls(name: &str) {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Call {
@@ -168,7 +188,7 @@ fn decides_a_call_of_another_route() {
         #[serde(default)]
         approximate: bool,
     }
-    check("permissions.call", |asked: Asked| {
+    check(name, |asked: Asked| {
         let call: Call = json::from_value(asked.call.clone()).expect("a recorded call");
         let call = PolicyCall {
             title: call.title,
@@ -181,6 +201,16 @@ fn decides_a_call_of_another_route() {
         };
         explained(asked, &call)
     });
+}
+
+#[test]
+fn decides_a_call_of_another_route() {
+    decides_calls("permissions.call");
+}
+
+#[test]
+fn decides_a_call_that_names_several_files_by_rules_with_paths_and_saved_ones() {
+    decides_calls("wide-rules.files");
 }
 
 #[test]
@@ -243,6 +273,23 @@ fn knows_a_rule_for_every_call() {
     check("permissions.wildcard", |rule: PermissionRule| {
         json!(policy::is_wildcard_permission_rule(&rule))
     });
+}
+
+#[test]
+fn knows_which_title_patterns_and_paths_narrow_a_rule_to_something() {
+    let wild = |fields: Value| {
+        let mut allow = json!({ "match": { "kind": "edit" }, "decision": "allow" });
+        if let (Some(m), Value::Object(fields)) = (allow["match"].as_object_mut(), fields) {
+            m.extend(fields);
+        }
+        json!(policy::is_wildcard_permission_rule(
+            &json::from_value(allow).expect("a rule")
+        ))
+    };
+    check("wide-rules.title", |title: String| {
+        wild(json!({ "titlePattern": title }))
+    });
+    check("wide-rules.path", wild);
 }
 
 #[test]

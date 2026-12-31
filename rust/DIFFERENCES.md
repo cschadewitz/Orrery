@@ -34,6 +34,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 
 - YAML, expressions, templates, globs and JSON that nest too deep are refused in words, where Node runs out
   of stack.
+- A title pattern of a permission rule with more than 256 groups inside each other counts as one that is no
+  pattern: an `allow` with it never matches, a `deny` or an `ask` always does.
 - `-0` in a configuration is `0`, so a judge's setting that goes from one to the other is not changed, and
   asks for no `permissions.grant`.
 - A malformed workflow that makes the TypeScript loader throw a `TypeError` is refused with a sentence.

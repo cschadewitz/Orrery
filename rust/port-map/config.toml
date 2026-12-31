@@ -147,7 +147,7 @@ note = "without the hints only a client reads"
 [[source]]
 ts = "packages/protocol/src/config.ts"
 state = "ported"
-blob = "aa4c535aee12dfa002b580abfc14b6cad4cc9001"
+blob = "ce635d619fb52eac9ca47dc235927b27981b2e8b"
 rust = ["rust/crates/orrery-protocol/src/config.rs", "rust/crates/orrery-protocol/src/generated/config.rs"]
 
 [[source]]

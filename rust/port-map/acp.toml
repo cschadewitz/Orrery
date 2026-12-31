@@ -136,7 +136,7 @@ rust = ["rust/crates/orrery-acp/src/tool_only.rs"]
 [[source]]
 ts = "packages/core/src/model/agent.ts"
 state = "ported"
-blob = "2d6bbd0636a9c334129ecaad91bba8ea9a24d814"
+blob = "05932ce465410a733ea16302972ec8b47b88c9a1"
 rust = ["rust/crates/orrery-model/src/agent.rs", "rust/crates/orrery-model/src/refinements/agent.rs", "rust/crates/orrery-model/src/generated/model_agent.rs"]
 
 [[source]]

@@ -31,6 +31,8 @@ const places = (inside) => [
   { kind: "read", title: "Read", ...at(inside("notes/plain.md")) },
   { kind: "move", title: "Move", ...at(inside("notes/a.md"), inside("notes/b.md")) },
   { kind: "move", title: "Move", ...at(inside("notes/b.md"), inside("notes/c.md")) },
+  { kind: "move", title: "Move", ...at(inside("notes/c.md"), inside("notes/a.md")) },
+  { kind: "move", title: "Move", ...at(inside("notes/a.md"), "/srv/other/a.md") },
   { kind: "search", title: "Search everything", ...at(inside("")) },
   { kind: "read", title: "Read a link", ...at(inside("links/to-notes/plain.md")) },
 ];
@@ -59,6 +61,15 @@ const SIDECARS = {
     { ...rule({ kind: "edit", path: "notes/plain.md" }, "deny"), expiresAt: later },
     rule({ command: "git push *" }, "deny"),
     rule({ kind: "execute", command: "npm test" }, "allow"),
+  ]),
+  // Saved rules that say next to nothing decide nothing, and one with a title only decides nothing outside (#2643).
+  wide: sidecar(1, [
+    ...[".", "\\w+", "(Edit)?", "Edit|."].map((titlePattern) => rule({ kind: "edit", titlePattern }, "allow")),
+    ...["/", "/srv/..", "/home", "C:"].map((pathPrefix) => rule({ kind: "read", pathPrefix }, "allow")),
+    rule({ kind: "edit", titlePattern: "^Edit" }, "allow"),
+    rule({ kind: "delete", titlePattern: "^Delete$" }, "allow"),
+    rule({ kind: "move", path: "notes/plain.md" }, "allow"),
+    rule({ kind: "read", pathPrefix: "/etc/host" }, "allow"),
   ]),
   judged: sidecar(4, [
     { match: { kind: "read" }, judge: { criterion: "It is harmless." } },
@@ -103,6 +114,7 @@ export async function session({ start: serve, workspace }) {
     await daemon.call("config.get", { flatSchema: false });
     await play("unsaid", "few");
     if (["plain", "timed", "version-2"].includes(name)) for (const by of ["open", "typed"]) await play(by, "few");
+    if (name === "wide") await play("unsaid", "places");
   }
   // A file that is not one, and one that is elsewhere.
   unlinkSync(file);
@@ -182,8 +194,10 @@ export async function session({ start: serve, workspace }) {
     (input) => [forever(input, "allow", { durationMs: HOUR })],
     // The same file by another way is answered by that rule.
     (input) => [forever(input, "deny")],
-    // Moving one of the two elsewhere is as well.
     (input) => [forever(input, "allow")],
+    // Moving one of the two elsewhere is not (#2643). Then all three may go wherever one of them was.
+    (input) => [forever(input, "allow")],
+    (input) => [forever(input, "allow"), no],
     (input) => [forever(input, "allow"), yes],
     (input) => [forever(input, "allow")],
   ]);

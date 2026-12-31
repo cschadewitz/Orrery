@@ -133,7 +133,7 @@ rust = ["rust/crates/orrery-guards/src/permission_file.rs"]
 [[source]]
 ts = "packages/agents/src/permissions.ts"
 state = "ported"
-blob = "340db24d928cd2bc19532a3bc0af39d688ac7205"
+blob = "f7346ca69a219310b40f300077e2ec194b2ce319"
 rust = ["rust/crates/orrery-guards/src/permissions.rs", "rust/crates/orrery-guards/src/permissions/protected.rs", "rust/crates/orrery-guards/src/permissions/resolve.rs", "rust/crates/orrery-guards/src/permissions/sidecar.rs"]
 
 [[source]]
@@ -197,6 +197,12 @@ ts = "packages/core/src/model/strict-permission.ts"
 state = "not-needed"
 blob = "f5d653d9b4614bb4814f66ac14d37e8353eee649"
 note = "Only types, and only code in unreached.txt uses them."
+
+[[source]]
+ts = "packages/core/src/model/wide-permission-rule.ts"
+state = "ported"
+blob = "8152cf24cee3fa5314cc4fcb32f5f3375a9f323d"
+rust = ["rust/crates/orrery-model/src/wide_permission_rule.rs"]
 
 [[source]]
 ts = "packages/core/src/strict-permission.ts"
@@ -422,7 +428,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/permission_writer_compatibility.r
 [[test]]
 ts = "packages/agents/test/permissions.test.ts"
 state = "ported"
-blob = "648396934a677249c5f821391e85f8c2ae87376b"
+blob = "a75473b80c93a389bac2e78d5b0d60651eb6f978"
 rust = ["rust/crates/orrery-guards/tests/permissions.rs"]
 
 [[test]]

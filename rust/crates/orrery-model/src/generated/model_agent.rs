@@ -1176,10 +1176,11 @@ pub struct PermissionRuleMatch {
     /// One exact tool call location path. A relative path is resolved against the run's
     /// workspace, which is what makes a rule survive a fresh git worktree at a new absolute
     /// path. This is the only path form Orrery writes itself: a request to touch one file
-    /// justifies a grant for that file and for nothing beside it.
+    /// justifies a grant for that file and for nothing beside it. A call that names several
+    /// files is allowed only when each of them is; a deny or an ask holds when any of them matches.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// Glob-ish prefix tested against any tool call location path. Hand-written only.
+    /// Glob-ish prefix of a tool call location path, each of a call's paths as for `path`. Hand-written only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path_prefix: Option<String>,
     /// Where the tool call's locations are, relative to the run's workspace — the one match

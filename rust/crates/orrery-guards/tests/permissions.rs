@@ -296,6 +296,158 @@ fn keeps_a_stable_command_that_merely_contains_digits() {
     );
 }
 
+/// A call that names several files.
+fn moving(policy: &PermissionPolicy, paths: &[&str]) -> PermissionDecision {
+    let paths: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            if path.starts_with('/') {
+                (*path).to_owned()
+            } else {
+                in_ws(path)
+            }
+        })
+        .collect();
+    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
+    decide(policy, &call("move", "Move", &paths), WS)
+}
+
+#[test]
+fn a_call_that_names_several_files_is_allowed_again_as_it_was_and_asked_when_any_file_was_never_granted() {
+    let moved = only(allowing("move", "Move a.md to b.md", &[&in_ws("a.md"), &in_ws("b.md")]));
+    assert_eq!(moving(&moved, &["a.md", "b.md"]), Allow);
+    assert_eq!(moving(&moved, &["b.md", "/elsewhere/b.md"]), Ask);
+    assert_eq!(moving(&moved, &["/elsewhere/b.md", "b.md"]), Ask);
+    assert_eq!(moving(&moved, &["c.md", "a.md"]), Ask);
+    assert_eq!(moving(&moved, &["a.md", "b.md", "c.md"]), Ask);
+}
+
+#[test]
+fn a_call_that_names_several_files_needs_each_file_under_an_allowed_prefix() {
+    let docs = policy(
+        Ask,
+        json!([{ "match": { "kind": "move", "pathPrefix": "docs/" }, "decision": "allow" }]),
+    );
+    assert_eq!(moving(&docs, &["docs/a.md", "docs/b.md"]), Allow);
+    assert_eq!(moving(&docs, &["docs/a.md", "a.md"]), Ask);
+}
+
+#[test]
+fn a_call_that_names_several_files_is_denied_for_any_one_file_wherever_that_rule_sits() {
+    let deny = json!({ "match": { "path": "b.md" }, "decision": "deny" });
+    let allow = json!({ "match": { "kind": "move", "path": "a.md" }, "decision": "allow" });
+    for listed in [json!([deny, allow]), json!([allow, deny])] {
+        assert_eq!(moving(&policy(Allow, listed), &["a.md", "b.md"]), Deny);
+    }
+}
+
+#[test]
+fn a_call_that_names_several_files_is_restricted_by_a_path_and_a_prefix_that_different_files_meet() {
+    let both = json!({ "kind": "move", "path": "a.md", "pathPrefix": "secret/" });
+    for (decision, word) in [(Deny, "deny"), (Ask, "ask")] {
+        let restricted = policy(Allow, json!([{ "match": both, "decision": word }]));
+        assert_eq!(moving(&restricted, &["a.md", "secret/b.md"]), decision);
+        assert_eq!(moving(&restricted, &["secret/b.md", "a.md"]), decision);
+        assert_eq!(moving(&restricted, &["c.md", "secret/b.md", "a.md"]), decision);
+        assert_eq!(moving(&restricted, &["a.md", "open/b.md"]), Allow);
+        assert_eq!(moving(&restricted, &["c.md", "secret/b.md"]), Allow);
+        // An allow for each of the files, after it, does not lift it.
+        let lifted = policy(
+            Allow,
+            json!([
+                { "match": both, "decision": word },
+                { "match": { "path": "a.md" }, "decision": "allow" },
+                { "match": { "pathPrefix": "secret/" }, "decision": "allow" },
+            ]),
+        );
+        assert_eq!(moving(&lifted, &["a.md", "secret/b.md"]), decision);
+        assert_eq!(moving(&lifted, &["secret/b.md", "a.md"]), decision);
+    }
+    // An allow that names both is met by a file that meets both, and by nothing less.
+    let allow = policy(Ask, json!([{ "match": both, "decision": "allow" }]));
+    assert_eq!(moving(&allow, &["a.md", "secret/b.md"]), Ask);
+}
+
+/// Decides as it was before calls were decided file by file: a path or a prefix is met by any of
+/// the call's files, each on its own, and the first rule met decides.
+fn decided_whole(policy: &PermissionPolicy, kind: &str, files: &[&str]) -> PermissionDecision {
+    let met = policy.rules.iter().find(|rule| {
+        let m = &rule.r#match;
+        let prefix = m.path_prefix.as_deref();
+        m.kind.is_none_or(|wanted| wanted.as_str() == kind)
+            && m.path.as_deref().is_none_or(|path| files.contains(&path))
+            && prefix.is_none_or(|prefix| files.iter().any(|file| file.starts_with(prefix)))
+    });
+    met.map_or(policy.default, |rule| rule.decision)
+}
+
+#[test]
+fn a_call_is_never_decided_more_loosely_than_by_the_first_rule_it_meets_as_a_whole() {
+    const NAMES: [&str; 5] = ["a.md", "b.md", "secret/a.md", "secret/b.md", "docs/a.md"];
+    const PREFIXES: [&str; 4] = ["secret/", "docs/", "a", "b.md"];
+    let rank = |decision| [Allow, Ask, Deny].iter().position(|one| *one == decision);
+    // A fixed sequence, so that a failure can be run again.
+    let mut seed: u32 = 2643;
+    let mut below = |n: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % n
+    };
+    let mut apart = 0;
+    for _ in 0..20_000 {
+        let default = [Allow, Ask, Deny][below(3)];
+        let listed: Vec<_> = (0..=below(4))
+            .map(|_| {
+                let mut m = json!({});
+                if below(2) > 0 {
+                    m["kind"] = ["move", "edit"][below(2)].into();
+                }
+                if below(3) > 0 {
+                    m["path"] = NAMES[below(5)].into();
+                }
+                if below(3) > 0 {
+                    m["pathPrefix"] = PREFIXES[below(4)].into();
+                }
+                let decision = ["allow", "ask", "deny"][below(3)];
+                json!({ "match": m, "decision": decision })
+            })
+            .collect();
+        let policy = policy(default, json!(listed));
+        let files: Vec<_> = (0..=below(4)).map(|_| NAMES[below(5)]).collect();
+        let before = decided_whole(&policy, "move", &files);
+        let now = moving(&policy, &files);
+        assert!(
+            rank(now) >= rank(before),
+            "{listed:?} {files:?}: {before:?}, now {now:?}"
+        );
+        // A restriction whose path one file meets and whose prefix only another does.
+        let met_apart = policy.rules.iter().any(|rule| {
+            let m = &rule.r#match;
+            let (Some(path), Some(prefix)) = (m.path.as_deref(), m.path_prefix.as_deref()) else {
+                return false;
+            };
+            rule.decision != Allow
+                && files.contains(&path)
+                && files.iter().any(|file| file.starts_with(prefix))
+                && !path.starts_with(prefix)
+        });
+        apart += usize::from(met_apart);
+    }
+    assert!(apart > 1_000, "{apart}");
+}
+
+#[test]
+fn a_call_that_names_several_files_keeps_what_a_workspace_wide_rule_allows() {
+    let wide = policy(
+        Ask,
+        json!([
+            { "match": { "kind": "move", "path": "a.md" }, "decision": "allow" },
+            { "match": { "kind": "move", "scope": "workspace" }, "decision": "allow" },
+        ]),
+    );
+    assert_eq!(moving(&wide, &["a.md", "c.md"]), Allow);
+    assert_eq!(moving(&wide, &["a.md", "/elsewhere/a.md"]), Ask);
+}
+
 #[test]
 fn writes_one_rule_per_location_so_a_move_that_needs_both_paths_gets_both_and_none_twice() {
     let (a, b) = (in_ws("src/a.ts"), in_ws("src/b.ts"));
@@ -1271,11 +1423,106 @@ fn answers_the_fs_handlers_question_the_same_way() {
  * than a person's: it is ignored, and a wildcard belongs in `orrery.config.yaml`.
  * -------------------------------------------------------------------------------------- */
 
+/// Title patterns that ask for no particular text.
+const TITLES_NAMING_NOTHING: [&str; 22] = [
+    ".",
+    "[^]",
+    r"\S",
+    r"\w+",
+    "..",
+    "[a-z]",
+    "e",
+    "ed",
+    "^E",
+    "(?=.)",
+    "^(?!nothing)",
+    "(?!Nothing at all)",
+    "Edit|.",
+    "(Edit)?",
+    "(?:Edit|.)",
+    "(Edit){0,3}",
+    "E|d|i|t",
+    "[Edit]{4}",
+    "x*",
+    "^.$",
+    "^(?:Edit)*$",
+    "$|Edit",
+];
+
+/// Prefixes that cover a file system or a home directory, and the root itself.
+const WIDE_PREFIXES: [&str; 15] = [
+    "/",
+    "//",
+    "/h",
+    "/home",
+    "/home/",
+    "/home/me",
+    "/Users/me",
+    "/root",
+    "/etc/..",
+    "..",
+    "../..",
+    "C:/",
+    "C:",
+    "c",
+    r"c:\Users\me",
+];
+
+const TITLES_NAMING_SOMETHING: [&str; 10] = [
+    "docs",
+    r"\.md$",
+    r"^Edit (a|b)\.ts$",
+    "[Rr]ead",
+    "^(?:GET|HEAD) ",
+    "^ok$",
+    "^(ok|no)$",
+    r"^\?$",
+    "a.b.c",
+    "x{3}",
+];
+
+const NARROW_PREFIXES: [&str; 10] = [
+    "src/",
+    "a/b",
+    "home",
+    "/home/me/projects",
+    "/Users/me/src",
+    "/tmp",
+    "/srv/shared",
+    "../sibling",
+    "D:/work",
+    "//server/share",
+];
+
 #[test]
 fn knows_a_wildcard_allow_when_it_sees_one() {
     let wild = |m: Value, decision: &str| {
         is_wildcard_permission_rule(&rules(json!([{ "match": m, "decision": decision }]))[0])
     };
+    for title in TITLES_NAMING_NOTHING {
+        assert!(
+            wild(json!({ "kind": "edit", "titlePattern": title }), "allow"),
+            "{title}"
+        );
+    }
+    for prefix in WIDE_PREFIXES {
+        assert!(
+            wild(json!({ "kind": "edit", "pathPrefix": prefix }), "allow"),
+            "{prefix}"
+        );
+    }
+    for title in TITLES_NAMING_SOMETHING {
+        assert!(
+            !wild(json!({ "kind": "fetch", "titlePattern": title }), "allow"),
+            "{title}"
+        );
+    }
+    for prefix in NARROW_PREFIXES {
+        assert!(
+            !wild(json!({ "kind": "read", "pathPrefix": prefix }), "allow"),
+            "{prefix}"
+        );
+    }
     for m in [
         json!({}),
         json!({ "kind": "execute" }),
@@ -1287,6 +1534,8 @@ fn knows_a_wildcard_allow_when_it_sees_one() {
         json!({ "kind": "read", "scope": "outside-workspace" }),
         json!({ "kind": "edit", "pathPrefix": "." }),
         json!({ "kind": "delete", "path": "./" }),
+        json!({ "kind": "search", "path": "/" }),
+        json!({ "kind": "edit", "titlePattern": ".", "pathPrefix": "/" }),
         json!({ "titlePattern": "^npm test$" }),
         json!({ "scope": "workspace" }),
         // An execute allow, however it is narrowed: its title is what the agent shows (#702 review).
@@ -1301,6 +1550,9 @@ fn knows_a_wildcard_allow_when_it_sees_one() {
         // Where the Config surface's hand-added rule starts.
         json!({ "kind": "read", "scope": "workspace" }),
         json!({ "kind": "fetch", "titlePattern": "^GET https://example\\.com/$" }),
+        json!({ "kind": "edit", "path": "a" }),
+        json!({ "kind": "read", "path": "/home/me/notes.md" }),
+        json!({ "kind": "edit", "titlePattern": ".", "path": "src/a.ts" }),
     ] {
         assert!(!wild(m.clone(), "allow"), "{m}");
     }
@@ -1349,6 +1601,81 @@ async fn ignores_a_catch_all_an_agent_planted_says_so_and_keeps_the_scoped_rules
     // And the rules a prompt or a person scoped still apply.
     assert_eq!(at("edit", "Edit", &dir.at("docs/guide.md")), Allow);
     assert_eq!(at("edit", "Edit", &dir.at("src/a.ts")), Deny);
+}
+
+#[test]
+fn reads_a_long_pattern_in_one_pass_so_a_rule_in_the_file_cannot_hold_up_whoever_loads_it() {
+    let long = 200_000;
+    for title in [
+        format!("a{{{}x", "0".repeat(long)),
+        format!("a{}", "{0".repeat(long)),
+        format!("[{}]", "[".repeat(long)),
+        "[a]".repeat(long),
+        r"\k<".repeat(long),
+        "(?<".repeat(long),
+    ] {
+        let started = std::time::Instant::now();
+        let rule = json!([{ "match": { "kind": "fetch", "titlePattern": title }, "decision": "allow" }]);
+        is_wildcard_permission_rule(&rules(rule)[0]);
+        let took = started.elapsed();
+        // TypeScript's test says one second. This build is not optimised, and took 18 when a `{` read on to the end.
+        assert!(took < std::time::Duration::from_secs(5), "{title:.10}: {took:?}");
+    }
+}
+
+#[test]
+fn keeps_every_rule_orrery_writes_itself_however_short_or_odd_its_title_or_file_name() {
+    let long = "x".repeat(20_000);
+    for title in [
+        "ok",
+        "?",
+        "a",
+        ".",
+        "[x]",
+        "(",
+        "a|b",
+        "$",
+        "^",
+        r"\w",
+        "日",
+        "Fetch {1,2}",
+        &long,
+    ] {
+        let written = allowing("fetch", title, &[]);
+        assert!(!is_wildcard_permission_rule(&written[0]), "{title:.20}");
+        assert_eq!(
+            decide(&only(written), &call("fetch", title, &[]), WS),
+            Allow,
+            "{title:.20}"
+        );
+    }
+    for name in ["a", "..a", "home", "C", ".env"] {
+        let written = allowing("edit", "Edit", &[&in_ws(name)]);
+        assert!(!is_wildcard_permission_rule(&written[0]), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn lets_a_saved_rule_that_names_only_a_title_vouch_for_no_file_outside_the_workspace() {
+    let dir = Dir::new();
+    let by_title = json!({ "match": { "kind": "edit", "titlePattern": "^Edit " }, "decision": "allow" });
+    let elsewhere = json!({ "match": { "kind": "edit", "path": "/srv/shared/a.md" }, "decision": "allow" });
+    let file = dir.write(
+        SIDECAR,
+        json!({ "version": 1, "agents": { "a": { "rules": [by_title, elsewhere] } } }).to_string(),
+    );
+    let saved = load("a", json!({ "default": "ask", "rules": [] }), &[&file]).await;
+    let inside = dir.at("src/a.ts");
+    let at =
+        |policy: &PermissionPolicy, paths: &[&str]| decide(policy, &call("edit", "Edit a file", paths), dir.path());
+    assert_eq!(at(&saved, &[]), Allow);
+    assert_eq!(at(&saved, &[&inside]), Allow);
+    assert_eq!(at(&saved, &["/etc/passwd"]), Ask);
+    assert_eq!(at(&saved, &[&inside, "/etc/passwd"]), Ask);
+    // A saved rule that names the file still decides, and so does a title rule in the config.
+    assert_eq!(at(&saved, &["/srv/shared/a.md"]), Allow);
+    let configured = load("a", json!({ "default": "ask", "rules": [by_title] }), &[&file]).await;
+    assert_eq!(at(&configured, &["/etc/passwd"]), Allow);
 }
 
 #[tokio::test]
