@@ -14,6 +14,12 @@ Scripted use of the **installed** `/Applications/Orrery.app` on an Apple Silicon
 Every step ends with the quit request the Dock sends, and fails if the app, a helper or the daemon
 is still running 30 s later.
 
+`shared-first-run-port.spec.ts` starts the app in a workspace whose first-run port is the first of its
+own update ports (#2698), and in one where they differ. In both, setup connects, the daemon holds the
+first-run lock as its recorded writer and one other update port, the sample succeeds, and a reopen
+finds the same run and the same first-run records. About 1 workspace in 40,000 is like the first, by
+the arithmetic of how ports are chosen, so the spec searches for such a folder name.
+
 Every launch gets the minimal environment of
 [`tools/packaged-mac/launch-environment.js`](../../../../tools/packaged-mac/README.md): the
 account's home, a temp folder, the system `PATH` and a locale. The agent is a script run by the
@@ -45,5 +51,8 @@ account's own Keychain, where the app keeps its `Orrery Safe Storage` key.
   mark and macOS never asks about it. A person who downloads an unsigned build is stopped.
 - Permission prompts (TCC), VoiceOver and other accessibility, sleep, more than one display, and
   other physical checks (#390).
-- Intel Macs, macOS versions other than the runner's, updates, and a real agent with an account.
+- Intel Macs, macOS versions other than the runner's, and a real agent with an account.
+- **Updates.** They are switched off in the app (`activationAllowed` in `src/main/index.ts`). Before
+  that changes, a packaged update and a rollback must pass in a workspace whose first-run port is one
+  of its update ports (#2698).
 - The folder chooser is answered in the main process: macOS's panel is macOS's to test.

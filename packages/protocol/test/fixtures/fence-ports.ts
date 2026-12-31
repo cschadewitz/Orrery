@@ -18,12 +18,16 @@ import { fenceBoot, fenceDirectory, fenceHash, fencePort } from "@orrery/protoco
 
 export type FenceIdentity = ReturnType<typeof fenceDirectory>;
 
+let domain: string | undefined;
+/** Fixed for the life of a process, and reading it starts two programs on macOS. */
+const kernelDomain = () => (domain ??= fenceBoot().kernelDomain);
+
 /** Mirrors update-window's identity-to-port mapping: eight consecutive slots. */
 export function fencePorts(identity: FenceIdentity): number[] {
   const start =
     20000 +
     (Number.parseInt(
-      fenceHash(JSON.stringify(["orca-update-window-v1", fenceBoot().kernelDomain, identity])).slice(0, 8), // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
+      fenceHash(JSON.stringify(["orca-update-window-v1", kernelDomain(), identity])).slice(0, 8), // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
       16,
     ) %
       5000) *

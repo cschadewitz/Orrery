@@ -1,2 +1,2 @@
-- **app:** on a Mac, the daemon no longer refuses to start in the very rare workspace (about 1 in
-  40,000) whose first-run lock and update lock use the same local port.
+- **app:** on a Mac, the daemon can now start in a workspace whose first-run lock and first update
+  lock use the same local port. By how ports are chosen, that is about 1 workspace in 40,000.
