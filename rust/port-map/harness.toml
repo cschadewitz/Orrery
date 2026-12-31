@@ -124,13 +124,13 @@ rust = ["rust/crates/orrery-testkit/src/scripted_agent/stdio_mcp.rs"]
 [[source]]
 ts = "packages/testing/src/scripted-coordinator.ts"
 state = "ported"
-blob = "2c447da7cc32ac7e2d3abc5b6459dfb3509fa57d"
+blob = "96a37454bea5a2690f838243c40395a2945c6aa6"
 rust = ["rust/crates/orrery-coordinator/tests/coordinator/scripted.rs"]
 
 [[source]]
 ts = "packages/testing/src/tailnet-machines.ts"
 state = "not-needed"
-blob = "1cac94dd9db3cbd993a96f3861e5de1ef9f41fb2"
+blob = "1709578c9cfa9d5f461f3e7c1e3cd24b4bf230a0"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
@@ -142,7 +142,7 @@ note = "The daemon never reaches the issue trackers (unreached.txt)."
 [[source]]
 ts = "packages/testing/src/two-daemons.ts"
 state = "not-needed"
-blob = "e8a5ef19c09529f064c5262f18a112b4be7db9c9"
+blob = "4a56597b39203dfe467fd2a7b464c535cb536321"
 note = "Starts daemons as programs for the TypeScript suites, which run.mjs runs with the Rust one (rust/conformance/ledger.toml)."
 
 [[source]]
@@ -622,7 +622,7 @@ note = "Tests only code in unreached.txt: nothing mounts the owned read or its s
 [[test]]
 ts = "packages/cli/test/coordinator-command-1884.test.ts"
 state = "covered"
-blob = "99c39517a5a13a5b8c4ace0b5b48ab505556b529"
+blob = "6e60dd572dc2b3175d179405dea5589f37f7bc14"
 note = "the command stays TypeScript; scenario coordinator-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
@@ -650,9 +650,15 @@ blob = "2fe9e635c288cbec450ab267b2960036a977334c"
 note = "The command line stays TypeScript, and the coordinator these cases ask is a stand-in: the daemon has no part in them."
 
 [[test]]
+ts = "packages/cli/test/coordinator-tailnet-1902.test.ts"
+state = "covered"
+blob = "f51a4a4a5a590fbb6cebac44e3042c650905e3ee"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/coordinator-topology-1902.test.ts"
 state = "covered"
-blob = "dece5bc9dc2b73adc67404b7789aa67550ddf99f"
+blob = "0bf5e1fd0266ce280df54d1f793949b25d4d1d57"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

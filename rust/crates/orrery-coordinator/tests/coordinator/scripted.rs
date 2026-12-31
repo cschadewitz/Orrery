@@ -86,6 +86,8 @@ pub struct ScriptedCoordinator {
     pub keeps_own_tools: bool,
     /// Report a session as loaded when `resume_session_id` names one this factory opened.
     pub loads: bool,
+    /// The model each session says it runs, in its `model` option; `None`: it names none.
+    pub model: Option<&'static str>,
     /// How long the agent of a closed session takes to be gone.
     pub takes_to_end: Cell<Duration>,
     pub records: RefCell<Vec<Rc<Record>>>,
@@ -337,7 +339,18 @@ impl AgentSession for Scripted {
         self.updates.subscribe(listener)
     }
     fn config_options(&self) -> Vec<SessionConfigOption> {
-        Vec::new()
+        let option = self.script.model.map(|model| {
+            json!({
+                "type": "select",
+                "id": "model",
+                "name": "Model",
+                "category": "model",
+                "currentValue": model,
+                "options": [{ "value": model, "name": model }],
+            })
+        });
+        let option = option.map(|option| orrery_js::json::from_value(option).expect("a config option"));
+        option.into_iter().collect()
     }
     async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
         Ok(Vec::new())

@@ -177,17 +177,17 @@ impl<'de> Deserialize<'de> for WorkflowInputDeclarationViewEnum {
 }
 
 /// `ValidationIssueSchema`
-pub static VALIDATION_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
+pub static VALIDATION_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 631);
 /// `ValidationResultSchema`
-pub static VALIDATION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 631);
+pub static VALIDATION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
 /// `WorkflowInputDeclarationViewSchema`
-pub static WORKFLOW_INPUT_DECLARATION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
+pub static WORKFLOW_INPUT_DECLARATION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 634);
 /// `WorkflowInputSchemaViewSchema`
-pub static WORKFLOW_INPUT_SCHEMA_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 634);
+pub static WORKFLOW_INPUT_SCHEMA_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 636);
 /// `WorkflowsValidateInputsParamsSchema`
-pub static WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 635);
+pub static WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 637);
 /// `WorkflowsValidateInputsResultSchema`
-pub static WORKFLOWS_VALIDATE_INPUTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 636);
+pub static WORKFLOWS_VALIDATE_INPUTS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 638);
 orrery_schema::parsed!(ValidationIssueView, VALIDATION_ISSUE_SCHEMA);
 orrery_schema::parsed!(ValidationResultView, VALIDATION_RESULT_SCHEMA);
 orrery_schema::parsed!(WorkflowInputDeclarationView, WORKFLOW_INPUT_DECLARATION_VIEW_SCHEMA);

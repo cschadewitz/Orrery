@@ -353,7 +353,7 @@ note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh 
 [[suite]]
 file = "packages/cli/test/coordinator-command-1884.test.ts"
 how = "inside"
-node = 9
+node = 10
 
 [[suite]]
 file = "packages/cli/test/coordinator-export-1906.test.ts"
@@ -371,6 +371,14 @@ node_skipped = 1
 file = "packages/cli/test/coordinator-one-off-2445.test.ts"
 how = "inside"
 node = 10
+
+[[suite]]
+file = "packages/cli/test/coordinator-tailnet-1902.test.ts"
+how = "process"
+env = ["ORRERY_TAILNET_MACHINES=1"]
+needs = "docker"
+node = 3
+rust = "untried"
 
 [[suite]]
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
@@ -752,12 +760,12 @@ node = 28
 [[suite]]
 file = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
 how = "inside"
-node = 17
+node = 18
 
 [[suite]]
 file = "packages/daemon/test/coordinator-routing-1899.test.ts"
 how = "inside"
-node = 32
+node = 33
 
 [[suite]]
 file = "packages/daemon/test/coordinator-run-tools-1893.test.ts"

@@ -703,7 +703,7 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_kill.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-dispatcher-1937.test.ts"
 state = "ported"
-blob = "92cf3bd69a3e6e1390946b2f7068226f05d30089"
+blob = "247c8e3449f575c732b9c96d3793f1563e984de0"
 rust = ["rust/crates/orrery-hooks/tests/hooks/dispatcher.rs"]
 
 [[test]]
