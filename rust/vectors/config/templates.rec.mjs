@@ -127,21 +127,6 @@ const reviewRename = (id, newId, rest) => rename(id, newId, { validateOnly: true
 const doRename = (id, newId, rest) => rename(id, newId, { reviewToken: "<rename.reviewToken>" }, rest);
 const publish = (more = {}, rest) =>
   call("publish", { ...as(), expectedConfigRevision: "<get.configRevision>", ...more }, rest);
-const assign = (node, templateId, version, more = {}, rest) =>
-  call(
-    "assign",
-    {
-      ...as(),
-      key: `<get.assignments:${node}.key>`,
-      expectedSourceRevision: `<get.assignments:${node}.revision>`,
-      templateId,
-      version,
-      ...more,
-    },
-    rest,
-  );
-const doAssign = (node, templateId, version, rest) =>
-  assign(node, templateId, version, { candidateRevision: "<assign.candidateRevision>" }, rest);
 const history = (id, from = "get", rest) =>
   call("history", { target: TARGET, key: `<${from}.assets:${id}.key>` }, rest);
 
@@ -250,7 +235,7 @@ const reading = [
         ],
       }),
     }),
-    [get(), assign("2", "sdlc/review", "2", { validateOnly: true })],
+    [get()],
   ),
   ...[
     ["none", "templates: []\n"],
@@ -611,8 +596,7 @@ const creating = [
       get(),
       ...saving(made({ join: ["<create.text>", "Check {{ workItem.title }} for injection and secrets.\n"] })),
       get(),
-      assign("review", "review/security", "2", { validateOnly: true }),
-      doAssign("review", "review/security", "2"),
+      { files: { "workflows/review.yaml": FLOW.replace("template: sdlc/review", "template: review/security") } },
       get(),
       publish(),
       history("review/security"),
@@ -1118,32 +1102,10 @@ const applying = [
   story("an activation that fails", files(), [get(), publish(), history("sdlc/review")], {
     host: { on: { activate: { refuse: "activation failed" } } },
   }),
-  story("a step's template", shipping({ "workflows/deep.yaml": DEEP }), [
+  story("the steps that use a template, and one that is gone", shipping({ "workflows/deep.yaml": DEEP }), [
     get(),
-    assign("pick", "other", "4", { validateOnly: true }),
-    assign("pick", "other", "4"),
-    doAssign("pick", "other", "5"),
-    ...refusedAt(3, doAssign("pick", "other", "4")),
-    { files: { "workflows/ship.yaml": SHIP } },
-    get(),
-    assign("ask", "other", "4", { validateOnly: true }),
-    doAssign("ask", "other", "4"),
-    get(),
-    ...["again::body::fix", "again::body::nodes", "split::branches::left::look", "each::forEach::body::look"].flatMap(
-      (node) => [assign(node, "outer", "w", { validateOnly: true }), doAssign(node, "outer", "w"), get()],
-    ),
-  ]),
-  story("a step's template that is refused", shipping(), [
-    get(),
-    assign("pick", "gone", "4", { validateOnly: true }),
-    assign("pick", "other", "3", { validateOnly: true }),
-    assign("pick", "other", "4", { validateOnly: true, expectedSourceRevision: EMPTY }),
-    assign("pick", "other", "4", { validateOnly: true, key: "unknown" }),
-    assign("pick", "other", "4", { validateOnly: true }),
-    doAssign("pick", "other", "4", { on: { "authorize:2": { files: TOUCHED } } }),
     { files: { "workflows/ship.yaml": SHIP.replace("template: sdlc/review}\n", "template: gone}\n") } },
     get(),
-    assign("review", "other", "4", { validateOnly: true }),
     {
       files: {
         "workflows/ship.yaml": SHIP.replace("source: {", "source: &s {").replace(
@@ -1153,14 +1115,6 @@ const applying = [
       },
     },
     get(),
-    assign("pick", "other", "4", { validateOnly: true }),
-    assign("copy", "other", "4", { validateOnly: true }),
-  ]),
-  story("a step's template that another writer replaces", shipping(), [
-    get(),
-    assign("pick", "other", "4", { validateOnly: true }),
-    { host: { on: { "config:3": { files: { "workflows/ship.yaml": SHIP } } } } },
-    doAssign("pick", "other", "4"),
   ]),
 ];
 

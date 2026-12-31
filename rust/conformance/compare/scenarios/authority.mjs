@@ -843,7 +843,6 @@ export async function session(session) {
     "templates.variant": [{ ...noTemplate, pack: "none" }],
     "templates.create": [{ ...noTemplate, key: undefined, expectedSourceRevision: undefined, id: "new", name: "New" }],
     "templates.save": [{ candidate, candidateRevision: "none" }],
-    "templates.assign": [{ ...noTemplate, templateId: "none", version: "1", validateOnly: true }],
     "templates.delete": [{ ...noTemplate, validateOnly: true }],
     "templates.rename": [{ ...noTemplate, newId: "new", validateOnly: true }],
     "templates.publish": [

@@ -509,7 +509,7 @@ fn of_two_saves_at_the_same_time_one_wins_with_one_line_of_history() {
 fn a_change_is_finished_when_its_caller_is_gone_at_any_check() {
     type Call = LocalBoxFuture<'static, bool>;
     type Change = fn(Rc<ConfigModel>, TemplateCatalog, Check) -> Call;
-    let changes: [(Change, fn(&Desk) -> bool); 4] = [
+    let changes: [(Change, fn(&Desk) -> bool); 3] = [
         (
             |model, catalog, check| {
                 let mut params = fenced(&to_value(&catalog), asset(&to_value(&catalog), "lone"));
@@ -555,25 +555,6 @@ fn a_change_is_finished_when_its_caller_is_gone_at_any_check() {
                     && desk.text("templates/outer.md").unwrap().contains("sdlc/critique")
                     && desk.text("workflows/ship.yaml").unwrap().contains("sdlc/critique")
             },
-        ),
-        (
-            |model, catalog, check| {
-                let step = &catalog.assignments[0];
-                let mut params = fenced(&to_value(&catalog), &to_value(step));
-                params["templateId"] = "lone".into();
-                params["version"] = "4".into();
-                Box::pin(async move {
-                    params["validateOnly"] = true.into();
-                    let review = model
-                        .templates
-                        .assign(from_value(params.clone()).unwrap(), anyone())
-                        .await;
-                    params["validateOnly"] = false.into();
-                    params["candidateRevision"] = review.unwrap().candidate_revision.into();
-                    model.templates.assign(from_value(params).unwrap(), check).await.is_ok()
-                })
-            },
-            |desk| desk.text("workflows/ship.yaml").unwrap().contains("template: lone"),
         ),
     ];
     for (which, (change, is_made)) in changes.into_iter().enumerate() {

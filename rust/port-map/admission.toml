@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-control/src/continuation_admission.rs"]
 [[source]]
 ts = "packages/daemon/src/control.ts"
 state = "ported"
-blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
+blob = "264f0c146f2d7cbea57dc85a89c25bbbc457e58c"
 rust = ["rust/crates/orrery-control/src/control.rs"]
 
 [[source]]
@@ -79,7 +79,7 @@ rust = ["rust/crates/orrery-control/src/evals/views.rs"]
 [[source]]
 ts = "packages/daemon/src/execution-runtime.ts"
 state = "ported"
-blob = "44e727e66d18a0c734ff7436b2631b0779190526"
+blob = "c479d4e9ad714b773d62ab2cdec153ee213f4735"
 rust = ["rust/crates/orrery-control/src/execution_runtime.rs"]
 
 [[source]]
@@ -401,13 +401,13 @@ rust = ["rust/crates/orrery-server/tests/it/evals_methods.rs"]
 [[test]]
 ts = "packages/daemon/test/execution-resume-authority.test.ts"
 state = "ported"
-blob = "d1f9fbfb988adfa589e5241e9200035aea1c9184"
+blob = "2b420a34c953b1d8c5175b0f767f13211c908443"
 rust = ["rust/crates/orrery-control/tests/it/execution_resume_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/execution-runtime.test.ts"
 state = "ported"
-blob = "8cfb43b3cd7d48560dc2113dd2c1c4a17d810b06"
+blob = "7380e24533c4f8b82fca4cc04974240c8beba8bf"
 rust = ["rust/crates/orrery-control/tests/it/execution_runtime.rs"]
 
 [[test]]

@@ -438,55 +438,6 @@ impl TemplatePublicationParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TemplateAssignmentParams {
-    pub target: Identity,
-    pub expected_catalog_revision: String,
-    pub expected_config_generation: String,
-    pub key: String,
-    pub expected_source_revision: String,
-    pub template_id: String,
-    pub version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub validate_only: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub candidate_revision: Option<String>,
-}
-
-impl TemplateAssignmentParams {
-    /// The fields without a default. The others have theirs.
-    pub fn new(
-        target: Identity,
-        expected_catalog_revision: String,
-        expected_config_generation: String,
-        key: String,
-        expected_source_revision: String,
-        template_id: String,
-        version: String,
-    ) -> Self {
-        Self {
-            target,
-            expected_catalog_revision,
-            expected_config_generation,
-            key,
-            expected_source_revision,
-            template_id,
-            version,
-            validate_only: None,
-            candidate_revision: None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TemplateAssignmentResult {
-    pub written: bool,
-    pub candidate_revision: String,
-    pub snapshot: TemplateCatalog,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateHistoryParams {
     pub target: Identity,
     pub key: String,
@@ -743,14 +694,10 @@ pub static TEMPLATE_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 259
 pub static TEMPLATE_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2592);
 /// `TemplatePublicationParamsSchema`
 pub static TEMPLATE_PUBLICATION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2593);
-/// `TemplateAssignmentParamsSchema`
-pub static TEMPLATE_ASSIGNMENT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2594);
-/// `TemplateAssignmentResultSchema`
-pub static TEMPLATE_ASSIGNMENT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2595);
 /// `TemplateHistoryParamsSchema`
-pub static TEMPLATE_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2596);
+pub static TEMPLATE_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2594);
 /// `TemplateHistoryResultSchema`
-pub static TEMPLATE_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2602);
+pub static TEMPLATE_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2600);
 /// `TEMPLATE_METHOD_CONTRACTS`
 pub static TEMPLATE_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
     ("templates.get/params", &super::GRAPH, 2568),
@@ -765,12 +712,10 @@ pub static TEMPLATE_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
     ("templates.create/result", &super::GRAPH, 2588),
     ("templates.save/params", &super::GRAPH, 2579),
     ("templates.save/result", &super::GRAPH, 2581),
-    ("templates.assign/params", &super::GRAPH, 2594),
-    ("templates.assign/result", &super::GRAPH, 2595),
     ("templates.publish/params", &super::GRAPH, 2593),
     ("templates.publish/result", &super::GRAPH, 455),
-    ("templates.history/params", &super::GRAPH, 2596),
-    ("templates.history/result", &super::GRAPH, 2602),
+    ("templates.history/params", &super::GRAPH, 2594),
+    ("templates.history/result", &super::GRAPH, 2600),
     ("templates.delete/params", &super::GRAPH, 2589),
     ("templates.delete/result", &super::GRAPH, 2590),
     ("templates.rename/params", &super::GRAPH, 2591),
@@ -795,7 +740,5 @@ orrery_schema::parsed!(TemplateDeleteResult, TEMPLATE_DELETE_RESULT_SCHEMA);
 orrery_schema::parsed!(TemplateRenameParams, TEMPLATE_RENAME_PARAMS_SCHEMA);
 orrery_schema::parsed!(TemplateRenameResult, TEMPLATE_RENAME_RESULT_SCHEMA);
 orrery_schema::parsed!(TemplatePublicationParams, TEMPLATE_PUBLICATION_PARAMS_SCHEMA);
-orrery_schema::parsed!(TemplateAssignmentParams, TEMPLATE_ASSIGNMENT_PARAMS_SCHEMA);
-orrery_schema::parsed!(TemplateAssignmentResult, TEMPLATE_ASSIGNMENT_RESULT_SCHEMA);
 orrery_schema::parsed!(TemplateHistoryParams, TEMPLATE_HISTORY_PARAMS_SCHEMA);
 orrery_schema::parsed!(TemplateHistoryResult, TEMPLATE_HISTORY_RESULT_SCHEMA);

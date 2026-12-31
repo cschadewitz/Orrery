@@ -891,7 +891,7 @@ node = 6
 [[suite]]
 file = "packages/daemon/test/execution-resume-authority.test.ts"
 how = "inside"
-node = 15
+node = 25
 
 [[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
@@ -1151,7 +1151,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/template-authoring-integration.test.ts"
 how = "inside"
-node = 30
+node = 31
 
 [[suite]]
 file = "packages/daemon/test/triggers-budget-1852.test.ts"

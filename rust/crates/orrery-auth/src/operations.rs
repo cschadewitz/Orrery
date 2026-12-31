@@ -323,7 +323,6 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("templates.delete", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.rename", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
-    ("templates.assign", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.publish", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     // Workflow drafts (#180) edit workflow files under the configuration directory: reading one
     // is a configuration read, and opening, editing and publishing one are configuration writes.

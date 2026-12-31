@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-auth/src/link_proof.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/operations.ts"
 state = "ported"
-blob = "d2ec377a1ab99e9584c12e15e1931c2efefefbf6"
+blob = "ba605a08059b462d23d84b8995ac88ef1d980a9e"
 rust = ["rust/crates/orrery-auth/src/operations.rs"]
 
 [[source]]
@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "9c517557ec945a6ed393866d0d3ed417a38c31ec"
+blob = "a2a2369764bd1a3d54241a66ba7320cbc6ea451d"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]

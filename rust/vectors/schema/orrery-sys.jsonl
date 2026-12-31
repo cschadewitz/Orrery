@@ -1,2 +1,2 @@
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","ciphertext":"2026-01-02T03:04:05+02:00","tag":"owner/repo"},true,"fbc5ca2ab23e558d"]
-[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"https://user:secret@example.com/","ciphertext":"2026-02-30"},false,"c992d592687b4d3f"]
+[4,{"version":1,"algorithm":"aes-256-gcm","nonce":"","ciphertext":"2026-01-02T03:04:05+02:00","tag":"https://example.com/dashboard/"},true,"59a13fd4f43e720f"]
+[4,{"__proto__":1152921504606847000},false,"96fd5318f37d1e9f"]

@@ -1,4 +1,4 @@
-[2,{"main":"6f1c1f0e-5a43-4b0e-9a53-0c8f3d3b7a11","é":"2026-01-02T03:04:05.678Z|run_1","a..b":"pause"},true,"69abf88321f789f8"]
-[2,{"6f1c1f0e-5a43-4b0e-9a53-0c8f3d3b7a11":"é","Content-Type":1e+21,"𝒳y":3},false,"36edd59d2401d028"]
-[7,{"version":1,"runId":" padded ","repo":"*","commonDir":"https://user:secret@example.com/","baseCommit":"69e6b7873fb08604ce2ad8efe4e51374b975af3dc","branch":"2026-01-02T03:04:05.678Z|run_1","path":"6f1c1f0e-5a43-4b0e-9a53-0c8f3d3b7a11","ref":"C:\\tools\\run.ps1","refObject":"e9c59b645ecc7f1d47b4f6f18b654102ad2088424a"},true,"115f3730d72906ec"]
-[7,{"version":1,"runId":"*","repo":"","commonDir":"one\ntwo","baseCommit":"3f4cc036a5b10ab4ce61011f401e0e69d7bc59e35714","branch":"owner/repo","path":"a..b","ref":"https://example.com/dashboard/"},true,"4577fbc30a93444c"]
+[2,{"${HOME}/x${":"{{ run.id }}"},true,"87a6f977b17ff4d8"]
+[2,{"http://127.0.0.1:8080/dashboard/":"a..b","get_run":"nul\u0000","2026-02-30":[]},false,"d7b42935fea63980"]
+[7,{"version":1,"runId":"b-1","repo":"2026-01-02T03:04:05+02:00","commonDir":"main","baseCommit":"066e8c0efbe0a78a3ff2e743c986f8285ee42a4f11b","branch":" padded ","path":"main"},true,"ec7906c496fff410"]
+[7,true,false,"42e0aadd1706a1ff"]
