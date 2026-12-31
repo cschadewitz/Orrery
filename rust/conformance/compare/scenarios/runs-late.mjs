@@ -74,9 +74,9 @@ export async function session({ start, workspace }) {
       runs.push((await launch(daemon, "runs.admit", { workflowId: name, vars: {} })).result.runId);
       const path = await atWork(name);
       const stopped = daemon.stop();
-      // Two seconds are left. An agent that hears its turn cancelled ends it itself.
+      // Two seconds are left to an agent that does not end when it is told to. Windows leaves none: there it is ended.
       await new Promise((resolve) => setTimeout(resolve, 300));
-      if (DEAF.includes(name)) await finish(name, path, "Too late.");
+      if (DEAF.includes(name) && process.platform !== "win32") await finish(name, path, "Too late.");
       await stopped;
     }
 

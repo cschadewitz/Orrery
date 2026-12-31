@@ -19,7 +19,7 @@ const socketOf = (workspace) =>
     ? `\\\\.\\pipe\\orrery-told-${createHash("sha256").update(workspace).digest("hex").slice(0, 16)}`
     : join(workspace, "../../told.sock");
 
-/** An agent for the configuration. A `deaf` one goes on when Orrery cancels its turn. */
+/** An agent for the configuration. A `deaf` one goes on when Orrery cancels its turn, or tells it to end. */
 export const toldAgent = (id, workspace, { deaf = false, ...more } = {}) => ({
   id,
   command: process.execPath,

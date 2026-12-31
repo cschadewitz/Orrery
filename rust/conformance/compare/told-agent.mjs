@@ -17,6 +17,8 @@ const require = createRequire(fileURLToPath(new URL("../../../packages/testing/p
 const acp = await import(pathToFileURL(require.resolve("@agentclientprotocol/sdk/unstable")).href);
 
 const socket = connect(path);
+// A daemon that stops tells its agents to end, and kills those that have not two seconds later (#2656).
+if (deaf) process.on("SIGTERM", () => {});
 const report = (what) => socket.write(lineOf({ agent: name, ...what }));
 const tools = new acp.McpOverAcpCaller({ clientInfo: { name: "told-agent", version: "1.0.0" } });
 let begin;
