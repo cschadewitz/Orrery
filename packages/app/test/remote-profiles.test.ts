@@ -163,7 +163,7 @@ class FakeServer {
       });
       return {
         code: 0,
-        stdout: JSON.stringify({ token, credential: { id, principal, expiresAt } }, null, 2),
+        stdout: JSON.stringify({ token, credential: { id, principal, label, expiresAt } }, null, 2),
         serverLines: [],
       };
     }
@@ -1912,14 +1912,85 @@ describe("a sign-in that fails leaves no credential on the server", () => {
     expect(server.live()).toEqual(["cred00000003"]);
   });
 
-  it("keeps no attempt when the shell found no command to run", async () => {
+  it("asks the list also when the shell says there is no such command, which a wrapper may after issuing", async () => {
     const { dir, profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
+    const spy = answerIssue(server, () => ({ code: 126, stdout: "", serverLines: [] }));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-permission" });
+    expect(subs(server)).toEqual(["issue", "list", "revoke"]);
+    expect(server.live()).toEqual([]);
+    spy.mockRestore();
+    // No command at all: nothing says what was issued, so the attempt stays until the list does.
     server.clis = [];
-    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-missing" });
-    expect(subs(server)).not.toContain("list");
-    expect(attempts(dir)).toEqual([]);
+    for (let i = 0; i < 34; i++) await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-missing" });
+    expect(attempts(dir)).toHaveLength(32);
+    server.clis = undefined;
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000002"]);
   });
+
+  it.each(["label", "expiresAt"] as const)(
+    "never stores or revokes the credential of a readable answer with another %s",
+    async (field) => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab" });
+      // An older answer for this same installation, for a credential in use elsewhere.
+      let stale: { token: string; credential: Record<string, string> } | undefined;
+      const spy = answerIssue(server, (result) => {
+        const { credential } = JSON.parse(result.stdout) as { credential: Record<string, string> };
+        const old = {
+          label: "orrery-app-lab-0123456789abcdef",
+          expiresAt: "2027-06-01T00:00:00.000Z",
+        };
+        stale = {
+          token: "orca1.earlier00001.x",
+          credential: { ...credential, id: "earlier00001", [field]: old[field] },
+        };
+        server.credentials.set("earlier00001", {
+          token: stale.token,
+          principal: credential.principal!,
+          ...old,
+          revoked: false,
+        });
+        return { ...result, stdout: JSON.stringify(stale) };
+      });
+      await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+      expect(server.live()).toEqual(["earlier00001"]);
+      expect(profiles.list()[0]).toMatchObject({ hasCredential: false });
+      expect(attempts(dir)).toEqual([]);
+      spy.mockRestore();
+    },
+  );
+
+  it.each([false, true])(
+    "keeps the current credential when a renewal answers with it (records cannot be written: %s)",
+    async (broken) => {
+      let now = Date.now();
+      let fail = false;
+      const { dir, profiles, server } = store(undefined, undefined, {
+        now: () => now,
+        beforeRecordWrite: () => {
+          if (fail) throw new Error("disk full");
+        },
+      });
+      profiles.save({ name: "Lab", destination: "lab" });
+      await (await profiles.open("lab")).release();
+      const { token } = server.credentials.get("cred00000001")!;
+      now += 80 * 24 * 3600_000;
+      fail = broken;
+      // Everything as this attempt asked, but the credential is the one in use.
+      answerIssue(server, (result) => {
+        const { credential } = JSON.parse(result.stdout) as { credential: object };
+        return { ...result, stdout: JSON.stringify({ token, credential: { ...credential, id: "cred00000001" } }) };
+      });
+      const lease = await profiles.open("lab");
+      expect(lease.auth.read()).toBe(token);
+      await lease.release();
+      // The one it did issue is found by its label and revoked.
+      expect(server.live()).toEqual(["cred00000001"]);
+      expect(attempts(dir)).toEqual([]);
+    },
+  );
 
   it("asks for no more at the limit of unsettled attempts, and drops none for a new one", async () => {
     const { dir, profiles, server } = store();
