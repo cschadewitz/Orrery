@@ -178,13 +178,26 @@ for name in "${branches[@]}"; do
   read -r pr pr_head cross is_bot labels < <(gh pr list --repo "$REPO" --state open --base "$feature" --head "$sync" \
     --json number,headRefOid,isCrossRepository,author,labels \
     --jq "$PR_FIELDS") || true
-  if [ -n "${pr:-}" ] && git cat-file -e "$pr_head^{commit}" 2>/dev/null &&
-    git merge-base --is-ancestor "$head" "$pr_head" && git merge-base --is-ancestor "$main" "$pr_head"; then
-    if ! problem=$(candidate_problem "$pr_head" "$head" "$main" "$cross" "$is_bot"); then
+  # The main commit it merges: the current one, or, once main has moved on, the one it was built
+  # from if it can be merged now. Main moves on most days, and CI ends hours after this run, so
+  # without that a green sync was rebuilt every night and never merged. The next run brings the rest.
+  synced=""
+  if [ -n "${pr:-}" ] && git cat-file -e "$pr_head^{commit}" 2>/dev/null && git merge-base --is-ancestor "$head" "$pr_head"; then
+    if git merge-base --is-ancestor "$main" "$pr_head"; then
+      synced=$main
+    elif [ "${AUTO_MERGE:-}" = "true" ] && older=$(git rev-parse -q --verify "$pr_head^2") &&
+      git merge-base --is-ancestor "$older" "$main" &&
+      candidate_problem "$pr_head" "$head" "$older" "$cross" "$is_bot" >/dev/null &&
+      [ "$(ci_verdict "$pr" "$pr_head")" = "green" ] && ruleset_problem "$feature" >/dev/null 2>&1; then
+      synced=$older
+    fi
+  fi
+  if [ -n "$synced" ]; then
+    if ! problem=$(candidate_problem "$pr_head" "$head" "$synced" "$cross" "$is_bot"); then
       summary "$feature: sync #$pr is not the expected merge ($problem); left open and not merged."
       echo "::warning::$feature: sync #$pr is not the expected merge: $problem"
       if [[ ",$labels," != *",sync-conflict,"* ]]; then
-        gh pr comment "$pr" --repo "$REPO" --body "Feature sync will not merge this pull request: $problem. Its head must be exactly the bot's clean merge of \`$feature\` (\`$head\`) and main (\`$main\`). Check what changed, then close it (the next sync opens a fresh one) or merge it by hand." >/dev/null
+        gh pr comment "$pr" --repo "$REPO" --body "Feature sync will not merge this pull request: $problem. Its head must be exactly the bot's clean merge of \`$feature\` (\`$head\`) and main (\`$synced\`). Check what changed, then close it (the next sync opens a fresh one) or merge it by hand." >/dev/null
         gh pr edit "$pr" --repo "$REPO" --add-label sync-conflict >/dev/null
       fi
       continue

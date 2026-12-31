@@ -287,6 +287,53 @@ describe("tools/feature-sync.sh", () => {
     );
   });
 
+  it("merges a green sync pull request after main moved on, and refreshes it when it is not mergeable", () => {
+    run();
+    const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
+    commit(origin, "later.txt", "main moved again\n");
+    const merge = `pr merge 12 --repo o/r --merge --match-head-commit ${sync}`;
+    const attempt = (env) => {
+      git(origin, "update-ref", "refs/heads/feature-sync/sdk", sync);
+      writeFileSync(log, "");
+      const calls = run({
+        PRS: prs(sync),
+        AUTO_MERGE: "true",
+        ...ruled(),
+        RUNS: ciRun(sync),
+        CHECKS: checks(check(REQUIRED, "success")),
+        ...env,
+      });
+      const refreshed = git(origin, "rev-parse", "refs/heads/feature-sync/sdk") !== sync;
+      return { merged: calls.includes(merge), refreshed };
+    };
+    expect(attempt({})).toEqual({ merged: true, refreshed: false });
+    // Anything short of that is rebuilt on the new main, as before.
+    const refreshes = { merged: false, refreshed: true };
+    expect(attempt({ CHECKS: checks(check(REQUIRED, "failure")) })).toEqual(refreshes);
+    expect(attempt({ RUNS: ciRun(sync, { status: "in_progress" }) })).toEqual(refreshes);
+    expect(attempt({ AUTO_MERGE: "" })).toEqual(refreshes);
+    expect(attempt({ RULES: rules(false) })).toEqual(refreshes);
+    expect(attempt({ PRS: prs(sync, { bot: false }) })).toEqual(refreshes);
+    // Built from a feature head that has moved since.
+    git(origin, "checkout", "-q", "feature/sdk");
+    commit(origin, "more.txt", "feature moved\n");
+    git(origin, "checkout", "-q", "main");
+    expect(attempt({})).toEqual(refreshes);
+  });
+
+  it("does not merge a green head whose second parent never was on main", () => {
+    git(origin, "checkout", "-qb", "aside");
+    commit(origin, "aside.txt", "not on main\n");
+    git(origin, "checkout", "-qB", "feature-sync/sdk", "feature/sdk");
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", "aside");
+    const sync = git(origin, "rev-parse", "HEAD");
+    git(origin, "checkout", "-q", "main");
+    commit(origin, "later.txt", "main moved again\n");
+    const env = { RUNS: ciRun(sync), CHECKS: checks(check(REQUIRED, "success")) };
+    expect(run({ PRS: prs(sync), AUTO_MERGE: "true", ...ruled(), ...env })).not.toContain("pr merge");
+    expect(git(origin, "rev-parse", "refs/heads/feature-sync/sdk")).not.toBe(sync);
+  });
+
   it("reads check runs larger than one command-line argument may be", () => {
     run();
     const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
