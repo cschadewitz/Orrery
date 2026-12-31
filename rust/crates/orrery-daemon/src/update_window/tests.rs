@@ -322,3 +322,57 @@ fn a_torn_enrollment_refuses_work_and_keeps_the_first_anchor() {
         assert_eq!(sync::read_file(guard(&f.data[0])).unwrap(), original);
     });
 }
+
+#[test]
+fn a_writer_leaves_its_own_first_run_port_free() {
+    if !takes_folders() {
+        return;
+    }
+    local(async {
+        let f = Fixture::new(1).await;
+        let real = fence_directory(&f.data[0]).unwrap();
+        // Real directories meet this about once in 40,000: only the name is searched.
+        let mut shared = None;
+        for n in 0..5_000_000 {
+            let identity = FenceDirectory {
+                path: format!("{}-{n}", f.data[0]),
+                ..real.clone()
+            };
+            let first_run = fence_port(&identity);
+            if autobind_range().contains(&first_run) || port(&identity, 0).unwrap() != first_run {
+                continue;
+            }
+            if listen(first_run).await.is_ok() && CHOSEN.lock().unwrap().insert(first_run) {
+                shared = Some(identity);
+                break;
+            }
+        }
+        let shared = shared.expect("a name whose ports overlap");
+        sync::unlink(guard(&f.data[0])).unwrap();
+        sync::rename(&f.data[0], &shared.path).unwrap();
+        let state = UpdateWindowState::new(random_uuid(), vec![shared.clone()], Phase::Open);
+        publish(&f.control, &fence_directory(&f.control).unwrap(), &state);
+        // Without first-run records no fence needs the port, so the first slot is taken as ever.
+        drop(enter(&shared.path).await.unwrap());
+        assert_eq!(slots_for(&shared, &state.roots).unwrap()[0], 0);
+        directory(&Path::new(&shared.path).join(".orrery-first-run-ownership"));
+        assert_eq!(slots_for(&shared, &state.roots).unwrap(), [1, 2, 3, 4, 5, 6, 7, 0]);
+        let lease = enter(&shared.path).await.unwrap();
+        assert!(lease.check());
+        assert!(listen(fence_port(&shared)).await.is_ok());
+        drop(lease);
+        // One launch admits one replacement, though more than its slot is free.
+        let launch = UpdateLaunch {
+            attempt: random_uuid(),
+            token: "token".into(),
+        };
+        f.set(|state| {
+            state.phase = Phase::Migrating;
+            state.attempt = Some(launch.attempt.clone());
+            state.launch_hash = Some(fence_hash("token"));
+        });
+        let _only = enter_update_writer(&shared.path, Some(&launch)).await.unwrap().unwrap();
+        assert!(enter_update_writer(&shared.path, Some(&launch)).await.is_err());
+        assert!(listen(fence_port(&shared)).await.is_ok());
+    });
+}

@@ -321,7 +321,7 @@ note = "builds the files of fixtures/agent-ui-v1/limits, which orrery-protocol's
 [[test]]
 ts = "packages/protocol/test/fixtures/fence-ports.ts"
 state = "not-needed"
-blob = "553a1df1c6f72480aa2fcb20b4f39aa2847d6249"
+blob = "7fc6c84777fb62d543c1087cee26e1c3634532cb"
 note = "for tests of the update window and the first-run fence; first_run_fence_tests.rs picks its own ports"
 
 [[test]]

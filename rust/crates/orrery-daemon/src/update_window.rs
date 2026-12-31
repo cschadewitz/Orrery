@@ -15,7 +15,9 @@ use std::time::Duration;
 use orrery_base::{Json, OrreryError, Result, node_path as path, spawn};
 use orrery_js::json;
 use orrery_js::string::{compare, locale_compare};
-use orrery_protocol::first_run_fence::{FenceDirectory, assert_fence_volume, fence_boot, fence_directory, fence_hash};
+use orrery_protocol::first_run_fence::{
+    FenceDirectory, assert_fence_volume, fence_boot, fence_directory, fence_hash, fence_port, holds_first_run_ownership,
+};
 use orrery_protocol::generated::update_window::{
     Anchor, Enrollment, UpdateWindowState, UpdateWindowStatePhase as Phase,
 };
@@ -207,6 +209,25 @@ fn port(root: &FenceDirectory, slot: u16) -> Result<u16> {
     Ok(20000 + base * SLOTS + slot)
 }
 
+/// `root`'s slots, those that a first-run fence also needs last (#2698): the first-run port of an
+/// enrolled root with first-run records can be one of them. An ordinary writer takes the first
+/// free one. A replacement may take only the very first, so one launch admits one replacement
+/// however many slots its window released.
+fn slots_for(root: &FenceDirectory, roots: &[FenceDirectory]) -> Result<Vec<u16>> {
+    let mut first_run = Vec::new();
+    for each in roots {
+        if holds_first_run_ownership(&each.path)? {
+            first_run.push(fence_port(each));
+        }
+    }
+    let mut slots = Vec::new();
+    for slot in 0..SLOTS {
+        slots.push((first_run.contains(&port(root, slot)?), slot));
+    }
+    slots.sort_unstable();
+    Ok(slots.into_iter().map(|(_, slot)| slot).collect())
+}
+
 /// A held port. Dropping this gives it back at once.
 struct Slot {
     _listener: Rc<TcpListener>,
@@ -283,9 +304,13 @@ pub async fn enter_update_writer(root: &str, launch: Option<&UpdateLaunch>) -> R
         return Ok(None); // Unenrolled is never update-owner proof.
     }
     assert_fence_volume(root)?;
-    let (initial, _) = anchor(root)?;
+    let (initial, enrolled) = anchor(root)?;
     let mut held = None;
-    for slot in 0..SLOTS {
+    let mut slots = slots_for(&initial.root, &enrolled.roots)?;
+    if launch.is_some() {
+        slots.truncate(1);
+    }
+    for slot in slots {
         match hold(&initial.root, slot).await {
             Ok(slot) => held = Some(slot),
             Err(error) if error.is_errno("EADDRINUSE") => continue,

@@ -237,6 +237,13 @@ needs = "the installed Mac app"
 rust = "untried"
 
 [[suite]]
+file = "packages/app/test/native-mac/shared-first-run-port.spec.ts"
+how = "browser"
+project = "mac-native"
+needs = "the packaged Mac app"
+rust = "untried"
+
+[[suite]]
 file = "packages/app/test/notifications.test.ts"
 how = "inside"
 node = 9
@@ -643,9 +650,9 @@ stands = "Its subject is the command, which stays as it is. `agent-commands` of 
 [[suite]]
 file = "packages/cli/test/update-bootstrap.test.ts"
 how = "process"
-node = 11
+node = 18
 rust = "passing"
-rust_passed = 11
+rust_passed = 18
 
 [[suite]]
 file = "packages/daemon/test/admission-dispatch-settlement.test.ts"

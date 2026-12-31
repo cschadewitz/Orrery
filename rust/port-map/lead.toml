@@ -152,7 +152,7 @@ rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
 [[source]]
 ts = "packages/protocol/src/update-window.ts"
 state = "ported"
-blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+blob = "217df459fb8dd1daea32325d875290a5e3e7c3ed"
 rust = ["rust/crates/orrery-daemon/src/update_window.rs"]
 note = "The daemon's side. What only the app calls (the supervisor) stays TypeScript."
 

@@ -192,7 +192,7 @@ note = "there is no addon to find: the code is in the program"
 [[test]]
 ts = "packages/protocol/test/fence-ports.test.ts"
 state = "not-needed"
-blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
+blob = "c12d6fd16db6d31d2d15d1ea9459f0d4d26ec735"
 note = "tests the TypeScript tests' own port fixture; first_run_fence_tests picks quiet ports itself"
 
 [[test]]

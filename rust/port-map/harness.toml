@@ -908,6 +908,12 @@ blob = "4cf13015f46acf2290771aee99d39dd01564970c"
 note = "A helper of the TypeScript tests, or the test of one; no daemon runs."
 
 [[test]]
+ts = "packages/cli/test/fixtures/update-supervisor.ts"
+state = "covered"
+blob = "9fd338be60320e64ce32517a496642459692256c"
+note = "the app's side of an update for update-bootstrap.test.ts, which the ledger runs with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/format-plan-event.test.ts"
 state = "not-needed"
 blob = "f4e4abd7398376fdde34a7f5393d63d2e2f0541c"
@@ -1608,7 +1614,7 @@ note = "the command stays TypeScript; scenario agent-commands of compare.mjs run
 [[test]]
 ts = "packages/cli/test/update-bootstrap.test.ts"
 state = "covered"
-blob = "4b0f2cd5eb763f06aad1ac00ee3955dfe8713b02"
+blob = "a9bf7495cced95e043f3c4ea0ddcc68f17a4c2ab"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
