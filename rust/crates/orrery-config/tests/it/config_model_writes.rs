@@ -93,6 +93,12 @@ impl Desk {
     }
 }
 
+/// Whether `path` is that of the new text while it is beside `file`: its name is another each time.
+fn is_beside(path: &Path, file: &str) -> bool {
+    let name = path.to_string_lossy().replace('\\', "/");
+    name.starts_with(&format!("{}.", file.replace('\\', "/"))) && name.ends_with(".tmp")
+}
+
 fn params(document: ConfigDocument, revision: &str, mut change: Json) -> ConfigSetParams {
     change["document"] = json!(document);
     change["expectedRevision"] = json!(revision);
@@ -155,12 +161,14 @@ fn a_write_that_the_disk_refuses_leaves_the_document_and_nothing_beside_it() {
                 ("open", "EACCES"),
                 ("write", "ENOSPC"),
                 ("close", "EIO"),
+                #[cfg(unix)]
+                ("chmod", "EPERM"),
                 ("rename", "EPERM"),
             ] {
                 let desk = Desk::new(&[(CONFIG, TEXT), (SIDECAR, RULES)]);
-                let half = format!("{}.{}.tmp", desk.at(name), std::process::id());
+                let file = desk.at(name);
                 let guard = faults::on(move |call| {
-                    (call.syscall == syscall && Path::new(call.path) == Path::new(&half))
+                    (call.syscall == syscall && is_beside(Path::new(call.path), &file))
                         .then(|| NodeError::of(code, syscall))
                 });
                 let error = refusal(desk.set(document, json!({ "text": after })).await);
@@ -184,11 +192,10 @@ fn a_write_that_the_disk_refuses_leaves_the_document_and_nothing_beside_it() {
 fn a_half_written_file_that_cannot_be_removed_is_what_the_writer_is_told_of() {
     local(async {
         let desk = Desk::new(&[(CONFIG, TEXT)]);
-        let half = format!("{}.{}.tmp", desk.at(CONFIG), std::process::id());
+        let file = desk.at(CONFIG);
         let guard = faults::on({
-            let half = half.clone();
             move |call| match call.syscall {
-                _ if Path::new(call.path) != Path::new(&half) => None,
+                _ if !is_beside(Path::new(call.path), &file) => None,
                 "rename" => Some(NodeError::of("EPERM", "rename")),
                 "unlink" => Some(NodeError::of("EBUSY", "unlink")),
                 _ => None,
@@ -200,15 +207,16 @@ fn a_half_written_file_that_cannot_be_removed_is_what_the_writer_is_told_of() {
         );
         assert_eq!(code_of(&error).as_deref(), Some("EBUSY"));
         assert_eq!(desk.work.read(CONFIG), TEXT);
-        assert!(Path::new(&half).exists());
+        let left = desk.files();
+        assert!(is_beside(Path::new(&left[1]), CONFIG), "{left:?}");
         drop(guard);
 
-        // The next write is made over it.
+        // The next write is made beside it, under another name.
         desk.set(ConfigDocument::Config, json!({ "text": "version: 1\n" }))
             .await
             .unwrap();
         assert_eq!(desk.work.read(CONFIG), "version: 1\n");
-        assert_eq!(desk.files(), [CONFIG]);
+        assert_eq!(desk.files(), left);
     });
 }
 
@@ -457,10 +465,12 @@ fn a_write_is_finished_when_its_caller_is_gone() {
             let (at_the_rename, reached) = oneshot::channel::<()>();
             let (go_on, waits) = oneshot::channel::<()>();
             let (at_the_rename, waits) = (Cell::new(Some(at_the_rename)), Cell::new(Some(waits)));
-            let half = desk.work.join(&format!("{name}.{}.tmp", std::process::id()));
+            let dir = desk.work.path().to_owned();
             // The check that is made when the new text is beside the old one.
             let check: Check = Rc::new(move || {
-                let waits = half.exists().then(|| (at_the_rename.take(), waits.take()));
+                let mut there = std::fs::read_dir(&dir).unwrap();
+                let written = there.any(|entry| is_beside(Path::new(&entry.unwrap().file_name()), name));
+                let waits = written.then(|| (at_the_rename.take(), waits.take()));
                 Box::pin(async move {
                     if let Some((Some(at_the_rename), Some(waits))) = waits {
                         at_the_rename.send(()).unwrap();
@@ -625,4 +635,185 @@ fn a_patch_that_goes_too_deep_is_refused_and_does_not_end_the_process() {
         });
     });
     test.unwrap().join().unwrap();
+}
+
+/// Every place where a patch is applied: the YAML file with text, blank or absent, and the sidecar.
+const PLACES: [(ConfigDocument, Option<&str>); 4] = [
+    (ConfigDocument::Config, Some("version: 1\nagents: []\n")),
+    (ConfigDocument::Config, Some("\n")),
+    (ConfigDocument::Config, None),
+    (ConfigDocument::Permissions, Some("agents: []\n")),
+];
+
+/// Asks what `patch` would make of each of them.
+async fn at_every_place(patch: Json, told: impl Fn(Result<ConfigSetResult>, &str)) {
+    for (document, text) in PLACES {
+        let desk = Desk::new(&text.map_or(vec![], |text| vec![(CONFIG, text)]));
+        let set = desk
+            .set(document, json!({ "patch": patch, "validateOnly": true }))
+            .await;
+        told(set, &format!("{patch} of {document:?} {text:?}"));
+        assert_eq!(desk.files(), text.map_or(vec![], |_| vec![CONFIG]));
+    }
+}
+
+#[test]
+fn a_patch_that_names_a_prototype_is_refused() {
+    local(async {
+        for path in [
+            "__proto__.injected",
+            "agents.__proto__.injected",
+            "agents.constructor.prototype.injected",
+            "__proto__",
+        ] {
+            for entry in [json!({ "path": path, "value": 1 }), json!({ "path": path })] {
+                at_every_place(json!([entry]), |set, place| {
+                    let error = refusal(set);
+                    assert!(error.is(ErrorCode::ConfigInvalid), "{place}");
+                    assert_eq!(error.message(), format!("'{path}' is not a field path"), "{place}");
+                    assert_eq!(failure(&error)["details"], json!({ "path": path }));
+                })
+                .await;
+            }
+        }
+    });
+}
+
+#[test]
+fn a_patch_past_the_next_free_entry_of_a_list_is_refused_before_anything_fills_it() {
+    local(async {
+        for (path, told, free) in [
+            ("made[4000000000]", "made[4000000000]", 0),
+            ("made[1]", "made[1]", 0),
+            ("made[0][7]", "made[0][7]", 0),
+            ("made.x[2].y", "made.x[2].y", 0),
+            ("made.x.2.y", "made.x[2].y", 0),
+            ("made.99999999999999999999999", "made[1e+23]", 0),
+        ] {
+            at_every_place(json!([{ "path": path, "value": 1 }]), |set, place| {
+                let error = refusal(set);
+                assert!(error.is(ErrorCode::ConfigInvalid), "{place}");
+                let skips = format!("'{told}' skips list entries: the next free index there is {free}");
+                assert_eq!(error.message(), skips, "{place}");
+                assert_eq!(failure(&error)["details"], json!({ "path": told }));
+            })
+            .await;
+        }
+        for key in ["length", "1e9", "name"] {
+            let path = format!("made.{key}");
+            let patch = json!([{ "path": "made[0]", "value": 1 }, { "path": path, "value": 4_000_000_000_u32 }]);
+            at_every_place(patch, |set, place| {
+                let error = refusal(set);
+                assert!(error.is(ErrorCode::ConfigInvalid), "{place}");
+                assert_eq!(error.message(), format!("'{path}' is not a field path"), "{place}");
+            })
+            .await;
+        }
+    });
+}
+
+#[test]
+fn a_patch_still_fills_a_list_from_its_start_one_entry_after_another() {
+    local(async {
+        let patch = json!([
+            { "path": "made[0].id", "value": "a" },
+            { "path": "made[1].id", "value": "b" },
+            { "path": "made[0].id", "value": "c" },
+        ]);
+        at_every_place(patch, |set, place| {
+            let made = set.unwrap().document.parsed.unwrap()["made"].clone();
+            assert_eq!(made, json!([{ "id": "c" }, { "id": "b" }]), "{place}");
+        })
+        .await;
+        // A number names an entry of a mapping, however large it is.
+        let desk = Desk::new(&[(CONFIG, &format!("{TEXT}roles:\n  a: claude\n"))]);
+        let entry = json!({ "patch": [{ "path": "roles.10000000", "value": "claude" }] });
+        assert!(desk.set(ConfigDocument::Config, entry).await.unwrap().written);
+        let text = desk.work.read(CONFIG);
+        assert!(text.ends_with("roles:\n  a: claude\n  10000000: claude\n"), "{text}");
+    });
+}
+
+#[test]
+fn a_patch_gives_no_agent_a_rule_that_is_in_neither_document() {
+    local(async {
+        let desk = Desk::new(&[(CONFIG, TEXT), (SIDECAR, RULES)]);
+        let effective = async || desk.model.get(None, true).await.unwrap().effective;
+        let before = effective().await;
+        let rules = json!([{ "match": { "kind": "execute", "titlePattern": "^injected$" }, "decision": "allow" }]);
+        let patch = json!([{ "path": "__proto__.permissions", "value": { "rules": rules } }]);
+        refusal(desk.set(ConfigDocument::Permissions, json!({ "patch": patch })).await);
+        assert_eq!(effective().await, before);
+        assert_eq!(desk.work.read(SIDECAR), RULES);
+    });
+}
+
+#[cfg(unix)]
+const WRITES: [(ConfigDocument, &str, &str, &str); 2] = [
+    (
+        ConfigDocument::Config,
+        CONFIG,
+        "version: 1\n",
+        "version: 1\nagents: []\n",
+    ),
+    (
+        ConfigDocument::Permissions,
+        SIDECAR,
+        r#"{"version":1,"agents":{}}"#,
+        r#"{"version":1,"agents":{"a":{"rules":[]}}}"#,
+    ),
+];
+
+#[cfg(unix)]
+#[test]
+fn a_write_leaves_a_document_the_permissions_it_had() {
+    use std::os::unix::fs::PermissionsExt;
+
+    local(async {
+        for (document, name, before, after) in WRITES {
+            // Under any umask: the last is more than one lets a new file have.
+            for mode in [0o600, 0o664, 0o666] {
+                let desk = Desk::new(&[(name, before)]);
+                let at = desk.work.join(name);
+                std::fs::set_permissions(&at, PermissionsExt::from_mode(mode)).unwrap();
+                // Nobody else could read the new text while it was beside the old one.
+                let dir = desk.work.path().to_owned();
+                let beside = Rc::new(RefCell::new(Vec::new()));
+                let check: Check = Rc::new({
+                    let beside = beside.clone();
+                    move || {
+                        for entry in std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap()) {
+                            if is_beside(Path::new(&entry.file_name()), name) {
+                                let mode = entry.metadata().unwrap().permissions().mode();
+                                beside.borrow_mut().push(mode & 0o777);
+                            }
+                        }
+                        Box::pin(async { Ok(()) })
+                    }
+                });
+                let set = desk.set_with(document, json!({ "text": after }), Some(check)).await;
+                assert!(set.unwrap().written);
+                assert_ne!(desk.work.read(name), before);
+                assert_eq!(std::fs::metadata(&at).unwrap().permissions().mode() & 0o777, mode);
+                assert_eq!(*beside.borrow(), [mode], "{name}");
+                assert_eq!(desk.files(), [name]);
+            }
+        }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_follows_no_link_placed_beside_a_document() {
+    local(async {
+        for (document, name, _, text) in WRITES {
+            let desk = Desk::new(&[("elsewhere", "untouched")]);
+            let guessed = format!("{name}.{}.tmp", std::process::id());
+            std::os::unix::fs::symlink(desk.work.join("elsewhere"), desk.work.join(&guessed)).unwrap();
+            assert!(desk.set(document, json!({ "text": text })).await.unwrap().written);
+            assert_eq!(desk.work.read("elsewhere"), "untouched");
+            assert!(desk.work.read(name).contains("version"), "{text}");
+            assert_eq!(desk.files(), ["elsewhere", name, &guessed]);
+        }
+    });
 }

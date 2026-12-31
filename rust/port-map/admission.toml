@@ -177,7 +177,7 @@ note = "baseCommit serves only the runner of eval experiments, which the daemon 
 [[source]]
 ts = "packages/engine/src/configuration-provenance.ts"
 state = "ported"
-blob = "c5e84f0b5e7c8d5965054ed6351990073e835e93"
+blob = "964b2cabfeb7e58affefe125b1e9e535bc774b6a"
 rust = ["rust/crates/orrery-admission/src/configuration_provenance.rs"]
 
 [[source]]

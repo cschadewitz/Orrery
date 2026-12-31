@@ -17,7 +17,7 @@ fn refuse<T>() -> Result<T> {
     Err(refused())
 }
 
-const UNSAFE_KEYS: [&str; 3] = ["__proto__", "prototype", "constructor"];
+pub(crate) const UNSAFE_KEYS: [&str; 3] = ["__proto__", "prototype", "constructor"];
 
 fn line_start(text: &str, at: usize) -> usize {
     text[..at].rfind('\n').map_or(0, |newline| newline + 1)
@@ -347,6 +347,13 @@ fn apply(text: &str, edit: &ConfigEditIntent) -> Result<String> {
             ConfigEditIntent::Insert(edit) if edit.index == 0 => (&edit.path, json!([edit.value])),
             _ => return refuse(),
         };
+        // A list made here starts at its first entry; a later index would be filled up to.
+        if path
+            .iter()
+            .any(|key| matches!(key, ConfigEditPathItem::Number(index) if *index != 0))
+        {
+            return refuse();
+        }
         // Empty-document creation has no existing value/comment region to replace.
         let mut fresh = Document::parse("{}", ParseOptions::default());
         let value = fresh.create_node(value);

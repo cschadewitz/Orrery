@@ -320,7 +320,9 @@ export async function play({ files, outside, host: first = {}, numbered = false,
         try {
           const result = await call(step);
           last[step.keep ?? step.call.split(".").at(-1)] = result;
-          entry.result = step.call === "dryRun" ? result : CONTRACTS[method(step)].result.parse(result);
+          const parsed = step.call === "dryRun" ? result : CONTRACTS[method(step)].result.parse(result);
+          // The schema drops some names that the daemon does send.
+          entry.result = step.unread ? result : parsed;
           if (step.only) entry.result = Object.fromEntries(step.only.map((name) => [name, entry.result[name]]));
         } catch (error) {
           entry.error = failure(error);

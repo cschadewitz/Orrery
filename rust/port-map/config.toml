@@ -25,7 +25,7 @@ rust = ["rust/crates/orrery-config/src/config_capabilities.rs"]
 [[source]]
 ts = "packages/daemon/src/config-collection-edits.ts"
 state = "ported"
-blob = "f390e20394acbaf781ce983fda0c2225852be443"
+blob = "4d368c1195e368a600e85ab5ed35bbd9bf183021"
 rust = ["rust/crates/orrery-config/src/config_collection_edits.rs"]
 
 [[source]]
@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "645c2c45d8f73fa94d718a96b5c76726ca02f61e"
+blob = "9dce991a275f059f597f38d1d7f2c3a24ed7eb9a"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
@@ -97,7 +97,7 @@ rust = ["rust/crates/orrery-config/src/secrets_model.rs"]
 [[source]]
 ts = "packages/daemon/src/template-authoring.ts"
 state = "ported"
-blob = "2ae25f3714d4daa57660b9ceb79d0393f19deff8"
+blob = "b6036d564607383a5a1e6012116e5ece76693a08"
 rust = ["rust/crates/orrery-config/src/template_authoring.rs", "rust/crates/orrery-config/src/template_authoring/catalog.rs", "rust/crates/orrery-config/src/template_authoring/create.rs", "rust/crates/orrery-config/src/template_authoring/history.rs", "rust/crates/orrery-config/src/template_authoring/preview.rs", "rust/crates/orrery-config/src/template_authoring/rename.rs", "rust/crates/orrery-config/src/template_authoring/review.rs", "rust/crates/orrery-config/src/template_authoring/rewrite.rs", "rust/crates/orrery-config/src/template_authoring/save.rs"]
 
 [[source]]
@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-config/src/workflow_draft_methods.rs"]
 [[source]]
 ts = "packages/daemon/src/workflow-drafts.ts"
 state = "ported"
-blob = "1b167ace550eda6a177208d4f2097b66a8cf57a1"
+blob = "fe892c245c586408235fbf5c3dadb1e7b0e62686"
 rust = ["rust/crates/orrery-config/src/workflow_drafts.rs", "rust/crates/orrery-config/src/workflow_drafts/delete.rs", "rust/crates/orrery-config/src/workflow_drafts/files.rs", "rust/crates/orrery-config/src/workflow_drafts/findings.rs", "rust/crates/orrery-config/src/workflow_drafts/operations.rs", "rust/crates/orrery-config/src/workflow_drafts/preserving.rs", "rust/crates/orrery-config/src/workflow_drafts/publish.rs", "rust/crates/orrery-config/src/workflow_drafts/references.rs", "rust/crates/orrery-config/src/workflow_drafts/rename.rs", "rust/crates/orrery-config/src/workflow_drafts/target.rs", "rust/crates/orrery-config/src/workflow_drafts/undo.rs"]
 
 [[source]]
@@ -231,7 +231,7 @@ rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/cr
 [[test]]
 ts = "packages/daemon/test/config-collection-edits.test.ts"
 state = "ported"
-blob = "8ee69ba248fd237879c837c60ea304959f199f11"
+blob = "ef30996819c983bedeb450dbad0b2b34d24df44c"
 rust = ["rust/crates/orrery-config/tests/it/config_model_functions.rs", "rust/crates/orrery-config/tests/it/config_model.rs"]
 
 [[test]]
@@ -267,7 +267,7 @@ rust = ["rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery
 [[test]]
 ts = "packages/daemon/test/config-methods.test.ts"
 state = "ported"
-blob = "4dcfcf54878b1baece9a2ec52470ff90a45a47f7"
+blob = "6d5b349f018c37fadd2bcb3047d1aa011e63729f"
 rust = ["rust/crates/orrery-config/tests/it/config_model.rs", "rust/crates/orrery-config/tests/it/config_model_writes.rs", "rust/crates/orrery-config/tests/it/config_schema.rs", "rust/crates/orrery-server/tests/it/configuration.rs", "rust/crates/orrery-server/tests/it/sockets.rs"]
 
 [[test]]
@@ -333,7 +333,7 @@ rust = ["rust/crates/orrery-server/tests/it/reads.rs", "rust/crates/orrery-serve
 [[test]]
 ts = "packages/daemon/test/template-authoring-integration.test.ts"
 state = "ported"
-blob = "27f5106d084ccfd3337960dba3bc51ea6f3ccccb"
+blob = "0bfca060bb7b14ae3b31b067d12f2051ad2c61ff"
 rust = ["rust/crates/orrery-config/tests/it/templates.rs", "rust/crates/orrery-server/tests/it/activations.rs", "rust/crates/orrery-server/tests/it/configuration.rs"]
 
 [[test]]
@@ -375,7 +375,7 @@ note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in dra
 [[test]]
 ts = "packages/daemon/test/workflow-drafts-service.test.ts"
 state = "covered"
-blob = "9748eece2a800614dbd6aa0deeb6fbcfaf6d5444"
+blob = "6b00202c05512275441e787b149cc9284de5cd6e"
 note = "scripts in rust/vectors/config/workflow-drafts.rec.mjs, functions in draft-functions.rec.mjs, the rest in rust/crates/orrery-config/tests/it/workflow_drafts.rs"
 
 [[test]]

@@ -1127,7 +1127,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/template-authoring-integration.test.ts"
 how = "inside"
-node = 29
+node = 30
 
 [[suite]]
 file = "packages/daemon/test/triggers-budget-1852.test.ts"

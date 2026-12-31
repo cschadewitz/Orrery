@@ -216,3 +216,17 @@ fn refuses_ambiguous_unsafe_and_unsupported_edits_without_a_lossy_fallback() {
     );
     refused("x: 1\nx: 2\n", json!({ "kind": "set", "path": ["x"], "value": 3 }));
 }
+
+#[test]
+fn starts_a_list_in_an_empty_document_at_its_first_entry_only() {
+    let first = json!([{ "kind": "set", "path": ["hosts", 0], "value": "a" }]);
+    assert_eq!(lowered("", first), "hosts:\n  - a\n");
+    for path in [
+        json!(["hosts", 4_000_000_000_u32]),
+        json!(["hosts", 1]),
+        json!(["hosts", 0, "roles", 2]),
+    ] {
+        let refused = lower("", json!([{ "kind": "set", "path": path, "value": "a" }])).unwrap_err();
+        assert!(refused.contains("cannot preserve"), "{path}: {refused}");
+    }
+}

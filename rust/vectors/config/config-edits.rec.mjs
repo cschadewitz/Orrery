@@ -300,6 +300,14 @@ function edit({ pick, chance, int, value, key }, text) {
   ])();
 }
 
+/** A list that an empty document begins with. These come last: a case is known by its number. */
+const FIRST_ENTRIES = [
+  [set(["a", 4_000_000_000], 1)],
+  [set(["a", 0, "b", 1], 1)],
+  [set(["a", 0, 0, "b"], 1)],
+  [set(["a", 0], 1), set(["a", 1], 2)],
+];
+
 function* edits({ random }) {
   for (const [text, list] of EDITS) yield { input: { text, edits: list } };
   const choose = chooser(random);
@@ -316,6 +324,7 @@ function* edits({ random }) {
       }
     }
   }
+  for (const list of FIRST_ENTRIES) yield { input: { text: "", edits: list } };
 }
 
 // --- the path of a field
@@ -356,6 +365,12 @@ const PATHS = [
   ...["é.字[0].🎉", " ", " a . b ", "a\n.b", "roles.a b", "roles.a-b", "a.b[0", "a[0]]", "a[[0]"],
 ];
 
+/** Names that lead to what every JavaScript object has, and names that only look like one. */
+const INHERITED = [
+  ...["__proto__", "a.__proto__", "constructor", "a.prototype[1]"],
+  ...["a[__proto__].b", "a.length", "__proto__x", "a.Constructor"],
+];
+
 function* fieldPaths({ random }) {
   for (const input of PATHS) yield { input };
   const { pick, int } = chooser(random);
@@ -365,6 +380,7 @@ function* fieldPaths({ random }) {
         pick(["a", "b1", "0", "12", ".", ".", "[", "]", "[3]", "[]", "é"]),
       ).join(""),
     };
+  for (const input of INHERITED) yield { input };
 }
 
 // --- configurations

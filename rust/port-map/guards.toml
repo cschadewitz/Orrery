@@ -127,13 +127,13 @@ note = "the addon is part of the program, so it is always there on macOS and Win
 [[source]]
 ts = "packages/agents/src/permission-file.ts"
 state = "ported"
-blob = "7a7d906e736b1fd17e8d04a8d71158a1ddf32486"
+blob = "2d26577ef7eae6125402cba70bd7ca23faeff61d"
 rust = ["rust/crates/orrery-guards/src/permission_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/permissions.ts"
 state = "ported"
-blob = "ac533bcdaa3f2ca3d944968ce9c333d88232efe7"
+blob = "340db24d928cd2bc19532a3bc0af39d688ac7205"
 rust = ["rust/crates/orrery-guards/src/permissions.rs", "rust/crates/orrery-guards/src/permissions/protected.rs", "rust/crates/orrery-guards/src/permissions/resolve.rs", "rust/crates/orrery-guards/src/permissions/sidecar.rs"]
 
 [[source]]
@@ -626,7 +626,7 @@ rust = ["rust/crates/orrery-control/tests/plain_rule_judge.rs"]
 [[test]]
 ts = "packages/daemon/test/save-judged-rule-701.test.ts"
 state = "ported"
-blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"
+blob = "359b2a3320e997d245bca6a97db169c574a55194"
 rust = ["rust/crates/orrery-config/tests/it/save_judged_rule.rs", "rust/crates/orrery-server/tests/it/save_judged_rule.rs"]
 
 [[test]]

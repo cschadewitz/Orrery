@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use orrery_base::{Json, JsonObject, Result, json};
+use orrery_core::credential_text::redact_credentials;
 use orrery_core::expr::JsValue;
 use orrery_core::template::{RenderOptions, TEMPLATE_AUTHORING_BOUNDS, TemplateRegistry, render_template};
 use orrery_js::json as js;
@@ -110,11 +111,7 @@ fn redacted(text: impl Into<String>, config: &Json) -> String {
     let text = credentials
         .into_iter()
         .fold(text.into(), |text, credential| text.replace(credential, WITHHELD));
-    regexp!(
-        r"(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)",
-        "g"
-    )
-    .replace(&text, WITHHELD)
+    redact_credentials(&text)
 }
 
 /// Every text in the configuration under a name that says it is a credential.

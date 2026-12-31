@@ -66,6 +66,8 @@ const PARAMS = {
   saveJudgedRule: PermissionsSaveJudgedRuleParamsSchema,
 };
 
+/** A half-written file has a name of its own each time. */
+const unnamed = (text) => text.replace(/\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp\b/g, ".<random>.tmp");
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const generationId = (count) => `${String(count).padStart(8, "0")}-1111-4111-8111-111111111111`;
 
@@ -165,7 +167,7 @@ export async function play({ files, paths, provider: first, steps }) {
     const underWay = async () =>
       (await readdir(dir, { recursive: true }))
         .filter((name) => /\.(lock|tmp)$/.test(name))
-        .map((name) => name.replaceAll(sep, "/").replace(/\.\d+\.tmp$/, ".<pid>.tmp"))
+        .map((name) => unnamed(name.replaceAll(sep, "/")))
         .sort();
     /** Notes that something was asked, and does what the step says happens then. */
     const asked = async (what) => {
@@ -333,9 +335,7 @@ export async function play({ files, paths, provider: first, steps }) {
       }
       return out;
     };
-    return shown(await played(steps, false), (text) =>
-      text.replaceAll(dir, "<dir>").replaceAll(`.${process.pid}.tmp`, ".<pid>.tmp"),
-    );
+    return shown(await played(steps, false), (text) => unnamed(text.replaceAll(dir, "<dir>")));
   } finally {
     await rm(top, { recursive: true, force: true });
   }

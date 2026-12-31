@@ -242,3 +242,11 @@
 {"case":"242","input":"0b112","output":["0b112"]}
 {"case":"243","input":"[","output":["["]}
 {"case":"244","input":"[","output":["["]}
+{"case":"245","input":"__proto__","error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"'__proto__' is not a field path","details":{"path":"__proto__"}}}
+{"case":"246","input":"a.__proto__","error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"'a.__proto__' is not a field path","details":{"path":"a.__proto__"}}}
+{"case":"247","input":"constructor","error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"'constructor' is not a field path","details":{"path":"constructor"}}}
+{"case":"248","input":"a.prototype[1]","error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"'a.prototype[1]' is not a field path","details":{"path":"a.prototype[1]"}}}
+{"case":"249","input":"a[__proto__].b","output":["a[__proto__]","b"]}
+{"case":"250","input":"a.length","output":["a","length"]}
+{"case":"251","input":"__proto__x","output":["__proto__x"]}
+{"case":"252","input":"a.Constructor","output":["a","Constructor"]}

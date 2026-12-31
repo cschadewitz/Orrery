@@ -304,6 +304,11 @@ impl Value {
     pub fn into_json(self) -> json::Value {
         use json::Value as Json;
         let written = |value: &Self| value.to_json().unwrap_or(Json::Null);
+        // Two of them are equal in whatever order they hold the same.
+        let held = |class: &str, value: &Self, mut items: Vec<Json>| {
+            items.sort_by_cached_key(Json::to_string);
+            Exotic::instance(class, written(value), Json::Array(items))
+        };
         let exotic = match self {
             Self::Undefined | Self::MergeKey => Exotic::Undefined,
             Self::Null => return Json::Null,
@@ -318,13 +323,12 @@ impl Value {
             Self::Date(_) => return Exotic::instance("Date", written(&self), Json::Null),
             Self::Bytes(_) => return Exotic::instance("Buffer", written(&self), Json::Null),
             Self::Set(ref items) => {
-                let held = items.iter().cloned().map(Self::into_json).collect();
-                return Exotic::instance("Set", written(&self), Json::Array(held));
+                return held("Set", &self, items.iter().cloned().map(Self::into_json).collect());
             }
             Self::Map(ref entries) => {
-                let held = entries.iter().cloned();
-                let held = held.map(|(key, value)| Json::from([key.into_json(), value.into_json()]));
-                return Exotic::instance("Map", written(&self), Json::Array(held.collect()));
+                let pairs = entries.iter().cloned();
+                let pairs = pairs.map(|(key, value)| Json::from([key.into_json(), value.into_json()]));
+                return held("Map", &self, pairs.collect());
             }
         };
         exotic.into_value()
@@ -476,5 +480,20 @@ mod tests {
         assert_ne!(Value::Number(0.0), Value::Number(-0.0));
         assert_eq!(Value::Number(f64::NAN), Value::Number(f64::NAN));
         assert_ne!(Value::Undefined, Value::Null);
+    }
+
+    #[test]
+    fn sets_and_ordered_maps_are_equal_in_any_order_as_json_too() {
+        for (text, other, equal) in [
+            ("!!set { a, b }", "!!set { b, a }", true),
+            ("!!set { a, .nan }", "!!set { .nan, a }", true),
+            ("!!set { a, .nan }", "!!set { a, null }", false),
+            ("!!omap [a: 1, b: 2]", "!!omap [b: 2, a: 1]", true),
+            ("!!omap [a: 1, b: 2]", "!!omap [a: 2, b: 1]", false),
+        ] {
+            let [a, b] = [text, other].map(|text| crate::parse_value(text).unwrap());
+            assert_eq!(a == b, equal, "{text}, {other}");
+            assert_eq!(a.into_json() == b.into_json(), equal, "{text}, {other}");
+        }
     }
 }

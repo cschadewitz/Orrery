@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use indexmap::IndexSet;
 use orrery_base::{Json, JsonObject, Result};
+use orrery_core::credential_text::credential_spans;
 use orrery_core::template::{PromptTemplate, TemplateRegistry, template_references};
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::workflow_revision;
@@ -216,11 +217,6 @@ fn pattern(source: &str, flags: &str) -> RegExp {
     }
 }
 
-/// Common standalone credential formats, including a literal supplied positionally.
-static CREDENTIALS: LazyLock<RegExp> = LazyLock::new(|| {
-    let formats = "(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)";
-    pattern(formats, "g")
-});
 /// Standalone authorization values or a named header, not prose containing "basic worker".
 static AUTHORIZATION: LazyLock<RegExp> =
     LazyLock::new(|| pattern("^(?:Authorization:\\s*)?(Bearer|Basic)\\s+([A-Za-z0-9._~+/-]+=*)$", "i"));
@@ -278,8 +274,9 @@ impl Needles {
     }
 
     fn inspect(&mut self, value: &str) {
-        for found in CREDENTIALS.match_all(value) {
-            self.add(found.text());
+        // Common standalone credential formats, including a literal supplied positionally.
+        for span in credential_spans(value) {
+            self.add(&value[span]);
         }
         // Basic credentials encode a user/password pair separated by ':'.
         if let Some(found) = AUTHORIZATION.exec(value)

@@ -631,3 +631,27 @@ fn a_change_is_finished_when_its_caller_is_gone_at_any_check() {
         assert!(checks >= 2, "change {which} asked {checks} times");
     }
 }
+
+#[test]
+fn previews_a_long_run_of_token_beginnings_without_holding_the_daemon() {
+    local(async {
+        let desk = Desk::new().await;
+        let catalog = desk.get().await;
+        let mut candidate = fenced(&catalog, asset(&catalog, "sdlc/review"));
+        candidate["draftSequence"] = 1.into();
+        candidate["text"] = format!("{REVIEW}\n{{{{ body }}}}\n").into();
+        let body = "eyJ".repeat(80_000);
+        let mut params = json!({
+            "candidate": candidate,
+            "target": catalog["target"],
+            "expectedCatalogRevision": catalog["catalogRevision"],
+            "expectedConfigGeneration": catalog["generation"],
+            "id": "sdlc/review",
+        });
+        params["fixtures"] = json!({ "values": { "body": body }, "artifacts": {} });
+        let started = std::time::Instant::now();
+        let shown = desk.call("templates.preview", params).await.unwrap();
+        assert!(shown["text"].as_str().unwrap().contains(&body));
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    });
+}

@@ -3,6 +3,7 @@
 mod capabilities;
 mod captured;
 mod config_vectors;
+mod credential_text;
 mod edits;
 mod evals_graders;
 mod evals_judge;

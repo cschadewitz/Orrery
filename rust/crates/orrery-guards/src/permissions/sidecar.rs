@@ -27,7 +27,7 @@ use orrery_sys::crypto::sha256_hex;
 use orrery_sys::fs::{self, RmOptions};
 use serde_json::{Map, Value, json};
 
-use crate::permission_file::{PolicyLock, PolicyLockOptions, revision_of, with_policy_lock};
+use crate::permission_file::{PolicyLock, PolicyLockOptions, revision_of, with_policy_lock, write_beside};
 use crate::policy_call::PolicyCall;
 
 /// The caller's current authority, asked again at each point where it matters.
@@ -904,9 +904,8 @@ async fn write_policy_file(
     lock: &PolicyLock<'_>,
     authorize: Option<&Authorize>,
 ) -> Result<()> {
-    let tmp = format!("{file}.{}.tmp", std::process::id());
+    let tmp = write_beside(file, serialize(doc)).await?;
     let written = async {
-        fs::write_file(&tmp, serialize(doc)).await?;
         lock.check().await?;
         let now = revision_of(file).await?;
         if now != revision {

@@ -5,6 +5,12 @@ blob = "27c310f4a899f924d1ce4403e7126c597a939bb4"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]
+ts = "packages/core/src/credential-text.ts"
+state = "ported"
+blob = "23710579e7895c11ae319fad843ac25a2daa1190"
+rust = ["rust/crates/orrery-core/src/credential_text.rs"]
+
+[[source]]
 ts = "packages/core/src/evals/artifacts.ts"
 state = "ported"
 blob = "e15c341f64c2d9d08dd9189dae1d280137b3ad64"
@@ -180,7 +186,7 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "09988ae01fbb85b2914898c6e9d5d31c3f5f633e"
+blob = "175ef24e615ee7a619912975353ab9a34135e151"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
@@ -536,6 +542,12 @@ ts = "packages/core/test/capabilities.test.ts"
 state = "ported"
 blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
 rust = ["rust/crates/orrery-core/tests/core/capabilities.rs"]
+
+[[test]]
+ts = "packages/core/test/credential-text.test.ts"
+state = "ported"
+blob = "4cc0284626621093e3ced798357882478a9ee11e"
+rust = ["rust/crates/orrery-core/tests/core/credential_text.rs"]
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"

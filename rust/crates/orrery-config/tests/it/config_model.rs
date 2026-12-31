@@ -19,6 +19,7 @@ use orrery_config::{
 };
 use orrery_core::workflow::ValidationContext;
 use orrery_js::json::{from_value, stringify, to_value};
+use orrery_js::regexp;
 use orrery_js::string::len;
 use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{
@@ -206,12 +207,8 @@ impl Stage {
     fn under_way(&self) -> Vec<String> {
         let mut names = Vec::new();
         under(Path::new(&self.dir), "", &mut |path, _| {
-            if path.ends_with(".lock") {
-                names.push(path.to_owned());
-            } else if let Some(stem) = path.strip_suffix(&format!(".{}.tmp", std::process::id())) {
-                names.push(format!("{stem}.<pid>.tmp"));
-            } else if path.ends_with(".tmp") {
-                names.push(path.to_owned());
+            if path.ends_with(".lock") || path.ends_with(".tmp") {
+                names.push(unnamed(path));
             }
         });
         names.sort();
@@ -526,10 +523,15 @@ fn told(value: &Json, key: &str) -> Json {
     }
 }
 
+/// A half-written file has a name of its own each time.
+fn unnamed(text: &str) -> String {
+    let name = regexp!(r"\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp\b", "g");
+    name.replace(text, ".<random>.tmp")
+}
+
 /// As it is recorded, with the folder's name for its path and hashes for long texts.
 fn shown(value: &Json, dir: &str) -> Json {
-    let staged = format!(".{}.tmp", std::process::id());
-    let unnamed = |text: &str| text.replace(dir, "<dir>").replace(&staged, ".<pid>.tmp");
+    let unnamed = |text: &str| unnamed(&text.replace(dir, "<dir>"));
     match value {
         Json::String(text) => {
             let text = unnamed(text);

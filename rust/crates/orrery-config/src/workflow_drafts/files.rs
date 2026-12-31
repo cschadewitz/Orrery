@@ -55,7 +55,7 @@ pub(super) struct ScannedWorkflow {
 #[derive(Default)]
 pub(super) struct Located {
     pub source: Option<WorkflowSource>,
-    pub reason: Option<&'static str>,
+    pub reason: Option<String>,
 }
 
 /// Whether a command that takes a draft's lock may make the folder that drafts live in.
@@ -104,7 +104,7 @@ impl Drafts {
         if managed(&config.workflows) {
             return Ok(Located {
                 source: None,
-                reason: Some("Workflows from a managed release are read-only here."),
+                reason: Some("Workflows from a managed release are read-only here.".to_owned()),
             });
         }
         // The last file wins on a duplicate id, as the registry does when it loads them.
@@ -123,11 +123,11 @@ impl Drafts {
             };
         };
         let reason = if found.path.ends_with(".json") {
-            Some("JSON workflows are read-only here.")
+            Some("JSON workflows are read-only here.".to_owned())
         } else if self.writable(&found.path).await.is_err() {
-            Some("This workflow lives outside the configuration directory.")
+            Some("This workflow lives outside the configuration directory.".to_owned())
         } else {
-            None
+            self.linked_folder(&found.path).await?
         };
         Ok(Located {
             source: Some(WorkflowSource {
@@ -147,7 +147,7 @@ impl Drafts {
                 source: Some(source),
                 reason: None,
             } => Ok(source),
-            Located { reason, .. } => Err(invalid(reason.unwrap_or("This workflow cannot be edited."))),
+            Located { reason, .. } => Err(invalid(reason.as_deref().unwrap_or("This workflow cannot be edited."))),
         }
     }
 
@@ -308,6 +308,29 @@ impl Drafts {
         writable(self.base_dir(), path, refusals).await
     }
 
+    /// Why the folders beside a workflow file cannot be used: a draft or a layout kept through a
+    /// link would be read from, or written to, wherever the link points.
+    pub(super) async fn linked_folder(&self, source_path: &str) -> Result<Option<String>> {
+        for name in [DRAFTS_DIR, LAYOUT_DIR] {
+            let dir = node_path::join(&[node_path::dirname(source_path), name]);
+            let stat = if_present(fs::lstat(&dir).await.map_err(Into::into))?;
+            if stat.is_some_and(|stat| stat.is_symbolic_link()) {
+                return Ok(Some(format!(
+                    "The folder {} is a symlink. Replace it with a real folder to edit this workflow.",
+                    self.shown(&dir)
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    async fn refuse_linked(&self, source_path: &str) -> Result<()> {
+        match self.linked_folder(source_path).await? {
+            Some(linked) => Err(invalid(linked)),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn drafts_dir(&self, source: &WorkflowSource) -> String {
         if source.created.is_some() {
             node_path::join(&[self.base_dir(), DRAFTS_DIR, NEW_DIR])
@@ -353,13 +376,15 @@ impl Drafts {
         with_file_lock(lock, &FileLockOptions::default(), async |_| command().await).await
     }
 
-    /// The drafts folder, verified first for a never-published workflow (#1373): `.drafts/new` is
-    /// not beside a file publish already checked, so it is held to the same containment before
-    /// it is read, made or written.
+    /// The drafts folder, verified before it is read, made or written. For a never-published
+    /// workflow (#1373), `.drafts/new` is not beside a file already checked, so it is held to the
+    /// same containment as publish; beside a workflow file, the folder must not be a link.
     pub(super) async fn verified_drafts(&self, source: &WorkflowSource) -> Result<String> {
         let dir = self.drafts_dir(source);
         if source.created.is_some() {
             self.contained(&dir, "The new-workflow drafts folder").await?;
+        } else {
+            self.refuse_linked(&source.path).await?;
         }
         Ok(dir)
     }
@@ -408,6 +433,7 @@ impl Drafts {
     }
 
     pub(super) async fn published_layout(&self, source_path: &str, workflow_id: &str) -> Result<DraftLayout> {
+        self.refuse_linked(source_path).await?;
         let text = read_bounded(&self.layout_path(source_path, workflow_id), MAX_TEXT).await;
         let file = if_present(text)?.and_then(|text| parse_layout_file(&text));
         Ok(match file {

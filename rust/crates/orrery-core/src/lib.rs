@@ -6,6 +6,7 @@
 
 pub mod canonical_json;
 pub mod coordinator;
+pub mod credential_text;
 pub mod evals;
 pub mod events;
 pub mod expr;

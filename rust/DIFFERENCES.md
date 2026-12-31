@@ -34,6 +34,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 
 - YAML, expressions, templates, globs and JSON that nest too deep are refused in words, where Node runs out
   of stack.
+- `-0` in a configuration is `0`, so a judge's setting that goes from one to the other is not changed, and
+  asks for no `permissions.grant`.
 - A malformed workflow that makes the TypeScript loader throw a `TypeError` is refused with a sentence.
 - A hook with an address that is no URL is refused with the place of it in the configuration. The TypeScript
   says `Invalid URL` alone, because a second check of the same value throws.

@@ -347,6 +347,56 @@ start: start
     },
   },
   {
+    name: "pins under any graph and node name",
+    input: {
+      files: tiny({
+        "workflows/tiny.yaml": TINY.replace(
+          "  done: { type: end }",
+          `  __proto__:
+    type: loop
+    mode: until
+    maxIterations: 1
+    condition: "true"
+    body:
+      graph:
+        start: s
+        nodes:
+          s: { type: start }
+          pinned: { type: end }
+          toString: { type: end }
+          __proto__: { type: end }
+        edges: [{ from: s, to: pinned }]
+  constructor: { type: end }
+  done: { type: end }`,
+        ).replace("{ from: start, to: work }", "{ from: start, to: work }\n  - { from: start, to: constructor }"),
+      }),
+      steps: [
+        open(),
+        apply(0, { op: "place", graph: [{ node: "__proto__" }], id: "pinned", x: 1.4, y: 2.5 }),
+        open(),
+        apply(1, { op: "place", graph: [], id: "constructor", x: 3, y: 4 }),
+        apply(2, [
+          { op: "unpin", graph: [{ node: "__proto__" }], id: "toString" },
+          { op: "removeNode", graph: [{ node: "__proto__" }], id: "toString" },
+          { op: "place", graph: [{ node: "__proto__" }], id: "__proto__", x: 5, y: 6 },
+        ]),
+        get(),
+        apply(3, { op: "renameNode", graph: [], id: "__proto__", to: "toString" }),
+        apply(4, { op: "renameNode", graph: [], id: "constructor", to: "valueOf" }),
+        apply(5, { op: "place", graph: [{ node: "toString" }], id: "pinned", x: 7, y: 8 }),
+        apply(6, { op: "unpin", graph: [{ node: "toString" }], id: "pinned" }),
+        call("undo", at(7)),
+        apply(8, { op: "removeNode", graph: [], id: "toString" }),
+        call("undo", at(9)),
+        review(10),
+        publish(10),
+        get(),
+        open(),
+        apply(0, { op: "removeNode", graph: [], id: "toString" }),
+      ].map((step) => ({ ...step, unread: true })),
+    },
+  },
+  {
     name: "a managed release is read-only",
     input: {
       files: { "orrery.config.yaml": "workflows: ['${ORRERY_RELEASE}/workflows/*.yaml']\ntemplates: []\n" },
@@ -651,6 +701,7 @@ const approval = [
 
 const casey = (params, rest) => call("create", params, rest);
 const fresh = { workflowId: "fresh", name: "Fresh" };
+const BOTH = "workflows: ['workflows/*.yaml', 'flows/*.yaml']\ntemplates: []\n";
 const publishFresh = (revision = 0) => [review(revision, "fresh"), publish(revision, "fresh")];
 const creating = [
   {
@@ -1218,6 +1269,47 @@ const moving = [
       steps: [seeRename, doRename, seeDelete],
     },
   },
+  ...[".drafts", ".layout"].map((folder) => ({
+    name: `a workflow whose ${folder} is a link`,
+    input: {
+      outside: {
+        "tiny.json": JSON.stringify({ v: 1, workflowId: "tiny", graphs: { "": { start: { x: 1, y: 2 } } } }),
+      },
+      files: old({ ...tiny(), "flows/deep.yaml": TINY.replace("id: tiny", "id: deep"), "orrery.config.yaml": BOTH }),
+      steps: [
+        open("casey"),
+        apply(0, [RENAME]),
+        casey(fresh),
+        call("apply", { ...at(0, "fresh"), ops: [{ op: "place", graph: [], id: "start", x: 3, y: 4 }] }),
+        { files: { [`workflows/${folder}`]: null } },
+        { files: { [`workflows/${folder}`]: { link: "<outside>" } } },
+        get("casey"),
+        call("get", { workflowId: "tiny" }, { on: { read: { refuse: "not a reader" } } }),
+        open("casey"),
+        apply(1, [RENAME]),
+        call("undo", at(1)),
+        call("redo", at(1)),
+        review(1),
+        publish(1),
+        call("discard", at(1)),
+        get("casey", "fresh"),
+        ...publishFresh(1),
+        call("listNew"),
+        seeDelete,
+        doDelete,
+        seeRename,
+        doRename,
+        // A folder of another workflow is not in the way.
+        open("casey", "deep"),
+        { files: { [`workflows/${folder}`]: null } },
+        { files: { [`workflows/${folder}`]: { link: "nowhere" } } },
+        get("casey"),
+        open("casey"),
+        { files: { [`workflows/${folder}`]: null } },
+        get("casey"),
+      ],
+    },
+  })),
 ];
 
 export default {

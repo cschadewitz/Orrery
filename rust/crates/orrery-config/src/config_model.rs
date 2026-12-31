@@ -46,6 +46,7 @@ use orrery_base::{
 };
 use orrery_core::util::hash::sha256;
 use orrery_core::workflow::ValidationContext;
+use orrery_guards::permission_file::write_beside;
 use orrery_guards::permissions::{
     ReplacePolicyOptions, SaveJudgedRuleOptions, SaveJudgedRuleOutcome, SidecarLock, permission_overlay_for,
     permission_policy_path, replace_permission_policy_file, save_judged_rule,
@@ -69,12 +70,12 @@ use orrery_protocol::{
 use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
 use orrery_sys::file_lock::{CONFIG_FILE_LOCK, HeldLock, with_file_lock};
 use orrery_sys::fs;
-use orrery_yaml::{Document, Key, ParseOptions};
+use orrery_yaml::{Document, Key, Node, ParseOptions};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::config_capabilities::effective_capabilities;
-use crate::config_collection_edits::lower_config_edits;
+use crate::config_collection_edits::{UNSAFE_KEYS, lower_config_edits};
 use crate::config_form_schema::describe_config_form_schema;
 use crate::config_references::config_reference_errors;
 use crate::config_schema::describe_config_schema;
@@ -890,8 +891,7 @@ fn next_config_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> R
         let mut out = Json::Object(JsonObject::new());
         for entry in patch {
             let path = split_path(&entry.path)?;
-            refuse_deep(&path, entry.value.as_ref(), DEEPEST)?;
-            set_in_plain(&mut out, &path, entry.value.as_ref())?;
+            set_in_plain(&mut out, &path, entry.value.as_ref(), DEEPEST)?;
         }
         return Ok(orrery_yaml::stringify(&out));
     }
@@ -904,6 +904,7 @@ fn next_config_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> R
             }
             // As it is and not as a node, so that a scalar keeps the comment and the quotes of the one before.
             Some(value) => {
+                refuse_list_gap(&doc, &path)?;
                 refuse_deep(&path, Some(value), DEEPEST)?;
                 doc.set_in(&path, value.clone())?;
             }
@@ -929,8 +930,7 @@ fn next_sidecar_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> 
         .unwrap_or_else(|| Json::Object(JsonObject::new()));
     for entry in params.patch.as_deref().unwrap_or_default() {
         let path = split_path(&entry.path)?;
-        refuse_deep(&path, entry.value.as_ref(), DEEPEST_SIDECAR)?;
-        set_in_plain(&mut out, &path, entry.value.as_ref())?;
+        set_in_plain(&mut out, &path, entry.value.as_ref(), DEEPEST_SIDECAR)?;
     }
     Ok(format!("{}\n", js::stringify_indent(&out, 2)))
 }
@@ -1028,12 +1028,12 @@ fn refuse_if_stale(params: &ConfigSetParams, current: &ConfigDocumentView) -> Re
     ))
 }
 
-/// The judged (plain-language) rules a document gives Orrery, as one comparable string (#701 review):
+/// The judged (plain-language) rules a document gives Orrery, for comparison (#701 review):
 /// the rules the authoritative reader accepts, each agent's in order, as that reader parses them. A
 /// document the reader refuses gives no judged rules at all, whatever rows its text holds, so
 /// repairing one into a readable document that has judged rules is a change to them.
-fn judged_rules_key(document: ConfigDocument, text: Option<&str>) -> String {
-    let nothing = || "[]".to_owned();
+fn judged_rules(document: ConfigDocument, text: Option<&str>) -> Json {
+    let nothing = || json!([]);
     let Some(text) = text.filter(|text| !orrery_js::string::trim(text).is_empty()) else {
         return nothing();
     };
@@ -1062,7 +1062,7 @@ fn judged_rules_key(document: ConfigDocument, text: Option<&str>) -> String {
                     )
                 })
                 .collect();
-            js::stringify(&rows)
+            rows.into()
         }
         ConfigDocument::Config => {
             let Ok(parsed) = parse_config(or_empty(Some(&raw))) else {
@@ -1087,8 +1087,8 @@ fn judged_rules_key(document: ConfigDocument, text: Option<&str>) -> String {
             // The judge's own settings too (#701 activation review): its opt-in (`enabled`), provider, key and kinds
             // decide whether these rules decide anything, so changing them takes the same authority.
             match plain_rules_settings(&parsed) {
-                Some(settings) => js::stringify(&json!({ "settings": settings, "rules": rows })),
-                None => js::stringify(&rows),
+                Some(settings) => json!({ "settings": settings, "rules": rows }),
+                None => rows.into(),
             }
         }
     }
@@ -1099,10 +1099,13 @@ fn plain_rules_settings(config: &OrreryConfig) -> Option<Json> {
 }
 
 /// Whether writing `next` over `current` changes the judged rules Orrery reads (an add, edit, removal or move) or, in the
-/// config, the judge's settings under `review.plainRules` (#701).
+/// config, the judge's settings under `review.plainRules` (#701). Compared as values as well as text: JSON
+/// writes YAML's `.inf` and `.nan` as `null`, and a judge reads a `null` limit as its default. The text also
+/// notices a change in the order of keys.
 fn changes_judged_rules(document: ConfigDocument, current: &ConfigDocumentView, next: &str) -> bool {
     let current = current.exists.then_some(&*current.text);
-    judged_rules_key(document, current) != judged_rules_key(document, Some(next))
+    let (before, after) = (judged_rules(document, current), judged_rules(document, Some(next)));
+    js::stringify(&before) != js::stringify(&after) || before != after
 }
 
 fn parse_document(document: ConfigDocument, text: &str) -> Result<Json> {
@@ -1140,7 +1143,8 @@ fn safe_parse(document: ConfigDocument, text: &str) -> Option<Json> {
 
 /// `hosts[1].transport` or `hosts.1.transport` into `["hosts", 1, "transport"]`. Both
 /// spellings are accepted because the schema description writes `hosts[]` and a form that
-/// substitutes an index will produce either.
+/// substitutes an index will produce either. A segment that names an object's prototype is
+/// refused: following one in JavaScript would write into every object in the process.
 pub fn split_path(path: &str) -> Result<Vec<Key>> {
     let mut dotted = String::with_capacity(path.len());
     let mut rest = path;
@@ -1170,13 +1174,85 @@ pub fn split_path(path: &str) -> Result<Vec<Key>> {
             }
         })
         .collect();
-    if out.is_empty() {
-        return Err(
-            OrreryError::new(ErrorCode::ConfigInvalid, format!("'{path}' is not a field path"))
-                .with_details(json!({ "path": path })),
-        );
+    let unsafe_key = |key: &Key| matches!(key, Key::String(key) if UNSAFE_KEYS.contains(&&**key));
+    if out.is_empty() || out.iter().any(unsafe_key) {
+        return Err(not_a_field_path(path));
     }
     Ok(out)
+}
+
+fn not_a_field_path(path: &str) -> OrreryError {
+    OrreryError::new(ErrorCode::ConfigInvalid, format!("'{path}' is not a field path"))
+        .with_details(json!({ "path": path }))
+}
+
+/// A path as [`split_path`] takes it, like `dotted_path` of a schema's.
+fn dotted(path: &[Key]) -> String {
+    let mut out = String::new();
+    for key in path {
+        match key {
+            Key::Number(index) => out.push_str(&format!("[{}]", orrery_js::number::to_string(*index))),
+            Key::String(key) => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(key);
+            }
+        }
+    }
+    out
+}
+
+/// A list takes an index it has, or the next one. Anything further would have to be filled in
+/// between, so one short path could ask for a list of any size.
+fn assert_list_key(path: &[Key], at: usize, length: usize) -> Result<()> {
+    let Key::Number(index) = path[at] else {
+        return Err(not_a_field_path(&dotted(path)));
+    };
+    if index > length as f64 {
+        let path = dotted(path);
+        return Err(OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            format!("'{path}' skips list entries: the next free index there is {length}"),
+        )
+        .with_details(json!({ "path": path })));
+    }
+    Ok(())
+}
+
+/// [`assert_list_key`] for every list `path` goes through in a YAML document, or would make there.
+fn refuse_list_gap(doc: &Document, path: &[Key]) -> Result<()> {
+    for (at, key) in path.iter().enumerate() {
+        match doc.get_in(&path[..at]) {
+            Some(Node::Seq(list)) => assert_list_key(path, at, list.len())?,
+            Some(Node::Map(_)) => {}
+            _ if matches!(key, Key::Number(_)) => assert_list_key(path, at, 0)?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The same for a plain object.
+fn refuse_plain_list_gap(target: &Json, path: &[Key]) -> Result<()> {
+    let mut node = Some(target);
+    for (at, key) in path.iter().enumerate() {
+        node = match node {
+            Some(Json::Array(list)) => {
+                assert_list_key(path, at, list.len())?;
+                js::array_index(&key_text(key)).and_then(|index| list.get(index as usize))
+            }
+            Some(Json::Object(map)) => map.get(&key_text(key)),
+            // What is not there is made as the next key asks: a number makes a list, and an empty one.
+            _ => {
+                if matches!(key, Key::Number(_)) {
+                    assert_list_key(path, at, 0)?;
+                }
+                None
+            }
+        };
+    }
+    Ok(())
 }
 
 fn key_text(key: &Key) -> String {
@@ -1185,9 +1261,6 @@ fn key_text(key: &Key) -> String {
         Key::Number(key) => orrery_js::number::to_string(*key),
     }
 }
-
-/// How long a patch may make a list, as orrery-yaml has it for a document it edits.
-const LONGEST_LIST: usize = 1_000_000;
 
 /// How deep a patched document may be nested: a little more than orrery-yaml reads of a text, and all that is
 /// read of a sidecar. The TypeScript gives up with the same words, for a configuration a few levels before this.
@@ -1210,8 +1283,11 @@ fn refuse_deep(path: &[Key], value: Option<&Json>, deepest: usize) -> Result<()>
     Ok(())
 }
 
-/// `set_in`/`delete_in` for a plain object, for the two cases with no YAML document to edit.
-fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>) -> Result<()> {
+/// `set_in`/`delete_in` for a plain object, for the two cases with no YAML document to edit. It may become
+/// `deepest` levels deep.
+fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>, deepest: usize) -> Result<()> {
+    refuse_plain_list_gap(target, path)?;
+    refuse_deep(path, value, deepest)?;
     let Some((last, parents)) = path.split_last() else {
         return Ok(());
     };
@@ -1224,7 +1300,7 @@ fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>) -> Result
         let key = key_text(key);
         let holds_more = plain_member(node, &key).is_some_and(|next| next.is_object() || next.is_array());
         if !holds_more {
-            put_member(node, &key, empty)?;
+            put_member(node, &key, empty);
         }
         let Some(next) = plain_member(node, &key) else {
             return Ok(());
@@ -1233,7 +1309,7 @@ fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>) -> Result
     }
     let last = key_text(last);
     match value {
-        Some(value) => put_member(node, &last, value.clone())?,
+        Some(value) => put_member(node, &last, value.clone()),
         None => remove_member(node, &last),
     }
     Ok(())
@@ -1247,9 +1323,8 @@ fn plain_member<'a>(node: &'a mut Json, key: &str) -> Option<&'a mut Json> {
     }
 }
 
-/// `node[key] = value`. An array is written past its end with `null` between, which is how both JSON
-/// and YAML write the holes JavaScript leaves; a name that is no index is on neither's paper.
-fn put_member(node: &mut Json, key: &str, value: Json) -> Result<()> {
+/// `node[key] = value`, where `key` is an index that an array has or its next one.
+fn put_member(node: &mut Json, key: &str, value: Json) {
     match node {
         Json::Object(map) => {
             let fresh = !map.contains_key(key);
@@ -1259,20 +1334,14 @@ fn put_member(node: &mut Json, key: &str, value: Json) -> Result<()> {
             }
         }
         Json::Array(list) => {
-            let Some(at) = js::array_index(key).map(|index| index as usize) else {
-                return Ok(());
-            };
-            if at >= LONGEST_LIST {
-                return Err(OrreryError::plain("Invalid array length"));
+            let at = js::array_index(key).map(|index| index as usize);
+            match at.and_then(|at| list.get_mut(at)) {
+                Some(item) => *item = value,
+                None => list.push(value),
             }
-            if at >= list.len() {
-                list.resize(at + 1, Json::Null);
-            }
-            list[at] = value;
         }
         _ => {}
     }
-    Ok(())
 }
 
 fn remove_member(node: &mut Json, key: &str) {
@@ -1291,9 +1360,8 @@ fn remove_member(node: &mut Json, key: &str) {
 
 /// tmp + rename, so a reader never sees half a config file.
 async fn write_atomically(file: &str, text: &str, authorize: impl AsyncFn() -> Result<()>) -> Result<()> {
-    let tmp = format!("{file}.{}.tmp", std::process::id());
+    let tmp = write_beside(file, to_utf8(text).into_owned()).await?;
     let written = async {
-        fs::write_file(&tmp, to_utf8(text).into_owned()).await?;
         authorize().await?;
         fs::rename(&tmp, file).await?;
         Ok(())

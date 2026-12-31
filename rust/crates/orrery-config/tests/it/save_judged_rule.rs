@@ -390,6 +390,36 @@ fn needs_the_grant_for_a_judged_rule_written_into_the_config_file_too() {
     });
 }
 
+/// JSON writes these limits as `null`, which the judge reads as its default.
+#[test]
+fn needs_the_grant_to_turn_a_judge_limit_that_is_no_number_into_its_default() {
+    local(async {
+        let text = |limit: &str| {
+            format!(
+                "{CONFIG}review:\n  plainRules:\n    enabled: true\n    \
+                 judge: {{ provider: {{ kind: acp }}, limits: {{ maxCallsPerDay: {limit} }} }}\n"
+            )
+        };
+        let limits = [".inf", "-.inf", ".nan", "null"];
+        for (from, to) in limits.iter().flat_map(|from| limits.map(|to| (*from, to))) {
+            let workspace = Workspace::new();
+            workspace.dir.write(CONFIG_FILE, &text(from));
+            let current = workspace.model.read(ConfigDocument::Config).await.unwrap();
+            let without = Authority::new(false);
+            let (plain, judged) = (Some(without.plain()), Some(without.judged()));
+            let next = format!("{}# edited\n", text(to));
+            let set = workspace.set("config", &current.revision, &next, plain, judged).await;
+            if from == to {
+                assert!(set.unwrap().written, "{from}");
+                assert_eq!(without.judged_calls.get(), 0);
+            } else {
+                refused_saying(set, GRANT);
+                assert_eq!(workspace.dir.read(CONFIG_FILE), text(from), "{from} to {to}");
+            }
+        }
+    });
+}
+
 #[test]
 fn needs_the_grant_to_repair_an_unreadable_sidecar_into_one_with_judged_rules_not_into_one_without() {
     local(async {

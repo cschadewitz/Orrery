@@ -6,9 +6,9 @@
 {"case":"6","input":{"text":"","edits":[]},"output":""}
 {"case":"7","input":{"text":"","edits":[{"kind":"set","path":["a","b","c"],"value":1}]},"output":"a:\n  b:\n    c: 1\n"}
 {"case":"8","input":{"text":"","edits":[{"kind":"set","path":["a",0,"c"],"value":1}]},"output":"a:\n  - c: 1\n"}
-{"case":"9","input":{"text":"","edits":[{"kind":"set","path":["a",2],"value":1}]},"output":"a:\n  - null\n  - null\n  - 1\n"}
+{"case":"9","input":{"text":"","edits":[{"kind":"set","path":["a",2],"value":1}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
 {"case":"10","input":{"text":"","edits":[{"kind":"set","path":[0],"value":1}]},"output":"\"0\": 1\n"}
-{"case":"11","input":{"text":"","edits":[{"kind":"set","path":[3,"x"],"value":1}]},"output":"\"3\":\n  x: 1\n"}
+{"case":"11","input":{"text":"","edits":[{"kind":"set","path":[3,"x"],"value":1}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
 {"case":"12","input":{"text":"","edits":[{"kind":"set","path":["a"],"value":null}]},"output":"a: null\n"}
 {"case":"13","input":{"text":"","edits":[{"kind":"set","path":["a"],"value":""}]},"output":"a: \"\"\n"}
 {"case":"14","input":{"text":"","edits":[{"kind":"set","path":["a"],"value":"true"},{"kind":"set","path":["b"],"value":"1.0"},{"kind":"set","path":["c"],"value":"a: b # c"},{"kind":"set","path":["d"],"value":"two\nlines\n"}]},"output":"a: \"true\"\nb: \"1.0\"\nc: \"a: b # c\"\nd: |\n  two\n  lines\n"}
@@ -1196,3 +1196,7 @@
 {"case":"1196","input":{"text":"-\n hosts:\n  12: { \"a[0]\": [  ], a: \"two\\nlines\" }\n \"a.b\": x-1\n type: \"a\"\n- \"a[0]\": b\n  type: .inf\n-\n - b: ', '\n   agents:\n - x y: [ { é: { \"a.b\": ', ' } } ]\n   \"a.b\": {agents: {},k-1: \"a\",é: [ { k-1: \"a # b\",\"a.b\": 1.50, a: x-1 }, [a,'b'] ]}\n   b: 'b'\n   a: ~\n - 12: [  ]\n -\n  - true\n  - \"a[0]\": b\n","edits":[{"kind":"remove","path":[2,1,"x y",0]}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
 {"case":"1197","input":{"text":"hosts: b # note\nx y: local\n#\n  \n# note\n# note\n'0': |2\n    one\n    two: # x\nb: b\n","edits":[{"kind":"remove","path":["hosts"]}]},"output":"x y: local\n#\n  \n# note\n# note\n'0': |2\n    one\n    two: # x\nb: b\n"}
 {"case":"1198","input":{"text":"x y: local\n#\n  \n# note\n# note\n'0': |2\n    one\n    two: # x\nb: b\n","edits":[{"kind":"move","path":["b"],"from":0,"to":0},{"kind":"move","path":["a.b"],"from":0,"to":0},{"kind":"set","path":["0","-"],"value":0}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
+{"case":"1199","input":{"text":"","edits":[{"kind":"set","path":["a",4000000000],"value":1}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
+{"case":"1200","input":{"text":"","edits":[{"kind":"set","path":["a",0,"b",1],"value":1}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}
+{"case":"1201","input":{"text":"","edits":[{"kind":"set","path":["a",0,0,"b"],"value":1}]},"output":"a:\n  - - b: 1\n"}
+{"case":"1202","input":{"text":"","edits":[{"kind":"set","path":["a",0],"value":1},{"kind":"set","path":["a",1],"value":2}]},"error":{"name":"OrreryError","code":"CONFIG_INVALID","message":"This structured edit cannot preserve the document safely; retain the draft and use the raw editor."}}

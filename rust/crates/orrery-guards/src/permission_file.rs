@@ -6,7 +6,7 @@ use orrery_base::node_path::dirname;
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_js::json;
 use orrery_sys::crypto::{random, random_uuid, sha256_hex};
-use orrery_sys::fs::{self, Stat, WriteOptions};
+use orrery_sys::fs::{self, RmOptions, Stat, WriteOptions};
 use orrery_sys::identity::liveness_domain;
 use serde_json::json;
 
@@ -18,6 +18,33 @@ pub async fn revision_of(file: &str) -> Result<String> {
         Err(error) if error.is("ENOENT") => Ok(String::new()),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Write `text` to a new file beside `file`, for the caller to rename over it, and return its path. Nobody
+/// can guess the name and place a link there, and it has the permissions `file` has, from before its first
+/// byte: a file its owner made private stays private.
+pub async fn write_beside(file: &str, text: impl Into<Vec<u8>>) -> Result<String> {
+    let mode = match fs::stat(file).await {
+        Ok(stat) => Some(stat.mode & 0o777),
+        Err(error) if error.is("ENOENT") => None,
+        Err(error) => return Err(error.into()),
+    };
+    let beside = format!("{file}.{}.tmp", random_uuid());
+    let written = async {
+        let options = WriteOptions::new_file(mode.unwrap_or(WriteOptions::default().mode));
+        fs::write_file_with(&beside, text, options).await?;
+        // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
+        match mode {
+            Some(mode) if cfg!(not(windows)) => fs::chmod(&beside, mode).await,
+            _ => Ok(()),
+        }
+    }
+    .await;
+    if let Err(error) = written {
+        fs::rm(&beside, RmOptions::force()).await?;
+        return Err(error.into());
+    }
+    Ok(beside)
 }
 
 #[derive(Debug, Clone, Copy, Default)]

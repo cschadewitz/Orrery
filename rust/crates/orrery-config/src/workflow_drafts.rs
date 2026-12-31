@@ -64,7 +64,7 @@ mod rename;
 pub mod target;
 mod undo;
 
-use files::{DraftsFolder, WorkflowSource, empty_layout};
+use files::{DraftsFolder, Located, WorkflowSource, empty_layout};
 use findings::{is_custom_type, validate_draft};
 use operations::apply_operations;
 use target::{TEMPLATE_KIND, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target, workflow_text};
@@ -324,16 +324,26 @@ impl WorkflowDraftService {
 impl Drafts {
     async fn get(&self, workflow_id: &str, caller: &DraftCaller) -> Result<WorkflowDraftGetResult> {
         (caller.read)().await?;
-        let located = self.locate(workflow_id).await?;
-        let reason = located.reason.map(str::to_owned);
-        let Some(source) = located.source else {
+        let Located { source, reason } = self.locate(workflow_id).await?;
+        let read_only = async |reason| {
             (caller.read)().await?;
-            return Ok(WorkflowDraftGetResult {
+            Ok(WorkflowDraftGetResult {
                 reason,
                 ..WorkflowDraftGetResult::new(empty_layout(), false)
-            });
+            })
         };
-        let layout = self.published_layout(&source.path, workflow_id).await?;
+        let Some(source) = source else {
+            return read_only(reason).await;
+        };
+        let linked = self.linked_folder(&source.path).await?;
+        // A new workflow's draft lives elsewhere, so it is still shown; its publish refuses the link.
+        if linked.is_some() && source.created.is_none() {
+            return read_only(linked).await;
+        }
+        let layout = match linked {
+            None => self.published_layout(&source.path, workflow_id).await?,
+            Some(_) => empty_layout(),
+        };
         let record = self.find_draft(&source, workflow_id).await?;
         let draft = record.map(|record| self.view(&record, &source, &caller.principal_id));
         let draft = draft.transpose()?;
