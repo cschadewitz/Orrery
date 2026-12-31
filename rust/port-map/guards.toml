@@ -245,6 +245,12 @@ state = "todo"
 blob = "c29564f73562c9b8f44a507769b7c44b82ed1512"
 
 [[test]]
+ts = "packages/agents/test/agent-ends-with-process.test.ts"
+state = "ported"
+blob = "18cbfe0310d190d50ca3703988208120fda61486"
+rust = ["rust/crates/orrery-hosts/tests/it/agent_ends_with_process.rs"]
+
+[[test]]
 ts = "packages/agents/test/agent-sandbox-probe-1862.test.ts"
 state = "ported"
 blob = "dd0d19456807a0e09d6c29e597595a2f93763480"

@@ -577,7 +577,8 @@ fn admits_one_run_for_a_key_and_drives_it() {
     daemon.ended();
 }
 
-/// An agent over ACP that takes its time over each prompt: `sh -c SLOW_AGENT sh <seconds>`.
+/// An agent over ACP that takes its time over each prompt: `sh -c SLOW_AGENT sh <seconds> <file>`. It makes
+/// the file when it has the prompt.
 #[cfg(unix)]
 const SLOW_AGENT: &str = r#"
 while read -r line; do
@@ -585,22 +586,23 @@ while read -r line; do
   case "$line" in
     *'"method":"initialize"'*) result='{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}' ;;
     *'"method":"session/new"'*) result='{"sessionId":"one"}' ;;
-    *'"method":"session/prompt"'*) sleep "$1"; result='{"stopReason":"end_turn"}' ;;
+    *'"method":"session/prompt"'*) : > "$2"; sleep "$1"; result='{"stopReason":"end_turn"}' ;;
     *) continue ;;
   esac
   printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
 done
 "#;
 
-/// Stops a daemon while its run waits for an agent that needs `seconds`: how long that took, and the
-/// events of the run.
+/// Stops a daemon while its run waits for an agent that needs `seconds`, and that goes on with its turn when
+/// it is told to end if it is `deaf`: how long that took, and the events of the run.
 #[cfg(unix)]
-fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
+fn stopped_in_a_turn(seconds: &str, deaf: bool) -> (Duration, Vec<String>) {
+    let agent = if deaf { "trap '' TERM\n" } else { "" }.to_owned() + SLOW_AGENT;
     let agent = json!({
         "id": "slow",
         "name": "Slow",
         "command": "sh",
-        "args": ["-c", SLOW_AGENT, "sh", seconds],
+        "args": ["-c", agent, "sh", seconds, "asked"],
         "permissions": { "default": "allow" },
     });
     let workspace = TempWorkspace::with_config(&format!(
@@ -625,7 +627,7 @@ fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
         events.map(|event| event["type"].as_str().unwrap().to_owned()).collect()
     };
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !events().contains(&"agent.turn.started".to_owned()) {
+    while !workspace.path().join("asked").exists() {
         assert!(Instant::now() < deadline, "{:?}", events());
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -635,16 +637,20 @@ fn stopped_in_a_turn(seconds: &str) -> (Duration, Vec<String>) {
     (told.elapsed(), events())
 }
 
-/// As in Node, where the process goes on for 2 s while a program it started runs. The log stays as it was
-/// when the daemon was told to stop, also when the turn ends in that time (#2597).
+/// The log stays as it was when the daemon was told to stop, also when the turn ends before the daemon does
+/// (#2597). An agent that ends when it is told to is not waited for. One that does not has until its turn
+/// ends, but no more than 2 s, as in Node.
 #[cfg(unix)]
 #[test]
 fn records_nothing_of_a_turn_that_ends_once_it_is_told_to_stop() {
-    for seconds in ["0.8", "30"] {
-        let (took, events) = stopped_in_a_turn(seconds);
+    for (seconds, deaf, limits) in [
+        ("30", false, 0..2000),
+        ("0.8", true, 500..2000),
+        ("30", true, 2000..6000),
+    ] {
+        let (took, events) = stopped_in_a_turn(seconds, deaf);
         assert_eq!(events.last().unwrap(), "agent.turn.started", "{events:?}");
-        let limits = Duration::from_secs(2)..Duration::from_secs(6);
-        assert!(limits.contains(&took), "{seconds}: {took:?}");
+        assert!(limits.contains(&took.as_millis()), "{seconds}, deaf {deaf}: {took:?}");
     }
 }
 

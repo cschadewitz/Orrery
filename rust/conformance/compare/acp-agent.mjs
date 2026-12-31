@@ -20,6 +20,16 @@ if (does === "exits") {
 }
 if (does === "ends") process.exit(0);
 
+// One that goes on without its daemon: neither the end of its input ends it nor, but for one of them, a SIGTERM.
+if (does.startsWith("stays-")) {
+  writeFileSync(`${log}.pid`, String(process.pid));
+  setInterval(() => {}, 1_000);
+  process.on("SIGTERM", () => {
+    appendFileSync(log, '{"told":"SIGTERM"}\n');
+    if (does === "stays-until-told") process.exit(0);
+  });
+}
+
 const waiting = new Map();
 let asked = 0;
 /** Send a request and resolve with its answer, `{ result }` or `{ error }`. */
@@ -502,6 +512,14 @@ const TURNS = {
     await say("Whatever you say.");
     return new Promise(() => {});
   },
+  async "stays-until-told"() {
+    await say("I am at it.");
+    return new Promise(() => {});
+  },
+  async "stays-for-good"() {
+    await say("I am at it, whatever you say.");
+    return new Promise(() => {});
+  },
   /** Works for as long as it is let in its first process, and only answers in the next. */
   async "works-long"() {
     const mark = `${log}.worked`;
@@ -518,7 +536,7 @@ const TURNS = {
 async function answer(method, params) {
   if (method === "initialize") return FIRST[does] ?? { result: INITIALIZED };
   if (method === "session/new") {
-    if (does === "never-starts") return new Promise(() => {});
+    if (does === "never-starts" || does === "stays-unanswering") return new Promise(() => {});
     ({ cwd } = params);
     if (NEW[does]) return NEW[does];
     return { result: { sessionId, ...(does.startsWith("has-options") && { configOptions: config }) } };

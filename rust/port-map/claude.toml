@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-claude/src/prewarm.rs"]
 [[source]]
 ts = "packages/agents/src/claude-sdk/process.ts"
 state = "ported"
-blob = "965452c6cb2e8b8c90bf19c7281b37444cb488ce"
+blob = "3bb44102c98686559955b7697313e2f16d6a8811"
 rust = ["rust/crates/orrery-claude/src/process.rs"]
 
 [[source]]

@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/agents/src/host.ts"
 state = "ported"
-blob = "2b8910ef0713935a13b79896e2ca0ff0510cb918"
+blob = "0456577e8a7faf79c84b0abe447ec255605d96cd"
 rust = ["rust/crates/orrery-contracts/src/agents/host.rs"]
 note = "the shared process functions are in agents/process.rs, and killIfRunning is ChildProcess::kill"
 

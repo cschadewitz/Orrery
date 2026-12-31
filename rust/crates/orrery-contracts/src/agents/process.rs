@@ -2,13 +2,16 @@
 //! shell, a child as an [`AgentProcessHandle`], and a child run to completion.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use indexmap::IndexMap;
 use orrery_base::child_process::{ChildProcess, end_stdin, read_text};
-use orrery_base::{OrreryError, Promise, Result};
+use orrery_base::{OrreryError, Promise, Result, spawn};
 use orrery_js::string;
+use orrery_sys::process;
 
 use super::host::{AgentProcessHandle, AgentStdio, ExecResult, ProcessExit, Signal};
 use crate::acp::MessageStream;
@@ -68,6 +71,61 @@ impl StderrTail {
     }
 }
 
+/// What to kill for each agent process this one started that has not ended: its own id, or that of the
+/// group it leads, below zero. A mutex, for whatever thread the program leaves on.
+static RUNNING: Mutex<Option<BTreeSet<i32>>> = Mutex::new(None);
+
+fn running() -> MutexGuard<'static, Option<BTreeSet<i32>>> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What of an agent is killed when it is still there at the exit of this process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KillAtExit {
+    Process,
+    /// The process group it leads.
+    Group,
+}
+
+/// Kill `child` when this process exits before it. Closing a session ends its agent in order; this is
+/// for an exit that does not wait for that, such as a daemon ended because its closing took too long.
+/// A closed stdin alone does not end every agent, and one left behind goes on with its turn.
+///
+/// Windows does it by itself: every child is in a job that ends with this process
+/// ([`orrery_sys::spawn::everywhere`]).
+pub fn end_with_this_process(child: &ChildProcess, kill: KillAtExit) {
+    let Some(pid) = child.pid().and_then(|pid| i32::try_from(pid).ok()) else {
+        return;
+    };
+    if cfg!(windows) || !child.is_running() {
+        return;
+    }
+    let whom = match kill {
+        KillAtExit::Process => pid,
+        KillAtExit::Group => -pid,
+    };
+    let mut pids = running();
+    if pids.is_none() {
+        process::on_exit(|| {
+            for whom in running().take().unwrap_or_default() {
+                // One that has ended since is no longer there.
+                let _ = process::kill(whom, SIGKILL);
+            }
+        });
+    }
+    pids.get_or_insert_default().insert(whom);
+    drop(pids);
+    let exited = child.exited();
+    spawn(async move {
+        exited.await;
+        if let Some(pids) = running().as_mut() {
+            pids.remove(&whom);
+        }
+    });
+}
+
+const SIGKILL: i32 = 9;
+
 /// What a process's stdio is in use as.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Framing {
@@ -97,6 +155,7 @@ impl AgentProcess {
         child: ChildProcess,
         before_stream: impl AsyncFnOnce(&ChildProcess) -> std::result::Result<(), E>,
     ) -> std::result::Result<AgentProcess, E> {
+        end_with_this_process(&child, KillAtExit::Process);
         let tail = Rc::new(RefCell::new(StderrTail::default()));
         read_text(child.take_stderr(), {
             let tail = tail.clone();

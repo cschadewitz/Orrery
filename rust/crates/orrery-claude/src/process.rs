@@ -19,15 +19,14 @@
 //! daemon crashed.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::rc::Rc;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use orrery_base::child_process::{
     ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
+use orrery_contracts::agents::{KillAtExit, end_with_this_process};
 use orrery_js::string;
 use orrery_sys::process;
 use orrery_sys::spawn::{self, ChildExit, ChildStream};
@@ -127,16 +126,16 @@ impl OwnedClaudeProcess {
                 ),
             )));
         };
+        let at_exit = match self.remote {
+            Some(_) => KillAtExit::Group,
+            None => KillAtExit::Process,
+        };
+        end_with_this_process(&child, at_exit);
         let exit = child.exited();
-        let pid = pid_of(&child);
-        if let Some(pid) = pid {
-            end_with_daemon(pid);
-        }
         orrery_base::spawn({
             let (exit, exited) = (exit.clone(), self.exited.clone());
             async move {
                 exit.await;
-                let_go(pid);
                 exited.resolve(());
             }
         });
@@ -168,7 +167,6 @@ impl OwnedClaudeProcess {
     pub fn kill(&self, signal: Signal) {
         // Once its exit is reaped this signals nothing, so a reused pid is safe.
         if let Some(child) = &*self.child.borrow() {
-            let_go(pid_of(child));
             child.kill(signal);
         }
     }
@@ -193,42 +191,6 @@ impl OwnedClaudeProcess {
         if let Some(on_sdk_abort) = &self.on_sdk_abort {
             on_sdk_abort();
         }
-    }
-}
-
-/// The process ids of every Claude Code that runs and that nobody has signalled, for a daemon that exits.
-static RUNNING: Mutex<Option<BTreeSet<i32>>> = Mutex::new(None);
-
-fn running() -> MutexGuard<'static, Option<BTreeSet<i32>>> {
-    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A daemon that exits ends its Claude Code, which would otherwise work on until it next needs the daemon. In
-/// the TypeScript daemon the Agent SDK sees to it. Here the SDK is in a program of its own, and can signal
-/// nothing once the daemon is gone.
-fn end_with_daemon(pid: i32) {
-    // Windows does it by itself, as far as it does: see above.
-    if cfg!(windows) {
-        return;
-    }
-    let mut pids = running();
-    if pids.is_none() {
-        process::on_exit(|| {
-            for pid in running().take().unwrap_or_default() {
-                // Its own process, as a normal close does.
-                let _ = process::kill(pid, TERM);
-            }
-        });
-    }
-    pids.get_or_insert_default().insert(pid);
-}
-
-const TERM: i32 = 15;
-
-/// It has ended, or has been told to.
-fn let_go(pid: Option<i32>) {
-    if let (Some(pid), Some(pids)) = (pid, running().as_mut()) {
-        pids.remove(&pid);
     }
 }
 

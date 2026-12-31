@@ -179,10 +179,10 @@ fn the_plugins_process_ends_with_the_daemon_however_that_ends() {
     });
 }
 
-/// Ends the processes that a test left behind on purpose.
-struct Leftovers<'a>(&'a Installation);
+/// The agents of a test, none of which outlives it.
+struct Agents<'a>(&'a Installation);
 
-impl Leftovers<'_> {
+impl Agents<'_> {
     /// What each process of agent `name` said, and the process.
     fn said(&self, name: &str) -> Vec<(String, Pid)> {
         let told = self.0.told("agents").into_iter();
@@ -205,7 +205,8 @@ impl Leftovers<'_> {
     }
 }
 
-impl Drop for Leftovers<'_> {
+/// The one that ignores everything else, if the test failed.
+impl Drop for Agents<'_> {
     fn drop(&mut self) {
         for (_, process) in self.said("stays") {
             let _ = kill_process(process, Signal::KILL);
@@ -213,10 +214,12 @@ impl Drop for Leftovers<'_> {
     }
 }
 
-/// Of the agents on a plugin's host nobody ends any when the daemon goes: their input ends, as that of the
-/// daemon's own agents does. What ignores this stays, in the TypeScript daemon too (docs/EXTENSIBILITY.md).
+/// A daemon that is told to stop ends the agents on a plugin's host as it does its own (#2656). One that is killed
+/// ends none, but the plugins' process, which ends then too, takes those that it has started with it. In
+/// TypeScript a plugin has no process of its own, and what ignores the end of its input stays
+/// (docs/EXTENSIBILITY.md).
 #[test]
-fn the_agents_on_a_plugins_host_get_the_end_of_their_input_however_the_daemon_ends() {
+fn the_agents_on_a_plugins_host_end_with_the_daemon_however_that_ends() {
     with_plugins(&[], async || {
         let module = json!(repository().join("packages/agents/src/index.ts").to_string_lossy());
         let plugin = format!(
@@ -229,17 +232,26 @@ fn the_agents_on_a_plugins_host_get_the_end_of_their_input_however_the_daemon_en
         for signal in [Signal::TERM, Signal::KILL] {
             let files = Installation::new(&plugin, TINY);
             let told = json!(files.files.join("agents").to_string_lossy());
-            // Neither answers anything, so both steps are under way when the daemon goes.
+            // Neither ends its turn, so both steps are under way when the daemon goes. Only a SIGKILL ends the
+            // second one.
             let agent = |id: &str| {
                 let script = format!(
                     r#"const tell = (what) =>
                       require("node:fs").appendFileSync({told}, JSON.stringify(["{id}", what, process.pid]) + "\n");
-                    process.stdin.once("end", () => {{
-                      tell("its input ended");
-                      if ("{id}" === "ends") process.exit();
-                    }}).resume();
+                    if ("{id}" === "stays") process.on("SIGTERM", () => tell("was told to end"));
+                    else process.stdin.once("end", () => process.exit());
                     setInterval(() => {{}}, 1000);
-                    tell("began");"#
+                    const results = {{
+                      initialize: {{ protocolVersion: 1, agentCapabilities: {{}} }},
+                      "session/new": {{ sessionId: "s" }},
+                    }};
+                    const lines = require("node:readline").createInterface({{ input: process.stdin }});
+                    lines.on("line", (line) => {{
+                      const {{ id, method }} = JSON.parse(line);
+                      if (method === "session/prompt") tell("began");
+                      else if (results[method])
+                        process.stdout.write(JSON.stringify({{ jsonrpc: "2.0", id, result: results[method] }}) + "\n");
+                    }});"#
                 );
                 json!({ "id": id, "hostId": "theirs", "command": node(), "args": ["-e", script] })
             };
@@ -256,7 +268,7 @@ fn the_agents_on_a_plugins_host_get_the_end_of_their_input_however_the_daemon_en
             write_config(&files);
             let mut serving = Serving::start(serve(&files));
             let daemon = pid(&files.told("daemon")[0]);
-            let agents = Leftovers(&files);
+            let agents = Agents(&files);
             let run = |id: &str| serving.call("runs.admit", json!({ "workflowId": id }))["runId"].take();
             let runs = ["ends", "stays"].map(run);
             let [(_, ends), (_, stays)] = ["ends", "stays"].map(|id| agents.heard(id, 1).remove(0));
@@ -267,20 +279,21 @@ fn the_agents_on_a_plugins_host_get_the_end_of_their_input_however_the_daemon_en
 
             kill_process(daemon, signal).unwrap();
             serving.program.wait().unwrap();
-            for id in ["ends", "stays"] {
-                assert_eq!(agents.heard(id, 2)[1].0, "its input ended", "{signal:?}");
-            }
             assert_ends(ends);
-            assert!(test_kill_process(stays).is_ok());
+            assert_ends(stays);
+            let said = |id: &str| -> Vec<String> { agents.said(id).into_iter().map(|(what, _)| what).collect() };
+            let stopped = signal == Signal::TERM;
+            let words = &["began", "was told to end"][..if stopped { 2 } else { 1 }];
+            assert_eq!(said("stays"), words);
 
-            // The next daemon knows that the runs were left, and starts no second agent beside the first.
+            // The next daemon knows that the runs were left, and starts no agent for them by itself.
             let next = Serving::start(serve(&files));
             for run in &runs {
                 next.wait_for(run.as_str().unwrap(), "stale");
             }
             next.stop();
-            assert_eq!([agents.said("ends").len(), agents.said("stays").len()], [2, 2]);
-            assert!(test_kill_process(stays).is_ok());
+            assert_eq!(said("ends"), ["began"]);
+            assert_eq!(said("stays"), words);
         }
     });
 }

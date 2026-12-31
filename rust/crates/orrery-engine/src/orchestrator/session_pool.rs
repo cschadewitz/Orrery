@@ -46,6 +46,7 @@ impl OwnedSession {
             closing: RefCell::default(),
             returning: RefCell::default(),
         });
+        owned.engine.ends_when_halted(&owned);
         let watched = owned.clone();
         spawn(async move {
             watched.session.closed().await;

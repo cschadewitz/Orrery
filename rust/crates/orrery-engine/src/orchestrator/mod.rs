@@ -354,6 +354,8 @@ pub struct Orchestrator {
     awaited: RefCell<IndexMap<String, halt::Awaited>>,
     /// Set once `halt` was called: what every later attempt to drive a run is refused with.
     halted: OnceCell<OrreryError>,
+    /// Each agent session whose process may still run, for `halt` to close.
+    open_agents: RefCell<Vec<Rc<session_pool::OwnedSession>>>,
     lease_keepers: Cell<usize>,
     /// By step run, in the order they joined.
     peer_steps: RefCell<IndexMap<String, peers::PeerStep>>,
@@ -454,6 +456,7 @@ impl Orchestrator {
                 running: RefCell::default(),
                 awaited: RefCell::default(),
                 halted: OnceCell::new(),
+                open_agents: RefCell::default(),
                 lease_keepers: Cell::default(),
                 peer_steps: RefCell::default(),
                 sessions: RefCell::default(),

@@ -93,6 +93,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   the TypeScript it is the error of the start.
 - A plugin whose `register` never settles holds the start, and after 10 seconds the log says so. The process of
   the TypeScript one ends without a word when nothing else keeps it.
+- An agent that a plugin started with `LocalHost` or `SshHost` ends with a daemon that is killed, because the
+  plugins' process then exits and takes it along. In the TypeScript, whose plugins have no process of their own, one
+  that ignores the end of its input stays, as the daemon's own agents do in both.
 
 ## The web
 
@@ -113,6 +116,8 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 ## On the machine
 
 - A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
+- A daemon that is told to stop ends once its agents have. In Node a program that an agent started, and that still
+  has the agent's output open, holds the daemon for up to 2 s more.
 - `SIGUSR1` does nothing. Node opens its inspector on it.
 - A user without an entry in the system's list of users can start it. `userInfo()` of Node throws there.
 - A file of Orrery's pre-tool hook that can't be removed when its session ends is logged with the agent's name.

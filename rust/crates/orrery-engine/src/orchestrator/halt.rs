@@ -3,11 +3,12 @@
 
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, InFlight, OrreryError, Resolver, Result, Subscription, json};
+use orrery_base::{ErrorCode, InFlight, OrreryError, Resolver, Result, Subscription, json, spawn};
 use orrery_model::RunState;
 use orrery_run::live_input::LiveExecution;
 use orrery_run::run_context::RunContext;
 
+use super::session_pool::OwnedSession;
 use super::{Orchestrator, given};
 
 /// A run that is driven here, for whoever waits for it.
@@ -24,7 +25,9 @@ impl Orchestrator {
     /// interpreter writes to its run's log or starts a step, so a turn that ends only because the
     /// process is closing is never recorded as finished work. The logs then read as after a kill, and
     /// the runs are recovered the same way. Whoever waits for a run is refused, so none of them holds
-    /// the shutdown up. For good: an orchestrator that halted drives nothing again.
+    /// the shutdown up. The agents end too: one left running would go on changing the workspace with
+    /// nobody to answer to, also beside the run's next attempt. For good: an orchestrator that halted
+    /// drives nothing again.
     pub(super) fn stop_driving(&self) {
         let message = "the daemon is stopping; the run stays as it is and can be resumed";
         let halted = OrreryError::new(ErrorCode::RunState, message);
@@ -37,6 +40,28 @@ impl Orchestrator {
         let awaited = self.awaited.take();
         for (_, run) in awaited {
             run.waiting.resolve(Err(halted.clone()));
+        }
+        // Last: what a closing session still reports finds its run halted. A failed close is logged by the session.
+        let open = self.open_agents.borrow().clone();
+        for agent in open {
+            drop(agent.close());
+        }
+    }
+
+    /// Have `halt` close `agent` until its process is confirmed gone, and close it now if it was still
+    /// opening when the process began to stop.
+    pub(super) fn ends_when_halted(&self, agent: &Rc<OwnedSession>) {
+        self.open_agents.borrow_mut().push(agent.clone());
+        let (own, ended) = (self.own(), agent.clone());
+        spawn(async move {
+            match ended.session.terminated() {
+                Some(terminated) => drop(terminated.await),
+                None => ended.session.closed().await,
+            }
+            own.open_agents.borrow_mut().retain(|open| !Rc::ptr_eq(open, &ended));
+        });
+        if self.halted.get().is_some() {
+            drop(agent.close());
         }
     }
 

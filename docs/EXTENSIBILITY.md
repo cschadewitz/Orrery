@@ -81,14 +81,16 @@ Conventions that keep extensions reviewable:
 - A `HumanInputPort` receives `query.signal`, which fires when the run is cancelled while the
   question is open. Drop the request and reject with `humanInputCancelled(signal)`; the engine
   stops waiting on `cancel()` regardless, but a cooperative port avoids stranded questions.
-- Nothing ends the processes of an `AgentHost` when the daemon stops or is killed. `handle.kill()` is
-  for a daemon that goes on: it ends a step that was cancelled or timed out. An agent that a daemon
-  leaves behind, on a plugin's host as on the built-in ones, gets the end of its standard input and
-  no signal. ACP agents end with their input. A process that ignores it **stays**, and so does what
-  runs detached, in a container or on another machine without a connection that ends it, and
-  anything else that a plugin started for itself. The next daemon does not look for them: it lists the
-  run as `stale`, and an agent starts anew when the run is resumed. So start agents with their
-  standard input piped, or give them another way to notice that nobody is there.
+- A daemon that is told to stop closes its agent sessions, on a plugin's `AgentHost` as on the built-in
+  ones: `handle.kill()` is called with `SIGTERM`, and with `SIGKILL` if the process has not ended two
+  seconds later. A process that `LocalHost` or `SshHost` started and that is still there when the process
+  it was started from exits is killed with it. Your own way to start one gets no such help: what runs
+  detached, in a container or on another machine without a connection that ends it, and anything else
+  that a plugin started for itself **stays** unless `handle.kill()` ends it.
+- A daemon that is itself killed ends nothing: an agent gets the end of its standard input and no
+  signal. ACP agents end with their input. A process that ignores it stays. The next daemon does not look
+  for it: it lists the run as `stale`, and an agent starts anew when the run is resumed. So start agents
+  with their standard input piped, or give them another way to notice that nobody is there.
 
 ## Plugins with the Rust daemon
 
@@ -131,5 +133,5 @@ And these a plugin is not told about:
   lead to the daemon's standard error instead, but a child process must not inherit either of the
   two (`stdio: "inherit"`).
 - The plugin host ends with the daemon: up to two seconds after a daemon that was told to stop, and
-  at once with one that was killed. What becomes of the agents on a plugin's host is the same as
-  above, because their input then ends too.
+  at once with one that was killed. The agents that a plugin started there with `LocalHost` or `SshHost`
+  end with it, also where the daemon was killed.

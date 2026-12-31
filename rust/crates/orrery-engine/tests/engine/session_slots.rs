@@ -27,7 +27,7 @@ use orrery_model::{
     AgentSpec, AgentType, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, RemotePoolSpec, RunState,
     RunStatus, SessionConfigOption,
 };
-use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _, SessionFactory, SessionOrigin};
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_schema::Parse as _;
 use orrery_store::{EventFilter, EventListener, EventStore, EventSync};
@@ -1157,6 +1157,81 @@ fn a_crashed_session_returns_its_slot() {
         crash.resolve(());
         settle().await;
         assert_eq!(slots.view().in_use.total, 0);
+    });
+}
+
+// the agents of a process that stops (#2656), which TypeScript tries with the whole daemon in
+// packages/app/test/daemon-owner-lost.test.ts
+
+/// The run is refused to whoever waits for it, and its log ends where it stood.
+async fn assert_left_where_it_stands(fake: &Fake, run_id: &str, driven: Promise<Result<RunState>>, before: &[&str]) {
+    assert_eq!(*driven.await.unwrap_err().code(), ErrorCode::RunState);
+    assert_eq!(fake.engine.types(run_id).await, before);
+    assert_eq!(before.last(), Some(&"agent.turn.started"));
+}
+
+/// `run(runId)`, whose refusal the test looks at.
+fn attach(fake: &Fake, run_id: &str) -> Promise<Result<RunState>> {
+    let (orchestrator, run_id) = (fake.orchestrator().clone(), run_id.to_owned());
+    Promise::start(async move { orchestrator.run(&run_id).await })
+}
+
+#[test]
+fn closes_every_open_session_when_the_process_stops_and_records_nothing_of_it() {
+    local_paused(async {
+        let (turn, _open) = gate();
+        let agents = json!([{ "id": "a", "sessionMode": "per-run" }, { "id": "b" }]);
+        let fake = fake(Setup {
+            turn: Some(turn),
+            process: Process {
+                cleanup_ms: 100,
+                close_fails: true,
+                ..Process::default()
+            },
+            ..Setup::new(agents)
+        });
+        let mut runs = Vec::new();
+        for workflow_id in ["one-a", "one-b"] {
+            let run_id = fake.engine.open(workflow_id).await;
+            runs.push((attach(&fake, &run_id), run_id));
+        }
+        sleep(Duration::from_millis(50)).await;
+        assert_eq!(fake.machine.live.borrow().total, 2);
+        let mut before = Vec::new();
+        for (_, run_id) in &runs {
+            before.push(fake.engine.types(run_id).await);
+        }
+        fake.orchestrator().halt();
+        sleep(Duration::from_millis(200)).await;
+        assert_eq!(fake.machine.live.borrow().total, 0);
+        for ((driven, run_id), before) in runs.into_iter().zip(&before) {
+            assert_left_where_it_stands(&fake, &run_id, driven, before).await;
+        }
+    });
+}
+
+#[test]
+fn closes_a_session_that_opens_after_the_process_began_to_stop() {
+    local_paused(async {
+        let stop = Rc::<RefCell<Option<Rc<Orchestrator>>>>::default();
+        let stopping = stop.clone();
+        let fake = fake(Setup {
+            // As the agent starts, which it does without a failure.
+            open_fails: Some(Box::new(move |_, _| {
+                stopping.take().unwrap().halt();
+                None
+            })),
+            ..Setup::new(json!([{ "id": "a" }]))
+        });
+        stop.replace(Some(fake.orchestrator().clone()));
+        let run_id = fake.engine.open("one-a").await;
+        let driven = attach(&fake, &run_id);
+        assert_eq!(*driven.await.unwrap_err().code(), ErrorCode::RunState);
+        sleep(Duration::from_millis(50)).await;
+        assert_eq!(*fake.machine.opened.borrow(), ["a"]);
+        assert_eq!(fake.machine.live.borrow().total, 0);
+        let types = fake.engine.types(&run_id).await;
+        assert!(!types.contains(&"agent.session.opened"), "{types:?}");
     });
 }
 
