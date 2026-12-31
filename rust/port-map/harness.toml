@@ -1596,7 +1596,7 @@ note = "the command stays TypeScript; scenario agent-commands of compare.mjs run
 [[test]]
 ts = "packages/cli/test/update-bootstrap.test.ts"
 state = "covered"
-blob = "b34947b847adf40eb6d4a38bcdc88b9d24b7cf5d"
+blob = "2138dd7ce2a4989797c7f8768f4781db63f4dffe"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

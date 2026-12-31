@@ -633,10 +633,9 @@ stands = "Its subject is the command, which stays as it is. `agent-commands` of 
 [[suite]]
 file = "packages/cli/test/update-bootstrap.test.ts"
 how = "process"
-node = 10
+node = 11
 rust = "passing"
 rust_passed = 11
-note = "One of its 11 allows a start of the command line from source 10 s, which the counting machine did not make."
 
 [[suite]]
 file = "packages/daemon/test/admission-dispatch-settlement.test.ts"
