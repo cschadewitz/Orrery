@@ -1272,8 +1272,7 @@ node = 4
 [[suite]]
 file = "packages/integrations/test/mcp-ui-injection-2253.test.ts"
 how = "inside"
-node = 40
-node_skipped = 1
+node = 41
 
 [[suite]]
 file = "packages/integrations/test/mcp-ui-injection-live-2253.test.ts"
