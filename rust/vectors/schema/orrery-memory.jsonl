@@ -1,0 +1,6 @@
+[4,{"query":"/opt/node"},true,"44ee8d945b184bcf"]
+[4,{"query":[]},false,"eb825feb088746cc"]
+[8,{"label":"2026-01-02T03:04:05+02:00","line":"one\ntwo"},true,"5ed54fa48cfef9fb"]
+[8,{"label":"get_run","line":"x"},true,"e1d473572cf4ed54"]
+[13,{"kind":"convention","text":"nul\u0000"},true,"47344fac84a80bcd"]
+[13,1152921504606847000,false,"bbd8a4d458f8f6d8"]

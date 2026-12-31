@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { smokeBundle } from "../deploy/server-bundle-smoke.mjs";
 
 const contract = JSON.parse(readFileSync(new URL("../../release-compatibility.json", import.meta.url), "utf8"));
@@ -38,7 +38,9 @@ writeFileSync(join(cwd, "auth", "local-client.token"), "token");
 const contract = ${JSON.stringify(contract)};
 createServer((request, response) => {
   if (process.env.SMOKE_MODE === "hang") return;
-  const version = process.env.SMOKE_MODE === "wrong" ? "0.0.1" : "9.9.9";
+  const rust = process.env.ORRERY_DAEMON_IMPL === "rust" && process.env.ORRERY_INCUBATING === "rust-daemon";
+  const right = process.env.SMOKE_MODE === "rust" ? rust : process.env.SMOKE_MODE !== "wrong" && !rust;
+  const version = right ? "9.9.9" : "0.0.1";
   response.setHeader("content-type", "application/json");
   response.end(JSON.stringify({ ok: true, result: { processId: process.pid, orreryVersion: version,
     protocol: contract.protocol, capabilities: contract.capabilities, methods: ["hello", "maintenance"] } }));
@@ -70,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.SMOKE_PIDFILE;
   delete process.env.SMOKE_MODE;
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -94,6 +97,20 @@ it.skipIf(process.platform === "win32")("passes a bundle whose daemon says the r
   await smokeBundle(bundle, { ...quiet, tmp: scratch });
   expectCleanedUp();
 });
+
+it.skipIf(process.platform === "win32")(
+  "asks for the bundle's Rust daemon only when it is told to, whatever the runner's environment says (#2519)",
+  async () => {
+    vi.stubEnv("ORRERY_DAEMON_IMPL", "rust");
+    vi.stubEnv("ORRERY_INCUBATING", "rust-daemon");
+    await smokeBundle(bundle, { ...quiet, tmp: scratch });
+    expectCleanedUp();
+    process.env.SMOKE_MODE = "rust";
+    await smokeBundle(bundle, { ...quiet, tmp: scratch, rustDaemon: true });
+    expectCleanedUp();
+    await expect(smokeBundle(bundle, { ...quiet, tmp: scratch })).rejects.toThrow("hello says 0.0.1");
+  },
+);
 
 it.skipIf(process.platform === "win32")(
   "fails a wrong hello and still stops the daemon and removes its directory",

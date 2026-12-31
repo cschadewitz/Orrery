@@ -1,0 +1,4 @@
+{"case":"1","input":["CANCEL_RUN",{"runId":"run-1"}],"output":"Cancel run run-1 and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it."}
+{"case":"2","input":["CANCEL_RUN",{}],"output":"Cancel run {runId} and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it."}
+{"case":"3","input":["ANSWER_RECORD_ONLY",{"runId":"{optionId}","optionId":"$&"}],"output":"Record option $& as the answer to the decision waiting in run {optionId}. This records the answer only: the run continues when it is resumed on desktop."}
+{"case":"4","input":["LAUNCH_WORKFLOW",{"workflowId":"deploy"}],"output":"Start a new run of workflow deploy at the revision your catalog pins, with no launch inputs. It runs as you on this host."}

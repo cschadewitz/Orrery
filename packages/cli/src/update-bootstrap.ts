@@ -36,6 +36,8 @@ export function configuredUpdateExistingWorkOpen(): boolean {
   return true;
 }
 export const isClosedUpdateBootstrap = () => Boolean(launch);
+/** Whether whoever started this process gave it a part in an update: a launch for one, or the control of one. */
+export const startedForUpdate = () => Boolean(attempt || token || managedControl || managedAddon);
 /** Source-supported file-store compatibility identifier, independent of downloaded
  * declarations. Changing supported store semantics requires changing this identifier. */
 export const CLOSED_UPDATE_STORE_EPOCH = "orrery-file-stores-v1";

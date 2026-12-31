@@ -1,0 +1,2 @@
+{"case":"plain","input":{"id":"review","rel":"refs/checklist.md","digest":"sha256:00"},"output":"orrery-skill://review/refs/checklist.md?digest=sha256:00"}
+{"case":"encoded","input":{"id":"a b/ü","rel":"x y/?#%&(1)'!*~.md","digest":"sha256:00"},"output":"orrery-skill://a%20b%2F%C3%BC/x%20y/%3F%23%25%26(1)'!*~.md?digest=sha256:00"}

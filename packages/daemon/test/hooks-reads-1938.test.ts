@@ -30,13 +30,13 @@ afterEach(async () => {
 });
 
 const CANARY = "secret-arg-canary";
-function config(): OrreryConfig {
+function config(list?: object[]): OrreryConfig {
   return parseOrreryConfig({
     version: 3,
     workspace: { provider: "local", root: "/work/hooks" },
     hooks: {
       http: { allowedUrls: ["https://hooks.example.test/*"] },
-      list: [
+      list: list ?? [
         {
           id: "notify",
           event: ["run.finished", "step.finished"],
@@ -54,7 +54,7 @@ const RUN = "run-hooks";
 const DELIVERY = "hd_01JFZ0000000000000000000AB";
 const DAEMON_DELIVERY = "hd_01JFZ0000000000000000000AC";
 
-async function setup(options: { hooks?: boolean } = {}) {
+async function setup(options: { hooks?: boolean; list?: object[] } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
   const append = (e: OrreryEventInput) => stores.events.append(e);
   await append({
@@ -144,7 +144,7 @@ async function setup(options: { hooks?: boolean } = {}) {
       ? {}
       : {
           hooksSource: {
-            generation: () => ({ config: config(), workflows: [] }),
+            generation: () => ({ config: config(options.list), workflows: [] }),
             configDir: "/work/config",
             trust,
             journal,
@@ -199,6 +199,25 @@ async function setup(options: { hooks?: boolean } = {}) {
 const until = (ready: () => boolean) => vi.waitFor(() => expect(ready()).toBe(true), { timeout: 5000 });
 
 describe("hooks.list and hooks.get (#1938, 2.130)", () => {
+  it("show every field of a matcher so that a client can read the whole list", async () => {
+    const { call, tokens } = await setup({
+      list: [
+        {
+          id: "follow-ups",
+          event: "prompt.pre",
+          match: { followUp: true, node: ["write", "re*"] },
+          command: { program: "/opt/hooks/notify.sh" },
+        },
+        { id: "firsts", event: "prompt.pre", match: { followUp: false }, command: { program: "/opt/hooks/notify.sh" } },
+      ],
+    });
+    const { hooks } = HooksListResultSchema.parse((await call(tokens.owner, "hooks.list")).result);
+    expect(hooks.map(({ match }) => match)).toEqual([
+      { followUp: "true", node: ["write", "re*"] },
+      { followUp: "false" },
+    ]);
+  });
+
   it("are listed in hello and answer views with trust and the last outcome, never a command", async () => {
     const { call, tokens } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });

@@ -1,0 +1,7 @@
+{"case":"sh","input":{"code":127,"serverLines":["sh: 1: orrery: not found"]},"output":true}
+{"case":"sh saying nothing","input":{"code":127,"serverLines":[]},"output":true}
+{"case":"cmd","input":{"code":1,"serverLines":["'orrery' is not recognized as an internal or external command,"]},"output":true}
+{"case":"PowerShell","input":{"code":1,"serverLines":["orrery : The term 'orrery' is not recognized as the name"]},"output":true}
+{"case":"cmd without a code","input":{"code":9009,"serverLines":[]},"output":true}
+{"case":"a failure","input":{"code":1,"serverLines":["error: no such token"]},"output":false}
+{"case":"a success","input":{"code":0,"serverLines":["x is not recognized"]},"output":false}

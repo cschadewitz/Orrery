@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { sha256, silentLogger, type Artifact } from "@orrery/core";
-import { FileArtifactStore } from "@orrery/store";
+import { FileArtifactStore, sqliteStores, type SqliteArtifactStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -69,3 +69,26 @@ it("never exposes valid JSON from an append missing its commit newline", async (
   expect(await store.get("art_uncommitted")).toBeUndefined();
   expect((await store.list()).map((entry) => entry.id)).toEqual(["art_before", "art_after"]);
 });
+
+it.each(["files", "SQLite"])(
+  "refuses a record it could not read back, and still reads the others (%s)",
+  async (kind) => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-artifact-index-"));
+    dirs.push(dir);
+    const sqlite = kind === "SQLite" ? sqliteStores(dir, { unselected: true }) : undefined;
+    const store = (sqlite?.artifacts as SqliteArtifactStore | undefined) ?? new FileArtifactStore(dir);
+    try {
+      await store.put(artifact("art_before"), "art_before");
+      await expect(store.put({ ...artifact("art_odd"), kind: "Test Report" }, "art_odd")).rejects.toMatchObject({
+        code: "ARTIFACT_INVALID",
+        message: "artifact art_odd cannot be recorded: kind: artifact kinds are kebab-case",
+      });
+      expect((await store.list()).map((entry) => entry.id)).toEqual(["art_before"]);
+      expect(await store.content("art_before")).toBe("art_before");
+      // Refused before its body was written.
+      expect(await store.unreferencedBlobs()).toEqual([]);
+    } finally {
+      sqlite?.close?.();
+    }
+  },
+);

@@ -22,15 +22,24 @@
  * scripted agent `orrery demo` drives) for the headless server bundle
  * (tools/deploy/server-bundle.py, #876).
  *
- * Usage: node packages/app/scripts/build-daemon.js [--outfile <path>] [--server]
+ * `--rust-daemon <program>` carries the Rust daemon too (incubating flag `rust-daemon`, #2519),
+ * which `orrery serve` hands over to only when it is asked for (packages/cli/src/rust-daemon.ts),
+ * and the Node programs it starts: `claude-sdk-adapter.mjs`, which holds the Claude Agent SDK, and
+ * `plugin-host.mjs`, which runs `plugins`. The server bundle has the program beside the entry. The
+ * desktop app is built for several architectures at once, so there each program, given once per
+ * architecture, goes to `dist/rust-daemon/<os>-<arch>/` and electron-builder takes the one that
+ * fits. Without the option none of them is there.
+ *
+ * Usage: node packages/app/scripts/build-daemon.js [--outfile <path>] [--server] [--rust-daemon <program>]…
  */
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { checkModuleManifest, placeModuleManifest } from "./daemon-manifest.js";
+import { NATIVE_TARGETS, nativeTarget } from "./native-target.js";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const appDir = fileURLToPath(new URL("../", import.meta.url));
@@ -46,7 +55,11 @@ const appDir = fileURLToPath(new URL("../", import.meta.url));
 const { version: releaseVersion } = createRequire(import.meta.url)("../../../package.json");
 
 const { values } = parseArgs({
-  options: { outfile: { type: "string" }, server: { type: "boolean" } },
+  options: {
+    outfile: { type: "string" },
+    server: { type: "boolean" },
+    "rust-daemon": { type: "string", multiple: true, default: [] },
+  },
 });
 
 const cliDist = fileURLToPath(new URL("../../cli/dist/", import.meta.url));
@@ -71,6 +84,23 @@ if (!existsSync(embeddedDashboard)) {
   process.exit(1);
 }
 
+// Substituted into `packages/cli/src/version.ts`, which falls back to reading the
+// root package.json itself only when this is absent. The root's version and not a
+// package's: it is the version the tag, the changelog and the release page carry, and the
+// packages under packages/ never move off 0.1.0 (docs/RELEASING.md). So the bundled
+// daemon reports exactly what `orrery serve` reports from the same commit, and both report
+// the release (#229).
+// The server bundle's Windows addons are inside its release directory, not beside it.
+const define = {
+  __ORRERY_VERSION__: JSON.stringify(releaseVersion),
+  __ORRERY_FIRST_RUN_BUNDLED__: "true",
+  __ORRERY_SERVER_BUNDLE__: values.server ? "true" : "false",
+};
+// `ws`'s optional native accelerators. They are `try`-ed at runtime and absent here by
+// design — bundling a prebuilt binary per platform to shave a memcpy is not a trade
+// worth making for a loopback socket.
+const external = ["bufferutil", "utf-8-validate"];
+
 const result = await build({
   // A generated entry rather than `packages/cli/dist/main.js` itself. That file only runs
   // its own `main()` when `process.argv[1]` ends in `main.js` — the guard that lets the
@@ -78,9 +108,11 @@ const result = await build({
   // else, so imported as-is it would parse, export `main`, and exit 0 having served
   // nothing. Calling `main()` explicitly is the honest way to say "this file is a program".
   stdin: {
-    contents: ['import { main } from "./main.js";', "process.exitCode = await main(process.argv.slice(2));", ""].join(
-      "\n",
-    ),
+    contents: [
+      'import { main } from "./main.js";',
+      "process.exitCode = await main(process.argv.slice(2), { program: true });",
+      "",
+    ].join("\n"),
     resolveDir: cliDist,
     sourcefile: "orrery-daemon.mjs",
   },
@@ -96,22 +128,8 @@ const result = await build({
   banner: {
     js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
   },
-  // Substituted into `packages/cli/src/commands/index.ts`, which falls back to reading the
-  // root package.json itself only when this is absent. The root's version and not a
-  // package's: it is the version the tag, the changelog and the release page carry, and the
-  // packages under packages/ never move off 0.1.0 (docs/RELEASING.md). So the bundled
-  // daemon reports exactly what `orrery serve` reports from the same commit, and both report
-  // the release (#229).
-  // The server bundle's Windows addons are inside its release directory, not beside it.
-  define: {
-    __ORRERY_VERSION__: JSON.stringify(releaseVersion),
-    __ORRERY_FIRST_RUN_BUNDLED__: "true",
-    __ORRERY_SERVER_BUNDLE__: values.server ? "true" : "false",
-  },
-  // `ws`'s optional native accelerators. They are `try`-ed at runtime and absent here by
-  // design — bundling a prebuilt binary per platform to shave a memcpy is not a trade
-  // worth making for a loopback socket.
-  external: ["bufferutil", "utf-8-validate"],
+  define,
+  external,
   // A stack trace out of the daemon is something an operator pastes into an issue, and a
   // bundle without a map makes it unreadable. The map stays on the machine that built it:
   // both the app's `extraResources` filter and the workflow's upload glob take `.mjs` only,
@@ -140,6 +158,48 @@ await build({
   minify: false,
   logLevel: "info",
 });
+
+/** What the Rust daemon starts with this machine's Node, by its name beside the bundle. */
+const rustDaemonPrograms = {
+  "claude-sdk-adapter.mjs": "../../agents/dist/claude-sdk-adapter.js",
+  "plugin-host.mjs": "../../cli/dist/plugin-host.js",
+};
+const rustProgram = (target) =>
+  join(
+    dirname(outfile),
+    // By electron-builder's names for platforms, which its `${os}` gives.
+    values.server ? "" : join("../rust-daemon", target.replace("win32", "win").replace("darwin", "mac")),
+    target.startsWith("win32") ? "orrery-daemon.exe" : "orrery-daemon",
+  );
+// What an earlier build with `--rust-daemon` left must not go out with this one.
+for (const target of NATIVE_TARGETS) rmSync(rustProgram(target), { force: true });
+for (const name of Object.keys(rustDaemonPrograms)) rmSync(join(dirname(outfile), name), { force: true });
+for (const program of values["rust-daemon"]) {
+  const target = nativeTarget(program);
+  const placed = rustProgram(target);
+  if (existsSync(placed)) throw new Error(`build-daemon: one Rust daemon fits here, and ${program} is another`);
+  mkdirSync(dirname(placed), { recursive: true });
+  copyFileSync(program, placed);
+  chmodSync(placed, 0o755);
+  console.log(`Rust daemon for ${target}: ${placed.replace(repoRoot, "")}`);
+}
+if (values["rust-daemon"].length > 0)
+  for (const [name, entry] of Object.entries(rustDaemonPrograms))
+    await build({
+      entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+      outfile: join(dirname(outfile), name),
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      banner: {
+        js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
+      },
+      define,
+      external,
+      minify: false,
+      logLevel: "info",
+    });
 
 // The host-resources telemetry worker, which the daemon starts from `./native-io-worker.js`
 // beside its own module. The desktop app needs it as much as the server bundle does: without it

@@ -1,0 +1,1 @@
+[ -n "${BASH_VERSION:-}" ] && [ -r /proc/self/environ ] && command -v flock >/dev/null 2>&1 && command -v sha256sum >/dev/null 2>&1 && command -v stat >/dev/null 2>&1 && command -v readlink >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1 || exit @UNSUPPORTED@

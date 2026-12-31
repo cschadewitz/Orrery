@@ -1,0 +1,3 @@
+{"case":"bare","input":{"command":"/usr/bin/x","args":[],"env":{}},"output":"m1:b68da104089e2a08b136ecfe05317c97"}
+{"case":"sorted environment with a secret","input":{"command":"gh mcp","args":["a","é\n\""],"env":{"b":"2","TOKEN":{"secret":"t"},"a":"1","Z":""}},"output":"m1:bd37db5f71aae5123778bee93586a404"}
+{"case":"numbered and astral names","input":{"command":"x","args":["1"],"env":{"9":"b","10":"a","😀":"c","�":"d"}},"output":"m1:86ed768fdb072436587b9a128f7cac6d"}

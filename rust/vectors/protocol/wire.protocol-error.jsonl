@@ -1,0 +1,3 @@
+{"case":"1","input":{"code":"PROTOCOL_VERSION","message":"m"},"output":[{"code":"PROTOCOL_VERSION","message":"m"},{"code":"PROTOCOL_VERSION","message":"m"}]}
+{"case":"2","input":{"code":"PROTOCOL_VERSION","message":"m","details":{"got":"2.0","at":[1]}},"output":[{"code":"PROTOCOL_VERSION","message":"m","details":{"got":"2.0","at":[1]}},{"code":"PROTOCOL_VERSION","message":"m","details":{"got":"2.0","at":[1]}}]}
+{"case":"3","input":{"code":"INPUT_STALE","message":"","details":{}},"output":[{"code":"INPUT_STALE","message":"","details":{}},{"code":"INPUT_STALE","message":"","details":{}}]}
