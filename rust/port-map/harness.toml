@@ -1179,19 +1179,19 @@ rust = ["rust/crates/orrery-daemon/tests/program/entry_points.rs"]
 [[test]]
 ts = "packages/cli/test/one-off-graph-authoring-2441.test.ts"
 state = "not-needed"
-blob = "2e114ee62a85c9c79017ff81a21a19669126d1e9"
+blob = "964193e3efe703ab054adef5e92b29b050e9fc88"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]
 ts = "packages/cli/test/one-off-graph-authoring.ts"
 state = "not-needed"
-blob = "9842c9802614a4ba378e51b225f1fd43d9c84a4f"
+blob = "7ef03973b3be7d396e0f85f73ba71d5806b7c4a0"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]
 ts = "packages/cli/test/one-off-graph-check.ts"
 state = "not-needed"
-blob = "934f7ce0dc42d2f297f39367923c9d4e859ae163"
+blob = "e88786470ef297a828461dc06bf171e1d50808a7"
 note = "Measures a model with checkOneOffWorkflow, whose port has its own tests."
 
 [[test]]

@@ -216,7 +216,7 @@ rust = ["rust/crates/orrery-model/src/media_types.rs"]
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
-blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
+blob = "616def5aeb5d8e093b2e1a68dc24f5a2dac81003"
 rust = ["rust/crates/orrery-model/src/one_off.rs", "rust/crates/orrery-model/src/generated/model_one_off.rs"]
 
 [[source]]

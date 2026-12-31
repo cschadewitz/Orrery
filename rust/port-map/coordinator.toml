@@ -86,7 +86,7 @@ rust = ["rust/crates/orrery-coordinator/src/one_off_start.rs"]
 [[source]]
 ts = "packages/daemon/src/coordinator/one-off.ts"
 state = "ported"
-blob = "bd87068cf3c8fa1d90c86ce3ca8741e9ee1e312e"
+blob = "d4da0a52cbc676818b7fdf3ce27a7b8dc5bd90d8"
 rust = ["rust/crates/orrery-coordinator/src/one_off.rs"]
 
 [[source]]
@@ -305,7 +305,7 @@ rust = ["rust/crates/orrery-coordinator/tests/daemon/methods.rs", "rust/crates/o
 [[test]]
 ts = "packages/daemon/test/coordinator-one-off-2445.test.ts"
 state = "ported"
-blob = "35c35e7320b4e07834178fb68771263aed68d5fc"
+blob = "e7e3a9a442dd5f7098b1fd901cc9911b1f2592df"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/one_off.rs"]
 
 [[test]]

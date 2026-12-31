@@ -25,7 +25,7 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_hosts::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_model::features::{OnlyFeatures, only_features};
-use orrery_model::{AgentSpec, LocalHost as LocalSpec, OrreryConfig, WorkflowDefinition};
+use orrery_model::{AgentSpec, LocalHost as LocalSpec, ONE_OFF_GRAPH_FORMAT, OrreryConfig, WorkflowDefinition};
 use orrery_protocol::generated::coordinator::{CoordinatorActionDetailView, CoordinatorActionsListResult};
 use orrery_protocol::one_off::OneOffShell;
 use orrery_protocol::one_off_card::one_off_card_refusal;
@@ -427,6 +427,9 @@ fn offers_both_and_neither_is_in_the_registry_an_outside_client_reads() {
             .map(|tool| [tool["name"].as_str().unwrap(), tool["effect"].as_str().unwrap()])
             .collect();
         assert_eq!(offered, [[CHECK, "read"], [RUN, "run"]]);
+        // The format the real-model test measured (#2441), word for word.
+        let check = tools.iter().find(one_off).unwrap();
+        assert!(check["description"].as_str().unwrap().contains(ONE_OFF_GRAPH_FORMAT));
         assert!(OPERATOR_TOOLS.iter().all(|tool| !tool.name.contains("one_off")));
         let mandate = tools.iter().find(|tool| tool["name"] == json!("request_mandate"));
         let mandate = mandate.expect("a mandate can be asked for");
