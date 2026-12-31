@@ -1214,6 +1214,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them. An addition.
  */
 /**
+ * 2.181 (#1652) adds an optional `tasksUnavailable: true` to a live session's diagnostics: the agent
+ * did not list its background tasks, so an empty `tasks` says nothing. It is a field of its own
+ * because a client from before refuses a value `unavailable` did not have. A Codex app-server
+ * session now lists its background terminals in `tasks` and takes `stop-task`. Landed after 2.200, so a daemon at
+ * 2.181 or above does not by that alone have it. An addition.
+ */
+/**
  * 2.192 removes one method and adds one refusal detail.
  *
  * - `templates.assign` is gone (#1810). It rewrote a workflow file directly, outside workflow drafts;
