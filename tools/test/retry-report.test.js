@@ -26,7 +26,7 @@ describe.skipIf(process.platform === "win32")("the full-suite step", () => {
     const env = { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output, RUNNER_TEMP: dir };
     delete env.VITEST_RETRY;
     if (selector !== undefined) env.VITEST_RETRY = selector;
-    const script = `pnpm() { printf '%s\\n' "$@"; }\n${step.run}`;
+    const script = `pnpm() { printf '%s\\n' "$@"; }\nnode() { :; }\n${step.run}`;
     const printed = execFileSync("bash", ["-eo", "pipefail", "-c", script], { encoding: "utf8", env });
     const retry = /^--retry=(.*)$/m.exec(printed)?.[1];
     expect(readFileSync(output, "utf8")).toBe(`retry=${retry}\n`);

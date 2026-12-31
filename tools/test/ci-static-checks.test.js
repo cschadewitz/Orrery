@@ -13,8 +13,6 @@ const { jobs, permissions } = parse(readFileSync(new URL("../../.github/workflow
 /** The jobs that check the change out and run it. */
 const WORK = ["static", "runtime", "test", "coverage"];
 const CODE = "steps.classify.outputs.code != 'false'";
-const SPLIT =
-  "needs.runner.outputs.shard_total != '1' && !(github.event_name == 'workflow_dispatch' && !inputs.full_tests)";
 
 describe("the static and runtime jobs", () => {
   it("runs every static check once, beside the tests", () => {
@@ -91,7 +89,9 @@ describe("check (node 24)", () => {
           RUNTIME: "${{ needs.runtime.result }}",
           SHARDS: "${{ needs.test.result }}",
           COVERAGE: "${{ needs.coverage.result }}",
-          SPLIT: `\${{ ${SPLIT} }}`,
+          PICKED: "${{ needs.runner.result }}",
+          SHARD_TOTAL: "${{ needs.runner.outputs.shard_total }}",
+          NO_SUITE: "${{ github.event_name == 'workflow_dispatch' && !inputs.full_tests }}",
         },
         run: expect.any(String),
       },
@@ -106,19 +106,21 @@ describe("check (node 24)", () => {
       const passes = (env) =>
         spawnSync("bash", ["-e", "-c", jobs.check.steps[0].run], { env: { PATH: process.env.PATH, ...env } }).status ===
         0;
-      const split = { STATIC: "success", RUNTIME: "success", SHARDS: "success", COVERAGE: "success", SPLIT: "true" };
-      const whole = { ...split, SHARDS: "skipped", COVERAGE: "skipped", SPLIT: "false" };
-      expect(passes(split)).toBe(true);
-      expect(passes(whole)).toBe(true);
-      // Every other result GitHub gives a needed job, an empty one included, in each place.
-      for (const good of [split, whole])
-        for (const job of ["STATIC", "RUNTIME", "SHARDS", "COVERAGE"])
+      const done = { PICKED: "success", STATIC: "success", RUNTIME: "success", NO_SUITE: "false" };
+      const split = { ...done, SHARDS: "success", COVERAGE: "success", SHARD_TOTAL: "4" };
+      const whole = { ...done, SHARDS: "skipped", COVERAGE: "skipped", SHARD_TOTAL: "1" };
+      const manual = { ...split, SHARDS: "skipped", COVERAGE: "skipped", NO_SUITE: "true" };
+      for (const good of [split, whole, manual, { ...whole, NO_SUITE: "true" }]) {
+        expect(passes(good)).toBe(true);
+        // Every other result GitHub gives a needed job, an empty one included, in each place.
+        for (const job of ["PICKED", "STATIC", "RUNTIME", "SHARDS", "COVERAGE"])
           for (const result of ["success", "failure", "cancelled", "skipped", ""])
-            expect(passes({ ...good, [job]: result }), `${job} ${result}, split ${good.SPLIT}`).toBe(
+            expect(passes({ ...good, [job]: result }), `${job} ${result} in ${JSON.stringify(good)}`).toBe(
               result === good[job],
             );
-      // The picker failed, so nothing says whether the suite was split: it counts as split.
-      expect(passes({ ...whole, SPLIT: "" })).toBe(false);
+        // No plan, or one this workflow does not know, is no reason to skip anything.
+        for (const SHARD_TOTAL of ["", "0", "2", "14"]) expect(passes({ ...good, SHARD_TOTAL })).toBe(false);
+      }
     },
   );
 });

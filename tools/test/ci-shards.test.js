@@ -1,22 +1,17 @@
 /**
  * The suite split over GitHub-hosted runners (docs/ci-runners.md, "Shards on hosted runners"): the
- * picker's plan, the shards, and the job that merges them and applies the coverage thresholds. That
+ * picker's plan, the shards, and the job that merges them and applies the coverage thresholds. What
+ * tools/ci-suite.js proves of the shards is in ci-suite.test.js; that
  * `check (node 24)` needs all of them is in ci-static-checks.test.js.
  */
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const { jobs } = parse(readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8"));
 const named = (job, name) => job.steps.find((step) => step.name === name);
 const CODE = "steps.classify.outputs.code != 'false'";
-
-const root = mkdtempSync(join(tmpdir(), "ci-shards-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 it("plans one shard on the self-hosted runners and a complete 1..N list on hosted ones", () => {
   const pick = jobs.runner.steps.find(({ id }) => id === "pick").run;
@@ -68,33 +63,27 @@ it("runs a shard like the suite: same worker bound and temp directory, built fir
   expect(jobs.coverage["runs-on"]).toBe(test["runs-on"]);
 });
 
-describe.skipIf(process.platform === "win32")("the merge", () => {
-  const step = named(jobs.coverage, "Merge the reports and check coverage");
-  let n = 0;
-  /** Runs the step's own script with a stand-in `pnpm` that prints its arguments and exits `pnpmExit`. */
-  function merge({ blobs, pnpmExit = 0 }) {
-    const temp = join(root, `run${(n += 1)}`);
-    mkdirSync(join(temp, "bin"), { recursive: true });
-    writeFileSync(join(temp, "bin", "pnpm"), `#!/bin/bash\nprintf '%s\\n' "$@"\nexit ${pnpmExit}\n`);
-    chmodSync(join(temp, "bin", "pnpm"), 0o755);
-    if (blobs > 0) mkdirSync(join(temp, "vitest-blobs"));
-    for (let shard = 1; shard <= blobs; shard += 1)
-      writeFileSync(join(temp, "vitest-blobs", `blob-${shard}.json`), "{}");
-    const env = { PATH: `${join(temp, "bin")}:${process.env.PATH}`, RUNNER_TEMP: temp, SHARD_TOTAL: "4" };
-    const done = spawnSync("bash", ["-eo", "pipefail", "-c", step.run], { encoding: "utf8", env });
-    return { status: done.status, out: done.stdout };
-  }
-
-  it("merges every shard's report with coverage", () => {
-    const got = merge({ blobs: 4 });
-    expect(got.status).toBe(0);
-    expect(got.out).toMatch(/--merge-reports=.*vitest-blobs\n--coverage\n/);
-  });
-  it.each([
-    ["a missing report", { blobs: 3 }],
-    ["no report at all", { blobs: 0 }],
-    ["a failing merge (a missed threshold)", { blobs: 4, pnpmExit: 1 }],
-  ])("fails on %s", (_, input) => expect(merge(input).status).toBe(1));
+it("proves the shards before the merge and the merged report after it, and keeps the receipt a week", () => {
+  const run = named(jobs.coverage, "Merge the reports and check coverage").run.replace(/\\\n\s*/g, "");
+  expect(run.trim().split("\n")).toEqual([
+    'node tools/ci-suite.js check "$RUNNER_TEMP/suite"',
+    'pnpm exec vitest run --merge-reports="$RUNNER_TEMP/suite/blobs" --coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"',
+    'node tools/ci-suite.js merged "$RUNNER_TEMP/suite" "$RUNNER_TEMP/full-suite.json" "$RUNNER_TEMP/suite-receipt.json"',
+  ]);
+  expect(named(jobs.test, "Test this shard").run).toContain(
+    'node tools/ci-suite.js shard "$RUNNER_TEMP/suite" "$RUNNER_TEMP/shard.json"',
+  );
+  // Without a status function: a shard that failed uploads nothing that a merge could take.
+  expect(named(jobs.test, "Upload the shard's report")).toMatchObject({ if: CODE, with: { overwrite: true } });
+  expect(named(jobs.runtime, "Test with coverage").run).toContain(
+    'node tools/ci-suite.js whole "$RUNNER_TEMP/full-suite.json" "$RUNNER_TEMP/suite-receipt.json"',
+  );
+  for (const job of [jobs.runtime, jobs.coverage])
+    expect(named(job, "Upload the suite's receipt").with).toMatchObject({
+      name: "suite-receipt",
+      "if-no-files-found": "error",
+      "retention-days": 7,
+    });
 });
 
 it("leaves the coverage thresholds out for a shard, and only for a shard", async () => {

@@ -33,6 +33,22 @@ A shard cannot meet the thresholds alone, so `vitest.config.ts` leaves them out 
 `VITEST_SHARD_REPORT` is set, and only the shard step sets it. The reports hold absolute paths, so the
 shards and the merge must use the same image. Re-running a failed shard replaces its own report only.
 
+### The suite's receipt
+
+Four green shards don't show by themselves that every test file ran. `tools/ci-suite.js` does:
+
+1. Each shard that passed leaves, beside its blob, a receipt with its number, run, attempt, commit, Node
+   and Vitest versions, the blob's digest, and every file it ran with the counts of its tests.
+2. Before the merge, the receipts must be shards 1 to 4 of this run and commit, each with its own blob,
+   no file in two of them, and together exactly the files `vitest list` finds. A re-run shard has a later
+   attempt than the others; a shard that failed leaves nothing to merge.
+3. After it, the merged report must give each file the same counts, and the coverage must reach
+   thresholds that are really set.
+
+The result is the artifact `suite-receipt`, kept for 7 days: files, counts (skipped and todo too), coverage and
+thresholds. It holds no test name or output. A whole run on a self-hosted runner writes the same. The
+blobs also hold what the tests printed and stay for a day.
+
 Why four: with the durations of one hosted run (1,627 files, 47.8 minutes at two workers), Vitest's
 split by path gives shards of 13.6, 12.3, 10.9 and 11.0 minutes. Six give 9.6 minutes for the longest
 and take two more of the account's concurrent jobs for every run.
