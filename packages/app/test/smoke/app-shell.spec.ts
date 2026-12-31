@@ -701,9 +701,11 @@ test("no surface is passed off as unbuilt", async () => {
      new one cannot join the rail unaudited the way Workflows did, and none of them still
      shows the placeholder. */
   expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...RAIL].sort());
-  /* A surface the daemon does not offer is not in the rail and has no key (#1971). */
+  /* A surface the daemon does not offer is not in the rail and has no key (#1971). The tenth has
+     no key with any daemon: there are nine digits, and 0 resets the zoom. */
   for (const id of OFFERED_BY_THE_DAEMON) {
-    await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
+    const digit = SURFACE_IDS.indexOf(id) + 1;
+    if (digit <= 9) await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
     await expect(page.locator(`main.orrery-main[data-surface="${id}"]`)).toHaveCount(0);
     await expect(page.locator(".orrery-sidebar button.orrery-nav")).toHaveCount(RAIL.length);
   }
