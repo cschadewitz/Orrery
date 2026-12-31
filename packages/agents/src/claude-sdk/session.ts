@@ -475,6 +475,8 @@ interface ActiveTurn {
   resolve: (r: TurnResult) => void;
   reject: (e: Error) => void;
   cancelReason?: string;
+  /** The cancel was for the turn's own time limit. */
+  timedOut?: true;
   grace?: ReturnType<typeof setTimeout>;
   /** A main-loop call in this turn failed on a rate limit (#1127). */
   rateLimitedCall?: boolean;
@@ -1904,10 +1906,11 @@ async function openClaudeSdkProcess(
     await terminate({ tree: failed });
   })();
 
-  const requestCancel = (reason: string) => {
+  const requestCancel = (reason: string, timedOut = false) => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("interrupting claude turn", { reason, graceMs: cancelGraceMs });
     void sdk.interrupt().catch(() => undefined /* the process may already be gone */);
@@ -2440,7 +2443,10 @@ async function openClaudeSdkProcess(
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);
       promptOptions.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = promptOptions.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`), promptOptions.timeoutMs)
+        ? setTimeout(
+            () => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`, true),
+            promptOptions.timeoutMs,
+          )
         : undefined;
       // The caller's id for this message, which Claude Code keeps its file checkpoint by (#1139).
       const checkpoint =
@@ -2756,7 +2762,7 @@ function turnOutcome(
   typed: boolean,
 ): TurnResult | Error {
   const durationMs = now - turn.started;
-  if (turn.cancelReason) return { stopReason: "cancelled", durationMs };
+  if (turn.cancelReason) return { stopReason: "cancelled", durationMs, ...(turn.timedOut ? { timedOut: true } : {}) };
   if (m.subtype === "success" && !m.is_error) {
     const stopReason: acp.StopReason =
       m.stop_reason === "max_tokens" ? "max_tokens" : m.stop_reason === "refusal" ? "refusal" : "end_turn";
