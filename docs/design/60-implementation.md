@@ -743,6 +743,21 @@ cell's accessible name is its case, its version and every count in words. With m
 fit, the box around the list scrolls sideways, header and rows together; a column is never narrower
 than `--evals-cell-width`.
 
+The suite editor (#2476, protocol 2.177) keeps the file's own document as its draft, with nothing
+filled in, and the daemon writes only what differs, so comments and order stay. Drafts live in
+`suite-drafts.tsx`, outside React, keyed by workspace and file. `suite-model.ts` has the
+rules: text that is not a value yet is kept as text for the check to speak about, `mergeDraft` puts
+one person's changes on another's by id, and `problemsOf` hands each problem to the field that takes
+it, or to the part around it when none does, so none is lost. Checks are the daemon's
+(`evals.suites.check`), asked when typing rests; the app has no rules of its own for a suite.
+
+A save whose answer is lost is not a refused save. It is written down in its draft before it is sent,
+and only an answer that `settlesAct`, or the file itself, crosses it out: the editor reads the file
+again, at once or when the daemon answers, and says whether it has the changes, is as it was, or has
+somebody else's. Until then nothing more is saved. A draft is kept by workspace, so it outlives a
+daemon's restart: `useUpdateDraft` is told that it is `kept`, and `ConnectionBoundary` does not ask to
+discard it. An app update still waits for it.
+
 A plan names the experiment it would start, and is held while the person looks at it: pressing Start
 again after a lost answer sends the same id, so it cannot start a second one.
 

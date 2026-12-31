@@ -87,6 +87,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.174 | evals, behind the `evals` flag: the reads `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get` (with the report) and `evals.trials.list`, under `runs.read` (#2474). Landed after 2.200 |
 | 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474). Landed after 2.200 |
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474). Landed after 2.200 |
+| 2.177 | evals, behind the `evals` flag: `evals.suites.get`, `evals.suites.choices`, `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under `runs.read` and `artifacts.read`; absent on `--read-only`, and a person's alone (#2476). Landed after 2.200 |
 | 2.179 | one-off workflows, behind the `one-off-workflows` flag: `RunSummaryView.oneOff`, which marks the root run of a graph the coordinator wrote for one task, and `RunSummaryView.turnLimit`, the most agent turns its run tree may take (#2440). 2.172-2.178 are assigned to other changes |
 | 2.181 | live sessions: optional `tasksUnavailable: true` in the diagnostics of `runs.liveSession`, when the agent did not list its background tasks. A Codex app-server session reports its background terminals as `tasks` and takes the `stop-task` control (#1652). Landed after 2.200, so ask for the field, never the minor |
 | 2.182 | a new source for `workflowDrafts.create`: `from: { kind: "run", runId }` makes a draft of the graph a one-off run recorded, and `workflowDrafts.listNew` answers the optional `sources`, the kinds of `from` the daemon takes (#2446). A client offers a run only where `sources` has it: 2.183, 2.193 and 2.200 landed first, so the version does not say |
@@ -439,6 +440,8 @@ The conditions use these words:
 | `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get`, `evals.trials.list` | `runs.read` | an evals source, flag `evals` |
 | `evals.plan`, `evals.start`, `evals.regrade` | `runs.start`, and a person | writable, an evals source, flag `evals` |
 | `evals.cancel` | `runs.control`, and a person | writable, an evals source, flag `evals` |
+| `evals.suites.get`, `evals.suites.choices`, `evals.suites.check`, `evals.suites.save` | `config.write` and `config.read`, and a person | writable, a configuration directory, flag `evals` |
+| `evals.cases.fromRun` | `runs.read` and `artifacts.read`, and a person | writable, a configuration directory, flag `evals` |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
@@ -3178,7 +3181,19 @@ can have been charged and be missing here, and that judge is asked again, and ch
 experiment goes on. The suite's cost limit is checked against the recorded sum before each trial, so
 it is not a hard cap either.
 
-**Who.** The four writes are a person's. The coordinator, a hook, a dashboard session, and a
+**Writing suites.** Added in **2.177** (#2476); `eval-suites.ts` has the schemas. A *document* is a
+suite as its file says it, with no default filled in, and may be unfinished. `evals.suites.get`
+answers one with the `revision` of the file's bytes. `evals.suites.check` says what is wrong with a
+document, by the path of the field, and what the workflows it names take, ask and make, so a client
+can check while a person types. `evals.suites.save` sends the whole document back with the revision
+it was read at, or `null` to make a new file. The daemon changes only what differs, so comments,
+order and layout stay; `REVISION_STALE` means someone else changed the file, and nothing was
+written. A document that is a suite is saved even when it has problems that stop it from running,
+which the answer's `view` lists, except that a value for a protected input is always refused.
+`evals.cases.fromRun` gives a finished run as an item for a document's `cases`, with the inputs it
+could not copy and why.
+
+**Who.** The writes, `evals.plan` and the methods of 2.177 are a person's. The coordinator, a hook, a dashboard session, and a
 credential that sees only the runs it started (the `client` preset: a bot, a trigger, another
 daemon) get `AUTH_FORBIDDEN`, whatever they hold. A phone's credential reaches none of `evals.*`.
 
