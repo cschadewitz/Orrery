@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-auth/src/link_proof.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/operations.ts"
 state = "ported"
-blob = "2e5e14e1942e4dc2766eb75e20888d25d6cf4971"
+blob = "d2ec377a1ab99e9584c12e15e1931c2efefefbf6"
 rust = ["rust/crates/orrery-auth/src/operations.rs"]
 
 [[source]]
@@ -211,7 +211,7 @@ rust = ["rust/crates/orrery-protocol/src/url_text.rs"]
 [[source]]
 ts = "packages/protocol/src/version.ts"
 state = "ported"
-blob = "24fcfb447f7e9d9d992c881b729abd569e6c3664"
+blob = "73c7a8a06257b1a80ab12f3430f450f73281fcf5"
 rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]
@@ -235,13 +235,13 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 [[test]]
 ts = "packages/daemon/test/auth-device-credentials.test.ts"
 state = "ported"
-blob = "b49a80649fb6d3fb0f79025f4f6cf5191f69b327"
+blob = "6ee934db8ffa45398d396b0ac1f75fe2626d5512"
 rust = ["rust/crates/orrery-auth/tests/it/auth_device_credentials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-device-fence.test.ts"
 state = "ported"
-blob = "31d2daca936ef5a7aba045c7a0165dcbe5b30c91"
+blob = "24eab0867638b4bf02cb6138c446d3aaf76e141e"
 rust = ["rust/crates/orrery-auth/tests/it/auth_device_fence.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]

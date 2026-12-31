@@ -207,7 +207,7 @@ async function play(daemon, random, people) {
     const target = input && { runId: input.runId, stepRunId: input.stepRunId, requestId: input.id };
     const [kind, on, payload] = one([
       ["answer", target ?? { runId: one(runs) }, { optionId: mostly(0.1, ["approve", "reject", "none", ""]) }],
-      ["answer", target ?? {}, { optionId: "reject" }],
+      ["cancel", { runId: input?.runId ?? one(runs) }, {}],
       ["cancel", { runId: mostly(0.2, [input?.runId ?? one(runs), one(runs), "run_none"]) }, {}],
       ["launch", { workflowId: "compare" }, {}],
       ["coordinator.ask", {}, {}],

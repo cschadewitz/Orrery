@@ -5,12 +5,20 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { OrreryError } from "@orrery/core";
 import { ProtocolFault, mobileCommandSigningMessage } from "@orrery/protocol";
 import { DeviceRegistry } from "../../../packages/daemon/src/auth/devices.js";
-import { MobileCommands, sanitizeMobileCommandError } from "../../../packages/daemon/src/mobile-commands.js";
+import {
+  commandDigest,
+  MobileCommands,
+  sanitizeMobileCommandError,
+} from "../../../packages/daemon/src/mobile-commands.js";
 
 const AT = "2026-12-10T10:00:00.000Z";
 const CREDENTIAL = "credential-1";
 
-/** Prepare, submit and submit again one command that `presented` describes. */
+/**
+ * Prepare, submit and submit again one command that `presented` describes. A phone's answer is never
+ * applied: its first submission is refused and leaves no record, and the second is of one that an
+ * earlier build recorded and settled.
+ */
 async function submitted({ workspaceId, enrollmentId, policyRevision, commandId, kind, target, payload, presented }) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const confirmKey = publicKey.export({ format: "der", type: "spki" }).toString("base64");
@@ -43,6 +51,10 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
   };
   const authority = { current: () => viewer };
   let key;
+  const settled = async (idempotencyKey) => {
+    key = idempotencyKey;
+    return { state: "resolved", replayed: false, outcome: "recorded", runId: target.runId };
+  };
   const commands = new MobileCommands({
     facade: { admitDevice: (asking) => asking.current() },
     registry,
@@ -51,11 +63,8 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
       {
         kind,
         present: async () => presented,
-        submit: async (_target, _payload, _basis, idempotencyKey) => {
-          key = idempotencyKey;
-          return { state: "resolved", replayed: false, outcome: "recorded", runId: target.runId };
-        },
-        status: async () => ({ state: "in-progress" }),
+        submit: (_target, _payload, _basis, idempotencyKey) => settled(idempotencyKey),
+        status: (_target, idempotencyKey) => settled(idempotencyKey),
       },
     ],
     now: () => new Date(AT),
@@ -66,9 +75,19 @@ async function submitted({ workspaceId, enrollmentId, policyRevision, commandId,
   const signed = { workspaceId, enrollmentId, commandId, kind, presentationRevision, nonce, target, payload };
   const signature = sign("sha256", Buffer.from(mobileCommandSigningMessage(signed), "utf8"), privateKey);
   const params = { commandId, kind, target, payload, presentationRevision, signature: signature.toString("base64") };
-  const receipts = [await commands.submit(params, authority), await commands.submit(params, authority)];
-  const { nonce: _spent, ...record } = registry.read().devices[0].commands[0];
-  return { presentation, record, key, receipts };
+  const submit = () => commands.submit(params, authority).catch(({ code, details }) => ({ code, details }));
+  const first = await submit();
+  if (kind === "answer") {
+    const digest = commandDigest(kind, target, payload, presentationRevision);
+    const { basis } = presented;
+    await registry.transaction((draft) => {
+      draft.devices[0].commands.push({ commandId, kind, digest, nonce, presentationRevision, basis, target, at: AT });
+    });
+  }
+  const receipts = [first, await submit()];
+  const records = registry.read().devices[0].commands;
+  const { nonce: _spent, ...record } = records[0];
+  return { presentation, records: records.length, record, key, receipts };
 }
 
 const command = {

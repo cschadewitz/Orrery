@@ -769,13 +769,13 @@ note = "The command line stays TypeScript, and these commands run the TypeScript
 [[test]]
 ts = "packages/cli/test/devices-command-472.test.ts"
 state = "covered"
-blob = "4ebf8967d57b6f1da1b6bde270b2e776b6a3bb6f"
+blob = "631e897e8d92b76848b8875ce6c995af27683a37"
 note = "the command stays TypeScript and works on the auth directory; scenario dashboard-commands of compare.mjs runs it beside the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/devices-policy-476.test.ts"
 state = "covered"
-blob = "d3d7664586ffecf7e715fd9f2a2bb0a3fd1eb06c"
+blob = "c9b4518009492084c8b90858eb18afc9d7febdfc"
 rust = ["rust/crates/orrery-dashboard/src/devices_model_test.rs", "rust/crates/orrery-server/tests/it/mobile/commands.rs"]
 note = "the command stays TypeScript; what it asks of devices.setMode is tested there, and scenario dashboard-commands of compare.mjs runs it against the Rust daemon"
 
@@ -1175,6 +1175,12 @@ ts = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
 state = "covered"
 blob = "7789fa5faba3888e873002abae3b29b9c807b1fc"
 note = "the ledger runs it with the Rust daemon"
+
+[[test]]
+ts = "packages/cli/test/mobile-companion-experimental-warning-472.test.ts"
+state = "ported"
+blob = "988074f14020a0887f324066e7c32ee067c50cf8"
+rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 
 [[test]]
 ts = "packages/cli/test/model-discovery-config-reload.test.ts"

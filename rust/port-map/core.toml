@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/core/src/config.ts"
 state = "ported"
-blob = "27c310f4a899f924d1ce4403e7126c597a939bb4"
+blob = "b00afed6d5144750a1309b5452e5d6dda73bcb7b"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]
@@ -162,7 +162,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "70be70824b4b246962eb2d0f6a9014ba35353987"
+blob = "61372f731bc635511a31744d56903b95aa5df654"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]

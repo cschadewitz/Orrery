@@ -958,7 +958,7 @@ node = 14
 [[suite]]
 file = "packages/daemon/test/mobile-commands.test.ts"
 how = "inside"
-node = 13
+node = 18
 
 [[suite]]
 file = "packages/daemon/test/mobile-facade.test.ts"

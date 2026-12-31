@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::status::DisplayStatus;
 
-/// The workstream's incubating flag (packages/core/src/features.ts).
+/// The workstream's experimental flag (packages/core/src/features.ts).
 pub const MOBILE_COMPANION_FLAG: &str = "mobile-companion";
 
 /// The packet schema major this build reads and writes. A change of mandatory meaning bumps it.

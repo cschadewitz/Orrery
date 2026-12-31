@@ -277,7 +277,7 @@ pub struct OrreryConfig {
     /// Project memory (#1395, #1396; experimental flag `project-memory`): read only with the flag on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<OrreryConfigMemory>,
-    /// The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on.
+    /// The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mobile: Option<OrreryConfigMobile>,
     /// The coordinator agent (#1881; incubating flag `coordinator`, ADR 0014): read only with the
@@ -933,7 +933,7 @@ orrery_schema::string_enum! {
     }
 }
 
-/// The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on.
+/// The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrreryConfigMobile {
     /// How attention alerts leave the daemon. Read when `orrery serve` starts. Absent or `none`:

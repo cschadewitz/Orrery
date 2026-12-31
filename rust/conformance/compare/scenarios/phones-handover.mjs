@@ -1,10 +1,12 @@
 /**
  * Phones and browsers across the switch from one daemon to the other. Every second daemon is the one under
  * comparison, and each goes on with what the one before it left: pairings at every stage, a renewal that is
- * asked for and not proven, commands sent and only prepared, alerts on their way and alerts to send again.
+ * asked for and not proven, commands sent and only prepared, alerts on their way and alerts to send again. Two
+ * answers to gates come along that a daemon recorded when phones could still answer, one of them carried out.
  */
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { commandDigest, idempotencyKey } from "../../../../packages/daemon/dist/mobile-commands.js";
 import { mobileCommandSigningMessage, mobileRenewProofMessage } from "../../../../packages/protocol/dist/mobile.js";
 import { everyFeature } from "../features.mjs";
 import { claimOf, deliveryProof, newPhone } from "../phone.mjs";
@@ -35,6 +37,18 @@ const phoneOf = (name) => {
   if (!PHONES.has(name)) PHONES.set(name, newPhone());
   return PHONES.get(name);
 };
+/** Writes the `answers` of `phone` where a daemon that let phones answer gates kept them. */
+function recordAsBefore(workspace, phone, answers) {
+  const file = join(workspace, "auth/devices.json");
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  const device = kept.devices.find(({ enrollmentId }) => enrollmentId === phone.enrollmentId);
+  for (const { commandId, kind, target, payload, presentationRevision, nonce, basis } of answers) {
+    const digest = commandDigest(kind, target, payload, presentationRevision);
+    const at = "2026-12-01T00:00:00.000Z";
+    device.commands.push({ commandId, kind, digest, nonce, presentationRevision, basis, target, at });
+  }
+  writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`);
+}
 const hex = (name) => Buffer.from(name).toString("hex").padEnd(64, "0");
 const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -64,11 +78,13 @@ export async function session({ start, workspace, home, record }) {
   writeFileSync(config, `${readFileSync(config, "utf8")}mobile: ${JSON.stringify({ push })}\n`);
   /** What clients still hold from the turns before. */
   const left = { phones: [], pairings: [], commands: [], prepared: [], renewals: [], browsers: [], alerts: [] };
+  left.answers = [];
   try {
     for (const [number, { by, end }] of TURNS.entries()) {
       const daemon = await start({ by, args: ["--dashboard"], env: { NODE_EXTRA_CA_CERTS: relay.certificate } });
       await turn({ daemon, number, killed: end === "SIGKILL", left, relay, enrollments });
       await daemon.stop(end);
+      if (number === 0) recordAsBefore(workspace, left.phones[0], left.answers);
       record(`what turn ${number} keeps`, kept(workspace));
     }
   } finally {
@@ -122,23 +138,31 @@ async function turn({ daemon, number, killed, left, relay, enrollments }) {
   for (const command of left.commands) {
     await call("mobile.commandGet", { commandId: command.commandId }, { as: command.phone.token });
     await submit(command);
-    await submit(command, { payload: { optionId: "reject" } });
+    await submit(command, { target: { runId: "run_none" } });
     await submit({ ...command, nonce: "A".repeat(43) });
     const other = left.phones.find((phone) => phone !== command.phone);
     if (other) await call("mobile.commandGet", { commandId: command.commandId }, { as: other.token });
   }
   // Prepared for a daemon that is gone, so it is prepared again.
-  const prepare = async (phone, { runId, stepRunId, id: requestId }, commandId) => {
-    const params = { kind: "answer", target: { runId, stepRunId, requestId }, payload: { optionId: "approve" } };
-    const answer = await call("mobile.commandPrepare", params, { as: phone.token });
-    return { phone, commandId, ...params, ...answer.result };
+  const ask = async (phone, params) => (await call("mobile.commandPrepare", params, { as: phone.token })).result;
+  const prepare = async (phone, runId, commandId) => {
+    const params = { kind: "cancel", target: { runId }, payload: {} };
+    return { phone, commandId, ...params, ...(await ask(phone, params)) };
   };
-  for (const { input, ...command } of left.prepared.splice(0)) {
+  for (const command of left.prepared.splice(0)) {
     await submit(command);
     await call("mobile.commandGet", { commandId: command.commandId }, { as: command.phone.token });
-    const again = await prepare(command.phone, input, command.commandId);
+    const again = await prepare(command.phone, command.target.runId, command.commandId);
     await submit(again);
     left.commands.push(again);
+  }
+  // A phone answers no gate. What one answered before is told as long as it is kept, and never done again.
+  for (const answer of left.answers) {
+    const { commandId, target } = answer;
+    await submit(answer);
+    await call("mobile.commandGet", { commandId }, { as: answer.phone.token });
+    const { result } = await call("runs.events", { runId: target.runId, limit: 500 }, { quiet: true });
+    record(`answers to ${commandId}`, result.events.filter(({ type }) => type === "human.answered").length);
   }
 
   // Pairings, each a stage further, and to its end from the last.
@@ -203,14 +227,31 @@ async function turn({ daemon, number, killed, left, relay, enrollments }) {
     if (number % 3 === 2) await call("devices.revoke", { enrollmentId: first.enrollmentId });
   }
 
-  // Commands: one is sent, and the daemon ends with another only prepared.
+  // An answer that a phone could once send. The one that is `sent` is carried out as it was then, under the phone's key.
+  const answeredBefore = async (phone, which, answer, basis) => {
+    const commandId = `answer-${which}`.padEnd(24, "0");
+    if (which === "sent") {
+      const { target } = await must("operator.discover", {});
+      const decision = { lifetime: "durable", ...answer.target, ...answer.payload, presentationRevision: basis };
+      const retry = { idempotencyKey: idempotencyKey(phone.enrollmentId, commandId) };
+      await must("operator.answer", { target, decision: { ...decision, resume: false }, retry });
+    }
+    const [presentationRevision, nonce] = [`mp1_${"L".repeat(43)}`, "N".repeat(43)];
+    return { phone, commandId, ...answer, presentationRevision, nonce, basis };
+  };
+
+  // Commands: one is sent, and the daemon ends with another only prepared. A phone's answer is refused.
   await must("devices.setMode", { enrollmentId: phone.enrollmentId, mode: "commands" });
   for (const which of ["sent", "prepared"]) {
     const more = { workflowId: "waits", idempotencyKey: `${which}-${number}` };
     const { runId } = await must("runs.admit", more);
     const { inputs } = (await until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0)).result;
-    const command = await prepare(phone, inputs[0], `command-${which}-${number}`.padEnd(24, "0"));
-    if (which === "prepared") left.prepared.push({ ...command, input: inputs[0] });
+    const { stepRunId, id: requestId, presentationRevision } = inputs[0];
+    const answer = { kind: "answer", target: { runId, stepRunId, requestId }, payload: { optionId: "approve" } };
+    await ask(phone, answer);
+    if (number === 0) left.answers.push(await answeredBefore(phone, which, answer, presentationRevision));
+    const command = await prepare(phone, runId, `command-${which}-${number}`.padEnd(24, "0"));
+    if (which === "prepared") left.prepared.push(command);
     else {
       await submit(command);
       left.commands.push(command);

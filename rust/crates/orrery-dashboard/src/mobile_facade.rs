@@ -1,4 +1,4 @@
-//! The mobile read facade (#472, protocol 2.121; incubating flag `mobile-companion`): the daemon's
+//! The mobile read facade (#472, protocol 2.121; experimental flag `mobile-companion`): the daemon's
 //! side of `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact`
 //! (orrery-protocol's mobile.rs is the contract a phone reads them through). As of protocol 2.122 it
 //! also admits `mobile.watch` (the feed itself is mobile_watch.rs) and `mobile.renew` (the renewal
