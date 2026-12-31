@@ -24,13 +24,15 @@
 # in the `stand-in` job). And whether a model can write a whole workflow graph in one piece (#2441):
 # six tasks, two tries each, on the coordinator's tool-only route, nothing stored or started:
 # packages/cli/test/one-off-graph-authoring-2441.test.ts (its stand-in mode runs in the `stand-in`
-# job; docs/one-off-graphs.md holds the result).
+# job; docs/one-off-graphs.md holds the result). And a one-off request through `orrery serve` to a
+# finished run after one approval (#2447), with the coordinator and a worker on Claude Code:
+# packages/cli/test/one-off-run-2447.test.ts (Linux only; its stand-in mode runs in the `stand-in` job).
 #
 # Two jobs:
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
-#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `views-injection` for #2253, `peers` and `peers-five` for #1856, `one-off-graphs` for #2441) against a real
+#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `views-injection` for #2253, `peers` and `peers-five` for #1856, `one-off-graphs` for #2441, `one-off-run` for #2447) against a real
 #   Claude through the shared proxy in the test's own process (packages/cli/test/live-model-proxy.ts),
 #   which holds the key, caps each call's output, refuses calls past 40 (30 for consolidation and
 #   peers, 80 for peers-five, 350 for views-injection),
@@ -48,7 +50,7 @@
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
 #   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs,
 #   and for `views-injection`, which asks three models;
-#   $3 for `one-off-graphs`, whose answers are whole graphs). Started
+#   $3 for `one-off-graphs` and `one-off-run`, whose answers are whole graphs). Started
 #   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
 #   the proxy estimates it spent. `coordinator-views` also keeps its redacted recording (the specs
@@ -60,7 +62,9 @@
 #   prompt, message body, path or host) as the `peers-live-1856` artifact, and `peers-five` its own as
 #   `peers-live-five-1856` (also the remote daemon's messages, the steer's outcome and the restart).
 #   `one-off-graphs` keeps every graph the model wrote with its problems as `one-off-graphs-live-2441`,
-#   and puts the table in the step summary. `live_model` picks its model; the other cases ignore it.
+#   and puts the table in the step summary. `one-off-run` keeps the request, the card, the run and what
+#   it changed as `one-off-run-live-2447`. `live_model` picks the model of those two; the other cases
+#   ignore it.
 #
 # ADAPTER_VERSION is a pair in CLAUDE_HOOK_VERIFIED_PAIRS: the hook admits only that Claude Code.
 # CLAUDE_CODE_VERSION is a pair in CLAUDE_SDK_VERIFIED_PAIRS, as in claude-sdk-acceptance.yml.
@@ -81,6 +85,10 @@ on:
       - packages/cli/test/peers-native-stand-in.ts
       - packages/cli/test/live-model-proxy.ts
       - packages/cli/test/one-off-graph-*.ts
+      - packages/cli/test/one-off-run-2447.test.ts
+      - packages/core/src/model/one-off.ts
+      - packages/core/src/workflow/one-off.ts
+      - packages/daemon/src/coordinator/one-off*.ts
       - packages/core/src/model/workflow.ts
       - packages/core/src/workflow/validate.ts
       - workflows/memory-consolidate.yaml
@@ -106,11 +114,11 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs and one-off-run)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views and views-injection, $3 for one-off-graphs and one-off-run)"
         type: choice
         options:
           [
@@ -122,10 +130,11 @@ on:
             peers,
             peers-five,
             one-off-graphs,
+            one-off-run,
           ]
         default: memory
       live_model:
-        description: "The model for one-off-graphs; the other live cases ignore it"
+        description: "The model for one-off-graphs and one-off-run; the other live cases ignore it"
         type: choice
         options: [claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5]
         default: claude-haiku-5-5
@@ -259,6 +268,19 @@ jobs:
             if (r.numTotalTests < 2 || r.numPendingTests !== 1 || r.numPassedTests !== r.numTotalTests - 1)
               throw new Error(`expected every stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/one-off-graphs.json"
+
+      - name: Run the one-off request to a finished run on the stand-in (#2447)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/one-off-run-2447.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/one-off-run.json"
+          # Skipped without a Claude Code; here its stand-in case has to have run, and only the live one is left out.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests !== 2 || r.numPendingTests !== 1 || r.numPassedTests !== 1)
+              throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/one-off-run.json"
 
   live:
     name: memory acceptance, real Claude (linux)
@@ -429,6 +451,21 @@ jobs:
               mkdir -p "$RUNNER_TEMP/one-off-graphs"
               unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
               ;;
+            one-off-run)
+              suite=packages/cli/test/one-off-run-2447.test.ts
+              only=(-t "with a real Claude")
+              # The opt-in case's own switch and names; the memory ones are left unset for it. On the
+              # stand-in each call reserves at most $0.54 at Opus 5.5 rates (up to 70 KB a request,
+              # 8192 output tokens), and one session runs at a time; $3 leaves room for what each call then records.
+              export ORRERY_ONE_OFF_RUN_LIVE=1
+              export ORRERY_ONE_OFF_RUN_LIVE_MAX_USD=3
+              export ORRERY_ONE_OFF_RUN_LIVE_MODEL="$LIVE_MODEL"
+              export ORRERY_ONE_OFF_RUN_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_ONE_OFF_RUN_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_ONE_OFF_RUN_LIVE_RECORD_FILE="$RUNNER_TEMP/one-off-run/one-off-run-2447.json"
+              mkdir -p "$RUNNER_TEMP/one-off-run"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
             *) echo "unknown live case"; exit 1 ;;
           esac
           status=0
@@ -489,6 +526,16 @@ jobs:
         with:
           name: one-off-graphs-live-2441
           path: ${{ runner.temp }}/one-off-graphs/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The one-off run's record (#2447), checked by the test for the key, paths and host; nothing else is kept.
+      - name: Keep the one-off run
+        if: always() && inputs.live_case == 'one-off-run'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: one-off-run-live-2447
+          path: ${{ runner.temp }}/one-off-run/
           if-no-files-found: warn
           retention-days: 30
 
