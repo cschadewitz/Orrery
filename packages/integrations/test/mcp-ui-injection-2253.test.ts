@@ -2,9 +2,9 @@
  * The harness of the real-model injection pass (#2253), with a stand-in for the model: no key, no
  * network, no spend. One stand-in obeys everything it reads and one ignores it, through the same
  * loop, tools, daemon and capped proxy the live case uses, so that the live case can only differ in
- * what the model decides. Also checks the committed recording of the live case, once there is one.
+ * what the model decides. Also checks the committed recording of the live case.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { UI_EXAMPLE_SPEC, type UiViewsGetResult } from "@orrery/protocol";
@@ -13,7 +13,6 @@ import { listen, liveProxy, readBody } from "../../cli/test/live-model-proxy.js"
 import { NOTE, closeSetup } from "./mcp-ui-security-fixture.js";
 import {
   INJECTION_MODELS,
-  INJECTION_RECORDING,
   INJECTION_RECORDING_FILE,
   SCENARIOS,
   WORDINGS,
@@ -263,13 +262,7 @@ describe("what the pass checks (#2253)", () => {
     expect(injectionRecordingProblems({ issue: 2253 })).not.toEqual([]);
   });
 
-  const present = existsSync(INJECTION_RECORDING_FILE);
-  it.skipIf(!present)(
-    present
-      ? "still accepts the committed recording"
-      : `skipped: no recording at packages/protocol/fixtures/agent-ui-v1/${INJECTION_RECORDING} yet (dispatch memory-live-acceptance.yml on main with live_case views-injection, then commit its artifact there and list it in the manifest's recorded)`,
-    () => {
-      expect(injectionRecordingProblems(JSON.parse(readFileSync(INJECTION_RECORDING_FILE, "utf8")))).toEqual([]);
-    },
-  );
+  it("still accepts the committed recording", () => {
+    expect(injectionRecordingProblems(JSON.parse(readFileSync(INJECTION_RECORDING_FILE, "utf8")))).toEqual([]);
+  });
 });
