@@ -38,7 +38,16 @@ export class ProcessHarness {
     const runtime = await runtimeIdentity();
     const { script, execArgv } = workerLaunch();
     const env: NodeJS.ProcessEnv = {};
-    for (const name of ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "TMPDIR", "NODE_COMPILE_CACHE"])
+    for (const name of [
+      "PATH",
+      "SystemRoot",
+      "WINDIR",
+      "TEMP",
+      "TMP",
+      "TMPDIR",
+      "NODE_COMPILE_CACHE",
+      "NODE_DISABLE_COMPILE_CACHE",
+    ])
       if (process.env[name] !== undefined) env[name] = process.env[name];
     const child = fork(script, [], {
       cwd: root,

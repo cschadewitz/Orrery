@@ -58,6 +58,9 @@ const environment = (): Record<string, string> => ({
   PATH: process.env.PATH ?? "",
   LANG: "C.UTF-8",
   ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
+  ...(process.env.NODE_DISABLE_COMPILE_CACHE
+    ? { NODE_DISABLE_COMPILE_CACHE: process.env.NODE_DISABLE_COMPILE_CACHE }
+    : {}),
 });
 
 export async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string): Promise<T> {
