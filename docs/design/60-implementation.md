@@ -761,6 +761,21 @@ discard it. An app update still waits for it.
 A plan names the experiment it would start, and is held while the person looks at it: pressing Start
 again after a lost answer sends the same id, so it cannot start a second one.
 
+### The Memory surface (experimental, #1407)
+
+`renderer/src/memory/` is the surface over `memory.*`, listed by `surfacesFor(methods)` as Views
+is. `memory-model.ts` is what it decides (order, filters, which controls a note has, the words,
+what the form sends), `use-memory.ts` reads `memory.list` when the surface opens, on a new
+subscription and on `memory.changed`, and sends the changes, and `memory-surface.tsx` draws it.
+The list is a two-line `VirtualList` in the `list` scope; its pane is the `memory-list` boundary,
+`--memory-list-width` wide by default. A waiting note is Attention's `ProposalCard` and the
+Digest half is Attention's `MemorySection`, given a period and its own sentence on when it is made.
+
+What was read, a change in flight, its outcome and a half-written note belong to the connection
+scope they began under. When it moves they are hidden in the same render and an answer that lands
+later is dropped. Pausing learning is an edit on the Settings draft (`memory.learningPaused`), so
+it is reviewed and saved in Settings and nowhere else.
+
 ## Writing, and the alerts that come of it
 
 **A control asks whether it may write; it does not find out by failing.** `useWritability()`

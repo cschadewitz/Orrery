@@ -556,6 +556,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
     case thread
     case view
     case experiment
+    case memory
 
     public var prefix: String {
         switch self {
@@ -570,6 +571,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .thread: "thr"
         case .view: "view"
         case .experiment: "exp"
+        case .memory: "mem"
         }
     }
 
@@ -586,6 +588,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .thread: "thread"
         case .view: "view"
         case .experiment: "experiment"
+        case .memory: "note"
         }
     }
 
@@ -602,6 +605,7 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .thread: "⇄"
         case .view: "◰"
         case .experiment: "◭"
+        case .memory: "❡"
         }
     }
 }

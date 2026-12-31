@@ -32,6 +32,7 @@ import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
 import { installEvals } from "./fixtures-evals.js";
 import { installSuites } from "./fixtures-suites.js";
+import { installMemory } from "./fixtures-memory.js";
 import { installViews } from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
@@ -58,6 +59,8 @@ beforeEach(() => {
   installViews(fake);
   /* And one that has eval suites and experiments (#2475). */
   installEvals(fake);
+  /* And that keeps memory (#1407), with a note open beside the list of them. */
+  installMemory(fake);
   h = harness();
   teardown.push(h.dispose);
 });

@@ -44,6 +44,8 @@
  * - **`?node=<id>` on `orrery://workflow/<id>`** (#2253) opens the viewer with that node selected.
  *   A node id is unique within its workflow's graph and is what an edge names it by. It is where a
  *   node of a graph in an agent-designed view opens. A node that is not there selects nothing.
+ * - **`orrery://memory` and `orrery://memory/<id>`** (#1407) are added with the Memory surface: the
+ *   notes, or one of them. Like a view's, the link lands only where the daemon keeps memory.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -102,7 +104,9 @@ export type Route =
    */
   | { kind: "evals"; surface: "evals"; edit: EvalsEdit }
   /** `orrery://eval/<experiment id>` (#2475): one experiment. */
-  | { kind: "eval"; surface: "evals"; experimentId: string };
+  | { kind: "eval"; surface: "evals"; experimentId: string }
+  /** `orrery://memory[/<id>]` (#1407): the notes, one of them selected. */
+  | { kind: "memory"; surface: "memory"; entryId?: string };
 
 /** What the suite editor is asked for (#2476). A file, since one that cannot run may have no id. */
 export type EvalsEdit = { create: true } | { file: string } | { fromRun: string };
@@ -260,6 +264,10 @@ export function resolveRoute(url: string): Route | undefined {
       return first === undefined || second !== undefined
         ? undefined
         : { kind: "eval", surface: "evals", experimentId: first };
+
+    case "memory":
+      if (second !== undefined) return undefined;
+      return { kind: "memory", surface: "memory", ...(first === undefined ? {} : { entryId: first }) };
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -417,6 +425,10 @@ export const evalsEditUrl = (edit: EvalsEdit): string =>
 /** One experiment (#2475). */
 export const evalUrl = (experimentId: string): string => path("eval", experimentId);
 
+/** One note on the Memory surface (#1407), or the surface. */
+export const memoryUrl = (entryId?: string): string =>
+  entryId === undefined ? "orrery://memory" : path("memory", entryId);
+
 /** The workflow editor on `workflowId`'s draft (#181): the viewer's route, with `?edit`. */
 export const workflowEditUrl = (workflowId: string): string => `${path("workflow", workflowId)}?edit`;
 
@@ -442,6 +454,7 @@ export function urlForCrumb(crumbs: readonly Crumb[], crumb: Crumb): string | un
     view: () => viewUrl(crumb.id),
     suite: () => evalsUrl(crumb.id),
     experiment: () => evalUrl(crumb.id),
+    memory: () => memoryUrl(crumb.id),
     /* The Config surface's crumb is one of its two documents, and the crumb's label is the
        file name — which is how the sidecar is told from the YAML without putting an
        absolute path in a URL that would then differ between two checkouts of one repo. */
@@ -541,6 +554,8 @@ export function describeRoute(route: Route): { type: string; id: string } {
           : { type: "run", id: route.edit.fromRun };
     case "eval":
       return { type: "experiment", id: route.experimentId };
+    case "memory":
+      return { type: "note", id: route.entryId ?? "memory" };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orrery.permissions.json" }
