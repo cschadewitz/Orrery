@@ -799,7 +799,7 @@ note = "the command stays TypeScript and works on the auth directory; scenario d
 [[test]]
 ts = "packages/cli/test/devices-policy-476.test.ts"
 state = "covered"
-blob = "c9b4518009492084c8b90858eb18afc9d7febdfc"
+blob = "9cf5680463cb83c06c50df2edd3d3d205ba959aa"
 rust = ["rust/crates/orrery-dashboard/src/devices_model_test.rs", "rust/crates/orrery-server/tests/it/mobile/commands.rs"]
 note = "the command stays TypeScript; what it asks of devices.setMode is tested there, and scenario dashboard-commands of compare.mjs runs it against the Rust daemon"
 
