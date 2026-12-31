@@ -287,7 +287,7 @@ async function compared(name) {
   /** Which daemon plays again, and why. */
   const another = (tries) => {
     const [ours, theirs] = [right, left].map(notesLost);
-    if (ours !== theirs) return [ours < theirs, "it alone lost a note of a run that stopped, on a slow disk"];
+    if (ours !== theirs) return [ours < theirs, "it alone lost a note that no daemon waits for"];
     // Which of the two heard its agent as usual is not known, so they take turns.
     if (scenario.asides && onlyAsides(left, right, differ))
       return [

@@ -264,7 +264,8 @@ function backToTheTurn(before, event) {
 /**
  * How many notes a daemon lost in this play because its disk stood still for long enough: neither daemon waits for
  * these. A run that is cancelled with its agent's question open notes that the step went back to the agent's turn,
- * and one that lost it ends without.
+ * and one that lost it ends without. On a host, the relay of a Claude Code notes that its input ended, unless it
+ * finds first that the launch is over, for which it looks once a second. That is a matter of a moment too.
  */
 export function notesLost({ files }) {
   const lost = (events) => {
@@ -274,7 +275,12 @@ export function notesLost({ files }) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
-  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
+  const left = new Set(files.map(({ step }) => step));
+  const unended = (step) =>
+    /\.cache\/orrery\/claude-sdk\/[^/]+\.state$/.test(step) && !left.has(`${step.slice(0, -6)}.eof`);
+  return files.filter(
+    ({ step, value }) => unended(step) || (/\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])),
+  ).length;
 }
 
 /**
