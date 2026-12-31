@@ -84,7 +84,7 @@ env:
   CODEX_VERSION: 0.180.0
   # As in claude-sdk-acceptance.yml: a pinned pair in CLAUDE_SDK_VERIFIED_PAIRS (#1124). Move
   # both together.
-  CLAUDE_CODE_VERSION: 2.1.357
+  CLAUDE_CODE_VERSION: 2.1.358
 
 jobs:
   claude:

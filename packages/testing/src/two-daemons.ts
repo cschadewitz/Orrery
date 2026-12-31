@@ -651,7 +651,7 @@ export interface StandInCoordinator {
 export function standInClaude(paths: { node: string; standIn: string; script: string }): string {
   return [
     "#!/bin/sh",
-    'if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi',
+    'if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi',
     `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
     `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${paths.script}' exec '${paths.node}' '${paths.standIn}' "$@"`,
     "",
