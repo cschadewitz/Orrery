@@ -2,6 +2,7 @@
  * A daemon that dies between the two events with which a run asks a person: the question is in the log, and that the
  * run waits for it is not. A kill rarely meets that moment, so the log is cut there once the daemon is dead.
  */
+import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { command, player, prepare as asking, settled } from "./permissions.mjs";
@@ -18,23 +19,24 @@ export function prepare(workspace, home) {
   configure(workspace, (config) => config.workflows.push(publish(workspace, gate)));
 }
 
-/** Take out of the log all that came after the question. */
+/** Take out of the log all that came after the question, which must be that the run waits for it. */
 function cut(store, runId, requestId) {
   const log = join(store, "runs", `${runId}.jsonl`);
   const events = readFileSync(log, "utf8").split("\n").filter(Boolean);
-  const asked = events.findIndex((text) => {
-    const { type, payload } = JSON.parse(text);
-    return type === "human.requested" && payload.requestId === requestId;
-  });
-  for (const text of events.slice(asked + 1))
-    rmSync(join(store, "private-execution", `${JSON.parse(text).executionPayloadRef}.payload.json`), { force: true });
+  const parsed = events.map((text) => JSON.parse(text));
+  const asked = parsed.findIndex(({ type, payload }) => type === "human.requested" && payload.requestId === requestId);
+  assert.notEqual(asked, -1, `the log has no question ${requestId}`);
+  const after = parsed.slice(asked + 1);
+  assert.equal(after[0]?.type, "step.waiting", "the question is not followed by the event that is to be missing");
+  assert.equal(after[0].payload.detail, requestId, "another question is waited for");
+  for (const { executionPayloadRef } of after)
+    rmSync(join(store, "private-execution", `${executionPayloadRef}.payload.json`), { force: true });
   writeFileSync(log, `${events.slice(0, asked + 1).join("\n")}\n`);
-  return events.slice(asked + 1).map((text) => JSON.parse(text).type);
+  return after.map(({ type }) => type);
 }
 
 export async function session({ start: serve, workspace }) {
   const store = join(workspace, ".orrery");
-  const isWaiting = ({ events }) => events.some(({ type }) => type === "step.waiting");
   /** Ask with the first daemon, kill it, cut the log, and serve again. */
   const interrupted = async (name, admit) => {
     const first = await serve();
@@ -44,7 +46,9 @@ export async function session({ start: serve, workspace }) {
       ({ inputs }) => inputs.length > 0,
     );
     const [open] = result.inputs;
-    await first.until("runs.events", { runId: open.runId }, isWaiting);
+    await first.until("runs.events", { runId: open.runId }, ({ events }) =>
+      events.some(({ type, payload }) => type === "step.waiting" && payload.detail === open.id),
+    );
     await first.stop("SIGKILL");
     first.record(`${name}: cut off`, cut(store, open.runId, open.id));
     const daemon = await serve();
@@ -52,6 +56,9 @@ export async function session({ start: serve, workspace }) {
     await daemon.call("inputs.list", { runId: open.runId });
     return { daemon, open, runId: open.runId };
   };
+  /** Refused with exactly this code, by either daemon: that both do the same is not enough. */
+  const refused = async (code, answer) => assert.equal((await answer).error?.code, code);
+  const taken = async (answer) => assert.equal((await answer).ok, true);
   const answer = (daemon, { id, live }, optionId) =>
     daemon.call("inputs.answer", { requestId: id, ...(live && { live: live.target }), optionId });
   /** The question that comes instead of `open`, and no other. */
@@ -63,24 +70,27 @@ export async function session({ start: serve, workspace }) {
   };
   /** How often it was asked and answered, and how it ended. */
   const ends = async (daemon, runId) => {
-    await daemon.until("runs.get", { runId }, settled);
+    const { result } = await daemon.until("runs.get", { runId }, settled);
+    assert.equal(result.run.status, "succeeded");
     const { events } = await daemon.must("runs.events", { runId }, { quiet: true });
     const count = (wanted) => events.filter(({ type }) => type === wanted).length;
-    daemon.record("in the log", { asked: count("human.requested"), answered: count("human.answered") });
+    const log = { asked: count("human.requested"), answered: count("human.answered") };
+    assert.deepEqual(log, { asked: 2, answered: 1 });
+    daemon.record("in the log", log);
     await daemon.stop();
   };
 
   // What an agent may do: the turn that asked is gone, so nobody can answer it, and a person says that it may run again.
   {
     const { daemon, open, runId } = await interrupted("a permission", (first) => player(first).begin("asking", "one"));
-    await answer(daemon, open, "allow");
-    await daemon.call("runs.resume", { runId });
+    await refused("RUN_STATE", answer(daemon, open, "allow"));
+    await refused("EFFECT_REVIEW_REQUIRED", daemon.call("runs.resume", { runId }));
     await daemon.call("inputs.list", { runId });
-    await daemon.call("runs.reviewEffect", { runId, stepRunId: open.stepRunId, decision: "run-again" });
+    await taken(daemon.call("runs.reviewEffect", { runId, stepRunId: open.stepRunId, decision: "run-again" }));
     const resumed = daemon.call("runs.resume", { runId }, { quiet: true });
-    await answer(daemon, await again(daemon, open), "allow");
-    await resumed;
-    await answer(daemon, open, "allow");
+    await taken(answer(daemon, await again(daemon, open), "allow"));
+    await taken(resumed);
+    await refused("RUN_STATE", answer(daemon, open, "allow"));
     await ends(daemon, runId);
   }
   // A gate: until the run goes on nobody can answer it, and then it asks once more.
@@ -89,11 +99,11 @@ export async function session({ start: serve, workspace }) {
       "a gate",
       async (first) => (await first.must("runs.admit", { workflowId: "gated", idempotencyKey: "gated" })).runId,
     );
-    await answer(daemon, open, "approve");
-    await daemon.call("runs.resume", { runId });
+    await refused("RUN_NOT_WAITING", answer(daemon, open, "approve"));
+    await taken(daemon.call("runs.resume", { runId }));
     const next = await again(daemon, open);
-    await answer(daemon, open, "approve");
-    await answer(daemon, next, "approve");
+    await refused("RUN_STATE", answer(daemon, open, "approve"));
+    await taken(answer(daemon, next, "approve"));
     await ends(daemon, runId);
   }
 }

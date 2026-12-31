@@ -48,9 +48,13 @@ function launched(args, serves) {
   return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
 }
 
+/** The errors a start can end with that may be named: the system's and Node's own. No other word of the output is. */
+const START_CODES =
+  /\b(EACCES|EADDRINUSE|EADDRNOTAVAIL|EBUSY|ECONNREFUSED|ECONNRESET|EEXIST|EINVAL|EIO|EISDIR|EMFILE|ENOENT|ENOMEM|ENOSPC|ENOTDIR|ENOTEMPTY|EPERM|EPIPE|EROFS|ETIMEDOUT|ETXTBSY|UNKNOWN|ERR_DLOPEN_FAILED|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|STORE_LOCK_TIMEOUT)\b/g;
+
 /** What is said of a start that is not proven: whose it was and how it went, and nothing that the program printed. */
 function aboutStart({ pid, exitCode, signalCode }, { stdout, stderr }, since) {
-  const codes = stderr.match(/\b(E[A-Z]{3,}|[A-Z]+(_[A-Z]+)+)\b/g) ?? [];
+  const codes = stderr.match(START_CODES) ?? [];
   return {
     launcher: pid,
     ended: exitCode ?? signalCode ?? false,
