@@ -131,6 +131,27 @@ export async function heldPorts(
   return held;
 }
 
+/**
+ * Rename the directory at `path` so its first-run port is one of its own update-window slots, clear
+ * of autobind and free now, and return its new path: slot 0, which an update leaves to the daemon it
+ * starts, or a later one, which it holds. Real directories overlap about once in 5,000 (#2698).
+ * Only the name is searched, so nothing else is created. Slot 0 takes about 160,000 names, so the
+ * limit is far above that.
+ */
+export async function selectOverlappingDirectory(path: string, slot: "first" | "later"): Promise<string> {
+  const real = fenceDirectory(path);
+  for (let n = 0; n < 5_000_000; n++) {
+    const identity = { ...real, path: `${path}-${n}` };
+    // The cheaper hash first: only about a third of ports are clear of autobind.
+    if (!clearOfAutobind(identity, [identity.path], { firstRun: true })) continue;
+    const at = fencePorts(identity).indexOf(fencePort(identity));
+    if ((slot === "first" ? at !== 0 : at < 1) || !(await claimFencePorts(identity))) continue;
+    await rename(path, identity.path);
+    return identity.path;
+  }
+  throw new Error("No overlapping fixture identity clear of the autobind range");
+}
+
 const SELECTION_LIMIT = 256;
 
 /** Replace the empty directory at `path` with fresh ones until its identity is clear of

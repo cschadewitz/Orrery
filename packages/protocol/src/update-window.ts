@@ -15,7 +15,14 @@ import {
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer, type Server } from "node:net";
 import { z } from "zod";
-import { assertFenceVolume, fenceBoot, fenceDirectory, fenceHash, FenceDirectorySchema } from "./first-run-fence.js";
+import {
+  assertFenceVolume,
+  fenceBoot,
+  fenceDirectory,
+  fenceHash,
+  fencePort,
+  FenceDirectorySchema,
+} from "./first-run-fence.js";
 
 const GUARD = ".orca-update-window.json"; // rename-keep: written by the release being updated from
 const SLOTS = 8;
@@ -240,6 +247,11 @@ function port(root: z.infer<typeof FenceDirectorySchema>, slot: number) {
     slot
   );
 }
+/** Whether the update window `root` is enrolled in has `value` among its slots, whoever holds it now (#2698). */
+export const updateWindowHasPort = (root: string, value: number): boolean =>
+  configuredUpdateWriterRoots([root])
+    .flatMap((enrolled) => anchor(enrolled).state.roots)
+    .some((each) => Array.from({ length: SLOTS }, (_, slot) => port(each, slot)).includes(value));
 const hold = (root: z.infer<typeof FenceDirectorySchema>, slot: number) => listen(port(root, slot));
 async function listen(port: number): Promise<Server> {
   const server = createServer((socket) => {
@@ -285,8 +297,13 @@ export async function enterUpdateWriter(
   if (!exists(join(root, GUARD))) return undefined; // Unenrolled is never update-owner proof.
   assertFenceVolume(root);
   const initial = anchor(root);
+  // Any free slot will do, but this process may next take a root's first-run port, which can be
+  // one of these slots (#2698). Such a slot comes last, so a writer never blocks itself.
+  const firstRun = new Set(initial.state.roots.map(fencePort));
+  const slots = Array.from({ length: SLOTS }, (_, slot) => slot);
+  const shared = (slot: number) => firstRun.has(port(initial.anchor.root, slot));
   let server: Server | undefined;
-  for (let slot = 0; slot < SLOTS; slot++) {
+  for (const slot of [...slots.filter((slot) => !shared(slot)), ...slots.filter(shared)]) {
     try {
       server = await hold(initial.anchor.root, slot);
       break;

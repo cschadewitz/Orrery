@@ -17,7 +17,7 @@ import {
   isClosedUpdateBootstrap,
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
-import { enterClosedFirstRunInspection } from "@orrery/protocol/update-window";
+import { enterClosedFirstRunInspection, updateWindowHasPort } from "@orrery/protocol/update-window";
 import {
   admissionRetryFaults,
   CONFIG_FILENAMES,
@@ -1107,8 +1107,11 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   if (isClosedUpdateBootstrap() && config.plugins.length)
     throw new OrreryError("CONFIG_INVALID", "Closed replacement cannot execute uncertified plugin initialization");
   if (isClosedUpdateBootstrap())
-    await enterClosedFirstRunInspection(resolve(configDir), resolve(configDir, config.storeDir), () =>
-      closedUpdateOwnsConfiguredRoots(configDir, resolve(configDir, config.storeDir)),
+    await enterClosedFirstRunInspection(
+      resolve(configDir),
+      resolve(configDir, config.storeDir),
+      () => closedUpdateOwnsConfiguredRoots(configDir, resolve(configDir, config.storeDir)),
+      updateWindowHasPort,
     );
   const writer = isClosedUpdateBootstrap()
     ? undefined
