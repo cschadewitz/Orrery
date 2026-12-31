@@ -270,33 +270,33 @@ pub struct EvalsCasesFromRunResultMissing {
 }
 
 /// `EvalSuiteFileNameSchema`
-pub static EVAL_SUITE_FILE_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1789);
+pub static EVAL_SUITE_FILE_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1785);
 /// `EvalSuiteDocumentSchema`
-pub static EVAL_SUITE_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1790);
+pub static EVAL_SUITE_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1786);
 /// `Revision`
-pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1791);
+pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1787);
 /// `EvalsSuitesGetParamsSchema`
-pub static EVALS_SUITES_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1792);
+pub static EVALS_SUITES_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1788);
 /// `EvalsSuitesGetResultSchema`
-pub static EVALS_SUITES_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1793);
+pub static EVALS_SUITES_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1789);
 /// `EvalsSuitesChoicesParamsSchema`
-pub static EVALS_SUITES_CHOICES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1794);
+pub static EVALS_SUITES_CHOICES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1790);
 /// `EvalsSuitesChoicesResultSchema`
-pub static EVALS_SUITES_CHOICES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1799);
+pub static EVALS_SUITES_CHOICES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1795);
 /// `EvalWorkflowOfferSchema`
-pub static EVAL_WORKFLOW_OFFER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
+pub static EVAL_WORKFLOW_OFFER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1799);
 /// `EvalsSuitesCheckParamsSchema`
-pub static EVALS_SUITES_CHECK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
+pub static EVALS_SUITES_CHECK_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1801);
 /// `EvalsSuitesCheckResultSchema`
-pub static EVALS_SUITES_CHECK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1807);
+pub static EVALS_SUITES_CHECK_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
 /// `EvalsSuitesSaveParamsSchema`
-pub static EVALS_SUITES_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1809);
+pub static EVALS_SUITES_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
 /// `EvalsSuitesSaveResultSchema`
-pub static EVALS_SUITES_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1810);
+pub static EVALS_SUITES_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1806);
 /// `EvalsCasesFromRunParamsSchema`
-pub static EVALS_CASES_FROM_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1812);
+pub static EVALS_CASES_FROM_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1808);
 /// `EvalsCasesFromRunResultSchema`
-pub static EVALS_CASES_FROM_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
+pub static EVALS_CASES_FROM_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1813);
 orrery_schema::parsed!(EvalsSuitesGetParams, EVALS_SUITES_GET_PARAMS_SCHEMA);
 orrery_schema::parsed!(EvalsSuitesGetResult, EVALS_SUITES_GET_RESULT_SCHEMA);
 orrery_schema::parsed!(EvalsSuitesChoicesParams, EVALS_SUITES_CHOICES_PARAMS_SCHEMA);

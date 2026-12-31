@@ -220,19 +220,19 @@ pub struct CoordinatorCheckedOneOffRuns {
 }
 
 /// `CheckOneOffWorkflowResultSchema`
-pub static CHECK_ONE_OFF_WORKFLOW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2239);
+pub static CHECK_ONE_OFF_WORKFLOW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
 /// `OneOffShellSchema`
-pub static ONE_OFF_SHELL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2240);
+pub static ONE_OFF_SHELL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `CheckedAgentSchema`
-pub static CHECKED_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
+pub static CHECKED_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `CheckedQuestionSchema`
-pub static CHECKED_QUESTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+pub static CHECKED_QUESTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2274);
 /// `CheckedWorkflowSchema`
-pub static CHECKED_WORKFLOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2249);
+pub static CHECKED_WORKFLOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2279);
 /// `CoordinatorCheckedOneOffSchema`
-pub static COORDINATOR_CHECKED_ONE_OFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2257);
+pub static COORDINATOR_CHECKED_ONE_OFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2287);
 /// `CoordinatorOneOffActionArgsSchema`
-pub static COORDINATOR_ONE_OFF_ACTION_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2258);
+pub static COORDINATOR_ONE_OFF_ACTION_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2288);
 orrery_schema::parsed!(CheckOneOffWorkflowResult, CHECK_ONE_OFF_WORKFLOW_RESULT_SCHEMA);
 orrery_schema::parsed!(CheckedAgent, CHECKED_AGENT_SCHEMA);
 orrery_schema::parsed!(CheckedQuestion, CHECKED_QUESTION_SCHEMA);
