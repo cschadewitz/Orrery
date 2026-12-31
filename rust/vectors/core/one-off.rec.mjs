@@ -257,6 +257,33 @@ const breaks = (run, input) => {
   }
 };
 
+/** Files a step needs, some of which no step makes by that name. Last, so that no other case gets another number. */
+const FILES = [
+  ...["summary", "summary.md", "generic", "", "shape", "typed", "verdict"].map((name) =>
+    line({
+      make: { ...agent, produces: [{ kind: "generic", name: "summary", path: "summary.md" }] },
+      kind: { ...agent, produces: [{ kind: "review", path: "r.md" }] },
+      typed: { ...agent, output: { schema: { type: "object" } } },
+      shape: { ...agent, output: { schema: { type: "object" }, name: "shape" }, inputs: [{ name, required: false }] },
+      read: {
+        type: "decision",
+        options: ["a", "b"],
+        source: { kind: "artifact", artifact: name || "review", field: "ok" },
+      },
+      again: until({ graph: line({ use: { ...agent, inputs: [{ kind: "generic" }, { name }] } }) }),
+    }),
+  ),
+  line({ use: { ...agent, inputs: [{ name: "x" }] } }),
+  line({
+    ask: {
+      type: "decision",
+      options: ["a", "b"],
+      source: { kind: "agent", agent: "claude", prompt: "Which?", inputs: [{ name: "decision" }, { name: "x" }] },
+    },
+  }),
+  line({ child: { type: "subworkflow", workflow: "twice" }, use: { ...agent, inputs: [{ name: "x" }] } }),
+];
+
 /** What the check is asked about. */
 function* graphs(random) {
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -331,6 +358,7 @@ function* graphs(random) {
     const change = () => [pick(all), random() < 0.5 ? pick(values) : pick(all).reduce((node, key) => node[key], every)];
     yield { file: EVERY, edits: Array.from({ length: 2 + Math.floor(random() * 4) }, change) };
   }
+  for (const graph of FILES) yield { edits: Object.entries(graph).map(([key, value]) => [[key], value]) };
 }
 
 const check = (input) => answer(checkOneOffWorkflow(args(input), context));

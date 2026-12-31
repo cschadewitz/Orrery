@@ -24,6 +24,7 @@
  */
 import type { z } from "zod";
 import type { AgentSelector } from "../model/agent.js";
+import type { ArtifactRef } from "../model/artifact.js";
 import { COORDINATOR_ACTION_ARGS_MAX } from "../model/coordinator.js";
 import { ONE_OFF_MAX_ISSUES, type CheckOneOffWorkflowArgs } from "../model/one-off.js";
 import type { WorkflowInputDeclaration } from "../model/workflow-inputs.js";
@@ -278,7 +279,10 @@ export function checkOneOffWorkflow(args: CheckOneOffWorkflowArgs, context: OneO
   const checked = validateWorkflow(parsed.data, { ...rest, hasWorkflow: (id) => workflow(id) !== undefined });
   const inputs = validateWorkflowInputs(graph, args.inputs);
   errors.push(...checked.errors.map(fromGraph), ...inputs.validation.errors.map(fromInputs));
-  errors.push(...oneOffReach(graph, workflow).problems);
+  const reach = oneOffReach(graph, workflow);
+  errors.push(...reach.problems);
+  // A published workflow's files can be read too, and are not listed here.
+  if (!reach.reached.length) errors.push(...unmadeFiles(graph));
   const ignored = Object.keys(pick(args.graph, IGNORED_FIELDS)).map((field) => ({
     path: `graph.${field}`,
     message: "is ignored: Orrery sets a one-off workflow's id and version and names it after the task",
@@ -402,6 +406,41 @@ function walk<T>(graph: WorkflowGraph, path: string, visit: (node: NodeDef, at: 
         : []),
     ];
   });
+}
+
+/**
+ * Files a step cannot do without that no step of `graph` makes under that name: such a run stops
+ * there with `ARTIFACT_MISSING`, after the person approved it. Whether the step that makes one comes
+ * first is not said.
+ */
+function unmadeFiles(graph: WorkflowGraph): ValidationIssue[] {
+  const names = new Set<string>();
+  const kinds = new Set<string>();
+  const make = (file: { name?: string | undefined; kind: string }, name = file.kind) => {
+    names.add(file.name ?? name);
+    kinds.add(file.kind);
+  };
+  const wanted = walk(graph, "graph", (node, at, id): { path: string; name: string; orKind?: true }[] => {
+    const needs = (inputs: readonly ArtifactRef[], path: string) =>
+      inputs.flatMap(({ name, required }, i) => (name && required ? [{ path: `${path}.inputs[${i}]`, name }] : []));
+    if (node.type === "agent") {
+      for (const file of node.produces) make(file);
+      if (node.output) make(node.output, id);
+      return needs(node.inputs, at);
+    }
+    if (node.type !== "decision") return [];
+    const { source } = node as { source: DecisionSource };
+    if (source.kind === "artifact") return [{ path: `${at}.source.artifact`, name: source.artifact, orKind: true }];
+    if (source.kind !== "agent") return [];
+    make(source.produces ?? { kind: "decision" });
+    return needs(source.inputs, `${at}.source`);
+  });
+  const made = names.size
+    ? `the files this graph's steps make are named ${[...names].map((name) => `'${name}'`).join(", ")}`
+    : "no step of this graph makes a file";
+  return wanted
+    .filter(({ name, orKind }) => !names.has(name) && !(orKind && kinds.has(name)))
+    .map(({ path, name }) => ({ path, message: `needs a file named '${name}', but ${made}` }));
 }
 
 /** Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`. */

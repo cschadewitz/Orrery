@@ -563,6 +563,81 @@ mod what_a_check_reports {
         );
     }
 
+    mod a_file_no_step_makes {
+        use pretty_assertions::assert_eq;
+
+        use super::*;
+
+        fn needs(name: &str) -> Value {
+            with(agent(), json!({ "inputs": [{ "name": name }] }))
+        }
+
+        fn makes(file: Value) -> Value {
+            let file = with(json!({ "kind": "generic", "path": "out/x.md" }), file);
+            with(agent(), json!({ "produces": [file] }))
+        }
+
+        // What Claude Haiku 5.5 wrote for the #2447 request: the run stopped at `check`.
+        #[test]
+        fn is_told_with_the_names_there_are() {
+            let summarize = makes(json!({ "name": "summary" }));
+            assert_eq!(
+                errors(line(json!({ "summarize": summarize, "check": needs("summary.md") }))),
+                [issue(
+                    "graph.nodes.check.inputs[0]",
+                    "needs a file named 'summary.md', but the files this graph's steps make are named 'summary'",
+                )]
+            );
+            assert_eq!(
+                errors(line(json!({ "check": needs("notes") })))[0].message,
+                "needs a file named 'notes', but no step of this graph makes a file"
+            );
+        }
+
+        #[test]
+        fn is_told_for_a_decision_and_inside_a_nested_graph() {
+            let pick = |source: Value| json!({ "type": "decision", "options": ["a", "b"], "source": source });
+            let ask = json!({ "kind": "agent", "agent": "claude", "prompt": "Which?", "inputs": [{ "name": "y" }] });
+            let graph = line(json!({
+                "read": pick(json!({ "kind": "artifact", "artifact": "verdict", "field": "ok" })),
+                "ask": pick(ask),
+                "again": until(json!({ "graph": line(json!({ "a": needs("x") })) })),
+            }));
+            assert_eq!(
+                paths(graph),
+                [
+                    "graph.nodes.read.source.artifact",
+                    "graph.nodes.ask.source.inputs[0]",
+                    "graph.nodes.again.body.graph.nodes.a.inputs[0]",
+                ]
+            );
+        }
+
+        #[test]
+        fn is_not_told_where_the_run_can_find_one_or_can_do_without() {
+            let x = || makes(json!({ "name": "x" }));
+            let by_kind = json!({
+                "type": "decision", "options": ["a", "b"],
+                "source": { "kind": "artifact", "artifact": "generic", "field": "ok" },
+            });
+            let output = with(agent(), json!({ "output": { "schema": { "type": "object" } } }));
+            let without = with(agent(), json!({ "inputs": [{ "name": "x", "required": false }] }));
+            for steps in [
+                json!({ "a": x(), "b": needs("x") }),
+                // Without a name, a file is named after its kind; an output, after its step.
+                json!({ "a": makes(json!({})), "b": needs("generic") }),
+                json!({ "a": output, "b": needs("a") }),
+                json!({ "a": x(), "b": by_kind }),
+                // The review a loop's first round does not have yet.
+                json!({ "a": without }),
+                // A published workflow may make it.
+                json!({ "a": { "type": "subworkflow", "workflow": "test-suite" }, "b": needs("x") }),
+            ] {
+                assert_eq!(errors(line(steps)), []);
+            }
+        }
+    }
+
     #[test]
     fn gives_a_problem_inside_nested_graphs_the_path_it_has_in_the_arguments() {
         let inner = with(

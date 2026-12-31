@@ -59,6 +59,9 @@ says "show it to me", and its question only names the plan's file. The format sa
 hold an expression, but not that `{{ artifacts.NAME.content }}` shows a file's text. #2442 should add
 that when it takes the format over.
 
+The format has changed twice since: #2442 added that sentence, and what #2447's run showed (below) made
+it say how a file is named and where it is kept. No real model has been asked again since.
+
 What this does not show:
 
 - **A correction after a problem.** No graph had one, so no real model has used the second try.
@@ -96,7 +99,27 @@ The worker may read and edit files in the workspace and nothing else.
 
 ### Result of the whole path
 
-**With a scripted model it passes. No real model has run it yet.** The scripted model writes a fixed
+**With a real model it failed.** One run on 2026-12-31 with Claude Haiku 5.5 on Claude Code 2.1.357, at
+main `07d3d3dc` ([run 53019154611](https://github.com/cschadewitz/orrery/actions/runs/53019154611)). It
+took 8 model calls, an estimated $0.35 at the proxy's rates, which are Claude Opus 5.5's list prices.
+
+What went right: the request led to one card and nothing ran before it. The graph had the two steps that
+were asked for, the writer then the checker, and a turn limit of 4. The configuration was unchanged.
+
+The run stopped after the first step with `ARTIFACT_MISSING`. The first step `produces` a file named
+`summary`, and the second needs one named `summary.md`. The check had not said so. Two things came of it:
+
+- **The check refuses such a graph.** A file that a step needs, or that a decision reads, has to have the
+  name some step gives it. The message lists the names there are, so the model can correct it before the
+  person sees a card. Which step comes first is not checked. A graph that runs a published workflow is
+  left out, since that workflow's files can be read too.
+- **The format says where a produced file is kept.** Orrery keeps it with the run, in a folder of its own
+  beside `path`, for later steps. The graph used `produces` for the very file the person wanted in the
+  workspace, so `summary.md` would not have been there even with the right name.
+
+Neither has been tried with a real model yet.
+
+**With a scripted model it passes.** The scripted model writes a fixed
 graph whose first step gets a date wrong, and the second step corrects it. This shows that the path works
 and not that Claude takes it.
 

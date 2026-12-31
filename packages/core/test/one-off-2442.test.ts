@@ -304,6 +304,59 @@ describe("what a check reports", () => {
     expect(errors(graph)).toContainEqual({ path: "graph.edges[0]", message: "edge target 'nowhere' does not exist" });
   });
 
+  describe("a file no step makes", () => {
+    const file = (name?: string) => ({ kind: "generic", ...(name ? { name } : {}), path: "out/x.md" });
+    const needs = (name: string, more: Steps = {}) => ({ ...agent, inputs: [{ name, ...more }] });
+
+    // What Claude Haiku 5.5 wrote for the #2447 request: the run stopped at `check`.
+    it("is told with the names there are", () => {
+      const graph = line({ summarize: { ...agent, produces: [file("summary")] }, check: needs("summary.md") });
+      expect(errors(graph)).toEqual([
+        {
+          path: "graph.nodes.check.inputs[0]",
+          message: "needs a file named 'summary.md', but the files this graph's steps make are named 'summary'",
+        },
+      ]);
+      expect(errors(line({ check: needs("notes") }))[0]!.message).toBe(
+        "needs a file named 'notes', but no step of this graph makes a file",
+      );
+    });
+
+    it("is told for a decision, and inside a nested graph", () => {
+      const pick = (source: Steps) => ({ type: "decision", options: ["a", "b"], source });
+      const body = { graph: line({ a: needs("x") }) };
+      const graph = line({
+        read: pick({ kind: "artifact", artifact: "verdict", field: "ok" }),
+        ask: pick({ kind: "agent", agent: "claude", prompt: "Which?", inputs: [{ name: "y" }] }),
+        again: { type: "loop", mode: "until", condition: "true", body },
+      });
+      expect(paths(graph)).toEqual([
+        "graph.nodes.read.source.artifact",
+        "graph.nodes.ask.source.inputs[0]",
+        "graph.nodes.again.body.graph.nodes.a.inputs[0]",
+      ]);
+    });
+
+    it("is not told where the run can find one, or can do without", () => {
+      const verdict = { type: "decision", options: ["a", "b"], source: { kind: "artifact", field: "ok" } };
+      const fine: Steps[] = [
+        { a: { ...agent, produces: [file("x")] }, b: needs("x") },
+        // Without a name, a file is named after its kind; an output, after its step.
+        { a: { ...agent, produces: [file()] }, b: needs("generic") },
+        { a: { ...agent, output: { schema: { type: "object" } } }, b: needs("a") },
+        {
+          a: { ...agent, produces: [file("x")] },
+          b: { ...verdict, source: { ...verdict.source, artifact: "generic" } },
+        },
+        // The review a loop's first round does not have yet.
+        { a: needs("x", { required: false }) },
+        // A published workflow may make it.
+        { a: { type: "subworkflow", workflow: "test-suite" }, b: needs("x") },
+      ];
+      for (const steps of fine) expect(errors(line(steps))).toEqual([]);
+    });
+  });
+
   it("gives a problem inside nested graphs the path it has in the arguments", () => {
     const inner = { ...line({ body: { ...agent, agent: "nobody" } }), edges: [{ from: "start", to: "gone" }] };
     const graph = line({
