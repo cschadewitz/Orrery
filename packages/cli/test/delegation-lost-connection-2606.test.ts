@@ -14,7 +14,8 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { connect, createServer, type Socket } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -181,6 +182,56 @@ async function switched(port: number) {
   };
 }
 type Switch = Awaited<ReturnType<typeof switched>>;
+
+interface WireCall {
+  method: string;
+  /** The connection that carried it, counted from 1. */
+  connection: number;
+}
+
+/**
+ * A proxy in front of a daemon that sees each call: `rule` lets it through (undefined), breaks its
+ * connection before the daemon sees it ("drop"), or changes the daemon's answer (a function).
+ */
+async function wire(port: number) {
+  const calls: WireCall[] = [];
+  const connections = new Map<Socket, number>();
+  const state: {
+    calls: WireCall[];
+    rule: (call: WireCall) => "drop" | ((result: any) => void) | undefined;
+    port: number;
+    close: () => Promise<void>;
+  } = { calls, rule: () => undefined, port: 0, close: async () => undefined };
+  const server = createHttpServer((req, res) => {
+    void (async () => {
+      let body = "";
+      for await (const chunk of req) body += String(chunk);
+      const call = {
+        method: (JSON.parse(body) as { method: string }).method,
+        connection: connections.get(req.socket)!,
+      };
+      calls.push(call);
+      const rule = state.rule(call);
+      if (rule === "drop") return void req.socket.destroy();
+      const answer = await fetch(`http://127.0.0.1:${port}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: req.headers.authorization! },
+        body,
+      });
+      const message = (await answer.json()) as { ok: boolean; result?: unknown };
+      if (rule && message.ok) rule(message.result);
+      res.writeHead(answer.status, { "content-type": "application/json" }).end(JSON.stringify(message));
+    })().catch(() => req.socket.destroy());
+  });
+  server.on("connection", (socket) => connections.set(socket, connections.size + 1));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  state.port = (server.address() as AddressInfo).port;
+  state.close = () => {
+    server.closeAllConnections();
+    return new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  return state;
+}
 
 /** Runs the CLI beside the daemon. Not `spawnSync`: the switch above runs in this process. */
 const cli = (daemon: TestDaemon, ...args: string[]) =>
@@ -577,6 +628,144 @@ describe("the session and the clean-up against a worker (#2606)", () => {
       await cleanup.close();
     }
   }, 60_000);
+
+  it("settles nothing on a connection whose daemon did not prove to be the enrolled one", async () => {
+    const side = await parentSide();
+    const running = await longRun();
+    side.receipt("run_swapped", { state: "admitted", remoteRunId: running });
+    side.receipt("run_unanswered", { state: "submitting" });
+    const between = await wire(remote.port);
+    // The enrolled daemon proves itself and is gone before the first cancel or fence. From then on
+    // another workspace answers at its address, and takes the same credential.
+    let swapped = true;
+    between.rule = ({ method, connection }) => {
+      if (!swapped) return undefined;
+      if (connection === 1) return method === "hello" || method === "operator.discover" ? undefined : "drop";
+      return (result) => {
+        if (method === "hello") result.identity.workspaceId = randomUUID();
+        if (method === "operator.discover") result.target.workspaceId = randomUUID();
+      };
+    };
+    const activity = new DelegationActivity();
+    const cleanup = side.start({
+      activity,
+      tunnel: () =>
+        ({
+          open: async () => "",
+          connect: () => connect(between.port, "127.0.0.1"),
+          state: { phase: "open" },
+          close: async () => undefined,
+        }) as unknown as SshTunnel,
+    });
+    try {
+      const attempt = async (connections: number) => {
+        activity.opened("box", undefined, Promise.resolve());
+        return between.calls.some((c) => c.connection > connections) ? true : undefined;
+      };
+      await until("the connection to be lost", () => attempt(0));
+      await until("a later attempt", () => attempt(2));
+      const later = between.calls.filter((c) => c.connection > 1).map((c) => c.method);
+      expect(new Set(later)).toEqual(new Set(["hello"]));
+      expect(await statusOf(remote, running)).toBe("running");
+      for (const run of ["run_swapped", "run_unanswered"]) expect(side.read(run)?.state).not.toBe("settled");
+      // The enrolled daemon is back: proven on a new connection, it is settled with.
+      swapped = false;
+      await until("both to settle", async () => {
+        activity.opened("box", undefined, Promise.resolve());
+        return side.receipts.open().receipts.length === 0 ? true : undefined;
+      });
+      expect(await statusOf(remote, running)).toBe("cancelled");
+      expect(side.read("run_unanswered")).toMatchObject({ outcome: "never-admitted" });
+    } finally {
+      await cleanup.close();
+      await between.close();
+    }
+  }, 60_000);
+
+  it.each([
+    { how: "the parent's signal", reachable: true, given: "late" },
+    { how: "the parent's signal", reachable: false, given: "late" },
+    { how: "session.cancel()", reachable: true, given: "late" },
+    { how: "session.cancel()", reachable: false, given: "before" },
+    { how: "the turn's timeout", reachable: false, given: "late" },
+  ])(
+    "sends no answer once it cancels by $how (reachable: $reachable, answer: $given)",
+    async (row) => {
+      const side = await parentSide();
+      // Its own: the worker replays a key it knows.
+      const runId = `run_late_${randomUUID()}`;
+      const between = await wire(remote.port);
+      const answer = deferred<string>();
+      const asked = deferred<AbortSignal | undefined>();
+      const session = await openDaemonSession({
+        agent: AgentSpecSchema.parse({ id: "to", type: "orrery-daemon", profile: "box", workflow: "w-gated" }),
+        host: new LocalHost({ id: "local", type: "local" }),
+        cwd: tmpdir(),
+        profile: "box",
+        remoteName: "Box",
+        transport: {
+          connect: () => connect(between.port, "127.0.0.1"),
+          failed: () => undefined,
+          close: async () => undefined,
+        },
+        token,
+        binding: bindingOf("w-gated"),
+        receipts: side.receipts,
+        pollMs: 50,
+        askPermission: (_request, invocation) => {
+          asked.resolve(invocation?.signal);
+          return answer.promise;
+        },
+      });
+      const parent = new AbortController();
+      const turn = session.prompt("ignored", {
+        timeoutMs: row.how === "the turn's timeout" ? 3_000 : 30_000,
+        signal: parent.signal,
+        turn: {
+          runId,
+          stepRunId: `${runId}_step`,
+          delegationId: `${runId}_step`,
+          nodeId: "hand",
+          attempt: 1,
+          followUp: 0,
+          task: "report",
+          deliverables: [],
+        },
+      });
+      turn.catch(() => undefined);
+      const signal = await asked.promise;
+      const sent = () => between.calls.filter((c) => c.method === "inputs.answer").length;
+      if (!row.reachable) between.rule = () => "drop";
+      if (row.given === "before") {
+        // Lost on the way, and kept to be sent again.
+        answer.resolve("ship");
+        await until("the answer to be lost", async () => (sent() > 0 ? true : undefined));
+      }
+      // A cancel that is not confirmed yet: the remote is asked, and its answer does not arrive.
+      if (row.reachable) between.rule = ({ method }) => (method === "runs.cancel" ? "drop" : undefined);
+      if (row.how === "session.cancel()") void session.cancel();
+      else if (row.how === "the parent's signal") parent.abort();
+      await until("the cancel", async () => (between.calls.some((c) => c.method === "runs.cancel") ? true : undefined));
+      expect(signal?.aborted).toBe(true);
+      const before = sent();
+      answer.resolve("ship");
+      await pause(300);
+      between.rule = () => undefined;
+      const ended = await turn.then(
+        (result) => result.stopReason,
+        (error: { code?: string }) => error.code,
+      );
+      expect(ended).toBe(row.how === "the turn's timeout" ? "STEP_TIMEOUT" : "cancelled");
+      expect(sent()).toBe(before);
+      const { remoteRunId } = side.read(runId)!;
+      expect(await statusOf(remote, remoteRunId!)).toBe("cancelled");
+      const { events } = await call(remote, "runs.events", { runId: remoteRunId, limit: 200 });
+      expect(events.filter((e: { type: string }) => e.type === "human.answered")).toEqual([]);
+      await session.close();
+      await between.close();
+    },
+    60_000,
+  );
 
   it("does not hold up a daemon that stops while the worker does not answer", async () => {
     // ssh that never connects, then a daemon behind it that takes calls and says nothing.

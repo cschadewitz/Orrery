@@ -122,7 +122,12 @@ export function startDelegationCleanup(options: DelegationCleanupOptions): Deleg
   const settle = async (remote: RemoteDaemonSpec, found: readonly DelegationReceipt[]): Promise<void> => {
     const files = remoteFiles(options.configDir, remote);
     if (enrollmentInProgress(files.enrollmentFile)) return;
-    const record = readEnrollment(files.enrollmentFile);
+    let record: Enrollment | undefined;
+    try {
+      record = readEnrollment(files.enrollmentFile);
+    } catch {
+      // Whatever delegates there refuses and says so; nothing can be settled under it.
+    }
     if (!record) return;
     const mine = found.filter((receipt) => settleableUnder(receipt, record));
     if (!mine.length) return;
@@ -195,10 +200,18 @@ export function startDelegationCleanup(options: DelegationCleanupOptions): Deleg
   };
 
   let looking: Promise<void> | undefined;
+  let failing = false;
   const tick = () => {
     if (looking || stop.signal.aborted) return;
     looking = look()
-      .catch((error: unknown) => logger.warn("delegation receipts could not be looked at", { error: String(error) }))
+      .then(
+        () => void (failing = false),
+        (error: unknown) => {
+          // Once each time it starts to fail, not at every look.
+          if (!failing) logger.warn("delegation receipts could not be looked at", { error: String(error) });
+          failing = true;
+        },
+      )
       .finally(() => {
         looking = undefined;
       });
