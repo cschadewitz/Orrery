@@ -48,6 +48,8 @@ export default function setup(project: TestProject): () => void {
   set({ [CHILD_BUNDLE_DIR_ENV]: dir, ...compileCache(coverage, join(dir, "compile-cache")) });
   return () => {
     assign(before);
-    rmSync(dir, { recursive: true, force: true });
+    // Node writes a process's compile cache as it exits, so one that is still ending can add a file
+    // while the directory goes (seen on Windows: ENOTEMPTY failed a run whose tests had all passed).
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
 }
