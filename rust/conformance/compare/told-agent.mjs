@@ -17,8 +17,16 @@ const require = createRequire(fileURLToPath(new URL("../../../packages/testing/p
 const acp = await import(pathToFileURL(require.resolve("@agentclientprotocol/sdk/unstable")).href);
 
 const socket = connect(path);
-// A daemon that stops tells its agents to end, and kills those that have not two seconds later (#2656).
-if (deaf) process.on("SIGTERM", () => {});
+/**
+ * A daemon that stops tells its agents to end, and kills those that have not two seconds later (#2656). A deaf one
+ * ends its turn first, and then itself, so that nothing but the halt of its run (#2597) keeps its step from counting.
+ */
+const leaving = { told: false, idle: false };
+const leave = (why) => {
+  leaving[why] = true;
+  if (leaving.told && leaving.idle) setTimeout(() => process.exit(0), 100);
+};
+if (deaf) process.on("SIGTERM", () => leave("told"));
 const report = (what) => socket.write(lineOf({ agent: name, ...what }));
 const tools = new acp.McpOverAcpCaller({ clientInfo: { name: "told-agent", version: "1.0.0" } });
 let begin;
@@ -40,6 +48,7 @@ async function told({ id, does, ...what }) {
   }
   if (does === "end") {
     turn.end({ stopReason: what.reason ?? "end_turn" });
+    leave("idle");
     return report({ id });
   }
   // A call, which may be given up while it waits: `{ does: "give up", of: <id> }`.
@@ -85,6 +94,7 @@ const app = acp
   .onNotification(acp.methods.agent.mcp.message, tools.handleNotification)
   .onRequest(acp.methods.agent.session.prompt, ({ client, params }) => {
     const { sessionId, prompt } = params;
+    leaving.idle = false;
     const over = new Promise((end) => {
       turn = { client, sessionId, servers: sessions.get(sessionId), end, calls: new Map() };
     });

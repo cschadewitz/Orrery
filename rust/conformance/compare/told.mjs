@@ -32,14 +32,19 @@ export const toldAgent = (id, workspace, { deaf = false, ...more } = {}) => ({
 export async function tellAgents(workspace) {
   const path = socketOf(workspace);
   if (process.platform !== "win32") rmSync(path, { force: true });
-  /** By name: `{ socket, said, begun }`, with what an agent said that nobody has taken yet. */
+  /** By name: `{ socket, said, begun, gone }`, with what an agent said that nobody has taken yet. */
   const agents = new Map();
   let wake = () => {};
   const server = createServer((socket) => {
+    let own;
     socket.on("error", () => {});
+    socket.on("close", () => {
+      if (own) own.gone = true;
+      wake();
+    });
     createInterface({ input: socket }).on("line", (line) => {
       const { agent, ...said } = JSON.parse(line);
-      if (said.here) agents.set(agent, { socket, said: [], begun: false });
+      if (said.here) agents.set(agent, (own = { socket, said: [], begun: false, gone: false }));
       else agents.get(agent).said.push(said);
       wake();
     });
@@ -85,6 +90,8 @@ export async function tellAgents(workspace) {
       agents.get(name).begun = true;
       send(name, { does: "begin" });
     },
+    /** Resolves when the process of `name` has ended, which closes its socket. */
+    gone: (name) => until(`the end of ${name}`, () => agents.get(name).gone || undefined),
     /** The next prompt that `name` is given. */
     prompt: async (name, timeoutMs) => take(name, "a prompt", ({ prompt }) => prompt, timeoutMs),
     /** Whether `name` has a prompt that nobody took. */
