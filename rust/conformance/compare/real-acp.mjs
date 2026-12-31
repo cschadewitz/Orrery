@@ -18,6 +18,16 @@ const programs = (id) => NEEDS[id].map((variable) => process.env[variable]);
 
 const REVIEWED = new URL("../../../docs/preparation/opencode-acp-710/opencode.isolated.json", import.meta.url);
 const LATE_MS = 500;
+
+/**
+ * Pi's adapter reads a file when it hears that Pi starts to write it, and tells of a diff only if the file has changed
+ * by the end. Pi does not wait for that, so it may have written the file before. With this it starts a little later.
+ */
+const PI_WAITS = `import { setTimeout } from "node:timers/promises";
+export default (pi) => pi.on("tool_call", async ({ toolName }) => {
+  if (toolName === "write" || toolName === "edit") await setTimeout(${LATE_MS});
+});
+`;
 const MODEL = "stand-in";
 const KEY = "stand-in-key";
 
@@ -244,6 +254,8 @@ const PROFILES = {
     const provider = { baseUrl: `${url}/v1`, api: "openai-completions", apiKey: KEY, models: [{ id: MODEL }] };
     writeFileSync(join(at, "models.json"), JSON.stringify({ providers: { standin: provider } }));
     writeFileSync(join(at, "settings.json"), JSON.stringify({ defaultProvider: "standin", defaultModel: MODEL }));
+    mkdirSync(join(at, "extensions"));
+    writeFileSync(join(at, "extensions", "waits.js"), PI_WAITS);
     const env = { HOME: at, PI_CODING_AGENT_DIR: at, PI_ACP_PI_COMMAND: pi };
     return { command: process.execPath, args: [adapter], env };
   },

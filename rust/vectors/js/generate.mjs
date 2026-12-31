@@ -302,8 +302,8 @@ const FUNCTIONS = {
   },
   buffer: () => {
     const bytes = Buffer.from(many(9, () => int(256)));
-    const base64 = many(12, () => pick([..."ABCabc019+/-_= \n!"])).join("");
-    const hex = many(10, () => pick([..."0123456789abcdefABCDEFg"])).join("");
+    const base64 = many(12, () => pick([..."ABCabc019+/-_= \n!字ŁĽé🚀"])).join("");
+    const hex = many(10, () => pick([..."0123456789abcdefABCDEFgŁé"])).join("");
     return [
       [bytes.toString("hex"), base64, hex],
       [
