@@ -8,8 +8,9 @@ same rules: every step idempotent, a re-run verifies and repairs instead of inst
 an installation this setup did not make is refused, only a release this setup verified and
 staged itself is ever started, and a failed run puts back everything it changed.
 
-It runs as the account that will run the daemon, with no administrator rights needed beyond
-what that account already has, and keeps everything under one per-user directory,
+It runs as the account that will run the daemon, which over SSH has to be an administrator:
+Windows lets no standard account read scheduled tasks and processes there (#2659). It needs no
+elevation beyond what that account already has, and keeps everything under one per-user directory,
 %LOCALAPPDATA%\orrery-server unless -Root says otherwise. Windows has no Python to run
 orrery-release.py, so this script verifies and stages the bundle itself:
 
@@ -18,7 +19,8 @@ orrery-release.py, so this script verifies and stages the bundle itself:
    confirmed   Under the fence, before any change: with -ExpectRoot and -ExpectCurrent,
                refuses unless the setup directory, and whether this is a first install
                (`none`) or a repair of VERSION, are still exactly what -Inspect showed.
-1. platform    Windows x64, Windows PowerShell 5.1 or newer, the Task Scheduler cmdlets.
+1. platform    Windows x64, Windows PowerShell 5.1 or newer, the Task Scheduler cmdlets, and an
+               account that can read this machine's scheduled tasks and processes.
 2. inventory   Refuses a machine with an Orrery installation this setup did not make (its
                directory, a scheduled task, a launcher on PATH or a running Orrery process):
                those are migrated by hand, never taken over.
@@ -51,9 +53,10 @@ orrery-release.py, so this script verifies and stages the bundle itself:
 Each run holds the deployment's admission lock exclusively from before its first change to its
 end. Before its first change it records what it found (the task, whether it ran, `current.txt`
 and this setup's own files) in `<root>\.setup-journal.json`. A run that fails puts all of that
-back, checks that it is back, and reports a `cleanup` step. A run that never got to (the ssh
-session was cut, which ends its processes) leaves the journal, and the next run puts that state
-back first (`recover`).
+back, checks that it is back, and reports a `cleanup` step. A run that never got to (its process
+was ended, or the machine went down) leaves the journal, and the next run puts that state back
+first (`recover`). A cut ssh session does not always end a run: Windows' own sshd may leave it to
+finish, and a run started meanwhile is refused at the fence.
 
 It prints one `orrery-setup: {json}` line per step, `{"detail", "result", "step"}` with result
 `ok`, `changed`, `repaired`, `warning`, `refused` or `failed`, and one last `{"done": ...}` line.
@@ -500,6 +503,22 @@ function Get-Lifecycle($s) {
   return (Get-Selected (Get-Snapshot (Get-RootPath $s "current.txt")))
 }
 
+function Test-OrreryReads {
+  # Every later step reads scheduled tasks and processes, the inventory all of them. Over SSH, Windows
+  # denies both to a standard account (#2659). Any error in either list refuses, and so does a list
+  # without what is always there: some task, and this process. What a list does show is not a claim
+  # that Windows showed everything.
+  $why = "it was shown none"
+  try {
+    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
+    $self = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -eq $PID })
+    if ($tasks.Count -and $self.Count) { return }
+  } catch {
+    $why = ([string]$_.Exception.Message).Trim().TrimEnd(".")
+  }
+  Refuse "$(Get-Account) can't read this machine's scheduled tasks and processes ($why). Over SSH, that needs an administrator account. Nothing was changed."
+}
+
 function Test-OrreryPlatform($s) {
   if ($env:OS -ne "Windows_NT" -or -not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -ne "AMD64") {
     Refuse "This machine is not Windows x64 ($env:OS $env:PROCESSOR_ARCHITECTURE); this Orrery server bundle runs on Windows x64."
@@ -508,6 +527,7 @@ function Test-OrreryPlatform($s) {
   if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) {
     Refuse "The Task Scheduler cmdlets (ScheduledTasks) are not available. The Orrery server runs as a scheduled task."
   }
+  Test-OrreryReads
   $os = [Environment]::OSVersion.Version
   Send-Step "platform" "ok" "Windows $($os.Major).$($os.Minor).$($os.Build) x64, PowerShell $($PSVersionTable.PSVersion)"
 }
@@ -582,9 +602,13 @@ function Test-OrreryInventory($s) {
   }
   # An Orrery process of this account that is not the managed daemon of this root.
   $releases = (Join-Path $s.Root "releases") + "\"
+  $staging = Join-Path $s.Root $ScratchPrefix
   foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
     if ($process.ProcessId -eq $PID -or -not $process.CommandLine -or $process.CommandLine -notmatch $OrreryProcess) { continue }
     if ($process.ExecutablePath -and $process.ExecutablePath.StartsWith($releases, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    # A release this setup is still testing: the run that stages it holds the fence, or was cut off
+    # and is recovered.
+    if ($process.ExecutablePath -and $process.ExecutablePath.StartsWith($staging, [StringComparison]::OrdinalIgnoreCase)) { continue }
     if ($process.CommandLine.Contains($SetupMarker)) { continue }
     # The task's own cmd.exe, running this root's launcher.
     if ($process.CommandLine.IndexOf((Get-RootPath $s "orrery-daemon.cmd"), [StringComparison]::OrdinalIgnoreCase) -ge 0) { continue }
@@ -700,7 +724,12 @@ function Test-OrreryExisting($s) {
   $current = Get-RootPath $s "current.txt"
   if (Test-Present $current) {
     $selected = [IO.File]::ReadAllText($current).Trim()
-    if ($s.Update) { Test-OrreryUpdatable $s $selected; return }
+    if ($s.Update) {
+      # -Inspect recovers nothing: it judges the release an interrupted update will be put back to.
+      if ($null -ne (Get-PendingJournal $s)) { $selected = "v" + (Get-Lifecycle $s) }
+      Test-OrreryUpdatable $s $selected
+      return
+    }
     if ($selected -ne "v$($s.Version)") {
       Refuse "$current selects $selected, not v$($s.Version). Setup never changes which release a server runs: update the server instead (docs/MULTI-MACHINE.md)."
     }
@@ -916,6 +945,35 @@ function Get-OwnedScratch($s, $staging) {
   return $path
 }
 
+function Stop-OrreryLeftover([int]$id, [string]$scratch) {
+  # End process $id only if its program is in $scratch. The id may be another process's by now, so
+  # its handle is opened first: while that is held Windows gives the id to no other process, and the
+  # path read, the kill and the wait are all about this one. One that can't be told is left alone.
+  $process = $null
+  try {
+    $process = [Diagnostics.Process]::GetProcessById($id)
+    $null = $process.Handle
+    if (-not $process.MainModule.FileName.StartsWith($scratch + "\", [StringComparison]::OrdinalIgnoreCase)) { return }
+    $process.Kill()
+    $null = $process.WaitForExit($StopSeconds * 1000)
+  } catch {
+    # Gone already, or not ours to open: if it does run from the scratch, removing that says so.
+    $null = $_
+  } finally {
+    if ($null -ne $process) { $process.Dispose() }
+  }
+}
+
+function Remove-OrreryScratch([string]$scratch) {
+  # Windows deletes no program that runs. Under the fence, whatever still runs from here was
+  # started by a run that ended before it could end it.
+  foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+    if (-not $process.ExecutablePath -or -not $process.ExecutablePath.StartsWith($scratch + "\", [StringComparison]::OrdinalIgnoreCase)) { continue }
+    Stop-OrreryLeftover $process.ProcessId $scratch
+  }
+  Remove-Item -LiteralPath $scratch -Recurse -Force
+}
+
 function Restore-OrreryState($s, $before, $staging) {
   # Put the task, `current.txt` and this setup's files back as `before`, remove the run's own
   # scratch, then check. Returns what could not be put back or confirmed. A release in
@@ -949,7 +1007,7 @@ function Restore-OrreryState($s, $before, $staging) {
     }
   }
   $scratch = Get-OwnedScratch $s $staging
-  if ($scratch -and (Test-Present $scratch)) { & $attempt "staging scratch" { Remove-Item -LiteralPath $scratch -Recurse -Force } }
+  if ($scratch -and (Test-Present $scratch)) { & $attempt "staging scratch" { Remove-OrreryScratch $scratch } }
   if ($before.active -and -not (Get-OrreryState $s).active) { & $attempt "start" { Start-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName } }
   $after = Get-OrreryState $s
   if ($scratch -and (Test-Present $scratch)) { $problems.Add("the staging scratch is still there") }

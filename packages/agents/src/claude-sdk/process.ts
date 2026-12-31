@@ -21,6 +21,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { OrreryError } from "@orrery/core";
+import { endWithThisProcess } from "../host.js";
 import type { ClaudeSdkRemoteLaunch } from "./remote.js";
 
 export interface OwnedClaudeProcess {
@@ -116,6 +117,7 @@ export function ownedClaudeProcess(o: {
       throw new OrreryError("INTERNAL", `agent ${o.agentId}: the Claude Code process has no stdin or stdout pipe`);
     }
     child = proc;
+    endWithThisProcess(proc, () => (o.remote ? killGroup("SIGKILL") : kill("SIGKILL")));
     // The SDK waits on the process's exit from a few places (more for a prewarmed spare), each
     // adding listeners; a bounded number, not a leak.
     proc.setMaxListeners?.(32);
