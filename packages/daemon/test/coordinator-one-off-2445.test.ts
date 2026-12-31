@@ -14,6 +14,7 @@ import { AgentRegistry, LocalHost, permissionPolicyPath } from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
+  ONE_OFF_GRAPH_FORMAT,
   TemplateRegistry,
   WorkflowDefinitionSchema,
   WorkflowRegistry,
@@ -244,9 +245,11 @@ async function setup(
   const said = (n: number) => records.flatMap((r) => r.calls)[n]!.result.content[0]!.text;
   const answer = (n: number) => JSON.parse(said(n)) as Record<string, unknown>;
   const tools = async () =>
-    ((await ok("coordinator.tools.list", { threadId })) as { tools: { name: string; effect: string }[] }).tools.filter(
-      (t) => t.name.includes("one_off"),
-    );
+    (
+      (await ok("coordinator.tools.list", { threadId })) as {
+        tools: { name: string; effect: string; description: string }[];
+      }
+    ).tools.filter((t) => t.name.includes("one_off"));
   return { ok, dir, live, started, turn, actions, decide, said, answer, tools, records, threadId };
 }
 
@@ -263,6 +266,8 @@ describe("which coordinators are offered the tools", () => {
       ["check_one_off_workflow", "read"],
       ["run_one_off_workflow", "run"],
     ]);
+    // The format the real-model test measured (#2441), word for word.
+    expect((await s.tools())[0]!.description).toContain(ONE_OFF_GRAPH_FORMAT);
     expect(OPERATOR_TOOLS.filter((t) => t.name.includes("one_off"))).toEqual([]);
     const all = (
       (await s.ok("coordinator.tools.list", { threadId: s.threadId })) as {
