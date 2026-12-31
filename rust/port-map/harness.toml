@@ -276,7 +276,7 @@ rust = ["rust/crates/orrery-daemon/tests/claude/own_memory.rs"]
 [[test]]
 ts = "packages/cli/test/claude-sdk-acceptance-1120.test.ts"
 state = "ported"
-blob = "91d0ee12eed6a888259c83050125f9ef56966292"
+blob = "d556ff74c7fe2dc83915ad5c221af49c7084a737"
 rust = ["rust/crates/orrery-daemon/tests/claude/main.rs", "rust/crates/orrery-daemon/tests/claude/session.rs", "rust/crates/orrery-daemon/tests/claude/permissions.rs", "rust/crates/orrery-daemon/tests/claude/caps.rs", "rust/crates/orrery-daemon/tests/claude/settings.rs", "rust/crates/orrery-daemon/tests/claude/sandbox.rs", "rust/crates/orrery-daemon/tests/claude/network.rs", "rust/crates/orrery-daemon/tests/claude/mcp.rs", "rust/crates/orrery-daemon/tests/claude/live.rs", "rust/crates/orrery-daemon/tests/claude/own_memory.rs", "rust/crates/orrery-daemon/tests/claude/processes.rs"]
 
 [[test]]
@@ -296,6 +296,12 @@ ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
 state = "ported"
 blob = "17d5e8d387f25ae4152a2137fa77da51f27975df"
 rust = ["rust/crates/orrery-daemon/tests/claude/isolation.rs"]
+
+[[test]]
+ts = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
+state = "covered"
+blob = "01b2212982d2d5ff11beb8c211a9013202e1ffd1"
+note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-windows-1803.test.ts"

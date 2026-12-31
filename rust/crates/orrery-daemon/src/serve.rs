@@ -13,6 +13,7 @@ use orrery_base::in_flight::settled_within;
 use orrery_base::{
     ErrorCode, LogLevel, Logger, OrreryError, Result, console_logger, json, node_path as path, system_clock,
 };
+use orrery_claude::launches::stop_left_claude_code;
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
@@ -56,6 +57,7 @@ use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
 use crate::revisions::revision_sources;
 use crate::serve_dashboard::{announce_dashboard, dashboard_parts, devices_source};
+use crate::session_factory::SessionLayout;
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
@@ -197,6 +199,11 @@ async fn serve_app(
     if let Some(memory) = &memory {
         attach_lifecycle(app, memory);
         memory.serve_steps(app);
+    }
+    // Claude Code a crashed daemon left running on the Claude Agent SDK route (#1953) is stopped before any
+    // run is driven again, so a step that starts over does not share its workspace with it.
+    if !read_only {
+        stop_left_claude_code(&SessionLayout::of(loaded).claude_launches_dir(), app.logger.clone()).await;
     }
     let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     let judge_agents = judge_agents(context, app);

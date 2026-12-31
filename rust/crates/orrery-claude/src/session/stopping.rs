@@ -28,12 +28,13 @@ pub(super) struct Stopping {
     pub(super) process: Rc<OwnedClaudeProcess>,
     pub(super) remote: Option<ClaudeSdkRemoteLaunch>,
     pub(super) logger: Rc<dyn Logger>,
-    /// Whether stopping this session stops Claude Code's whole process group, not only Claude Code (#1951). A
-    /// normal close does not: what Claude started (a dev server, a watcher) keeps running. A stuck or failed
-    /// session and a revoked host grant do. On another machine the local process is ssh, whose group always
-    /// goes, as before (#1952). On Windows every stop ends Claude Code's own process only (`process`).
+    /// Whether stopping this session stops everything Claude Code started, not only Claude Code (#1951,
+    /// `kill_tree`). A normal close does not: what Claude started (a dev server, a watcher) keeps running. A
+    /// stuck or failed session and a revoked host grant do. On another machine the local process is ssh, whose
+    /// group always goes, as before (#1952). On Windows every stop ends Claude Code's own process only
+    /// (`process`).
     tree: Cell<bool>,
-    /// Set once teardown is past its kills: a later ask for the group kills it there and then.
+    /// Set once teardown is past its kills: a later ask for everything kills it there and then.
     kills_done: Cell<bool>,
     remote_stopped: OnceCell<Promise<Result<()>>>,
     terminated: OnceCell<Promise<Result<()>>>,
@@ -58,10 +59,10 @@ impl Stopping {
         }
     }
 
-    /// The whole process group goes too, also when this is asked while a normal close runs.
-    pub(super) fn take_the_group(&self) {
+    /// What Claude Code started goes too, also when this is asked while a normal close runs.
+    pub(super) fn take_everything(&self) {
         if !self.tree.replace(true) && self.kills_done.get() && self.process.spawned() {
-            self.process.kill_group(Signal::KILL);
+            self.process.kill_tree();
         }
     }
 
@@ -92,15 +93,15 @@ impl Stopping {
         self.remote_stopped.get_or_init(start).clone()
     }
 
-    /// Settles once the process is gone, and so is what this launch started on another machine, and its group
-    /// when this stop is one that takes the group. Asked only once there is a process.
+    /// Settles once the process is gone, and so is what this launch started on another machine, and what it
+    /// started here when this stop is one that takes everything. Asked only once there is a process.
     pub(super) fn terminated(self: &Rc<Self>) -> Promise<Result<()>> {
         let watch = || {
             let stopping = self.clone();
             Promise::spawn(async move {
                 stopping.process.exited().await;
                 if stopping.tree.get() {
-                    stopping.process.kill_group(Signal::KILL);
+                    stopping.process.kill_tree();
                 }
                 stopping.confirmed().await
             })
@@ -118,8 +119,8 @@ impl Stopping {
     }
 
     /// Its input has ended: give claude `exit_grace` to exit; then SIGTERM it, and SIGKILL it after
-    /// [`TERM_SETTLE`] more. When the stop takes the group, that is SIGKILLed instead of SIGTERM, and again
-    /// once claude has exited.
+    /// [`TERM_SETTLE`] more. When the stop takes everything, it and what it started are SIGKILLed instead of
+    /// SIGTERM, and again once claude has exited.
     pub(super) async fn see_out(&self, exit_grace: Duration, abort: &AbortController) {
         let process = &self.process;
         if process.spawned() && !within(exit_grace, process.exited()).await {
@@ -134,10 +135,10 @@ impl Stopping {
             if !process.exit_observed() {
                 self.logger.warn(
                     "claude did not exit; killing it",
-                    json!({ "agentId": self.agent_id, "group": self.tree.get() }),
+                    json!({ "agentId": self.agent_id, "everything": self.tree.get() }),
                 );
                 if self.tree.get() {
-                    process.kill_group(Signal::KILL);
+                    process.kill_tree();
                 } else {
                     process.kill(Signal::KILL);
                 }
@@ -145,9 +146,9 @@ impl Stopping {
                 within(KILL_SETTLE, process.exited()).await;
             }
         }
-        // What Claude started in its group goes too only when this stop takes the group.
+        // What Claude started goes too only when this stop takes everything.
         if process.spawned() && self.tree.get() {
-            process.kill_group(Signal::KILL);
+            process.kill_tree();
         }
         self.kills_done.set(true);
         abort.abort_default();

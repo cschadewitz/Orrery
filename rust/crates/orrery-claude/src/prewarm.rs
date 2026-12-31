@@ -27,13 +27,12 @@
 //!   means no prompt ran: the session closes what it took and opens cold.
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_base::child_process::Signal;
 use orrery_base::{
     AbortController, AbortSignal, LocalBoxFuture, Logger, OrreryError, Promise, Result, Timeout, json, silent_logger,
     spawn,
@@ -52,6 +51,7 @@ use crate::adapter::{
 };
 use crate::audit_hooks::CLAUDE_SDK_AUDIT_EVENTS;
 use crate::launch::Env;
+use crate::launches::{ClaudeLaunch, kill_claude_launch};
 use crate::process::{OwnedClaudeProcess, OwnedClaudeProcessOptions};
 use crate::refusal_fallback::CLAUDE_REFUSAL_FALLBACK_DIALOG;
 
@@ -271,11 +271,11 @@ impl ClaudeSdkSpare {
         unpark(&self.process);
         self.spare.close();
         self.abort.abort_default();
-        // The spare's process ends on its input; its group goes once it has.
+        // The spare's process ends on its input; what it started goes once it has.
         spawn(async move {
             tokio::time::sleep(SPARE_EXIT_GRACE).await;
             if !self.process.exit_observed() {
-                self.process.kill_group(Signal::KILL);
+                self.process.kill_tree();
             }
         });
     }
@@ -289,10 +289,11 @@ const CLOSE_WAIT: Duration = Duration::from_secs(7);
 /// Answers for a spare nobody has claimed: every call denied, nothing answered.
 const UNCLAIMED_DENIAL: &str = "this Claude Code process has not been given to a session yet";
 
-/// The parked spares' process ids, for a daemon that exits.
-static PARKED: Mutex<Option<BTreeSet<i32>>> = Mutex::new(None);
+/// The parked spares, by process id, for a daemon that exits.
+type Parked = BTreeMap<i32, Option<ClaudeLaunch>>;
+static PARKED: Mutex<Option<Parked>> = Mutex::new(None);
 
-fn parked_pids() -> MutexGuard<'static, Option<BTreeSet<i32>>> {
+fn parked_spares() -> MutexGuard<'static, Option<Parked>> {
     PARKED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -300,25 +301,28 @@ fn pid_of(process: &OwnedClaudeProcess) -> Option<i32> {
     process.pid().and_then(|pid| i32::try_from(pid).ok())
 }
 
-/// A daemon that exits takes its parked spares with it.
+/// A daemon that exits takes its parked spares with it, and what they started.
 fn park(process: &OwnedClaudeProcess) {
     let Some(pid) = pid_of(process) else { return };
-    let mut parked = parked_pids();
+    let mut parked = parked_spares();
     if parked.is_none() {
         process::on_exit(|| {
-            for pid in parked_pids().take().unwrap_or_default() {
+            for (pid, launch) in parked_spares().take().unwrap_or_default() {
                 // Its group; on Windows, which has none, its own process.
                 let _ = process::kill(if cfg!(windows) { pid } else { -pid }, KILL);
+                if let Some(launch) = launch {
+                    kill_claude_launch(&launch);
+                }
             }
         });
     }
-    parked.get_or_insert_default().insert(pid);
+    parked.get_or_insert_default().insert(pid, process.launch());
 }
 
 const KILL: i32 = 9;
 
 fn unpark(process: &OwnedClaudeProcess) {
-    if let (Some(pid), Some(parked)) = (pid_of(process), parked_pids().as_mut()) {
+    if let (Some(pid), Some(parked)) = (pid_of(process), parked_spares().as_mut()) {
         parked.remove(&pid);
     }
 }
@@ -340,6 +344,8 @@ pub struct ClaudeSdkSparePoolOptions {
     pub initialize_timeout_ms: u64,
     pub prewarm: Prewarm,
     pub logger: Rc<dyn Logger>,
+    /// Where a spare's process is recorded while it runs, as a session's own is (`launches`).
+    pub launches_dir: Option<String>,
 }
 
 impl ClaudeSdkSparePoolOptions {
@@ -353,6 +359,7 @@ impl ClaudeSdkSparePoolOptions {
                 Box::pin(async move { prewarm(&program, options, initialize_timeout).await })
             }),
             logger: silent_logger(),
+            launches_dir: None,
         }
     }
 }
@@ -539,21 +546,19 @@ impl Pool {
 
     async fn start(self: Rc<Self>, h: ClaudeSdkHostLevel, key: String, state: Rc<KeyState>, logger: Rc<dyn Logger>) {
         let process = OwnedClaudeProcess::new(OwnedClaudeProcessOptions {
-            agent_id: h.agent_id.clone(),
-            executable: h.executable.clone(),
-            cwd: None,
-            remote: None,
-            on_sdk_abort: None,
+            launches_dir: self.options.launches_dir.clone(),
+            logger: logger.clone(),
+            ..OwnedClaudeProcessOptions::new(&h.agent_id, &h.executable)
         });
         self.unclaimed.borrow_mut().push(process.clone());
         spawn({
             let (pool, process) = (self.clone(), process.clone());
             async move {
                 process.exited().await;
-                // A spare no session took ran nothing anyone asked for: its group goes with it. A taken one
-                // is the session's, which decides what its stop takes (#1951).
+                // A spare no session took ran nothing anyone asked for: what it started goes with it. A
+                // taken one is the session's, which decides what its stop takes (#1951).
                 if pool.claimed(&process) {
-                    process.kill_group(Signal::KILL);
+                    process.kill_tree();
                 }
             }
         });
@@ -566,7 +571,7 @@ impl Pool {
             Ok(spare) => spare,
             Err(error) => {
                 state.failures.set(state.failures.get() + 1);
-                process.kill_group(Signal::KILL);
+                process.kill_tree();
                 logger.warn(
                     "Orrery could not prewarm a Claude Code process; sessions of this agent start cold",
                     json!({ "agentId": h.agent_id, "error": error.name }),

@@ -280,6 +280,7 @@ jobs:
         run: |
           set -euo pipefail
           node rust/conformance/run.mjs run --bin rust/target/debug/orrery-daemon \
+            packages/cli/test/claude-sdk-left-running-real-1954.test.ts \
             packages/cli/test/memory-tools-in-process-real-1815.test.ts \
             packages/cli/test/peers-live-1856.test.ts \
             packages/cli/test/peers-live-five-1856.test.ts \

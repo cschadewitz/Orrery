@@ -7,13 +7,13 @@ note = "Bound by local submission authorities only, which serve has none of."
 [[source]]
 ts = "packages/cli/src/bootstrap.ts"
 state = "ported"
-blob = "19f4107c4b57ac1f28b3030ed6af249979d0b826"
+blob = "d6598b7f0539426af8fe153f2b3da50dc8e68026"
 rust = ["rust/crates/orrery-daemon/src/bootstrap.rs", "rust/crates/orrery-daemon/src/config_file.rs", "rust/crates/orrery-daemon/src/plugins.rs", "rust/crates/orrery-daemon/src/session_factory.rs", "rust/crates/orrery-daemon/src/session_factory/claude_sdk.rs", "rust/crates/orrery-daemon/src/session_factory/pre_tool_hook.rs", "rust/crates/orrery-daemon/src/typed_workspace.rs", "rust/crates/orrery-daemon/src/workspaces.rs"]
 
 [[source]]
 ts = "packages/cli/src/commands/index.ts"
 state = "ported"
-blob = "fa8e0097b423b86a89260777d3e605bf6917fa9f"
+blob = "572455ced43fee63a8b06ae7a15ab54255e74300"
 rust = ["rust/crates/orrery-daemon/src/serve.rs", "rust/crates/orrery-daemon/src/args.rs", "rust/crates/orrery-daemon/src/program.rs", "rust/crates/orrery-daemon/src/models.rs", "rust/crates/orrery-daemon/src/admissions.rs", "rust/crates/orrery-daemon/src/judge.rs", "rust/crates/orrery-daemon/src/memory.rs", "rust/crates/orrery-daemon/src/revisions.rs", "rust/crates/orrery-daemon/src/serve_dashboard.rs", "rust/crates/orrery-daemon/src/stop_signals.rs", "rust/crates/orrery-daemon/src/triggers.rs"]
 note = "The command serve. The other commands stay TypeScript."
 

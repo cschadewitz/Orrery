@@ -550,6 +550,13 @@ function connect(options) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     },
+    /** Until the daemon has said `what` so many `times`. One that is killed says no more of what it finds out beside. */
+    async says(what, times = 1) {
+      for (const end = Date.now() + ANSWER_MS; output.stderr.split(what).length <= times;) {
+        if (Date.now() > end) throw new Error(`the daemon never said ${times} times: ${what}`);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    },
     socket: (step, options) => openSocket(step, options),
     /** `everyone` is as systemd stops a service: its first process is told, and in the same moment all others. */
     async stop(signal = "SIGTERM", { everyone = false } = {}) {

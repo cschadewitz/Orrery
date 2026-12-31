@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "35e42dc891f239da3e34ab9f454085246ea45ccc"
+blob = "e5779e68d1c08e51a13538083887022790f6c03e"
 note = "Only re-exports."
 
 [[source]]

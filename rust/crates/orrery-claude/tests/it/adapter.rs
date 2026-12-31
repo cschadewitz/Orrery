@@ -47,13 +47,7 @@ impl Session {
     fn new() -> Self {
         Self {
             cwd: tempfile::tempdir().unwrap(),
-            process: OwnedClaudeProcess::new(OwnedClaudeProcessOptions {
-                agent_id: "claude".to_owned(),
-                executable: stand_in(),
-                cwd: None,
-                remote: None,
-                on_sdk_abort: None,
-            }),
+            process: OwnedClaudeProcess::new(OwnedClaudeProcessOptions::new("claude", stand_in())),
             abort: AbortController::new(),
             seen: Rc::default(),
             news: Rc::default(),
@@ -478,7 +472,7 @@ fn signals_reach_claude_and_its_exit_is_seen() {
         s.process.kill(Signal::TERM);
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!s.process.exit_observed(), "it goes on through SIGTERM");
-        s.process.kill_group(Signal::KILL);
+        s.process.kill_tree();
         s.process.exited().await;
         assert!(s.process.exit_observed());
         s.process.kill(Signal::KILL);

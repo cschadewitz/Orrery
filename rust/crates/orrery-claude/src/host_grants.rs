@@ -12,11 +12,13 @@
 //!   Claude session");
 //! - every grant is checked against the policy as it is now at every tool call, every ask, before every
 //!   prompt, and every [`CLAUDE_SDK_HOST_GRANT_CHECK_MS`] while a turn runs (a command may use the host between
-//!   calls); once one no longer holds, or the policy cannot be read, Claude Code and every command it started
-//!   are killed, and the live turn fails saying why;
+//!   calls); once one no longer holds, or the policy cannot be read, Claude Code is killed with what it started
+//!   (`kill_tree`, `process`), and the live turn fails saying why;
 //! - the grant is gone only once that is confirmed ([`confirm_claude_sdk_stopped`]): Claude Code's exit was
-//!   observed (the sandbox's proxy, which carries every allowed host, runs in it) and no process is left in its
-//!   process group. Anything less, and the session ends with no replacement;
+//!   observed, and nothing `kill_tree` reaches is left. Its exit is what ends the access: the sandbox's proxy,
+//!   which carries every allowed host, runs in it, and a sandboxed command has no other way out. On macOS only
+//!   its process group is checked, so there a command can still run, with no network. Anything less, and the
+//!   session ends with no replacement;
 //! - the Orrery session itself goes on ([`ClaudeSdkRestartState::wrap`]): its next prompt (or the prompt whose
 //!   check found the grant gone, which was never sent) starts a new Claude Code that resumes the same
 //!   transcript, with no grants, under the same session id, the same listeners, the same model and effort, and
@@ -35,7 +37,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::child_process::Signal;
 use orrery_base::{LocalBoxFuture, Promise, Result};
 use orrery_contracts::agents::AgentSession;
 use orrery_guards::claude_code_options::claude_sandbox_requested;
@@ -43,91 +44,74 @@ use tokio::time::Instant;
 
 use self::restarting::RestartingSession;
 use crate::process::OwnedClaudeProcess;
+use crate::process_group::ProcessGroupFound;
 pub use crate::session::ClaudeSdkProcessHooks;
 use crate::session::ClaudeSdkSessionOptions;
 use crate::tool_telemetry::InProcessHookTelemetry;
 
 /// How often a judged host grant is checked again while a turn runs.
 pub const CLAUDE_SDK_HOST_GRANT_CHECK_MS: u64 = 2_000;
-/// How long a stopped Claude Code and its process group get to be confirmed gone.
+/// How long a stopped Claude Code and what it started get to be confirmed gone.
 pub const CLAUDE_SDK_HOST_GRANT_STOP_MS: u64 = 5_000;
 const STOP_POLL_MS: u64 = 25;
-
-/// What a signal-0 probe of a process group finds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProcessGroupFound {
-    Alive,
-    /// Only on ESRCH.
-    Gone,
-    Unknown,
-}
-
-pub type ProcessGroupProbe = Rc<dyn Fn(u32) -> ProcessGroupFound>;
-
-pub fn probe_process_group(pgid: u32) -> ProcessGroupFound {
-    // No process groups there: the probe's ESRCH would say nothing about what Claude started (#1803).
-    if cfg!(windows) {
-        return ProcessGroupFound::Unknown;
-    }
-    let Ok(pgid) = i32::try_from(pgid) else {
-        return ProcessGroupFound::Unknown;
-    };
-    match orrery_sys::process::kill(-pgid, 0) {
-        Ok(()) => ProcessGroupFound::Alive,
-        Err(error) if error.is("ESRCH") => ProcessGroupFound::Gone,
-        // EPERM (a member Orrery may not signal) or anything else proves nothing.
-        Err(_) => ProcessGroupFound::Unknown,
-    }
-}
 
 pub struct ConfirmClaudeSdkStopped {
     pub pid: Option<u32>,
     pub exited: Promise<()>,
     pub kill: Rc<dyn Fn()>,
-    pub probe: ProcessGroupProbe,
+    /// The launch's `probe_tree`.
+    pub probe: Rc<dyn Fn() -> ProcessGroupFound>,
     pub timeout_ms: u64,
     pub poll_ms: u64,
 }
 
 impl ConfirmClaudeSdkStopped {
-    pub fn new(pid: Option<u32>, exited: Promise<()>, kill: Rc<dyn Fn()>) -> Self {
+    pub fn new(
+        pid: Option<u32>,
+        exited: Promise<()>,
+        kill: Rc<dyn Fn()>,
+        probe: Rc<dyn Fn() -> ProcessGroupFound>,
+    ) -> Self {
         Self {
             pid,
             exited,
             kill,
-            probe: Rc::new(probe_process_group),
+            probe,
             timeout_ms: CLAUDE_SDK_HOST_GRANT_STOP_MS,
             poll_ms: STOP_POLL_MS,
         }
     }
 
     pub(crate) fn of(process: &Rc<OwnedClaudeProcess>) -> Self {
-        let killed = process.clone();
+        let (killed, probed) = (process.clone(), process.clone());
         Self::new(
             process.pid(),
             process.exited(),
-            Rc::new(move || killed.kill_group(Signal::KILL)),
+            Rc::new(move || killed.kill_tree()),
+            Rc::new(move || probed.probe_tree()),
         )
     }
 }
 
-/// Whether the Claude Code that held a host grant is confirmed stopped: its exit observed in time, then its
-/// process group empty (killed again while anything is left in it). A group Orrery cannot probe, a pid it never
-/// had, or a deadline passed is not confirmation.
+/// Whether the Claude Code that held a host grant is confirmed stopped: its exit observed in time, then nothing
+/// left of what `probe` looks at (killed again while anything is). A probe that cannot tell is asked again until
+/// the deadline, since a process on its way out can be unreadable for a moment; a pid it never had, or a deadline
+/// passed, is not confirmation.
 pub async fn confirm_claude_sdk_stopped(o: ConfirmClaudeSdkStopped) -> bool {
     let deadline = Instant::now() + Duration::from_millis(o.timeout_ms);
-    let Some(pid) = o.pid else { return false };
+    if o.pid.is_none() {
+        return false;
+    }
     if tokio::time::timeout_at(deadline, o.exited).await.is_err() {
         return false;
     }
     loop {
-        match (o.probe)(pid) {
+        match (o.probe)() {
             ProcessGroupFound::Gone => return true,
-            ProcessGroupFound::Unknown => return false,
-            ProcessGroupFound::Alive if Instant::now() >= deadline => return false,
-            ProcessGroupFound::Alive => {}
+            _ if Instant::now() >= deadline => return false,
+            ProcessGroupFound::Alive => (o.kill)(),
+            ProcessGroupFound::Unknown => {}
         }
-        (o.kill)();
         tokio::time::sleep(Duration::from_millis(o.poll_ms)).await;
     }
 }

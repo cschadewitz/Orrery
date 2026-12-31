@@ -359,6 +359,15 @@ rust_passed = 10
 note = "With the adapter 10 of its 11 tests pass on either daemon; the eleventh needs the key."
 
 [[suite]]
+file = "packages/cli/test/claude-sdk-left-running-real-1954.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, on Linux"
+node = 3
+rust = "passing"
+rust_passed = 3
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
+
+[[suite]]
 file = "packages/cli/test/coordinator-command-1884.test.ts"
 how = "inside"
 node = 10

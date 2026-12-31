@@ -372,7 +372,7 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/summary_retention.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-transports-1904.test.ts"
 state = "ported"
-blob = "9d702ca9bd4772f6deafa1e4154eaa4926eb9e39"
+blob = "e096e73f907d41c061f8c0600e9f033e392dce8b"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/transports.rs"]
 
 [[test]]
