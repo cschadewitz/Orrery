@@ -1074,7 +1074,8 @@ the same lock, checks and files ([#1206](https://github.com/cschadewitz/Orrery/i
 Rules around enrollment:
 
 - One enrollment per remote at a time (`auth/remotes/<id>.json.lock`; a lock from a dead process
-  is taken over). None runs while delegations to that remote are in progress.
+  is taken over). None runs while delegations to that remote are in progress; one whose run here
+  has ended does not count.
 - A delegated step that starts during an enrollment waits for it. If the record it was about to
   use was replaced, the step is refused with nothing sent and can be retried.
 - Each file is flushed with its directory, so the order survives a power loss. Windows cannot
@@ -1140,7 +1141,14 @@ the enrolled workspace and principal.
   key is fenced (`admissions.fence`) so no late admission can start a run. A cancel is done only
   once the remote run is seen ended.
 - **Dropped connections reattach** using the stored run id and log position, until the turn's
-  deadline.
+  deadline. An answer given to a remote gate while the connection is down is sent when it returns.
+- **Work an ended run left behind is stopped later.** If this daemon's run ended while the remote
+  could not be reached (cancelled, timed out, or its credential was refused), the daemon keeps
+  trying to cancel the remote run, first every few seconds and then at most every 5 minutes, also
+  after a restart. It uses the enrollment on file, so after a revoked credential it goes on once
+  you enroll again for the same workspace under the same credential name. A `client` credential
+  with another name cannot see that run: cancel it on the remote, and check there before you
+  assume that the work and its cost have stopped.
 - **Artifacts come back** when the remote run succeeds. Each `produces` entry is matched to an
   artifact of the remote run's succeeded steps by `name` (or `kind`), checked against the
   remote's size and sha256, and written where the step collects it.

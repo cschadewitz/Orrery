@@ -17,13 +17,14 @@ use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
 use orrery_dashboard::host_resources::daemon_host_resource_source;
+use orrery_delegation::receipts::ParentActive;
 use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, PLAN_READ_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::live_input::LiveExecution;
-use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl, PeerRunStatus};
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
     start_daemon,
@@ -35,7 +36,7 @@ use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
 use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
-use crate::bootstrap::{App, bootstrap};
+use crate::bootstrap::{App, bootstrap, component};
 use crate::config_file::{LoadedConfig, load_config, read_config};
 use crate::continuation_recovery::{ContinuationRecovery, explicit_recovery};
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
@@ -282,7 +283,7 @@ async fn serve_app(
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
-                .enrolling(generations, workspace_id, store.writer.clone())
+                .enrolling(generations, workspace_id, store.writer.clone(), parent_active(app))
         }),
         memory: memory.as_ref().map(ProjectMemory::model),
         source: Some(engine.clone()),
@@ -378,6 +379,12 @@ async fn serve_app(
         }
         _ => None,
     };
+    // What ended runs left going on a remote that could not be reached then (#2606).
+    let delegation_cleanup = (!read_only && !explicit_recovery).then(|| {
+        let logger = component(&app.logger, "delegation");
+        app.remote_sessions
+            .clean_up(app.generations.clone(), parent_active(app), logger)
+    });
     // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
     // the journal's recovery is done.
     if let Some(hook_dispatch) = &hook_dispatch {
@@ -443,6 +450,9 @@ async fn serve_app(
     if let Some(triggers) = feedback_triggers {
         triggers.close().await;
     }
+    if let Some(cleanup) = delegation_cleanup {
+        cleanup.close().await;
+    }
     if let Some(consolidator) = consolidator {
         consolidator.close();
     }
@@ -464,6 +474,15 @@ async fn serve_app(
         continuations.drain().await;
     }
     Ok(())
+}
+
+/// Whether a parent run may still use its delegations: an ended run is never taken up again (#2606).
+fn parent_active(app: &App) -> ParentActive {
+    let orchestrator = app.orchestrator.clone();
+    Rc::new(move |run_id| {
+        let (orchestrator, run_id) = (orchestrator.clone(), run_id.to_owned());
+        Box::pin(async move { Ok(orchestrator.peer_run_status(&run_id).await? == PeerRunStatus::Live) })
+    })
 }
 
 /// Reads the configuration that `serve` was started on, as it is now.

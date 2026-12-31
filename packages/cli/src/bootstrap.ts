@@ -154,6 +154,7 @@ import {
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
+  DelegationActivity,
   delegatingSessionFactory,
   receiptMember,
   RemoteCapacity,
@@ -270,6 +271,8 @@ export interface OrreryApp {
   firstRunWriter?: FirstRunWriterHold | undefined;
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
+  /** The delegated sessions open in this process (#2606), for `orrery serve`'s clean-up of what ended runs left. */
+  delegationActivity?: DelegationActivity | undefined;
   /**
    * The lifecycle bus (#1932, docs/hooks.md): started only with the experimental flag `hooks` on,
    * for the consumers that read Orrery's lifecycle. Absent with the flag off.
@@ -1280,6 +1283,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
+  const delegationActivity = new DelegationActivity();
   // Hooks (#1947, experimental flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
@@ -1291,6 +1295,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       receiptsDir: resolve(configDir, config.storeDir, "delegations"),
       workspaceId: () => workspaceIdentity(resolve(configDir, config.storeDir)),
       capacity: remoteCapacity,
+      activity: delegationActivity,
       onRemoteChanged: (change) => remoteChanges.publish?.(change),
       // A delegated step in a collaboration group bridges into this daemon's peer service (#376),
       // which `orrery serve` sets on the app once it is built (only with peer-collaboration on).
@@ -1512,6 +1517,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     config,
     generations,
     remoteCapacity,
+    delegationActivity,
     ...(lifecycleBus ? { lifecycle: lifecycleBus } : {}),
     submissionAuthority: submission?.authority,
     retryClaims,

@@ -468,12 +468,9 @@ impl Worker {
                 Ok(json!({ "inputs": inputs, "waiting": inputs.len(), "asOf": AT }))
             }
             "inputs.answer" => {
-                if let Some(at) = self
-                    .asks
-                    .borrow()
-                    .iter()
-                    .position(|ask| ask["id"] == params["requestId"])
-                {
+                let answered = |ask: &Json| ask["id"] == params["requestId"];
+                let at = self.asks.borrow().iter().position(answered);
+                if let Some(at) = at {
                     self.asks.borrow_mut().remove(at);
                 } else {
                     self.with_run(run_id, |run| run.end("succeeded"));

@@ -436,6 +436,13 @@ rust = "passing"
 rust_passed = 61
 
 [[suite]]
+file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
+how = "process"
+node = 18
+rust = "passing"
+rust_passed = 18
+
+[[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
 how = "process"
 env = ["ORRERY_TWO_MACHINES=1"]

@@ -173,8 +173,11 @@ export const nameless =
   async (method, params) =>
     JSON.parse(JSON.stringify(await daemon.call(method, params)).replaceAll(daemon.dir, folder));
 
-/** What a person does at both ends, and what they see there. `giver` and `taker` ask the two daemons. */
-export function bothEnds({ giver, taker, record }) {
+/**
+ * What a person does at both ends, and what they see there. `giver` and `taker` ask the two daemons, and `settled`
+ * waits, once a run has ended, for whatever the daemon that gives still has to tell the other one.
+ */
+export function bothEnds({ giver, taker, record, settled = () => undefined }) {
   const quiet = async (method, params) => (await giver(method, params)).result;
   const over = async (method, params) => (await taker(method, params)).result;
   let count = 0;
@@ -195,7 +198,10 @@ export function bothEnds({ giver, taker, record }) {
       if (Date.now() > end) return void record(`${what} never came`, null);
     }
   };
-  const ended = (runId) => until("the end", async () => ENDED.includes(await statusOf(runId)));
+  const ended = async (runId) => {
+    await until("the end", async () => ENDED.includes(await statusOf(runId)));
+    await settled(until);
+  };
   const asked = (runId, not = new Set()) =>
     until("a question", async () => (await quiet("inputs.list", { runId }))?.inputs.find(({ id }) => !not.has(id)));
   const answer = ({ id: requestId, live }, optionId) =>
@@ -266,6 +272,7 @@ export function bothEnds({ giver, taker, record }) {
       }
       return !open && ENDED.includes(await statusOf(runId));
     });
+    await settled(until);
   };
   /** What the seeds made up, `atOnce` together. Returns the runs in the order of the seeds. */
   const play = async (seeds, atOnce = AT_ONCE) => {
