@@ -46,14 +46,19 @@ fn is_experimental_against_the_tracking_issue_off_by_default_on_only_by_an_owner
         "do not expose that address to the public internet",
         "through Apple or Google",
         "starts read-only",
-        "only after you allow commands for it",
-        // Gate answers are not offered on the phone (the daemon refuses them: `phone_safe_gate`).
-        "Gate answers are not available from the phone",
+        "Once you allow commands for it",
+        // Only the gates a workflow marks are answered there (the daemon refuses the others: `phone_safe_gate`).
+        "phone: continue-or-stop",
+        "Every other gate is answered on your desktop",
         "orrery devices revoke",
     ] {
         assert!(warning.contains(said), "{said}");
     }
-    for unsaid in ["never sent", "answers gates"] {
+    for unsaid in [
+        "never sent",
+        "answers gates",
+        "Gate answers are not available from the phone",
+    ] {
         assert!(!warning.contains(unsaid), "{unsaid}");
     }
 }

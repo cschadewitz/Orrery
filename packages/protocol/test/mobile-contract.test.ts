@@ -119,9 +119,11 @@ describe("mobile-companion flag (#472)", () => {
     expect(warning).toMatch(/do not expose that address to the public internet/);
     expect(warning).toMatch(/through Apple or Google/);
     expect(warning).toMatch(/starts read-only/);
-    expect(warning).toMatch(/only after you allow commands for it/);
-    // Gate answers are not offered on the phone (the daemon refuses them: `phoneSafeGate`).
-    expect(warning).toMatch(/Gate answers are not available from the phone/);
+    expect(warning).toMatch(/Once you allow commands for it/);
+    // Only the gates a workflow marks are answered there (the daemon refuses the others: `phoneSafeGate`).
+    expect(warning).toMatch(/phone: continue-or-stop/);
+    expect(warning).toMatch(/Every other gate is answered on your desktop/);
+    expect(warning).not.toMatch(/Gate answers are not available from the phone/);
     expect(warning).not.toMatch(/answers gates/);
     expect(warning).toMatch(/orrery devices revoke/);
   });

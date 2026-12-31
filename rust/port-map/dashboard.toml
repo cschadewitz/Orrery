@@ -533,7 +533,7 @@ rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
 [[test]]
 ts = "packages/protocol/test/mobile-contract.test.ts"
 state = "ported"
-blob = "926584d98a34bbd311f9ea623fa213eb7bca93da"
+blob = "447d0db4be8018b61b51e337da2bb4556d6ac9d1"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs", "rust/crates/orrery-model/tests/mobile_companion.rs"]
 
 [[test]]
