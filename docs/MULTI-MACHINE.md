@@ -967,9 +967,12 @@ Windows account accepts over SSH. For an administrator account, Windows reads it
 `C:\ProgramData\ssh\administrators_authorized_keys`, not from the account's own
 `.ssh\authorized_keys`.
 
-The setup then runs as that account and needs no administrator rights of its own: it installs
-under `%LOCALAPPDATA%\orrery-server`, downloads and verifies the signed Windows server bundle on
-the host (with `--push-bundle`, or **Copy the signed bundle from this computer** in the app, your
+**Use an administrator account.** Over SSH, Windows doesn't let a standard account read scheduled
+tasks and processes, which the setup needs. It refuses such an account before it changes anything
+(#2659).
+
+The setup then runs as that account: it installs under `%LOCALAPPDATA%\orrery-server`, downloads
+and verifies the signed Windows server bundle on the host (with `--push-bundle`, or **Copy the signed bundle from this computer** in the app, your
 machine carries it there and the host only verifies it), and registers the scheduled task
 `\Orrery\orrery-server`.
 - **At boot, or at logon.** Where the account may register a task that starts at boot, the
