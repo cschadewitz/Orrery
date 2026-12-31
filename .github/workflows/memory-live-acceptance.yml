@@ -278,8 +278,8 @@ jobs:
           # Skipped without a Claude Code; here its stand-in case has to have run, and only the live one is left out.
           node -e '
             const r = require(process.argv[1]);
-            if (r.numTotalTests !== 2 || r.numPendingTests !== 1 || r.numPassedTests !== 1)
-              throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+            if (r.numTotalTests < 2 || r.numPendingTests !== 1 || r.numPassedTests !== r.numTotalTests - 1)
+              throw new Error(`expected every case but the live one to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/one-off-run.json"
 
   live:

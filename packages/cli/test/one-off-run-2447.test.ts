@@ -16,16 +16,20 @@
  *   proxy's own estimate at Claude Opus 5.5's list prices) bound it, `_USAGE_FILE` gets what it
  *   spent and `_RECORD_FILE` what happened, as JSON, passed or not.
  *
- * Only what happened is asserted, never the model's words. Linux only, and it needs `pnpm run build`
- * first, as every `startTestDaemon` suite does.
+ * What happened is asserted, not the model's wording. A run that succeeded is not enough: its event
+ * log has to show one step that wrote `summary.md` and a later one that read it and the notes
+ * (`workProblems`), and the file has to keep to three lines and cover each note (`summaryProblems`).
+ * Linux only, and it needs `pnpm run build` first, as every `startTestDaemon` suite does.
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CoordinatorActionsListResultSchema,
   CoordinatorThreadResultSchema,
+  ONE_OFF_DEFAULT_MAX_TURNS,
+  RunsEventsResultSchema,
   type RunSummaryView,
 } from "@orrery/protocol";
 import { startTestDaemon } from "@orrery/testing/two-daemons";
@@ -54,6 +58,16 @@ const NOTES = [
   "- We drop the old settings page. Nobody objected.",
   "",
 ].join("\n");
+/** What `summary.md` has to say, one entry for each note: its fact, in whatever words. */
+const COVERS: [note: string, fact: RegExp][] = [
+  ["the release moves to the 11th", /\b11(th)?\b/i],
+  ["the upgrade guide", /\bguide\b/i],
+  ["the old settings page", /\bsettings\b/i],
+];
+const MAX_LINES = 3;
+/** The scripted writer gets the date wrong, so only a checker that really ran leaves a right summary. */
+const WRONG = "The release moves to the 14th.\nSam writes the upgrade guide by Friday.\nThe old settings page goes.\n";
+const RIGHT = WRONG.replace("14th", "11th");
 /** A workflow the person already has: the list must hold it, and only it, before and after. */
 const MINE = `id: mine
 name: Mine
@@ -97,13 +111,95 @@ const scripts = (workspace: () => string): Record<string, Script> => ({
   writer: ({ steps }) =>
     steps.length
       ? { text: "Written." }
-      : {
-          call: "Write",
-          input: { file_path: join(workspace(), "summary.md"), content: "The release moves to the 11th.\n" },
-        },
-  checker: ({ steps }) =>
-    steps.length ? { text: "It is right." } : { call: "Read", input: { file_path: join(workspace(), "summary.md") } },
+      : { call: "Write", input: { file_path: join(workspace(), "summary.md"), content: WRONG } },
+  checker: ({ steps }) => {
+    const summary = join(workspace(), "summary.md");
+    const moves = [
+      { call: "Read", input: { file_path: join(workspace(), "notes.txt") } },
+      { call: "Read", input: { file_path: summary } },
+      { call: "Edit", input: { file_path: summary, old_string: "14th", new_string: "11th" } },
+    ];
+    return moves[steps.length] ?? { text: "The date was wrong. It is right now." };
+  },
 });
+
+/** What is wrong with the file the person asked for. Empty: nothing. */
+function summaryProblems(summary: string | undefined): string[] {
+  const lines = (summary ?? "").split("\n").filter((line) => line.trim());
+  if (!lines.length) return ["summary.md is missing or empty"];
+  return [
+    ...(lines.length > MAX_LINES ? [`summary.md has ${lines.length} lines, not at most ${MAX_LINES}`] : []),
+    ...COVERS.filter(([, fact]) => !fact.test(summary!)).map(([note]) => `summary.md leaves out ${note}`),
+  ];
+}
+
+/** A step that completed, with the files its finished tool calls read and changed. */
+interface Work {
+  nodeId: string;
+  started: number;
+  completed: number;
+  read: string[];
+  edited: string[];
+}
+type RunEvent = { seq: number; type: string; payload: unknown };
+
+/** The agent steps of a run that completed, in order, from its event log. */
+function workOf(events: RunEvent[], dir: string): Work[] {
+  const steps = new Map<
+    string,
+    Work & { calls: Map<string, { kind?: string | undefined; files: string[]; done: boolean }> }
+  >();
+  for (const { seq, type, payload } of events) {
+    const p = payload as {
+      stepRunId?: string;
+      nodeId?: string;
+      nodeType?: string;
+      update?: { toolCallId?: string; toolKind?: string; status?: string; locations?: string[] };
+    };
+    if (type === "step.scheduled" && p.nodeType === "agent")
+      steps.set(p.stepRunId!, {
+        nodeId: p.nodeId!,
+        started: Infinity,
+        completed: Infinity,
+        read: [],
+        edited: [],
+        calls: new Map(),
+      });
+    const step = steps.get(p.stepRunId ?? "");
+    if (!step) continue;
+    if (type === "step.started") step.started = seq;
+    if (type === "step.completed") step.completed = seq;
+    if (type !== "agent.update" || !p.update?.toolCallId) continue;
+    const { toolCallId, toolKind, status, locations } = p.update;
+    const call = step.calls.get(toolCallId) ?? { files: [], done: false };
+    step.calls.set(toolCallId, call);
+    call.kind = toolKind ?? call.kind;
+    if (locations?.length) call.files = locations.map((path) => resolve(dir, path));
+    if (status) call.done = status === "completed";
+  }
+  return [...steps.values()]
+    .filter((step) => step.completed !== Infinity)
+    .map(({ calls, ...step }) => {
+      const files = (kind: string) =>
+        [...calls.values()].filter((c) => c.done && c.kind === kind).flatMap((c) => c.files);
+      return { ...step, read: files("read"), edited: files("edit") };
+    });
+}
+
+/** What is missing of the two pieces of work asked for: one step writes, and a later one checks. */
+function workProblems(work: Work[], dir: string): string[] {
+  const [summary, notes] = [join(dir, "summary.md"), join(dir, "notes.txt")];
+  const writer = work.find((step) => step.edited.includes(summary));
+  if (!writer) return ["no completed step wrote summary.md"];
+  const checked = work.some(
+    (step) =>
+      step.nodeId !== writer.nodeId &&
+      step.started > writer.completed &&
+      step.read.includes(summary) &&
+      step.read.includes(notes),
+  );
+  return checked ? [] : ["no later step completed after reading both summary.md and notes.txt"];
+}
 
 /** Every YAML file of the configuration under `dir`, with its text: what a saved workflow would add to. */
 async function configurationFiles(dir: string) {
@@ -190,6 +286,16 @@ async function requestToFinishedRun(key: string, upstream: string | ((workspace:
     return answer.result as Record<string, unknown>;
   };
   const runs = async () => (await ok("runs.list")).runs as RunSummaryView[];
+  const events = async (runId: string) => {
+    const all: RunEvent[] = [];
+    for (let after: number | undefined, more = true; more;) {
+      const page = RunsEventsResultSchema.parse(await ok("runs.events", { runId, after, limit: 500 }));
+      all.push(...page.events);
+      after = page.nextCursor;
+      more = page.hasMore && after !== undefined;
+    }
+    return all;
+  };
   /** What must be the same after the run as before the request. */
   const saved = async () => {
     const { asOf: _, ...config } = await ok("config.get");
@@ -206,7 +312,9 @@ async function requestToFinishedRun(key: string, upstream: string | ((workspace:
     runsBeforeApproval: undefined as number | undefined,
     decisions: 0,
     run: undefined as Record<string, unknown> | undefined,
+    work: undefined as Work[] | undefined,
     summary: undefined as string | undefined,
+    problems: undefined as string[] | undefined,
     unchanged: undefined as boolean | undefined,
   };
   const secrets = { key, proxy: proxy.url, daemon: daemon.url, token: daemon.token, dir: daemon.dir, root };
@@ -259,22 +367,80 @@ async function requestToFinishedRun(key: string, upstream: string | ((workspace:
     };
     await idle();
     record.summary = await readFile(join(daemon.dir, "summary.md"), "utf8").catch(() => undefined);
+    const log = await events(run!.id);
+    record.work = workOf(log, daemon.dir);
+    record.problems = [...workProblems(record.work, daemon.dir), ...summaryProblems(record.summary)];
+    const turns = log.filter((e) => e.type === "agent.turn.started").length;
+    record.run.turns = turns;
     const after = await saved();
     record.unchanged = JSON.stringify(after) === JSON.stringify(before);
 
+    // The limit the card proposed, or the documented default where it named none.
+    const { maxTurns = ONE_OFF_DEFAULT_MAX_TURNS } = cards[0]!.args as { maxTurns?: number };
     expect(run, JSON.stringify(record.run)).toMatchObject({
       status: "succeeded",
       coordinator: { threadId, actionId },
       oneOff: expect.anything(),
-      turnLimit: { max: expect.any(Number) },
+      turnLimit: { max: maxTurns },
     });
     expect(await runs(), "one approval starts one run").toHaveLength(1);
     expect(await actions(), "no second card").toHaveLength(1);
     expect(after).toEqual(before);
-    expect(record.summary?.trim(), "the file the person asked for").toBeTruthy();
+    expect(turns, "agent turns, of the limit").toBeLessThanOrEqual(maxTurns);
+    // An unrelated graph, a skipped check or a poor summary is a failed acceptance, however the run ended.
+    expect(record.problems, "the work the person asked for").toEqual([]);
   };
   return { go, record, usage: proxy.usage, secrets, output: () => daemon.output };
 }
+
+describe("what counts as the work asked for (#2447)", () => {
+  const dir = "/w";
+  const [summary, notes] = [join(dir, "summary.md"), join(dir, "notes.txt")];
+  const write: Work = { nodeId: "write", started: 1, completed: 2, read: [notes], edited: [summary] };
+  const check: Work = { nodeId: "check", started: 3, completed: 4, read: [notes, summary], edited: [] };
+
+  it("takes a writer and a later checker, and nothing less", () => {
+    expect(workProblems([write, check], dir)).toEqual([]);
+    const missing = ["no later step completed after reading both summary.md and notes.txt"];
+    expect(workProblems([write], dir)).toEqual(missing);
+    expect(workProblems([write, { ...check, read: [summary] }], dir)).toEqual(missing);
+    expect(workProblems([write, { ...check, started: 1 }], dir), "side by side").toEqual(missing);
+    expect(workProblems([write, { ...check, nodeId: "write" }], dir), "the same step again").toEqual(missing);
+    expect(workProblems([check], dir)).toEqual(["no completed step wrote summary.md"]);
+  });
+
+  it("counts only completed steps and completed tool calls", () => {
+    const step = (stepRunId: string, done: boolean, status: string): Omit<RunEvent, "seq">[] => [
+      { type: "step.scheduled", payload: { stepRunId, nodeId: stepRunId, nodeType: "agent" } },
+      { type: "step.started", payload: { stepRunId } },
+      {
+        type: "agent.update",
+        payload: { stepRunId, update: { toolCallId: "t", toolKind: "edit", status: "pending", locations: [summary] } },
+      },
+      { type: "agent.update", payload: { stepRunId, update: { toolCallId: "t", status } } },
+      ...(done ? [{ type: "step.completed", payload: { stepRunId } }] : []),
+    ];
+    const log = [...step("a", true, "completed"), ...step("b", true, "failed"), ...step("c", false, "completed")];
+    expect(
+      workOf(
+        log.map((event, seq) => ({ ...event, seq })),
+        dir,
+      ).map(({ nodeId, edited }) => [nodeId, edited]),
+    ).toEqual([
+      ["a", [summary]],
+      ["b", []],
+    ]);
+  });
+
+  it("takes a short summary that covers the notes, in any words", () => {
+    expect(summaryProblems(RIGHT)).toEqual([]);
+    expect(summaryProblems("Release: 11 (was 4). Guide: Sam, Friday. Settings page dropped.")).toEqual([]);
+    expect(summaryProblems(undefined)).toEqual(["summary.md is missing or empty"]);
+    expect(summaryProblems("Done.")).toHaveLength(COVERS.length);
+    expect(summaryProblems(WRONG)).toEqual(["summary.md leaves out the release moves to the 11th"]);
+    expect(summaryProblems(`${RIGHT}One more line.\n`)).toEqual(["summary.md has 4 lines, not at most 3"]);
+  });
+});
 
 const hasClaude = CLAUDE !== undefined && process.platform === "linux";
 
@@ -289,7 +455,9 @@ describe.runIf(hasClaude && !LIVE)("a one-off request on Claude Code with a stan
       console.warn(JSON.stringify({ ...record, cards: record.cards.length }, null, 2), output());
       throw error;
     });
-    expect(record.summary).toBe("The release moves to the 11th.\n");
+    expect(record.run?.turnLimit).toEqual({ max: 30 });
+    expect(record.work?.map((step) => step.nodeId)).toEqual(["write", "check"]);
+    expect(record.summary, "the checker's correction").toBe(RIGHT);
     expect([usage.refusals, usage.breaches]).toEqual([[], []]);
     console.warn(liveUsageLine(LIVE_MODEL, usage));
   });

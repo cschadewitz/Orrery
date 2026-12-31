@@ -83,15 +83,22 @@ agent both run on a real Claude Code (`packages/cli/test/one-off-run-2447.test.t
 1. The person asks for two pieces of work on a file, once, in plain words.
 2. Exactly one card follows, for `run_one_off_workflow`, and nothing has started.
 3. The person approves it. Nobody answers anything after that.
-4. The run finishes as succeeded, carries the approval and the turn limit, and is the only run.
-5. The Workflows list, the configuration and its files are what they were, and the file asked for exists.
+4. The run finishes as succeeded and is the only run. It carries the approval and the turn limit of the
+   card, 30 where the card names none, and stays within it.
+5. Its event log shows that one step wrote the file and that a later step completed after reading both the
+   file and the notes.
+6. The file has at most three lines and covers each of the three notes, in any words.
+7. The Workflows list, the configuration and its files are what they were.
+
+A run that succeeds without all of this is a failed test, also with a real model.
 
 The worker may read and edit files in the workspace and nothing else.
 
 ### Result of the whole path
 
 **With a scripted model it passes. No real model has run it yet.** The scripted model writes a fixed
-graph, so this shows that the path works and not that Claude takes it.
+graph whose first step gets a date wrong, and the second step corrects it. This shows that the path works
+and not that Claude takes it.
 
 The real run is the `one-off-run` live case of `memory-live-acceptance.yml`, dispatched by hand on `main`
 with `live: true`. The capped proxy stops it at an estimated $3. What happened is kept as the
