@@ -279,6 +279,23 @@ describe("config.set and judged rules (#701 review: same authority on both route
     ).rejects.toThrow("permissions.grant");
   });
 
+  it.each([".inf", "-.inf", ".nan"])("needs the grant to turn a judge limit of %s into its default", async (limit) => {
+    const { dir, model } = await workspace();
+    const text = (value: string) =>
+      `${CONFIG}review:\n  plainRules:\n    enabled: true\n    judge: { provider: { kind: acp }, limits: { maxCallsPerDay: ${value} } }\n`;
+    await writeFile(join(dir, "orrery.config.yaml"), text(limit), "utf8");
+    const current = await model.read("config");
+    const without = authority(false);
+    await expect(
+      model.set(
+        { document: "config", expectedRevision: current.revision, text: text("null") },
+        without.plain,
+        without.judged,
+      ),
+    ).rejects.toThrow("permissions.grant");
+    expect((await model.read("config")).text).toBe(text(limit));
+  });
+
   it("needs the grant to repair an unreadable sidecar into one with judged rules, not into one without", async () => {
     const { model, sidecar } = await workspace();
     // A judged row in a version-3 file: the reader refuses the file, so no judged rule is in force.

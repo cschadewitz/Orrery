@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 import type { TailnetRead, TailnetSnapshot } from "@orrery/protocol/tailnet";
-import { shownBindings, TailnetPresenceWatch, type PresenceSnapshot } from "../src/main/tailnet-presence.js";
+import {
+  shownBindings,
+  shownHttpsBindings,
+  TailnetPresenceWatch,
+  type PresenceSnapshot,
+} from "../src/main/tailnet-presence.js";
 
 const snapshot = (online: boolean): TailnetSnapshot => ({
   peers: [
@@ -42,9 +47,9 @@ function rig(initial: TailnetRead = { state: "running", snapshot: snapshot(true)
     },
     bindings: () =>
       [
-        { id: "lab", tailnet: { node: "nBuild1", name: "build-1.example-tailnet.ts.net" } },
-        { id: "moved", tailnet: { node: "nGone", name: "build-1.example-tailnet.ts.net" } },
-      ].filter((binding) => shown.includes(binding.id)),
+        { key: "lab", tailnet: { node: "nBuild1", name: "build-1.example-tailnet.ts.net" } },
+        { key: "moved", tailnet: { node: "nGone", name: "build-1.example-tailnet.ts.net" } },
+      ].filter((binding) => shown.includes(binding.key)),
     onChange: (next) => changes.push(next),
     setInterval: (run) => {
       ticks.push(run);
@@ -142,7 +147,44 @@ describe("tailnet presence", () => {
         [{ id: "lab", tailnet: lab }, { id: "other", tailnet: other }, { id: "plain" }],
         ["bundled", "profile:lab", "profile:plain"],
       ),
-    ).toEqual([{ id: "lab", tailnet: lab }]);
+    ).toEqual([{ key: "profile:lab", tailnet: lab }]);
+  });
+
+  it("covers saved HTTPS connections on screen by the DNS name in their URL (#1811)", async () => {
+    expect(
+      shownHttpsBindings(
+        [
+          { id: "build", url: "https://build-1.example-tailnet.ts.net" },
+          { id: "port", url: "https://build-1.example-tailnet.ts.net:8443/orrery" },
+          { id: "hidden", url: "https://other.example-tailnet.ts.net" },
+          { id: "v4", url: "https://100.101.102.103" },
+          { id: "v6", url: "https://[fd7a::1]:8443" },
+          { id: "bare", url: "https://localhost:8443" },
+        ],
+        // A profile with the same id as a connection is another machine.
+        ["https:build", "https:port", "profile:hidden", "https:v4", "https:v6", "https:bare"],
+      ),
+    ).toEqual([
+      { key: "https:build", host: "build-1.example-tailnet.ts.net" },
+      { key: "https:port", host: "build-1.example-tailnet.ts.net" },
+    ]);
+
+    const changes: PresenceSnapshot[] = [];
+    const watch = new TailnetPresenceWatch({
+      read: () => Promise.resolve({ state: "running", snapshot: snapshot(true) }),
+      bindings: () => [
+        { key: "https:build", host: "build-1.example-tailnet.ts.net" },
+        { key: "https:elsewhere", host: "orrery.example.com" },
+      ],
+      onChange: (next) => changes.push(next),
+      setInterval: () => 1,
+      clearInterval: () => {},
+    });
+    watch.watch(1, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A name the tailnet does not have gets no line: it may never have been on it.
+    expect(changes).toEqual([{ "https:build": { kind: "online", name: "build-1.example-tailnet.ts.net" } }]);
+    watch.close();
   });
 
   it("drops a profile that left the screen at once, even while a read is pending, for a new subscriber too", async () => {

@@ -432,3 +432,32 @@ describe("intents started over SSH (#2396)", () => {
     }
   });
 });
+
+describe("a start the daemon refused (#2595)", () => {
+  const refused = async (neverAdmitted?: () => Promise<boolean>) => {
+    const f = fixture();
+    const controller = new AdmissionIntentController(f.journal, async () => ({
+      scope: f.scope,
+      assertCurrent() {},
+      admit: async () => {
+        throw new Error("Input task is required");
+      },
+      ...(neverAdmitted ? { neverAdmitted } : {}),
+    }));
+    await expect(controller.start("workflow")).rejects.toThrow("Input task is required");
+    expect(f.journal.starting.size).toBe(0);
+    return f.journal.list(f.scope);
+  };
+  it("is not kept once the daemon confirms it admitted nothing", async () => {
+    expect(await refused(async () => true)).toEqual([]);
+  });
+  it("is kept when that is not confirmed", async () => {
+    expect(await refused()).toHaveLength(1);
+    expect(await refused(async () => false)).toHaveLength(1);
+    expect(
+      await refused(async () => {
+        throw new Error("connection lost");
+      }),
+    ).toHaveLength(1);
+  });
+});

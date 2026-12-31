@@ -33,7 +33,8 @@
 import { useCallback, useMemo, type CSSProperties, type JSX } from "react";
 import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orrery/design";
 import { VirtualList, type MinimapKind, type VirtualListTick } from "../../list/index.js";
-import { Duration, StateView, StatusChip, Text, textClass } from "../../ui/index.js";
+import { Chip, Duration, StateView, StatusChip, Text, textClass } from "../../ui/index.js";
+import { ONE_OFF } from "../run-rows.js";
 import { forkCaption, parentIndex, treeRowId, SKIPPED_WORD, type TreeRow } from "./tree-rows.js";
 import { useTreeKeys } from "./use-tree-keys.js";
 import type { RunTree as RunTreeModel } from "./use-run-tree.js";
@@ -296,6 +297,7 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
       )}
 
       <span className={`orrery-tree-row__name ${textClass("mono-strong")} orrery-runs__name`}>{row.name}</span>
+      {row.oneOff && <Chip>{ONE_OFF}</Chip>}
 
       {row.attempt !== undefined && (
         <Text style="caption" className="orrery-runs__attempt">

@@ -371,7 +371,9 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
     const before = await Promise.all([readFile(slot(dir, 0)), readFile(slot(dir, 1))]);
     await expect(carryStoreForward(dir, { ...windows, bootId: restarted })).rejects.toMatchObject({
       reason: "INTERRUPTED",
-      message: expect.stringContaining("Both backups"),
+      message: expect.stringMatching(
+        /^Both backups .*Neither was selected.*choose one yourself.*store restore .*separate new folder(?!.*that backup)/,
+      ),
     });
     expect(await readStoreFormat(dir)).toBeUndefined();
     expect(await Promise.all([readFile(slot(dir, 0)), readFile(slot(dir, 1))])).toEqual(before);

@@ -255,10 +255,13 @@ edges: [{from: s, to: gate}, {from: gate, to: end}]
   }
   const initial = track(first.orchestrator.run(runId));
   const oldInput = options.initialAgent ? await permission(first, runId) : undefined;
-  if (oldInput) first.runtime.close();
-  expect((await initial).run.status).toBe("paused");
+  if (oldInput) {
+    // The daemon stops with the question open: the turn is left where it stood (#2597).
+    first.runtime.close();
+    await expect(initial).rejects.toMatchObject({ code: "RUN_STATE" });
+  } else expect((await initial).run.status).toBe("paused");
   const gate = (await first.orchestrator.pendingInputs(runId)).find((input) => input.kind === "decision")!;
-  expect(gate).toBeDefined();
+  if (!oldInput) expect(gate).toBeDefined();
   first.runtime.close();
   const stores = options.disk ? fileStores(storeDir) : originalStores;
   const credentials = options.disk ? new CredentialStore({ file: credentialFile }) : originalCredentials;
@@ -408,17 +411,22 @@ it.each([false, true])(
 
 it("never revives a real old-boot permission callback when attaching a fresh interpreter", async () => {
   const f = await fixture({ disk: true, initialAgent: true });
-  expect(f.answers).toEqual([undefined]);
+  expect(f.answers).toEqual([]);
   expect(f.first.runtime.port.inspect(f.oldInput!.live!.target)).toBe("expired");
-  await recordGate(f);
+  // Its process would be gone; here it is this one, so its lease is broken by hand.
+  await f.orchestrator.breakLease(f.runId, { force: true });
+  // The turn may have acted, so the step is attempted again only after a review (#357).
+  await expect(f.control.resumeRun({ runId: f.runId }, resumeAuthority(f))).rejects.toThrow(/review/);
+  const interrupted = (await f.orchestrator.getState(f.runId)).stepOrder.at(-1)!;
+  await f.orchestrator.reviewEffect(f.runId, interrupted, "run-again");
   const resumed = track(f.control.resumeRun({ runId: f.runId }, resumeAuthority(f)));
   const fresh = await permission(f, f.runId);
   expect(fresh.live!.target.sessionId).not.toBe(f.oldInput!.live!.target.sessionId);
   await expect(answerPermission(f, f.oldInput!)).rejects.toMatchObject({ code: "RUN_STATE" });
   expect(f.runtime.port.inspect(fresh.live!.target)).toBe("pending");
   await answerPermission(f, fresh);
-  await resumed;
-  expect(f.answers).toEqual([undefined, "allow"]);
+  expect((await resumed).run.status).toBe("waiting");
+  expect(f.answers).toEqual(["allow"]);
   expect(
     (await f.orchestrator.events(f.runId)).filter(
       (event) => event.type === "human.answered" && event.payload.requestId === f.oldInput!.id,
@@ -526,8 +534,8 @@ it("refuses an authority handoff while an old interpreter is still attached", as
   expect(authority.authorize).not.toHaveBeenCalled();
   expect(f.sessions).toHaveLength(1);
   expect(f.runtime.executionSignal(f.runId).aborted).toBe(true);
-  await resumed;
-  expect(f.answers).toEqual([undefined]);
+  await expect(resumed).rejects.toMatchObject({ details: { executionResumeRequired: true } });
+  expect(f.answers).toEqual([]);
   await expect(answerPermission(f, input)).rejects.toMatchObject({ code: "RUN_STATE" });
 });
 

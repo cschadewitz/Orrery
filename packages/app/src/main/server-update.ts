@@ -223,7 +223,7 @@ export class ServerUpdater {
   /**
    * A Windows update whose session was lost, on a server that now says it runs the target. That
    * alone proves nothing: the new release answers hello before it takes work, and the setup
-   * script ends with its session. The same update is sent again, still confirmed against the
+   * script may have ended with its session, or still run. The same update is sent again, still confirmed against the
    * release it left: the script finishes what was cut off, or says that it was already done and
    * no update is pending. Any other refusal stands, though hello may still name the target:
    * another update may hold the server.

@@ -1,0 +1,28 @@
+id: review-change
+name: Review a change
+version: "1"
+description: One agent reads a change and says whether it may be merged.
+inputs:
+  change: The change to review, as a diff
+inputSchema:
+  unknown: reject
+  fields:
+    change: { type: string, required: true, minLength: 1 }
+start: begin
+nodes:
+  begin: { type: start }
+  review:
+    type: agent
+    name: Review the change
+    agent: { role: reviewer }
+    template: review/change
+    produces:
+      - kind: review
+        path: .orrery/review.md
+        validate:
+          requiredFields: [verdict]
+          fieldValues: { verdict: [approve, changes-requested] }
+  done: { type: end }
+edges:
+  - { from: begin, to: review }
+  - { from: review, to: done }

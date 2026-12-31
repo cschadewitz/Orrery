@@ -13,12 +13,15 @@ import {
   configUrl,
   counterpartUrl,
   describeRoute,
+  evalUrl,
+  evalsUrl,
   resolveRoute,
   runUrl,
   stepUrl,
   urlForCrumb,
   viewUrl,
   workflowEditUrl,
+  workflowNodeUrl,
   workflowUrl,
 } from "../src/route-table.js";
 import type { Crumb } from "../src/ui/index.js";
@@ -63,6 +66,13 @@ describe("resolveRoute", () => {
       edit: true,
     });
     expect(resolveRoute("orrery://workflow/ai-sdlc")).not.toHaveProperty("edit");
+    expect(resolveRoute(workflowNodeUrl("ai-sdlc", "build & test"))).toEqual({
+      kind: "workflow",
+      surface: "workflows",
+      workflowId: "ai-sdlc",
+      nodeId: "build & test",
+    });
+    expect(resolveRoute("orrery://workflow/ai-sdlc?node=")).not.toHaveProperty("nodeId");
   });
 
   it("carries the run an artifact belongs to, because a version alone names nothing", () => {
@@ -262,5 +272,36 @@ describe("a view's route (#1971)", () => {
 
   it("names the view when a link to it cannot be followed", () => {
     expect(describeRoute({ kind: "view", surface: "views", viewId: id, revision: 2 })).toEqual({ type: "view", id });
+  });
+});
+
+describe("the Evals routes (#2475)", () => {
+  const id = "exp_01M4M9P6D2S8YB3K7VQ1ZN5TCE";
+
+  it("resolves the suites, one suite, and one experiment", () => {
+    expect(resolveRoute(evalsUrl())).toEqual({ kind: "evals", surface: "evals" });
+    expect(resolveRoute(evalsUrl("refund-answers"))).toEqual({
+      kind: "evals",
+      surface: "evals",
+      suiteId: "refund-answers",
+    });
+    expect(resolveRoute(evalUrl(id))).toEqual({ kind: "eval", surface: "evals", experimentId: id });
+  });
+
+  it("opens nothing for an experiment with no id, or for a path under either", () => {
+    for (const url of ["orrery://eval", `${evalUrl(id)}/trial`, "orrery://evals/a/b"]) {
+      expect(resolveRoute(url)).toBeUndefined();
+    }
+  });
+
+  it("gives an experiment's crumbs the links they stand for, and names what cannot be opened", () => {
+    const suite: Crumb = { type: "suite", id: "refund-answers", label: "Refund answers" };
+    const experiment: Crumb = { type: "experiment", id, label: id };
+    expect([suite, experiment].map((crumb) => urlForCrumb([suite, experiment], crumb))).toEqual([
+      evalsUrl("refund-answers"),
+      evalUrl(id),
+    ]);
+    expect(describeRoute(resolveRoute(evalUrl(id))!)).toEqual({ type: "experiment", id });
+    expect(describeRoute(resolveRoute(evalsUrl())!)).toEqual({ type: "eval suite", id: "list" });
   });
 });

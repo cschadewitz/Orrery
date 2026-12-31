@@ -7,10 +7,14 @@
  * permission. No more than `JUDGES` are asked at once for one experiment.
  */
 import {
+  EVAL_GIVEN_NODE,
   evalGradersFor,
+  evalPromptResult,
   gradeWithBuiltInChecks,
   gradeWithEvalJudge,
   newestEvalArtifacts,
+  unlistedWorkflowKind,
+  type Artifact,
   type EvalArtifact,
   type EvalGrade,
   type EvalJudgeAsk,
@@ -47,6 +51,13 @@ export function evalGrading({ orchestrator, suite, ask, beforeSend }: EvalGradin
     const tree = await runTree(orchestrator, state);
     const secrets = await protectedIn(orchestrator, tree);
     const artifacts = await artifactsOf(orchestrator, tree);
+    // Nothing is decided and no judge is asked. The trial can be graded again.
+    if (!artifacts)
+      return graders.map(({ id }) => ({
+        graderId: id,
+        verdict: "ungraded",
+        reason: "The workflow of this trial could not be read, so its result cannot be told from what the case gave.",
+      }));
     const grades = new Map<string, EvalGrade>();
 
     const checked = await gradeWithBuiltInChecks(graders, {
@@ -102,9 +113,35 @@ async function protectedIn(orchestrator: Orchestrator, tree: readonly RunState[]
   return secrets;
 }
 
-/** Every artifact of the tree; the newest of each name with its body, unless that cannot be read. */
-async function artifactsOf(orchestrator: Orchestrator, tree: readonly RunState[]): Promise<EvalArtifact[]> {
-  const all = tree.flatMap((state) => Object.values(state.artifacts));
+/**
+ * What a run made. When a case gives a prompt an artifact of the name it is to produce (#2472), that
+ * one is left out: a prompt that made nothing must not be graded on what it was given. Undefined when
+ * the workflow that says which name that is cannot be read: then nothing here can be told apart.
+ */
+async function madeBy(orchestrator: Orchestrator, { run, artifacts }: RunState): Promise<Artifact[] | undefined> {
+  const all = Object.values(artifacts);
+  const given = all.filter((a) => a.producedBy.nodeId === "given");
+  if (!given.length || unlistedWorkflowKind(run.workflowId) !== "eval-prompt") return all;
+  const definition = await orchestrator.stores.workflows
+    .get(run.workflowId, run.workflowVersion)
+    .catch(() => undefined);
+  // A person's own workflow under such an id may have a step of that name.
+  if (definition && definition.nodes["given"]?.type !== EVAL_GIVEN_NODE) return all;
+  const result = definition && evalPromptResult(definition);
+  return result === undefined ? undefined : all.filter((a) => a.name !== result || !given.includes(a));
+}
+
+/**
+ * Every artifact of the tree; the newest of each name with its body, unless that cannot be read.
+ * Undefined when what one of its runs made cannot be told.
+ */
+async function artifactsOf(orchestrator: Orchestrator, tree: readonly RunState[]): Promise<EvalArtifact[] | undefined> {
+  const all: Artifact[] = [];
+  for (const state of tree) {
+    const made = await madeBy(orchestrator, state);
+    if (!made) return undefined;
+    all.push(...made);
+  }
   return Promise.all(
     [...newestEvalArtifacts(all).values()].map(async (artifact) => {
       const content = await orchestrator.stores.artifacts.content(artifact.id).catch(() => undefined);

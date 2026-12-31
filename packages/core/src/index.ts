@@ -27,6 +27,7 @@ export * from "./peers/address.js";
 export * from "./coordinator/index.js";
 export * from "./ui-view/index.js";
 export * from "./evals/index.js";
+export * from "./trackers/index.js";
 
 export * from "./util/clock.js";
 export * from "./util/logger.js";
@@ -52,3 +53,5 @@ export * from "./events/run-usage.js";
 export type * from "./model/tool-execution-guards.js";
 export type * from "./model/strict-permission.js";
 export * from "./strict-permission.js";
+
+export * from "./credential-text.js";
