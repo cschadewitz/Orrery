@@ -74,6 +74,10 @@ one is asked, the whole run tree stops without writing. In both cases the agent 
 that its request was cancelled. The run is recovered like one whose daemon was killed: a step
 that may have acted needs a review first, then an explicit resume.
 
+A daemon that stops also closes the agent sessions it has open (#2656): SIGTERM, then SIGKILL two
+seconds later. An agent still there when the daemon's process exits is killed with it. Only a
+daemon that is itself killed outright leaves its agents to notice that their stdin closed.
+
 Production `prepareExecution` walks authenticated creation lineage and verifies the
 original root principal and durable ownership before execution. Without an explicit
 renewal, the original credential must remain current. Revoked/missing authority fails
