@@ -722,6 +722,30 @@ its own `useViewData`; `compare-model.ts` is the difference, over two specs `rea
 read: nodes by id, added, removed, changed (the props named) or moved, and bindings by id. A
 difference is marked by a word and a stroke style, with no colour of its own.
 
+### The Evals surface (incubating, #2475)
+
+`renderer/src/evals/` is the surface over `evals.*`, listed by `surfacesFor(methods)` as Views is.
+`use-evals.ts` holds the reads. `evals.changed` names an experiment and nothing else, so it is a
+reason to read again: one experiment and its open trials whole, and in the list that one experiment
+alone, folded in by id, so a running experiment moves without the pages being read again. Suites are
+files with no push, so they are read when the surface opens and by **Read again**. Every read and act
+is bound to the connection it was shown under (`src/main/bound-calls.ts`, the mechanism Views' fence
+now shares).
+
+Where one version stands against another is `comparisons[].text`, drawn as it came. The app has no
+arithmetic of its own for it, so the page and the command line cannot disagree. The marks for a
+trial's verdict, a comparison and an experiment's state are `evalVerdict`, `evalComparison` and
+`evalExperimentState` in `semantics.json`; they are not run statuses and are not drawn as chips.
+
+The grid is a `VirtualList` in its `grid` role, so only the rows on screen are drawn. Its
+`activeDescendant` prop names the selected cell where every other list names the selected row, and a
+cell's accessible name is its case, its version and every count in words. With more versions than
+fit, the box around the list scrolls sideways, header and rows together; a column is never narrower
+than `--evals-cell-width`.
+
+A plan names the experiment it would start, and is held while the person looks at it: pressing Start
+again after a lost answer sends the same id, so it cannot start a second one.
+
 ## Writing, and the alerts that come of it
 
 **A control asks whether it may write; it does not find out by failing.** `useWritability()`

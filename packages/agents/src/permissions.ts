@@ -39,9 +39,10 @@
  */
 import { createHash } from "node:crypto";
 import { readlinkSync, realpathSync, statSync } from "node:fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
-import { revisionOf, withPolicyLock } from "./permission-file.js";
+import { revisionOf, withPolicyLock, writeBeside } from "./permission-file.js";
+export { writeBeside };
 import type { JudgedLane } from "./judged-lane.js";
 import {
   gatePermissionRequest,
@@ -1663,9 +1664,8 @@ async function writePolicyFile(
     authorize?: (() => Promise<void>) | undefined;
   },
 ): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = await writeBeside(file, serialize(doc));
   try {
-    await writeFile(tmp, serialize(doc), "utf8");
     await commit.checkOwnership();
     const now = await revisionOf(file);
     if (now !== commit.revision)

@@ -176,9 +176,9 @@ const AUDITED = [
 /**
  * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
  * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
- * focused daemon lists `ui.views.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ * focused daemon lists `ui.views.list`, and Evals (#2475) `evals.suites.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
  */
-const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views"];
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views", "evals"];
 /** What the rail holds against this smoke's daemon. */
 const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
 
@@ -296,6 +296,11 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #607's first-run setup, guided launch, mac updates and templates; #610's workflow
     // drafts) without being written down here, and were recorded late, as they ship.
     "diagnostics",
+    // #2475's Evals surface (incubating `evals`): read suites, experiments and their trials, start an
+    // experiment and cancel one. The daemon lists the methods only with the flag on, and each call
+    // carries the connection binding (epoch, grant, daemon id), so an answer or an act for another
+    // connection is refused; no secret or token crosses it.
+    "evals",
     "firstRun",
     "guidedLaunch",
     "hello",
