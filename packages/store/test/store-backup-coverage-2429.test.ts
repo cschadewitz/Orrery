@@ -17,6 +17,7 @@ import {
   hookSourceId,
   peerRunScopeId,
   sealUiSpec,
+  sha256,
   type FeatureContext,
 } from "@orrery/core";
 import {
@@ -24,6 +25,8 @@ import {
   convertedSourceChanged,
   convertStoreToSqlite,
   EffectOutbox,
+  FileMediaStore,
+  fileStores,
   HOOK_EFFECT_OUTBOX_DIR,
   HOOK_MCP_EFFECT_OUTBOX_DIR,
   HookHttpEffectRecordSchema,
@@ -39,7 +42,9 @@ import {
   STORE_FORMAT_BACKUP_DIR,
   STORE_FORMAT_BACKUP_SLOTS,
   STORE_FORMAT_FILE,
+  sqliteStores,
   SUPPORTED_STORE_FORMATS,
+  type Stores,
   workspaceIdentity,
 } from "@orrery/store";
 import { readArchive, writeArchiveSlot } from "../src/backup-archive.js";
@@ -63,6 +68,8 @@ const SCOPE = peerRunScopeId("run_BACKUP");
 const DELIVERY = `hd_${"0".repeat(26)}`;
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const AT = "2026-12-24T00:00:00.000Z";
+const MEDIA = "med_01JF0000000000000000000000";
+const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe]);
 const posixOnly = it.skipIf(process.platform === "win32");
 
 const dirs: string[] = [];
@@ -123,6 +130,15 @@ async function storeWithEverything(): Promise<string> {
     inputDigest: DIGEST,
     inputBytes: 2,
   });
+  // Media a run's log names (#2536), and a lock on it that a crash left.
+  const contentHash = await new FileMediaStore(dir).put(PICTURE);
+  const media = [{ id: MEDIA, mediaType: "image/png", size: PICTURE.length, contentHash }];
+  await fileStores(dir).events.append({
+    type: "agent.update",
+    runId: "run_PICTURE",
+    payload: { stepRunId: "s1", sessionId: "a1", update: { kind: "tool_call_update", media } },
+  });
+  await mkdir(join(dir, "media", `${contentHash}.lock`));
   await mkdir(join(dir, "work", "bump-yarn.lock"), { recursive: true });
   await writeFile(join(dir, "work", "bump-yarn.lock", "spec.md"), "the spec");
   await mkdir(join(dir, "program", "req_1"), { recursive: true });
@@ -130,7 +146,7 @@ async function storeWithEverything(): Promise<string> {
   return dir;
 }
 
-async function expectEverything(dir: string): Promise<void> {
+async function expectEverything(dir: string, open: (dir: string) => Stores = fileStores): Promise<void> {
   expect(await new JsonlCoordinatorJournal(dir, { features: ON }).read(THREAD)).toHaveLength(1);
   expect((await new JsonlUiViewJournal(dir).state(VIEW)).view).toMatchObject({ id: VIEW, title: "Active work" });
   expect(await new JsonlMailboxJournal(dir).list()).toEqual([SCOPE]);
@@ -140,6 +156,13 @@ async function expectEverything(dir: string): Promise<void> {
   expect(await openHookJournal(dir).read(JOURNAL)).toHaveLength(1);
   expect(await httpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
   expect(await mcpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
+  // The restored log names the picture, and what it names is there.
+  const restored = open(dir);
+  const [event] = await restored.events.read("run_PICTURE");
+  const [named] = (event?.type === "agent.update" && event.payload.update.media) || [];
+  expect(named).toMatchObject({ id: MEDIA, contentHash: sha256(PICTURE) });
+  expect(Buffer.from((await restored.media!.read(named!.contentHash))!)).toEqual(PICTURE);
+  restored.close?.();
   expect(await readFile(join(dir, "work", "bump-yarn.lock", "spec.md"), "utf8")).toBe("the spec");
   expect(await readFile(join(dir, "program", "req_1", "Cargo.lock"), "utf8")).toBe("the pins");
 }
@@ -174,7 +197,7 @@ describe("a store backup and its restore (#2429)", () => {
 
     const outcome = await carryStoreForward(dir, { appVersion: "0.11.0" });
     if (outcome.status !== "carried") throw new Error(outcome.status);
-    expect(await readdir(join(outcome.backup, "runs"))).toEqual(["run_a.jsonl"]);
+    expect(await readdir(join(outcome.backup, "runs"))).toEqual(["run_PICTURE.jsonl", "run_a.jsonl"]);
     // The documented way back: the store moved aside, and the backup copied into its place.
     const aside = `${dir}-aside`;
     await rename(dir, aside);
@@ -189,7 +212,7 @@ describe("a store backup and its restore (#2429)", () => {
     const dir = await storeWithEverything();
     const outcome = await convertStoreToSqlite(dir, { appVersion: "0.11.0", publish: async () => {} });
     if (outcome.status !== "converted") throw new Error(outcome.status);
-    await expectEverything(outcome.convertedDir);
+    await expectEverything(outcome.convertedDir, sqliteStores);
     expect(await convertedSourceChanged(outcome.convertedDir)).toMatchObject({ changed: false });
     await writeFile(join(dir, "program", "req_1", "Cargo.lock"), "other pins");
     expect(await convertedSourceChanged(outcome.convertedDir)).toMatchObject({ changed: true });
@@ -292,6 +315,7 @@ describe("the recovery inventory of a store (#2429)", () => {
       "hook-journal",
       "hook-effects",
       "hook-mcp-effects",
+      "media",
       "work",
     ])
       expect(coverage(without(manifest, area)), area).toEqual({ status: "failed", reasons: ["COMPONENT_MISSING"] });
@@ -302,6 +326,17 @@ describe("the recovery inventory of a store (#2429)", () => {
     const undeclared = without(manifest, "coordinator");
     undeclared.roots[0]!.components = undeclared.roots[0]!.components.filter((c) => c.id !== "coordinator");
     expect(coverage(undeclared)).toEqual({ status: "failed", reasons: ["COMPONENT_UNKNOWN"] });
+  });
+
+  it("judges a version 2 manifest from before a component by what it lists", async () => {
+    const used = await observe(await storeWithEverything());
+    for (const id of ["evals", "media"]) {
+      const earlier = structuredClone(used);
+      const [root] = earlier.roots;
+      root!.components = root!.components.filter((c) => c.id !== id);
+      expect(coverage(earlier), id).toEqual({ status: "failed", reasons: ["ENTRY_UNCLASSIFIED"] });
+      expect(coverage(without(earlier, id)), id).toEqual({ status: "passed", reasons: [] });
+    }
   });
 
   it("passes a store that never used them", async () => {

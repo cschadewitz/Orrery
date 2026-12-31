@@ -9,6 +9,7 @@ export * from "./policy-call.js";
 export * from "./strict-permission.js";
 export * from "./strict-permission-source.js";
 export * from "./session.js";
+export * from "./update-media.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
 export * from "./tool-only.js";

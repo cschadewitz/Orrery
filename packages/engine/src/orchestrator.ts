@@ -188,6 +188,7 @@ import {
   turnLimitStopped,
   type TurnLimitState,
 } from "./turn-limit.js";
+import { runMediaKeeper } from "./run-media.js";
 import type { HookToolGate } from "./hooks/tool-gate.js";
 import type { LiveHumanInput, LiveInputBinding, ExecutionResumeAuthority, ExecutionActivity } from "./live-input.js";
 import { protectExecutionInputs } from "./execution-inputs.js";
@@ -3351,6 +3352,9 @@ export class Orchestrator {
                 return undefined;
               }),
           }
+        : {}),
+      ...(this.stores.media && featureEnabled("remote-files")
+        ? { keepMedia: runMediaKeeper(rc, this.stores.media, this.clock) }
         : {}),
       // The `step.completing` gate (#1941), only when a gate is registered there.
       ...(this.lifecycleGates?.has("step.completing")

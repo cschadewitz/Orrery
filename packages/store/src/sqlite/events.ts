@@ -139,6 +139,10 @@ export class SqliteEventStore extends BaseEventStore {
         clauses.push(`(type <> 'agent.update' OR ${USAGE_NEEDLES.map(() => "instr(body, ?) > 0").join(" OR ")})`);
         params.push(...USAGE_NEEDLES);
       }
+      if (range.recordHolds !== undefined) {
+        clauses.push("instr(body, ?) > 0");
+        params.push(range.recordHolds);
+      }
       let sql = `SELECT body FROM events WHERE ${clauses.join(" AND ")} ORDER BY seq ${backward ? "DESC" : "ASC"}`;
       if (want !== undefined) {
         sql += " LIMIT ?";

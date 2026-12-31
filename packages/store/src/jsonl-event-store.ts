@@ -179,6 +179,7 @@ export class JsonlEventStore extends BaseEventStore {
         !USAGE_NEEDLES.some((n) => line.includes(n))
       )
         return undefined;
+      if (range.recordHolds !== undefined && !line.includes(range.recordHolds)) return undefined;
       const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       return event && matchesRange(event, range) ? event : undefined;
     };
