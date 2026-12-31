@@ -140,7 +140,7 @@ note = "agentKindLabel only a client uses"
 [[source]]
 ts = "packages/protocol/src/config-presentation.ts"
 state = "ported"
-blob = "33ce663f1bb2f4dbc19c10810cc93d6bb2bff47b"
+blob = "302465f529f8c585b3ab7dcc703ae5c0d3a9f5c1"
 rust = ["rust/crates/orrery-protocol/src/config_presentation.rs"]
 note = "without the hints only a client reads"
 
