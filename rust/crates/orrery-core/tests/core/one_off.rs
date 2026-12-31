@@ -614,6 +614,73 @@ mod what_a_check_reports {
         }
 
         #[test]
+        fn is_told_for_an_input_by_kind_and_for_a_decision_matrix() {
+            let matrix = |more: Value| {
+                let source = with(json!({ "kind": "matrix" }), more);
+                json!({ "type": "decision", "options": ["a", "b"], "source": source })
+            };
+            let scores = || matrix(json!({ "artifact": "scores" }));
+            let review = || with(agent(), json!({ "inputs": [{ "kind": "review" }] }));
+            let graph = line(json!({
+                "make": makes(json!({ "name": "summary" })),
+                "review": review(),
+                "scores": scores(),
+                "pick": matrix(json!({})),
+            }));
+            assert_eq!(
+                errors(graph),
+                [
+                    issue(
+                        "graph.nodes.review.inputs[0]",
+                        "needs a file of kind 'review', but the files this graph's steps make are of kind 'generic'",
+                    ),
+                    issue(
+                        "graph.nodes.scores.source.artifact",
+                        "needs a file named 'scores', but the files this graph's steps make are named 'summary'",
+                    ),
+                    issue(
+                        "graph.nodes.pick.source.artifact",
+                        "needs a file named 'decisionMatrix' or of kind 'decision-matrix', but the files this graph's steps make are named 'summary'",
+                    ),
+                ]
+            );
+            let made = |kind: &str, name: &str| makes(json!({ "kind": kind, "name": name }));
+            for steps in [
+                json!({ "a": made("review", "verdict"), "b": review() }),
+                json!({ "a": made("generic", "scores"), "b": scores() }),
+                json!({ "a": made("scores", "x"), "b": scores() }),
+                json!({ "a": made("decision-matrix", "x"), "b": matrix(json!({})) }),
+                json!({ "a": made("generic", "decisionMatrix"), "b": matrix(json!({})) }),
+            ] {
+                assert_eq!(errors(line(steps)), []);
+            }
+        }
+
+        #[test]
+        fn is_told_in_few_words_however_long_and_many_the_names_are() {
+            let long = "é😀".repeat(5_000);
+            let names = std::iter::once(long.clone()).chain((0..11).map(|i| format!("f{i}")));
+            let produces: Vec<_> = names
+                .map(|name| json!({ "kind": "generic", "name": name, "path": "out/x.md" }))
+                .collect();
+            let wanted = std::iter::once(format!("{long}!")).chain((1..49).map(|i| format!("n{i}")));
+            let inputs: Vec<_> = wanted.map(|name| json!({ "name": name })).collect();
+            let found = errors(line(json!({
+                "make": with(agent(), json!({ "produces": produces })),
+                "use": with(agent(), json!({ "inputs": inputs })),
+            })));
+            assert_eq!(found.len(), 49);
+            let short = format!("'{}…'", "é😀".repeat(20));
+            assert_eq!(
+                found[0].message,
+                format!(
+                    "needs a file named {short}, but the files this graph's steps make are named {short}, 'f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6' and 4 more"
+                )
+            );
+            assert!(found.iter().map(|issue| issue.message.len()).sum::<usize>() < 20_000);
+        }
+
+        #[test]
         fn is_not_told_where_the_run_can_find_one_or_can_do_without() {
             let x = || makes(json!({ "name": "x" }));
             let by_kind = json!({

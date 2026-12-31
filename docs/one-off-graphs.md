@@ -110,8 +110,8 @@ The run stopped after the first step with `ARTIFACT_MISSING`. The first step `pr
 `summary`, and the second needs one named `summary.md`. The check had not said so. Two things came of it:
 
 - **The check refuses such a graph.** A file that a step needs, or that a decision reads, has to have the
-  name some step gives it. The message lists the names there are, so the model can correct it before the
-  person sees a card. Which step comes first is not checked. A graph that runs a published workflow is
+  name or kind some step gives it. The message lists the first few there are, so the model can correct it
+  before the person sees a card. Which step comes first is not checked. A graph that runs a published workflow is
   left out, since that workflow's files can be read too.
 - **The format says where a produced file is kept.** Orrery keeps it with the run, in a folder of its own
   beside `path`, for later steps. The graph used `produces` for the very file the person wanted in the

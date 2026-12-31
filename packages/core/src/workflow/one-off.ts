@@ -408,9 +408,22 @@ function walk<T>(graph: WorkflowGraph, path: string, visit: (node: NodeDef, at: 
   });
 }
 
+/** How many names a message lists, and how much of each: a graph may hold long ones, and many issues. */
+const LISTED = 8;
+const LISTED_CHARS = 40;
+
+const shortened = (name: string): string => {
+  const chars = Array.from(name);
+  return `'${chars.length > LISTED_CHARS ? `${chars.slice(0, LISTED_CHARS).join("")}…` : name}'`;
+};
+const listed = (names: ReadonlySet<string>): string => {
+  const left = names.size - LISTED;
+  return [...names].slice(0, LISTED).map(shortened).join(", ") + (left > 0 ? ` and ${left} more` : "");
+};
+
 /**
- * Files a step cannot do without that no step of `graph` makes under that name: such a run stops
- * there with `ARTIFACT_MISSING`, after the person approved it. Whether the step that makes one comes
+ * Files a step cannot do without that no step of `graph` makes, by the name or kind the step asks
+ * for: such a run stops there, after the person approved it. Whether the step that makes one comes
  * first is not said.
  */
 function unmadeFiles(graph: WorkflowGraph): ValidationIssue[] {
@@ -420,9 +433,13 @@ function unmadeFiles(graph: WorkflowGraph): ValidationIssue[] {
     names.add(file.name ?? name);
     kinds.add(file.kind);
   };
-  const wanted = walk(graph, "graph", (node, at, id): { path: string; name: string; orKind?: true }[] => {
+  // As the engine finds them: an input by its name, else its kind; a decision's file by either.
+  const wanted = walk(graph, "graph", (node, at, id): { path: string; name?: string; kind?: string }[] => {
     const needs = (inputs: readonly ArtifactRef[], path: string) =>
-      inputs.flatMap(({ name, required }, i) => (name && required ? [{ path: `${path}.inputs[${i}]`, name }] : []));
+      inputs.flatMap(({ name, kind, required }, i) => {
+        if (!required || !(name || kind)) return [];
+        return [{ path: `${path}.inputs[${i}]`, ...(name ? { name } : { kind: kind! }) }];
+      });
     if (node.type === "agent") {
       for (const file of node.produces) make(file);
       if (node.output) make(node.output, id);
@@ -430,17 +447,30 @@ function unmadeFiles(graph: WorkflowGraph): ValidationIssue[] {
     }
     if (node.type !== "decision") return [];
     const { source } = node as { source: DecisionSource };
-    if (source.kind === "artifact") return [{ path: `${at}.source.artifact`, name: source.artifact, orKind: true }];
-    if (source.kind !== "agent") return [];
-    make(source.produces ?? { kind: "decision" });
-    return needs(source.inputs, `${at}.source`);
+    switch (source.kind) {
+      case "artifact":
+        return [{ path: `${at}.source.artifact`, name: source.artifact, kind: source.artifact }];
+      case "matrix": {
+        const { artifact: name } = source;
+        return [{ path: `${at}.source.artifact`, name, kind: name === "decisionMatrix" ? "decision-matrix" : name }];
+      }
+      case "agent":
+        make(source.produces ?? { kind: "decision" });
+        return needs(source.inputs, `${at}.source`);
+      default:
+        return [];
+    }
   });
-  const made = names.size
-    ? `the files this graph's steps make are named ${[...names].map((name) => `'${name}'`).join(", ")}`
-    : "no step of this graph makes a file";
+  const none = "no step of this graph makes a file";
+  const named = names.size ? `the files this graph's steps make are named ${listed(names)}` : none;
+  const ofKind = kinds.size ? `the files this graph's steps make are of kind ${listed(kinds)}` : none;
   return wanted
-    .filter(({ name, orKind }) => !names.has(name) && !(orKind && kinds.has(name)))
-    .map(({ path, name }) => ({ path, message: `needs a file named '${name}', but ${made}` }));
+    .filter(({ name, kind }) => !(name !== undefined && names.has(name)) && !(kind !== undefined && kinds.has(kind)))
+    .map(({ path, name, kind }) => {
+      if (name === undefined) return { path, message: `needs a file of kind ${shortened(kind!)}, but ${ofKind}` };
+      const or = kind !== undefined && kind !== name ? ` or of kind ${shortened(kind)}` : "";
+      return { path, message: `needs a file named ${shortened(name)}${or}, but ${named}` };
+    });
 }
 
 /** Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`. */

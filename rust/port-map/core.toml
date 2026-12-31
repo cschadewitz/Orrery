@@ -432,7 +432,7 @@ rust = ["rust/crates/orrery-core/src/workflow/load.rs"]
 [[source]]
 ts = "packages/core/src/workflow/one-off.ts"
 state = "ported"
-blob = "2798228406da8eec3a69d47b083cfa13b23ab590"
+blob = "1b4961ef6915eabf5c69addc7ed6715575bba8da"
 rust = ["rust/crates/orrery-core/src/workflow/one_off.rs"]
 
 [[source]]
@@ -648,7 +648,7 @@ rust = ["rust/crates/orrery-core/tests/core/mermaid_export.rs"]
 [[test]]
 ts = "packages/core/test/one-off-2442.test.ts"
 state = "ported"
-blob = "cc5239304a79480d97f72f097a4ed9bc0c559108"
+blob = "73602b508273d65721243ba6e2508ee5f915c6f8"
 rust = ["rust/crates/orrery-core/tests/core/one_off.rs"]
 
 [[test]]

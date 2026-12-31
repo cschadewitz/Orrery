@@ -282,6 +282,24 @@ const FILES = [
     },
   }),
   line({ child: { type: "subworkflow", workflow: "twice" }, use: { ...agent, inputs: [{ name: "x" }] } }),
+  ...[undefined, "generic", "decision-matrix", "scores", ""].map((artifact) =>
+    line({
+      make: {
+        ...agent,
+        produces: [{ kind: "generic", name: "x".repeat(41), path: "x.md" }],
+        inputs: [{ kind: "plan" }],
+      },
+      pick: { type: "decision", options: ["a", "b"], source: { kind: "matrix", artifact } },
+      use: { ...agent, inputs: [{ kind: "generic", name: "\u{1f600}".repeat(41) }, { kind: "generic" }] },
+    }),
+  ),
+  line({
+    make: {
+      ...agent,
+      produces: Array.from({ length: 9 }, (_, i) => ({ kind: `kind-${i}`, name: `name ${i}`, path: "x.md" })),
+      inputs: [{ name: "x" }, { kind: "x" }],
+    },
+  }),
 ];
 
 /** What the check is asked about. */
