@@ -45,6 +45,7 @@ import {
   JUDGED_RULE_CRITERION_MAX,
   PERMISSION_DECISIONS,
   SAVED_JUDGED_RULE_KINDS,
+  isWildcardPermissionRule,
   type EffectivePermissionRule,
 } from "@orrery/protocol";
 
@@ -155,44 +156,17 @@ function workspaceRelative(path: string): boolean {
 }
 
 /**
- * Presentation only: mirrors `isWildcardPermissionRule` in core/src/model/agent.ts.
- * The renderer cannot import core (ADR 0008). Keep this projection aligned with that
- * predicate; the loader remains the authority. Do not reject or rewrite saved rows:
- * ignored allows may already exist, and deny/ask rules must never be labelled ignored.
+ * Presentation only: says which rows `isWildcardPermissionRule` makes the loader ignore, by the
+ * same test, which the protocol passes on from core. Do not reject or rewrite saved rows: ignored allows may already exist, and deny/ask rules must never be labelled ignored.
  */
 export function sidecarRuleWarning(rule: TypedSidecarRule): string | undefined {
   if (rule.decision !== "allow") return undefined;
   const match = rule.match;
   if (match.command !== undefined || match.kind === "execute")
     return "This sidecar allow is ignored by Orrery: a shell command's title and words are what the agent shows, not proof of what runs, so Orrery asks for each command. A command rule can deny or ask instead. Saving keeps the rule but does not make it effective.";
-  let byTitle = false;
-  if (match.titlePattern !== undefined) {
-    try {
-      const pattern = new RegExp(match.titlePattern);
-      byTitle = !(pattern.test("") && pattern.test("\u0000"));
-    } catch {
-      // Core treats an invalid pattern as non-wildcard. Schema validation is separate.
-      byTitle = true;
-    }
-  }
-  const byPath = [match.path, match.pathPrefix].some((path) => path !== undefined && hasSidecarPath(path));
-  const ignored = match.kind === undefined || (!byTitle && !byPath && match.scope !== "workspace");
-  return ignored
+  return isWildcardPermissionRule({ match, decision: "allow" })
     ? "This sidecar allow is ignored by Orrery because it is a wildcard. It must name a tool kind and narrow it by a path, path prefix, workspace scope or title pattern. Saving keeps the rule but does not make it effective."
     : undefined;
-}
-
-/** Whether core's portable path normalization would leave a nonempty path. */
-function hasSidecarPath(path: string): boolean {
-  // Absolute, drive and UNC roots stay nonempty in normalizePermissionPath.
-  if (path.startsWith("/") || path.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(path)) return true;
-  const parts: string[] = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-    else parts.push(part);
-  }
-  return parts.length > 0;
 }
 
 /** The sidecar document. No `default`, at any level — see the file header. */
