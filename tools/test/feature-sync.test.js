@@ -18,20 +18,33 @@ const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.LOG, args.join(" ") + " [token=" + process.env.GH_TOKEN + "]\\n");
+// A paged list: one page, or an array of pages. Every page is read only with --paginate. Items get
+// an id and the pages GitHub's total_count unless the test sets its own. A null page is one that fails.
+const paged = (json, field) => {
+  const all = [JSON.parse(json)].flat();
+  const total = all.reduce((sum, page) => sum + (page ? page[field].length : 0), 0);
+  let id = 0;
+  for (const page of args.includes("--paginate") ? all : all.slice(0, 1)) {
+    if (!page) process.exit(1);
+    const items = page[field].map((item) => ({ id: ++id, ...item }));
+    process.stdout.write(jq(JSON.stringify({ total_count: total, ...page, [field]: items })));
+  }
+};
+const path = args.find((arg) => arg.startsWith("repos/")) || "";
 const jq = (json) => {
   const i = args.indexOf("--jq");
   return i < 0 ? json : execFileSync("jq", ["-r", args[i + 1]], { input: json, encoding: "utf8" });
 };
 if (args[0] === "pr" && args[1] === "list") process.stdout.write(jq(process.env.PRS || "[]") + "\\n");
-else if (args[0] === "api" && args[1].includes("/rules/branches/")) process.stdout.write(jq(process.env.RULES || "[]"));
-else if (args[0] === "api" && args[1].includes("/rulesets/")) {
+else if (args[0] === "api" && path.includes("/rules/branches/")) process.stdout.write(jq(process.env.RULES || "[]"));
+else if (args[0] === "api" && path.includes("/rulesets/")) {
   if (!process.env.RULESET) process.exit(1);
   process.stdout.write(jq(process.env.RULESET));
 }
-else if (args[0] === "api" && args[1].includes("/git/ref/heads/")) process.stdout.write(jq(JSON.stringify({ object: { sha: process.env.FEATURE_REF } })));
-else if (args[0] === "api" && args[1].includes("/actions/runs")) process.stdout.write(jq(process.env.RUNS || '{"workflow_runs":[]}'));
+else if (args[0] === "api" && path.includes("/git/ref/heads/")) process.stdout.write(jq(JSON.stringify({ object: { sha: process.env.FEATURE_REF } })));
+else if (args[0] === "api" && path.includes("/actions/runs")) paged(process.env.RUNS || '{"workflow_runs":[]}', "workflow_runs");
 else if (args[0] === "api")
-  process.stdout.write(jq(process.env.CHECKS_FILE ? fs.readFileSync(process.env.CHECKS_FILE, "utf8") : process.env.CHECKS || '{"check_runs":[]}'));
+  paged(process.env.CHECKS_FILE ? fs.readFileSync(process.env.CHECKS_FILE, "utf8") : process.env.CHECKS || '{"check_runs":[]}', "check_runs");
 else if (args[0] === "issue" && args[1] === "list") process.stdout.write((process.env.ISSUES || "") + "\\n");
 `;
 
@@ -285,6 +298,82 @@ describe("tools/feature-sync.sh", () => {
     expect(attempt({ RULESET: ruleset({ bypass_actors: undefined, current_user_can_bypass: "never" }) })).toContain(
       merge,
     );
+  });
+
+  it("merges a green sync pull request after main moved on, and refreshes it when it is not mergeable", () => {
+    run();
+    const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
+    commit(origin, "later.txt", "main moved again\n");
+    const merge = `pr merge 12 --repo o/r --merge --match-head-commit ${sync}`;
+    const attempt = (env) => {
+      git(origin, "update-ref", "refs/heads/feature-sync/sdk", sync);
+      writeFileSync(log, "");
+      const calls = run({
+        PRS: prs(sync),
+        AUTO_MERGE: "true",
+        ...ruled(),
+        RUNS: ciRun(sync),
+        CHECKS: checks(check(REQUIRED, "success")),
+        ...env,
+      });
+      const refreshed = git(origin, "rev-parse", "refs/heads/feature-sync/sdk") !== sync;
+      return { merged: calls.includes(merge), refreshed };
+    };
+    expect(attempt({})).toEqual({ merged: true, refreshed: false });
+    // Anything short of that is rebuilt on the new main, as before.
+    const refreshes = { merged: false, refreshed: true };
+    expect(attempt({ CHECKS: checks(check(REQUIRED, "failure")) })).toEqual(refreshes);
+    expect(attempt({ RUNS: ciRun(sync, { status: "in_progress" }) })).toEqual(refreshes);
+    expect(attempt({ AUTO_MERGE: "" })).toEqual(refreshes);
+    expect(attempt({ RULES: rules(false) })).toEqual(refreshes);
+    expect(attempt({ PRS: prs(sync, { bot: false }) })).toEqual(refreshes);
+    // Built from a feature head that has moved since.
+    git(origin, "checkout", "-q", "feature/sdk");
+    commit(origin, "more.txt", "feature moved\n");
+    git(origin, "checkout", "-q", "main");
+    expect(attempt({})).toEqual(refreshes);
+  });
+
+  it("reads every page of check runs and CI runs, and never merges on an incomplete list", () => {
+    run();
+    const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
+    const merge = `pr merge 12 --repo o/r --merge --match-head-commit ${sync}`;
+    const first = [check(REQUIRED, "success"), ...Array.from({ length: 99 }, (_, i) => check(`job ${i}`, "success"))];
+    const pages = (...last) => JSON.stringify([{ check_runs: first }, { check_runs: last }]);
+    const merges = (env) => {
+      git(origin, "update-ref", "refs/heads/feature-sync/sdk", sync);
+      writeFileSync(log, "");
+      return run({ PRS: prs(sync), AUTO_MERGE: "true", ...ruled(), RUNS: ciRun(sync), ...env }).includes(merge);
+    };
+    const green = pages(check("rust", "success"));
+    // Once with the sync at current main, once after main moved on.
+    for (const moved of [false, true]) {
+      if (moved) commit(origin, "later.txt", "main moved again\n");
+      expect(merges({ CHECKS: green })).toBe(true);
+      expect(merges({ CHECKS: pages(check("rust", "failure")) })).toBe(false);
+      expect(merges({ CHECKS: pages(check("rust", null)) })).toBe(false);
+      // The second page fails, or GitHub counts more than the pages hold.
+      expect(merges({ CHECKS: JSON.stringify([{ check_runs: first }, null]) })).toBe(false);
+      expect(merges({ CHECKS: JSON.stringify({ total_count: 101, check_runs: first }) })).toBe(false);
+      // A later CI run for this head, still going, is on the second page of runs.
+      const { workflow_runs: runs } = JSON.parse(ciRun(sync));
+      const later = { ...runs[0], run_number: 8, status: "in_progress", conclusion: null };
+      const RUNS = JSON.stringify([{ workflow_runs: runs }, { workflow_runs: [later] }]);
+      expect(merges({ CHECKS: green, RUNS })).toBe(false);
+    }
+  });
+
+  it("does not merge a green head whose second parent never was on main", () => {
+    git(origin, "checkout", "-qb", "aside");
+    commit(origin, "aside.txt", "not on main\n");
+    git(origin, "checkout", "-qB", "feature-sync/sdk", "feature/sdk");
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", "aside");
+    const sync = git(origin, "rev-parse", "HEAD");
+    git(origin, "checkout", "-q", "main");
+    commit(origin, "later.txt", "main moved again\n");
+    const env = { RUNS: ciRun(sync), CHECKS: checks(check(REQUIRED, "success")) };
+    expect(run({ PRS: prs(sync), AUTO_MERGE: "true", ...ruled(), ...env })).not.toContain("pr merge");
+    expect(git(origin, "rev-parse", "refs/heads/feature-sync/sdk")).not.toBe(sync);
   });
 
   it("reads check runs larger than one command-line argument may be", () => {

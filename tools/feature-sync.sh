@@ -22,21 +22,37 @@ mapfile -t branches < <(git for-each-ref --format='%(refname:lstrip=4)' 'refs/re
 REQUIRED_WORKFLOW=.github/workflows/ci.yml
 REQUIRED_CHECK="check (node 24)"
 
+# all_pages PATH FIELD: every item of a paged GitHub list, as one JSON array. Fails when a page
+# cannot be read, or when the distinct items are not as many as GitHub's own count.
+all_pages() {
+  local pages
+  pages=$(gh api --paginate "$1" --jq "{total_count, items: .$2}") || return 1
+  jq -ces '(map(.items[]) | unique_by(.id)) as $all
+    | if length > 0 and all(.[]; .total_count == ($all | length)) then $all else error("incomplete") end' <<<"$pages" 2>/dev/null
+}
+
 # ci_verdict PR SHA: "green", "pending: why" or "failing: why". Green needs positive evidence:
 # the latest ci.yml pull_request run for this pull request at exactly SHA completed, and its own
 # `check (node 24)` job (same check suite, GitHub Actions) succeeded; a missing, queued, skipped
 # or neutral required job is not green, and no other check on SHA may have failed. CI checks out
 # the pull request's merge ref; because the head already contains the feature branch, that ref's
 # tree is the head's.
+# Both lists are read page by page (a head can have over 100 check runs), and a list that cannot be
+# read whole is never green.
 ci_verdict() {
   local run checks
-  run=$(gh api "repos/$REPO/actions/runs?head_sha=$2&event=pull_request&per_page=100" --jq "
-    [.workflow_runs[] | select(.path == \"$REQUIRED_WORKFLOW\" and .head_sha == \"$2\" and ([.pull_requests[]?.number] | index($1)))]
-    | sort_by(.run_number) | last | if . == null then null else {status, conclusion, check_suite_id} end")
-  checks=$(gh api "repos/$REPO/commits/$2/check-runs?per_page=100" --jq '[.check_runs[]]')
+  if ! run=$(all_pages "repos/$REPO/actions/runs?head_sha=$2&event=pull_request&per_page=100" workflow_runs); then
+    echo "pending: the CI runs could not be read in full"; return
+  fi
+  if ! checks=$(all_pages "repos/$REPO/commits/$2/check-runs?per_page=100" check_runs); then
+    echo "pending: the check runs could not be read in full"; return
+  fi
+  run=$(jq -c --argjson pr "$1" --arg sha "$2" --arg path "$REQUIRED_WORKFLOW" '
+    [.[] | select(.path == $path and .head_sha == $sha and ([.pull_requests[]?.number] | index($pr)))]
+    | sort_by(.run_number) | last | if . == null then null else {status, conclusion, check_suite_id} end' <<<"$run")
   # The check runs go in on stdin: as an argument they can pass the kernel's per-argument limit
   # (128 KiB) once check outputs are long ("Argument list too long", 2026-12-15).
-  printf '%s' "${checks:-[]}" | jq -r --argjson run "${run:-null}" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
+  printf '%s' "$checks" | jq -r --argjson run "$run" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
     (map(select(.head_sha == null or .head_sha == $sha))) as $c
     | if $run == null then "pending: no CI run for this head yet"
       elif $run.status != "completed" then "pending: CI is \($run.status)"
@@ -178,13 +194,26 @@ for name in "${branches[@]}"; do
   read -r pr pr_head cross is_bot labels < <(gh pr list --repo "$REPO" --state open --base "$feature" --head "$sync" \
     --json number,headRefOid,isCrossRepository,author,labels \
     --jq "$PR_FIELDS") || true
-  if [ -n "${pr:-}" ] && git cat-file -e "$pr_head^{commit}" 2>/dev/null &&
-    git merge-base --is-ancestor "$head" "$pr_head" && git merge-base --is-ancestor "$main" "$pr_head"; then
-    if ! problem=$(candidate_problem "$pr_head" "$head" "$main" "$cross" "$is_bot"); then
+  # The main commit it merges: the current one, or, once main has moved on, the one it was built
+  # from if it can be merged now. Main moves on most days, and CI ends hours after this run, so
+  # without that a green sync was rebuilt every night and never merged. The next run brings the rest.
+  synced=""
+  if [ -n "${pr:-}" ] && git cat-file -e "$pr_head^{commit}" 2>/dev/null && git merge-base --is-ancestor "$head" "$pr_head"; then
+    if git merge-base --is-ancestor "$main" "$pr_head"; then
+      synced=$main
+    elif [ "${AUTO_MERGE:-}" = "true" ] && older=$(git rev-parse -q --verify "$pr_head^2") &&
+      git merge-base --is-ancestor "$older" "$main" &&
+      candidate_problem "$pr_head" "$head" "$older" "$cross" "$is_bot" >/dev/null &&
+      [ "$(ci_verdict "$pr" "$pr_head")" = "green" ] && ruleset_problem "$feature" >/dev/null 2>&1; then
+      synced=$older
+    fi
+  fi
+  if [ -n "$synced" ]; then
+    if ! problem=$(candidate_problem "$pr_head" "$head" "$synced" "$cross" "$is_bot"); then
       summary "$feature: sync #$pr is not the expected merge ($problem); left open and not merged."
       echo "::warning::$feature: sync #$pr is not the expected merge: $problem"
       if [[ ",$labels," != *",sync-conflict,"* ]]; then
-        gh pr comment "$pr" --repo "$REPO" --body "Feature sync will not merge this pull request: $problem. Its head must be exactly the bot's clean merge of \`$feature\` (\`$head\`) and main (\`$main\`). Check what changed, then close it (the next sync opens a fresh one) or merge it by hand." >/dev/null
+        gh pr comment "$pr" --repo "$REPO" --body "Feature sync will not merge this pull request: $problem. Its head must be exactly the bot's clean merge of \`$feature\` (\`$head\`) and main (\`$synced\`). Check what changed, then close it (the next sync opens a fresh one) or merge it by hand." >/dev/null
         gh pr edit "$pr" --repo "$REPO" --add-label sync-conflict >/dev/null
       fi
       continue

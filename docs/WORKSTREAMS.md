@@ -107,7 +107,8 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   own open sync pull request and conflict issue for it). For each other branch that does not
   already contain `main`, it merges `main` into `feature-sync/<name>`, keeps one pull request
   open into the feature branch, and merges it with a merge commit only when its head is exactly
-  the bot's clean merge of the current feature head and `main` (same repository, opened by the
+  the bot's clean merge of the current feature head and `main`, or the `main` commit it was built
+  from if `main` has moved on since (same repository, opened by the
   bot, parents and tree checked) and the `check (node 24)` job of a `ci.yml` run for that pull
   request at that exact head succeeded. Unrelated green checks, a missing, queued, skipped or
   neutral `check (node 24)`, or any failed check do not count. A current head that is not that
