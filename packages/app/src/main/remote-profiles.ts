@@ -125,17 +125,22 @@ import {
   type CourierPackage,
 } from "@orrery/protocol/server-courier";
 import {
+  ATTEMPT_MAY_STILL_ISSUE_MS,
   CredentialRecords,
   CredentialSetupRefusal,
   DEFAULT_CREDENTIAL_POLICY,
+  credentialLabel,
   credentialRefusal,
   dueForRenewal,
   issueCommand,
   issuedFrom,
+  leftBy,
+  listCommand,
   principalFor,
   revokeCommand,
   installationId,
   serverKey,
+  SignInAttempts,
   StrayCredential,
   tokenCredentialId,
   targetOf,
@@ -143,6 +148,7 @@ import {
   type CredentialEntry,
   type CredentialRecord,
   type CredentialPolicy,
+  type SignInAttempt,
   type IssuedEntry,
   type Issued,
 } from "./remote-credentials.js";
@@ -445,7 +451,10 @@ export class RemoteProfiles {
   private readonly unread = new Set<string>();
   private closed = false;
 
+  private readonly attempts: SignInAttempts;
+
   constructor(private readonly deps: RemoteProfilesDeps) {
+    this.attempts = new SignInAttempts(deps.dir);
     this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher, deps.platform);
     this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
     const store = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
@@ -1030,16 +1039,17 @@ export class RemoteProfiles {
       this.retireCredentials(id, "drop");
       // Through a tunnel sealed with exactly the keys the credentials were issued through.
       const keys = this.hostKeys(profile);
-      const left = await this.revokeRetired(
-        profile,
-        // Through the CLI each credential records; one recorded under today's name on a server
-        // installed before the rename (which has only the old one) falls back to that.
-        withLegacyServerCommand((command) => this.newTunnel(profile, true, keys).runOnce(command)),
-        keys,
-      );
-      const outcome: RevokeOutcome = left === undefined ? "none" : left.length ? "not-reached" : "revoked";
+      // Through the CLI each credential records; one recorded under today's name on a server
+      // installed before the rename (which has only the old one) falls back to that.
+      const run = withLegacyServerCommand((command) => this.newTunnel(profile, true, keys).runOnce(command));
+      // What a sign-in that broke off may have left there joins the list to revoke.
+      const unsettled = this.attempts.of(id).length ? await this.settleAttempts(profile, run, keys) : 0;
+      const left = await this.revokeRetired(profile, run, keys);
+      const outcome: RevokeOutcome =
+        left?.length || unsettled ? "not-reached" : left === undefined ? "none" : "revoked";
       const profiles = this.read();
       this.commit(id, undefined);
+      this.attempts.forget(id);
       this.legacy.remove(id);
       this.forgetPins(id);
       this.forgetServerUpdater(id);
@@ -1913,6 +1923,12 @@ export class RemoteProfiles {
     )
       this.retireCredentials(id, "keep");
 
+    // An earlier sign-in whose answer was lost: revoke what it left on the server.
+    if (this.attempts.of(id).length) {
+      await this.settleAttempts(profile, run, keys);
+      await this.revokeRetired(profile, run, keys);
+    }
+
     // A replacement staged by an earlier connect: switch to it, or take it back.
     let nextUnreadable = false;
     if (this.record(id)?.next) {
@@ -2021,7 +2037,23 @@ export class RemoteProfiles {
     keys: string,
   ): Promise<void> {
     const principal = principalFor(this.deps.hostname ?? osHostname(), this.installation);
-    const result = await run(issueCommand(profile, principal, new Date(this.now() + this.policy.ttlMs)));
+    const expiresAt = new Date(this.now() + this.policy.ttlMs);
+    // On record before the server is asked: until the answer is dealt with, it may hold a
+    // credential nobody has. A lost answer leaves this for the next connect to settle.
+    const attempt: SignInAttempt = {
+      profile: profile.id,
+      principal,
+      label: credentialLabel(profile),
+      expiresAt: expiresAt.toISOString(),
+      startedAt: new Date(this.now()).toISOString(),
+      target: targetOf(profile, keys),
+    };
+    try {
+      this.attempts.start(attempt);
+    } catch {
+      throw credentialRefusal("store-failed", profile);
+    }
+    const result = await run(issueCommand(profile, principal, expiresAt));
     // Where it was issued: through the CLI that actually ran (a server installed before the
     // rename has only the old name), so it is revoked through that one.
     const target = { ...targetOf(profile, keys), ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
@@ -2030,9 +2062,14 @@ export class RemoteProfiles {
       issued = issuedFrom(result, profile, principal);
     } catch (error) {
       if (error instanceof StrayCredential) {
-        await run(revokeCommand(target, error.credentialId)).catch(() => undefined);
+        // Taken back now, or kept on the list still to revoke: never left there unknown.
+        for (const credentialId of error.credentialIds) await this.takeBack(profile, run, { credentialId, target });
+        this.settledAttempt(attempt);
         throw credentialRefusal("cli-failed", profile);
       }
+      // 255 is ssh's own: the connection was lost, and with it the answer.
+      if (result.code === 0) await this.settleAttempts(profile, run, keys, attempt);
+      else if (result.code !== 255) this.settledAttempt(attempt);
       throw error;
     }
     const entry = {
@@ -2055,13 +2092,81 @@ export class RemoteProfiles {
       this.commit(profile.id, { ...record, next: { ...entry, slot } }, [slot]);
     } catch {
       // Not kept: take it back now, or remember to.
-      const revoked = await run(revokeCommand(entry.target, entry.credentialId)).then(
-        (r) => r.code === 0 || alreadyGone(r),
-        () => false,
-      );
-      if (!revoked) this.remember(profile.id, entry);
+      await this.takeBack(profile, run, entry);
+      this.settledAttempt(attempt);
       throw credentialRefusal("store-failed", profile);
     }
+    this.settledAttempt(attempt);
+  }
+
+  /** Revoke a credential that will not be used, or put it on the list still to revoke. */
+  private async takeBack(
+    profile: ConnectionProfile,
+    run: (command: string[]) => Promise<RemoteResult>,
+    entry: CredentialEntry,
+  ): Promise<void> {
+    const revoked = await run(revokeCommand(entry.target, entry.credentialId)).then(
+      (r) => r.code === 0 || alreadyGone(r),
+      () => false,
+    );
+    if (!revoked) this.remember(profile.id, entry);
+  }
+
+  private settledAttempt(attempt: SignInAttempt): void {
+    try {
+      this.attempts.settled(attempt);
+    } catch {
+      // Still on record: the next connect looks for it again, and finds nothing unknown.
+    }
+  }
+
+  /**
+   * Find what sign-ins with no usable answer left on the server, in its own credential list, and
+   * put it on the list still to revoke. Only over the server and host keys each ran through.
+   * Returns how many are still unsettled; never fails the connect. `ended`: only this one, whose
+   * command is known to have ended.
+   */
+  private async settleAttempts(
+    profile: ConnectionProfile,
+    run: (command: string[]) => Promise<RemoteResult>,
+    keys: string,
+    ended?: SignInAttempt,
+  ): Promise<number> {
+    let left = 0;
+    const lists = new Map<string, RemoteResult | undefined>();
+    for (const attempt of ended ? [ended] : this.attempts.of(profile.id)) {
+      const { target } = attempt;
+      if (Date.parse(attempt.expiresAt) <= this.now()) {
+        // Whatever it issued has expired.
+        this.settledAttempt(attempt);
+        continue;
+      }
+      if (target.server !== serverKey(profile) || target.hostKeys !== keys) {
+        left += 1;
+        continue;
+      }
+      const command = listCommand(target);
+      const key = command.join(" ");
+      if (!lists.has(key)) lists.set(key, await run(command).catch(() => undefined));
+      const result = lists.get(key);
+      const found = result && leftBy(attempt, result);
+      // Nothing yet, and the command may still be running there: look again later.
+      const age = this.now() - Date.parse(attempt.startedAt);
+      if (!result || !found || (!found.length && !ended && age < ATTEMPT_MAY_STILL_ISSUE_MS)) {
+        left += 1;
+        continue;
+      }
+      const record = this.record(profile.id);
+      const known = [record?.current?.credentialId, record?.next?.credentialId];
+      const from = { ...target, ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
+      for (const credentialId of found) {
+        if (known.includes(credentialId)) continue;
+        if (ended) await this.takeBack(profile, run, { credentialId, target: from });
+        else this.remember(profile.id, { credentialId, target: from });
+      }
+      this.settledAttempt(attempt);
+    }
+    return left;
   }
 
   /** Move a credential (and the staged one, if it is that) to the list still to revoke. Best effort. */

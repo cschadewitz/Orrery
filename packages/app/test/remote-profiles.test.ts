@@ -77,6 +77,10 @@ class FakeServer {
   /** The daemon cannot be asked: every check comes back `unknown`. */
   silent = false;
   readonly workspaceId = "2c7bf988-cf11-4f6d-9b36-77a4a7bf714f";
+  /** What the SSH user's shell start-up file prints before every command's own output. */
+  shellNoise = "";
+  /** The next commands run on the server, but the connection is lost before their answer arrives. */
+  loseAnswers = 0;
   /** Holds every command until released, to look at what happens meanwhile. */
   gate?: Promise<void> | undefined;
   private next = 0;
@@ -163,6 +167,22 @@ class FakeServer {
         serverLines: [],
       };
     }
+    if (sub === "list")
+      return {
+        code: 0,
+        stdout: JSON.stringify(
+          [...this.credentials].map(([id, c]) => ({
+            id,
+            principal: c.principal,
+            label: c.label,
+            expiresAt: c.expiresAt,
+            ...(c.revoked ? { revokedAt: new Date().toISOString() } : {}),
+          })),
+          null,
+          2,
+        ),
+        serverLines: [],
+      };
     if (sub === "revoke") {
       const old = this.credentials.get(subject!);
       if (!old || old.revoked)
@@ -216,7 +236,12 @@ class FakeTunnel {
     await this.server.gate;
     this.server.timeouts.push({ word: command[0]!, timeoutMs });
     if (input !== undefined) this.server.inputs.push(input);
-    return this.server.run(command);
+    const result = this.server.run(command);
+    if (this.server.loseAnswers > 0) {
+      this.server.loseAnswers -= 1;
+      throw new TunnelRefusal("timeout");
+    }
+    return this.server.shellNoise ? { ...result, stdout: this.server.shellNoise + result.stdout } : result;
   }
   async runOnce(command: readonly string[]): Promise<RemoteResult> {
     // Like the real one: an administrative connection never trusts a key on first use, and
@@ -1619,6 +1644,175 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
     expect(subs(server)).toEqual(["issue", "revoke"]);
     expect(server.live()).toEqual([]);
     expect(profiles.list()[0]!.hasCredential).toBe(false);
+  });
+});
+
+describe("a sign-in that fails leaves no credential on the server", () => {
+  const subs = (server: FakeServer) => server.commands.map((c) => c[2]);
+  const attempts = (dir: string): unknown[] => {
+    const file = join(dir, "sign-in-attempts.json");
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { attempts: unknown[] }).attempts : [];
+  };
+
+  it.each([false, true])(
+    "takes back what was issued when the shell prints text around it (owner: %s)",
+    async (owner) => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", ...(owner ? { owner: true } : {}) });
+      server.shellNoise = "Welcome to lab\n[1] today: {backups}\n";
+      for (let i = 0; i < 3; i++) await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+      expect(server.credentials.size).toBe(3);
+      expect(server.live()).toEqual([]);
+      expect(attempts(dir)).toEqual([]);
+      expect(profiles.list()[0]).toMatchObject({ hasCredential: false });
+      server.shellNoise = "";
+      await (await profiles.open("lab")).release();
+      expect(server.live()).toHaveLength(1);
+    },
+  );
+
+  it("takes it back when the command prints the credential and then fails", async () => {
+    const { profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    const real = server.run.bind(server);
+    vi.spyOn(server, "run").mockImplementation((command) => {
+      const result = real(command);
+      return command[2] === "issue" ? { ...result, code: 1 } : result;
+    });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.live()).toEqual([]);
+  });
+
+  it("finds it in the server's list when the answer holds no token", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    const real = server.run.bind(server);
+    vi.spyOn(server, "run").mockImplementation((command) => {
+      const result = real(command);
+      return command[2] === "issue" ? { ...result, stdout: "" } : result;
+    });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(subs(server)).toEqual(["issue", "list", "revoke"]);
+    expect(server.live()).toEqual([]);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("keeps it on the list to revoke when it cannot be taken back at once, and revokes it later", async () => {
+    const { profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.shellNoise = "Welcome\n";
+    const real = server.run.bind(server);
+    const spy = vi
+      .spyOn(server, "run")
+      .mockImplementation((command) =>
+        command[2] === "revoke" ? { code: 1, stdout: "", serverLines: ["error: disk full"] } : real(command),
+      );
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
+    expect(server.live()).toHaveLength(1);
+    expect(profiles.list()[0]).toMatchObject({ pendingRevocations: 1 });
+    spy.mockRestore();
+    server.shellNoise = "";
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toEqual(["cred00000002"]);
+    expect(profiles.list()[0]).not.toHaveProperty("pendingRevocations");
+  });
+
+  it("revokes what a lost connection left, on the next connect, also after a restart", async () => {
+    const first = store();
+    first.profiles.save({ name: "Lab", destination: "lab", owner: true });
+    first.server.loseAnswers = 1;
+    await expect(first.profiles.open("lab")).rejects.toThrow();
+    expect(first.server.live()).toEqual(["cred00000001"]);
+    expect(attempts(first.dir)).toHaveLength(1);
+    expect(readFileSync(join(first.dir, "sign-in-attempts.json"), "utf8")).not.toContain("orca1.");
+
+    // Another app on the same files.
+    const again = store(undefined, undefined, { dir: first.dir });
+    for (const [id, credential] of first.server.credentials) again.server.credentials.set(id, credential);
+    (again.server as unknown as { next: number }).next = 1;
+    await (await again.profiles.open("lab")).release();
+    expect(subs(again.server)).toEqual(["list", "revoke", "issue"]);
+    expect(again.server.live()).toEqual(["cred00000002"]);
+    expect(attempts(first.dir)).toEqual([]);
+    // Settled: later connects ask nothing more.
+    await (await again.profiles.open("lab")).release();
+    expect(subs(again.server)).toHaveLength(3);
+  });
+
+  it("revokes only what that sign-in asked for, never another credential of the same profile", async () => {
+    let now = Date.now();
+    const { profiles, server } = store(undefined, undefined, { now: () => now });
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.loseAnswers = 1;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    const lost = server.credentials.get("cred00000001")!;
+    // As a second copy of this app's settings would hold: same principal and label, issued at another time.
+    server.credentials.set("other0000001", {
+      ...lost,
+      token: "orca1.other0000001.x",
+      expiresAt: new Date(now).toISOString(),
+    });
+    server.credentials.set("other0000002", { ...lost, token: "orca1.other0000002.x", principal: "someone-else" });
+    now += 1000;
+    await (await profiles.open("lab")).release();
+    expect(server.live().sort()).toEqual(["cred00000002", "other0000001", "other0000002"]);
+  });
+
+  it("looks again later when the lost command may still issue, and stops once it no longer can", async () => {
+    let now = Date.now();
+    const { dir, profiles, server } = store(undefined, undefined, { now: () => now });
+    profiles.save({ name: "Lab", destination: "lab" });
+    const real = server.run.bind(server);
+    const spy = vi.spyOn(server, "run").mockImplementationOnce(() => {
+      throw new TunnelRefusal("timeout");
+    });
+    await expect(profiles.open("lab")).rejects.toThrow();
+    spy.mockRestore();
+    now += 1000;
+    await (await profiles.open("lab")).release();
+    expect(attempts(dir)).toHaveLength(1);
+    // The slow command finished after all.
+    const [, , , principal] = server.commands.find((c) => c[2] === "issue")!;
+    const lost = (attempts(dir) as { expiresAt: string }[])[0]!;
+    real([
+      "orrery",
+      "auth",
+      "issue",
+      principal!,
+      "--expires-at",
+      lost.expiresAt,
+      "--label",
+      "orrery-app-lab",
+      "--json",
+    ]);
+    expect(server.live()).toHaveLength(2);
+    now += 60_000;
+    await (await profiles.open("lab")).release();
+    expect(server.live()).toHaveLength(1);
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("removing the profile revokes what a lost connection left, and says when it could not", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.loseAnswers = 1;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    await expect(profiles.remove("lab")).resolves.toBe("revoked");
+    expect(server.live()).toEqual([]);
+
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.loseAnswers = 2;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    await expect(profiles.remove("lab")).resolves.toBe("not-reached");
+    expect(attempts(dir)).toEqual([]);
+  });
+
+  it("asks for no credential while the attempt cannot be recorded", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    mkdirSync(join(dir, "sign-in-attempts.json"));
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "store-failed" });
+    expect(server.credentials.size).toBe(0);
   });
 });
 

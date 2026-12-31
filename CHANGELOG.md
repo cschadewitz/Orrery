@@ -165,6 +165,11 @@ No change.
 - answering a gate after reopening the app now says that the answer is saved and offers **Resume run**
   (#2598), in Attention and on the step. It used to report the answer as unconfirmed and leave the run waiting.
 - On Linux, quitting the desktop app during a run, or a crash of the app, now also ends the run's agent. Before, the agent could go on working in the workspace on its own (#2656).
+- a failed automatic sign-in to an SSH profile no longer leaves a working credential on
+  the server. Text printed by the server's shell start-up files made every attempt leave one, an
+  owner credential when the profile signs in as the owner, valid for up to 90 days. It is now
+  revoked at once. One left by a connection lost during the sign-in is revoked on the next
+  connect, or when the profile is removed.
 
 #### cli
 
