@@ -20,9 +20,11 @@ let count = 0;
 
 function change(kind, path) {
   if (!String(path).startsWith(root)) return;
-  if (not && `${kind} ${String(path).slice(root.length)}` === not) return;
+  // With `/` on Windows too, or INTERRUPT_NOT would match nothing there.
+  const named = `${kind} ${String(path).slice(root.length).replaceAll("\\", "/")}`;
+  if (named === not) return;
   count++;
-  if (log) append(log, `${kind} ${String(path).slice(root.length)}\n`);
+  if (log) append(log, `${named}\n`);
   if (count !== at) return;
   if (torn && kind.startsWith("writeFile")) create(path, "");
   process.kill(process.pid, "SIGKILL");

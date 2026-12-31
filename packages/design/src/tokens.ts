@@ -6,7 +6,7 @@ export type ColorToken = 'surface-canvas' | 'surface-base' | 'surface-raised' | 
 
 export type SpacingToken = 'space-0-5' | 'space-1' | 'space-1-5' | 'space-2' | 'space-2-5' | 'space-3' | 'space-4' | 'space-5' | 'space-6' | 'space-8' | 'space-12' | 'space-16';
 export type RadiusToken = 'radius-none' | 'radius-xs' | 'radius-sm' | 'radius-md' | 'radius-lg' | 'radius-full';
-export type SizeToken = 'row-comfortable' | 'row-compact' | 'row-log' | 'hit-min' | 'mark-sm' | 'mark-md' | 'mark-port' | 'mark-skeleton' | 'mark-swatch' | 'mark-bar' | 'hatch-period' | 'bar-status' | 'bar-pane' | 'bar-title' | 'bar-object' | 'badge-sm' | 'badge-md' | 'col-time' | 'col-lineno' | 'col-label' | 'col-label-narrow' | 'col-node-kind' | 'col-matrix-axis' | 'col-classification' | 'col-slug' | 'col-request' | 'col-status' | 'col-score' | 'col-risk' | 'col-claim' | 'col-id' | 'control-xs' | 'control-sm' | 'control-sm-5' | 'control-md' | 'control-lg' | 'icon-sm' | 'icon-md' | 'sidebar-width' | 'sidebar-width-collapsed' | 'panel-width' | 'panel-w-policy' | 'node-min-width' | 'node-w' | 'node-h' | 'layer-gap' | 'rank-gap' | 'scan-code' | 'minimap-w' | 'minimap-h' | 'risk-cell-width' | 'risk-cell-height' | 'measure-prose' | 'titlebar-inset-traffic-lights' | 'titlebar-inset-caption-buttons' | 'palette-width' | 'palette-max-height' | 'card-detail-max-height' | 'data-table-max-height' | 'view-col-min' | 'view-timeline-height' | 'view-graph-height' | 'views-list-width' | 'palette-offset-top' | 'editor-min-height' | 'splitter-thickness' | 'pane-step' | 'pane-min-sidebar' | 'pane-max-sidebar' | 'pane-min-side' | 'pane-max-side' | 'pane-min-stack';
+export type SizeToken = 'row-comfortable' | 'row-compact' | 'row-log' | 'hit-min' | 'mark-sm' | 'mark-md' | 'mark-port' | 'mark-skeleton' | 'mark-swatch' | 'mark-bar' | 'hatch-period' | 'bar-status' | 'bar-pane' | 'bar-title' | 'bar-object' | 'badge-sm' | 'badge-md' | 'col-time' | 'col-lineno' | 'col-label' | 'col-label-narrow' | 'col-node-kind' | 'col-matrix-axis' | 'col-classification' | 'col-slug' | 'col-request' | 'col-status' | 'col-score' | 'col-risk' | 'col-claim' | 'col-id' | 'control-xs' | 'control-sm' | 'control-sm-5' | 'control-md' | 'control-lg' | 'icon-sm' | 'icon-md' | 'sidebar-width' | 'sidebar-width-collapsed' | 'panel-width' | 'panel-w-policy' | 'node-min-width' | 'node-w' | 'node-h' | 'layer-gap' | 'rank-gap' | 'scan-code' | 'minimap-w' | 'minimap-h' | 'risk-cell-width' | 'risk-cell-height' | 'measure-prose' | 'titlebar-inset-traffic-lights' | 'titlebar-inset-caption-buttons' | 'palette-width' | 'palette-max-height' | 'card-detail-max-height' | 'data-table-max-height' | 'view-col-min' | 'view-timeline-height' | 'view-graph-height' | 'evals-list-width' | 'evals-cell-width' | 'views-list-width' | 'palette-offset-top' | 'editor-min-height' | 'splitter-thickness' | 'pane-step' | 'pane-min-sidebar' | 'pane-max-sidebar' | 'pane-min-side' | 'pane-max-side' | 'pane-min-stack';
 export type BorderToken = 'stroke-hairline' | 'stroke-icon' | 'stroke-rail' | 'stroke-focus' | 'stroke-edge-active' | 'stroke-double' | 'stroke-dash-untaken' | 'stroke-dash-back' | 'stroke-dash-draft' | 'stroke-dash-soft' | 'stroke-dash-informs';
 export type ShadowToken = 'shadow-none' | 'shadow-popover' | 'shadow-modal' | 'shadow-sticky';
 export type DurationToken = 'duration-instant' | 'duration-fast' | 'duration-medium' | 'duration-pulse';
@@ -283,6 +283,44 @@ export const AGENT_HEALTH_PRESENTATION: Record<AgentHealth, {
   down: { word: 'down', glyph: '✕', fg: 'var(--status-failed)', fgToken: 'status-failed' },
 };
 
+/**
+ * What an eval trial or a grade came to, how a variant compares with the baseline, and where an
+ * experiment is (#2475). None is a run status: they are drawn as a glyph in `fg` and the word in
+ * ink, never as a tinted chip.
+ */
+export type EvalVerdictMark = 'pass' | 'fail' | 'ungraded' | 'needs-person' | 'not-run' | 'unfinished';
+export const EVAL_VERDICT_PRESENTATION: Record<EvalVerdictMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+  pass: { word: 'passed', glyph: '✓', fg: 'var(--status-succeeded)', fgToken: 'status-succeeded' },
+  fail: { word: 'failed', glyph: '✕', fg: 'var(--status-failed)', fgToken: 'status-failed' },
+  ungraded: { word: 'ungraded', glyph: '◌', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  'needs-person': { word: 'needed a person', glyph: '▣', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  'not-run': { word: 'did not run', glyph: '⊘', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  unfinished: { word: 'not finished', glyph: '◷', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+};
+
+export type EvalComparisonMark = 'better' | 'worse' | 'not-clear';
+export const EVAL_COMPARISON_PRESENTATION: Record<EvalComparisonMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+  better: { word: 'better', glyph: '✓', fg: 'var(--status-succeeded)', fgToken: 'status-succeeded' },
+  worse: { word: 'worse', glyph: '✕', fg: 'var(--status-failed)', fgToken: 'status-failed' },
+  'not-clear': { word: 'not clear', glyph: '◌', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+};
+
+export type EvalExperimentMark = 'running' | 'held' | 'completed' | 'cancelled' | 'cost-limit' | 'failed';
+export const EVAL_EXPERIMENT_PRESENTATION: Record<EvalExperimentMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+  running: { word: 'running', glyph: '◐', fg: 'var(--status-running)', fgToken: 'status-running' },
+  held: { word: 'held', glyph: '⏸', fg: 'var(--status-held)', fgToken: 'status-held' },
+  completed: { word: 'completed', glyph: '✓', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  cancelled: { word: 'cancelled', glyph: '⊘', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  'cost-limit': { word: 'stopped at its cost limit', glyph: '⊘', fg: 'var(--ink-secondary)', fgToken: 'ink-secondary' },
+  failed: { word: 'failed', glyph: '✕', fg: 'var(--status-failed)', fgToken: 'status-failed' },
+};
+
 export type HostAgentState = 'unknown' | 'signed-in' | 'signed-out' | 'sign-in-unknown' | 'not-installed' | 'not-usable';
 export const HOST_AGENT_STATES: readonly HostAgentState[] = ['unknown', 'signed-in', 'signed-out', 'sign-in-unknown', 'not-installed', 'not-usable'] as const;
 /**
@@ -360,8 +398,8 @@ export const STATE_VIEW_PRESENTATION: Record<StateViewKind, {
   unavailable: { word: 'not available', glyph: '◌', fg: 'var(--ink-tertiary)', fgToken: 'ink-tertiary' },
 };
 
-export type SurfaceId = 'attention' | 'runs' | 'plan' | 'workflows' | 'agents' | 'config' | 'machines' | 'views';
-export const SURFACE_IDS: readonly SurfaceId[] = ['attention', 'runs', 'plan', 'workflows', 'agents', 'config', 'machines', 'views'] as const;
+export type SurfaceId = 'attention' | 'runs' | 'plan' | 'workflows' | 'agents' | 'config' | 'machines' | 'views' | 'evals';
+export const SURFACE_IDS: readonly SurfaceId[] = ['attention', 'runs', 'plan', 'workflows', 'agents', 'config', 'machines', 'views', 'evals'] as const;
 /**
  * The top-level surfaces, in sidebar order (docs/design/10-information-architecture.md).
  * Word and glyph are not optional: below the sidebar breakpoint the label is hidden and the
@@ -376,10 +414,11 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
   config: { word: 'Settings', glyph: '❋' },
   machines: { word: 'Machines', glyph: '❐' },
   views: { word: 'Views', glyph: '◰' },
+  evals: { word: 'Evals', glyph: '◭' },
 };
 
-export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'peer' | 'message' | 'thread' | 'view';
-export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'peer', 'message', 'thread', 'view'] as const;
+export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'peer' | 'message' | 'thread' | 'view' | 'experiment';
+export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'peer', 'message', 'thread', 'view', 'experiment'] as const;
 /**
  * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own `prefix` (`run_`, `wi_` …, without the underscore), the `word` that names the
@@ -398,6 +437,7 @@ export const OBJECT_KIND_PRESENTATION: Record<ObjectKind, { prefix: string; word
   message: { prefix: 'msg', word: 'message', glyph: '✉' },
   thread: { prefix: 'thr', word: 'thread', glyph: '⇄' },
   view: { prefix: 'view', word: 'view', glyph: '◰' },
+  experiment: { prefix: 'exp', word: 'experiment', glyph: '◭' },
 };
 
 /** Glyphs the chrome renders that are not a state: the crumb separator and the command key. */
