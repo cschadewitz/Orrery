@@ -22,6 +22,7 @@ import {
   fenceHash,
   fencePort,
   FenceDirectorySchema,
+  holdsFirstRunOwnership,
 } from "./first-run-fence.js";
 
 const GUARD = ".orca-update-window.json"; // rename-keep: written by the release being updated from
@@ -248,18 +249,19 @@ function port(root: z.infer<typeof FenceDirectorySchema>, slot: number) {
   );
 }
 /**
- * `root`'s slots, those that are also the first-run port of an enrolled root last (#2698). A
- * writer takes the first free one, so the shared port stays free for the first-run fence it may
- * take next, unless every other slot is busy; then that fence refuses it.
+ * `root`'s slots, those that a first-run fence also needs last (#2698): the first-run port of an
+ * enrolled root with first-run records can be one of them. An ordinary writer takes the first
+ * free one. A replacement may take only the very first, so one launch admits one replacement
+ * however many slots its window released.
  */
-function slotsFor(root: z.infer<typeof FenceDirectorySchema>, roots: readonly FenceDirectory[]) {
-  const firstRun = new Set(roots.map(fencePort));
+function slotsFor(root: FenceDirectory, roots: readonly FenceDirectory[]) {
+  const firstRun = new Set(roots.filter((each) => holdsFirstRunOwnership(each.path)).map(fencePort));
   const slots = Array.from({ length: SLOTS }, (_, slot) => ({ slot, shared: firstRun.has(port(root, slot)) }));
   return [...slots.filter((each) => !each.shared), ...slots.filter((each) => each.shared)];
 }
-/** What a closed window gives up to the replacement it starts: one slot for the writer lease, and any that
- * is a first-run port, so the replacement holds that fence itself, however long its supervisor lives. */
-const replacementSlots = (root: z.infer<typeof FenceDirectorySchema>, roots: readonly FenceDirectory[]) =>
+/** What a closed window gives up to the replacement it starts: the one slot for its writer lease, and any
+ * that its first-run fence needs, so it holds that fence itself, however long its supervisor lives. */
+const replacementSlots = (root: FenceDirectory, roots: readonly FenceDirectory[]) =>
   slotsFor(root, roots)
     .filter((each, index) => index === 0 || each.shared)
     .map((each) => each.slot);
@@ -309,7 +311,8 @@ export async function enterUpdateWriter(
   assertFenceVolume(root);
   const initial = anchor(root);
   let server: Server | undefined;
-  for (const { slot } of slotsFor(initial.anchor.root, initial.state.roots)) {
+  const slots = slotsFor(initial.anchor.root, initial.state.roots);
+  for (const { slot } of launch ? slots.slice(0, 1) : slots) {
     try {
       server = await hold(initial.anchor.root, slot);
       break;
@@ -698,6 +701,8 @@ export class ClosedUpdateWindow {
   private migration = false;
   private acquiring = false;
   private approvedAttempt: string | undefined;
+  /** The slots each root gave up for the replacement, all held again before it is accepted. */
+  private released: number[][] = [];
   private readonly pending = new Set<Promise<unknown>>();
   /** Seal immediately while keeping lifetime slots until all dispatched writes settle. */
   seal(): void {
@@ -741,11 +746,7 @@ export class ClosedUpdateWindow {
         this.migration &&
         !this.failed &&
         !this.acquiring &&
-        this.handles.length ===
-          this.current.roots.reduce(
-            (held, root) => held + SLOTS - replacementSlots(root, this.current.roots).length,
-            0,
-          ) &&
+        this.handles.length === this.current.roots.length * SLOTS - this.released.flat().length &&
         this.handles.every((handle) => handle.listening) &&
         same(state(this.control), this.current) &&
         this.current.roots.every((root) => same(anchor(root.path).anchor.root, root))
@@ -842,9 +843,9 @@ export class ClosedUpdateWindow {
     this.commit({ ...this.current, phase: "migrating", launchHash: fenceHash(token) });
     this.migration = true;
     const captured = this.handles.splice(0);
-    const released = this.current.roots.map((root) => replacementSlots(root, this.current.roots));
+    this.released = this.current.roots.map((root) => replacementSlots(root, this.current.roots));
     for (let i = 0; i < captured.length; i++) {
-      if (released[Math.floor(i / SLOTS)]!.includes(i % SLOTS)) await close(captured[i]!);
+      if (this.released[Math.floor(i / SLOTS)]!.includes(i % SLOTS)) await close(captured[i]!);
       else this.handles.push(captured[i]!);
     }
     return { attempt: this.current.attempt, token };
@@ -856,8 +857,8 @@ export class ClosedUpdateWindow {
     this.acquiring = true;
     const reacquired: Server[] = [];
     try {
-      for (const root of this.current.roots)
-        for (const slot of replacementSlots(root, this.current.roots)) reacquired.push(await hold(root, slot));
+      for (const [i, root] of this.current.roots.entries())
+        for (const slot of this.released[i]!) reacquired.push(await hold(root, slot));
       this.handles.push(...reacquired);
       this.migration = false;
       if (!this.check()) throw unavailable();

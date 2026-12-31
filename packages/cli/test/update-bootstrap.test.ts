@@ -10,7 +10,7 @@ import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@o
 import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
-import { bindQuiescentConfiguration } from "../../app/src/main/first-run/recovery.js";
+import { FirstRunRecovery, bindQuiescentConfiguration } from "../../app/src/main/first-run/recovery.js";
 import { randomUUID } from "node:crypto";
 import {
   fenceBoot,
@@ -398,6 +398,7 @@ it("refuses uncertified plugin startup before module execution", async () => {
 });
 it("an ordinary writer leaves its own first-run port free, whichever slot it is", async () => {
   const f = await fixture(undefined, "first");
+  await retainFirstRun(f.workspace);
   const lease = await enterUpdateWriter(f.workspace);
   try {
     expect(lease?.check()).toBe(true);
@@ -446,7 +447,6 @@ it.each(["first", "later"] as const)(
       app.kill("SIGKILL");
       await killed;
       expect(alive()).toBe(true);
-      const before = await readdir(join(f.workspace, ".orrery-first-run-ownership"), { recursive: true });
       const hash = fenceHash(await readFile(join(f.workspace, "orrery.config.yaml"), "utf8"));
       const bind = () => bindQuiescentConfiguration(f.workspace, hash, hash, () => {});
       // Nobody else gets in while the replacement lives: not the first-run fence, the app's own
@@ -455,14 +455,23 @@ it.each(["first", "later"] as const)(
         code: "EADDRINUSE",
       });
       await expect(bind()).rejects.toThrow();
+      const recovery = new FirstRunRecovery(f.workspace);
+      const { requestId } = recovery.prepare(() => {});
+      const reconcile = () => recovery.reconcile(requestId, () => {});
+      expect(await reconcile()).toMatchObject({ state: "surviving-owned-daemon" });
       await expect(enterUpdateWriter(f.workspace)).rejects.toThrow();
       const next = new ClosedUpdateWindow(f.control);
       owners.push(next);
       expect(await next.capture()).toBe(false);
-      expect(await readdir(join(f.workspace, ".orrery-first-run-ownership"), { recursive: true })).toEqual(before);
+      expect((await readdir(join(f.workspace, ".orrery-first-run-ownership", "000001"))).sort()).toEqual([
+        "claim.json",
+        "recovery-request.json",
+        "writer.json",
+      ]);
       process.kill(Number(pid), "SIGTERM");
       await vi.waitFor(() => expect(alive()).toBe(false), 10_000);
       // The same steps then succeed, so only the living replacement refused them.
+      expect(await reconcile()).toMatchObject({ state: "reconciled" });
       await bind();
       expect(await next.capture()).toBe(true);
     } finally {
@@ -470,6 +479,32 @@ it.each(["first", "later"] as const)(
     }
   },
 );
+it.each([
+  ["no first-run records", false],
+  ["first-run records", true],
+])("admits one replacement for one launch in an overlapping workspace with %s", async (_, records) => {
+  for (const slot of ["first", "later"] as const) {
+    const f = await capturedFixture(async (f) => void (records && (await retainFirstRun(f.workspace))), slot);
+    const launch = await f.owner.beginMigration();
+    expect(f.owner.migrationHeld()).toBe(true);
+    const settled = await Promise.allSettled([1, 2, 3].map(() => enterUpdateWriter(f.workspace, launch)));
+    const leases = settled.flatMap((each) => (each.status === "fulfilled" && each.value ? [each.value] : []));
+    expect(leases).toHaveLength(1);
+    // The slot is given up only where a first-run fence needs it.
+    const fence = acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined);
+    if (records) {
+      const held = await fence;
+      await leases[0]!.close();
+      expect(await f.owner.endMigration()).toBe(false);
+      await new Promise<void>((done) => held.close(() => done()));
+    } else {
+      await expect(fence).rejects.toMatchObject({ code: "EADDRINUSE" });
+      await leases[0]!.close();
+    }
+    expect(await f.owner.endMigration()).toBe(true);
+    expect(f.owner.check()).toBe(true);
+  }
+});
 it("refuses a surviving first-run writer on the same boot", async () => {
   const f = await capturedFixture(async (f) => {
     await retainFirstRun(f.workspace);
