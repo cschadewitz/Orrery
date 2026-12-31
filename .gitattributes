@@ -7,7 +7,7 @@ packages/design/src/tokens.ts  linguist-generated=true
 # same reason as the tokens: committed so the app can render without a build step.
 packages/design/fonts/*.woff2 binary linguist-generated=true
 
-# The selector compares executed source bytes with immutable Git blobs.
+# The docs-only classifier compares its own source bytes with immutable Git blobs.
 # Preserve that exact-byte boundary on Windows checkouts too.
 tools/ci-shadow/*.js text eol=lf
 tools/ci-shadow/*.json text eol=lf

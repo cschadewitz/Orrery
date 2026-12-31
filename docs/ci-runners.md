@@ -3,8 +3,7 @@
 The `runtime` job (`runtime tests (node 24)`) in [`ci.yml`](../.github/workflows/ci.yml) runs on one of Tyler's
 self-hosted runners (label `tyler`) when one is idle and on a GitHub-hosted `ubuntu-24.04` runner
 otherwise. This page covers how that choice is made, how to override it, and what
-the self-hosted runners can and cannot reach. It does not change what CI verifies;
-see [CI shadow selection](ci-shadow-selection.md) for that.
+the self-hosted runners can and cannot reach.
 
 ## How the runner is picked
 
@@ -17,7 +16,26 @@ selects GitHub-hosted runners.
 | Picker result | `runtime` runs on | Vitest workers | pnpm cache |
 | --- | --- | --- | --- |
 | at least one runner is idle | `[self-hosted, linux, x64, tyler]` | 20 | none (see below) |
-| none is, or any failure | `ubuntu-24.04` | 2 | `setup-node` `cache: pnpm` |
+| none is, or any failure | `ubuntu-24.04` | 2, in each of the 4 `test` jobs too | `setup-node` `cache: pnpm` |
+
+### Shards on hosted runners
+
+On the self-hosted runners `runtime` runs the whole suite with 20 workers. A GitHub-hosted runner
+has room for two, so there the picker reports four shards and the suite leaves `runtime`:
+
+- `test (shard N/4)`: four jobs, each running `vitest --shard=N/4` with two workers. Each uploads a
+  blob report with its results and raw coverage.
+- `merged coverage (node 24)`: merges the four reports (`vitest --merge-reports --coverage`), applies
+  the coverage thresholds to the whole suite and writes the coverage summary. It fails if a report is
+  missing, and is skipped if a shard failed, which fails `check (node 24)`.
+
+A shard cannot meet the thresholds alone, so `vitest.config.ts` leaves them out when
+`VITEST_SHARD_REPORT` is set, and only the shard step sets it. The reports hold absolute paths, so the
+shards and the merge must use the same image. Re-running a failed shard replaces its own report only.
+
+Why four: with the durations of one hosted run (1,627 files, 47.8 minutes at two workers), Vitest's
+split by path gives shards of 13.6, 12.3, 10.9 and 11.0 minutes. Six give 9.6 minutes for the longest
+and take two more of the account's concurrent jobs for every run.
 
 ### Reserving a slot
 
@@ -74,22 +92,36 @@ neither did switching coverage off. Those settings do not reach ArrayBuffer memo
 `--logHeapUsage` shows live heap per test file, but it does not show ArrayBuffers.
 Sampling `process.memoryUsage().arrayBuffers` in each test process does.
 
-Only `runtime` moves. `pick runner`, `static checks (node 24)` and `check (node 24)` always run on
-GitHub-hosted runners.
+Only `runtime` moves. Every other job always runs on GitHub-hosted runners.
 
 ## The jobs and the verdict
 
 - `static checks (node 24)`: typecheck, the design tokens, format and lint. They read the sources
   only, so they run beside the build and tests instead of in front of them.
-- `runtime tests (node 24)`: build, retry acceptance, the suite with coverage, the compiled smoke and
-  the launch checks.
-- `check (node 24)`: needs both and passes only if both succeeded. A failure, a skip or a
-  cancellation of either one fails it. The rulesets of release lines and feature branches require
+- `runtime tests (node 24)`: build, retry acceptance, the compiled smoke and the launch checks, and on
+  the self-hosted runners the suite with coverage.
+- `test (shard N/4)` and `merged coverage (node 24)`: the suite on GitHub-hosted runners (above).
+- `check (node 24)`: needs every other job and passes only if all succeeded. A failure, a skip or a
+  cancellation of any one fails it. The two suite jobs must be skipped where the suite was not split,
+  and on a manual run without `full_tests`. The rulesets of release lines and feature branches require
   this name. The job checks nothing out and holds no permissions.
 
-The first two classify the change themselves (`tools/ci-shadow/docs.js`) as a step, so neither waits
-for a job that only does that. When a static check fails the tests still run to the end, which
-costs their runner minutes and reports both results in one round.
+Each job that runs the change classifies it itself (below) as a step, so none waits for a job that only
+does that. When a static check fails the tests still run to the end, which costs their runner minutes and
+reports both results in one round.
+
+## Every code change runs everything
+
+A pull request that changes only the ordinary prose listed in `tools/ci-shadow/ordinary-docs.v1.json`
+gets text and local-link checks (`tools/ci-shadow/check-docs.js`) instead of the build and tests.
+`tools/ci-shadow/docs.js` decides that from the exact base, head and merge commits: every changed path
+must be a modified regular file on the list, everything else in the tree must be unchanged, and the
+classifier and its list must be the same on both sides. Anything it cannot prove counts as code. A new
+reader of a listed file must take it off the list.
+
+Every other change runs the whole suite. Until December 2026 a selector tried to pick the affected test
+files, with an advisory comparison against full runs. It chose the full suite for all 254 plans that
+were looked at, and planning took most of a minute in each run, so it was removed.
 
 ## Lint memory
 
@@ -138,8 +170,8 @@ split further (its tests apart from its sources) before the heap or `SHARD_BYTES
 A self-hosted runner can opt in to one retry per failing test by setting `VITEST_RETRY=1` in its
 environment. It is a selector, not a Vitest setting: `vitest.config.ts` does not read it. Only the
 `Test with coverage` step of `ci.yml`, and only on a `pull_request` event, turns it into
-`--retry=1`; any value but `1` counts as 0. The retry acceptance and selected-files steps, pushes,
-the merge queue, manual runs and every other workflow run without retries, whichever runner
+`--retry=1`; any value but `1` counts as 0. The retry acceptance step, the hosted shards, pushes, the
+merge queue, manual runs and every other workflow run without retries, whichever runner
 they land on.
 
 When the retry was on, the next step (`tools/retry-report.js`) says how many tests failed and then

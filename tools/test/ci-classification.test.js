@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, afterAll, expect, it } from "vitest";
 import { docsOnly, DOCS_PATH, loadDocs } from "../ci-shadow/docs.js";
 import { checkDocumentation } from "../ci-shadow/check-docs.js";
+import { identities, parseChanges, snapshot } from "../ci-shadow/git.js";
 import { createGitFixture } from "./git-fixture.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -129,4 +130,46 @@ it("positive inventory excludes all known consumed prose scopes rather than acce
   expect(paths).toContain("changelog.d/README.md");
   expect(paths).not.toContain("docs/daemon-security.md");
   expect(paths.some((path) => path.startsWith("docs/preparation/") || path.startsWith("templates/"))).toBe(false);
+});
+
+// The Git reader under the classifier.
+it("accepts only present full commit ids inside the candidate's history", () => {
+  reset();
+  write("probe/one.txt", "one\n");
+  const one = save();
+  reset();
+  write("probe/two.txt", "two\n");
+  const two = save();
+  const tree = command("rev-parse", `${base}^{tree}`);
+  expect(identities(repo, base, one, one)).toEqual({ base, head: one, mergeBase: base, candidate: one });
+  expect(() => identities(repo, "f".repeat(40), one, one)).toThrow("commit_unavailable");
+  expect(() => identities(repo, base, one, tree)).toThrow("commit_unavailable");
+  expect(() => identities(repo, base, one, one.slice(0, 12))).toThrow("identity_requires_full_commit_sha");
+  // Siblings: the cheap whole-history proof must not stand in for the strict ancestry check.
+  expect(() => identities(repo, base, one, two)).toThrow(/merge-base --is-ancestor/);
+  expect(snapshot(repo, two).tree).toBe(command("rev-parse", `${two}^{tree}`));
+});
+it("keeps a merge candidate full when it also brings code from a base that moved", () => {
+  reset();
+  write("README.md", "# Corrected prose\n");
+  const head = save();
+  reset();
+  write("packages/engine/src/reader.ts", "/** Main moved independently. */\n");
+  const moved = save();
+  command("merge", "--no-ff", "-qm", "merge candidate", head);
+  const candidate = command("rev-parse", "HEAD");
+  expect(docsOnly({ repo, base: moved, head, candidate })).toBe(false);
+});
+it("parses NUL records and refuses truncated/malformed status and invalid UTF-8", () => {
+  expect(parseChanges(Buffer.from("R100\0old path\0new path\0D\0gone\0"), "pr-head")).toEqual([
+    { origin: "pr-head", status: "R100", path: "new path", oldPath: "old path" },
+    { origin: "pr-head", status: "D", path: "gone", oldPath: "gone" },
+  ]);
+  for (const data of [
+    Buffer.from("M\0file"),
+    Buffer.from("R100\0old\0"),
+    Buffer.from("Q\0file\0"),
+    Buffer.from([255, 0]),
+  ])
+    expect(() => parseChanges(data, "pr-head")).toThrow();
 });

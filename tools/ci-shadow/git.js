@@ -1,11 +1,9 @@
 /** Read immutable Git objects and NUL-delimited changes; never execute candidate code. */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 
-export const hash = (value) => createHash("sha256").update(value).digest("hex");
-export const sorted = (values) => [...new Set(values)].sort();
-export const canonical = (value) => {
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const canonical = (value) => {
   if (Array.isArray(value)) return value.map(canonical);
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -25,19 +23,6 @@ export const git = (repo, args, input) =>
     timeout: 30_000,
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
   });
-
-export function validPath(path) {
-  return (
-    typeof path === "string" &&
-    path.length > 0 &&
-    ![...path].some(
-      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 || character === "\\",
-    ) &&
-    !path.startsWith("/") &&
-    !path.startsWith("-") &&
-    !path.split("/").some((part) => !part || part === "." || part === "..")
-  );
-}
 
 const FULL_SHA = /^[a-f0-9]{40}$/;
 
@@ -60,8 +45,6 @@ export function commits(repo, shas) {
   }
   return shas;
 }
-
-export const commit = (repo, sha) => commits(repo, [sha])[0];
 
 /** Throw unless every one of `ancestors` is `descendant` or lies in its history. */
 function requireAncestors(repo, ancestors, descendant) {
@@ -108,30 +91,7 @@ export const changes = (repo, from, to, origin) =>
     origin,
   );
 
-// A full commit id names immutable content, so its snapshot is read once per process. Anything
-// else (a ref, `HEAD`, a revision expression) can move and is never cached. Nothing here caches
-// HEAD, the work tree or refs: callers that need those re-read them every time.
-const snapshots = new Map();
-const SNAPSHOT_CACHE_LIMIT = 8;
-
 export function snapshot(repo, sha) {
-  if (!FULL_SHA.test(sha)) return readSnapshot(repo, sha);
-  const key = `${resolve(repo)}\0${sha}`;
-  let cached = snapshots.get(key);
-  if (cached) snapshots.delete(key);
-  else {
-    cached = readSnapshot(repo, sha);
-    // Shared between callers, so make a mistaken write fail loudly instead of leaking into a later read.
-    for (const entry of cached.files.values()) Object.freeze(entry);
-    Object.freeze(cached);
-  }
-  // Least recently used out first, so a long run cannot hold every snapshot it ever read.
-  if (snapshots.size >= SNAPSHOT_CACHE_LIMIT) snapshots.delete(snapshots.keys().next().value);
-  snapshots.set(key, cached);
-  return cached;
-}
-
-function readSnapshot(repo, sha) {
   const raw = new TextDecoder("utf-8", { fatal: true }).decode(git(repo, ["ls-tree", "-rz", "--full-tree", sha]));
   if (!raw.endsWith("\0")) throw new Error("truncated_tree");
   const entries = raw
