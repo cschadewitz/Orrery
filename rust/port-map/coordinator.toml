@@ -257,13 +257,13 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/idle.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-injection-1896.test.ts"
 state = "ported"
-blob = "4caa36eb9cc6219cdd5d57197d560de57d4a2bfe"
+blob = "e0ed92a33b961f40f68b1d06ddd8b4ce820fc726"
 rust = ["rust/crates/orrery-coordinator/tests/calls/injection.rs", "rust/crates/orrery-coordinator/tests/daemon/injection.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-injection-fixture.ts"
 state = "ported"
-blob = "5b080a38a1e96ec2d71ae492de1e70abb9d902cb"
+blob = "ed33440d7e664f4ed41491b345f540f6e6a5e512"
 rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs"]
 
 [[test]]

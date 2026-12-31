@@ -82,7 +82,7 @@ fn suite() -> WorkflowDefinition {
 }
 
 /// One configuration generation, built by hand.
-struct Generation {
+pub struct Generation {
     id: &'static str,
     suite: WorkflowDefinition,
     /// The default model of the agent `asks`.
@@ -103,7 +103,7 @@ impl Default for Generation {
 }
 
 impl Generation {
-    fn material(self) -> Rc<GenerationMaterial> {
+    pub fn material(self) -> Rc<GenerationMaterial> {
         let agents = AgentRegistry::default();
         let host = LocalHost::new(LocalSpec::new("local".to_owned()));
         agents.add_host(Rc::new(host)).unwrap();
@@ -147,7 +147,7 @@ impl Generation {
 }
 
 /// What a graph is checked against in `material`: what exists, and nothing else.
-fn context(material: &Rc<GenerationMaterial>) -> OneOffCheckContext<'static> {
+pub fn context(material: &Rc<GenerationMaterial>) -> OneOffCheckContext<'static> {
     let [workflows, templates, agents] = std::array::from_fn(|_| material.clone());
     OneOffCheckContext::new(
         move |id| workflows.workflows.get(id).ok().cloned(),
@@ -250,7 +250,7 @@ impl Default for Given {
     }
 }
 
-fn started(run_id: &str, operation_id: &str) -> OneOffStartAnswer {
+pub fn started(run_id: &str, operation_id: &str) -> OneOffStartAnswer {
     OneOffStartAnswer::Started {
         run_id: run_id.to_owned(),
         operation_id: operation_id.to_owned(),
