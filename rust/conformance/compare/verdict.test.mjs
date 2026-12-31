@@ -1,8 +1,8 @@
-/** What the comparison must not take for the same: `node --test rust/conformance/compare/workspace.test.mjs`. */
+/** What the comparison must not take for the same: `node --test rust/conformance/compare/verdict.test.mjs`. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareRuns } from "./transcript.mjs";
-import { isSame, notedLate } from "./workspace.mjs";
+import { isSame, notedLate } from "./verdict.mjs";
 
 /** A play whose daemon could not note `lost` decisions any more, as its own log says. */
 const play = (lost, code = "RUN_STATE") => {

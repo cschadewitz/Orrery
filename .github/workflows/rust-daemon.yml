@@ -329,7 +329,7 @@ jobs:
       - name: Every suite that starts a daemon is in the ledger
         run: node rust/conformance/run.mjs check
       - name: The comparison knows what is not the same
-        run: node --test rust/conformance/compare/workspace.test.mjs
+        run: node --test rust/conformance/compare/verdict.test.mjs
       - name: Generated types
         if: ${{ !cancelled() }}
         run: |

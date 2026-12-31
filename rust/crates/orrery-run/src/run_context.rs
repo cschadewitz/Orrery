@@ -490,15 +490,20 @@ impl RunContext {
         detached.push(write);
     }
 
-    /// The write of `emit_detached`. As with every other one, nothing follows once this process is stopping.
+    /// The write of `emit_detached`. As with every other one, nothing follows once this process is stopping, not
+    /// even that it was refused.
     async fn record(&self, event: EventDraft) -> Result<()> {
-        self.assert_driving()?;
-        let written = self.fenced_write(Self::assert_recording, async || self.write(event).await);
-        let written = Box::pin(written).await;
+        let written = match self.assert_driving() {
+            Ok(()) => {
+                let write = async || self.write(event).await.map(drop);
+                Box::pin(self.fenced_write(Self::assert_recording, write)).await
+            }
+            refused => refused,
+        };
         if self.halted.get() {
             return std::future::pending().await;
         }
-        written.map(drop)
+        written
     }
 
     /// Wait until every record begun with `emit_detached` is written or has failed.

@@ -24,7 +24,8 @@ import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
-import { contents, demoStore, isSame, notedLate, notesLost } from "./compare/workspace.mjs";
+import { isSame, notedLate } from "./compare/verdict.mjs";
+import { contents, demoStore, notesLost } from "./compare/workspace.mjs";
 
 const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
 const names = readdirSync(SCENARIOS)

@@ -17,6 +17,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inCopy, logsOf } from "./stores.mjs";
+import { notedLate } from "./verdict.mjs";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
@@ -279,20 +280,6 @@ export function notesLost({ files, transcript }) {
   const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
   return logs.length + notedLate({ transcript });
 }
-
-/** How many of them are decisions, by the daemon's own log. */
-export function notedLate({ transcript }) {
-  const late = ({ line, fields }) =>
-    line?.endsWith("WARN  permission audit append failed") && fields?.error?.code === "RUN_STATE";
-  return transcript.flatMap(({ value }) => value?.stderr ?? []).filter(late).length;
-}
-
-/**
- * Whether what `played` left is as it should be, which had `differences` from the first daemon. A decision noted too
- * late is a fault of the `rust` daemon even where the other one lost the same: the two are equal then.
- */
-export const isSame = (played, differences, rust) =>
-  differences.length === 0 && played.troubles.length === 0 && !(rust && notedLate(played) > 0);
 
 /**
  * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon

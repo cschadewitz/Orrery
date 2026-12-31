@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, Work, spawn};
-use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType, RunState, StepWaiting};
+use orrery_model::{AgentPermission, OrreryEvent, OrreryEventInput, OrreryEventType, RunState, StepWaiting};
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_run::run_context::RunContext;
 use orrery_store::{
@@ -299,6 +299,37 @@ fn lets_nothing_follow_a_write_that_had_just_been_made() {
         settle().await;
         assert_eq!(f.types().await.last(), Some(&"step.waiting"));
         assert!(!ended.get());
+    });
+}
+
+/// A session reports a decision while the process stops, or just before. Its record is not made then, and nobody is
+/// told: the log ends as after a kill.
+#[test]
+fn makes_no_record_of_a_decision_once_the_process_is_stopping() {
+    local(async {
+        let f = Working::new().await;
+        let failed = Rc::new(Cell::new(0));
+        let decide = || {
+            let step = f.rc.state.borrow().step_order.last().unwrap().clone();
+            let (event, failed) = (
+                AgentPermission::new(step, "sess_1".into(), "Read a.md".into(), "allow".into()),
+                failed.clone(),
+            );
+            f.rc.emit_detached(event, move |_| failed.set(failed.get() + 1));
+        };
+        let (held, holds) = Promise::with_resolver();
+        let (released, release) = Promise::with_resolver();
+        f.leases.queue.replace(Some((holds, released)));
+        let before = f.types().await;
+        decide();
+        held.await;
+        f.engine.orchestrator.halt();
+        decide();
+        release.resolve(());
+        settle().await;
+        assert_eq!(f.types().await, before);
+        assert_eq!(failed.get(), 0);
+        f.free().await.unwrap();
     });
 }
 
