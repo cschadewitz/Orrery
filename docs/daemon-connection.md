@@ -250,6 +250,12 @@ switches: the staged credential waits for the next connect, and the one in use s
 If the daemon refuses a credential that was just issued, or answers from another
 workspace than before, the CLI issued it for another workspace than the daemon's on
 that port, so the app revokes it again and asks for the profile's workspace config.
+A sign-in that fails after the CLI issued a credential takes it back too. If the CLI's answer
+has other text around it (a shell start-up file that prints), the app revokes the credential
+whose token is in the answer. If the answer is lost with the connection, the attempt stays in
+`<userData>/remote-daemons/sign-in-attempts.json` (what was asked for, no secrets), and the next
+connect, or removing the profile, finds the credential in `auth list --json` by its exact
+principal, label and expiry, and revokes it.
 Concurrent connects of one profile share a single setup, so the server issues one
 credential. Tokens are never printed, logged or written anywhere but the keychain.
 

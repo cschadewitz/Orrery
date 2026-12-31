@@ -22,6 +22,8 @@ import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  issuedCredentialIds,
+  listedJson,
   classifySshFailure,
   ConnectionProfileSchema,
   CredentialSlots,
@@ -1669,5 +1671,22 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     });
     await expect(spoof.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
     expect(links).toEqual([]);
+  });
+});
+
+describe("reading the server CLI's answers through a noisy shell", () => {
+  const list = JSON.stringify([{ id: "AAAAAAAAAAAA" }], null, 2);
+  it("finds the ids of the credentials an answer holds the token of", () => {
+    const answer = JSON.stringify({ token: "orca1.AAAA-AAA_AAA.secret", credential: { id: "AAAA-AAA_AAA" } });
+    expect(issuedCredentialIds(`Welcome\n${answer}\nbye ${answer}`)).toEqual(["AAAA-AAA_AAA"]);
+    expect(issuedCredentialIds("Welcome\norca1.short.secret orca1.AAAAAAAAAAAA")).toEqual([]);
+  });
+  it("reads a list after other lines, and never takes other text for an empty one", () => {
+    expect(listedJson(list)).toEqual([{ id: "AAAAAAAAAAAA" }]);
+    expect(listedJson(`Welcome\n[1] backups\n${list}\n`)).toEqual([{ id: "AAAAAAAAAAAA" }]);
+    expect(listedJson("[]\n")).toEqual([]);
+    expect(listedJson("Welcome\n[]\n")).toBeUndefined();
+    expect(listedJson(`${list}\n[]\n`)).toBeUndefined();
+    expect(listedJson('{"id":1}')).toBeUndefined();
   });
 });
