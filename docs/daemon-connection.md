@@ -252,8 +252,9 @@ workspace than before, the CLI issued it for another workspace than the daemon's
 that port, so the app revokes it again and asks for the profile's workspace config.
 A sign-in that fails after the CLI issued a credential takes it back too. Each attempt asks for
 a label of its own and is written to `<userData>/remote-daemons/sign-in-attempts.json` (what was
-asked for, no secrets) before the CLI runs. When the answer cannot be used, for example because a
-shell start-up file prints text around it, the app looks in `auth list --json`, on the same server
+asked for, no secrets) before the CLI runs. The app accepts an answer only with exactly that
+principal, label and expiry, for a credential the profile does not have yet. When the answer cannot
+be used, for example because a shell start-up file prints text around it, the app looks in `auth list --json`, on the same server
 behind the same host keys and for the same workspace config, for the credential with exactly that
 principal, label and expiry, and revokes it. It never revokes by an id that is only in the
 answer. When the answer is lost with the connection, the next connect, or removing the profile,

@@ -264,14 +264,15 @@ const IssuedSchema = z.object({
   credential: z.object({
     id: z.string().regex(CREDENTIAL_ID),
     principal: z.string(),
-    expiresAt: z.string().datetime({ offset: true }).optional(),
+    label: z.string(),
+    expiresAt: z.string().datetime({ offset: true }),
   }),
 });
 
 export interface Issued {
   token: string;
   credentialId: string;
-  expiresAt: string | undefined;
+  expiresAt: string;
 }
 
 /**
@@ -279,8 +280,15 @@ export interface Issued {
  * code and the server's error lines; neither is ever shown or logged, since a confused shell
  * could print anything. A refusal does not say that nothing was issued, and an id in an answer
  * that cannot be used is no proof of whose it is: the caller asks the server's own list.
+ * Accepted only as the answer to this very attempt: its principal, its label, its expiry, and
+ * none of the credentials the profile already has (`known`).
  */
-export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, principal: string): Issued {
+export function issuedFrom(
+  result: RemoteResult,
+  profile: ConnectionProfile,
+  attempt: SignInAttempt,
+  known: readonly (string | undefined)[],
+): Issued {
   if (result.code !== 0) throw credentialRefusal(classifyFailure(result), profile);
   let parsed: z.infer<typeof IssuedSchema>;
   try {
@@ -289,9 +297,14 @@ export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, pri
     throw credentialRefusal("cli-failed", profile);
   }
   const issued = { token: parsed.token, credentialId: parsed.credential.id, expiresAt: parsed.credential.expiresAt };
-  // Not the credential that was asked for (another principal, or a token that is not this
-  // credential's): never stored.
-  if (parsed.credential.principal !== principal || tokenCredentialId(parsed.token) !== issued.credentialId)
+  // Not the credential that was asked for, or a token that is not this credential's: never
+  // stored, and never revoked by the id it names.
+  if (
+    !askedFor(attempt, parsed.credential) ||
+    parsed.credential.label !== attempt.label ||
+    tokenCredentialId(parsed.token) !== issued.credentialId ||
+    known.includes(issued.credentialId)
+  )
     throw credentialRefusal("cli-failed", profile);
   return issued;
 }
@@ -299,14 +312,6 @@ export function issuedFrom(result: RemoteResult, profile: ConnectionProfile, pri
 /** The credential id a daemon token carries (`orca1.<id>.<secret>`). */
 export function tokenCredentialId(token: string): string | undefined {
   return /^orca1\.([A-Za-z0-9_-]{12})\.[A-Za-z0-9_-]+$/.exec(token)?.[1];
-}
-
-/**
- * The shell found no command to run, or may not run it, so nothing was issued. By the exit code
- * only, and not when a token was printed all the same. Any other failure may come after issuing.
- */
-export function neverRan(result: RemoteResult): boolean {
-  return (result.code === 127 || result.code === 9009 || result.code === 126) && !result.stdout.includes("orca1.");
 }
 
 export function classifyFailure(result: RemoteResult): CredentialSetupCode {
@@ -478,6 +483,8 @@ const AttemptSchema = z
     /** The expiry asked for. */
     expiresAt: z.string().datetime({ offset: true }),
     startedAt: z.string().datetime({ offset: true }),
+    /** The command is known to have ended: what the server's list does not have, it did not issue. */
+    ended: z.literal(true).optional(),
     target: TargetSchema,
   })
   .strict();
@@ -543,6 +550,10 @@ export class SignInAttempts {
     this.write([...this.read(), AttemptSchema.parse(attempt)]);
   }
 
+  ended(attempt: SignInAttempt): void {
+    this.write(this.read().map((a) => (a.label === attempt.label ? { ...a, ended: true as const } : a)));
+  }
+
   settled(attempt: SignInAttempt): void {
     const left = this.read().filter((a) => a.label !== attempt.label);
     this.write(left);
@@ -563,6 +574,15 @@ const ListedSchema = z.object({
   revokedAt: z.string().optional(),
 });
 
+/** Its principal and expiry are the ones this attempt asked for. */
+function askedFor(attempt: SignInAttempt, c: { principal: string; expiresAt?: string | undefined }): boolean {
+  return (
+    c.principal === attempt.principal &&
+    c.expiresAt !== undefined &&
+    Date.parse(c.expiresAt) === Date.parse(attempt.expiresAt)
+  );
+}
+
 /**
  * The live credentials an attempt left on the server, from the server's own list: exactly its
  * principal, label and expiry. `undefined` when that cannot be told: the list could not be read,
@@ -572,13 +592,7 @@ export function leftBy(attempt: SignInAttempt, result: RemoteResult): string[] |
   const parsed = result.code === 0 ? z.array(ListedSchema).safeParse(listedJson(result.stdout)) : undefined;
   if (!parsed?.success) return undefined;
   const labelled = parsed.data.filter((c) => !c.revokedAt && c.label === attempt.label);
-  const asked = labelled.every(
-    (c) =>
-      c.principal === attempt.principal &&
-      c.expiresAt !== undefined &&
-      Date.parse(c.expiresAt) === Date.parse(attempt.expiresAt),
-  );
-  return asked ? labelled.map((c) => c.id) : undefined;
+  return labelled.every((c) => askedFor(attempt, c)) ? labelled.map((c) => c.id) : undefined;
 }
 
 /** Due for renewal under the policy, at `now`. A credential with no expiry never is. */

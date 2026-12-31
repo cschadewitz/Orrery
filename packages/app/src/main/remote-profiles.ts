@@ -141,7 +141,7 @@ import {
   installationId,
   serverKey,
   SignInAttempts,
-  neverRan,
+  classifyFailure,
   tokenCredentialId,
   targetOf,
   newSlotId,
@@ -2059,27 +2059,38 @@ export class RemoteProfiles {
     } catch {
       throw credentialRefusal("store-failed", profile);
     }
-    // Too many the server's list has not settled: no more until it can be read.
-    if (full) throw credentialRefusal("cli-failed", profile);
+    // Too many the server's list has not settled: no more until it can be read. Say why it cannot.
+    if (full) {
+      const list = await run(listCommand(attempt.target));
+      throw credentialRefusal(list.code === 0 ? "cli-failed" : classifyFailure(list), profile);
+    }
     const result = await run(issueCommand(profile, principal, expiresAt, attempt.label));
     // Where it was issued: through the CLI that actually ran (a server installed before the
     // rename has only the old name), so it is revoked through that one.
     const target = { ...targetOf(profile, keys), ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
     let issued: Issued;
     try {
-      issued = issuedFrom(result, profile, principal);
+      const record = this.record(profile.id);
+      issued = issuedFrom(result, profile, attempt, [record?.current?.credentialId, record?.next?.credentialId]);
     } catch (error) {
-      if (neverRan(result)) this.settledAttempt(attempt);
       // 255 is ssh's own: the connection was lost, and with it the answer. Any other answer
-      // means the command ended, whatever it did: the server's list says what it issued.
-      else if (result.code !== 255) await this.settleAttempts(profile, run, keys, attempt);
+      // means the command ended, and no exit code tells what it did before: also a "command not
+      // found" may be a wrapper's, after issuing. The server's list says what it issued.
+      if (result.code !== 255) {
+        try {
+          this.attempts.ended(attempt);
+        } catch {
+          // Then it counts as one that may still be running.
+        }
+        await this.settleAttempts(profile, run, keys, attempt);
+      }
       throw error;
     }
     const entry = {
       credentialId: issued.credentialId,
       target,
       principal,
-      ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
+      expiresAt: issued.expiresAt,
       issuedAt: new Date(this.now()).toISOString(),
     };
     const revision = this.revision(profile.id);
@@ -2176,7 +2187,7 @@ export class RemoteProfiles {
       const found = result && leftBy(attempt, result);
       // Nothing yet, and the command may still be running there: look again later.
       const age = this.now() - Date.parse(attempt.startedAt);
-      if (!result || !found || (!found.length && !ended && age < ATTEMPT_MAY_STILL_ISSUE_MS)) {
+      if (!result || !found || (!found.length && !ended && !attempt.ended && age < ATTEMPT_MAY_STILL_ISSUE_MS)) {
         left += 1;
         continue;
       }
