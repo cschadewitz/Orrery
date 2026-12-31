@@ -131,9 +131,6 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
   The TypeScript logs an unhandled rejection.
 - When Codex exits while a prompt waits for the account to be read again, that prompt fails and the next one starts
   a new Codex. The TypeScript starts it at once, for the prompt that has failed, and nobody follows that turn.
-- A run stops when whoever began it may no longer have it run. A decision that Orrery made for an agent just before,
-  and whose record is still being written then, stays in the run's log. The TypeScript can refuse that write. The
-  log then never says that the agent was allowed to read a file, for one: only the daemon's own log has a line.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - The patterns of an eval suite are matched in a process of the daemon itself with a hidden argument, not in
   a worker thread. It is ended after the same time, and one that needs too much memory gives no grade.

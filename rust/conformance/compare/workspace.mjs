@@ -17,7 +17,6 @@ import {
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inCopy, logsOf } from "./stores.mjs";
-import { notedLate } from "./verdict.mjs";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
@@ -265,11 +264,9 @@ function backToTheTurn(before, event) {
 /**
  * How many notes a daemon lost in this play because its disk stood still for long enough: neither daemon waits for
  * these. A run that is cancelled with its agent's question open notes that the step went back to the agent's turn,
- * and one that lost it ends without. A run that stops where it stands, such as one whose starter may no longer have
- * it run, writes nothing from then on. A decision made just before may come too late: the daemon's own log says so.
- * For that last one the Rust daemon does wait (rust/DIFFERENCES.md).
+ * and one that lost it ends without.
  */
-export function notesLost({ files, transcript }) {
+export function notesLost({ files }) {
   const lost = (events) => {
     if (events.findLast((event) => event?.type)?.type !== "run.cancelled") return false;
     const asked = events.findLastIndex(({ type, payload }) => type === "step.waiting" && payload.on === "human-input");
@@ -277,8 +274,7 @@ export function notesLost({ files, transcript }) {
       type === "human.answered" || (type === "step.waiting" && payload.on === "agent-turn");
     return events.slice(0, Math.max(asked, 0)).some(asksLive) && !events.slice(asked).some(later);
   };
-  const logs = files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? []));
-  return logs.length + notedLate({ transcript });
+  return files.filter(({ step, value }) => /\bruns\/[^/]+\.jsonl$/.test(step) && lost(value.lines ?? [])).length;
 }
 
 /**

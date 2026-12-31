@@ -282,24 +282,21 @@ async function compared(name) {
   };
   let { differences, reordered } = judged();
   // All that one of them numbers after a note that it lost is another number, so that one plays again. A daemon that
-  // always loses it still differs then. The Rust daemon writes every decision whose record was begun before the run
-  // stops, so one that it notes too late is a fault, and no reason to play again. The TypeScript one loses it in up to
-  // half of its plays on a slow disk.
-  const lateInRust = () => (other === "node" ? 0 : notedLate(right));
+  // always loses it still differs then.
   const differ = (one, two) => compareRuns(one, two, store.before, []).differences.length > 0;
   /** Which daemon plays again, and why. */
   const another = (tries) => {
     const [ours, theirs] = [right, left].map(notesLost);
     if (ours !== theirs) return [ours < theirs, "it alone lost a note of a run that stopped, on a slow disk"];
     // Which of the two heard its agent as usual is not known, so they take turns.
-    if (scenario.asides && tries < 4 && onlyAsides(left, right, differ))
+    if (scenario.asides && onlyAsides(left, right, differ))
       return [
         tries % 2 === 0,
         "its agent said something about its session at another moment, and nothing else differs",
       ];
     return undefined;
   };
-  for (let tries = 0; differences.length > 0 && lateInRust() === 0 && tries < 6; tries++) {
+  for (let tries = 0; differences.length > 0 && tries < 4; tries++) {
     const [ofFirst, why] = another(tries) ?? [];
     if (!why) break;
     console.log(`once more ${name}, by ${ofFirst ? "the first daemon" : "the second"}: ${why}`);
@@ -314,12 +311,13 @@ async function compared(name) {
     keep(name, "left", left);
     keep(name, "right", right);
   }
-  const same = isSame(right, differences, other !== "node");
+  const same = isSame(left, right, differences);
   if (!same) keepReceipt(name, { why: "they are not the same", left, right, differences });
   console.log(
     `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );
-  if (lateInRust() > 0) console.log(`  decisions that Rust noted too late: ${lateInRust()}`);
+  const late = [left, right].map(notedLate);
+  if (late.some((many) => many > 0)) console.log(`  decisions noted too late: ${late.join(" and ")}`);
   // What neither daemon came to is the same with both, and says little.
   const ranOut = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
   const never = new Set(ranOut(right));

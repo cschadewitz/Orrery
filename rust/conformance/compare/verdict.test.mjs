@@ -24,11 +24,7 @@ test("a decision that both daemons lost is no difference, and still not the same
   const [left, right] = [play(1), play(1)];
   assert.deepEqual(differences(left, right), []);
   assert.equal(notedLate(right), 1);
-  assert.equal(isSame(right, [], true), false);
-});
-
-test("today's daemon beside itself may lose it twice", () => {
-  assert.equal(isSame(play(1), [], false), true);
+  assert.equal(isSame(left, right, []), false);
 });
 
 test("a decision that one of them lost is a difference", () => {
@@ -40,10 +36,10 @@ test("a decision that one of them lost is a difference", () => {
 });
 
 test("without a lost decision, only a difference or a trouble tells them apart", () => {
-  const right = play(0);
-  assert.equal(isSame(right, differences(play(0), right), true), true);
-  assert.equal(isSame(right, [{ path: "x" }], true), false);
-  assert.equal(isSame({ ...right, troubles: ["it panicked"] }, [], true), false);
+  const [left, right] = [play(0), play(0)];
+  assert.equal(isSame(left, right, differences(left, right)), true);
+  assert.equal(isSame(left, right, [{ path: "x" }]), false);
+  assert.equal(isSame(left, { ...right, troubles: ["it panicked"] }, []), false);
 });
 
 /**

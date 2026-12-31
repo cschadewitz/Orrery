@@ -127,7 +127,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "8aa70809726ba25f4e29a459739699cc39f52f55"
+blob = "c95298faba068d0788179d53c430598c4e63fd76"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -823,7 +823,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/step_caps.rs"]
 [[test]]
 ts = "packages/engine/test/stopped-writes-2597.test.ts"
 state = "ported"
-blob = "82c98532cf2597d88a4ff325583ce2da6203585b"
+blob = "0b533276f6855769acae1c09105637fe2bd78714"
 rust = ["rust/crates/orrery-engine/tests/engine/stopped_writes_2597.rs"]
 
 [[test]]
