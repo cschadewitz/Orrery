@@ -104,8 +104,8 @@ No change.
 
 #### deps
 
-- the WebSocket library `ws` moves from 8.23.2 to 8.23.4, which includes an upstream
-  security fix (#2710).
+- the WebSocket library `ws` moves from 8.23.2 to 8.23.4, which includes upstream
+  security fixes (#2710).
 
 #### protocol
 
