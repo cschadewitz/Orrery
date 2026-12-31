@@ -19,7 +19,7 @@ it("runs the upgrade launch check after the build, only when it was decided to",
   expect(check["timeout-minutes"]).toBeLessThanOrEqual(5);
   expect(index(ci, "Upgrade launch check")).toBeGreaterThan(ci.findIndex((step) => step.run === "pnpm run build"));
   const decide = ci.find((step) => step.id === "launch");
-  expect(decide.if).toBe("needs.changes.outputs.code != 'false'");
+  expect(decide.if).toBe("steps.classify.outputs.code != 'false'");
   // Main pushes always run it; pull requests run it for what ships and for the fixture.
   expect(decide.run).toContain('if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then');
   for (const path of [

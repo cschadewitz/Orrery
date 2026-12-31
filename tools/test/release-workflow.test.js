@@ -10,7 +10,8 @@ const workflow = (name) => parse(readFileSync(new URL(`../../.github/workflows/$
 // The release's checks: hosted identity and authorization (`check`), then the test work (`verify`).
 const publishJobs = workflow("release-publish.yml").jobs;
 const release = [...publishJobs.check.steps, ...publishJobs.verify.steps];
-const ci = workflow("ci.yml").jobs.check.steps;
+const ciJobs = workflow("ci.yml").jobs;
+const ci = ciJobs.check.steps;
 const RETRY = "Retry admission acceptance (CLI and ACP)";
 const position = (steps, run) => steps.findIndex((step) => step.run === run);
 const named = (steps, name) => steps.find((step) => step.name === name);
@@ -34,8 +35,9 @@ it("runs every static check ci.yml's full path runs", () => {
   for (const run of ["pnpm run typecheck", "pnpm run design:check", "pnpm run format:check", "pnpm run lint"])
     expect(position(release, run), run).toBeGreaterThan(-1);
   // ci.yml's lint settings, single-threaded whatever the runner asks for.
+  const statics = ciJobs.static.steps;
   expect(release[position(release, "pnpm run lint")].env).toEqual({
-    ...ci[position(ci, "pnpm run lint")].env,
+    ...statics[position(statics, "pnpm run lint")].env,
     ESLINT_CONCURRENCY: "off",
   });
 });

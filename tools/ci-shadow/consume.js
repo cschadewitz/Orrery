@@ -243,7 +243,16 @@ export async function consume({ repo, out, event, trusted, apiRead = api, artifa
         artifactState = "unknown_or_stale";
       }
     } else if (named.length > 1) artifactState = "ambiguous";
-    lanes[node] = { evidence, job: matchingJobs.length === 1 ? matchingJobs[0] : null, artifactState };
+    // Typecheck, tokens, format and lint run in their own job beside `check`; the lane needs both.
+    const statics = jobs.filter(
+      (job) =>
+        job.name === `static checks (node ${node})` && job.run_id === run.id && job.run_attempt === run.run_attempt,
+    );
+    const job =
+      matchingJobs.length === 1 && statics.length === 1
+        ? { ...matchingJobs[0], steps: [...(matchingJobs[0].steps ?? []), ...(statics[0].steps ?? [])] }
+        : null;
+    lanes[node] = { evidence, job, artifactState };
   }
   // The source attempt and live PR identities must still match after reading artifacts.
   const after = await apiRead(`/actions/runs/${runId}`);

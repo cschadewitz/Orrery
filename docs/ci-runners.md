@@ -72,7 +72,20 @@ neither did switching coverage off. Those settings do not reach ArrayBuffer memo
 `--logHeapUsage` shows live heap per test file, but it does not show ArrayBuffers.
 Sampling `process.memoryUsage().arrayBuffers` in each test process does.
 
-Only `check` moves. `changes` and `pick runner` always run on GitHub-hosted runners.
+Only `check` moves. `pick runner` and `static checks (node 24)` always run on GitHub-hosted runners.
+
+## Static checks beside the tests
+
+Typecheck, the design tokens, format and lint read the sources only, so `static checks (node 24)` runs
+them next to `check` instead of `check` running them before its build and tests. The rulesets of
+release lines and feature branches require the one name `check (node 24)`, so its last step,
+`Require the static checks`, reads the static job's result from the Actions API (`actions: read`) and fails
+unless that job succeeded. The static job is normally done long before; if it is still queued or
+running, the step waits for it, for up to an hour. It is a step and not a `needs`, because `needs` would hold the
+tests back again.
+
+Both jobs classify the change themselves (`tools/ci-shadow/docs.js`) as a step, so neither waits for
+a job that only does that.
 
 ## Lint memory
 
@@ -107,9 +120,8 @@ Measured on single-threaded ESLint with a 4096 MB heap (December 2026):
 
 `ESLINT_CONCURRENCY` now sets how many shards run at once, each single-threaded. `tools/lint.js`
 budgets `SHARD_BYTES` (4 GiB) per shard plus a 1 GiB reserve, so the runners' 16 GiB limit
-fits 3 and 12 GiB fits 2. GitHub-hosted runners leave it unset and the release check sets it
-to `off`: both lint one shard at a time, under the 6144 MB heap `ci.yml` and
-`release-publish.yml` set.
+fits 3 and 12 GiB fits 2. `ci.yml`'s static job sets it to 2 on its 16 GB GitHub-hosted runner. The
+release check sets it to `off` and lints one shard at a time. Both use a 6144 MB heap.
 
 If lint memory grows, find the largest shard first: `tools/lint.js` prints each shard's time.
 Rerun that shard by hand after one `pnpm run lint` has written its tsconfig:
@@ -207,7 +219,7 @@ with it, not here. What this repository's workflows can rely on: each runner tak
 one job and is reset before the next; jobs run as a non-root user with no host mounts
 and no Docker socket; their only route out is a proxy that refuses private and
 loopback destinations; and the only credential a job holds is its `GITHUB_TOKEN`
-(`ci.yml` keeps `permissions: contents: read` and `persist-credentials: false`). PR code
+(`ci.yml` keeps `persist-credentials: false` and read-only permissions: `contents`, and in `check` also `actions`). PR code
 (install, build and test steps) runs on these machines, so treat them as running
 untrusted-by-default code.
 

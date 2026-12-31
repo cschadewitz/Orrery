@@ -123,30 +123,73 @@ jobs:
           fi
           echo "idle self-hosted runners: ${idle}"
 
-  changes:
-    name: classify changes
+  # Typecheck, tokens, format and lint read the sources only, so they run beside the build and tests
+  # instead of in front of them. `check` waits for this job in its last step, so a green
+  # `check (node 24)` still means that these passed too.
+  static:
+    name: static checks (node 24)
     runs-on: ubuntu-24.04
-    outputs:
-      code: ${{ steps.classify.outputs.code }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The classification compares the exact base, head and candidate commits.
           fetch-depth: 0
           persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.21.0"
-      - name: Classify
+          node-version: 24
+          cache: pnpm
+
+      # Audited ordinary prose skips the runtime work; anything unproven counts as code.
+      - name: Classify changes
         id: classify
         env:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
           SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node tools/ci-shadow/docs.js
 
+      # No step here launches Electron, so its ~100 MB binary is not fetched.
+      - if: steps.classify.outputs.code != 'false'
+        run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      - name: Typecheck
+        if: steps.classify.outputs.code != 'false'
+        run: pnpm run typecheck
+
+      # tokens.css and tokens.ts are committed so nothing needs a build to read a token;
+      # this fails when someone edited tokens.json and forgot to regenerate them.
+      - name: Design tokens are current
+        if: steps.classify.outputs.code != 'false'
+        run: pnpm run design:check
+
+      - name: Format
+        if: steps.classify.outputs.code != 'false'
+        run: pnpm run format:check
+
+      - name: Lint
+        if: steps.classify.outputs.code != 'false'
+        # tools/lint.js lints one package per ESLint process, each with a TypeScript program for
+        # that package only (docs/ci-runners.md, "Lint memory"). The largest peaks at about
+        # 3.9 GiB RSS; this heap is per process. Two at once fit the runner's 16 GB.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          ESLINT_CONCURRENCY: "2"
+        run: pnpm run lint
+
   check:
     name: check (node ${{ matrix.node }})
-    needs: [changes, runner]
+    needs: runner
     if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      # To read the result of `static` in the last step.
+      actions: read
     runs-on: ${{ fromJSON(needs.runner.outputs.labels) }}
     env:
       # Worker cap from the picked runner (see the `runner` job); unset elsewhere means 2
@@ -193,6 +236,14 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: ${{ needs.runner.outputs.pnpm_cache }}
 
+      # Audited ordinary prose skips the runtime work; anything unproven counts as code.
+      - name: Classify changes
+        id: classify
+        env:
+          SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
+          SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tools/ci-shadow/docs.js
+
       # Capture identities before candidate test code runs. Reports remain untrusted data
       # for the read-only default-branch workflow_run consumer, never admission outputs.
       - name: Initialize advisory evidence
@@ -237,9 +288,9 @@ jobs:
           console.log(`Vitest worker limit: ${workers} (available parallelism: ${availableParallelism()})`);
           NODE
 
-      # CI typechecks and lints the Electron app but never launches it, so skip the
-      # ~100 MB binary that electron's postinstall would otherwise fetch.
-      - if: needs.changes.outputs.code != 'false'
+      # Most of this job never launches Electron, so skip the ~100 MB binary that its postinstall
+      # would otherwise fetch. The upgrade launch check below fetches it when it runs.
+      - if: steps.classify.outputs.code != 'false'
         run: pnpm install --frozen-lockfile
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
@@ -248,7 +299,7 @@ jobs:
       # file is fine. The directory name is the sha1 of the root project's empty name.
       - name: Restore Vitest file-order cache
         # Self-hosted runners only: the same labels `runs-on` used.
-        if: needs.changes.outputs.code != 'false' && contains(fromJSON(needs.runner.outputs.labels), 'tyler')
+        if: steps.classify.outputs.code != 'false' && contains(fromJSON(needs.runner.outputs.labels), 'tyler')
         continue-on-error: true
         run: |
           src=/var/cache/vitest-order/results.json
@@ -258,10 +309,11 @@ jobs:
             cp "$src" "$dir/results.json"
           fi
 
-      # Exact-candidate affected-package proposals reduce PR tests. Main and unknowns stay full.
+      # Exact-candidate affected-package proposals reduce PR tests. Main and unknowns stay full,
+      # so no other event asks: without a plan the full suite below runs.
       - name: Plan test execution
         id: selection
-        if: needs.changes.outputs.code != 'false'
+        if: steps.classify.outputs.code != 'false' && github.event_name == 'pull_request'
         env:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
           SHADOW_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -270,32 +322,8 @@ jobs:
           rm -f "$RUNNER_TEMP/ci-selection-plan.json" "$RUNNER_TEMP/ci-selection-plan.json.tmp"
           node tools/ci-shadow/execute.js plan
 
-      - name: Typecheck
-        if: needs.changes.outputs.code != 'false'
-        run: pnpm run typecheck
-
-      # tokens.css and tokens.ts are committed so nothing needs a build to read a token;
-      # this fails when someone edited tokens.json and forgot to regenerate them.
-      - name: Design tokens are current
-        if: needs.changes.outputs.code != 'false'
-        run: pnpm run design:check
-
-      - name: Format
-        if: needs.changes.outputs.code != 'false'
-        run: pnpm run format:check
-
-      - name: Lint
-        if: needs.changes.outputs.code != 'false'
-        # tools/lint.js lints one package per ESLint process, each with a TypeScript program for
-        # that package only (docs/ci-runners.md, "Lint memory"). The largest peaks at about
-        # 3.3 GiB RSS; this heap is per process. ESLINT_CONCURRENCY (unset on GitHub-hosted
-        # runners: one at a time) sets how many run at once.
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
-        run: pnpm run lint
-
       - name: Check ordinary documentation
-        if: needs.changes.outputs.code == 'false'
+        if: steps.classify.outputs.code == 'false'
         env:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
           SHADOW_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -303,13 +331,13 @@ jobs:
 
       # Production MCP acceptance launches the emitted daemon and MCP entry points.
       - name: Build
-        if: needs.changes.outputs.code != 'false'
+        if: steps.classify.outputs.code != 'false'
         run: pnpm run build
 
       # These two opt-in cases are skipped by the ordinary suite. Run them against the
       # merged runtime on Node 24 and reject a green result with skips.
       - name: Retry admission acceptance (CLI and ACP)
-        if: needs.changes.outputs.code != 'false'
+        if: steps.classify.outputs.code != 'false'
         timeout-minutes: 3
         env:
           ORRERY_RETRY_INTEGRATION: "1"
@@ -349,7 +377,7 @@ jobs:
       # ratchets. Selected PRs do not produce or claim global coverage; the queue (once
       # enforced) and main catch regressions.
       - name: Test selected files
-        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode == 'targeted' && env.TESTS_DEFERRED != 'true'
+        if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode == 'targeted' && env.TESTS_DEFERRED != 'true'
         run: node tools/ci-shadow/execute.js run
         env:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
@@ -358,7 +386,7 @@ jobs:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
       - name: Test with coverage
-        if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
+        if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
         id: full-suite
         # A runner opts in to one retry per failing test with VITEST_RETRY=1 in its environment
         # (docs/ci-runners.md, "Retry pilot"). Only this step on a pull request honors it, and only
@@ -405,7 +433,7 @@ jobs:
       # vitest resolves @orrery/* to packages/*/src via aliases, so it never exercises the
       # emitted dist graph. This catches broken exports maps and missing project references.
       - name: Smoke test the compiled build
-        if: needs.changes.outputs.code != 'false'
+        if: steps.classify.outputs.code != 'false'
         run: node packages/cli/dist/main.js demo
 
       # The upgrade launch check (#863): this commit's built daemon and app, opened on a store
@@ -415,7 +443,7 @@ jobs:
       # Pull requests run it when they touch what ships or the fixture; main always does.
       - name: Decide whether to run the upgrade launch check
         id: launch
-        if: needs.changes.outputs.code != 'false'
+        if: steps.classify.outputs.code != 'false'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -502,6 +530,38 @@ jobs:
             playwright-report/
           retention-days: 7
           if-no-files-found: ignore
+
+      # `check (node 24)` is the name the rulesets of release lines and feature branches require, so it
+      # speaks for `static` as well. That job is normally done long before this step. It is read
+      # through the API rather than with `needs`, which would hold this job back until it finished.
+      # `filter=latest` keeps a passed `static` valid when only this job is re-run.
+      - name: Require the static checks
+        timeout-minutes: 60
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest&per_page=100
+        run: |
+          failures=0
+          while :; do
+            # The token goes to curl on stdin, not in its arguments.
+            if state=$(printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+              curl -fsS --max-time 30 --config - -H "Accept: application/vnd.github+json" "$JOBS_URL" |
+              jq -er '[.jobs[] | select(.name == "static checks (node 24)")]
+                | if length == 1 then "\(.[0].status) \(.[0].conclusion // "none")" else error("not one static job") end'); then
+              failures=0
+              case "$state" in
+                "completed success") echo "static checks passed"; exit 0 ;;
+                completed*) echo "::error::static checks (node 24): ${state#completed }. See that job."; exit 1 ;;
+              esac
+            else
+              failures=$((failures + 1))
+              if [ "$failures" -ge 10 ]; then
+                echo "::error::could not read the result of static checks (node 24)"; exit 1
+              fi
+            fi
+            sleep "${POLL_SECONDS:-15}"
+          done
+        shell: bash
 
       # Retain actual full/selected suite evidence; job steps authenticate execution mode.
       # Always retain sanitized failure/missing-result evidence. Failure here cannot

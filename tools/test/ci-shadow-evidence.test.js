@@ -54,6 +54,7 @@ const evidence = (node = 24) => ({
   },
   retry: { success: true, files: RETRY_FILES.map(file) },
 });
+const STATIC_STEPS = ["Typecheck", "Design tokens are current", "Format", "Lint"];
 const job = () => ({
   conclusion: "success",
   steps: [
@@ -530,7 +531,7 @@ it("rejects prior runner workflow bytes even with exact source identities", asyn
   expect(() => readJSON(join(output, "comparison.json"))).toThrow();
 });
 
-it.each(["complete", "stale_after_read", "malformed_artifact"])(
+it.each(["complete", "stale_after_read", "malformed_artifact", "missing_static_job"])(
   "complete consumer pipeline preserves %s evidence",
   async (mode) => {
     const { dir, base, trusted, merge } = pipelineHistory();
@@ -550,11 +551,16 @@ it.each(["complete", "stale_after_read", "malformed_artifact"])(
         return mode === "stale_after_read" && reads === 2 ? { ...r, run_attempt: 2 } : r;
       }
       if (path === "/pulls/1") return p;
-      if (path.endsWith("/jobs"))
-        return {
-          total_count: 1,
-          jobs: [24].map((node) => ({ ...job(), name: `check (node ${node})`, run_id: 123, run_attempt: 1 })),
-        };
+      if (path.endsWith("/jobs")) {
+        // As ci.yml runs them: the static steps are in a job of their own.
+        const isStatic = (step) => STATIC_STEPS.includes(step.name);
+        const steps = job().steps;
+        const own = { conclusion: "success", run_id: 123, run_attempt: 1 };
+        const jobs = [{ ...own, name: "check (node 24)", steps: steps.filter((step) => !isStatic(step)) }];
+        if (mode !== "missing_static_job")
+          jobs.push({ ...own, name: "static checks (node 24)", steps: steps.filter(isStatic) });
+        return { total_count: jobs.length, jobs };
+      }
       if (path.endsWith("/artifacts"))
         return {
           total_count: 1,
@@ -589,7 +595,7 @@ it.each(["complete", "stale_after_read", "malformed_artifact"])(
       expect(comparison.identities.candidate).toBe(merge);
       expect(comparison.lanes.map((lane) => lane.status)).toEqual(mode === "complete" ? ["compared"] : ["unknown"]);
       expect(comparison.artifacts).toEqual([
-        { node: 24, state: mode === "complete" ? "validated" : "unknown_or_stale" },
+        { node: 24, state: mode === "malformed_artifact" ? "unknown_or_stale" : "validated" },
       ]);
       expect(readJSON(join(output, "plan.json"))).toEqual(full);
       expect(readJSON(join(output, "comparison.json"))).toEqual(comparison);
@@ -680,14 +686,14 @@ it("keeps existing full checks and limits while isolating workflow_run from cand
     'ORRERY_RETRY_INTEGRATION: "1"',
     "pnpm install --frozen-lockfile",
     "node packages/cli/dist/main.js demo",
-    "needs.changes.outputs.code != 'false'",
+    "steps.classify.outputs.code != 'false'",
   ])
     expect(ci).toContain(invariant);
   expect(ci.match(/--reporter=default --reporter=json/g)).toHaveLength(2);
   expect(ci).toContain('pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json');
   const coverageStep = ci.split("- name: Test with coverage\n")[1].split("\n      - name: ")[0];
   expect(coverageStep).toContain(
-    "if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'",
+    "if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'",
   );
   expect(coverageStep).not.toContain("continue-on-error");
   expect(coverageStep).toContain('ORRERY_MCP_REQUIRE_PRODUCTION: "1"');
