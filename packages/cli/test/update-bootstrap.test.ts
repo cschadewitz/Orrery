@@ -305,14 +305,14 @@ it("starts the real authenticated same-boot closed first-run child without adopt
   let output = "",
     errors = "";
   child.stderr.on("data", (chunk) => (errors += String(chunk)));
+  const ended = (code: number | null, signal: string | null) =>
+    `(exit ${code}, signal ${signal}): ${errors.replaceAll(permit.token, "[launch token]")}`;
   const receiptReady = new Promise<void>((done, reject) => {
     child.stdout.on("data", (chunk) => {
       output += String(chunk);
       if (output.includes("closed update validation: ")) done();
     });
-    child.once("close", () =>
-      reject(new Error(`Closed receipt unavailable: ${errors.replaceAll(permit.token, "[launch token]")}`)),
-    );
+    child.once("close", (code, signal) => reject(new Error(`Closed receipt unavailable ${ended(code, signal)}`)));
   });
   receiptReady.catch(() => {}); // Awaited below; an early exit is reported by the wait for the address.
   const url = await new Promise<string>((done, reject) => {
@@ -322,8 +322,8 @@ it("starts the real authenticated same-boot closed first-run child without adopt
       const match = /listening on (http:\/\/127\.0\.0\.1:[0-9]+)/.exec(bytes);
       if (match) done(match[1]!);
     });
-    child.once("close", () =>
-      reject(new Error(`Closed child refused before listening: ${errors.replaceAll(permit.token, "[launch token]")}`)),
+    child.once("close", (code, signal) =>
+      reject(new Error(`Closed child refused before listening ${ended(code, signal)}`)),
     );
   });
   const client = new DaemonClient(url, fetch, {
@@ -350,9 +350,9 @@ it("starts the real authenticated same-boot closed first-run child without adopt
   expect(await readFile(join(retained.attempt, "writer.json"))).toEqual(retained.bytes);
   expect(await readdir(retained.attempt)).toEqual(["claim.json", "writer.json"]);
   expect(await f.owner.endMigration()).toBe(false);
-  const ended = new Promise<void>((done) => child.once("close", () => done()));
+  const closed = new Promise<void>((done) => child.once("close", () => done()));
   child.kill("SIGTERM");
-  await ended;
+  await closed;
   expect(child.exitCode).toBe(0);
   expect(await f.owner.endMigration()).toBe(true);
   expect(f.owner.snapshot.phase).toBe("validating");

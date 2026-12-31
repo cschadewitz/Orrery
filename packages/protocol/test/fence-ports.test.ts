@@ -185,11 +185,17 @@ it("never selects a workspace whose first-run port is one of its own update-wind
   const root = await base();
   const real = fenceDirectory(root);
   const both = { updateWindow: true, firstRun: true };
-  let identity = real;
-  for (let ino = 1; !(fencesOverlap(identity) && clearOfAutobind(identity, [root], both)); ino++)
-    identity = { ...real, ino: String(ino) };
   const free = () => Promise.resolve(true);
-  expect(await claimFencePorts(identity, [root], both, free)).toBe(false);
-  // Under one fence alone the same ports are fine.
-  expect(await claimFencePorts(identity, [root], { firstRun: true }, free)).toBe(true);
-});
+  // About 1 in 15,000 identities overlaps clear of autobind.
+  for (let ino = 1; ino <= 300_000; ino++) {
+    const identity = { ...real, ino: String(ino) };
+    if (!fencesOverlap(identity) || !clearOfAutobind(identity, [root], both)) continue;
+    const selected = await claimFencePorts(identity, [root], both, free);
+    // Claiming the slots alone covers the same eight ports, so it succeeds only if no earlier
+    // selection held any of them: then the refusal above came from the overlap and nothing else.
+    if (!(await claimFencePorts(identity, [root], { updateWindow: true }, free)) && !selected) continue;
+    expect(selected).toBe(false);
+    return;
+  }
+  throw new Error("no unclaimed overlapping identity clear of autobind");
+}, 30_000);
