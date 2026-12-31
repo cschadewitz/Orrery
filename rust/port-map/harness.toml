@@ -50,7 +50,7 @@ rust = ["rust/crates/orrery-testkit/src/bare_remote.rs"]
 [[source]]
 ts = "packages/testing/src/child-bundle.ts"
 state = "not-needed"
-blob = "2b2e4a552f4fe7b76598384095d1ec4d34048060"
+blob = "030417164e5cdb60ebc1c4dea264207775593b85"
 note = "Bundles TypeScript programs for the TypeScript suites, which run.mjs runs with the Rust daemon as they are."
 
 [[source]]
@@ -1616,12 +1616,6 @@ ts = "packages/testing/test/bare-remote.test.ts"
 state = "ported"
 blob = "ebadda41d63fbe6a943f95692ab62cac02c46b6e"
 rust = ["rust/crates/orrery-testkit/tests/bare_remote.rs"]
-
-[[test]]
-ts = "packages/testing/test/child-bundle.test.ts"
-state = "not-needed"
-blob = "8d8686cad2967b16ce826e6df795406f301ccc93"
-note = "Tests how TypeScript test programs are bundled; the Rust daemon starts none."
 
 [[test]]
 ts = "packages/testing/test/coordinator-injection-1896.test.ts"

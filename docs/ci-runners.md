@@ -25,7 +25,9 @@ A bare idle count lets a burst of runs all see the same free slots, so `pick run
 it POSTs `{"repo": ..., "reserve": "<run id>-<attempt>"}` with a GitHub OIDC token (`permissions: id-token: write`,
 audience `runner-hub`). The hub checks the token, then answers 1 if it reserved a slot (the job goes to the self-hosted
 runners) or 0 if the job would wait there longer than `HUB_RESERVE_MAX_WAIT_SECONDS` (it runs GitHub-hosted, which would
-have been no slower). The reservation is released when the `runtime` job reaches the queue. A request without a valid
+have been no slower). The hub releases the reservation when the job it was made for reaches the queue. Until #2708 that job was
+`check (node 24)`; whether the hub knows it by that name is not confirmed. If it does, a reservation for `runtime` lasts
+until it expires. A request without a valid
 token still gets the idle count, from any address, as before. See the hub's `docs/SCHEDULING.md`.
 
 The token goes only to an `https://` health URL, and curl is held to https even across a redirect: any other URL is not
