@@ -16,4 +16,5 @@ export * from "./pinned-program.js";
 export * from "./slots.js";
 export * from "./outcome.js";
 export * from "./http.js";
+export * from "./mcp.js";
 export { STDERR_HEAD_BYTES } from "./capture.js";
