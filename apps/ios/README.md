@@ -228,7 +228,8 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
 - `OrreryCompanionUITests`: each screen at the default text size and at the largest
   accessibility size, with `performAccessibilityAudit()` and a screenshot attachment each;
   every connection fixture on Attention; no screen offers to act. The largest size runs every
-  audit check. The default size runs every check but Dynamic Type: that check enlarges text in
+  audit check, Dynamic Type first and by itself: it resizes the text while it runs, and contrast
+  measured at the same time failed on text that was moving. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
   is proven by the largest-size launch instead.
 - Then the attention alerts: a second step boots the same simulator and, for each of
