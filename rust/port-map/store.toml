@@ -530,7 +530,7 @@ rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 [[test]]
 ts = "packages/store/test/interrupted-start-2491.test.ts"
 state = "ported"
-blob = "cd1744b35167b1e81a2110f767c42f69860bc970"
+blob = "848f207cf61cc81dfa7e7900b256cf51ee8b8856"
 rust = ["rust/crates/orrery-store-format/tests/store_format/interrupted_start.rs", "rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]

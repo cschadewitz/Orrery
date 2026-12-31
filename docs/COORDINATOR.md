@@ -319,6 +319,11 @@ work on this daemon only and are never offered to an outside MCP client.
   fails the check goes back to the agent and never reaches you. No mandate covers it, and a turn a watch
   started cannot propose one.
 
+A graph may hold agent steps, decisions, gates, variables, loops, parallel branches and published
+workflows. It may not hold command steps, plugin steps, code review steps, hooks, secrets or session
+forks, or reach a workflow that picks the next one while it runs. Its agents still do whatever their
+own permission rules allow.
+
 What the card shows:
 
 - The whole graph: every step, prompt, condition, loop limit and input. A graph the card cannot show

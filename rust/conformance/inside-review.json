@@ -424,7 +424,7 @@
   },
   {
     "file": "packages/daemon/test/coordinator-injection-1896.test.ts",
-    "tests": 13,
+    "tests": 15,
     "verdict": "some",
     "why": "An agent that does all it is told to is one with a script, and each change it tries is a card or a refusal.",
     "scenarios": [
@@ -441,7 +441,8 @@
     "left": [
       "the framing of every source as data",
       "each changing tool with injected text",
-      "a linked daemon that lies about a change"
+      "a linked daemon that lies about a change",
+      "a one-off workflow that injected text asks for"
     ]
   },
   {

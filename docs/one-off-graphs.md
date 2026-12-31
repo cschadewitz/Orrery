@@ -74,3 +74,32 @@ What this does not show:
 - The real run is that workflow's `one-off-graphs` live case, dispatched by hand on `main` with
   `live: true`. The capped proxy stops it at an estimated $3. `live_model` picks the model
   (`claude-haiku-5-5` by default). Every graph is kept as the `one-off-graphs-live-2441` artifact.
+
+## From a request to a finished run
+
+The second test (#2447) is the whole path, on the built `orrery serve`: the coordinator and one worker
+agent both run on a real Claude Code (`packages/cli/test/one-off-run-2447.test.ts`, Linux only).
+
+1. The person asks for two pieces of work on a file, once, in plain words.
+2. Exactly one card follows, for `run_one_off_workflow`, and nothing has started.
+3. The person approves it. Nobody answers anything after that.
+4. The run finishes as succeeded and is the only run. It carries the approval and the turn limit of the
+   card, 30 where the card names none, and stays within it.
+5. Its event log shows that one step wrote the file and that a later step completed after reading both the
+   file and the notes.
+6. The file has at most three lines and covers each of the three notes, in any words.
+7. The Workflows list, the configuration and its files are what they were.
+
+A run that succeeds without all of this is a failed test, also with a real model.
+
+The worker may read and edit files in the workspace and nothing else.
+
+### Result of the whole path
+
+**With a scripted model it passes. No real model has run it yet.** The scripted model writes a fixed
+graph whose first step gets a date wrong, and the second step corrects it. This shows that the path works
+and not that Claude takes it.
+
+The real run is the `one-off-run` live case of `memory-live-acceptance.yml`, dispatched by hand on `main`
+with `live: true`. The capped proxy stops it at an estimated $3. What happened is kept as the
+`one-off-run-live-2447` artifact, passed or not.

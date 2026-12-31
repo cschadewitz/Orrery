@@ -44,6 +44,7 @@ import { EditorSidebar, ValidationPanel, type PaletteHandle } from "./editor-pan
 import { DryRunPanel, traceOf } from "./dry-run-panel.js";
 import { stepPrompts } from "./step-prompt-preview.js";
 import { useWorkflowDraft } from "./use-workflow-draft.js";
+import { sameDaemon, writeConnection, type Daemon } from "../create-offer.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
 import "./editor.css";
 
@@ -89,18 +90,28 @@ export function WorkflowEditor({ workflowId, onClose, onPublished, onOpen }: Wor
       />
     );
   return (
-    <Editor draft={state.draft} controller={controller} onClose={onClose} onPublished={onPublished} onOpen={onOpen} />
+    <Editor
+      draft={state.draft}
+      daemon={state.daemon}
+      controller={controller}
+      onClose={onClose}
+      onPublished={onPublished}
+      onOpen={onOpen}
+    />
   );
 }
 
 function Editor({
   draft,
+  daemon,
   controller,
   onClose,
   onPublished,
   onOpen,
 }: {
   draft: WorkflowDraftView;
+  /** The daemon `draft` was read from. */
+  daemon: Daemon;
   controller: ReturnType<typeof useWorkflowDraft>;
   onClose: () => void;
   onPublished: (version: string) => void;
@@ -190,6 +201,10 @@ function Editor({
      and grant, and starts from none once any of those moves. */
   // Above the "does not parse" return, as every hook here is, so the hook order never changes.
   const [registering, setRegistering] = useState(false);
+  /** Why the folder was not added, until the draft or its daemon moves on or it is tried again. */
+  const [unregistered, setUnregistered] = useState<{ why: string; revision: number; daemon: Daemon } | undefined>(
+    undefined,
+  );
   const lastFixtures = useRef<
     | {
         fixtures: DryRunFixtures;
@@ -433,10 +448,16 @@ function Editor({
   };
 
   const registerFolder = async (pattern: string, key: "workflows" | "templates" = "workflows") => {
+    /* The pattern is this draft's, so it is added where the draft was read from and nowhere else.
+       While that is being read again, or another daemon is in front, nothing is sent. */
+    const expected = writeConnection(daemon);
+    if (latest.current.checking || expected === undefined) return;
     setRegistering(true);
-    const outcome = await registerWorkflowFolder(pattern, key);
+    setUnregistered(undefined);
+    const outcome = await registerWorkflowFolder(pattern, key, expected);
     setRegistering(false);
-    announce(outcome.message);
+    if (outcome.ok) announce(outcome.message);
+    else setUnregistered({ why: outcome.message, revision: draft.revision, daemon });
     await controller.reload();
   };
 
@@ -529,17 +550,19 @@ function Editor({
   const status =
     controller.conflict !== undefined
       ? `Reloaded: ${controller.conflict}`
-      : controller.message !== undefined
-        ? controller.message
-        : !draft.base.current
-          ? draft.created
-            ? (draft.publishBlocked ?? "A file already exists where this workflow would be saved.")
-            : "The workflow file changed since this draft was taken; it cannot be published."
-          : !writable.can
-            ? writable.reason
-            : controller.busy
-              ? "Saving…"
-              : "Saved in the draft";
+      : unregistered?.revision === draft.revision && sameDaemon(unregistered.daemon, daemon)
+        ? unregistered.why
+        : controller.message !== undefined
+          ? controller.message
+          : !draft.base.current
+            ? draft.created
+              ? (draft.publishBlocked ?? "A file already exists where this workflow would be saved.")
+              : "The workflow file changed since this draft was taken; it cannot be published."
+            : !writable.can
+              ? writable.reason
+              : controller.busy
+                ? "Saving…"
+                : "Saved in the draft";
 
   const draftName = draft.created
     ? `New workflow ${draft.workflowId}, not published`
@@ -649,7 +672,8 @@ function Editor({
                   className="orrery-draftbar__long"
                   title={`Add ${draft.created.pattern} to the configuration`}
                   onClick={() => void registerFolder(draft.created!.pattern!)}
-                  disabled={registering}
+                  disabled={registering || controller.checking}
+                  disabledReason={registering ? "Adding the folder" : "The draft is being read again."}
                 >
                   {`Add ${draft.created.pattern} to the configuration`}
                 </Button>
@@ -661,7 +685,8 @@ function Editor({
                   className="orrery-draftbar__long"
                   title={`Add ${draft.created.templatePattern} to the configuration`}
                   onClick={() => void registerFolder(draft.created!.templatePattern!, "templates")}
-                  disabled={registering}
+                  disabled={registering || controller.checking}
+                  disabledReason={registering ? "Adding the folder" : "The draft is being read again."}
                 >
                   {`Add ${draft.created.templatePattern} to the configuration`}
                 </Button>

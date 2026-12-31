@@ -127,6 +127,11 @@ close it and start again. The workflows it can copy come from that daemon's own 
 **Duplicate** waits until the list and the folder offer were read on one connection. **Save as
 workflow** on a one-off run (#2446) works the same way.
 
+The editor's own offer to add the folder, or a starter's templates path, is made from the draft on
+screen, so it is written on the daemon that draft was read from. It waits while the draft is being
+read again, and the draft bar says why when it is refused. The **New prompt template** sheet (#1379)
+adds its folder only on the daemon whose catalog it was opened on.
+
 Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
 configuration directory; the list shows it as "Draft, not published" and discarding it removes
 the row. Its base is empty, so the editor opens on it as a new workflow and review publishes

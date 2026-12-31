@@ -242,6 +242,16 @@ only as an approved action under `ui.propose` (#1974): the first proposal of a v
 is a card, which covers later revisions of that view from that thread. It never holds
 `ui.manage`, so it never keeps, pins, activates or deletes a view.
 
+**One-off workflows (#2440; incubating flag `one-off-workflows`, which also needs `coordinator`).**
+The coordinator may propose a workflow graph it wrote for one task. The person must hold
+`config.read`, `config.write` and `runs.start`, asked of their current credential when the tool is
+offered, at the approval and again at the start. Only an approved card starts one: no mandate covers it,
+a watch's turn cannot propose it, and `runs.start` and `runs.admit` refuse a recorded one. The approval
+covers the graph and Orrery's own reading of it, and nothing starts once any of that has changed. A graph
+holds no command, plugin or code review step, hook, secret or session fork, but its agents act under
+their own permission rules, and a published workflow it calls may hold those. The turn limit bounds agent
+turns, not money: no spending cap covers every agent. Neither is a certified guard.
+
 A **resource scope** limits which resources those permissions apply to:
 
 - `workflows`: `"*"` or a list of root workflow ids. The principal may list, read and start
