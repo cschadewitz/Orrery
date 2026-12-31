@@ -2,9 +2,9 @@
  * The mobile command surface (#476, protocol 2.124) through the real authenticated daemon, the
  * file retry journal, the file device registry and the file run store: a phone cancels a run,
  * confirmed with its enrolled confirmation key over the daemon's nonce and authorized by the
- * device's own credential alone, and nothing else. Gate answers stay on the desktop: every
- * author-defined gate is refused from a phone, whatever its option ids and labels, until a
- * phone-safe gate format exists. Launch is refused.
+ * device's own credential alone, and answers a phone gate (#476, 2.172): a gate its workflow
+ * marked `phone: continue-or-stop`, with Orrery's words and none of the author's. Every unmarked
+ * gate stays on the desktop, whatever its option ids and labels. Launch is refused.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -82,6 +82,66 @@ const GATES: readonly (readonly [string, string, readonly (readonly [string, str
   ],
 ];
 
+/**
+ * Author text planted in phone gates (#476, 2.172): the question, each label, a consequence, a
+ * node name and a later step's prompt. None of it may reach any mobile reply.
+ */
+const PLANTED = {
+  question: "PLANTED-QUESTION-4c1e",
+  continueLabel: "PLANTED-LABEL-CONTINUE-4c1e",
+  stopLabel: "PLANTED-LABEL-STOP-4c1e",
+  consequence: "PLANTED-CONSEQUENCE-4c1e",
+  name: "PLANTED-NAME-4c1e",
+  prompt: "PLANTED-PROMPT-4c1e",
+} as const;
+
+/** A phone gate, `deploy`: `ship` continues past it, `halt` routes to an end that stops the run. */
+const RELEASE = `id: release
+name: Release
+version: "1"
+start: start
+nodes:
+  start: {type: start}
+  deploy:
+    type: gate
+    name: "${PLANTED.name}"
+    phone: continue-or-stop
+    question: "${PLANTED.question}"
+    options:
+      - {id: ship, label: "${PLANTED.continueLabel}", consequence: "${PLANTED.consequence}"}
+      - {id: halt, label: "${PLANTED.stopLabel}"}
+  publish: {type: set, vars: {published: true}}
+  stopped: {type: end, outcome: cancelled}
+  done: {type: end}
+edges:
+  - {from: start, to: deploy}
+  - {from: deploy, to: stopped, when: "choice == 'halt'"}
+  - {from: deploy, to: publish, when: "choice == 'ship'"}
+  - {from: publish, to: done}
+`;
+
+/** The same marked gate, continuing into a step whose prompt is author text (a plugin's node). */
+const PROMPTED = `id: prompted
+name: Prompted
+version: "1"
+start: start
+nodes:
+  start: {type: start}
+  approve-build:
+    type: gate
+    phone: continue-or-stop
+    question: "${PLANTED.question}"
+    options: [{id: go, label: "${PLANTED.continueLabel}"}, {id: stop, label: "${PLANTED.stopLabel}"}]
+  build: {type: "custom:notes", description: "${PLANTED.name}", prompt: "${PLANTED.prompt}"}
+  stopped: {type: end, outcome: failure}
+  done: {type: end}
+edges:
+  - {from: start, to: approve-build}
+  - {from: approve-build, to: build, when: "choice == 'go'"}
+  - {from: approve-build, to: stopped}
+  - {from: build, to: done}
+`;
+
 async function fixture(opts: { mobile?: boolean } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "orrery-operator-commands-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
@@ -118,6 +178,8 @@ edges: [{from: start, to: gate}, ${edges}]
 `),
     );
   }
+  f.orc.workflows.register(parseWorkflow(RELEASE));
+  f.orc.workflows.register(parseWorkflow(PROMPTED));
   f.orc.humanInput = new PausingHumanInput();
   await f.ready();
   const faults = {
@@ -963,15 +1025,278 @@ describe("mobile commands", () => {
     });
   });
 
+  describe("phone gates (2.172)", () => {
+    type Parked = Awaited<ReturnType<Fixture["parked"]>>;
+    const RELEASE_GATE = {
+      shape: "continue-or-stop",
+      workflowId: "release",
+      stepName: "deploy",
+      continueOptionId: "ship",
+      stopOptionId: "halt",
+    };
+    const attention = async (f: Fixture, phone: Phone) =>
+      value(await f.call("mobile.attention", {}, phone.token)) as {
+        data: { items: { runId: string; source: string; phoneGate?: unknown }[] };
+      };
+    const itemOf = async (f: Fixture, phone: Phone, parked: Parked) =>
+      (await attention(f, phone)).data.items.find((i) => i.runId === parked.runId && i.source === "gate");
+    const events = async (f: Fixture, runId: string) => (await f.stores.events.read(runId)).map((e) => e.type);
+    /** Resume on the desktop, as the person would, and wait for the run to finish. */
+    async function resumed(f: Fixture, runId: string) {
+      value(await f.call("runs.resume", { runId }));
+      await vi.waitFor(async () => {
+        const run = (await f.stores.events.read(runId)).find(
+          (e) =>
+            e.type.startsWith("run.") &&
+            e.type !== "run.created" &&
+            ["run.completed", "run.failed", "run.cancelled"].includes(e.type),
+        );
+        expect(run).toBeDefined();
+      }, WAIT);
+      return (await f.stores.events.read(runId)).find((e) =>
+        ["run.completed", "run.failed", "run.cancelled"].includes(e.type),
+      )!;
+    }
+
+    it("lists a marked gate with its verified marker for a phone that may answer it, and the desktop says so", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      expect((await itemOf(f, phone, parked))?.phoneGate).toEqual(RELEASE_GATE);
+      // The desktop's inputs.list carries the same marker, beside the author's own text.
+      const listed = value(await f.call("inputs.list", { runId: parked.runId })) as {
+        inputs: { phoneGate?: unknown; question: string }[];
+      };
+      expect(listed.inputs[0]).toMatchObject({ question: PLANTED.question, phoneGate: RELEASE_GATE });
+      // An unmarked gate has none, on either side.
+      const review = await f.parked();
+      expect((await itemOf(f, phone, review))?.phoneGate).toBeUndefined();
+      const unmarked = value(await f.call("inputs.list", { runId: review.runId })) as { inputs: object[] };
+      expect(unmarked.inputs[0]).not.toHaveProperty("phoneGate");
+    });
+
+    it("answers Continue once, with exactly one effect, and the run goes on past the gate when resumed", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      const presentation = await prepare(f, phone, "answer", answerTarget(parked), { optionId: "ship" });
+      expect(presentation).toMatchObject({
+        actionable: true,
+        consequence: { key: "ANSWER_CONTINUE" },
+        phoneGate: RELEASE_GATE,
+        options: ["ship", "halt"],
+      });
+      expect(presentation.consequence.text).toContain("continues past deploy");
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+      const params = signed(f, phone, presentation);
+      const receipt = MobileCommandReceiptSchema.parse(
+        value(await f.call("mobile.commandSubmit", params, phone.token)),
+      );
+      expect(receipt).toMatchObject({
+        state: "resolved",
+        kind: "answer",
+        outcome: "recorded",
+        replayed: false,
+        runId: parked.runId,
+        attribution: { principalId: "owner", enrollmentId: phone.enrollmentId, via: "mobile" },
+      });
+      const answered = await f.answers(parked.runId);
+      expect(answered).toHaveLength(1);
+      expect(answered[0]).toMatchObject({ payload: { answer: "ship" } });
+      expect(await cancelled(f, parked.runId)).toBe(0);
+      // Recorded, not resumed: the run is still parked until the desktop resumes it.
+      expect(await f.parkedOf(parked.runId)).toBe(true);
+      // Again under the same id: the original receipt, and still one answer.
+      expect(value(await f.call("mobile.commandSubmit", params, phone.token))).toMatchObject({
+        state: "resolved",
+        replayed: true,
+        outcome: "recorded",
+      });
+      expect(value(await f.call("mobile.commandGet", { commandId: params.commandId }, phone.token))).toMatchObject({
+        state: "resolved",
+        outcome: "recorded",
+      });
+      expect(await f.answers(parked.runId)).toHaveLength(1);
+      // Answered: nothing to confirm any more.
+      expect(await prepare(f, phone, "answer", answerTarget(parked), { optionId: "halt" })).toMatchObject({
+        actionable: false,
+        blocked: "not-available",
+      });
+      const finished = await resumed(f, parked.runId);
+      expect(finished).toMatchObject({ type: "run.completed", payload: { outcome: "success" } });
+      expect(await events(f, parked.runId)).not.toContain("run.cancelled");
+    });
+
+    it("answers Stop the run once, and the run stops at the gate when resumed", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      const presentation = await prepare(f, phone, "answer", answerTarget(parked), { optionId: "halt" });
+      expect(presentation).toMatchObject({
+        actionable: true,
+        consequence: { key: "ANSWER_STOP" },
+        phoneGate: RELEASE_GATE,
+      });
+      const params = signed(f, phone, presentation);
+      expect(value(await f.call("mobile.commandSubmit", params, phone.token))).toMatchObject({
+        state: "resolved",
+        outcome: "recorded",
+      });
+      const answered = await f.answers(parked.runId);
+      expect(answered).toHaveLength(1);
+      expect(answered[0]).toMatchObject({ payload: { answer: "halt" } });
+      // The phone's answer is the only effect: no cancel, no second answer.
+      expect(await cancelled(f, parked.runId)).toBe(0);
+      const finished = await resumed(f, parked.runId);
+      expect(finished).toMatchObject({ type: "run.completed", payload: { outcome: "cancelled" } });
+      // The publish step never ran.
+      const steps = (await f.stores.events.read(parked.runId)).filter((e) => e.type === "step.scheduled");
+      expect(steps.map((e) => (e.payload as { nodeId: string }).nodeId)).not.toContain("publish");
+    });
+
+    it("refuses an option the gate does not declare, and the cancel surface is unchanged", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      const other = await prepare(f, phone, "answer", answerTarget(parked), { optionId: "approve" });
+      expect(other).toMatchObject({ actionable: false, blocked: "not-available" });
+      for (const member of ["nonce", "options", "phoneGate"]) expect(other).not.toHaveProperty(member);
+      const cancel = await prepare(f, phone, "cancel", { runId: parked.runId });
+      expect(cancel).toMatchObject({ actionable: true, consequence: { key: "CANCEL_RUN" } });
+      expect(cancel).not.toHaveProperty("phoneGate");
+      expect(value(await f.call("mobile.commandSubmit", signed(f, phone, cancel), phone.token))).toMatchObject({
+        outcome: "cancelled",
+      });
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+    });
+
+    it("refuses a gate edited after it was read, at prepare and at submit", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      const target = answerTarget(parked);
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the instance below
+      const original = ReadModel.prototype.inputPhoneGate;
+      const edit = (change: (gate: Awaited<ReturnType<typeof original>>) => Awaited<ReturnType<typeof original>>) =>
+        vi.spyOn(ReadModel.prototype, "inputPhoneGate").mockImplementation(async function (this: ReadModel, ...args) {
+          return change(await original.apply(this, args));
+        });
+      // Its effects swapped after the phone read it: the confirmed revision no longer holds.
+      let presentation = await prepare(f, phone, "answer", target, { optionId: "ship" });
+      let spy = edit((gate) => gate && { ...gate, continueOptionId: "halt", stopOptionId: "ship" });
+      refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "stale");
+      spy.mockRestore();
+      // Its marker gone after the phone read it: refused, and then not offered at all.
+      presentation = await prepare(f, phone, "answer", target, { optionId: "ship" });
+      spy = edit(() => undefined);
+      refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "stale");
+      const now = await prepare(f, phone, "answer", target, { optionId: "ship" });
+      expect(now).toMatchObject({ actionable: false, blocked: "not-available" });
+      for (const member of ["nonce", "options", "phoneGate"]) expect(now).not.toHaveProperty(member);
+      expect((await itemOf(f, phone, parked))?.phoneGate).toBeUndefined();
+      // Its step renamed: a different presentation as well.
+      spy.mockRestore();
+      presentation = await prepare(f, phone, "answer", target, { optionId: "halt" });
+      spy = edit((gate) => gate && { ...gate, stepName: "deploy-prod" });
+      refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "stale");
+      spy.mockRestore();
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+      expect(await f.parkedOf(parked.runId)).toBe(true);
+      // A policy change between prepare and submit spends the nonce, as for any command.
+      presentation = await prepare(f, phone, "answer", target, { optionId: "ship" });
+      value(
+        await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } }, f.admin),
+      );
+      refused(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token), "nonce");
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+    });
+
+    it("never gives a read-only, ungranted, keyless or out-of-scope phone the marker", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const readOnly = await enroll(f, { mode: "read-only" });
+      const ungranted = await enroll(f, { mode: "commands" }, { grant: false });
+      const keyless = await enroll(f, { mode: "commands" }, { confirmKey: false });
+      const outOfScope = await enroll(f, { mode: "commands" }, { scope: { workflows: ["review"], runs: "all" } });
+      for (const phone of [readOnly, ungranted, keyless, outOfScope]) {
+        const text = JSON.stringify(await f.call("mobile.attention", {}, phone.token));
+        expect(text).not.toContain("phoneGate");
+        expect(text).not.toContain('"ship"');
+      }
+      // The scoped-out phone does not see the item at all; the others see it with no marker.
+      expect(await itemOf(f, outOfScope, parked)).toBeUndefined();
+      expect(await itemOf(f, readOnly, parked)).toMatchObject({ source: "gate" });
+      const ask = (phone: Phone) =>
+        f.call(
+          "mobile.commandPrepare",
+          { kind: "answer", target: answerTarget(parked), payload: { optionId: "ship" } },
+          phone.token,
+        );
+      expect(await ask(readOnly)).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+      expect(await ask(ungranted)).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+      expect(await ask(outOfScope)).toMatchObject({ ok: false, error: { code: "RUN_NOT_FOUND" } });
+      // A keyless phone could never sign: it is prepared nothing it could confirm.
+      const keylessAsk = await ask(keyless);
+      expect(keylessAsk.ok).toBe(true);
+      expect(JSON.stringify(keylessAsk)).not.toContain("phoneGate");
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+    });
+
+    it("sends none of the author's words in any mobile reply", async () => {
+      const f = await fixture();
+      const replies: ResponseMessage[] = [];
+      const record = async (response: Promise<ResponseMessage>) => {
+        const got = await response;
+        replies.push(got);
+        return got;
+      };
+      for (const [workflowId, ids] of [
+        ["release", ["ship", "halt"]],
+        ["prompted", ["go", "stop"]],
+      ] as const) {
+        const parked = await f.parked(workflowId);
+        const phone = await enroll(f, { mode: "commands" });
+        expect((await itemOf(f, phone, parked))?.phoneGate).toMatchObject({ continueOptionId: ids[0] });
+        await record(f.call("mobile.session", {}, phone.token));
+        await record(f.call("mobile.attention", {}, phone.token));
+        await record(f.call("mobile.runs", {}, phone.token));
+        await record(f.call("mobile.run", { runId: parked.runId }, phone.token));
+        await record(f.call("mobile.catalog", {}, phone.token));
+        const target = answerTarget(parked);
+        await record(
+          f.call("mobile.commandPrepare", { kind: "answer", target, payload: { optionId: ids[1] } }, phone.token),
+        );
+        const prepared = await record(
+          f.call("mobile.commandPrepare", { kind: "answer", target, payload: { optionId: ids[0] } }, phone.token),
+        );
+        const params = signed(f, phone, MobileCommandPresentationSchema.parse(value(prepared)));
+        expect(value(await record(f.call("mobile.commandSubmit", params, phone.token)))).toMatchObject({
+          outcome: "recorded",
+        });
+        await record(f.call("mobile.commandGet", { commandId: params.commandId }, phone.token));
+        await record(f.call("mobile.attention", {}, phone.token));
+        await record(f.call("mobile.run", { runId: parked.runId }, phone.token));
+      }
+      const text = JSON.stringify(replies);
+      expect(replies.every((r) => r.ok)).toBe(true);
+      for (const planted of Object.values(PLANTED)) expect(text).not.toContain(planted);
+    });
+  });
+
   describe("an answer recorded by an earlier build (upgrade)", () => {
     /**
      * The device record an earlier build wrote for a phone answer, before applying it: the
      * command's digest, the nonce it was signed over and the gate's #474 revision as its basis.
      * Returns the submission that build's phone would retry with, signed over that nonce.
      */
-    async function legacyAnswer(f: Fixture, phone: Phone, parked: Awaited<ReturnType<Fixture["parked"]>>) {
+    async function legacyAnswer(
+      f: Fixture,
+      phone: Phone,
+      parked: Awaited<ReturnType<Fixture["parked"]>>,
+      optionId = "approve",
+    ) {
       const target = answerTarget(parked);
-      const payload = { optionId: "approve" };
+      const payload = { optionId };
       const presentationRevision = `mp1_${"L".repeat(43)}`;
       const nonce = randomUUID().replaceAll("-", "");
       const id = commandId();
@@ -1032,6 +1357,24 @@ describe("mobile commands", () => {
       // The desktop still answers the gate.
       answered.mockRestore();
       value(await f.call("operator.answer", { target: f.target, decision: parked.decision }));
+      expect(await f.answers(parked.runId)).toHaveLength(1);
+    });
+
+    it("keeps one recorded for a gate that is now a phone gate read-only too", async () => {
+      const f = await fixture();
+      const parked = await f.parked("release");
+      const phone = await enroll(f, { mode: "commands" });
+      const params = await legacyAnswer(f, phone, parked, "ship");
+      const applied = vi.spyOn(OperatorCommandModel.prototype, "answer");
+      refused(await f.call("mobile.commandSubmit", params, phone.token), "not-available");
+      expect(applied).not.toHaveBeenCalled();
+      expect(await f.answers(parked.runId)).toHaveLength(0);
+      expect(commandRecord(f, phone, params.commandId)).toBeDefined();
+      // A phone gate answer the person confirms now is applied as usual.
+      const presentation = await prepare(f, phone, "answer", answerTarget(parked), { optionId: "ship" });
+      expect(value(await f.call("mobile.commandSubmit", signed(f, phone, presentation), phone.token))).toMatchObject({
+        outcome: "recorded",
+      });
       expect(await f.answers(parked.runId)).toHaveLength(1);
     });
 

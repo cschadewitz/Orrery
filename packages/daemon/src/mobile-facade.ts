@@ -70,6 +70,7 @@ import {
   MobileAttentionItemSchema,
   MobileAttentionParamsSchema,
   MobileGenericAttentionItemSchema,
+  MobilePhoneGateSchema,
   MobileRenewParamsSchema,
   MobileRenewResultSchema,
   MobileRunParamsSchema,
@@ -92,6 +93,7 @@ import {
   type MobileContext,
   type MobileErrorCode,
   type MobileGenericAttentionItem,
+  type MobilePhoneGate,
   type MobilePacketKind,
   type MobilePacketOf,
   type MobileRenewParams,
@@ -346,6 +348,11 @@ export interface MobileSourceAttention {
   openedAt: string;
   /** What the decision is about. Absent: evidence is `omitted`. */
   artifactIds?: readonly string[] | undefined;
+  /**
+   * A gate verified as a phone gate (protocol 2.172). The facade sends it only to a device that
+   * may answer it ({@link MobileFacadeOptions.phoneGates}).
+   */
+  phoneGate?: MobilePhoneGate | undefined;
 }
 
 export interface MobileAttentionProjection {
@@ -444,6 +451,18 @@ export function operatorMobileSource(opts: OperatorMobileSourceOptions): MobileP
           openedAt: input.requestedAt,
           // A gate's evidence is what its step had in hand. A live ask's is on the desktop.
           ...(input.kind === "decision" && !input.live ? { artifactIds: input.artifacts.map((a) => a.id) } : {}),
+          // Only the verified marker's ids and the step's id: never the question or a label.
+          ...(input.kind === "decision" && !input.live && input.phoneGate
+            ? {
+                phoneGate: {
+                  shape: input.phoneGate.shape,
+                  workflowId: input.phoneGate.workflowId,
+                  stepName: input.phoneGate.stepName,
+                  continueOptionId: input.phoneGate.continueOptionId,
+                  stopOptionId: input.phoneGate.stopOptionId,
+                },
+              }
+            : {}),
         };
       });
       return { items, waiting: result.waiting };
@@ -520,6 +539,12 @@ export interface MobileFacadeOptions {
     | undefined;
   /** Whether this daemon serves the command methods (protocol 2.124, mobile-commands.ts). */
   commands?: boolean | undefined;
+  /**
+   * Whether `viewer` may answer a phone gate of `runId` now (protocol 2.172): commands served, the
+   * policy `commands`, a confirmation key, the command grant, and the run in the scope it acts in.
+   * Absent: no device is sent a `phoneGate`.
+   */
+  phoneGates?: ((viewer: MobileViewer, runId: string) => Promise<boolean>) | undefined;
 }
 
 /** An artifact body the enrollment holds no grant for: a state, and no text. */
@@ -699,7 +724,12 @@ export class MobileFacade {
         const row = rows[next]!;
         const allowed = await this.opts.allowsRun(principal, row.runId);
         check();
-        const item = allowed ? this.attentionRow(row) : undefined;
+        const answerable =
+          allowed && row.phoneGate !== undefined && this.opts.phoneGates !== undefined
+            ? await this.opts.phoneGates(viewer, row.runId)
+            : false;
+        check();
+        const item = allowed ? this.attentionRow(row, answerable) : undefined;
         if (!item) continue;
         if (!this.fits({ ...data, items: [...data.items, item] })) break;
         data.items.push(item);
@@ -926,7 +956,7 @@ export class MobileFacade {
     return run.success ? run.data : undefined;
   }
 
-  private attentionRow(row: MobileSourceAttention): MobileAttentionRow | undefined {
+  private attentionRow(row: MobileSourceAttention, phoneGate = false): MobileAttentionRow | undefined {
     const openedAt = utc(row.openedAt);
     if (!openedAt) return undefined;
     const known = MOBILE_ATTENTION_SOURCES.find((source) => source === row.source);
@@ -943,6 +973,10 @@ export class MobileFacade {
       return generic.success ? generic.data : undefined;
     }
     const ids = row.artifactIds;
+    const gate =
+      phoneGate && known === "gate" && row.lifetime === "durable" && row.phoneGate
+        ? MobilePhoneGateSchema.safeParse(row.phoneGate)
+        : undefined;
     const item = MobileAttentionItemSchema.safeParse({
       source: known,
       runId: row.runId,
@@ -960,6 +994,8 @@ export class MobileFacade {
               completeness: ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete",
               artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE),
             },
+      // A marker that does not hold to the contract is left off, never the whole row.
+      ...(gate?.success ? { phoneGate: gate.data } : {}),
     });
     return item.success ? item.data : undefined;
   }

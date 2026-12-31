@@ -92,6 +92,12 @@ final class ScreenAuditTests: XCTestCase {
     func testAnswerOnDesktopLargest() throws { try checkAnswerOnDesktop(at: .largest) }
     func testCancelConfirmStandard() throws { try checkCancel(at: .standard) }
     func testCancelConfirmLargest() throws { try checkCancel(at: .largest) }
+    // Phone gates (protocol 2.172): the approval screen of a gate its workflow marked for the
+    // phone shows Orrery's sentence with Continue and Stop the run, and the confirm sheet repeats
+    // the sentence. The default size goes through Continue to the outcome; the largest through
+    // Stop the run. The confirm sheet is audited at both sizes.
+    func testPhoneGateStandard() throws { try checkPhoneGate(at: .standard) }
+    func testPhoneGateLargest() throws { try checkPhoneGate(at: .largest) }
 
     /// A view-only phone and one paired without a confirmation key say how to get commands, and
     /// offer none.
@@ -129,6 +135,53 @@ final class ScreenAuditTests: XCTestCase {
         if size == .largest {
             settle()
             try audit(app, named: "answer-desktop-\(size.rawValue)", at: size)
+        }
+        app.terminate()
+    }
+
+    private func checkPhoneGate(at size: TextSize) throws {
+        let question = "Let synthetic-release continue past deploy?"
+        let app = launch(screen: "approval", connection: "connected", size: size, commands: "on", phoneGate: true)
+        XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))
+        let shown = app.descendants(matching: .any)["phone-gate-question"]
+        XCTAssertTrue(shown.waitForExistence(timeout: 10), "the approval screen asks the phone gate's question")
+        XCTAssertEqual(shown.label, question)
+        XCTAssertFalse(app.descendants(matching: .any)["answer-desktop-note"].exists)
+        let proceed = app.buttons["phone-gate-continue"]
+        let stop = app.buttons["phone-gate-stop"]
+        XCTAssertTrue(proceed.exists, "Continue is offered")
+        XCTAssertTrue(stop.exists, "Stop the run is offered")
+        XCTAssertEqual(proceed.label, "Continue")
+        XCTAssertEqual(stop.label, "Stop the run")
+        let chosen = size == .standard ? proceed : stop
+        // The screen itself is not audited here: scrolled to the answers, a row is left on the tab
+        // bar's edge or cut by a bar, where the audit cannot measure contrast, and the result
+        // changed from run to run (see checkAnswerOnDesktop). The approval summary is audited
+        // at both sizes above, and the answers are the same buttons as Cancel run.
+        reveal(chosen, in: app)
+        chosen.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["screen.command-confirm"].waitForExistence(timeout: 10))
+        let title = app.descendants(matching: .any)["confirm-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, question, "the confirm sheet repeats the sentence")
+        let confirm = app.buttons["command-confirm"]
+        XCTAssertTrue(confirm.exists, "the answer can be confirmed")
+        XCTAssertEqual(confirm.label, size == .standard ? "Confirm Continue" : "Confirm Stop the run")
+        if size == .standard {
+            // The sheet's last control clear of the home indicator, where the audit cannot
+            // measure its contrast.
+            let close = app.buttons["command-close"]
+            let bottom = app.windows.firstMatch.frame.maxY - 34
+            for _ in 0..<3 where close.exists && close.frame.maxY > bottom { app.swipeUp() }
+        }
+        settle()
+        try audit(app, named: "phone-gate-confirm-\(size.rawValue)", at: size)
+        if size == .standard {
+            reveal(confirm, in: app, onSheet: true)
+            confirm.tap()
+            let outcome = app.descendants(matching: .any)["command-outcome-text"]
+            XCTAssertTrue(outcome.waitForExistence(timeout: 10))
+            XCTAssertTrue(outcome.label.contains("Answer recorded"), outcome.label)
         }
         app.terminate()
     }
@@ -214,12 +267,14 @@ final class ScreenAuditTests: XCTestCase {
         return line
     }
 
-    private func launch(screen: String, connection: String, size: TextSize, commands: String? = nil) -> XCUIApplication {
+    private func launch(
+        screen: String, connection: String, size: TextSize, commands: String? = nil, phoneGate: Bool = false
+    ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments =
             ["-orrery-screen", screen, "-orrery-connection", connection] + size.arguments
-            + (commands.map { ["-orrery-commands", $0] } ?? [])
+            + (commands.map { ["-orrery-commands", $0] } ?? []) + (phoneGate ? ["-orrery-phone-gate"] : [])
         app.launch()
         return app
     }

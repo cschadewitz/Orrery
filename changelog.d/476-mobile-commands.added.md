@@ -1,8 +1,7 @@
 - **daemon:** A paired phone can cancel runs, each cancel confirmed on the phone (#476, protocol
-  2.124). Gate answers stay on the desktop: the `answer` kind is served, but every gate answer
-  from a phone is refused `not-available`, with no option ids and no nonce, until a phone-safe
-  gate format (canonical wording and decision context the daemon can verify, no raw author
-  text) exists; that format is being designed. The rule is one predicate, `phoneSafeGate`. The
+  2.124). Gate answers stay on the desktop, except a phone gate (below): every other gate answer
+  from a phone is refused `not-available`, with no option ids and no nonce. The rule is one
+  predicate, `phoneSafeGate`. The
   owner enables commands per device with `devices.setPolicy` (`mode: "commands"`); a device can
   never enable them for itself. `mobile.catalog`, `mobile.commandPrepare`,
   `mobile.commandSubmit` and `mobile.commandGet` serve them. Every submission carries a

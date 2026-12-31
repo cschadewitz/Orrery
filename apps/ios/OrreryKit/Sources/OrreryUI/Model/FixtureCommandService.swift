@@ -21,11 +21,14 @@ public struct FixtureCommandService: CommandService {
     private let catalogValue: MobileCatalog
     private let answered: MobileCommandResolution
     private let cancelled: MobileCommandResolution
+    /// `phone-gates.json`'s two actionable answers (protocol 2.172), when given.
+    private let phoneGateAnswers: [JSONValue]
 
     public enum Failure: Error { case shape(String) }
 
-    /// Decodes the bytes of `commands.json`.
-    public init(commands: Data) throws {
+    /// Decodes the bytes of `commands.json`, and of `phone-gates.json` when given: then the phone
+    /// gate's Continue and Stop the run are presented as the daemon presents them.
+    public init(commands: Data, phoneGates: Data? = nil) throws {
         guard case .success(let value) = MobileWire.decodeJSON(commands) else { throw Failure.shape("commands") }
         func entry(_ id: String) throws -> JSONValue {
             guard let found = value[member: id] else { throw Failure.shape(id) }
@@ -43,14 +46,32 @@ public struct FixtureCommandService: CommandService {
         self.catalogValue = catalog
         self.answered = answered
         self.cancelled = cancelled
+        var phoneGateAnswers: [JSONValue] = []
+        if let phoneGates {
+            guard case .success(let gates) = MobileWire.decodeJSON(phoneGates) else { throw Failure.shape("phone-gates") }
+            for id in ["presentation-continue", "presentation-stop"] {
+                guard let found = gates[member: id], case .success = MobileWire.parsePresentation(found) else {
+                    throw Failure.shape(id)
+                }
+                phoneGateAnswers.append(found)
+            }
+        }
+        self.phoneGateAnswers = phoneGateAnswers
     }
 
     public func catalog() async -> Result<MobileCatalog, CommandFailure> { .success(catalogValue) }
 
-    /// The fixture presentation for exactly this intent. Every answer is presented as blocked,
-    /// with no options and no nonce, as the daemon presents it: gate answers stay on the desktop
-    /// until a phone-safe gate format exists.
+    /// The fixture presentation for exactly this intent. A phone gate's two answers are presented
+    /// as `phone-gates.json` has them, actionable. Every other answer is presented as blocked,
+    /// with no options and no nonce, as the daemon presents it: other gates are answered on the
+    /// desktop.
     public func prepare(_ intent: CommandIntent) async -> Result<MobileCommandPresentation, CommandFailure> {
+        if intent.kind == .answer {
+            for value in phoneGateAnswers {
+                guard case .success(let presentation) = MobileWire.parsePresentation(value) else { continue }
+                if intent.matches(presentation) { return .success(presentation) }
+            }
+        }
         var value = intent.kind == .cancel ? cancelTemplate : answerTemplate
         value = value.replacing("target", with: Self.fields(intent.target))
         value = value.replacing("payload", with: Self.fields(intent.payload))

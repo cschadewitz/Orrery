@@ -38,12 +38,18 @@
  *    human principal and the device's credential; the audit log and every receipt record
  *    `{ principalId, enrollmentId, via: "mobile" }`.
  *
- * Gate answers stay on the desktop: no author-defined gate is phone-safe (`phoneSafeGate`), so
- * every `answer` preparation, whatever option it names, is `not-available`, with no option ids and
- * no nonce, and nothing is recorded for it. An `answer` submission therefore never finds a nonce.
- * An `answer` recorded before that (an upgrade) is never submitted again: its retry reads its
- * receipt from the journal, read-only, and one that never settled is refused `not-available` with
- * no effect, its record kept for `mobile.commandGet`. `cancel` is served as before.
+ * Gate answers stay on the desktop, except a phone gate (#476, protocol 2.172): a gate its
+ * workflow marked `phone: continue-or-stop` whose two options the daemon verified, on the
+ * definition the run pinned, as one that continues the run and one that stops it
+ * (`phoneSafeGate`; `phoneGateOf` in `@orrery/core`). Its preparation shows Orrery's fixed words
+ * for that gate (`ANSWER_CONTINUE`, `ANSWER_STOP`) with the marker's ids and step name, never the
+ * question or a label, and the marker is part of the presentation revision, so a gate that changed
+ * between preparation and submission is refused. Every other gate's preparation, whatever option
+ * it names, is `not-available`, with no option ids and no nonce, and nothing is recorded for it.
+ * An `answer` recorded by a build from before phone gates (an upgrade) is never submitted again:
+ * its retry reads its receipt from the journal, read-only, and one that never settled is refused
+ * `not-available` with no effect, its record kept for `mobile.commandGet`. `cancel` is served as
+ * before.
  *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
  * the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
@@ -78,6 +84,7 @@ import {
   type MobileCommandRefusal,
   type MobileCompleteness,
   type MobileConsequenceKey,
+  type MobilePhoneGate,
   type OperatorCommandOutcome,
 } from "@orrery/protocol";
 import type { AuditSink } from "./auth/audit.js";
@@ -166,6 +173,8 @@ export interface MobilePresented {
   values: Readonly<Record<string, string>>;
   evidence: { completeness: MobileCompleteness; artifactIds: readonly string[] };
   options?: readonly string[] | undefined;
+  /** The phone gate an `answer` confirms (2.172). Part of the revision; sent only when actionable. */
+  phoneGate?: MobilePhoneGate | undefined;
   /** Why it cannot be submitted now. Absent: it can. */
   blocked?: MobileCommandRefusal | undefined;
   /**
@@ -306,6 +315,8 @@ export class MobileCommands {
         ...(presented.options && nonce !== undefined
           ? { options: presented.options.slice(0, MOBILE_MAX_PAGE_SIZE) }
           : {}),
+        // Likewise the phone gate: only a presentation the person can confirm carries it.
+        ...(presented.phoneGate && nonce !== undefined ? { phoneGate: presented.phoneGate } : {}),
         actionable: nonce !== undefined,
         ...(presented.blocked !== undefined ? { blocked: presented.blocked } : {}),
         presentationRevision: revision,
@@ -390,19 +401,30 @@ export class MobileCommands {
       }
 
       let outcome: MobileHandlerOutcome;
-      if (handler.kind === "answer") {
-        // Gate answers stay on the desktop, and a phone answer is never applied, not even one
-        // recorded before this daemon stopped offering them: such a record only reads its
-        // receipt from the journal (as `mobile.commandGet` does), and an answer that never
-        // settled is refused with no effect. The record is kept, so the lookup still reads it.
-        if (!earlier) {
-          await this.forget(viewer, params.commandId);
-          throw mobileCommandRefused("not-available");
-        }
+      if (handler.kind === "answer" && earlier && !isPhoneGateBasis(earlier.basis)) {
+        // An answer recorded by a build from before phone gates is never applied, not even now:
+        // such a record only reads its receipt from the journal (as `mobile.commandGet` does),
+        // and an answer that never settled is refused with no effect. The record is kept, so the
+        // lookup still reads it.
         const status = await handler.status(target, key, actor);
         this.recheck(authority, viewer);
         if (status.state !== "resolved") throw mobileCommandRefused("not-available");
         outcome = status;
+      } else if (handler.kind === "answer" && earlier) {
+        // A phone gate answer again: the journal's receipt when it settled. Otherwise the gate is
+        // verified once more, exactly as it was confirmed, before the keyed answer runs (which
+        // recovers an interrupted one and never records it twice).
+        const status = await handler.status(target, key, actor);
+        this.recheck(authority, viewer);
+        if (status.state === "resolved") outcome = status;
+        else {
+          const now = await handler.present(target, payload, actor);
+          this.recheck(authority, viewer);
+          if (this.revision(viewer, handler.kind, target, payload, now) !== params.presentationRevision)
+            throw mobileCommandRefused("stale");
+          if (now.blocked !== undefined) throw mobileCommandRefused(now.blocked);
+          outcome = await handler.submit(target, payload, basis, key, actor);
+        }
       } else
         try {
           outcome = await handler.submit(target, payload, basis, key, actor);
@@ -522,6 +544,17 @@ export class MobileCommands {
           [...presented.evidence.artifactIds],
           presented.options ? [...presented.options] : null,
           presented.blocked ?? null,
+          // A phone gate's marker as verified now: a gate whose marker, options or effects changed
+          // since it was shown is a different presentation.
+          presented.phoneGate
+            ? [
+                presented.phoneGate.shape,
+                presented.phoneGate.workflowId,
+                presented.phoneGate.stepName,
+                presented.phoneGate.continueOptionId,
+                presented.phoneGate.stopOptionId,
+              ]
+            : null,
         ]),
       )
       .digest("base64url");
@@ -729,21 +762,42 @@ export function deviceCommandPrincipal(viewer: MobileViewer, permission: Permiss
   };
 }
 
+/** A phone gate answer's basis: its #474 presentation revision behind this prefix. */
+const PHONE_GATE_BASIS = "phone-gate-v1:";
+/** Whether a recorded answer's basis is a phone gate's: one an earlier build wrote is not. */
+export function isPhoneGateBasis(basis: string): boolean {
+  return basis.startsWith(PHONE_GATE_BASIS);
+}
+
 /**
  * Whether a person can answer this gate from a phone and see the same decision they would see on
- * the desktop. Never, today. A gate's question, its option ids and its option labels are all its
- * workflow author's text: an id such as `approve` or `yes` is a wire key, not a promise of what
- * the option does (its label on the desktop may say "Roll back"), and the question that gives the
- * options their meaning never reaches the phone. A phone could only show generic words for a
- * choice that is valid on the wire, so it would confirm a different decision than the desktop
- * shows. A future version would need a gate format whose canonical wording and decision context
- * the daemon itself can verify as phone-safe, with no raw author text in the mobile reply, before
- * this answers true for it. Until then every author-defined gate is answered on the desktop: its
- * preparation, whatever option it names, is `not-available`, lists no options and offers no nonce.
+ * the desktop (#476, protocol 2.172). A gate's question, option ids and labels are its workflow
+ * author's text, and an id such as `approve` promises nothing about what the option does, so no
+ * gate is phone-safe by its words. A phone gate is: its workflow marked it
+ * `phone: continue-or-stop`, and the read model verified on the definition the run pinned
+ * (`ReadModel.inputPhoneGate`, `phoneGateOf`) which of its exactly two options routes past it and
+ * which routes to an `end` that stops the run. The phone shows Orrery's sentence for that, built
+ * from the workflow id and the step name, never the author's text. Anything else, and anything
+ * that does not hold together here (a live ask, a Request revision, other options), is answered
+ * on the desktop: its preparation is `not-available`, lists no options and offers no nonce.
  */
-export function phoneSafeGate(gate: InputsListResult["inputs"][number]): boolean {
-  void gate;
-  return false;
+export function phoneSafeGate(gate: InputsListResult["inputs"][number]): gate is InputsListResult["inputs"][number] & {
+  phoneGate: MobilePhoneGate;
+} {
+  const marker = gate.phoneGate;
+  if (!marker || marker.shape !== "continue-or-stop") return false;
+  const ids = gate.options.map((option) => option.id);
+  return (
+    gate.kind === "decision" &&
+    gate.live === undefined &&
+    gate.revision === undefined &&
+    gate.revisionActionId === undefined &&
+    gate.presentationRevision !== undefined &&
+    marker.continueOptionId !== marker.stopOptionId &&
+    ids.length === 2 &&
+    ids.includes(marker.continueOptionId) &&
+    ids.includes(marker.stopOptionId)
+  );
 }
 
 const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHandlerOutcome =>
@@ -761,8 +815,9 @@ const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHand
  * The handlers the daemon registers today. `cancel` goes through #474's keyed operator command
  * model, with the control model's cancel under the run's lease; its effect carries #474's guard,
  * so the device's authority is checked again there, immediately before the cancellation is
- * recorded. `answer` presents (always refused) and reads an earlier receipt by its key, but never
- * submits. `launch` is not registered.
+ * recorded. `answer` goes through #474's keyed answer the same way, and only for a phone gate
+ * (`phoneSafeGate`): the answer is recorded, `resume: false`, and the run takes the gate's edge
+ * when it is resumed on the desktop. `launch` is not registered.
  */
 export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions): MobileCommandHandler[] {
   const handlers: MobileCommandHandler[] = [];
@@ -795,39 +850,84 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
           blocked: "not-available",
           basis: "absent",
         };
-      const options = input.options.map((option) => option.id);
       const ids = input.artifacts.map((artifact) => artifact.id);
       const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
-      // A live ask, free text, a gate with no declared options, a gate whose answer would compose
-      // a protected Request revision, and (today) every author-defined gate stay on the desktop.
-      const desktopOnly =
-        input.live !== undefined ||
-        input.kind !== "decision" ||
-        options.length === 0 ||
-        input.revision !== undefined ||
-        input.revisionActionId !== undefined ||
-        input.presentationRevision === undefined ||
-        !phoneSafeGate(input);
+      // Only a verified phone gate, and only one of its two options. A live ask, free text, a gate
+      // whose answer would compose a protected Request revision, and every unmarked gate stay on
+      // the desktop, and none of their option ids leaves.
+      // A phone with no confirmation key could never sign the answer: it is offered nothing.
+      if (!phoneSafeGate(input) || !actor.viewer.confirmKey)
+        return {
+          consequence: "ANSWER_RECORD_ONLY",
+          values,
+          evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
+          blocked: "not-available",
+          basis: input.presentationRevision ?? "none",
+        };
+      const marker = input.phoneGate;
+      const phoneGate: MobilePhoneGate = {
+        shape: marker.shape,
+        workflowId: marker.workflowId,
+        stepName: marker.stepName,
+        continueOptionId: marker.continueOptionId,
+        stopOptionId: marker.stopOptionId,
+      };
+      const consequence: MobileConsequenceKey =
+        payload.optionId === marker.continueOptionId
+          ? "ANSWER_CONTINUE"
+          : payload.optionId === marker.stopOptionId
+            ? "ANSWER_STOP"
+            : "ANSWER_RECORD_ONLY";
       const blocked: MobileCommandRefusal | undefined =
-        desktopOnly || !options.includes(payload.optionId!)
+        consequence === "ANSWER_RECORD_ONLY"
           ? "not-available"
           : completeness !== "complete"
             ? "evidence-incomplete"
             : undefined;
       return {
-        consequence: "ANSWER_RECORD_ONLY",
-        values,
+        consequence,
+        values: { ...values, workflowId: marker.workflowId, stepName: marker.stepName },
         evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
-        // A gate's option ids are its author's text: none leaves for a gate answered on the desktop.
-        ...(desktopOnly ? {} : { options }),
+        options: [marker.continueOptionId, marker.stopOptionId],
+        phoneGate,
         ...(blocked !== undefined ? { blocked } : {}),
-        basis: input.presentationRevision ?? "none",
+        basis: `${PHONE_GATE_BASIS}${input.presentationRevision}`,
       };
     },
-    // Never applied from a phone (see `phoneSafeGate`): no answer reaches the keyed command
-    // model from here, so no retry of an old key can claim, recover or apply one.
-    submit() {
-      return Promise.reject(mobileCommandRefused("not-available"));
+    async submit(target, payload, basis, key, actor) {
+      // Only a phone gate's answer is ever applied from a phone. A basis without the prefix was
+      // recorded before phone gates and is read-only (the surface never sends one here).
+      if (!isPhoneGateBasis(basis)) throw mobileCommandRefused("not-available");
+      return fromOperator(
+        await commands.answer(
+          {
+            runId: target.runId!,
+            stepRunId: target.stepRunId!,
+            requestId: target.requestId!,
+            optionId: payload.optionId!,
+            presentationRevision: basis.slice(PHONE_GATE_BASIS.length),
+          },
+          { idempotencyKey: key },
+          authority(actor, "inputs.answer"),
+          {
+            answer: async (command, guard) => {
+              await opts.control.answerInput(
+                { runId: command.runId, requestId: command.requestId, optionId: command.optionId, resume: false },
+                actor.mutationActor,
+                undefined,
+                {
+                  runId: command.runId,
+                  requestId: command.requestId,
+                  stepRunId: command.stepRunId,
+                  kind: "decision",
+                  guard,
+                },
+              );
+            },
+            cancel: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
+          },
+        ),
+      );
     },
     async status(_target, key, actor) {
       const found = await commands.status("answer", key, authority(actor, "inputs.answer"));

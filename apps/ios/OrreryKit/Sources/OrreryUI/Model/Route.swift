@@ -44,11 +44,18 @@ public struct LaunchOptions: Sendable, Hashable {
     /// `-orrery-commands on|read-only|no-key`: whether the fixture phone may send commands (#476).
     /// Absent, the fixtures are a read-only phone with a confirmation key.
     public var commands: FixtureCommands?
+    /// `-orrery-phone-gate`: Attention leads with a phone gate (`phone-gates.json`, protocol
+    /// 2.172), and the fixture commands present its Continue and Stop the run.
+    public var phoneGate: Bool
 
-    public init(screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil) {
+    public init(
+        screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil,
+        phoneGate: Bool = false
+    ) {
         self.screen = screen
         self.connection = connection
         self.commands = commands
+        self.phoneGate = phoneGate
     }
 
     /// Whether the fixture phone registered a confirmation key at pairing.
@@ -67,6 +74,7 @@ public struct LaunchOptions: Sendable, Hashable {
             self.connection = connection
         }
         commands = value(after: "-orrery-commands").flatMap(FixtureCommands.init(rawValue:))
+        phoneGate = arguments.contains("-orrery-phone-gate")
     }
 
     /// The tab and the stack that show `screen` over `snapshot`'s fixtures.
