@@ -225,3 +225,22 @@ The slices that build the runtime are accepted only with tests for these boundar
   is reserved for coordinator actions, published there later, and nothing is published on it yet.
 − Approval fatigue is a real risk; cards stay short and specific, and mandates are bounded and
   expire.
+
+## Amendment: one-off workflows (#2440)
+Behind the incubating flag `one-off-workflows`, which also needs `coordinator`. The coordinator can write
+a workflow graph for one task and run it after one approval, without a draft or a published workflow.
+
+- **One card is the graph and its start.** The action holds the whole graph, its inputs and the daemon's
+  own reading of them: agents, hosts, models, shell access, templates, published workflows and the turn
+  limit. A graph the card cannot show whole is never put to a person.
+- **Always asked.** No mandate covers it, and a turn a watch started cannot propose it.
+- **What was shown is what runs.** The daemon reads everything again before the start and refuses if any
+  of it differs. An approved action makes at most one run, owned by the approver.
+- **Not a saved workflow.** The graph is recorded with its run and listed nowhere. Nothing else can start
+  it. A person may turn it into an ordinary draft afterwards.
+- **What a graph may hold** is a list of allowed steps and fields, so a new step type is refused until it
+  is added: agent, decision, gate, variables, loop, parallel and published workflows. Command, plugin and
+  code review steps, hooks, secrets, session forks and choosing a workflow at run time are left out.
+- **Limits.** One turn limit, 30 unless set, is shared by the run and its child runs. At the limit the run
+  pauses and asks. It counts turns, not money, and no spending cap covers every agent. Agents keep the
+  permission rules they are configured with, and published workflows may hold what a one-off may not.
