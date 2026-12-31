@@ -2220,19 +2220,19 @@ impl HumanAnswered {
 }
 
 /// `EventJournalCorrelationSchema`
-pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
+pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 781);
 /// `MutationActorSchema`
-pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 780);
+pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 782);
 /// `ToolCallBodySchema`
-pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 781);
+pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 783);
 /// `TokenCount`
-pub static TOKEN_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 782);
+pub static TOKEN_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 784);
 /// `AgentTokensSchema`
-pub static AGENT_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 784);
+pub static AGENT_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 786);
 /// `AgentUpdateSummarySchema`
-pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 796);
+pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 798);
 /// `OrreryEventSchema`
-pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 989);
+pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 991);
 orrery_schema::parsed!(EventJournalCorrelation, EVENT_JOURNAL_CORRELATION_SCHEMA);
 orrery_schema::parsed!(MutationActor, MUTATION_ACTOR_SCHEMA);
 orrery_schema::parsed!(ToolCallBody, TOOL_CALL_BODY_SCHEMA);

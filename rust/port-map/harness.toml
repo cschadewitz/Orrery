@@ -977,7 +977,7 @@ rust = ["rust/crates/orrery-daemon/tests/session_factory/pre_tool_hook.rs"]
 [[test]]
 ts = "packages/cli/test/hooks-acceptance-e2e.test.ts"
 state = "ported"
-blob = "19cd9c2ef6addddabe6a60c30af6be0e60985535"
+blob = "e65eeba9b3dbfb6bdbeaedef9f2780ecfaaf55c5"
 rust = ["rust/crates/orrery-daemon/tests/program/hook_live.rs"]
 
 [[test]]
@@ -989,7 +989,7 @@ rust = ["rust/crates/orrery-daemon/tests/program/hook_trust.rs", "rust/crates/or
 [[test]]
 ts = "packages/cli/test/hooks-cli-1945.test.ts"
 state = "not-needed"
-blob = "f8ea06f4ac9af936d8d724490ec950836ac8bed8"
+blob = "436054d4a02a3526a93a7b960facd866b54bd47b"
 note = "The command line stays TypeScript; what the daemon answers it is in rust/crates/orrery-daemon/tests/hooks"
 
 [[test]]
@@ -1020,7 +1020,7 @@ rust = ["rust/crates/orrery-daemon/tests/hooks/mcp_serve.rs"]
 [[test]]
 ts = "packages/cli/test/hooks-serve-1950.test.ts"
 state = "ported"
-blob = "2a7d97b7ce92bcbf59ff3a309a80a7c9eac90566"
+blob = "7c3478f72038a0b9654cd549f5c3ee3fffe9ec90"
 rust = ["rust/crates/orrery-daemon/tests/hooks/serve.rs", "rust/crates/orrery-daemon/tests/hooks/program.rs"]
 note = "It also runs whole against the Rust daemon (rust/conformance/ledger.toml)"
 

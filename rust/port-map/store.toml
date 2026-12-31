@@ -97,19 +97,19 @@ rust = ["rust/crates/orrery-store/src/hook_interpreter.rs"]
 [[source]]
 ts = "packages/store/src/hook-journal.ts"
 state = "ported"
-blob = "aa727c4f6c048396c6b26493b72c7003e2f0d9b5"
+blob = "bb03c5eda2375d434d2ede6cda23206da7947b5b"
 rust = ["rust/crates/orrery-store/src/hook_journal.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-pinned-program.ts"
 state = "ported"
-blob = "61b0ff3b3af30b23718ff171a1b200d7f70fc480"
+blob = "ca5f16c6a7ffbdfadcdee12c6ceefb03923ce6fa"
 rust = ["rust/crates/orrery-store/src/hook_pinned_program.rs"]
 
 [[source]]
 ts = "packages/store/src/hook-trust-store.ts"
 state = "ported"
-blob = "80430b356dccb066e4002e8641e40e21b7267805"
+blob = "4c7f74cf5632917f9852cb0e1e674853e7b06ea7"
 rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 
 [[source]]
@@ -520,6 +520,12 @@ ts = "packages/store/test/hook-journal-1937.test.ts"
 state = "covered"
 blob = "d5003a13aabc1631ac41d3f711ed8e949c909177"
 note = "crates/orrery-store/tests/store/hook_journal.rs; the SQLite variant is the same files beside a database"
+
+[[test]]
+ts = "packages/store/test/hook-pinned-extension-2073.test.ts"
+state = "ported"
+blob = "651362b287c143223cda22b7ce20e985b2a2c0bf"
+rust = ["rust/crates/orrery-store/tests/store/hook_pinned_extension.rs"]
 
 [[test]]
 ts = "packages/store/test/hook-trust-store-1934.test.ts"

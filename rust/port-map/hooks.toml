@@ -7,31 +7,31 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/capture.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/cgroup.ts"
 state = "ported"
-blob = "38b56331f10249d03cc9af4dd56faf102fe1a5a3"
+blob = "350b95ddba83564aa3ae2a6e1550fbc61a186987"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/cgroup.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/command-line.ts"
 state = "ported"
-blob = "f688c48863fedf21f4828b372efed7f0f04b8265"
+blob = "7f80216fd5487741f18631d6a8a938f7473d6148"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/command_line.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/command.ts"
 state = "ported"
-blob = "360ec09d4561eed8624f9e1c32818348bdb22646"
+blob = "4561d93978ab3a3947340003f1cdfd341baef4ba"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/command.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/completion.ts"
 state = "ported"
-blob = "12ae0b3d0889a70b02e2d9a794937ee707382a53"
+blob = "083514719177a6aa141feead566b07d69d7152be"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/containment.ts"
 state = "ported"
-blob = "af960dc0e76af3f707dab92b51d5b2cd6bf1d5a2"
+blob = "bc7776d43d0b7ad8ce50e74f5415eb344c3facbe"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/containment.rs"]
 
 [[source]]
@@ -43,8 +43,8 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/environment.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/holder.ts"
 state = "ported"
-blob = "b81858ea8686b10ad3cb9a68a9a3d59ef6f4424a"
-rust = ["rust/crates/orrery-hooks/src/hook_runner/holder.rs"]
+blob = "3e5533daca10409da22a28dba98da8f95a99aafa"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/holder.rs", "rust/crates/orrery-hooks/src/hook_runner/job_object.rs"]
 
 [[source]]
 ts = "packages/agents/src/hook-runner/http.ts"
@@ -55,8 +55,15 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/http.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/index.ts"
 state = "ported"
-blob = "dc075a2ed9d1836f5537f47ada0be8f4470995ce"
+blob = "4c8beb80a2b69aa85470fbdc91420f77da88b837"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/mod.rs"]
+
+[[source]]
+ts = "packages/agents/src/hook-runner/job-object.ts"
+state = "ported"
+blob = "7117eb12fc0e96b298de3b1967462e8949b76e94"
+rust = ["rust/crates/orrery-hooks/src/hook_runner/job_object.rs", "rust/crates/orrery-sys/src/windows/hook_job.rs"]
+note = "The program is started suspended and put in its job, so it needs no holder"
 
 [[source]]
 ts = "packages/agents/src/hook-runner/mcp.ts"
@@ -92,7 +99,7 @@ note = "Only the stop grace: the diagnostic /proc scan is never run by the daemo
 [[source]]
 ts = "packages/agents/src/hook-runner/scratch.ts"
 state = "ported"
-blob = "428f444dd265245e0b0b4dd30d37522626c469b1"
+blob = "cf198a0b464bff902cfee0c4d27828606cc42f92"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/scratch.rs"]
 
 [[source]]
@@ -116,7 +123,7 @@ rust = ["rust/crates/orrery-daemon/src/hook_daemon_records.rs"]
 [[source]]
 ts = "packages/cli/src/hook-dispatch-serve.ts"
 state = "ported"
-blob = "45737fafba28016ce9a6e8167cd5629c31874904"
+blob = "041ab311e51239ffcd2b5737a2ebde6b04161fa1"
 rust = ["rust/crates/orrery-daemon/src/hook_dispatch_serve.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/admitted_generations.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/contexts.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/session_roots.rs", "rust/crates/orrery-daemon/src/hook_dispatch_serve/test_source.rs"]
 
 [[source]]
@@ -152,7 +159,7 @@ rust = ["rust/crates/orrery-daemon/src/plugins.rs"]
 [[source]]
 ts = "packages/core/src/events/hook-ran.ts"
 state = "ported"
-blob = "e192e0a18f46d6f943e76b8cba3f23ea32a89c2a"
+blob = "239418f057ee758efb1b4a54230e8aca2c35967f"
 rust = ["rust/crates/orrery-model/src/generated/events_hook_ran.rs"]
 
 [[source]]
@@ -332,7 +339,7 @@ rust = ["rust/crates/orrery-reads/src/hook_trust.rs"]
 [[source]]
 ts = "packages/daemon/src/hooks-model.ts"
 state = "ported"
-blob = "eee22126b68a12eaa6104730cf67d6727742897f"
+blob = "3f80a69a3f1c86ba21aabbe612fcbe9ab627b35a"
 rust = ["rust/crates/orrery-control/src/hooks_model.rs"]
 
 [[source]]
@@ -356,7 +363,7 @@ rust = ["rust/crates/orrery-hooks/src/hooks/direct_run.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/dispatcher.ts"
 state = "ported"
-blob = "af765558a871eb9529f4247852328e8277ed3cc1"
+blob = "506a8778ddafc4073d2b52946b7b6bda31e9d6d6"
 rust = ["rust/crates/orrery-hooks/src/hooks/dispatcher.rs"]
 
 [[source]]
@@ -380,13 +387,13 @@ rust = ["rust/crates/orrery-hooks/src/hooks/envelope.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/gate-hooks-completion.ts"
 state = "ported"
-blob = "9c2444802cdb6cd50f38feaaa3dae6f938b20033"
+blob = "ad9813055c7928b7543719f9ca10b05341cd56a7"
 rust = ["rust/crates/orrery-hooks/src/hooks/gate_hooks_completion.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/gate-hooks.ts"
 state = "ported"
-blob = "33a0941617a861cb60d865c8b36a51eb82021229"
+blob = "bd7653464baac42186eefb9f2265912e536b626a"
 rust = ["rust/crates/orrery-hooks/src/hooks/gate_hooks.rs"]
 
 [[source]]
@@ -410,7 +417,7 @@ rust = ["rust/crates/orrery-hooks/src/hooks/matching.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/ran.ts"
 state = "not-needed"
-blob = "988ecdd9fa8c96fc59014689e7d8191c4028d29b"
+blob = "7dd38ce0d7fc74c5a50d9201b7ca3dbb9113bd52"
 note = "hookRanEvent has no caller outside its own test"
 
 [[source]]
@@ -422,13 +429,13 @@ rust = ["rust/crates/orrery-hooks/src/hooks/run_scope.rs"]
 [[source]]
 ts = "packages/engine/src/hooks/test-run.ts"
 state = "ported"
-blob = "ba72c51d769d03770b3a01f268fda7998128288e"
+blob = "c79f88c01ad0b9e4cffac258e001fc2e093b5693"
 rust = ["rust/crates/orrery-hooks/src/hooks/test_run.rs"]
 
 [[source]]
 ts = "packages/engine/src/hooks/tool-gate.ts"
 state = "ported"
-blob = "40e84915019f6395364a3ad89b893ca09eaa2820"
+blob = "e02517e8651b22b66a196ebe44392e150fc7cf03"
 rust = ["rust/crates/orrery-hooks/src/hooks/tool_gate.rs"]
 
 [[source]]
@@ -548,32 +555,32 @@ rust = ["rust/crates/orrery-hooks/src/plugin_restoration.rs", "rust/crates/orrer
 [[source]]
 ts = "packages/protocol/src/hooks.ts"
 state = "ported"
-blob = "40df46fe41f39623e0cad46cefaefe59d30b4384"
-rust = ["rust/crates/orrery-protocol/src/generated/hooks.rs"]
+blob = "d4d56315695a5881dede7ed61e92bfb2dde391a5"
+rust = ["rust/crates/orrery-protocol/src/generated/hooks.rs", "rust/crates/orrery-protocol/src/hooks.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-1935.test.ts"
 state = "ported"
-blob = "1b5ff8e3695d2e10519e11f591bb3ebbc0ca91eb"
+blob = "0e164681b5789d3413d9861ff741cd31f0e716b6"
 rust = ["rust/crates/orrery-hooks/tests/hook_runner/command.rs", "rust/crates/orrery-hooks/tests/hook_runner/containment.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-command-line-1935.test.ts"
 state = "ported"
-blob = "64ff631e5b75544156ace805d11a69f145f9dd41"
+blob = "a25269afd34cc472836866e139c4fa7be323eccf"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/command_line.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-completion-1935.test.ts"
 state = "ported"
-blob = "dbb4fed4e805a432e02f33193a1d40ce3e0bd33e"
+blob = "65f7d9ff06eadfe18adde02943bc073f31784876"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-containment-2073.test.ts"
 state = "ported"
-blob = "4c6231bad59dcfc68375212404b8549d0e60e8cf"
-rust = ["rust/crates/orrery-hooks/tests/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/cgroup.rs", "rust/crates/orrery-hooks/src/hook_runner/completion.rs"]
+blob = "0f7797993c40507445edd70e4f1420d6787529c7"
+rust = ["rust/crates/orrery-hooks/tests/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/containment.rs", "rust/crates/orrery-hooks/src/hook_runner/cgroup.rs", "rust/crates/orrery-hooks/src/hook_runner/completion.rs", "rust/crates/orrery-hooks/tests/hook_runner/job_object.rs", "rust/crates/orrery-hooks/src/hook_runner/job_object.rs"]
 
 [[test]]
 ts = "packages/agents/test/hook-runner-environment-1935.test.ts"
@@ -614,7 +621,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/slots.rs"]
 [[test]]
 ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
 state = "ported"
-blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
+blob = "f03cfa548594088f335bef8ae20094be7fb5bf34"
 rust = ["rust/crates/orrery-hooks/tests/hook_runner/red_team.rs"]
 
 [[test]]
@@ -686,7 +693,7 @@ rust = ["rust/crates/orrery-control/tests/hooks/trust.rs"]
 [[test]]
 ts = "packages/daemon/test/hooks-acts-1944.test.ts"
 state = "ported"
-blob = "1e1a3d80eb70f45666858adf5288d1b92112acfa"
+blob = "53fb075f5ea5447b5056f4b25e037bf3e25de5f2"
 rust = ["rust/crates/orrery-control/tests/hooks/acts.rs", "rust/crates/orrery-server/tests/it/hooks.rs"]
 
 [[test]]
@@ -722,13 +729,13 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_gates.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-acceptance-kill.test.ts"
 state = "ported"
-blob = "d511e6b87a68c0a6c1bdbdc281d23752d348bd58"
+blob = "a789dcbdd2d845655485fac92dd8e2f861eb1f86"
 rust = ["rust/crates/orrery-hooks/tests/hooks/acceptance_kill.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-dispatcher-1937.test.ts"
 state = "ported"
-blob = "247c8e3449f575c732b9c96d3793f1563e984de0"
+blob = "5a890cd489bda9a304b154d21a1cfc77992ab55f"
 rust = ["rust/crates/orrery-hooks/tests/hooks/dispatcher.rs"]
 
 [[test]]
@@ -740,13 +747,13 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/envelope.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-gates-1940.test.ts"
 state = "ported"
-blob = "5d5607bf71780d3f0f29df4110745f6c992634ec"
+blob = "b97d4b31b563e3a38b97e012ef5acbb1e5e81762"
 rust = ["rust/crates/orrery-hooks/tests/hooks/gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1941.test.ts"
 state = "ported"
-blob = "9655adf0fa7c912019a2abc9236b94d490f61408"
+blob = "b4555e405328dcfa294f69bc3a02b8185eb5cd35"
 rust = ["rust/crates/orrery-hooks/tests/hooks/completion_gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_completion_gates.rs"]
 
 [[test]]
@@ -794,7 +801,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/hooks_tool_gate.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-tool-gate-1939.test.ts"
 state = "ported"
-blob = "a6bd89b82eeb68193c44947d297072c02434e2a1"
+blob = "415d7f0cba165f10b7c09d74a262b810256ffe09"
 rust = ["rust/crates/orrery-hooks/tests/hooks/tool_gate.rs"]
 
 [[test]]
@@ -854,7 +861,7 @@ rust = ["rust/crates/orrery-protocol/tests/hooks/views.rs"]
 [[test]]
 ts = "packages/protocol/test/hooks-protocol-1944.test.ts"
 state = "ported"
-blob = "bfa289039900949b4cd0c8cf73a92ef1d2471a5c"
+blob = "8ff0116ff2e8546af4661044a0d04baf7795fd73"
 rust = ["rust/crates/orrery-protocol/tests/hooks/acts.rs"]
 
 [[test]]

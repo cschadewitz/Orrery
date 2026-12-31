@@ -69,8 +69,8 @@ pub use crate::generated::hook_trust_store::HookTrustRecord;
 use crate::generated::hook_trust_store::{Checkpoint, JournalEntry, JournalEntryRevoke, JournalEntryTrust};
 use crate::hook_interpreter::{HookInterpreterOptions, resolve_hook_interpreter};
 use crate::hook_pinned_program::{
-    HookPrivacy, HookProgramBytes, pin_hook_program, pinned_program_intact, pinned_program_path,
-    private_hook_directory, read_hook_program,
+    HookPrivacy, HookProgramBytes, pin_hook_program, pinned_program_extension, pinned_program_intact,
+    pinned_program_path, private_hook_directory, read_hook_program,
 };
 use crate::jsonl_log::line_of;
 use crate::private_copy::PrivateCopyBackend;
@@ -425,7 +425,8 @@ impl HookTrustStore {
         if read.digest != program_digest {
             return untrusted(HookUntrustedReason::ProgramChanged);
         }
-        let pinned = pinned_program_path(&self.dir, &program_digest)?;
+        let extension = pinned_program_extension(&program_path, self.privacy.platform);
+        let pinned = pinned_program_path(&self.dir, &program_digest, &extension)?;
         if !pinned_program_intact(&pinned, &program_digest, &self.privacy).await? {
             return untrusted(HookUntrustedReason::PinnedCopyDamaged);
         }
@@ -654,8 +655,8 @@ impl HookTrustStore {
         let entry: JournalEntry = match change {
             Change::Trust { record, program } => {
                 // The copy is durable before the record that names it; it is the bytes compared before.
-                if let Some(program) = program {
-                    pin_hook_program(&self.dir, &program, &self.privacy).await?;
+                if let (Some(program), Some(path)) = (&program, &record.program_path) {
+                    pin_hook_program(&self.dir, program, path, &self.privacy).await?;
                 }
                 JournalEntryTrust { seq, record }.into()
             }

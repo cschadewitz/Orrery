@@ -61,8 +61,8 @@ pub struct AgentMediaOmitted {
 }
 
 /// `AgentMediaSchema`
-pub static AGENT_MEDIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 428);
+pub static AGENT_MEDIA_SCHEMA: Schema = Schema::at(&super::GRAPH, 430);
 /// `AgentMediaOmittedSchema`
-pub static AGENT_MEDIA_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 429);
+pub static AGENT_MEDIA_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 431);
 orrery_schema::parsed!(AgentMedia, AGENT_MEDIA_SCHEMA);
 orrery_schema::parsed!(AgentMediaOmitted, AGENT_MEDIA_OMITTED_SCHEMA);

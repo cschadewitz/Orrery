@@ -3,4 +3,4 @@
 use orrery_schema::Schema;
 
 /// `GivenArtifacts`
-pub static GIVEN_ARTIFACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1747);
+pub static GIVEN_ARTIFACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1749);

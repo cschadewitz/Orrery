@@ -35,6 +35,7 @@ mod feedback_dispatch;
 mod feedback_lane_store;
 mod hook_interpreter;
 mod hook_journal;
+mod hook_pinned_extension;
 mod hook_trust_store;
 mod inboxes;
 mod intake_journal_conformance;

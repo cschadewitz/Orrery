@@ -142,10 +142,11 @@ pub use events_events::{
     StepStarted, StepWaiting, TOOL_BODY_MAX_CHARS, TOOL_CALL_BODY_SCHEMA, ToolCallBody, VarsSet,
 };
 pub use events_hook_ran::{
-    HOOK_RAN_DECISIONS, HOOK_RAN_EVENT_NAME_SCHEMA, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_ID_SCHEMA, HOOK_RAN_OUTCOMES,
-    HOOK_RAN_PAYLOAD_SCHEMA, HOOK_REASON_CODE_SCHEMA, HOOK_REF_SCHEMA, HOOK_STRICTER_ENTRY_SCHEMA, HookRanEventName,
-    HookRanId, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision, HookRanPayloadHandler,
-    HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry, HookStricterEntryDecision,
+    HOOK_ASSURANCE_SCHEMA, HOOK_RAN_DECISIONS, HOOK_RAN_EVENT_NAME_SCHEMA, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_ID_SCHEMA,
+    HOOK_RAN_OUTCOMES, HOOK_RAN_PAYLOAD_SCHEMA, HOOK_REASON_CODE_SCHEMA, HOOK_REF_SCHEMA, HOOK_STRICTER_ENTRY_SCHEMA,
+    HookAssurance, HookRanEventName, HookRanId, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision,
+    HookRanPayloadHandler, HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry,
+    HookStricterEntryDecision,
 };
 pub use events_reduce::RUN_SUMMARY_EVENT_TYPES;
 pub use events_run_usage::USAGE_EVENT_TYPES;

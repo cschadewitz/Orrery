@@ -204,6 +204,7 @@ fn lets_it_go_on() -> HookCommandResult {
         exit_code: Some(0),
         signal: None,
         completion: HookCompletion::Verified,
+        assurance: None,
         completion_reason: None,
         containment: None,
         refusal: None,

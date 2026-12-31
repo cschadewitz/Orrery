@@ -31,11 +31,12 @@
 //! hook gets are only ever `build_hook_envelope`'s: redacted by the run's redaction and bounded; a
 //! bus event never leaves as it is.
 //!
-//! **What counts.** A command hook's answer is taken only through `require_verified_completion`, and
-//! only the pid-namespace route shows a `verified` end (#2073); a cgroup leaf shows `observed`. A
-//! command delivery whose program started without a verified end ends
+//! **What counts.** A command hook's answer is taken only through `require_accepted_completion`, and
+//! that accepts the pid-namespace route's `verified` end (Linux) and the Job Object route's `observed`
+//! one with `assurance: job` (Windows, #2073), which is recorded as that; a cgroup leaf's bare
+//! `observed` is refused. A command delivery whose program started without an accepted end ends
 //! `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
-//! would start another process whose end cannot be verified either); one that never
+//! would start another process whose end would not be accepted either); one that never
 //! started ends with the runner's own reason, retried when that may pass (`spawn`, a slot wait's
 //! `timeout`, `cancelled`).
 //!
@@ -109,7 +110,7 @@ use super::tools::{
 };
 use crate::hook_runner::{
     HookCommandOutcome, HookCommandResult, HookCompletion, HookHttpOptions, HookHttpSent, HookRunnerOptions,
-    require_verified_completion,
+    require_accepted_completion,
 };
 use crate::lifecycle::{
     LifecycleConsumer, LifecycleCursor, LifecycleDelivery, LifecycleEvent, LifecycleLog, LifecycleReplay,
@@ -266,14 +267,14 @@ pub enum HookJudged {
     Failed { reason: HookFailureReason, retry: bool },
 }
 
-/// The one place a command hook's result is read: through `require_verified_completion`, only.
+/// The one place a command hook's result is read: through `require_accepted_completion`, only.
 pub fn judge_hook_command_result(result: &HookCommandResult) -> HookJudged {
     let reason = |otherwise| {
         result
             .failure
             .map_or(otherwise, |failure| failure_reason(failure.as_str()))
     };
-    let Ok(verified) = require_verified_completion(result.clone()) else {
+    let Ok(accepted) = require_accepted_completion(result.clone()) else {
         if result.completion == HookCompletion::NotStarted {
             let reason = reason(HookFailureReason::Refused);
             // A runner failure before anything started that a later attempt may get past.
@@ -283,17 +284,17 @@ pub fn judge_hook_command_result(result: &HookCommandResult) -> HookJudged {
             );
             return HookJudged::Failed { reason, retry };
         }
-        // The program started and its end was not verified: its answer, whatever it was, is not taken.
+        // The program started and its end was not accepted: its answer, whatever it was, is not taken.
         return HookJudged::Failed {
             reason: HookFailureReason::CompletionUnverified,
             retry: false,
         };
     };
-    if verified.outcome == HookCommandOutcome::Ok {
+    if accepted.outcome == HookCommandOutcome::Ok {
         return HookJudged::Succeeded;
     }
     let reason = reason(HookFailureReason::DecisionInvalid);
-    // A verified failure no later attempt changes.
+    // A failure, its end accepted, that no later attempt changes.
     let last = matches!(reason, HookFailureReason::Refused | HookFailureReason::Secret);
     HookJudged::Failed { reason, retry: !last }
 }
@@ -306,6 +307,7 @@ pub(super) fn failure_reason(code: &str) -> HookFailureReason {
 fn outcome_of(result: &HookCommandResult) -> HookAttemptOutcome {
     HookAttemptOutcome {
         completion: HookAttemptOutcomeCompletion::parse(result.completion.as_str()),
+        assurance: result.assurance,
         exit_code: Some(result.exit_code.map(i64::from)),
         duration_ms: Some(result.duration_ms),
         http_status: None,

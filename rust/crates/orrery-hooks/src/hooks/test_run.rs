@@ -12,7 +12,7 @@
 //!   host with no containment refuses, saying which kind is missing, as a delivery would;
 //! - the envelope builder, so the hook sees a real envelope (redacted, bounded, checked).
 //!
-//! Its decision is read only through `require_verified_completion`, as every decision is, and it is
+//! Its decision is read only through `require_accepted_completion`, as every decision is, and it is
 //! reported, never applied: no gate is asked, no delivery is journaled, no run log is written, and the
 //! delivery id is the test's own. The result holds fixed codes, ids and numbers only: nothing the hook
 //! wrote (its reason, its context, its standard error) is in it.
@@ -28,6 +28,7 @@ use orrery_core::features::feature_enabled;
 use orrery_core::hooks::{
     DeclaredHook, HOOKS_FLAG, HOOKS_OFF_MESSAGE, HookCommandVariables, HookEventName, HookRefusedRoot, hook_events,
 };
+use orrery_model::HookAssurance;
 use orrery_schema::string_enum;
 use orrery_store::{HookFailureReason, HookJournalCursor, HookJournalCursorSource, HookSkipReason};
 
@@ -39,7 +40,7 @@ use super::matching::hook_matches;
 use super::setup::{HookCommandLaunch, HookSetup, command_args};
 use crate::hook_runner::{
     HookCommandOutcome, HookCompletion, HookContainmentChoice, HookContainmentKind, HookRunnerOptions,
-    hook_containment, require_verified_completion,
+    hook_containment, require_accepted_completion,
 };
 use crate::lifecycle::{LifecycleEvent, check_lifecycle_event};
 
@@ -107,11 +108,13 @@ pub struct HookTestResult {
     /// Whether the hook's matcher and scope take this event; the hook runs either way.
     pub matched: bool,
     pub outcome: HookTestOutcome,
-    /// What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from a verified end only.
+    /// What the hook decided (a gate's `deny`, `ask`, `block`..., or `continue`), from an accepted end only.
     pub decision: Option<String>,
     /// Why it failed, by fixed code.
     pub reason_code: Option<HookFailureReason>,
     pub completion: HookCompletion,
+    /// What an `observed` end still assures (`HookCommandResult::assurance`).
+    pub assurance: Option<HookAssurance>,
     pub containment: Option<HookContainmentKind>,
     pub exit_code: Option<i32>,
     pub duration_ms: i64,
@@ -250,27 +253,28 @@ pub async fn test_hook(hook: &DeclaredHook, input: HookTestEvent, options: &Hook
         decision: None,
         reason_code: None,
         completion: result.completion,
+        assurance: result.assurance,
         containment: result.containment,
         exit_code: result.exit_code,
         duration_ms: result.duration_ms.max(0),
     };
-    // Not started (its runner's reason), or started without a verified end: no answer is taken.
+    // Not started (its runner's reason), or started without an accepted end: no answer is taken.
     let judged = judge_hook_command_result(&result);
-    let Ok(verified) = require_verified_completion(result) else {
+    let Ok(accepted) = require_accepted_completion(result) else {
         shown.reason_code = Some(match judged {
             HookJudged::Failed { reason, .. } => reason,
             HookJudged::Succeeded => HookFailureReason::CompletionUnverified,
         });
         return Ok(shown);
     };
-    match verified.outcome {
+    match accepted.outcome {
         // A gate's `blocked` is an answer like `ok`: the decision is what the test reports.
         HookCommandOutcome::Ok | HookCommandOutcome::Blocked => {
             shown.outcome = HookTestOutcome::Ok;
-            shown.decision = Some(verified.decision.as_str().to_owned());
+            shown.decision = Some(accepted.decision.as_str().to_owned());
         }
         outcome => {
-            shown.reason_code = Some(match verified.failure {
+            shown.reason_code = Some(match accepted.failure {
                 Some(failure) => failure_reason(failure.as_str()),
                 None if outcome == HookCommandOutcome::Timeout => HookFailureReason::Timeout,
                 None => HookFailureReason::DecisionInvalid,

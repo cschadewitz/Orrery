@@ -620,40 +620,40 @@ impl From<HookRemoteState> for HookMatchRemoteChangedState {
 }
 
 /// `HookMatchPatternSchema`
-pub static HOOK_MATCH_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1163);
+pub static HOOK_MATCH_PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1165);
 /// `HookMatchValueSchema`
-pub static HOOK_MATCH_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1165);
+pub static HOOK_MATCH_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1167);
 /// `pattern`
-pub static PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1166);
+pub static PATTERN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1168);
 /// `HOOK_MATCH_SCHEMAS`
 pub static HOOK_MATCH_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1170),
-    ("step.pre", &super::GRAPH, 1171),
-    ("prompt.pre", &super::GRAPH, 1172),
-    ("tool.pre", &super::GRAPH, 1176),
-    ("permission.request", &super::GRAPH, 1177),
-    ("step.completing", &super::GRAPH, 1178),
-    ("memory.admitting", &super::GRAPH, 1188),
-    ("run.started", &super::GRAPH, 1189),
-    ("run.paused", &super::GRAPH, 1190),
-    ("run.resumed", &super::GRAPH, 1191),
-    ("run.finished", &super::GRAPH, 1195),
-    ("step.started", &super::GRAPH, 1196),
-    ("step.waiting", &super::GRAPH, 1197),
-    ("step.finished", &super::GRAPH, 1201),
-    ("node.transition", &super::GRAPH, 1202),
-    ("agent.session.opened", &super::GRAPH, 1203),
-    ("agent.session.closed", &super::GRAPH, 1204),
-    ("tool.post", &super::GRAPH, 1208),
-    ("permission.decided", &super::GRAPH, 1212),
-    ("input.opened", &super::GRAPH, 1216),
-    ("input.answered", &super::GRAPH, 1217),
-    ("artifact.recorded", &super::GRAPH, 1218),
-    ("plan.changed", &super::GRAPH, 1219),
-    ("memory.changed", &super::GRAPH, 1220),
-    ("remote.changed", &super::GRAPH, 1224),
-    ("config.applied", &super::GRAPH, 1225),
-    ("daemon.started", &super::GRAPH, 1226),
-    ("daemon.stopping", &super::GRAPH, 1227),
+    ("run.admit", &super::GRAPH, 1172),
+    ("step.pre", &super::GRAPH, 1173),
+    ("prompt.pre", &super::GRAPH, 1174),
+    ("tool.pre", &super::GRAPH, 1178),
+    ("permission.request", &super::GRAPH, 1179),
+    ("step.completing", &super::GRAPH, 1180),
+    ("memory.admitting", &super::GRAPH, 1190),
+    ("run.started", &super::GRAPH, 1191),
+    ("run.paused", &super::GRAPH, 1192),
+    ("run.resumed", &super::GRAPH, 1193),
+    ("run.finished", &super::GRAPH, 1197),
+    ("step.started", &super::GRAPH, 1198),
+    ("step.waiting", &super::GRAPH, 1199),
+    ("step.finished", &super::GRAPH, 1203),
+    ("node.transition", &super::GRAPH, 1204),
+    ("agent.session.opened", &super::GRAPH, 1205),
+    ("agent.session.closed", &super::GRAPH, 1206),
+    ("tool.post", &super::GRAPH, 1210),
+    ("permission.decided", &super::GRAPH, 1214),
+    ("input.opened", &super::GRAPH, 1218),
+    ("input.answered", &super::GRAPH, 1219),
+    ("artifact.recorded", &super::GRAPH, 1220),
+    ("plan.changed", &super::GRAPH, 1221),
+    ("memory.changed", &super::GRAPH, 1222),
+    ("remote.changed", &super::GRAPH, 1226),
+    ("config.applied", &super::GRAPH, 1227),
+    ("daemon.started", &super::GRAPH, 1228),
+    ("daemon.stopping", &super::GRAPH, 1229),
 ]);
 orrery_schema::parsed!(HookMatchValue, HOOK_MATCH_VALUE_SCHEMA);

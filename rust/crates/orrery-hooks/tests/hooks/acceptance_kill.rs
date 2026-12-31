@@ -17,9 +17,9 @@ use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use orrery_base::{Json, Result, json};
 use orrery_core::hooks::{DeclaredHook, HookCommandVariables};
-use orrery_hooks::hook_runner::{HookCompletion, HookSecrets};
+use orrery_hooks::hook_runner::{HookSecrets, hook_completion_accepted};
 use orrery_hooks::hooks::{HookDispatcherOptions, HookHttpEffects, HookTrustReader};
-use orrery_js::json::{from_value, parse, parse_slice, stringify, to_value};
+use orrery_js::json::{from_value, parse, parse_slice, stringify};
 use orrery_model::HookEventName as Event;
 use orrery_store::{
     EffectState, HookDelivery, HookDeliveryState, HookTrustCheck, HookTrustInput, HookTrustStoreOptions,
@@ -426,9 +426,9 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
             hook: definition,
             trust: trusts,
         };
-        let (_, best) = real_runner().await;
+        let (_, route) = real_runner().await;
         let first = daemons.deliver(10);
-        let Some(best) = best else {
+        let Some(route) = route else {
             // Nothing to kill during a run: the runner refuses before anything starts.
             let store = Path::new(&fixture.store_dir);
             eventually(async || {
@@ -462,12 +462,14 @@ fn a_command_hook_ends_with_its_killed_daemon_and_is_run_again_by_the_next() {
         assert_eq!(made, [(id.clone(), json!(false)), (id.clone(), json!(true))]);
         let redelivered = delivery(&fixture).await;
         assert_eq!(json!(redelivered.delivery_id), id);
-        let state = if best == HookCompletion::Verified {
+        let state = if hook_completion_accepted(route.best(), route.assurance()) {
             assert_eq!(
                 (end(&redelivered), redelivered.redeliveries),
                 (("succeeded", None, 2), 1)
             );
-            assert_eq!(to_value(&redelivered.outcome)["completion"], "verified");
+            let outcome = redelivered.outcome.as_ref().unwrap();
+            assert_eq!(outcome.completion.unwrap().as_str(), route.best().as_str());
+            assert_eq!(outcome.assurance, route.assurance());
             "succeeded"
         } else {
             assert_eq!(end(&redelivered), ("failed", Some("completion-unverified"), 2));

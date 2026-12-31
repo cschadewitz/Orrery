@@ -14,16 +14,18 @@ use orrery_core::hooks::{
     hook_command_variables, hook_ref, hook_source_id,
 };
 use orrery_hooks::hook_runner::{
-    HOOK_CONTAINMENT_ORDER, HookCommandFailure, HookCommandOutcome, HookCommandRequest, HookCommandResult,
-    HookCompletion, HookProcessSlots, HookRunnerOptions, choose_hook_containment, run_hook_command,
+    HookCommandFailure, HookCommandOutcome, HookCommandRequest, HookCommandResult, HookCompletion, HookContainment,
+    HookContainmentKind, HookProcessSlots, HookRunnerOptions, run_hook_command,
 };
 use orrery_hooks::hooks::{HookCommandRunner, HookEnvelopeDaemon, HookSetup, HookTrustReader};
 use orrery_js::json::{parse, parse_slice, stringify};
 use orrery_js::string::byte_len;
-use orrery_model::HOOK_DEFINITION_SCHEMA;
+use orrery_model::{HOOK_DEFINITION_SCHEMA, HookAssurance};
 use orrery_store::{HookTrustCheck, HookTrustRecord, HookUntrustedReason, TrustedHook};
 use orrery_sys::crypto::sha256_hex;
 use tempfile::TempDir;
+
+use crate::processes;
 
 pub fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(path)
@@ -97,10 +99,12 @@ impl Fixture {
 
     /// Make `body` the pinned program, and return its digest.
     pub fn pin(&self, body: &str) -> String {
+        #[cfg(not(unix))]
         fs::write(&self.pinned, body).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
+            orrery_testkit::write_program(&self.pinned, body);
             fs::set_permissions(&self.pinned, fs::Permissions::from_mode(0o700)).unwrap();
         }
         sha(body)
@@ -159,6 +163,7 @@ pub fn hook_of(origin: HookOrigin, id: &str, definition: Json) -> DeclaredHook {
 pub struct Trust {
     pub program: String,
     pub digest: String,
+    pub interpreter: Option<String>,
     pub untrusted: RefCell<HashMap<String, HookUntrustedReason>>,
     /// Trust records by reference, as the synchronous read gives them.
     pub records: RefCell<HashMap<String, HookTrustRecord>>,
@@ -173,9 +178,16 @@ impl Trust {
         Rc::new(Trust {
             program: fixture.pinned.clone(),
             digest,
+            interpreter: None,
             untrusted: RefCell::default(),
             records: RefCell::default(),
         })
+    }
+
+    /// The pinned program with this digest, trusted with the interpreter that runs it.
+    pub fn run_by(fixture: &Fixture, digest: String, interpreter: Option<String>) -> Rc<Self> {
+        let trust = Rc::into_inner(Self::with_digest(fixture, digest)).unwrap();
+        Rc::new(Trust { interpreter, ..trust })
     }
 
     pub fn distrust(&self, reference: &str, reason: HookUntrustedReason) {
@@ -199,7 +211,7 @@ impl HookTrustReader for Trust {
             r#ref,
             program: command.then(|| self.program.clone()),
             program_digest: command.then(|| self.digest.clone()),
-            interpreter: None,
+            interpreter: self.interpreter.clone().filter(|_| command),
             server_definition: None,
         }))
     }
@@ -356,6 +368,15 @@ pub fn observed() -> HookCommandResult {
     result
 }
 
+/// `observed`, in a Windows Job Object that was shown empty.
+pub fn in_a_job() -> HookCommandResult {
+    HookCommandResult {
+        containment: Some(HookContainmentKind::JobObject),
+        assurance: Some(HookAssurance::Job),
+        ..observed()
+    }
+}
+
 /// `observed`, its end verified.
 pub fn verified() -> HookCommandResult {
     let mut result = observed();
@@ -397,11 +418,10 @@ pub fn not_started(failure: HookCommandFailure, message: &str) -> HookCommandRes
     result
 }
 
-/// The real runner in this host's own route, and the best end that route shows; `None` where command
-/// hooks are refused.
-pub async fn real_runner() -> (HookCommandRunner, Option<HookCompletion>) {
-    let choice = choose_hook_containment("linux", &HOOK_CONTAINMENT_ORDER, crate::processes::probe).await;
-    let best = choice.as_ref().ok().map(|route| route.best());
+/// The real runner in this host's own route, and that route; `None` where command hooks are refused.
+pub async fn real_runner() -> (HookCommandRunner, Option<Rc<dyn HookContainment>>) {
+    let choice = processes::Bench::new().await.choice;
+    let route = choice.as_ref().ok().cloned();
     let runner: HookCommandRunner = Rc::new(move |request, options| {
         let options = HookRunnerOptions {
             containment: Some(choice.clone()),
@@ -409,5 +429,5 @@ pub async fn real_runner() -> (HookCommandRunner, Option<HookCompletion>) {
         };
         Box::pin(run_hook_command(request, options))
     });
-    (runner, best)
+    (runner, route)
 }

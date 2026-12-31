@@ -121,5 +121,5 @@ impl RevisionCapabilityPayloadValues {
 }
 
 /// `RevisionCapabilitySchema`
-pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1672);
+pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1674);
 orrery_schema::parsed!(RevisionCapability, REVISION_CAPABILITY_SCHEMA);

@@ -1503,89 +1503,89 @@ orrery_schema::string_enum! {
 }
 
 /// `RunStatusSchema`
-pub static RUN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 641);
+pub static RUN_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
 /// `StepStatusSchema`
-pub static STEP_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 642);
+pub static STEP_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 644);
 /// `RunOutcomeSchema`
-pub static RUN_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
+pub static RUN_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 645);
 /// `WorkspaceSchema`
-pub static WORKSPACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
+pub static WORKSPACE_SCHEMA: Schema = Schema::at(&super::GRAPH, 648);
 /// `StepResultSchema`
-pub static STEP_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 648);
+pub static STEP_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 650);
 /// `ErrorInfoSchema`
-pub static ERROR_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 650);
+pub static ERROR_INFO_SCHEMA: Schema = Schema::at(&super::GRAPH, 652);
 /// `ChildRunLinkSchema`
-pub static CHILD_RUN_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 652);
+pub static CHILD_RUN_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 654);
 /// `BranchSkipReasonSchema`
-pub static BRANCH_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 653);
+pub static BRANCH_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 655);
 /// `SkippedBranchSchema`
-pub static SKIPPED_BRANCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 654);
+pub static SKIPPED_BRANCH_SCHEMA: Schema = Schema::at(&super::GRAPH, 656);
 /// `EffectReviewDecisionSchema`
-pub static EFFECT_REVIEW_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 655);
+pub static EFFECT_REVIEW_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 657);
 /// `FileCheckpointSchema`
-pub static FILE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 656);
+pub static FILE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 658);
 /// `FileDigestSchema`
-pub static FILE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 657);
+pub static FILE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 659);
 /// `FileRestoreStatusSchema`
-pub static FILE_RESTORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 658);
+pub static FILE_RESTORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 660);
 /// `FileRestoreFileSchema`
-pub static FILE_RESTORE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 659);
+pub static FILE_RESTORE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 661);
 /// `NotRestoredCallSchema`
-pub static NOT_RESTORED_CALL_SCHEMA: Schema = Schema::at(&super::GRAPH, 660);
+pub static NOT_RESTORED_CALL_SCHEMA: Schema = Schema::at(&super::GRAPH, 662);
 /// `FileRestoreOutcomeSchema`
-pub static FILE_RESTORE_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 661);
+pub static FILE_RESTORE_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 663);
 /// `FileRestoreSchema`
-pub static FILE_RESTORE_SCHEMA: Schema = Schema::at(&super::GRAPH, 668);
+pub static FILE_RESTORE_SCHEMA: Schema = Schema::at(&super::GRAPH, 670);
 /// `StepOriginSchema`
-pub static STEP_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 669);
+pub static STEP_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 671);
 /// `RunOriginSchema`
-pub static RUN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 674);
+pub static RUN_ORIGIN_SCHEMA: Schema = Schema::at(&super::GRAPH, 676);
 /// `RunCoordinatorStatementSchema`
-pub static RUN_COORDINATOR_STATEMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
+pub static RUN_COORDINATOR_STATEMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 677);
 /// `RunCoordinatorAttributionSchema`
-pub static RUN_COORDINATOR_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 676);
+pub static RUN_COORDINATOR_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 678);
 /// `RunCoordinatorSchema`
-pub static RUN_COORDINATOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 677);
+pub static RUN_COORDINATOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 679);
 /// `RunCollaborationSchema`
-pub static RUN_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 679);
+pub static RUN_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
 /// `DryRunSchema`
-pub static DRY_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 680);
+pub static DRY_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 682);
 /// `DryRunAgentFixtureSchema`
-pub static DRY_RUN_AGENT_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 685);
+pub static DRY_RUN_AGENT_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 687);
 /// `DryRunFixturesSchema`
-pub static DRY_RUN_FIXTURES_SCHEMA: Schema = Schema::at(&super::GRAPH, 695);
+pub static DRY_RUN_FIXTURES_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
 /// `DryRunReportSchema`
-pub static DRY_RUN_REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 710);
+pub static DRY_RUN_REPORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 712);
 /// `DryRunSimulatedPromptsSchema`
-pub static DRY_RUN_SIMULATED_PROMPTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 713);
+pub static DRY_RUN_SIMULATED_PROMPTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 715);
 /// `StepRunSchema`
-pub static STEP_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 737);
+pub static STEP_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 739);
 /// `RunOverridesSchema`
-pub static RUN_OVERRIDES_SCHEMA: Schema = Schema::at(&super::GRAPH, 742);
+pub static RUN_OVERRIDES_SCHEMA: Schema = Schema::at(&super::GRAPH, 744);
 /// `ReusedStepSchema`
-pub static REUSED_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 743);
+pub static REUSED_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 745);
 /// `RunCheckpointSchema`
-pub static RUN_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 747);
+pub static RUN_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 749);
 /// `RunActorSchema`
-pub static RUN_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 749);
+pub static RUN_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 751);
 /// `EvalIdText`
-pub static EVAL_ID_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 750);
+pub static EVAL_ID_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 752);
 /// `EvalTrialSchema`
-pub static EVAL_TRIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 751);
+pub static EVAL_TRIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 753);
 /// `RunSchema`
-pub static RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 762);
+pub static RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 764);
 /// `RunSummarySchema`
-pub static RUN_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 763);
+pub static RUN_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 765);
 /// `GateOptionObjectSchema`
-pub static GATE_OPTION_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 764);
+pub static GATE_OPTION_OBJECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 766);
 /// `GateOptionSchema`
-pub static GATE_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 767);
+pub static GATE_OPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 769);
 /// `HumanInputLiveIdentitySchema`
-pub static HUMAN_INPUT_LIVE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 768);
+pub static HUMAN_INPUT_LIVE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 770);
 /// `HumanInputRequestSchema`
-pub static HUMAN_INPUT_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 773);
+pub static HUMAN_INPUT_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 775);
 /// `RunStateSchema`
-pub static RUN_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 777);
+pub static RUN_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
 orrery_schema::parsed!(Workspace, WORKSPACE_SCHEMA);
 orrery_schema::parsed!(StepResult, STEP_RESULT_SCHEMA);
 orrery_schema::parsed!(ErrorInfo, ERROR_INFO_SCHEMA);

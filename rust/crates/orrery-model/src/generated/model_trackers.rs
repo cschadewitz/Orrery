@@ -666,41 +666,41 @@ orrery_schema::string_enum! {
 }
 
 /// `Short`
-pub static SHORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2131);
+pub static SHORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2133);
 /// `Timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2132);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2134);
 /// `Url`
-pub static URL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2133);
+pub static URL_SCHEMA: Schema = Schema::at(&super::GRAPH, 2135);
 /// `TrackerSourceSchema`
-pub static TRACKER_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2135);
+pub static TRACKER_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2137);
 /// `TrackerItemRefSchema`
-pub static TRACKER_ITEM_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2136);
+pub static TRACKER_ITEM_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2138);
 /// `TrackerFieldSchema`
-pub static TRACKER_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2137);
+pub static TRACKER_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2139);
 /// `TrackerFieldOwnerSchema`
-pub static TRACKER_FIELD_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2138);
+pub static TRACKER_FIELD_OWNER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2140);
 /// `TrackerRelationSchema`
-pub static TRACKER_RELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2144);
+pub static TRACKER_RELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
 /// `TrackerNoteSchema`
-pub static TRACKER_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2146);
+pub static TRACKER_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2148);
 /// `TrackerStateSchema`
-pub static TRACKER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2150);
+pub static TRACKER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2152);
 /// `TrackerItemSchema`
-pub static TRACKER_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2160);
+pub static TRACKER_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2162);
 /// `TrackerCheckpointSchema`
-pub static TRACKER_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
+pub static TRACKER_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2163);
 /// `TrackerFieldCapabilitySchema`
-pub static TRACKER_FIELD_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2163);
+pub static TRACKER_FIELD_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2165);
 /// `TrackerCapabilitiesSchema`
-pub static TRACKER_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2167);
+pub static TRACKER_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2169);
 /// `TrackerDraftSchema`
-pub static TRACKER_DRAFT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2174);
+pub static TRACKER_DRAFT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2176);
 /// `TrackerWriteIntentSchema`
-pub static TRACKER_WRITE_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2182);
+pub static TRACKER_WRITE_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2184);
 /// `TrackerWriteReasonSchema`
-pub static TRACKER_WRITE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2183);
+pub static TRACKER_WRITE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2185);
 /// `TrackerWriteOutcomeSchema`
-pub static TRACKER_WRITE_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2189);
+pub static TRACKER_WRITE_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2191);
 orrery_schema::parsed!(TrackerSource, TRACKER_SOURCE_SCHEMA);
 orrery_schema::parsed!(TrackerItemRef, TRACKER_ITEM_REF_SCHEMA);
 orrery_schema::parsed!(TrackerRelation, TRACKER_RELATION_SCHEMA);
