@@ -18,9 +18,10 @@ rust = ["rust/crates/orrery-core/src/evals/artifacts.rs"]
 
 [[source]]
 ts = "packages/core/src/evals/from-run.ts"
-state = "not-needed"
+state = "ported"
 blob = "f8d4d104af42079b5f218eba1b0ebf84b311d41b"
-note = "The daemon never reaches it (unreached.txt)."
+rust = ["rust/crates/orrery-core/src/evals/from_run.rs"]
+note = "Without the text of the case, which is the CLI's alone."
 
 [[source]]
 ts = "packages/core/src/evals/grade.ts"
@@ -85,7 +86,7 @@ rust = ["rust/crates/orrery-core/src/evals/statistics.rs"]
 [[source]]
 ts = "packages/core/src/evals/validate.ts"
 state = "ported"
-blob = "0bbe2a0f37bb4e52fa588ec0bd231635437b43d4"
+blob = "6d5c02973809cdc795cad832fda5fe2a57e6594e"
 rust = ["rust/crates/orrery-core/src/evals/validate.rs"]
 
 [[source]]
@@ -581,9 +582,10 @@ rust = ["rust/crates/orrery-core/tests/core/credential_text.rs"]
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
-state = "not-needed"
+state = "ported"
 blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
-note = "The daemon never reaches evals (unreached.txt)."
+rust = ["rust/crates/orrery-core/tests/core/evals_from_run.rs"]
+note = "Without the text of the case, which is the CLI's alone."
 
 [[test]]
 ts = "packages/core/test/evals-graders-2467.test.ts"
@@ -618,7 +620,7 @@ rust = ["rust/crates/orrery-core/tests/core/evals_report.rs"]
 [[test]]
 ts = "packages/core/test/evals-suite-2464.test.ts"
 state = "ported"
-blob = "56462131211ba1adb90f64b296f76af96b03760b"
+blob = "6cb4b48e217217a4f81637dca038e750cfc5074a"
 rust = ["rust/crates/orrery-core/tests/core/evals_suite.rs"]
 
 [[test]]

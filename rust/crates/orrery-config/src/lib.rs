@@ -24,6 +24,7 @@ pub mod workflow_model;
 
 pub use config_model::{ConfigChange, ConfigChangeKind, ConfigGenerationProvider, ConfigModel, ConfigModelOptions};
 pub use secrets_model::{SecretsReadModel, SecretsSource};
+pub use source_files::atomic_source;
 pub use template_authoring::TemplateAuthoringService;
 pub use template_methods::template_methods;
 pub use workflow_draft_methods::{DryRunBound, DryRunControl, RecordedRuns, workflow_draft_methods};

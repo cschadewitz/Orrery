@@ -408,10 +408,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/evals_experiment.rs"]
 
 [[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
-state = "covered"
+state = "ported"
 blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 rust = ["rust/crates/orrery-engine/tests/engine/evals_from_run.rs"]
-note = "what an eval case reads of a run's log; making the case is the CLI's, in TypeScript"
 
 [[test]]
 ts = "packages/engine/test/evals-prompt-2472.test.ts"

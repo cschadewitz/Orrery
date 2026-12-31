@@ -24,6 +24,7 @@ pub mod devices;
 pub mod dry_run;
 pub mod envelope;
 pub mod errors;
+pub mod eval_suites;
 pub mod evals;
 pub mod event_support;
 pub mod files;
@@ -452,6 +453,19 @@ pub use envelope::{
 pub use errors::{
     AUTH_ERROR_CODES, CONTROL_ERROR_CODES, DASHBOARD_ERROR_CODES, PROTOCOL_ERROR_CODES, PROTOCOL_ERROR_SCHEMA,
     ProtocolError,
+};
+pub use eval_suites::{
+    EVAL_SUITE_DOCUMENT_SCHEMA, EVAL_SUITE_FILE_NAME_SCHEMA, EVAL_WORKFLOW_OFFER_SCHEMA, EVALS_CASES_FROM_RUN_METHOD,
+    EVALS_CASES_FROM_RUN_PARAMS_SCHEMA, EVALS_CASES_FROM_RUN_RESULT_SCHEMA, EVALS_DOCUMENT_MAX_BYTES,
+    EVALS_EDIT_METHODS, EVALS_SUITES_CHECK_METHOD, EVALS_SUITES_CHECK_PARAMS_SCHEMA, EVALS_SUITES_CHECK_RESULT_SCHEMA,
+    EVALS_SUITES_CHOICES_METHOD, EVALS_SUITES_CHOICES_PARAMS_SCHEMA, EVALS_SUITES_CHOICES_RESULT_SCHEMA,
+    EVALS_SUITES_GET_METHOD, EVALS_SUITES_GET_PARAMS_SCHEMA, EVALS_SUITES_GET_RESULT_SCHEMA, EVALS_SUITES_SAVE_METHOD,
+    EVALS_SUITES_SAVE_PARAMS_SCHEMA, EVALS_SUITES_SAVE_RESULT_SCHEMA, EvalSuiteDocument, EvalSuiteFileName,
+    EvalWorkflowOffer, EvalWorkflowOfferQuestions, EvalsCasesFromRunParams, EvalsCasesFromRunResult,
+    EvalsCasesFromRunResultCase, EvalsCasesFromRunResultMissing, EvalsCasesFromRunResultWorkflow,
+    EvalsSuitesCheckParams, EvalsSuitesCheckResult, EvalsSuitesChoicesParams, EvalsSuitesChoicesResult,
+    EvalsSuitesChoicesResultAgents, EvalsSuitesChoicesResultWorkflows, EvalsSuitesGetParams, EvalsSuitesGetResult,
+    EvalsSuitesSaveParams, EvalsSuitesSaveResult,
 };
 pub use evals::{
     EVAL_COUNTS_VIEW_SCHEMA, EVAL_EXPERIMENT_SUMMARY_VIEW_SCHEMA, EVAL_HELD_REASON_SCHEMA, EVAL_JUDGE_VIEW_SCHEMA,

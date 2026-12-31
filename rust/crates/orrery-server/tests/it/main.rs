@@ -19,6 +19,7 @@ mod dry_run_authority;
 mod dry_run_methods;
 mod eval_trials;
 mod evals_methods;
+mod evals_suites;
 mod execution_renewal;
 mod files;
 mod five_agents;

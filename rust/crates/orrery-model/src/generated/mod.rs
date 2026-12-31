@@ -11,6 +11,7 @@ pub mod evals_pattern;
 pub mod evals_plan;
 pub mod evals_prompt;
 pub mod evals_reduce;
+pub mod evals_validate;
 pub mod events_events;
 pub mod events_hook_ran;
 pub mod events_reduce;

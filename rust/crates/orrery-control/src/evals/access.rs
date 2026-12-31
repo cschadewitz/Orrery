@@ -119,6 +119,15 @@ impl EvalsCaller {
         Err(auth_forbidden())
     }
 
+    pub fn require_permissions(&self, permissions: &[Permission]) -> Result<()> {
+        for permission in permissions {
+            if !self.holds(*permission)? {
+                return Err(auth_forbidden());
+            }
+        }
+        Ok(())
+    }
+
     pub fn require_run(&self, workflows: &Workflows) -> Result<()> {
         self.require_person()?;
         if self.is(|principal| may_run_experiment(principal, workflows))? {

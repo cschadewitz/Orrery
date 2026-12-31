@@ -49,26 +49,38 @@ rust = ["rust/crates/orrery-control/src/control.rs"]
 [[source]]
 ts = "packages/daemon/src/evals/access.ts"
 state = "ported"
-blob = "04a9061f86a40c4cd80564677ee4e80ef4ea4bd1"
+blob = "ff82b499e5f46619c1bf795a53548f5b358991c7"
 rust = ["rust/crates/orrery-control/src/evals/access.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/document.ts"
+state = "ported"
+blob = "feea3805bb7b595114af91ef7612e84c83ba3492"
+rust = ["rust/crates/orrery-control/src/evals/document.rs"]
 
 [[source]]
 ts = "packages/daemon/src/evals/index.ts"
 state = "ported"
-blob = "2f69ec29218a1a7161e8990a5458b6f04d73f2c4"
+blob = "c7d9443b91353e1c3ab437050faf73b2484347d8"
 rust = ["rust/crates/orrery-control/src/evals.rs"]
 
 [[source]]
 ts = "packages/daemon/src/evals/methods.ts"
 state = "ported"
-blob = "e1aedde75f7f1c8e51aa4fb224adda641ed1fc04"
+blob = "a913a8aab98adce13d82fac529770102ea1fae41"
 rust = ["rust/crates/orrery-server/src/methods/evals.rs"]
 
 [[source]]
 ts = "packages/daemon/src/evals/service.ts"
 state = "ported"
-blob = "26b1fdb8f038f0cebb445fee5e665e1e5f0241ad"
+blob = "3cae22a723cceb9b6da4f0b57f943b23786c0a48"
 rust = ["rust/crates/orrery-control/src/evals/service.rs"]
+
+[[source]]
+ts = "packages/daemon/src/evals/suites.ts"
+state = "ported"
+blob = "e9e5f72bc6f238c7cc7dfdd2626a96e155e14ef9"
+rust = ["rust/crates/orrery-control/src/evals/suites.rs"]
 
 [[source]]
 ts = "packages/daemon/src/evals/views.ts"
@@ -393,10 +405,22 @@ blob = "b1ba4fdd73e76d006c9776f24747277883186cc1"
 rust = ["rust/crates/orrery-server/tests/it/dry_run_methods.rs"]
 
 [[test]]
+ts = "packages/daemon/test/evals-document-2476.test.ts"
+state = "ported"
+blob = "43a20e4bdde6dd9c4355444cbfeece8f53308c42"
+rust = ["rust/crates/orrery-control/tests/it/evals_document.rs"]
+
+[[test]]
 ts = "packages/daemon/test/evals-methods-2474.test.ts"
 state = "ported"
 blob = "e6445f390cefc6c0161be806fdaeb7f10ccfeb8f"
 rust = ["rust/crates/orrery-server/tests/it/evals_methods.rs"]
+
+[[test]]
+ts = "packages/daemon/test/evals-suites-2476.test.ts"
+state = "ported"
+blob = "d24896054e468f3b188a7958ab9d9d8d27a23616"
+rust = ["rust/crates/orrery-server/tests/it/evals_suites.rs"]
 
 [[test]]
 ts = "packages/daemon/test/execution-resume-authority.test.ts"

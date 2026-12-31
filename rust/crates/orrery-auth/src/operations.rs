@@ -524,6 +524,12 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("evals.start", needs(P::RunsStart, R::Nothing).mutation()),
     ("evals.cancel", needs(P::RunsControl, R::Nothing).mutation()),
     ("evals.regrade", needs(P::RunsStart, R::Nothing).mutation()),
+    // Writing a suite (#2476, 2.177), which is a file of the workspace's configuration.
+    ("evals.suites.get", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.choices", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.check", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
+    ("evals.cases.fromRun", needs(P::RunsRead, R::Run).and(&[P::ArtifactsRead])),
     // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
     // configuration, like `config.get`; a view never carries a command, an address or hook output.
     ("hooks.list", needs(P::ConfigRead, R::Nothing)),

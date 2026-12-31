@@ -153,6 +153,11 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "evals.start",
     "evals.cancel",
     "evals.regrade",
+    "evals.suites.get",
+    "evals.suites.choices",
+    "evals.suites.check",
+    "evals.suites.save",
+    "evals.cases.fromRun",
     "files.stat",
     "files.read",
 ];

@@ -47,7 +47,7 @@ const LEFT_OUT = {
   ...Object.fromEntries(
     Object.keys(OPERATIONS)
       .filter((name) => name.startsWith("evals."))
-      .map((name) => [name, "of an experiment: `wire-evals`"]),
+      .map((name) => [name, "of an experiment, or its suite: `wire-evals`, `evals-suites`"]),
   ),
 };
 

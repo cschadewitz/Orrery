@@ -5,6 +5,7 @@ mod captured;
 mod config_vectors;
 mod credential_text;
 mod edits;
+mod evals_from_run;
 mod evals_graders;
 mod evals_judge;
 mod evals_prompt;

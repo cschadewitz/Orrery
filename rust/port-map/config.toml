@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
 state = "ported"
-blob = "09ddd70f794877d53aeacb917caeaf651a1738fd"
+blob = "96e7d615ab0c1f95cd2144b99935989abb54d080"
 rust = ["rust/crates/orrery-config/src/config_model.rs"]
 
 [[source]]
