@@ -4,26 +4,28 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
+use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Promise, Result, Timeout, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{PermissionInvocation, TurnCollaboration, TurnContext};
-use orrery_model::{
-    AgentUpdateSummary, OrreryEventPayload, PeerAttempt, PeerBinding, PeerBindingStep, PeerCloseReason,
-    PeerParticipantState, PeerScope, PeerScopeRun,
-};
+use orrery_model::{AgentUpdateSummary, OrreryEventPayload, PeerAttempt, PeerBindingStep, PeerScope, PeerScopeRun};
 use orrery_protocol::{InputsListResult, OpenInputView, RunsEventsResult, RunsGetResult};
 use orrery_sys::crypto::random_uuid;
 
 use super::remote::Bound;
 use super::settle::ended;
-use super::{Ended, Followed, ForwardedAnswer, Session, Turn, TurnBridge};
-use crate::peer_bridge::{LocalPeerBridgeEnd, PeerBridge};
+use super::{Ended, Followed, ForwardedAnswer, Session, Turn};
+use crate::peer_bridge::{BoundedPeerBridgeEnd, LocalPeerBridgeEnd, PeerBridge, PeerBridgeEnd};
 use crate::peer_bridge_remote::RemotePeerBridgeEnd;
-use crate::receipts::DelegationReceiptOutcome as Outcome;
-use crate::remote_client::{RemoteFault, RemoteUnreachable, js_string};
+use crate::receipts::{DelegationReceipt, DelegationReceiptOutcome as Outcome};
+use crate::remote_client::{CallOptions, RemoteFault, RemoteUnreachable, js_string};
 
 /// Refusals of `inputs.answer` that decide nothing: the answer is sent again while its question is open.
 const ANSWER_AGAIN: [&str; 2] = ["RUN_LEASED_ELSEWHERE", "STORE_LOCK_TIMEOUT"];
+/// How long an ended run's bridge may take to drain and close, in all, before that is left to recovery.
+pub(super) const BRIDGE_FINISH_MS: i64 = 10_000;
+/// The part of it the last pass may use, so that closing the mirrors always has the rest.
+const BRIDGE_DRAIN_SHARE: f64 = 0.6;
+const BRIDGE_FINISH_ATTEMPTS: u32 = 3;
 /// Event pages read per follow round, so a long log cannot hold the loop past its checks.
 const MAX_PAGES_PER_ROUND: usize = 50;
 /// How deep a remote input's run may sit below the delegated run.
@@ -66,9 +68,7 @@ impl Session {
         loop {
             if bound.aborted() || turn.cancelled.get() {
                 turn.cancelled.set(true);
-                if self.cancel_run(turn, "cancelled by the delegating run").await.is_some() {
-                    self.pump(turn, true).await;
-                }
+                self.cancel_run(turn, "cancelled by the delegating run").await;
                 return Ok(Followed::Cancelled);
             }
             if self.now() > bound.deadline {
@@ -144,8 +144,6 @@ impl Session {
         }
         if read.terminal {
             if let Some(ended) = self.result(&turn.run_id, bound).await? {
-                // The run ended: what its agents sent last still crosses, then their mirrors close.
-                self.pump(turn, true).await;
                 return Ok(Some(ended));
             }
             // The log said it ended, and the run was taken up again since: follow it on.
@@ -171,7 +169,9 @@ impl Session {
         }
         // The delegation bridge (#376): one pass both ways on every poll. A pass that fails on the way (a lost
         // connection) is taken up again at the next one; it never fails the turn.
-        self.pump(turn, false).await;
+        if let Some(bridge) = &turn.bridge {
+            self.pump(bridge, &turn.run_id).await;
+        }
         Ok(None)
     }
 
@@ -375,16 +375,17 @@ impl Session {
     /// The delegation bridge of a turn whose step is in a collaboration group (#376): this daemon's scope as
     /// home, the delegated run's on the remote over this session's connection. Mirrors of the remote run's
     /// participants register here under the delegated step's binding, and act under the root run's owner; every
-    /// remote call is bounded by the turn. Nothing it needs is held only in memory: a new bridge (a reattached
-    /// session, or one recovered from the receipt) reads the mirrors and forwarded copies back from both
-    /// journals. `None` without a peer service or an origin, which `check_turn` refuses.
+    /// remote call is bounded by `within`, read at each call. Nothing it needs is held only in memory: a new
+    /// bridge (a reattached session, or one recovered from the receipt) reads the mirrors and forwarded copies
+    /// back from both journals. `None` without a peer service or an origin, which `check_turn` refuses.
     pub(super) fn bridge_for(
         &self,
         turn: &TurnContext,
         collaboration: &TurnCollaboration,
         run_id: &str,
-        bound: &Bound,
-    ) -> Option<TurnBridge> {
+        within: Rc<dyn Fn() -> CallOptions>,
+        hold: impl Fn(Rc<dyn PeerBridgeEnd>) -> Rc<dyn PeerBridgeEnd>,
+    ) -> Option<PeerBridge> {
         let scope = &collaboration.scope;
         let home = LocalPeerBridgeEnd {
             service: self.peers.clone()?,
@@ -404,38 +405,31 @@ impl Session {
             owner_principal_id: collaboration.owner_principal_id.clone(),
             own_copies_only: false,
         };
-        let (remote, bound) = (self.remote.clone(), bound.clone());
+        let remote = self.remote.clone();
         let far = RemotePeerBridgeEnd {
             call: Rc::new(move |method, params: Json| {
-                let (remote, within) = (remote.clone(), remote.within(&bound));
+                let (remote, within) = (remote.clone(), within());
                 Box::pin(async move { remote.client.call(method, params, within).await })
             }),
             run_id: run_id.to_owned(),
             group: collaboration.group.clone(),
             workspace_id: self.binding.workspace_id.clone(),
         };
-        Some(TurnBridge {
-            bridge: PeerBridge::new(Rc::new(home), Rc::new(far), collaboration.limits),
-            scope_id: scope.scope_id.clone(),
-            delegation_id: turn.delegation_id.clone(),
-        })
+        let (home, far) = (hold(Rc::new(home)), hold(Rc::new(far)));
+        Some(PeerBridge::new(home, far, collaboration.limits))
     }
 
-    /// One pass of the turn's bridge, if it has one. Never fails: a pass that stopped part way is logged and
-    /// taken up again by the next. `last` (the remote run ended): after the pass, the mirrors this step holds
-    /// of the remote run's participants are closed, as those participants are on the remote, so nothing more
-    /// waits for them here.
-    async fn pump(&self, turn: &Turn, last: bool) {
-        let Some(bridged) = &turn.bridge else { return };
-        let pass = bridged.bridge.pump().await;
-        let mut fields = json!({ "profile": self.remote.profile, "remoteRunId": turn.run_id });
+    /// One pass of a bridge; true once it went all the way. Never fails: a pass that stopped part way is logged
+    /// and taken up again by the next.
+    async fn pump(&self, bridge: &PeerBridge, run_id: &str) -> bool {
+        let pass = bridge.pump().await;
+        let mut fields = json!({ "profile": self.remote.profile, "remoteRunId": run_id });
         if pass.interrupted.is_some() {
-            self.logger
-                .warn("delegation bridge pass stopped; the next poll goes on", fields);
-            return;
+            let message = "delegation bridge pass stopped; the next poll goes on";
+            self.logger.warn(message, fields);
+            return false;
         }
         if pass.mirrored + pass.forwarded + pass.refused + pass.closed > 0 {
-            let mut counted = fields.clone();
             for (name, count) in [
                 ("mirrored", pass.mirrored),
                 ("forwarded", pass.forwarded),
@@ -443,34 +437,87 @@ impl Session {
                 ("refused", pass.refused),
                 ("closed", pass.closed),
             ] {
-                counted[name] = json!(count);
+                fields[name] = json!(count);
             }
-            self.logger.debug("delegation bridge pass", counted);
+            self.logger.debug("delegation bridge pass", fields);
         }
-        if !last {
-            return;
-        }
-        if let Err(error) = self.close_mirrors(bridged).await {
-            // They stay open; the run's end or a later sweep closes them.
-            fields["error"] = json!(js_string(&error));
-            self.logger.warn("delegation bridge mirrors not closed", fields);
-        }
+        true
     }
 
-    async fn close_mirrors(&self, bridged: &TurnBridge) -> Result<()> {
-        let Some(service) = &self.peers else { return Ok(()) };
-        for snapshot in service.participants(&bridged.scope_id).await? {
-            let participant = snapshot.participant;
-            let from = participant.bridged.as_ref().map(|origin| &origin.workspace_id);
-            if participant.state != PeerParticipantState::Closed
-                && from == Some(&self.binding.workspace_id)
-                && matches!(&participant.binding, PeerBinding::Step(step) if step.delegation_id == bridged.delegation_id)
-            {
-                let id = &participant.participant_id;
-                service.close(&bridged.scope_id, id, PeerCloseReason::RunEnded).await?;
-            }
+    /// The remote run was seen ended: what its agents sent last still crosses, then every mirror the bridge
+    /// holds closes, here and on the remote, where nothing else would close the ones of participants still open
+    /// here. Runs before the receipt is settled, so a session that died before this did leaves an `admitted`
+    /// receipt whose next reader does it. It has its own bound, not the turn's: a cancelled or timed-out turn
+    /// cleans up too. The bound (`bridge_finish_ms`) is on the whole of it, local journal work and remote calls
+    /// alike: once it passes, nothing more is started or waited for, so it cannot hold back the receipt. Never
+    /// fails. What was not closed by then stays open until that daemon's next restart, whose recovery closes
+    /// the participants of ended runs.
+    pub(super) async fn finish_bridge(&self, turn: &TurnContext, receipt: &DelegationReceipt) {
+        let (Some(_), Some(collaboration), Some(run_id)) =
+            (&receipt.collaboration, &turn.collaboration, &receipt.remote_run_id)
+        else {
+            return;
+        };
+        if !self.takes.bridge {
+            return;
         }
-        Ok(())
+        let total = self.bridge_finish_ms;
+        let (drain, finish) = (AbortController::new(), AbortController::new());
+        let _timers =
+            [((total as f64 * BRIDGE_DRAIN_SHARE) as i64, &drain), (total, &finish)].map(|(ms, controller)| {
+                let controller = controller.clone();
+                Timeout::new(ms.max(1) as u64, move || controller.abort_default())
+            });
+        // The part under way: the last pass, then closing the mirrors.
+        let part = Rc::new(RefCell::new(drain.signal()));
+        let signal = {
+            let part = part.clone();
+            Rc::new(move || part.borrow().clone())
+        };
+        let within = {
+            let signal = signal.clone();
+            Rc::new(move || CallOptions {
+                timeout_ms: Some(5_000),
+                signal: Some(signal()),
+            })
+        };
+        let hold = |end| -> Rc<dyn PeerBridgeEnd> {
+            let signal = signal.clone();
+            Rc::new(BoundedPeerBridgeEnd { end, signal })
+        };
+        let Some(bridge) = self.bridge_for(turn, collaboration, run_id, within, hold) else {
+            return;
+        };
+        // Waits before another attempt; false when there is none left, or no time for it.
+        let again = async |attempt: u32| {
+            let bound = Bound {
+                deadline: i64::MAX,
+                signal: Some(signal()),
+            };
+            if attempt >= BRIDGE_FINISH_ATTEMPTS || bound.aborted() {
+                return false;
+            }
+            bound.sleep(self.remote.poll_ms).await;
+            !bound.aborted()
+        };
+        let mut attempt = 1;
+        while !self.pump(&bridge, run_id).await && again(attempt).await {
+            attempt += 1;
+        }
+        *part.borrow_mut() = finish.signal();
+        attempt = 1;
+        loop {
+            let failed = bridge.close().await.failed;
+            if failed.is_empty() {
+                return;
+            }
+            if !again(attempt).await {
+                let fields = json!({ "profile": self.remote.profile, "remoteRunId": run_id, "failed": failed });
+                self.logger.warn("delegation bridge mirrors not closed", fields);
+                return;
+            }
+            attempt += 1;
+        }
     }
 }
 

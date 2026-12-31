@@ -11,6 +11,7 @@ use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_claude::launch::{ClaudeProbe, ClaudeSdkPreflight};
 use orrery_claude::session::{ClaudeSdkSessionOptions, open_claude_sdk_session};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
+use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_js::json::parse;
 use orrery_run::model::OpenSessionSubagent;
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
@@ -27,20 +28,37 @@ pub struct Asked {
 pub struct ClaudeSdk {
     dir: TempWorkspace,
     executable: String,
+    /// Whether a session gets the step's peer tools; `None` in a test of something else.
+    peers: Option<bool>,
     pub opened: RefCell<Vec<Asked>>,
 }
 
 impl ClaudeSdk {
     pub fn new() -> Rc<Self> {
+        Rc::new(Self::make(None))
+    }
+
+    /// One whose sessions list their tools as they start, the peer tools among them if they get them.
+    pub fn with_peers(offered: bool) -> Rc<Self> {
+        Rc::new(Self::make(Some(offered)))
+    }
+
+    fn make(peers: Option<bool>) -> Self {
         let dir = TempWorkspace::new();
         let stand_in = repository().join("packages/agents/test/fixtures/claude-sdk-stand-in.mjs");
         let executable = dir.script("claude", &format!("exec node '{}' \"$@\"", stand_in.display()));
         std::fs::create_dir(dir.join("transcripts")).unwrap();
-        Rc::new(ClaudeSdk {
+        ClaudeSdk {
             executable: executable.display().to_string(),
             dir,
+            peers,
             opened: RefCell::default(),
-        })
+        }
+    }
+
+    /// What every `claude` was started with, was told and was answered, a line each.
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("stand-in.log")).unwrap_or_default()
     }
 
     /// A workspace of no repository, next to the stand-in.
@@ -55,7 +73,7 @@ impl ClaudeSdk {
 
     /// The directory and the arguments of each `claude` that was started to branch a session.
     pub fn fork_launches(&self) -> Vec<(String, Vec<String>)> {
-        let log = std::fs::read_to_string(self.dir.join("stand-in.log")).unwrap();
+        let log = self.log();
         let lines = log.lines().map(|line| parse(line).unwrap());
         let launches = lines.filter_map(|line| {
             let argv = line["argv"].as_array()?.iter();
@@ -81,11 +99,16 @@ impl SessionFactory for ClaudeSdk {
             env: Vec::new(),
         };
         let in_dir = |name: &str| self.dir.join(name).display().to_string();
-        let env = [
+        let mut env = vec![
             ("PATH", std::env::var("PATH").unwrap_or_default()),
             ("STAND_IN_TRANSCRIPTS", in_dir("transcripts")),
             ("STAND_IN_LOG", in_dir("stand-in.log")),
         ];
+        if self.peers.is_some() {
+            env.push(("STAND_IN_MCP_EARLY", "orrery".to_owned()));
+        }
+        let mut peers = options.local_mcp_servers.unwrap_or_default();
+        peers.retain(|server| self.peers == Some(true) && server.name() == ORRERY_PEERS_SERVER);
         let preflight = ClaudeSdkPreflight {
             executable: self.executable.clone(),
             probe: ClaudeProbe {
@@ -104,6 +127,7 @@ impl SessionFactory for ClaudeSdk {
             subagents: options.subagents.unwrap_or_default(),
             on_permission: options.on_permission,
             ask_permission: options.ask_permission,
+            peer_tools: peers.pop(),
             ..ClaudeSdkSessionOptions::new(program, options.agent, host_id, options.cwd, preflight)
         })
         .await

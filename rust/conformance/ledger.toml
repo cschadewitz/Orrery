@@ -541,9 +541,9 @@ node = 28
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
-node = 3
+node = 6
 rust = "passing"
-rust_passed = 3
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/peers-command-377.test.ts"
@@ -1056,6 +1056,11 @@ node = 19
 file = "packages/daemon/test/peers-steer-1854.test.ts"
 how = "inside"
 node = 4
+
+[[suite]]
+file = "packages/daemon/test/peers-two-clients-2368.test.ts"
+how = "inside"
+node = 1
 
 [[suite]]
 file = "packages/daemon/test/proxy-socket-1863.test.ts"

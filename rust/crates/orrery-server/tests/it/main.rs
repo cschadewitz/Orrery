@@ -50,6 +50,7 @@ mod operator_sessions;
 mod peer_bridge;
 mod peers;
 mod peers_five_agents;
+mod peers_two_clients_2368;
 mod phone;
 mod plan_changed;
 mod plan_methods;

@@ -472,6 +472,7 @@ async fn open_remote(
             Rc::new(move |max| capacity.learn(&id, max)) as _
         }),
         peers: options.peers.as_ref().and_then(|peers| peers()),
+        bridge_finish_ms: None,
         profile: id,
     })
     .await?;

@@ -162,7 +162,7 @@ fn served(session: &Rc<dyn AgentSession>) -> Vec<String> {
 }
 
 fn mode(session: &Rc<dyn AgentSession>) -> PeerDeliveryMode {
-    peer_delivery_mode(&**session, &RECEIVE, false)
+    peer_delivery_mode(&**session, &RECEIVE)
 }
 
 /// Each call's tool, and whether its answer is an error.

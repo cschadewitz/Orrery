@@ -25,6 +25,8 @@ mod claude_sdk;
 #[cfg(unix)]
 mod claude_sdk_fork;
 #[cfg(unix)]
+mod claude_sdk_peers;
+#[cfg(unix)]
 mod claude_sdk_subagents;
 mod code_review_step;
 mod containers;

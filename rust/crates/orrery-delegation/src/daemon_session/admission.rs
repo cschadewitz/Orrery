@@ -205,6 +205,8 @@ impl Session {
                 let Some(outcome) = ended(run.run.status) else {
                     return Ok(Some(receipt));
                 };
+                // It ended while no session followed it: its last messages and its mirrors are still open.
+                self.finish_bridge(turn, &receipt).await;
                 self.receipts.write(settled(receipt, outcome))?;
                 Ok(None)
             }
@@ -213,9 +215,14 @@ impl Session {
             (State::CancelPending, _) => {
                 // A cancellation still being settled. Nothing here submits: the key is fenced or its run is
                 // cancelled, and only once that is authoritative may a new generation start.
-                if !self.settler.settle_cancel(receipt, bound).await? {
+                let Some(ended) = self.settler.cancel_left(receipt, bound).await? else {
                     self.wait("an earlier cancellation", bound).await?;
+                    return Ok(None);
+                };
+                if ended.outcome != Some(Outcome::NeverAdmitted) {
+                    self.finish_bridge(turn, &ended).await;
                 }
+                self.receipts.write(ended)?;
                 Ok(None)
             }
             (State::Settled, Some(_)) if receipt.outcome == Some(Outcome::Succeeded) => Ok(Some(receipt)),

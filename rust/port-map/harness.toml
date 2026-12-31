@@ -81,8 +81,14 @@ rust = ["rust/crates/orrery-server/tests/it/five_agents.rs"]
 [[source]]
 ts = "packages/testing/src/index.ts"
 state = "not-needed"
-blob = "6303c5610a58d10f7d6e444dd5e5ba01f87b532c"
+blob = "478a97e8097907c0a4ec0b540ac8bde3ca14c044"
 note = "Only names the rest."
+
+[[source]]
+ts = "packages/testing/src/peers/check-evidence.ts"
+state = "not-needed"
+blob = "4da7e946f10211fcf9e736e1e865bd8326c6745b"
+note = "Writes the evidence of two TypeScript tests."
 
 [[source]]
 ts = "packages/testing/src/peers/fake-peer-service.ts"
@@ -1287,7 +1293,7 @@ rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
 [[test]]
 ts = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 state = "covered"
-blob = "abd067b7e9ff7a126f1c8adebf6d07f72cc5e4ed"
+blob = "a052b6bccc479c1f30bd224606cc2c0c16ed08e3"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1305,7 +1311,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/peers-live-five-1856.test.ts"
 state = "covered"
-blob = "eab433726b5de6401bd62a6b5cc47401394e14ab"
+blob = "7fde85fc6a244010e53bb61044325f38e4ffbd00"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

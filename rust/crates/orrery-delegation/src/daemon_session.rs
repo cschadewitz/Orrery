@@ -38,7 +38,9 @@
 //!   poll pumps the delegation bridge both ways over this connection: the remote run's participants mirrored
 //!   into this scope under the step's binding, this scope's into the remote run's, and what waits for a
 //!   mirror forwarded. Nothing about it is kept in memory that the journals do not also hold, so a reconnect,
-//!   or a new session that recovers the step from its receipt, picks it up again.
+//!   or a new session that recovers the step from its receipt, picks it up again. However the remote run ends
+//!   (its own end, a cancel, the turn's time limit), one last pass runs and every mirror closes on both
+//!   daemons (#2368).
 //! - **Refusals are typed.** What a retry cannot fix fails `DELEGATION_REFUSED` with `details.reason`; a lost
 //!   connection that outlives the turn is `AGENT_TRANSPORT`; a remote run that ends without success is
 //!   `DELEGATED_RUN_FAILED`.
@@ -77,6 +79,7 @@ use orrery_protocol::{
 };
 use orrery_sys::crypto::random_uuid;
 
+use self::follow::BRIDGE_FINISH_MS;
 use self::remote::{Bound, Remote};
 use self::settle::Settler;
 pub use self::settle::{SettleLeft, settle_left_delegations};
@@ -223,6 +226,8 @@ pub struct OpenDaemonSession {
     /// in a collaboration group (`TurnContext::collaboration`) bridges the delegated run's participants into
     /// the step's scope on every poll. Without it such a turn is refused.
     pub peers: Option<Rc<dyn PeerService>>,
+    /// How long the bridge of an ended run may hold back its turn's end. Default 10 s.
+    pub bridge_finish_ms: Option<i64>,
 }
 
 /// The task a delegated turn sends, and whether it holds a value the parent run protects (#363).
@@ -250,7 +255,7 @@ struct Turn {
     /// What the parent chose for each forwarded question, kept until the remote has taken it (#2606).
     answers: RefCell<HashMap<String, Rc<ForwardedAnswer>>>,
     /// The delegation bridge (#376), for a step in a collaboration group: pumped on every poll.
-    bridge: Option<TurnBridge>,
+    bridge: Option<PeerBridge>,
 }
 
 struct ForwardedAnswer {
@@ -259,13 +264,6 @@ struct ForwardedAnswer {
     option_id: String,
     /// A call that carries it is under way.
     sending: Cell<bool>,
-}
-
-struct TurnBridge {
-    bridge: PeerBridge,
-    /// The bridge's home scope, and the delegated step its mirrors here are bound to.
-    scope_id: String,
-    delegation_id: String,
 }
 
 /// How a remote run ended.
@@ -509,6 +507,7 @@ struct Session {
     enrollment: Option<Rc<dyn EnrollmentGate>>,
     before_admit: Option<Rc<dyn Fn() -> Result<()>>>,
     peers: Option<Rc<dyn PeerService>>,
+    bridge_finish_ms: i64,
     takes: Takes,
     listeners: Listeners<SessionUpdateEvent>,
     closing: RefCell<Option<Promise<()>>>,
@@ -521,6 +520,7 @@ struct Session {
 /// A receipt, as the turn that holds it last wrote it.
 struct Held<'a> {
     session: &'a Session,
+    turn: &'a TurnContext,
     receipt: DelegationReceipt,
 }
 
@@ -546,17 +546,19 @@ impl Held<'_> {
         Ok(())
     }
 
-    fn settle(&mut self, outcome: DelegationReceiptOutcome) -> Result<()> {
+    /// The remote run was seen ended: its bridge is finished, then the receipt settled.
+    async fn settle(&mut self, outcome: DelegationReceiptOutcome) -> Result<()> {
+        self.session.finish_bridge(self.turn, &self.receipt).await;
         self.record(DelegationReceiptState::Settled, Some(outcome))
     }
 
     /// After a cancel: settled once the run is seen ended, else the intent is kept for later.
-    fn after_cancel(&mut self, status: Option<DelegationReceiptOutcome>) -> Result<()> {
+    async fn after_cancel(&mut self, status: Option<DelegationReceiptOutcome>) -> Result<()> {
         if self.receipt.state != DelegationReceiptState::Admitted {
             return Ok(());
         }
         match status {
-            Some(status) => self.settle(status),
+            Some(status) => self.settle(status).await,
             None => self.record(DelegationReceiptState::CancelPending, None),
         }
     }
@@ -587,6 +589,7 @@ impl Session {
             enrollment: options.enrollment,
             before_admit: options.before_admit,
             peers: options.peers,
+            bridge_finish_ms: options.bridge_finish_ms.unwrap_or(BRIDGE_FINISH_MS),
             takes,
             listeners: Listeners::new(),
             closing: RefCell::default(),
@@ -645,7 +648,11 @@ impl Session {
             return ended(StopReason::EndTurn);
         }
         let bridge = match (&receipt.collaboration, &turn.collaboration) {
-            (Some(_), Some(collaboration)) => self.bridge_for(&turn, collaboration, &run_id, &bound),
+            (Some(_), Some(collaboration)) => {
+                let (remote, bound) = (self.remote.clone(), bound.clone());
+                let within = Rc::new(move || remote.within(&bound));
+                self.bridge_for(&turn, collaboration, &run_id, within, |end| end)
+            }
             _ => None,
         };
         let current = Rc::new(Turn {
@@ -667,13 +674,17 @@ impl Session {
             signal.on_abort(move |_| turn.abort.abort_default())
         });
         self.note(format!("Delegated to {name} as run {}.", current.run_id));
-        let mut held = Held { session: self, receipt };
+        let mut held = Held {
+            session: self,
+            turn: &turn,
+            receipt,
+        };
         let mut seen = self.see_through(&mut held, &current, &turn, &bound).await;
         // A turn that ended on its own cancel (a forwarded question the parent could not take).
         let cancelling = current.cancelling.borrow().clone();
         if seen.is_err()
             && let Some(cancelling) = cancelling
-            && let Err(error) = held.after_cancel(cancelling.await)
+            && let Err(error) = held.after_cancel(cancelling.await).await
         {
             seen = Err(error);
         }
@@ -727,17 +738,17 @@ impl Session {
         match self.follow(current, bound).await? {
             Followed::Cancelled => {
                 let cancelling = self.cancel_run(current, "cancelled by the delegating run");
-                held.after_cancel(cancelling.await)?;
+                held.after_cancel(cancelling.await).await?;
                 Ok(StopReason::Cancelled)
             }
             Followed::TimedOut => {
                 let cancelling = self.cancel_run(current, "the delegating step timed out");
-                held.after_cancel(cancelling.await)?;
+                held.after_cancel(cancelling.await).await?;
                 let message = format!("the remote run {run_id} did not finish within the turn timeout");
                 Err(OrreryError::new(ErrorCode::StepTimeout, message).with_details(about()))
             }
             Followed::Ended(Ended { status, error }) => {
-                held.settle(status)?;
+                held.settle(status).await?;
                 if status != DelegationReceiptOutcome::Succeeded {
                     let message = format!("the remote run {run_id} on {} {status}", self.remote.name);
                     let mut details = about();

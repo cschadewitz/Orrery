@@ -98,14 +98,27 @@ impl Settler {
     /// is fenced (`admissions.fence`): then no admission under it can ever make one, or the run it already made
     /// is named. With a run, the run is cancelled and read until it is seen ended. Anything less leaves the
     /// receipt as it is.
-    pub(super) async fn settle_cancel(&self, mut receipt: DelegationReceipt, bound: &Bound) -> Result<bool> {
+    pub(super) async fn settle_cancel(&self, receipt: DelegationReceipt, bound: &Bound) -> Result<bool> {
+        let Some(ended) = self.cancel_left(receipt, bound).await? else {
+            return Ok(false);
+        };
+        self.receipts.write(ended)?;
+        Ok(true)
+    }
+
+    /// The same step, with the settled receipt still to be written: a delegated step that runs again finishes
+    /// the ended run's bridge first.
+    pub(super) async fn cancel_left(
+        &self,
+        mut receipt: DelegationReceipt,
+        bound: &Bound,
+    ) -> Result<Option<DelegationReceipt>> {
         let run_id = match receipt.remote_run_id.clone() {
             Some(run_id) => run_id,
             None => match self.fence(&receipt, bound).await? {
-                Fence::Pending => return Ok(false),
+                Fence::Pending => return Ok(None),
                 Fence::Holds => {
-                    self.receipts.write(settled(receipt, Outcome::NeverAdmitted))?;
-                    return Ok(true);
+                    return Ok(Some(settled(receipt, Outcome::NeverAdmitted)));
                 }
                 Fence::Run(run_id) => {
                     receipt.remote_run_id = Some(run_id.clone());
@@ -118,10 +131,9 @@ impl Settler {
             .cancel_and_confirm(&run_id, "cancelled by the delegating run")
             .await
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        self.receipts.write(settled(receipt, outcome))?;
-        Ok(true)
+        Ok(Some(settled(receipt, outcome)))
     }
 
     /// Claim the receipt's key so no admission under it can admit a run, in the receipt's own workspace and

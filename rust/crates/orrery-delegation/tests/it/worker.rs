@@ -688,6 +688,7 @@ impl Parent {
             enrollment: None,
             on_capacity: None,
             peers: None,
+            bridge_finish_ms: None,
         }
     }
 

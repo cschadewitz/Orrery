@@ -83,7 +83,7 @@ rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
 state = "ported"
-blob = "2516ef7365e53791332da16fbd79d24a2cabedf8"
+blob = "ba86dc1f81e55542fc3045f9c247afe680ad9dd4"
 rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
 
 [[source]]
@@ -113,7 +113,7 @@ rust = ["rust/crates/orrery-delegation/src/peer_bridge_remote.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/peer-bridge.ts"
 state = "ported"
-blob = "c217259a426736046d28d747e5af808746821970"
+blob = "7c0d7250b3661f4bc1fbaca155b3d691eebfa016"
 rust = ["rust/crates/orrery-delegation/src/peer_bridge.rs"]
 
 [[source]]
