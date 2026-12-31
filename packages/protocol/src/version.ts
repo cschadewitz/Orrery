@@ -1214,6 +1214,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them. An addition.
  */
 /**
+ * 2.192 removes one method and adds one refusal detail.
+ *
+ * - `templates.assign` is gone (#1810). It rewrote a workflow file directly, outside workflow drafts;
+ *   a step's template is chosen in the workflow's draft. Within a major because its absence is an
+ *   answer every client already handles: `hello.methods` never listed it on a read-only daemon or for
+ *   a principal without `config.write`, and the only client that called it (the app, up to 0.8) offers
+ *   its form only while the method is listed. Calling it is `PROTOCOL_METHOD`.
+ * - An `inputs.answer` that recorded its answer but could not continue the run carries
+ *   `details.executionDenied: "AUTH_FORBIDDEN"` beside `answerRecorded` and `executionResumeRequired`
+ *   when the credential running the run is current but was narrowed (#409). Sent only to the run's own
+ *   principal. The code stays `RUN_STATE`.
+ *
+ * 2.180-2.191 are assigned to other changes, so a daemon at 2.192 does not by that alone have them.
+ */
+/**
  * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
  * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
  * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)

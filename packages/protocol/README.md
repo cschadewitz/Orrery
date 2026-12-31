@@ -93,6 +93,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.185 | an optional `tokens` on the `usage` of a `runs.get`'s `operations` (`RunTokensViewSchema`): the input, cached input and output tokens the run's own agent sessions reported, how many sessions that counts and how many of those leave work out; and `tokens` beside `cost` on an `agent.update` (#345). 2.172-2.178, 2.180-2.182 and 2.184 are assigned to other changes |
 | 2.188 | agent-designed UI, behind the `agent-ui` flag: an optional `subject` (`{ idKind, id, workflowId? }`) on the `rows` of a `ui.data.query` answer, the one object every row belongs to. Sent for `run.steps` (the run, with the workflow it ran) and `workflow.nodes` (the workflow), so a client can open the step or the node a row names (#2253). The view spec stays 1.1. 2.180-2.182 and 2.184-2.187 are assigned to other changes. Landed after 2.200 |
 | 2.189 | what answers in a coordinator thread, behind the `coordinator` flag: the optional `host` (`agentId`, `model`) on an open thread's view, and on `coordinator.threads.list` with the agent alone. The agent is the one configured now and the model the one the thread's session last reported; a `host` without `agentId` means no coordinator agent is configured, and no `host` an older daemon (#2255). 2.172–2.178, 2.180–2.182 and 2.184–2.188 are assigned to other changes |
+| 2.192 | removes `templates.assign`, which rewrote a workflow file outside its draft (#1810); a client reads `hello.methods`, where it was already absent on a read-only daemon. `inputs.answer`'s recorded-but-not-continued refusal gains `details.executionDenied: "AUTH_FORBIDDEN"`, for the run's own principal, when the credential running the run was narrowed rather than revoked (#409). 2.180-2.191 are assigned to other changes |
 | 2.193 | remote files, behind the `remote-files` flag: `files.stat` and `files.read`, a file's bytes in pieces of at most 1 MiB, each of exactly the version its hash names, and the error code `FILE_CHANGED` (#2534). A file is named by a `FileRef`; the one kind so far is an artifact. Ask `hello.methods` for the two. 2.180-2.192 belong to other changes |
 | 2.200 | CPU and memory of a Windows or macOS daemon's machine in the `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and `memory.freeBytes` of null where the system reports available memory only (Windows). The snapshot is a closed shape, so they are sent only to a client that asks with the new optional `protocol` parameter at 2.200 or later; anyone else gets both as `unsupported`, as before. `dashboard.overview` takes the same parameter, which a hub sends when it reads a member. A daemon that takes the parameter lists the method in the new optional `hostReadingMethods` of `hello` and `operator.discover`; any other refuses it (#1819). Ask that list, never the minor. 2.184-2.199 are assigned to other changes |
 
@@ -407,7 +408,7 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.dryRun` | `config.write`, `config.read` and `runs.start` | writable, generations, identity |
@@ -2648,9 +2649,6 @@ templates.create    { target; expectedCatalogRevision; expectedConfigGeneration;
                                                           → { key; path; text }   // 2.33
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
-templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
-                      expectedSourceRevision; templateId; version; validateOnly?; candidateRevision? }
-                                                          → { written; candidateRevision; snapshot: TemplateCatalog }
 templates.publish   { target; expectedCatalogRevision; expectedConfigRevision;
                       expectedConfigGeneration; validateOnly? }
                                                           → ConfigApplyResult
@@ -2671,8 +2669,11 @@ TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; gen
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
 writes one exact reviewed source and activates nothing. `templates.publish` validates the
 saved catalog and applies it as a new configuration generation, returning `config.apply`'s
-result; generations already admitted keep their instructions. `templates.assign` points a
-workflow node at a template, which changes that workflow's version. Every write is fenced by
+result; generations already admitted keep their instructions. None of these methods chooses
+the template a workflow step uses. `templates.assign`, which wrote the workflow file directly, was
+removed in 2.192. In its place, edit the workflow's draft: `workflowDrafts.open`, then
+`workflowDrafts.apply` with `{ op: "updateNode", id, set: { template }, unset: ["prompt"] }`,
+then `review` and `publish`, which bumps the workflow's version and applies it. Every write is fenced by
 the config, catalog, source and generation revisions it names, and a moved one is
 `CONFIG_STALE`. An asset's `source` is `{ state: "available", text }` or
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is
