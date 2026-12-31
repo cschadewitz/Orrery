@@ -132,7 +132,13 @@ export function startDelegationCleanup(options: DelegationCleanupOptions): Deleg
     let open = mine.length;
     try {
       const profile = remoteProfile(remote);
-      const { enrollment, token, transport } = await connectEnrolled(remote, profile, files, options.tunnel);
+      const { enrollment, token, transport } = await connectEnrolled(
+        remote,
+        profile,
+        files,
+        options.tunnel,
+        stop.signal,
+      );
       open = await settleLeftDelegations(
         {
           profile: remote.id,

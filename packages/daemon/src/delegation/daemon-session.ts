@@ -500,18 +500,25 @@ export async function settleLeftDelegations(
   left: readonly DelegationReceipt[],
 ): Promise<number> {
   const logger = options.logger ?? silentLogger;
+  const { stop } = options;
   const client = new RemoteDaemonClient({
-    connect: () => options.transport.connect(),
+    connect: () => {
+      if (stop?.aborted) throw new Error("stopped");
+      return options.transport.connect();
+    },
     token: options.token,
     ...(options.callTimeoutMs ? { timeoutMs: options.callTimeoutMs } : {}),
   });
+  // A remote that does not answer never holds up a daemon that is stopping.
+  const hangUp = () => client.close();
+  stop?.addEventListener("abort", hangUp, { once: true });
   try {
     await greet(options, client);
     await discover(options, client);
     const settler = new DelegationSettler(options, client, options.clock ?? systemClock, logger);
     let open = 0;
     for (const receipt of left) {
-      if (options.stop?.aborted) return open + 1;
+      if (stop?.aborted) return open + 1;
       try {
         if (!(await settler.settleLeft(receipt))) open++;
       } catch (error) {
@@ -526,6 +533,7 @@ export async function settleLeftDelegations(
     }
     return open;
   } finally {
+    stop?.removeEventListener("abort", hangUp);
     client.close();
     await options.transport.close().catch(() => undefined);
   }
@@ -592,7 +600,7 @@ interface SettleOptions {
   receipts: DelegationReceipts;
   pollMs?: number;
   callTimeoutMs?: number;
-  /** Ends a cancel's confirmation early (a daemon stopping): the receipt stays as it is. */
+  /** Gives up what is under way (a daemon stopping): the receipt stays as it is. */
   stop?: AbortSignal;
 }
 

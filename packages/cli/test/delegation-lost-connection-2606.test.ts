@@ -110,6 +110,13 @@ async function admit(daemon: TestDaemon, workflowId: string, token?: string, key
   });
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+}
+
 async function until<T>(what: string, read: () => Promise<T | undefined>, ms = 30_000): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
@@ -568,6 +575,48 @@ describe("the session and the clean-up against a worker (#2606)", () => {
     } finally {
       line.restore();
       await cleanup.close();
+    }
+  }, 60_000);
+
+  it("does not hold up a daemon that stops while the worker does not answer", async () => {
+    // ssh that never connects, then a daemon behind it that takes calls and says nothing.
+    const silent = createServer(() => undefined);
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const port = (silent.address() as { port: number }).port;
+    try {
+      for (const opens of [false, true]) {
+        const side = await parentSide();
+        side.receipt("run_silent", { state: "cancel-pending", remoteRunId: "run_1" });
+        const reached = deferred<void>();
+        const cleanup = side.start({
+          tunnel: () => {
+            const closed = deferred<string>();
+            closed.promise.catch(() => undefined);
+            return {
+              open: async () => {
+                if (opens) return "";
+                reached.resolve();
+                return closed.promise;
+              },
+              connect: () => {
+                const socket = connect(port, "127.0.0.1");
+                socket.on("connect", () => reached.resolve());
+                return socket;
+              },
+              state: { phase: "open" },
+              close: async () => closed.reject(new Error("closed")),
+            } as unknown as SshTunnel;
+          },
+        });
+        await reached.promise;
+        await pause(100);
+        const since = Date.now();
+        await cleanup.close();
+        expect(Date.now() - since).toBeLessThan(2_000);
+        expect(side.read("run_silent")).toMatchObject({ state: "cancel-pending", revision: 0 });
+      }
+    } finally {
+      silent.close();
     }
   }, 60_000);
 

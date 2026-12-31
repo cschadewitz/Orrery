@@ -454,13 +454,15 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
 
 /**
  * Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned
- * keys. Refuses before ssh starts when any of them is not what enrollment proved.
+ * keys. Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a
+ * tunnel that is still being opened.
  */
 export async function connectEnrolled(
   remote: RemoteDaemonSpec,
   profile: ConnectionProfile,
   files: RemoteFiles,
   dial: DelegationOptions["tunnel"],
+  stop?: AbortSignal,
 ): Promise<{ enrollment: Enrollment; token: string; transport: DelegationTransport }> {
   const id = remote.id;
   // The record first: it names the credential generation (an issued one's own file), so a
@@ -490,6 +492,8 @@ export async function connectEnrolled(
       expectKeys: enrollment.keys,
       ...tailnetDial(profile),
     });
+  const giveUp = () => void tunnel.close().catch(() => undefined);
+  stop?.addEventListener("abort", giveUp, { once: true });
   try {
     await tunnel.open();
   } catch (error) {
@@ -503,6 +507,8 @@ export async function connectEnrolled(
       profile: id,
       tunnel: code,
     });
+  } finally {
+    stop?.removeEventListener("abort", giveUp);
   }
   return { enrollment, token, transport: tunnelTransport(tunnel) };
 }
