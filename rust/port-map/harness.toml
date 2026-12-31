@@ -1618,6 +1618,12 @@ blob = "ebadda41d63fbe6a943f95692ab62cac02c46b6e"
 rust = ["rust/crates/orrery-testkit/tests/bare_remote.rs"]
 
 [[test]]
+ts = "packages/testing/test/child-bundle.test.ts"
+state = "not-needed"
+blob = "8d8686cad2967b16ce826e6df795406f301ccc93"
+note = "Tests how TypeScript test programs are bundled; the Rust daemon starts none."
+
+[[test]]
 ts = "packages/testing/test/coordinator-injection-1896.test.ts"
 state = "ported"
 blob = "3b94c078d7248f3cb9d3902546feeb04a7fda48c"
