@@ -289,7 +289,10 @@ for (const transport of [scripted, claudeSdk])
       expect(JSON.stringify(opened.options)).not.toContain(secret);
       const launched = await opened.launched();
       if (launched) {
-        expect(Object.keys(launched.env).filter((k) => /ORRERY|TOKEN|CREDENTIAL|SECRET/i.test(k))).toEqual([]);
+        // Only the launch's marker (#1954), a random name on Linux that opens nothing.
+        expect(Object.keys(launched.env).filter((k) => /ORRERY|TOKEN|CREDENTIAL|SECRET/i.test(k))).toEqual(
+          process.platform === "linux" ? ["ORRERY_CLAUDE_SDK_LAUNCH"] : [],
+        );
         expect(JSON.stringify(launched)).not.toContain(secret);
       }
       // No session credential exists: the wire door a stdio host would use answers nobody.
