@@ -48,6 +48,18 @@ function launched(args, serves) {
   return [process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
 }
 
+/** What is said of a start that is not proven: whose it was and how it went, and nothing that the program printed. */
+function aboutStart({ pid, exitCode, signalCode }, { stdout, stderr }, since) {
+  const codes = stderr.match(/\b(E[A-Z]{3,}|[A-Z]+(_[A-Z]+)+)\b/g) ?? [];
+  return {
+    launcher: pid,
+    ended: exitCode ?? signalCode ?? false,
+    listens: /listening on \S+/.test(stdout),
+    notes: since.slice(-6).map(({ start, pid, parent, daemon }) => ({ start, pid, parent, daemon })),
+    codes: [...new Set(codes)].slice(0, 6),
+  };
+}
+
 /** A `serve` that was to be the Rust daemon's and was not: nothing it did says anything about the port. */
 export class NotRust extends Error {}
 
@@ -171,8 +183,11 @@ export function openSession(options) {
       : witness(impl === "node" ? "" : impl, { suite: "compare", log: starts, dir: notes });
   const noted = () =>
     (starts && existsSync(starts) ? readFileSync(starts, "utf8").split("\n").filter(Boolean) : []).map(JSON.parse);
-  /** The process id of the command line that `child` is, or on Windows started. */
-  const cliOf = ({ pid }) => (WINDOWS ? noted().find((note) => note.parent === pid)?.pid : pid);
+  /**
+   * The process id of the command line that `child` is, or on Windows started. The last such note counts: Windows
+   * soon gives the id of a process that has ended to another one.
+   */
+  const cliOf = ({ pid }) => (WINDOWS ? noted().findLast((note) => note.parent === pid)?.pid : pid);
   /** Send `signal` to the command line that `child` is. For Windows see `launched`: only SIGKILL is another thing. */
   const kill = (child, signal) => {
     if (!WINDOWS) return child.kill(signal);
@@ -184,27 +199,28 @@ export function openSession(options) {
     }
     return child.kill();
   };
-  const rustStarts = () => noted().filter((note) => note.start === "rust");
   /**
    * Throws unless `child`, which ran `serve`, became the Rust daemon that it should have been, or started it if
    * it is a launcher. One that the command line refused `before` any daemon must not have become it.
    */
-  const prove = ({ child, earlier }, step, { before = false, launcher = false } = {}) => {
+  const prove = ({ child, output, earlier }, step, { before = false, launcher = false } = {}) => {
     if (impl === "node") return;
     const cli = cliOf(child);
-    const became = launcher ? rustStarts().length > earlier : rustStarts().some((note) => note.pid === cli);
+    const since = noted().slice(earlier);
+    const became = since.some((note) => note.start === "rust" && (launcher || note.pid === cli));
     if (became !== before) return;
     throw new NotRust(
       before
         ? `"${step}" became ${impl}, where the command line should have refused it`
-        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon`,
+        : `"${step}" never became ${impl}: this comparison says nothing about the Rust daemon. ` +
+            JSON.stringify(aboutStart(child, output, since)),
     );
   };
 
   const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
-    const earlier = rustStarts().length;
+    const earlier = noted().length;
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
     const serves = program !== CLI || args[0] === "serve";
     const [command, given, how] = launched([program, ...args], serves);
