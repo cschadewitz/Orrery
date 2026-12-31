@@ -23,6 +23,15 @@ const CASES = {
   }),
   broken: agent("Write what cannot be parsed.", { produces: [note("broken")], completion: once }),
   tooLong: agent("Take too long.", { produces: [note("slow")], completion: { maxFollowUps: 0, timeoutMs: 2_000 } }),
+  // Nothing it has to write says that the work was done, or what does is there (#2671).
+  unfinished: agent("Take too long over what may be left out.", {
+    produces: [note("extra", { required: false })],
+    completion: { maxFollowUps: 1, timeoutMs: 2_000 },
+  }),
+  inTime: agent("Write, then take too long.", {
+    produces: [note("early"), note("more", { required: false })],
+    completion: { maxFollowUps: 0, timeoutMs: 2_000 },
+  }),
   // It does not even stop when it is told to, so its process is ended.
   wedged: agent("Never stop.", {
     agent: "wedged",
@@ -53,6 +62,9 @@ const PLAYBOOK = {
     acted: [{ skip: true }],
     broken: [{ content: "---\ntitle: [\n---\nBroken.\n" }],
     slow: [{ delayMs: 120_000 }],
+    extra: [{ delayMs: 120_000 }],
+    early: [{ data: { title: "In time" } }],
+    more: [{ delayMs: 120_000 }],
     wedged: [{ hang: true }],
     present: [{ data: { title: "Early" } }],
     late: [{ delayMs: 120_000 }],

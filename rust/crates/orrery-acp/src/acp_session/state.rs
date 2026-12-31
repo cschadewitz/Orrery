@@ -1,6 +1,6 @@
 //! What one session's parts share: the live turn, the policy as it is now, and how the session ends.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -114,6 +114,8 @@ pub(super) struct Turn {
     pub abort: AbortController,
     /// Why cancellation was requested; set once, by the first requester.
     cancel_reason: OnceCell<String>,
+    /// The cancel was for the turn's own time limit.
+    pub timed_out: Cell<bool>,
     /// Armed when `session/cancel` is sent; fires if the agent never ends the turn.
     pub grace: RefCell<Option<Timeout>>,
     /// Fails the turn from outside the ACP request: an answer that could not be asked for, or an
@@ -127,6 +129,7 @@ impl Turn {
             id: random_uuid(),
             abort: AbortController::new(),
             cancel_reason: OnceCell::new(),
+            timed_out: Cell::default(),
             grace: RefCell::default(),
             fail: Promise::with_resolver().1,
         })
@@ -337,12 +340,18 @@ impl Shared {
     /// answers it, and the prompt request would otherwise hang forever, taking the step, the run and
     /// `orchestrator.cancel()` with it.
     pub fn request_cancel(self: &Rc<Self>, reason: &str) {
+        self.cancel_turn(reason, false);
+    }
+
+    /// [`request_cancel`](Self::request_cancel), and whether the turn's own time limit is why.
+    pub fn cancel_turn(self: &Rc<Self>, reason: &str, timed_out: bool) {
         let (Some(turn), Some(running)) = (self.active.borrow().clone(), self.running.get()) else {
             return;
         };
         if turn.cancel_reason.set(reason.to_owned()).is_err() {
             return;
         }
+        turn.timed_out.set(timed_out);
         turn.abort.abort(reason);
         let grace_ms = self
             .options

@@ -48,6 +48,9 @@ impl TurnCancel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnResult {
     pub stop_reason: StopReason,
+    /// The turn was over `PromptOptions::timeout_ms` when it ended (#2671). `stop_reason` is then
+    /// `Cancelled`, whatever the agent answered: Orrery had already told it to stop.
+    pub timed_out: bool,
     pub duration_ms: i64,
     /// For a cancelled turn on a driver that can tell (the Codex app-server driver, #1299),
     /// whether the commands the turn was running are known to have ended. An agent's
@@ -67,6 +70,7 @@ impl TurnResult {
     pub fn new(stop_reason: StopReason, duration_ms: i64) -> Self {
         TurnResult {
             stop_reason,
+            timed_out: false,
             duration_ms,
             cancel: None,
             fork_point: None,

@@ -42,6 +42,8 @@ pub(super) struct ActiveTurn {
     pub(super) started: i64,
     pub(super) done: Resolver<Result<TurnResult>>,
     pub(super) cancelled: Cell<bool>,
+    /// The cancel was for the turn's own time limit.
+    pub(super) timed_out: Cell<bool>,
     /// Stops the session when an interrupted turn does not end.
     pub(super) grace: RefCell<Option<Timeout>>,
     /// A call of this turn failed on a rate limit (#1127).
@@ -64,6 +66,7 @@ impl ActiveTurn {
             started,
             done: Promise::with_resolver().1,
             cancelled: Cell::default(),
+            timed_out: Cell::default(),
             grace: RefCell::default(),
             rate_limited_call: Cell::default(),
             rejected_in_turn: Cell::default(),
@@ -325,9 +328,15 @@ impl Live {
     }
 
     pub(super) fn request_cancel(self: &Rc<Self>, reason: &str) {
+        self.cancel_turn(reason, false);
+    }
+
+    /// [`request_cancel`](Self::request_cancel), and whether the turn's own time limit is why.
+    pub(super) fn cancel_turn(self: &Rc<Self>, reason: &str, timed_out: bool) {
         let Some(turn) = self.active_turn().filter(|turn| !turn.cancelled.replace(true)) else {
             return;
         };
+        turn.timed_out.set(timed_out);
         turn.abort.abort(reason);
         let grace_ms = self.o.cancel_grace_ms.unwrap_or(self.o.agent.cancel_grace_ms);
         self.o.logger.debug(

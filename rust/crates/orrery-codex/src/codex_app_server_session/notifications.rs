@@ -14,7 +14,9 @@ use super::items::{
     CodexItemPhase, codex_file_diff_reports, codex_hook_run_report, codex_item_problem, codex_item_update,
     codex_plan_problem, codex_plan_update, codex_subagent_update, codex_token_usage_problem,
 };
-use super::state::{ActiveTurn, CODEX_SUBAGENT_LIMIT, CodexSubagent, RunningMcpCall, Session, subagent_turn_key};
+use super::state::{
+    ActiveTurn, CODEX_SUBAGENT_LIMIT, CodexSubagent, FinishedTurn, RunningMcpCall, Session, subagent_turn_key,
+};
 
 /// The notifications the session reads; anything else Codex sends is ignored.
 const HANDLED: [&str; 13] = [
@@ -390,17 +392,21 @@ impl Session {
             return Ok(());
         }
         let Some(turn) = self.active() else { return Ok(()) };
+        let finished = FinishedTurn {
+            turn: ended.clone(),
+            timed_out: turn.timed_out.get(),
+        };
         match turn.turn_id() {
             Some(own) if own == id => {
                 // Ended: no ask of it is answered from now on, before the prompt even settles.
                 turn.asks.abort_default();
-                turn.done(ended.clone());
+                turn.done(finished);
             }
             Some(_) => {}
             // Only while this session's turn/start is still unanswered: its turn may finish first, and
             // then none of its asks is answered either.
             None => {
-                turn.finished_early.borrow_mut().insert(id.to_owned(), ended.clone());
+                turn.finished_early.borrow_mut().insert(id.to_owned(), finished);
                 turn.asks.abort_default();
             }
         }

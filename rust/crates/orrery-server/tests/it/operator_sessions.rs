@@ -276,6 +276,7 @@ impl SessionFactory for Sessions {
                     ended.await;
                     Ok(TurnResult {
                         stop_reason: StopReason::EndTurn,
+                        timed_out: false,
                         duration_ms: 1,
                         cancel: None,
                         fork_point: None,
