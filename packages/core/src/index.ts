@@ -9,6 +9,7 @@ export * from "./schemas.js";
 export * from "./ids.js";
 export * from "./config.js";
 export * from "./features.js";
+export * from "./start-problem.js";
 export * from "./release-assets.js";
 
 // Hooks (#1933, experimental flag `hooks`): the parts that read the file system or hash, so not in

@@ -13,8 +13,13 @@ import {
   OWNERSHIP_ANCHOR,
   OWNERSHIP_DIRECTORY,
   FirstRunOwnershipRefusal,
+  FOLDED_REBIND,
+  foldRebinds,
+  hash,
+  inspectFirstRunOwnership,
   reserveFirstRunOwnership,
 } from "../src/main/first-run/ownership.js";
+import { bindQuiescentConfiguration } from "../src/main/first-run/recovery.js";
 import { installFirstRunIPC } from "../src/main/first-run/ipc.js";
 import { syntheticFirstRunWriter } from "./fixtures/synthetic-first-run-writer.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
@@ -621,4 +626,80 @@ it("serializes the exact captured stop and refuses duplicate or late abort while
   // No automatic settlement just because the delayed stop finally supplied exit proof.
   f.start.mock.calls[0]![0].onExit({ code: 0, signal: null, output: "" });
   expect((await evidence(path))["000001/terminal.json"]).toBeUndefined();
+});
+
+/** A live owner of a first-run workspace, and a save that it binds. */
+async function savingOwner() {
+  const path = await selected();
+  const owner = reserveFirstRunOwnership(path);
+  syntheticFirstRunWriter(path, 123);
+  const running = child(path);
+  owner.attach(running.daemon);
+  let text = "synthetic config\n";
+  const save = async (n: number) => {
+    const before = hash(text);
+    text = `synthetic config ${n}\n`;
+    await writeFile(join(path, "orrery.config.yaml"), text);
+    owner.rebindConfig!(before, hash(text));
+  };
+  const bindings = async () => (await readdir(attempt(path))).filter((name) => name.startsWith("config-rebind-"));
+  return { path, owner, running, save, bindings, saved: () => hash(text) };
+}
+
+it("binds any number of saves without a restart, and the workspace still reopens (#2605)", async () => {
+  const f = await savingOwner();
+  for (let n = 1; n <= 32; n++) await f.save(n);
+  expect(await f.bindings()).toHaveLength(32);
+  await f.save(33);
+  // The first 32 became one that chains the claim to the 32nd save, as an earlier release reads it too.
+  expect(await f.bindings()).toEqual(["config-rebind-000001.json", "config-rebind-000002.json"]);
+  const first = JSON.parse(await readFile(join(attempt(f.path), "config-rebind-000001.json"), "utf8")) as unknown;
+  expect(first).toMatchObject({ previousHash: hash("synthetic config\n"), savedHash: hash("synthetic config 32\n") });
+  for (let n = 34; n <= 80; n++) await f.save(n);
+  expect(inspectFirstRunOwnership(f.path, true).effectiveHash).toBe(f.saved());
+  f.running.exit();
+  expect(f.owner.complete()).toBe(true);
+  expect(() => reserveFirstRunOwnership(f.path)).not.toThrow();
+});
+
+it("reads and finishes a fold that was interrupted at any step (#2605)", async () => {
+  for (const kept of [32, 31, 2, 1]) {
+    const f = await savingOwner();
+    for (let n = 1; n <= 32; n++) await f.save(n);
+    const texts = inspectFirstRunOwnership(f.path, true).latest!.texts;
+    const last = JSON.parse(texts["config-rebind-000032.json"]!) as object;
+    // As a crash leaves it: the folded record is there and the newest bindings are already gone.
+    await writeFile(
+      join(attempt(f.path), FOLDED_REBIND),
+      JSON.stringify({ ...last, previousHash: hash("synthetic config\n") }) + "\n",
+    );
+    for (const name of (await f.bindings()).slice(kept, -1)) await rm(join(attempt(f.path), name));
+    const read = inspectFirstRunOwnership(f.path, true);
+    expect(read.effectiveHash).toBe(f.saved());
+    const folded = foldRebinds(read.latest!.attempt, read.latest!.texts);
+    expect(Object.keys(folded).filter((name) => name.startsWith("config-rebind-"))).toEqual([
+      "config-rebind-000001.json",
+    ]);
+    expect(inspectFirstRunOwnership(f.path, true).latest!.texts).toEqual(folded);
+    expect(inspectFirstRunOwnership(f.path, true).effectiveHash).toBe(f.saved());
+  }
+});
+
+it("refuses a folded record that does not start at the claim (#2605)", async () => {
+  const f = await savingOwner();
+  await f.save(1);
+  const record = JSON.parse(await readFile(join(attempt(f.path), "config-rebind-000001.json"), "utf8")) as object;
+  await writeFile(join(attempt(f.path), FOLDED_REBIND), JSON.stringify({ ...record, previousHash: hash("other") }));
+  expect(() => inspectFirstRunOwnership(f.path, true)).toThrow(FirstRunOwnershipRefusal);
+});
+
+it("binds a saved configuration for a workspace already stuck at 32 saves (#2605)", async () => {
+  const f = await savingOwner();
+  for (let n = 1; n <= 32; n++) await f.save(n);
+  // The 33rd save, which an earlier release wrote and could not bind.
+  await writeFile(join(f.path, "orrery.config.yaml"), "synthetic config 33\n");
+  await mkdir(join(f.path, ".orrery"), { recursive: true });
+  await bindQuiescentConfiguration(f.path, f.saved(), hash("synthetic config 33\n"), () => {});
+  expect(inspectFirstRunOwnership(f.path, true).effectiveHash).toBe(hash("synthetic config 33\n"));
+  expect(await f.bindings()).toHaveLength(2);
 });

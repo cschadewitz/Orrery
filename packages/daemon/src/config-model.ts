@@ -105,6 +105,8 @@ export interface ConfigGenerationProvider {
   onChange(
     listener: (status: ConfigGenerationStatus, workflows: { id: string; version: string; removed?: boolean }[]) => void,
   ): () => void;
+  /** Why a daemon could not start with this candidate, when it waits for a restart (#2603). */
+  restartProblem?(raw: unknown): Promise<ConfigValidationError | undefined>;
   /** The active generation's references, for validating a workflow draft (#180). */
   validationContext?(): ValidationContext;
   /** The `custom:*` node types the active generation has an executor for (#1376). */
@@ -318,13 +320,15 @@ export class ConfigModel {
       await authorize?.();
       refuseIfStale(params, current);
       const text = this.nextText(current, params);
+      const errors = await this.problems(params.document, text);
+      await authorize?.();
       const parsed = safeParse(params.document, text);
       const capabilities =
         params.document === "config" && parsed !== undefined ? effectiveCapabilities(parsed ?? {}) : undefined;
       return {
         document: { ...current, exists: true, revision: hash(text), text, ...(parsed === undefined ? {} : { parsed }) },
         written: false,
-        validation: { errors: this.validate(params.document, text) },
+        validation: { errors },
         ...(capabilities === undefined ? {} : { capabilities }),
         asOf: this.clock.isoNow(),
       };
@@ -450,7 +454,7 @@ export class ConfigModel {
         await authorize?.();
         refuseIfStale(params, current);
         const text = this.nextConfigText(current, params);
-        const errors = this.validate("config", text);
+        const errors = await this.problems("config", text);
         if (errors.length)
           throw new OrreryError("CONFIG_INVALID", `${path}: ${errors[0]?.message ?? "invalid"}`, { errors });
         // The commit fence (#701 review), run now and again just before the rename: this writer
@@ -589,6 +593,17 @@ export class ConfigModel {
     const out = typeof base === "object" && base !== null ? structuredClone(base as Record<string, unknown>) : {};
     for (const entry of params.patch ?? []) setInPlain(out, splitPath(entry.path), entry.value);
     return `${JSON.stringify(out, null, 2)}\n`;
+  }
+
+  /**
+   * `validate`, then for a configuration that waits for a restart whether a daemon could start with it (#2603). A
+   * saved one that cannot leaves no daemon to correct it in Settings with.
+   */
+  private async problems(document: ConfigDocument, text: string): Promise<ConfigValidationError[]> {
+    const errors = this.validate(document, text);
+    if (document !== "config" || errors.length || !this.generations?.restartProblem) return errors;
+    const problem = await this.generations.restartProblem(parseYaml(text) ?? {});
+    return problem ? [problem] : [];
   }
 
   /** Schema-check the prospective text, as `{ path, message }` a form can place per field. */

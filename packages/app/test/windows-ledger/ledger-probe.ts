@@ -44,6 +44,7 @@ const text = '{"probe":true}\n';
 
 const accepted = [
   "config-rebind-000001.json",
+  "config-rebind-999999.json",
   "config-rebind-settled-000001.json",
   "config-rebind-settled-000032.json",
 ];

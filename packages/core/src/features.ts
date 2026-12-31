@@ -331,6 +331,20 @@ export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): voi
 }
 
 /**
+ * Run `check` as in a process started with `optIns`, to say what a start with another configuration
+ * would (#2603). `check` must be synchronous: nothing else can then see these opt-ins.
+ */
+export function withProcessOptIns<T>(optIns: Readonly<Record<string, unknown>>, check: () => T): T {
+  const running = processOptIns;
+  setProcessOptIns(optIns);
+  try {
+    return check();
+  } finally {
+    processOptIns = running;
+  }
+}
+
+/**
  * Whether the product feature `name` is on (see the stages above). Without `optIns` in the
  * context, an experimental flag reads the opt-ins this process started with.
  */

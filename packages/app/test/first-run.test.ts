@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { OrreryConfigSchema } from "../../core/src/config.js";
-import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
+import { PROTOCOL_VERSION, type ConfigSetResult, type HelloResult } from "@orrery/protocol";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../src/first-run-sample.js";
 import {
@@ -20,6 +20,7 @@ import {
   UNBOUND_CONFIGURATION,
   type FirstRunDeps,
 } from "../src/main/first-run/setup.js";
+import { SavedConfiguration } from "../src/main/first-run/settle-save.js";
 import { ownedDirectory } from "../src/main/first-run/directories.js";
 
 // A passthrough mock: tests can run a hook just before setup re-checks a directory identity (#1375 review).
@@ -1012,6 +1013,97 @@ it("refuses a settled-attempt binding record on an attempt that has not settled 
   );
   expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
 });
+describe("quitting right after a configuration save (#2604)", () => {
+  const written = (path: string, revision: string) =>
+    ({ document: { document: "config", path, revision, exists: true, text: "" }, written: true }) as ConfigSetResult;
+  const params = { document: "config" as const, expectedRevision: "before", text: "" };
+  const saving = async () => {
+    const f = await configurationRig();
+    const saved = new SavedConfiguration(f.setup);
+    return { ...f, saved, revision: f.hash(JSON.stringify(f.config) + "\n") };
+  };
+
+  it("waits for the write, then binds what it wrote, so the workspace reopens", async () => {
+    const f = await saving();
+    expect(f.saved.unsettled).toBe(false);
+    let acknowledge!: (result: ConfigSetResult) => void;
+    const write = new Promise<ConfigSetResult>((resolve) => (acknowledge = resolve));
+    void f.saved.track(params, write);
+    expect(f.saved.unsettled).toBe(true);
+    const settled = f.saved.settle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(f.rebind).not.toHaveBeenCalled();
+    acknowledge(written(f.path, f.revision));
+    await settled;
+    expect(f.rebind).toHaveBeenCalledOnce();
+    expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
+  });
+
+  it("finishes a bind that lost its window between the journal and the receipt", async () => {
+    const f = await saving();
+    await f.saved.track(params, Promise.resolve(written(f.path, f.revision)));
+    const review = await f.setup.reviewConfiguration(f.assertCurrent);
+    if (review.state !== "configuration-review") throw new Error("Expected config review");
+    const closed = () => {
+      if (f.rebind.mock.calls.length > 0) throw new Error("window closed");
+    };
+    await expect(f.setup.bindConfiguration(review.review.id, closed)).rejects.toThrow();
+    expect((await f.setup.status()).state).toBe("selection-required");
+    await f.saved.settle();
+    expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
+  });
+
+  it("waits for the window's own bind and then has nothing left to do", async () => {
+    const f = await saving();
+    await f.saved.track(params, Promise.resolve(written(f.path, f.revision)));
+    const review = await f.setup.reviewConfiguration(f.assertCurrent);
+    if (review.state !== "configuration-review") throw new Error("Expected config review");
+    const bound = f.setup.bindConfiguration(review.review.id, f.assertCurrent);
+    expect(f.setup.isBusy).toBe(true);
+    await f.saved.settle();
+    expect((await bound).state).toBe("prepared");
+    expect(f.rebind).toHaveBeenCalledOnce();
+  });
+
+  it("binds only the revision this app saved, in the workspace it saved it in", async () => {
+    for (const [path, revision] of [
+      ["same", "0".repeat(64)],
+      ["/elsewhere/orrery.config.yaml", "same"],
+    ] as const) {
+      const f = await saving();
+      await f.saved.track(
+        params,
+        Promise.resolve(written(path === "same" ? f.path : path, revision === "same" ? f.revision : revision)),
+      );
+      await f.saved.settle();
+      expect(f.rebind).not.toHaveBeenCalled();
+      expect((await f.setup.status()).state).toBe("selection-required");
+    }
+  });
+
+  it("follows no validation, no permission file and no refused save", async () => {
+    const f = await saving();
+    const result = Promise.resolve(written(f.path, f.revision));
+    await f.saved.track({ ...params, validateOnly: true }, result);
+    await f.saved.track({ ...params, document: "permissions" }, result);
+    const refused = f.saved.track(params, Promise.reject(new Error("stale")));
+    await expect(refused).rejects.toThrow("stale");
+    await f.saved.settle();
+    expect(f.saved.unsettled).toBe(false);
+    expect(f.rebind).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for a daemon that does not answer, and binds nothing afterwards", async () => {
+    const f = await saving();
+    let acknowledge!: (result: ConfigSetResult) => void;
+    void f.saved.track(params, new Promise<ConfigSetResult>((resolve) => (acknowledge = resolve)));
+    await f.saved.settle(30);
+    acknowledge(written(f.path, f.revision));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(f.rebind).not.toHaveBeenCalled();
+  });
+});
+
 it("explicitly binds Save-before-Bind after app recreation, without a live daemon or replay", async () => {
   const f = await rig();
   await f.prepare();
