@@ -72,6 +72,11 @@ function portsOf(identity: FenceIdentity, paths: readonly string[], fences: Fenc
   });
 }
 
+/** Whether `identity`'s first-run port is also one of its own update-window slots. */
+export function fencesOverlap(identity: FenceIdentity): boolean {
+  return fencePorts(identity).includes(fencePort(identity));
+}
+
 /** Ports an earlier selection in this process chose, bound by now or about to be. */
 const chosen = new Set<number>();
 
@@ -101,6 +106,10 @@ export async function claimFencePorts(
   free: (port: number) => Promise<boolean> = bindable,
 ): Promise<boolean> {
   if (!clearOfAutobind(identity, paths, fences)) return false;
+  // One directory's two fences are held by different processes at once, so its first-run port
+  // must not be one of its own update-window slots.
+  if (fences.updateWindow && fences.firstRun && paths.some((path) => fencesOverlap({ ...identity, path })))
+    return false;
   const ports = [...new Set(portsOf(identity, paths, fences))];
   if (ports.some((port) => chosen.has(port))) return false;
   for (const port of ports) if (!(await free(port))) return false;

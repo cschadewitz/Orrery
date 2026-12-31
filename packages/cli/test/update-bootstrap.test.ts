@@ -302,14 +302,19 @@ it("starts the real authenticated same-boot closed first-run child without adopt
     },
   );
   children.push(child);
-  let output = "";
+  let output = "",
+    errors = "";
+  child.stderr.on("data", (chunk) => (errors += String(chunk)));
   const receiptReady = new Promise<void>((done, reject) => {
     child.stdout.on("data", (chunk) => {
       output += String(chunk);
       if (output.includes("closed update validation: ")) done();
     });
-    child.once("exit", () => reject(new Error("Closed receipt unavailable")));
+    child.once("close", () =>
+      reject(new Error(`Closed receipt unavailable: ${errors.replaceAll(permit.token, "[launch token]")}`)),
+    );
   });
+  receiptReady.catch(() => {}); // Awaited below; an early exit is reported by the wait for the address.
   const url = await new Promise<string>((done, reject) => {
     let bytes = "";
     child.stdout.on("data", (chunk) => {
@@ -317,7 +322,9 @@ it("starts the real authenticated same-boot closed first-run child without adopt
       const match = /listening on (http:\/\/127\.0\.0\.1:[0-9]+)/.exec(bytes);
       if (match) done(match[1]!);
     });
-    child.once("exit", () => reject(new Error("Closed child refused before listening")));
+    child.once("close", () =>
+      reject(new Error(`Closed child refused before listening: ${errors.replaceAll(permit.token, "[launch token]")}`)),
+    );
   });
   const client = new DaemonClient(url, fetch, {
     auth: new LocalDaemonToken({ url, workspace: f.workspace, tokenFile, env: {} }),

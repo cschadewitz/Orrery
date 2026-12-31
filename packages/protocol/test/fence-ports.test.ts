@@ -10,6 +10,7 @@ import {
   clearOfAutobind,
   copyToFenceDirectory,
   fencePorts,
+  fencesOverlap,
   heldPorts,
   selectFenceDirectory,
 } from "./fixtures/fence-ports.js";
@@ -176,4 +177,19 @@ it("gives one port to only one of two selections that overlap in this process", 
     return;
   }
   throw new Error("no unclaimed identity clear of autobind");
+});
+
+it("never selects a workspace whose first-run port is one of its own update-window slots", async () => {
+  // An update holds the workspace's slots while the daemon it starts takes the first-run port, so
+  // such a workspace refuses that daemon every time, with no other process involved.
+  const root = await base();
+  const real = fenceDirectory(root);
+  const both = { updateWindow: true, firstRun: true };
+  let identity = real;
+  for (let ino = 1; !(fencesOverlap(identity) && clearOfAutobind(identity, [root], both)); ino++)
+    identity = { ...real, ino: String(ino) };
+  const free = () => Promise.resolve(true);
+  expect(await claimFencePorts(identity, [root], both, free)).toBe(false);
+  // Under one fence alone the same ports are fine.
+  expect(await claimFencePorts(identity, [root], { firstRun: true }, free)).toBe(true);
 });
