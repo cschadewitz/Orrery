@@ -2059,11 +2059,10 @@ async function openPlanned(
           conn.agent.request(acp.methods.agent.session.prompt, { sessionId: acpSessionId, prompt: blocks }),
           failed,
         ]);
-        return {
-          stopReason: res.stopReason,
-          durationMs: clock.now() - started,
-          ...(turn.timedOut && res.stopReason === "cancelled" ? { timedOut: true } : {}),
-        };
+        const durationMs = clock.now() - started;
+        // An answer after the time limit is a stopped turn's, also one that says it ended normally.
+        if (turn.timedOut) return { stopReason: "cancelled", durationMs, timedOut: true };
+        return { stopReason: res.stopReason, durationMs };
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;

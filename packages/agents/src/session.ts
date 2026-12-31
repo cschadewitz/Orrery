@@ -21,7 +21,10 @@ import { describeConfigOptions } from "./config-options.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
-  /** Set on a `cancelled` turn that Orrery cut off at `PromptOptions.timeoutMs` (#2671). */
+  /**
+   * The turn was over `PromptOptions.timeoutMs` when it ended (#2671). `stopReason` is then
+   * `cancelled`, whatever the agent answered: Orrery had already told it to stop.
+   */
   timedOut?: true;
   durationMs: number;
   /**

@@ -811,9 +811,10 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       }
 
-      // A turn cut off at its time limit did not finish its work (#2671). A step with required
-      // deliverables is judged by them, below; any other has nothing that says the work was done.
-      if (timedOut && !deliverables.some((d) => d.required))
+      // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+      // result. Any other step with required deliverables is judged by them, below: all there and
+      // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+      if (timedOut && (spec.output || !deliverables.some((d) => d.required)))
         return {
           kind: "failed",
           error: {
