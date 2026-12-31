@@ -1,4 +1,5 @@
 /** What a workflow declares it needs to start, and every value that does not fit. */
+import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -106,18 +107,24 @@ export async function run(daemon) {
   await submit("typed", { text: "ab", hidden: "shut", place: { street: "Here", door: { code: "1234" } } });
   await submit("strict", { more: 1 });
   await submit("warns", { more: 1 });
-  const { result } = await submit("typed", {
+  // Hidden wherever it stands, in the middle of a word too. No digits of a UUID, or an id would hold it by chance.
+  const code = "1z3";
+  const vars = {
     text: "ab",
     share: 0.25,
     list: [3, 1],
     hidden: "sesame",
-    place: { street: "Here", door: { code: "123" } },
-  });
+    place: { street: `Here${code}there`, door: { code } },
+  };
+  const { result } = await submit("typed", vars, { body: `Open${code}sesame.` });
   // Listed once they are over: how far a run is right after it was asked for is a matter of speed.
   const { runs } = (await call("runs.list", { limit: 5 }, { quiet: true })).result;
   for (const { id: runId } of runs) {
     await until("runs.get", { runId }, settled, 20_000);
-    await call("runs.events", { runId });
+    const events = JSON.stringify((await call("runs.events", { runId })).result);
+    if (runId !== result?.runId) continue;
+    // That both daemons agree would not show that they hide it.
+    assert(events.includes("Open[REDACTED]") && !events.includes(code), events);
   }
   await call("runs.list", { limit: 5 });
   if (result) await call("search", { query: "sesame", runId: result.runId });
