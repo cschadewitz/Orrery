@@ -117,7 +117,8 @@ export async function session({ workspace, start, record }) {
     });
 
   // In the middle of a line, and once a person had stopped it.
-  const half = (line) => line.slice(0, Math.floor(line.length / 2));
+  // Always at the same place: how long a line is depends on how long its trial took.
+  const half = (line) => line.slice(0, line.indexOf('"type"') + 12);
   const finished = events.findIndex((line) => typeOf(line) === "trial.finished");
   for (const last of MENDS_LINES ? [started, finished, finished + 1] : [])
     await goOn(
