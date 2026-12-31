@@ -1,5 +1,6 @@
 /** Build metadata only; all input values are withheld, including artifact references. */
 import {
+  credentialSpans,
   literalEnv,
   sha256,
   templateReferences,
@@ -140,10 +141,7 @@ export function configuredGenerationSecrets(material: GenerationMaterial): strin
   };
   const inspect = (value: string): void => {
     // Common standalone credential formats, including a literal supplied positionally.
-    for (const match of value.matchAll(
-      /(?:sk-(?:proj-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g,
-    ))
-      add(match[0]);
+    for (const { start, end } of credentialSpans(value)) add(value.slice(start, end));
     // Standalone authorization values or a named header, not prose containing
     // "basic worker". Basic credentials encode a user/password pair separated by ':'.
     const authorization = /^(?:Authorization:\s*)?(Bearer|Basic)\s+([A-Za-z0-9._~+/-]+=*)$/i.exec(value);
