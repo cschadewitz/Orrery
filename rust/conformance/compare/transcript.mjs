@@ -60,7 +60,7 @@ const NEW = new RegExp(
 );
 
 /** `[literal, {kind, value}, literal, …]` */
-function pieces(text) {
+export function pieces(text) {
   const out = [];
   let at = 0;
   for (const match of text.matchAll(NEW)) {
@@ -103,7 +103,7 @@ const IDS = {
 const NUMBER = /(?<![0-9A-Za-z-])\d{4,10}(?![0-9A-Za-z-])/g;
 
 /** What a field called `key` holds that is new on each run, whatever it looks like. */
-function kindOf(key, text) {
+export function kindOf(key, text) {
   if (IDS[key]?.test(text)) return "id";
   return key === "hint" && /^[A-Za-z0-9_-]{22}$/.test(text) ? "hint" : undefined;
 }

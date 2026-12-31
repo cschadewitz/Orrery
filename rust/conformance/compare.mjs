@@ -13,6 +13,8 @@
  * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
+ * `--receipts <path>` leaves there each two plays that did not agree, also where a daemon then plays again, without the
+ * credentials in them.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -23,6 +25,7 @@ import { shareOf } from "./share.mjs";
 import { onlyAsides } from "./compare/asides.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
 import { closeStores } from "./compare/stores.mjs";
+import { receiptOf } from "./compare/receipts.mjs";
 import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { isSame, notedLate } from "./compare/verdict.mjs";
@@ -104,6 +107,7 @@ const { values: flags, positionals } = parseArgs({
     share: { type: "string" },
     sqlite: { type: "boolean", default: false },
     dir: { type: "string" },
+    receipts: { type: "string" },
   },
 });
 const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
@@ -205,6 +209,14 @@ function keep(name, side, result) {
   writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
 }
 
+/** With `--receipts`, the plays that did not agree stay there. */
+function keepReceipt(name, plays) {
+  if (!flags.receipts) return;
+  mkdirSync(flags.receipts, { recursive: true });
+  const nth = readdirSync(flags.receipts).filter((file) => file.startsWith(`${name}.`)).length + 1;
+  writeFileSync(join(flags.receipts, `${name}.${nth}.json`), JSON.stringify(receiptOf(plays), undefined, 2));
+}
+
 /** What `one` was refused and `other` was not, with the reason: all that follows may differ for that alone. */
 const refusals = (one, other) =>
   one.transcript.flatMap(({ step, value }, i) => {
@@ -291,6 +303,7 @@ async function compared(name) {
     console.log(`once more ${name}, by ${ofFirst ? "the first daemon" : "the second"}: ${why}`);
     // What did not agree stays beside what is compared in the end.
     if (flags.dir) for (const [side, seen] of Object.entries({ left, right })) keep(name, `${side}-${tries + 1}`, seen);
+    keepReceipt(name, { why, left, right, differences });
     if (ofFirst) left = await measure();
     else right = await play(scenario, other);
     ({ differences, reordered } = judged());
@@ -300,6 +313,7 @@ async function compared(name) {
     keep(name, "right", right);
   }
   const same = isSame(right, differences, other !== "node");
+  if (!same) keepReceipt(name, { why: "they are not the same", left, right, differences });
   console.log(
     `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );

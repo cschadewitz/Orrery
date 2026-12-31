@@ -126,7 +126,11 @@ A scenario that needs a store in files says why (`export const inFiles`) and is 
 A real agent tells about its session (its commands, options, title and usage) when it gets to it, so whether a run's
 log has that, and where, is up to the agent's speed. A scenario with one says so (`export const asides`). Where two
 plays differ in nothing else (`compare/asides.mjs`), one daemon after the other plays again, up to four times, and all
-is compared again. An update that says something else, or anything else that differs as well, is a difference at once.
+is compared again. An update that says something else, a wrong number, or anything else that differs as well, is a
+difference at once.
+
+With `--receipts <path>` each two plays that did not agree stay there, also where the next ones do. The credentials and
+ids that the daemons drew are named in them (`<token 1>`), so GitHub keeps those of the real agents for 30 days.
 
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
