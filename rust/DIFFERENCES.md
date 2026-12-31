@@ -59,6 +59,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
   goodbye with the code 1014 counts as one that does.
 - More than 60 pings in one write are all answered. The `ws` package hangs up.
+- An agent that sends two broken ACP messages at once can get the two refusals in the other order. A line that is no
+  message is refused where it is read, one that is nearly a message a step later. Neither refusal has an id.
 
 ## Where a Node limit is gone
 

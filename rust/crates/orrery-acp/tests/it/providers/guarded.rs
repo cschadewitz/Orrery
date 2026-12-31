@@ -218,12 +218,14 @@ fn parting(ours: &Value, theirs: &Value, at: &str) -> Option<String> {
 }
 
 /// What an agent heard, with the answers it got after what it was asked, by the ids of its requests: it has more
-/// than one under way at once, and which is answered first is a matter of speed.
+/// than one under way at once, and which is answered first is a matter of speed. So it is with the answers to broken
+/// messages, which have no id: what is no message is answered where it is read, and what is nearly one a step later.
 fn in_order(heard: &mut Value) {
     let heard = heard.as_array_mut().unwrap();
-    heard.sort_by_cached_key(|message| match message.get("method") {
-        Some(_) => (false, String::new()),
-        None => (true, stringify(&message["id"])),
+    heard.sort_by_cached_key(|message| match (message.get("method"), &message["id"]) {
+        (Some(_), _) => (false, String::new()),
+        (None, Value::Null) => (true, stringify(message)),
+        (None, id) => (true, stringify(id)),
     });
 }
 
