@@ -133,3 +133,78 @@ impl Drop for EnrollmentLock {
         }
     }
 }
+
+/// The lock itself on every system. What an enrollment does with it is in `tests/it/enrollment.rs`, which
+/// needs a system that can flush a directory.
+#[cfg(test)]
+mod tests {
+    use orrery_sys::NodeError;
+    use orrery_sys::fs::faults;
+    use orrery_testkit::TempWorkspace;
+
+    use super::*;
+
+    fn owned_by(pid: u32) -> String {
+        json!({ "pid": pid, "host": os::hostname(), "since": "", "nonce": "" }).to_string()
+    }
+
+    fn refused(record: &str) -> String {
+        let Err(error) = EnrollmentLock::take(record, "member", false) else {
+            panic!("the lock was taken");
+        };
+        assert_eq!(error.details().unwrap()["reason"], "enrollment-in-progress");
+        error.message().to_owned()
+    }
+
+    /// Takes the lock, is refused it while it is held, and leaves nothing behind.
+    fn holds_it_alone(dir: &TempWorkspace, record: &str) {
+        let lock = EnrollmentLock::take(record, "member", false).unwrap();
+        assert!(enrollment_in_progress(record));
+        assert!(refused(record).contains(&format!("remove {record}.lock")));
+        assert_eq!(dir.list(""), ["member.json.lock"]);
+        drop(lock);
+        assert!(!enrollment_in_progress(record));
+        assert!(dir.list("").is_empty());
+    }
+
+    #[test]
+    fn is_held_by_one_at_a_time_with_hard_links_and_without() {
+        let dir = TempWorkspace::new();
+        let record = dir.join("member.json").display().to_string();
+        holds_it_alone(&dir, &record);
+        let lock = format!("{record}.lock");
+        let _none = faults::on(move |call| {
+            (call.syscall == "link" && call.dest == Some(&lock)).then(|| NodeError::of("EPERM", "link"))
+        });
+        holds_it_alone(&dir, &record);
+    }
+
+    #[test]
+    fn is_taken_over_only_from_a_named_process_that_is_gone() {
+        let dir = TempWorkspace::new();
+        let record = dir.join("member.json").display().to_string();
+        let lock = format!("{record}.lock");
+        for held in [String::new(), owned_by(process::parent()), owned_by(process::pid())] {
+            std::fs::write(&lock, &held).unwrap();
+            refused(&record);
+            assert_eq!(std::fs::read_to_string(&lock).unwrap(), held);
+        }
+        std::fs::remove_file(&lock).unwrap();
+        std::fs::create_dir(&lock).unwrap();
+        assert!(enrollment_in_progress(&record));
+        refused(&record);
+        std::fs::remove_dir(&lock).unwrap();
+
+        let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        gone.wait().unwrap();
+        let pid = gone.id();
+        // Windows keeps a process's id in use while a handle to it is open.
+        drop(gone);
+        std::fs::write(&lock, owned_by(pid)).unwrap();
+        holds_it_alone(&dir, &record);
+    }
+}
