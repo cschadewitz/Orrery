@@ -271,6 +271,16 @@ No change.
 - The fix for a server ended during its first start now works on a Mac too (#2491). Locks there are now published in one step, as on Linux and Windows, so a server ended while it takes one can start again.
 - Two very rare mix-ups while two processes take the same lock are fixed (#2491). One could stop with an error instead of waiting when the other had just filled the lock; and where the filesystem refuses to rename directories, both could have gone on.
 
+### Known issues
+
+- If the SSH connection behind a tunnel to a remote server fails at the wrong moment, the command or
+  daemon that holds the tunnel can stop (#2715). Run the command again, or start the daemon again.
+  Releases since 0.8.0 have this too. A fix is planned for 0.11.1.
+- Enrolling a remote server, or setting up its configuration, can leave a working credential behind on the
+  server when its shell prints other text around the answer, and after a crash can refuse to enroll
+  that server again (#2717). `orrery auth list` on the server shows its credentials and
+  `orrery auth revoke <id>` removes one. 0.10.0 has this too. A fix is planned for 0.11.1.
+
 ## 0.11.0-rc.5 - 2026-12-31
 
 ### Store format
