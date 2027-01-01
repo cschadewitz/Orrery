@@ -176,9 +176,12 @@ const rpc = async (cookie: string, method: string, params: unknown = {}, daemon 
   jsonOf(await post("/dashboard/api/rpc", { kind: "request", id: 1, method, params }, { daemon, headers: { cookie } }));
 
 let count = 0;
+/** The id of the artifact `put` made last. */
+let lastPut = "";
 /** An artifact of alice's run, unless it says otherwise; each newer than the one before. */
 async function put(name: string, body: string | Uint8Array, more: Partial<Artifact> = {}): Promise<string> {
   const id = newId("art");
+  lastPut = id;
   await h.stores.artifacts.put(
     {
       id,
@@ -538,26 +541,35 @@ describe("who is refused", () => {
     const cookie = await signIn(h.tokens.viewer);
     for (const method of ["POST", "PUT", "DELETE", "OPTIONS"])
       expect((await get(cookie, token, {}, { method })).status, method).toBe(404);
-    const big = await put("stalled", randomBytes(8 * FILE_PIECE_MAX_BYTES), { mediaType: "application/zip" });
-    const held = await Promise.all(
-      Array.from(
-        { length: OPEN_FILES_PER_SESSION },
-        () =>
-          new Promise<IncomingMessage>((resolve) =>
-            open(`${DASHBOARD_FILES_PATH}${big}`, { headers: { cookie } }, (res) => resolve(res.pause())),
-          ),
-      ),
-    );
-    const refused = await get(cookie, token);
-    expect([refused.status, jsonOf(refused).error.code, refused.headers["retry-after"]]).toEqual([
-      429,
-      "RATE_LIMITED",
-      "1",
-    ]);
-    // Another session of the same credential has its own.
-    expect((await get(await signIn(h.tokens.viewer), token)).status).toBe(200);
-    for (const res of held) res.destroy();
-    await vi.waitFor(async () => expect((await get(cookie, token)).status).toBe(200));
+    // Each answer waits for the file's record, so every one of them is open until the test lets go.
+    const held = await put("held", PNG);
+    const heldId = lastPut;
+    const original = h.stores.artifacts.get.bind(h.stores.artifacts);
+    let waiting = 0;
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => (letGo = resolve));
+    const reading = vi.spyOn(h.stores.artifacts, "get").mockImplementation(async (id) => {
+      if (id === heldId) {
+        waiting += 1;
+        await released;
+      }
+      return original(id);
+    });
+    try {
+      const answers = Array.from({ length: OPEN_FILES_PER_SESSION }, () => get(cookie, held));
+      await vi.waitFor(() => expect(waiting).toBe(OPEN_FILES_PER_SESSION));
+      const refused = await get(cookie, token);
+      expect([refused.status, refused.headers["retry-after"]]).toEqual([429, "1"]);
+      expect(jsonOf(refused).error.code).toBe("RATE_LIMITED");
+      // Another session of the same credential has its own.
+      expect((await get(await signIn(h.tokens.viewer), token)).status).toBe(200);
+      letGo();
+      for (const answer of await Promise.all(answers)) expect(answer.status).toBe(200);
+      expect((await get(cookie, token)).status).toBe(200);
+    } finally {
+      letGo();
+      reading.mockRestore();
+    }
   });
 });
 

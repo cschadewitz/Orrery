@@ -130,7 +130,10 @@ interface Recorded {
 const cut = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 
-/** Which version of its bytes a row speaks of. Not the hash: a row is no place to confirm a guess of them. */
+/**
+ * Which version of its bytes a row speaks of, for the page to notice another one. It follows from the
+ * hash alone, so it is no secret: whoever can guess the bytes can check the guess.
+ */
 const revisionOfBytes = (contentHash: string): string => sha256(`dashboard-file ${contentHash}`).slice(0, 32);
 
 /** What stands in a row for a file `files.stat` refuses because its bytes are not the recorded ones. */
