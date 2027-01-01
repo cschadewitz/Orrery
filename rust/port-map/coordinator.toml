@@ -396,7 +396,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
 state = "ported"
-blob = "9f5412a6728b14fee6996977ceaf9ced8524059f"
+blob = "9033105dd9c968c890b3a6ec80b9b62fef4935b5"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/watches.rs"]
 
 [[test]]

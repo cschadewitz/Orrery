@@ -19,7 +19,7 @@ rust = ["rust/crates/orrery-auth/src/bootstrap.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/credentials.ts"
 state = "ported"
-blob = "033ffa45ba42b89b06e5f84c397a9d935f8d6589"
+blob = "81f046aade4c776eeec56aa923f94fb9dba72eef"
 rust = ["rust/crates/orrery-auth/src/credentials.rs"]
 
 [[source]]
@@ -235,7 +235,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 [[test]]
 ts = "packages/daemon/test/auth-credentials.test.ts"
 state = "ported"
-blob = "f492910ec1c3f90ae7549d9a388955573abb1abc"
+blob = "1dce4f73421924479da1cbf9c4611e7ad91edcee"
 rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 
 [[test]]
