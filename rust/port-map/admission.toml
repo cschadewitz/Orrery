@@ -195,7 +195,7 @@ rust = ["rust/crates/orrery-admission/src/configuration_provenance.rs"]
 [[source]]
 ts = "packages/engine/src/configuration-start.ts"
 state = "ported"
-blob = "cdc3979474d2d1a9debc0c888b8ae2d9ce712035"
+blob = "031bde962b124c1c82290db9360b4afc4c2e382f"
 rust = ["rust/crates/orrery-admission/src/configuration_start.rs"]
 
 [[source]]
@@ -661,7 +661,7 @@ note = "It checks how vitest compiles a worker; the processes and their kills ar
 [[test]]
 ts = "packages/engine/test/admission-retry-direct.test.ts"
 state = "ported"
-blob = "79b0f5741676dcde18a182d3468fd7662be207fd"
+blob = "b783b99c7bb948722bb717a47152d9d5a83447c1"
 rust = ["rust/crates/orrery-admission/tests/it/admission_retry_direct.rs"]
 
 [[test]]

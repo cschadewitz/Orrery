@@ -19,7 +19,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/command_line.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/command.ts"
 state = "ported"
-blob = "4561d93978ab3a3947340003f1cdfd341baef4ba"
+blob = "9f1cdd97b0b01dbe4fc4c9fe79ac9833b632be6b"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/command.rs"]
 
 [[source]]
@@ -68,7 +68,7 @@ note = "The program is started suspended and put in its job, so it needs no hold
 [[source]]
 ts = "packages/agents/src/hook-runner/mcp.ts"
 state = "ported"
-blob = "70eb426b23834e38260bbfb26e6e5c45fb216324"
+blob = "b332d0ea3ff930c42484e5667901baf311a6a418"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/mcp.rs"]
 
 [[source]]
@@ -111,7 +111,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/secret_env.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/slots.ts"
 state = "ported"
-blob = "3e2b851d3c2eaaf21aa4d6113e25b129ed41ce22"
+blob = "697377edd48e074c2591368f6e9c0db76b8321e0"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/slots.rs"]
 
 [[source]]
@@ -561,7 +561,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/hooks.rs", "rust/crates/orrer
 [[test]]
 ts = "packages/agents/test/hook-runner-1935.test.ts"
 state = "ported"
-blob = "0e164681b5789d3413d9861ff741cd31f0e716b6"
+blob = "cd0dc2e3f02e343206a0885b3cb88871e5152641"
 rust = ["rust/crates/orrery-hooks/tests/hook_runner/command.rs", "rust/crates/orrery-hooks/tests/hook_runner/containment.rs"]
 
 [[test]]
@@ -615,7 +615,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/secret_env.rs"]
 [[test]]
 ts = "packages/agents/test/hook-runner-slots-1935.test.ts"
 state = "ported"
-blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
+blob = "703a5379756aecdd1979daf118607fd9f0f2f8c0"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/slots.rs"]
 
 [[test]]
