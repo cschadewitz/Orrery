@@ -11,7 +11,8 @@
 // `close()` belongs to forgetting an enrollment. It removes everything, and a fetch still under way
 // can store nothing afterwards and is given no file: it holds a `FileLease` from before it asked the
 // daemon about the file, and each read and write asks, under the same lock, whether that lease still
-// stands. Opening the cache again, even for the same enrollment, does not bring an old lease back.
+// stands. Once files were removed as a whole, opening the cache again, even for the same enrollment,
+// does not bring an old lease back.
 
 import Foundation
 
@@ -81,7 +82,8 @@ public final class FileCache: @unchecked Sendable {
         return FileCache(root: base.appendingPathComponent("OrreryCompanion", isDirectory: true).appendingPathComponent("files", isDirectory: true))
     }
 
-    /// Open for one enrollment, and remove what any other left.
+    /// Open for one enrollment, and remove what any other left. When it is open for that one already,
+    /// nothing is removed and the leases it gave still stand.
     public func open(enrollmentId: String) throws {
         try lock.withLock {
             let folder = root.appendingPathComponent(OrrerySHA256.hex(enrollmentId.utf8), isDirectory: true)

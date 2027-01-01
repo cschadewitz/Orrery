@@ -301,13 +301,29 @@ final class FileCacheTests: XCTestCase {
         try store(bytes, in: cache)
         try cache.open(enrollmentId: "phone-b")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [folder("phone-b").lastPathComponent])
-        XCTAssertNil(try cache.file(contentHash: OrrerySHA256.hex(bytes), type: png, lease: lease(cache)))
+        XCTAssertNil(cache.lease(enrollmentId: "phone-a"))
+        XCTAssertNil(try cache.file(contentHash: OrrerySHA256.hex(bytes), type: png, lease: lease(cache, "phone-b")))
     }
 
     func testOpeningAgainForTheSameEnrollmentKeepsItsFiles() throws {
         let bytes = Array("mine".utf8)
         try store(bytes, in: opened())
         XCTAssertNotNil(try held(bytes, in: opened()))
+    }
+
+    /// With nothing removed in between, opening for the phone it is open for changes nothing.
+    func testOpeningAnOpenCacheForTheSameEnrollmentKeepsItsLeases() throws {
+        let cache = try opened()
+        let bytes = Array("arriving".utf8)
+        let hash = OrrerySHA256.hex(bytes)
+        let began = try lease(cache)
+        let draft = try cache.draft(contentHash: hash, size: bytes.count, lease: began)
+        try draft.append(Array(bytes[..<4]))
+        try cache.open(enrollmentId: "phone-a")
+        XCTAssertEqual(try lease(cache), began)
+        try draft.append(Array(bytes[4...]))
+        let url = try draft.finish(type: png)
+        XCTAssertEqual(try cache.file(contentHash: hash, type: png, lease: began), url)
     }
 
     func testTheFilesOpenedLongestAgoMakeRoom() throws {
