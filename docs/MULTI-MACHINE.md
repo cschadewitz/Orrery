@@ -996,6 +996,9 @@ machine carries it there and the host only verifies it), and registers the sched
   The daemon notices that its task was stopped and closes within about 20 seconds. Servers set up
   by 0.10.0 or earlier leave it running until they are updated: end the `node.exe` under
   `%LOCALAPPDATA%\orrery-server\releases` as well, before you start the task again.
+- **After a crash** the daemon starts again by itself after about 10 seconds. After more than five
+  crashes within the same hour it stays stopped: find out why, then start the task by hand.
+  Servers set up by 0.11.0 or earlier stay stopped after any crash until they are updated (#2727).
 - A setup directory whose path has a space is refused for now.
 - **The rest of the setup (#2415).** `remote add`'s `--join`, `--pool`, `--remote-id`, `--repo` and
   `--workflow` work as on Linux, and so do `remote push-repo`, `remote copy-workflows` and the
