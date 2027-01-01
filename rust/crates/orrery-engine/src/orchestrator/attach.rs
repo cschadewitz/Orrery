@@ -170,7 +170,11 @@ impl Orchestrator {
             command_id: Some(command_id),
             before_cancel: None,
         });
-        let closed = self.cancelling(run_id, Some(reason.to_js_string()), actor, guard).await;
+        // Not `cancelling`: that would wait for this attachment, which is waiting here.
+        let reason = reason.to_js_string();
+        let closed = self
+            .cancel_now(run_id, Some(&reason), actor.as_ref(), guard.as_ref())
+            .await;
         if let Err(error) = closed {
             // Taken by another interpreter in between: it is that one's run to close now.
             let message = "could not close a run cancelled while it was parking";
@@ -226,6 +230,10 @@ impl Orchestrator {
         }
         rc.halted.set(self.halted.get().is_some());
         self.live.borrow_mut().insert(run_id.to_owned(), rc.clone());
+        if self.context_awaited(run_id) {
+            // Those who waited go on first. A store that answers at once would let the run be over before.
+            tokio::task::yield_now().await;
+        }
         Ok(rc)
     }
 

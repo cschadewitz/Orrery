@@ -900,6 +900,8 @@ export class Orchestrator {
   private readonly admitting = new Map<string, HookAdmittingRun>();
   /** Sessions a person can steer while their step runs (#1144). */
   readonly liveSessions = new LiveSessions();
+  /** Cancels that wait for a run that is just attaching to have a context (#2665). */
+  private readonly awaitingContext = new Map<string, Set<() => void>>();
   private readonly running = new Map<string, Promise<RunState>>();
   /**
    * Reduced states of runs that have reached a terminal status. A terminal run's log does not grow
@@ -1454,7 +1456,8 @@ export class Orchestrator {
     if (!rc.abort.signal.aborted || rc.leaseLost || isTerminal(rc.state)) return rc.publicState();
     try {
       // The winning cancel's own check already ran before its abort; only its correlation goes on.
-      await this.cancel(
+      // Not `cancel`: that would wait for this attachment, which is waiting here.
+      await this.cancelNow(
         runId,
         String(rc.abort.signal.reason ?? "cancelled"),
         rc.cancelActor,
@@ -1672,7 +1675,56 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * End a run, wherever it stands. One that is just starting here, or that another cancel is closing,
+   * has no context to abort and a lease that is somebody's for a moment (#2665): wait that out and
+   * cancel again, or it would run on. A run driven elsewhere is refused at once.
+   */
   async cancel(runId: string, reason?: string, actor?: MutationActor, guard?: CancelGuard): Promise<void> {
+    for (;;) {
+      try {
+        return await this.cancelNow(runId, reason, actor, guard);
+      } catch (error) {
+        if (!isOrreryError(error, "RUN_LEASED") || error.details?.runId !== runId) throw error;
+        const changed = this.live.has(runId) || (await this.changedHands(runId, error));
+        if (!changed || this.halted) throw error;
+      }
+    }
+  }
+
+  /**
+   * Wait for the lease that refused a cancel of `runId`, if it is held only for a moment. An attachment
+   * here has a context soon, or is over. A cancel gives its lease back, and never renews it, so even one
+   * that hangs is taken over.
+   */
+  private async changedHands(runId: string, refused: OrreryError): Promise<boolean> {
+    const attachment = this.running.get(runId);
+    if (attachment) {
+      // Told at once, not by asking now and then: a short run would be over before the next look.
+      let told = () => {};
+      const loaded = new Promise<void>((resolve) => (told = resolve));
+      const waiting = this.awaitingContext.get(runId) ?? new Set();
+      this.awaitingContext.set(runId, waiting.add(told));
+      const over = attachment.then(
+        () => undefined,
+        () => undefined,
+      );
+      await Promise.race([loaded, over]);
+      waiting.delete(told);
+      if (!waiting.size && this.awaitingContext.get(runId) === waiting) this.awaitingContext.delete(runId);
+      return true;
+    }
+    if (refused.details?.note !== CANCEL_LEASE_NOTE) return false;
+    await new Promise<void>((resolve) => setTimeout(resolve, CANCEL_RETRY_MS));
+    return true;
+  }
+
+  private async cancelNow(
+    runId: string,
+    reason: string | undefined,
+    actor: MutationActor | undefined,
+    guard: CancelGuard | undefined,
+  ): Promise<void> {
     const rc = this.live.get(runId);
     if (rc) {
       // AbortController keeps the first reason; retain the same winning actor as well.
@@ -1680,7 +1732,7 @@ export class Orchestrator {
       if (guard?.beforeCancel) {
         await guard.beforeCancel();
         // The context may have moved on while the check was awaited: start again from it.
-        if (this.live.get(runId) !== rc || rc.abort.signal.aborted) return this.cancel(runId, reason, actor, guard);
+        if (this.live.get(runId) !== rc || rc.abort.signal.aborted) return this.cancelNow(runId, reason, actor, guard);
       }
       rc.cancelActor = actor;
       rc.cancelCommandId = guard?.commandId;
@@ -1702,7 +1754,7 @@ export class Orchestrator {
         resource: runLeaseResource(runId),
         holder,
         ttlMs: this.leaseTtlMs,
-        note: "cancel",
+        note: CANCEL_LEASE_NOTE,
       });
       if (!ownsLease(lease, holder))
         throw new OrreryError(
@@ -2738,6 +2790,7 @@ export class Orchestrator {
     }
     if (this.halted) rc.halted = true;
     this.live.set(runId, rc);
+    for (const told of this.awaitingContext.get(runId) ?? []) told();
     return rc;
   }
 
@@ -3476,22 +3529,35 @@ export class Orchestrator {
             ...(resumedId ? { resumed: true } : {}),
           },
         });
-        // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
-        const onAbort = () => {
-          if (!rc.interrupted) void self.cancel(childId, "parent cancelled", rc.cancelActor);
+        const closing: Promise<void>[] = [];
+        const end = (reason: string, actor?: MutationActor) => {
+          // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
+          if (rc.interrupted) return;
+          const closed = self.cancel(childId, reason, actor).catch((error: unknown) =>
+            // Driven by another process, or this one is stopping: the child is not ours to close.
+            rc.logger.warn("could not cancel a child run", { child: childId, error: describeError(error) }),
+          );
+          closing.push(closed);
         };
-        rc.abort.signal.addEventListener("abort", onAbort, { once: true });
+        const onAbort = () => end("parent cancelled", rc.cancelActor);
         // The caller may also cancel this one child on its own (e.g. a fail-fast parallel
         // abandoning the siblings of a branch that already decided the join).
         const own = options.signal;
-        const onOwnAbort = () => {
-          if (rc.interrupted) return;
-          void self.cancel(childId, typeof own?.reason === "string" ? own.reason : "cancelled by parent step");
-        };
+        const onOwnAbort = () => end(typeof own?.reason === "string" ? own.reason : "cancelled by parent step");
+        // Either may have been aborted while the child was being created (#2665).
+        if (rc.abort.signal.aborted) onAbort();
+        else rc.abort.signal.addEventListener("abort", onAbort, { once: true });
         if (own?.aborted) onOwnAbort();
         else own?.addEventListener("abort", onOwnAbort, { once: true });
         try {
-          await self.run(childId);
+          await Promise.all(closing);
+          await self.run(childId).catch(async (error: unknown) => {
+            // A cancel from here may hold the lease of a child that had not attached yet, to close it.
+            // That is this step's own doing, not another interpreter.
+            if (!closing.length || !isOrreryError(error, "RUN_LEASED")) throw error;
+            await Promise.all(closing);
+            if (!isTerminal(await self.executionState(childId))) throw error;
+          });
           const childInputs = await self.stores.execution.getInputs(childId);
           if (childInputs) await rc.inheritSensitivity(childInputs);
           const result = await self.executionState(childId);
@@ -5834,6 +5900,10 @@ function hostCap(host: AgentHost): number | undefined {
 /** How long `resume` waits for a parent that is just parking to let go of its run: 5 s in all (#2599). */
 const PARKING_PARENT_TRIES = 50;
 const PARKING_PARENT_DELAY_MS = 100;
+/** How long a cancel leaves a run to another cancel before it asks again (#2665). */
+const CANCEL_RETRY_MS = 25;
+/** The note on the lease a cancel takes, by which another cancel knows it is given back soon. */
+const CANCEL_LEASE_NOTE = "cancel";
 const TERMINAL_STATE_CACHE_SIZE = 256;
 
 /**
