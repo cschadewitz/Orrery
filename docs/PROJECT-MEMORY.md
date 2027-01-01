@@ -40,6 +40,7 @@ say so and change nothing.
 | --- | --- |
 | `orrery memory list [--status proposed,active,stale,superseded] [--json]` | The entries you may see: shared ones and your own. |
 | `orrery memory show <id> [--json]` | One entry with its sources, owner, place, trust, level and status. |
+| `orrery memory history <id> [--json]` | The moves one entry has made, oldest first: written, admitted, confirmed, marked stale, pinned or unpinned, replaced; when, by whom, and any reason given. |
 | `orrery memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere\|project\|repo] [--shareable]` | Remember something. `--mine` makes it your own (owner only); the place defaults to this workspace; `repo` needs `memory.repo` in the workspace config. |
 | `orrery memory supersede <id> <text> --kind <kind> [...]` | Replace an entry with a new one in the same owner and place kind. |
 | `orrery memory pin <id> [--reason text]` / `unpin` | Move an entry into or out of the pinned core every brief starts with. |
@@ -392,8 +393,8 @@ replaced or was replaced by. From there you can:
 | **Accept**, **Edit**, **Reject** on a waiting note | `orrery memory accept`, `orrery memory reject` |
 | **Digest**, with **Undo**, **Pin** and **Not now** | `orrery memory digest`, `undo`, `pin`, `decline-pin` |
 
-Editing a pinned note leaves the new one unpinned. The app does not show the history of a note's
-moves yet. The design is in [design/110-memory.md](design/110-memory.md).
+Editing a pinned note leaves the new one unpinned. Each note shows the moves it has made. The
+design is in [design/110-memory.md](design/110-memory.md).
 
 ## Configuration
 
@@ -436,6 +437,12 @@ Protocol 2.20 adds `suggestions` and `suggestionsUnknown` to the digest (optiona
 older client strips) and `memory.declinePin` (a write, a person only), listed and refused the
 same way. The app offers Pin and Not now only to a daemon that lists `memory.pin` and
 `memory.declinePin`.
+
+Protocol 2.190 adds `memory.history` (a read): the moves one note has made, oldest first, read
+from the journal: written, held by a gate, admitted, confirmed, marked stale, moved on the ladder,
+replaced. Each has when, who and any reason given. It answers for exactly the notes `memory.get`
+answers for, and at most the newest 200, with a count of the older ones left out. A forgotten note
+has no history to read. `orrery memory history <id>` prints it.
 
 `memory.changed` carries only `subscriptionId` and a time. A subscriber hears of a change only
 when it touched an entry they can see: a shared entry, or one of their own person's. A change to

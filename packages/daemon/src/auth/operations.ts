@@ -426,6 +426,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // see; these grants are workspace-wide and only an unrestricted scope holds them.
   "memory.list": { permission: "memory.read", resource: "none" },
   "memory.get": { permission: "memory.read", resource: "none" },
+  "memory.history": { permission: "memory.read", resource: "none" },
   "memory.add": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.supersede": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.pin": { permission: "memory.write", resource: "none", audit: "mutation" },

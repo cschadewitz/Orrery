@@ -494,6 +494,7 @@ const bridge: OrreryBridge = {
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
     list: (params) => call("orrery:memory.list", params),
+    history: (params) => call("orrery:memory.history", params),
     add: (params) => call("orrery:memory.add", params),
     supersede: (params) => call("orrery:memory.supersede", params),
     unpin: (params) => call("orrery:memory.unpin", params),

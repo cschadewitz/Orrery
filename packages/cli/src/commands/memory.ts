@@ -4,6 +4,7 @@
  *
  *   memory list [--status s,...] [--json]     the entries you may see: shared ones and your own
  *   memory show <id> [--json]                 one entry: sources, scope, trust, level, status
+ *   memory history <id> [--json]              the moves one entry has made (#1407)
  *   memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place p] [--shareable]
  *   memory supersede <id> <text> --kind <kind> [...the same options]
  *   memory pin <id> [--reason text]           move an entry into the pinned core
@@ -35,27 +36,31 @@ import {
   MemoryDeclinePinResultSchema,
   MemoryDigestResultSchema,
   MEMORY_GET_METHOD,
+  MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_UNPIN_METHOD,
   MemoryEntryResultSchema,
   MemoryForgetResultSchema,
+  MemoryHistoryResultSchema,
   MemoryListResultSchema,
   type MemoryAddParams,
+  type MemoryMoveView,
 } from "@orrery/protocol";
 import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const MEMORY_HELP =
-  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (experimental, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
+  "memory <list|show|history|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (experimental, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
 
 export const MEMORY_USAGE = `Experimental: needs "experimental: { project-memory: true }" in orrery.config.yaml (or
 ORRERY_EXPERIMENTAL=project-memory) here and on the daemon.
 
   memory list [--status proposed,active,...] [--json]
   memory show <id> [--json]
+  memory history <id> [--json]
   memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere|project|repo] [--shareable]
   memory supersede <id> <text> --kind <kind> [same options as add]
   memory pin <id> [--reason text]
@@ -168,6 +173,24 @@ function entryDetail(entry: MemoryEntry): string[] {
   ];
 }
 
+/** One move on one line: when, what, by whom, then any reason. */
+export function moveLine(move: MemoryMoveView): string {
+  const by = [move.origin.kind, move.origin.policy ?? move.origin.actor].filter(Boolean).join(" ");
+  const what =
+    move.kind === "written"
+      ? `written ${[move.status, move.level].filter(Boolean).join(" ")}`
+      : move.kind === "level"
+        ? `level ${move.from} to ${move.to}`
+        : move.kind === "superseded"
+          ? `superseded by ${move.by}`
+          : move.kind === "held"
+            ? `held by gate ${move.gate}${move.failed ? ` (failed${move.failure ? `: ${move.failure}` : ""})` : ""}`
+            : move.kind;
+  const replaced = move.replaced?.length ? `, replacing ${move.replaced.join(", ")}` : "";
+  const reason = move.reason ? `: ${move.reason.replace(/\s+/g, " ").trim()}` : "";
+  return `${move.at}  ${what}${replaced}  (${by})${reason}`;
+}
+
 async function confirmForget(ctx: CommandContext, id: string): Promise<boolean> {
   if (ctx.flags.yes) return true;
   if (!process.stdin.isTTY)
@@ -216,6 +239,16 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
       const { entry } = MemoryEntryResultSchema.parse(await (await connect(ctx, url))(MEMORY_GET_METHOD, { id }));
       if (json) ctx.out(JSON.stringify(entry, null, 2));
       else for (const line of entryDetail(entry)) ctx.out(line);
+      return 0;
+    }
+    case "history": {
+      const id = need(args[0], "an entry id");
+      const history = MemoryHistoryResultSchema.parse(await (await connect(ctx, url))(MEMORY_HISTORY_METHOD, { id }));
+      if (json) ctx.out(JSON.stringify(history, null, 2));
+      else {
+        if (history.earlier) ctx.out(`${history.earlier} earlier moves are not shown`);
+        for (const move of history.moves) ctx.out(moveLine(move));
+      }
       return 0;
     }
     case "add": {

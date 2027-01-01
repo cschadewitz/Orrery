@@ -5,6 +5,7 @@ import {
   applyMemoryEvent,
   EMPTY_MEMORY_STATE,
   memoryEntries,
+  memoryMoves,
   OrreryError,
   redactMemoryEvent,
   reduceMemory,
@@ -138,7 +139,9 @@ export default {
       for (const id of Object.keys(state.forgotten))
         purged = purged.map((event) => redactMemoryEvent(event, id, PURGED_AT) ?? event);
       const half = reduceMemory(purged.slice(0, Math.floor(purged.length / 2)));
-      return { answers, state, purged, half, order: memoryEntries(state).map((entry) => entry.id) };
+      const order = memoryEntries(state).map((entry) => entry.id);
+      const moves = order.map((id) => memoryMoves(purged, id));
+      return { answers, state, purged, half, order, moves };
     },
     *cases({ random }) {
       for (let i = 1; i <= 8; i++) {

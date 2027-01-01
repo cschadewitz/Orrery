@@ -14,6 +14,7 @@ use std::sync::Arc;
 use orrery_auth::changes::ChangeFeed;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_core::memory::promotion::MemoryPromotionSettings;
+use orrery_core::memory::{MemoryMove, MemoryMoveKind};
 use orrery_memory::MemoryService;
 use orrery_memory::service::{
     MemoryDigestPeriod, MemoryForgotten, MemoryLevelOptions, MemoryPinSuggestions, MemoryWrite, MemoryWriteOwner,
@@ -23,11 +24,11 @@ use orrery_model::{
 };
 use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{
-    MemoryAcceptParams, MemoryAddParams, MemoryAddParamsOwner, MemoryDeclinePinParams, MemoryDeclinePinResult,
-    MemoryDigestParams, MemoryDigestResult, MemoryDigestResultAdmitted, MemoryDigestResultHeld,
+    MEMORY_HISTORY_MAX, MemoryAcceptParams, MemoryAddParams, MemoryAddParamsOwner, MemoryDeclinePinParams,
+    MemoryDeclinePinResult, MemoryDigestParams, MemoryDigestResult, MemoryDigestResultAdmitted, MemoryDigestResultHeld,
     MemoryDigestResultSuggestions, MemoryEntryResult, MemoryForgetParams, MemoryForgetResult, MemoryGetParams,
-    MemoryLevelParams, MemoryListParams, MemoryListResult, MemoryPlaceKindParam, MemoryRejectParams,
-    MemorySupersedeParams, MemoryUndoParams,
+    MemoryHistoryParams, MemoryHistoryResult, MemoryLevelParams, MemoryListParams, MemoryListResult, MemoryMoveView,
+    MemoryPlaceKindParam, MemoryRejectParams, MemorySupersedeParams, MemoryUndoParams,
 };
 use orrery_store::MemoryAppendOptions;
 
@@ -208,6 +209,24 @@ impl MemoryModel {
         Ok(self.gone(forgotten, before.as_deref()))
     }
 
+    /// The moves one entry has made (#1407, protocol 2.190).
+    pub async fn history(
+        &self,
+        params: MemoryHistoryParams,
+        actor: Option<&MutationActor>,
+    ) -> Result<MemoryHistoryResult> {
+        let mut moves = self.0.service.history(required(actor)?, &params.id).await?;
+        let most = usize::try_from(MEMORY_HISTORY_MAX).unwrap_or(usize::MAX);
+        let earlier = moves.len().saturating_sub(most);
+        moves.drain(..earlier);
+        Ok(MemoryHistoryResult {
+            id: params.id,
+            moves: moves.into_iter().map(move_view).collect(),
+            earlier: i64::try_from(earlier).unwrap_or(i64::MAX),
+            as_of: self.now(),
+        })
+    }
+
     /// What admission made active in a period, and what waits for a person (#1403).
     pub async fn digest(
         &self,
@@ -332,6 +351,51 @@ impl MemoryModel {
             remains: remains_of(before),
             as_of: self.now(),
         }
+    }
+}
+
+fn move_view(MemoryMove { at, origin, kind }: MemoryMove) -> MemoryMoveView {
+    let view = |kind: &str| MemoryMoveView::new(at, origin, kind.to_owned());
+    match kind {
+        MemoryMoveKind::Written {
+            status,
+            level,
+            replaced,
+        } => MemoryMoveView {
+            status: Some(status),
+            level: Some(level),
+            replaced: Some(replaced),
+            ..view("written")
+        },
+        MemoryMoveKind::Held { gate, failed, failure } => MemoryMoveView {
+            gate: Some(gate),
+            failed: Some(failed),
+            failure,
+            ..view("held")
+        },
+        MemoryMoveKind::Activated { replaced } => MemoryMoveView {
+            replaced: Some(replaced),
+            ..view("activated")
+        },
+        MemoryMoveKind::Confirmed => view("confirmed"),
+        MemoryMoveKind::Stale { reason } => MemoryMoveView {
+            reason: Some(reason),
+            ..view("stale")
+        },
+        MemoryMoveKind::Level { from, to, reason } => MemoryMoveView {
+            from: Some(from),
+            to: Some(to),
+            reason: Some(reason),
+            ..view("level")
+        },
+        MemoryMoveKind::Superseded { by } => MemoryMoveView {
+            by: Some(by),
+            ..view("superseded")
+        },
+        MemoryMoveKind::Replaced { replaced } => MemoryMoveView {
+            replaced: Some(replaced),
+            ..view("replaced")
+        },
     }
 }
 

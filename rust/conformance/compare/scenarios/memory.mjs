@@ -45,6 +45,7 @@ export async function run(daemon) {
   for (const method of ["accept", "reject", "undo", "declinePin"]) await call(`memory.${method}`, { id: second });
   await call("memory.get", { id: second });
   await call("memory.get", { id: "none" });
+  for (const id of [first, second, "none"]) await call("memory.history", { id });
   await call("memory.list", { status: ["superseded"] });
   await call("memory.list", {});
   await call("memory.digest", { since: "2026-01-01T00:00:00.000Z" });
@@ -59,5 +60,6 @@ export async function run(daemon) {
 
   await call("memory.forget", { id: third });
   await call("memory.forget", { id: third });
+  await call("memory.history", { id: third });
   await call("memory.list", {});
 }

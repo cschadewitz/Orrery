@@ -29,9 +29,15 @@ blob = "39337e71fb4790f11f833cc16f90895bbe3b5edc"
 rust = ["rust/crates/orrery-core/src/memory/consolidate.rs"]
 
 [[source]]
+ts = "packages/core/src/memory/history.ts"
+state = "ported"
+blob = "d4a950a4978bf5da3c93e85f2bd20b7132a72b47"
+rust = ["rust/crates/orrery-core/src/memory/history.rs"]
+
+[[source]]
 ts = "packages/core/src/memory/index.ts"
 state = "ported"
-blob = "7c37f2f9d4a9b1e4b066e330ff85ce057ea3d8e0"
+blob = "7ef9292e6e554faec2f29a117d72e85a8c86c948"
 rust = ["rust/crates/orrery-core/src/memory/mod.rs"]
 
 [[source]]
@@ -216,7 +222,7 @@ rust = ["rust/crates/orrery-core/src/ui_view/spec.rs"]
 [[source]]
 ts = "packages/daemon/src/memory-model.ts"
 state = "ported"
-blob = "ac670580a2d58b3ce40b972ee47ebec892a31c1d"
+blob = "eaa58b4ec27563f60c72606ead7f25c77fd4322b"
 rust = ["rust/crates/orrery-ui/src/memory_model.rs", "rust/crates/orrery-ui/src/memory_methods.rs"]
 
 [[source]]
@@ -348,7 +354,7 @@ rust = ["rust/crates/orrery-memory/src/memory_tools.rs"]
 [[source]]
 ts = "packages/engine/src/memory/service.ts"
 state = "ported"
-blob = "b03d56ae3006c755d3c41b9a4a0ffe7388ae74bb"
+blob = "7a6fedca5016300fec717529814af5930ff4f456"
 rust = ["rust/crates/orrery-memory/src/service.rs", "rust/crates/orrery-memory/src/service/admitting.rs", "rust/crates/orrery-memory/src/service/consolidating.rs", "rust/crates/orrery-memory/src/service/promoting.rs", "rust/crates/orrery-memory/src/service/reading.rs", "rust/crates/orrery-memory/src/service/scope.rs", "rust/crates/orrery-memory/src/service/writing.rs"]
 
 [[source]]
@@ -420,7 +426,7 @@ rust = ["rust/crates/orrery-peers/src/write_fence.rs"]
 [[source]]
 ts = "packages/protocol/src/memory.ts"
 state = "ported"
-blob = "2985bca0ee655dc1f528a9d3acdf04a16f8d43a0"
+blob = "edf0f1b233ab0113ce7c72026f3c0f31f808dff6"
 rust = ["rust/crates/orrery-protocol/src/generated/memory.rs"]
 
 [[source]]
@@ -471,6 +477,13 @@ ts = "packages/core/test/memory-held-1941.test.ts"
 state = "ported"
 blob = "4068e9569a57ad5755f4213184a36fd0faaae9b3"
 rust = ["rust/crates/orrery-core/tests/core/memory_rules.rs", "rust/crates/orrery-core/tests/core/memory_schemas.rs"]
+
+[[test]]
+ts = "packages/core/test/memory-history-1407.test.ts"
+state = "ported"
+blob = "a1e0c621c77e5871e903dc99958d96ab516a99e3"
+rust = ["rust/crates/orrery-core/tests/core/memory_journal.rs"]
+note = "memory_journal::walks_as_the_typescript_does_with_every_refusal_and_purge compares the moves of every note, purged and not"
 
 [[test]]
 ts = "packages/core/test/memory-place.test.ts"
@@ -537,7 +550,7 @@ rust = ["rust/crates/orrery-server/tests/it/memory/audience.rs"]
 [[test]]
 ts = "packages/daemon/test/memory-methods-1397.test.ts"
 state = "ported"
-blob = "fb875f3ea17b282ff4dbd4c272c72dea061a4ea8"
+blob = "3346e2b42368510ff9a76b1f94fc85a6833eafc7"
 rust = ["rust/crates/orrery-ui/tests/models/memory_methods_1397.rs", "rust/crates/orrery-server/tests/it/memory.rs", "rust/crates/orrery-server/tests/it/memory_mounting.rs"]
 
 [[test]]

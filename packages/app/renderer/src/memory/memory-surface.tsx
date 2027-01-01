@@ -18,8 +18,8 @@
  *   puts it in the Settings draft and opens Settings. Nothing is saved from here.
  * - **A write the daemon does not list has no control**, and one that cannot be sent now is
  *   disabled with the reason.
- * - **What is not here is said.** The moves a note has made are in the daemon's journal, which has
- *   no read yet, so the detail gives what the note itself records and claims no history.
+ * - **The moves a note has made** are read from the daemon's journal for the open note
+ *   (`use-note-history.ts`), oldest first. A daemon that does not list the read has no such part.
  *
  * Nothing here is counted in the rail, the title bar or an OS notification: a note blocks no run.
  */
@@ -59,6 +59,7 @@ import {
   StateView,
   Text,
   Time,
+  counted,
   countedOf,
   focusAfterLeaving,
   textClass,
@@ -81,6 +82,7 @@ import {
   learningState,
   listOrder,
   memoryOffered,
+  moveWords,
   noteActions,
   noteName,
   noteState,
@@ -97,6 +99,7 @@ import {
   type NoteProblems,
 } from "./memory-model.js";
 import { NEW_NOTE_KEY, useMemory, type MemoryFeed } from "./use-memory.js";
+import { useNoteHistory, type NoteHistory } from "./use-note-history.js";
 import "../attention/attention.css";
 import "./memory.css";
 
@@ -416,6 +419,7 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
                 feed={feed}
                 review={review}
                 blocked={blocked}
+                live={live}
                 editing={form?.of?.id === selected.id}
                 formOpen={form !== undefined}
                 onEdit={() => openForm(selected)}
@@ -564,6 +568,7 @@ function NoteDetail({
   feed,
   review,
   blocked,
+  live,
   editing,
   formOpen,
   onEdit,
@@ -577,6 +582,7 @@ function NoteDetail({
   feed: MemoryFeed;
   review: MemoryReview;
   blocked: string | undefined;
+  live: boolean;
   /** The form that is open is this note's. */
   editing: boolean;
   formOpen: boolean;
@@ -585,6 +591,7 @@ function NoteDetail({
   onOpen: (url: string) => void;
 }): JSX.Element {
   const forget = useArm();
+  const history = useNoteHistory(entry.id, feed.scope, feed.state, offered.history && live);
   const state = noteState(entry);
   const actions = noteActions(entry, offered);
   const waiting = feed.busy.has(entry.id) ? "A change to this note is on its way." : undefined;
@@ -727,11 +734,49 @@ function NoteDetail({
             ))}
           </ul>
         </Fact>
+        {offered.history && (
+          <Fact name="Moves">
+            <Moves history={history} note={note} />
+          </Fact>
+        )}
         <Fact name="Id">
           <ObjectId id={entry.id} kind="memory" variant="full" />
         </Fact>
       </dl>
     </article>
+  );
+}
+
+/** The moves the open note has made, oldest first: when, what, by whom, and any reason given. */
+function Moves({ history, note }: { history: NoteHistory; note: (id: string) => JSX.Element }): JSX.Element {
+  if (history.phase === "loading") return <Text style="caption">Reading the moves it has made.</Text>;
+  if (history.phase === "error")
+    return <Text style="caption">{`The moves could not be read: ${history.message}`}</Text>;
+  return (
+    <>
+      {history.earlier > 0 && (
+        <Text style="caption" as="p" className="orrery-memory__prose">
+          {`${counted(history.earlier, "earlier move")} not shown.`}
+        </Text>
+      )}
+      <ol className="orrery-memory__sources" aria-label="Moves">
+        {history.moves.map((move, index) => {
+          const { what, notes, who } = moveWords(move);
+          return (
+            <li key={`${move.at}:${index}`}>
+              <Time at={new Date(move.at)} show="absolute" /> <span>{what} </span>
+              {notes.map(note)}
+              <span>{notes.length === 0 ? who : ` ${who}`}</span>
+              {move.reason !== undefined && (
+                <Text style="caption" as="p" className="orrery-memory__prose">
+                  {move.reason}
+                </Text>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 

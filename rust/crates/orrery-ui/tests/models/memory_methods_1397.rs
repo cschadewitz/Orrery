@@ -20,7 +20,7 @@ use orrery_memory::{
 use orrery_model::features::only_features;
 use orrery_model::{MemoryEvent, MemoryEventInput, MemoryKind};
 use orrery_protocol::MemoryAddParams;
-use orrery_protocol::generated::memory::{MEMORY_METHODS, MEMORY_READ_METHODS};
+use orrery_protocol::generated::memory::{MEMORY_HISTORY_MAX, MEMORY_METHODS, MEMORY_READ_METHODS};
 use orrery_protocol::generated::subscriptions::MEMORY_CHANGED;
 use orrery_server::subscriptions::{Subscription, SubscriptionOptions};
 use orrery_store::{
@@ -233,6 +233,85 @@ fn sorted<const N: usize>(entries: [&Json; N]) -> Vec<&str> {
     let mut ids = entries.map(|entry| text(&entry["id"]));
     ids.sort_unstable();
     ids.into()
+}
+
+// describe("memory.history (#1407)")
+
+/// The kinds of an answer's moves.
+fn kinds(answer: &Json) -> Vec<&str> {
+    let moves = answer["moves"].as_array().unwrap();
+    moves.iter().map(|made| text(&made["kind"])).collect()
+}
+
+#[test]
+fn tells_a_reader_the_moves_of_a_note_they_may_see_and_nothing_of_one_they_may_not() {
+    with_the_flag(async {
+        let t = setup(Options::default()).await;
+        let (owner, reader) = (t.tokens.owner.as_str(), t.tokens.reader.as_str());
+        let shared = json!({ "kind": "convention", "text": "Lint first." });
+        let shared = t.entry(owner, "memory.add", shared).await;
+        let asked = json!({ "id": shared["id"] });
+        let pinned = json!({ "id": shared["id"], "reason": format!("because {SECRET}") });
+        t.entry(owner, "memory.pin", pinned).await;
+        let mine = json!({ "kind": "preference", "text": "Short.", "owner": "user" });
+        let mine = t.entry(owner, "memory.add", mine).await;
+        for token in [owner, reader] {
+            let answer = t.daemon.result(token, "memory.history", asked.clone()).await;
+            assert_eq!((&answer["id"], &answer["earlier"]), (&shared["id"], &json!(0)));
+            assert_eq!(kinds(&answer), ["written", "level"]);
+            let written = json!({ "status": "active", "level": "L1", "origin": { "kind": "person" } });
+            assert_includes(&answer["moves"][0], written);
+            assert_includes(&answer["moves"][1], json!({ "from": "L1", "to": "L3" }));
+            assert!(!stringify(&answer).contains(SECRET));
+        }
+        let own = (t.daemon).result(owner, "memory.history", json!({ "id": mine["id"] }));
+        assert_eq!(kinds(&own.await), ["written"]);
+        // Another person's note, and a note that never was, are refused in the same words but the id.
+        let refused = (t.refused(reader, "memory.history", json!({ "id": mine["id"] }))).await;
+        assert_eq!(refused["details"]["reason"], "not-found");
+        let never = (t.refused(reader, "memory.history", json!({ "id": "mem_never" }))).await;
+        let never = stringify(&never).replace("mem_never", text(&mine["id"]));
+        assert_eq!(never, stringify(&refused));
+        // Without the grant the read is not theirs at all.
+        for token in [&t.tokens.viewer, &t.tokens.client] {
+            t.refused(token, "memory.history", asked.clone()).await;
+        }
+    });
+}
+
+#[test]
+fn a_history_ends_with_the_note_a_forgotten_one_has_none() {
+    with_the_flag(async {
+        let t = setup(Options::default()).await;
+        let owner = t.tokens.owner.as_str();
+        let note = json!({ "kind": "convention", "text": "Lint first." });
+        let note = json!({ "id": t.entry(owner, "memory.add", note).await["id"] });
+        t.daemon.result(owner, "memory.forget", note.clone()).await;
+        let gone = t.refused(owner, "memory.history", note).await;
+        assert_eq!(gone["details"]["reason"], "not-found");
+    });
+}
+
+#[test]
+fn a_history_carries_the_newest_moves_and_counts_the_rest() {
+    with_the_flag(async {
+        let t = setup(Options::default()).await;
+        let owner = t.tokens.owner.as_str();
+        let note = json!({ "kind": "convention", "text": "Lint first." });
+        let note = json!({ "id": t.entry(owner, "memory.add", note).await["id"] });
+        for _ in 0..MEMORY_HISTORY_MAX + 2 {
+            let confirmed = json!({
+                "type": "memory.confirmed", "origin": { "kind": "system" }, "payload": { "entryId": note["id"] },
+            });
+            t.append(confirmed).await;
+        }
+        let read = t.daemon.result(owner, "memory.history", note).await;
+        assert_eq!(read["earlier"], 3);
+        assert_eq!(
+            kinds(&read),
+            vec!["confirmed"; usize::try_from(MEMORY_HISTORY_MAX).unwrap()]
+        );
+    });
 }
 
 // describe("memory methods")

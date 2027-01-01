@@ -118,6 +118,33 @@ fn redacts_as_the_typescript_does() {
     });
 }
 
+fn move_json(made: &MemoryMove) -> Json {
+    let mut out = match &made.kind {
+        MemoryMoveKind::Written {
+            status,
+            level,
+            replaced,
+        } => json!({ "kind": "written", "status": status, "level": level, "replaced": replaced }),
+        MemoryMoveKind::Held {
+            gate,
+            failed,
+            failure: Some(failure),
+        } => json!({ "kind": "held", "gate": gate, "failed": failed, "failure": failure }),
+        MemoryMoveKind::Held { gate, failed, .. } => json!({ "kind": "held", "gate": gate, "failed": failed }),
+        MemoryMoveKind::Activated { replaced } => json!({ "kind": "activated", "replaced": replaced }),
+        MemoryMoveKind::Confirmed => json!({ "kind": "confirmed" }),
+        MemoryMoveKind::Stale { reason } => json!({ "kind": "stale", "reason": reason }),
+        MemoryMoveKind::Level { from, to, reason } => {
+            json!({ "kind": "level", "from": from, "to": to, "reason": reason })
+        }
+        MemoryMoveKind::Superseded { by } => json!({ "kind": "superseded", "by": by }),
+        MemoryMoveKind::Replaced { replaced } => json!({ "kind": "replaced", "replaced": replaced }),
+    };
+    out["at"] = json!(made.at);
+    out["origin"] = to_value(&made.origin);
+    out
+}
+
 fn purge(events: Vec<MemoryEvent>, state: &MemoryState) -> Vec<MemoryEvent> {
     state.forgotten.keys().fold(events, |events, id| {
         let purged = events
@@ -167,7 +194,14 @@ fn walks_as_the_typescript_does_with_every_refusal_and_purge() {
         }
 
         let half = reduce_memory(&purged[..purged.len() / 2], &MemoryState::default()).unwrap();
+        // The moves of each note that is left are the same whether or not the forgotten ones are purged.
+        let moves = |entry: &std::sync::Arc<MemoryEntry>| {
+            let moves = memory_moves(&purged, &entry.id);
+            assert_eq!(moves, memory_moves(&applied, &entry.id), "{} {}", case.name, entry.id);
+            moves.iter().map(move_json).collect::<Vec<_>>()
+        };
         Answer::json(&json!({
+            "moves": memory_entries(&state).iter().map(moves).collect::<Vec<_>>(),
             "answers": answers,
             "state": state_json(&state),
             "purged": to_value(&purged),

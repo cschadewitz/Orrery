@@ -21,6 +21,8 @@
  *   (`suggestionsUnknown`); a person pins one with `memory.pin`. `memory.declinePin`
  *   (`memory.write`, a person only) says no: the note is not suggested, or pinned by the policy,
  *   again until later work confirms it once more.
+ * - 2.190 (#1407): `memory.history` (`memory.read`): the moves one entry has made, oldest first,
+ *   from the journal. Answered for exactly the entries `memory.get` answers for.
  *
  * A place is named by kind only: the daemon fills in its workspace identity, and the repository
  * only as the workspace's configuration names it (`memory.repo`), never a string a caller sends.
@@ -28,7 +30,7 @@
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so a 2.14 client and a newer daemon with the flag off see nothing new, and
  * a 2.15 client offers memory only to a daemon that lists the methods. A `--read-only` daemon
- * lists the two reads only. `memory.changed` (subscriptions.ts) tells a store-wide subscriber
+ * lists the reads only. `memory.changed` (subscriptions.ts) tells a store-wide subscriber
  * holding `memory.read` to re-read, and only of a change that can alter what they see; it names
  * no entry.
  */
@@ -37,6 +39,8 @@ import { z } from "zod";
 import {
   MemoryEntrySchema,
   MemoryKindSchema,
+  MemoryLevelSchema,
+  MemoryOriginSchema,
   MemoryStatusSchema,
   MemoryTopicSchema,
   MemoryVisibilitySchema,
@@ -54,8 +58,14 @@ export const MEMORY_ACCEPT_METHOD = "memory.accept";
 export const MEMORY_REJECT_METHOD = "memory.reject";
 export const MEMORY_UNDO_METHOD = "memory.undo";
 export const MEMORY_DECLINE_PIN_METHOD = "memory.declinePin";
+export const MEMORY_HISTORY_METHOD = "memory.history";
 
-export const MEMORY_READ_METHODS = [MEMORY_LIST_METHOD, MEMORY_GET_METHOD, MEMORY_DIGEST_METHOD] as const;
+export const MEMORY_READ_METHODS = [
+  MEMORY_LIST_METHOD,
+  MEMORY_GET_METHOD,
+  MEMORY_DIGEST_METHOD,
+  MEMORY_HISTORY_METHOD,
+] as const;
 export const MEMORY_WRITE_METHODS = [
   MEMORY_ADD_METHOD,
   MEMORY_SUPERSEDE_METHOD,
@@ -95,6 +105,49 @@ export type MemoryGetParams = z.infer<typeof MemoryGetParamsSchema>;
 export const MemoryEntryResultSchema = z.object({ entry: MemoryEntryViewSchema, asOf: z.string() });
 export type MemoryEntryResult = z.infer<typeof MemoryEntryResultSchema>;
 export type MemoryGetResult = MemoryEntryResult;
+
+export const MemoryHistoryParamsSchema = z.object({ id: EntryId }).strict();
+export type MemoryHistoryParams = z.infer<typeof MemoryHistoryParamsSchema>;
+
+/** The most moves one answer carries: the newest are kept, and `earlier` counts the rest. */
+export const MEMORY_HISTORY_MAX = 200;
+
+/**
+ * One move of an entry (2.190, #1407). `kind` is what happened: `written` (with the `status` and
+ * `level` it began at), `held`, `activated`, `confirmed`, `stale`, `level`, `superseded` or
+ * `replaced`. It is open, so a client shows a kind it does not know by name rather than refuse the
+ * history. The fields after it are present only for the kinds that have them.
+ */
+export const MemoryMoveViewSchema = z.object({
+  at: z.string(),
+  origin: MemoryOriginSchema,
+  kind: z.string(),
+  status: MemoryStatusSchema.optional(),
+  level: MemoryLevelSchema.optional(),
+  /** The entries it took the place of in this move. */
+  replaced: z.array(z.string()).optional(),
+  from: MemoryLevelSchema.optional(),
+  to: MemoryLevelSchema.optional(),
+  /** Why, for `stale` and `level`, as the journal holds it (redacted when it was written). */
+  reason: z.string().optional(),
+  /** The entry that took its place, for `superseded`. */
+  by: z.string().optional(),
+  /** The gate that held it, for `held`: its id, whether it failed, and its fixed code. Never its words. */
+  gate: z.string().optional(),
+  failed: z.boolean().optional(),
+  failure: z.string().optional(),
+});
+export type MemoryMoveView = z.infer<typeof MemoryMoveViewSchema>;
+
+export const MemoryHistoryResultSchema = z.object({
+  id: z.string(),
+  /** Oldest first; the newest `MEMORY_HISTORY_MAX`. */
+  moves: z.array(MemoryMoveViewSchema).max(MEMORY_HISTORY_MAX),
+  /** How many older moves were left out. */
+  earlier: z.number().int().nonnegative(),
+  asOf: z.string(),
+});
+export type MemoryHistoryResult = z.infer<typeof MemoryHistoryResultSchema>;
 
 /** Where a new entry applies, by kind: the daemon fills in the workspace and the configured repository. */
 export const MemoryPlaceKindParamSchema = z.enum(["everywhere", "project", "repo"]);

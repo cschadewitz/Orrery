@@ -74,11 +74,11 @@ pub struct InstalledIdentity {
 }
 
 /// `RollbackStateSchema`
-pub static ROLLBACK_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2700);
+pub static ROLLBACK_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2706);
 /// `RollbackContractSchema`
-pub static ROLLBACK_CONTRACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2702);
+pub static ROLLBACK_CONTRACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2708);
 /// `InstalledIdentitySchema`
-pub static INSTALLED_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2704);
+pub static INSTALLED_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2710);
 orrery_schema::parsed!(RollbackState, ROLLBACK_STATE_SCHEMA);
 orrery_schema::parsed!(RollbackContract, ROLLBACK_CONTRACT_SCHEMA);
 orrery_schema::parsed!(InstalledIdentity, INSTALLED_IDENTITY_SCHEMA);
