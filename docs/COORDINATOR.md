@@ -130,6 +130,9 @@ login, an empty scratch directory under the store, and nobody to ask. It does no
 - The journal is the record; the agent's transcript is a cache. An idle session closes. The next
   turn resumes it or primes a fresh one from the journal. A turn cut off by a restart is marked
   interrupted, and its reads are never repeated.
+- A turn that fails, or that the daemon stopped under, says so in the thread and why: the agent
+  stopped, or every session was answering in another thread. The app offers to send your last message
+  again from there. `orrery coordinator chat` prints how the turn ended.
 - A long thread gets a summary written by the model (`thread.summarized`), labelled as the model's
   notes, never as a record. A fresh session is primed from it and the messages after it.
 - A closed thread is purged after `retentionDays`, keeping only ids, owner, event types and times.
@@ -228,6 +231,9 @@ What it records:
 - **Restart.** An action you approved whose call had not started when the daemon stopped is not made
   after the restart. It lapses at its deadline with nothing done, because your credential is not in
   the journal and the daemon does not act without it (#1885). Ask again for it.
+  A start you had not decided yet can still be approved after a restart while the configuration is the
+  same. If it changed, the start is refused (`CONFIG_STALE`) and the app says to ask again.
+- **Failure.** When an approved call fails, Attention and the thread say so, never only "approved".
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
 ## Mandates

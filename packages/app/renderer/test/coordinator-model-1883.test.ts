@@ -9,6 +9,7 @@ import {
   foldUpdate,
   hostName,
   mergeThreadPage,
+  retryOffer,
   sendReason,
   streamSettled,
   toolRefs,
@@ -129,6 +130,69 @@ describe("the conversation", () => {
       at: AT,
     });
     expect(next).toMatchObject({ turnId: "turn_3", text: "c", tools: [] });
+  });
+});
+
+describe("a turn that did not finish (#2674)", () => {
+  const LATER = "2026-12-10T09:00:05.000Z";
+  type Turn = CoordinatorThreadView["turns"][number];
+  const turn = (over: Partial<Turn> = {}): Turn => ({
+    id: "turn_1",
+    changedSeq: 4,
+    cause: "message",
+    status: "failed",
+    startedAt: AT,
+    endedAt: LATER,
+    code: "no-coordinator-slot",
+    ...over,
+  });
+  const asked = { seq: 1, at: AT, role: "user" as const, text: "why" };
+  const said = (over: Partial<Turn>) => {
+    const entry = transcript(thread({ turns: [turn(over)] })).at(0);
+    return entry?.kind === "failed-turn" ? entry.text : undefined;
+  };
+
+  it("is a row where it ended, after what it managed to say", () => {
+    const t = thread({
+      messages: [asked, { seq: 3, at: LATER, role: "agent", text: "I was", turnId: "turn_1" }],
+      turns: [turn()],
+    });
+    expect(transcript(t).map((e) => e.key)).toEqual(["m1", "m3", "fturn_1"]);
+  });
+
+  it("says why in words, and names a code it does not know", () => {
+    expect(said({})).toMatch(/busy in another thread/);
+    expect(said({ code: "AGENT_TRANSPORT" })).toMatch(/agent stopped or could not be reached/);
+    expect(said({ status: "interrupted", code: "daemon-restart" })).toMatch(/daemon stopped/);
+    expect(said({ status: "cancelled", code: "daemon-closing" })).toMatch(/daemon stopped/);
+    expect(said({ code: "STORE_IO" })).toMatch(/the daemon reported STORE_IO/);
+    expect(said({ code: "constructor" })).toMatch(/the daemon reported constructor/);
+    expect(said({ cause: "watch" })).toMatch(/did not finish a turn it started by itself/);
+  });
+
+  it("is not a turn that ended, still runs, or a person stopped", () => {
+    for (const over of [
+      { status: "completed" },
+      { status: "running" },
+      { status: "cancelled", code: "cancelled" },
+      { status: "cancelled", code: "fires-withheld" },
+    ] as Partial<Turn>[])
+      expect(said(over)).toBeUndefined();
+  });
+
+  it("offers the person's last message again only while nothing came after it", () => {
+    const failed = { messages: [asked], turns: [turn()] };
+    expect(retryOffer(thread(failed))).toEqual({ turnId: "turn_1", text: "why" });
+    // A watch's own turn is the daemon's to start again, and takes nothing from the person's.
+    const woke = turn({ id: "turn_2", cause: "watch", startedAt: LATER });
+    expect(retryOffer(thread({ ...failed, turns: [turn(), woke] }))?.turnId).toBe("turn_1");
+    expect(retryOffer(thread({ messages: [asked], turns: [woke] }))).toBeUndefined();
+    expect(retryOffer(thread({ ...failed, status: "closed" }))).toBeUndefined();
+    expect(retryOffer(thread({ ...failed, runningTurn: "turn_3" }))).toBeUndefined();
+    const answered = turn({ id: "turn_3", status: "completed", startedAt: LATER });
+    expect(retryOffer(thread({ ...failed, turns: [turn(), answered] }))).toBeUndefined();
+    const since = { ...asked, seq: 9, at: LATER, text: "and now?" };
+    expect(retryOffer(thread({ ...failed, messages: [asked, since] }))).toBeUndefined();
   });
 });
 

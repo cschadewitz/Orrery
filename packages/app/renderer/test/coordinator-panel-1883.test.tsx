@@ -274,6 +274,39 @@ describe("the coordinator panel", () => {
     expect((field as HTMLTextAreaElement).value).toBe("");
   });
 
+  it("says when a turn failed and why, and sends the message again from there (#2674)", async () => {
+    mount();
+    const send = vi.fn(() => ({ ok: true as const, result: { threadId: THREAD, seq: 6, turnId: "turn_2", asOf: AT } }));
+    fake.script({
+      "coordinator.send": send,
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: {
+          thread: {
+            ...THREAD_VIEW,
+            messages: [THREAD_VIEW.messages[0]!],
+            toolCalls: [],
+            turns: [{ ...THREAD_VIEW.turns[0]!, status: "failed", code: "no-coordinator-slot" }],
+          },
+          nextCursor: "5",
+          complete: true,
+          asOf: AT,
+        },
+      }),
+    });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).getByText("failed")).toBeTruthy();
+    expect(within(conversation).getByText(/busy in another thread/)).toBeTruthy();
+    expect(region.querySelector("[aria-live]")).toBeNull();
+    fireEvent.click(within(conversation).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({ threadId: THREAD, text: "Why did the nightly build fail?" }),
+    );
+    expect(document.activeElement).toBe(conversation);
+  });
+
   it("streams a running turn's text into the thread until the journal has it", async () => {
     mount();
     act(() => fake.link(coordinatorUrl(THREAD)));
