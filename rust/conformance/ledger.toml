@@ -454,6 +454,13 @@ rust = "passing"
 rust_passed = 61
 
 [[suite]]
+file = "packages/cli/test/delegation-files-2543.test.ts"
+how = "process"
+node = 20
+rust = "passing"
+rust_passed = 20
+
+[[suite]]
 file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
 how = "process"
 node = 18
@@ -477,18 +484,18 @@ rust = "passing"
 rust_passed = 1
 
 [[suite]]
-file = "packages/cli/test/files-serve-2539.test.ts"
-how = "process"
-node = 1
-rust = "passing"
-rust_passed = 1
-
-[[suite]]
 file = "packages/cli/test/feedback-serve-454.test.ts"
 how = "process"
 node = 2
 rust = "passing"
 rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/files-serve-2539.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
@@ -935,11 +942,6 @@ how = "inside"
 node = 6
 
 [[suite]]
-file = "packages/daemon/test/execution-resume-authority.test.ts"
-how = "inside"
-node = 25
-
-[[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
 how = "inside"
 node = 30
@@ -950,9 +952,24 @@ how = "inside"
 node = 17
 
 [[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
 node = 21
+
+[[suite]]
+file = "packages/daemon/test/files-delegated-2543.test.ts"
+how = "inside"
+node = 19
+
+[[suite]]
+file = "packages/daemon/test/files-media-2536.test.ts"
+how = "inside"
+node = 6
 
 [[suite]]
 file = "packages/daemon/test/files-permission-2539.test.ts"
@@ -963,11 +980,6 @@ node = 14
 file = "packages/daemon/test/files-workspace-2539.test.ts"
 how = "inside"
 node = 28
-
-[[suite]]
-file = "packages/daemon/test/files-media-2536.test.ts"
-how = "inside"
-node = 6
 
 [[suite]]
 file = "packages/daemon/test/hooks-acts-1944.test.ts"

@@ -767,6 +767,12 @@ blob = "ac8a6396df090586d26baa3ecf4f17d219c6bbe2"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/delegation-files-2543.test.ts"
+state = "covered"
+blob = "5dd50269a17575712f50d665597f4faab435a106"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/delegation-lost-connection-2606.test.ts"
 state = "covered"
 blob = "434c6db750a065544a53b1d463fbf54ae5a47c7e"

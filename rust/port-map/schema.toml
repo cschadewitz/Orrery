@@ -29,6 +29,12 @@ blob = "16f6a17f4e6513dc8faedee7f0e9682e93dca96c"
 rust = ["rust/crates/orrery-reads/src/files/artifact.rs"]
 
 [[source]]
+ts = "packages/daemon/src/files/delegated.ts"
+state = "ported"
+blob = "bdd29ff4c67f2dcda9de4e6770565cd6496e3e49"
+rust = ["rust/crates/orrery-delegation/src/delegated.rs"]
+
+[[source]]
 ts = "packages/daemon/src/files/media-type.ts"
 state = "ported"
 blob = "dfbb8487bd01ef3bb36adc7299d2515f5cdb3dcc"
@@ -85,7 +91,7 @@ rust = ["rust/crates/orrery-reads/src/files/snapshots.rs"]
 [[source]]
 ts = "packages/daemon/src/files/workspace.ts"
 state = "ported"
-blob = "bf1a3ed78805076057d53ab66c8036cb8f059578"
+blob = "1f32e78bb9e7958dfd566ef420260aa594c7dde6"
 rust = ["rust/crates/orrery-reads/src/files/workspace.rs"]
 
 [[source]]
@@ -102,7 +108,7 @@ blob = "f17d858bab0211fba4f09ef9f940c18c69512d66"
 [[source]]
 ts = "packages/daemon/src/index.ts"
 state = "not-needed"
-blob = "f16b96c364d3fbd07a5a04215962ec9b072ce390"
+blob = "2f9608a769ff3708ec8a9122e0f27093795c64c2"
 note = "re-exports only; each crate's lib.rs has its own"
 
 [[source]]
@@ -288,6 +294,12 @@ ts = "packages/daemon/test/files-2534.test.ts"
 state = "ported"
 blob = "3704a60785d59fe5a706de8d8253c8f5e2d7581a"
 rust = ["rust/crates/orrery-server/tests/it/files.rs"]
+
+[[test]]
+ts = "packages/daemon/test/files-delegated-2543.test.ts"
+state = "ported"
+blob = "f382f593409d5aea73824bce9b2228348cb63b2f"
+rust = ["rust/crates/orrery-server/tests/it/files_delegated_2543.rs"]
 
 [[test]]
 ts = "packages/daemon/test/files-media-2536.test.ts"

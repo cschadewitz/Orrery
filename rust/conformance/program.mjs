@@ -57,7 +57,17 @@ export function panics(dir) {
 export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message)?.[1];
 
 /** The daemons that lead in the suites with several: they delegate, or ask the others. By fixture name. */
-const LEADS = ["a", "app-parent-1206", "bundled", "focused", "hub", "parent", "peers-native", "peers-serve-parent"];
+const LEADS = [
+  "a",
+  "app-parent-1206",
+  "bundled",
+  "focused",
+  "hub",
+  "parent",
+  "peers-native",
+  "peers-serve-parent",
+  "ssh-parent",
+];
 
 /**
  * The environment with which an `orrery serve` of `suite` becomes `binary` and leaves proof of it in `log`.

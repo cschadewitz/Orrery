@@ -183,7 +183,7 @@ blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
 [[source]]
 ts = "packages/agents/src/update-media.ts"
 state = "ported"
-blob = "9efd8b07e17238ea52cfa97ae3a5ccf57eaa4648"
+blob = "22214423ced2d7ec28134dcda5d9f8862be2df6e"
 rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs"]
 
 [[source]]
@@ -195,7 +195,7 @@ rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
 [[source]]
 ts = "packages/agents/src/workspace-read.ts"
 state = "ported"
-blob = "2862ed83c53b68177ece4f8a4024c3c8d16a2361"
+blob = "bf5aebcaa61da9ff683cfd0a682a28fa4a27c86c"
 rust = ["rust/crates/orrery-hosts/src/workspace_read.rs", "rust/crates/orrery-hosts/src/workspace_read/on_linux.rs"]
 note = "the types are in orrery-contracts, agents/host.rs"
 
@@ -555,7 +555,7 @@ note = "Tests only code in unreached.txt."
 [[test]]
 ts = "packages/agents/test/update-media-2536.test.ts"
 state = "ported"
-blob = "f5c42a3fdfab499d57e1284155a0d2f010f7d522"
+blob = "a0880af629570389c946b5ceb659af8d3cc3453f"
 rust = ["rust/crates/orrery-contracts/src/agents/update_media.rs", "rust/crates/orrery-claude/tests/it/session.rs", "rust/crates/orrery-codex/src/codex_app_server_session/pure_tests.rs"]
 
 [[test]]

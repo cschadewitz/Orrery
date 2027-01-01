@@ -110,7 +110,7 @@ What plays on Linux alone, and what needs one of these:
   Windows yet (#947), so it asks none there. That every question goes to a person instead is what `judge` and
   `judge-setup` play on Windows.
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked` and `delegations`, `delegations-bridged`,
-  `delegations-pooled`, `delegations-taken`.
+  `delegations-files`, `delegations-pooled`, `delegations-taken`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.

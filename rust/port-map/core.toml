@@ -193,7 +193,7 @@ rust = ["rust/crates/orrery-core/src/lib.rs"]
 [[source]]
 ts = "packages/core/src/model/agent-media.ts"
 state = "ported"
-blob = "12f3b5e2f354d9eae90f3df689c029fc5a128d6a"
+blob = "5c92a8ad0d85aa3d65112283429081a2f1c03b51"
 rust = ["rust/crates/orrery-model/src/agent_media.rs", "rust/crates/orrery-model/src/generated/model_agent_media.rs"]
 
 [[source]]
