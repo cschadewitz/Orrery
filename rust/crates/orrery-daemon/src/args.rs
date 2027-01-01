@@ -81,6 +81,9 @@ const TEXT: &[&str] = &[
     "publish-secret",
     "prepare",
     "opt-out-label",
+    "from",
+    "to",
+    "by",
 ];
 /// Options that may be given more than once.
 const LISTS: &[&str] = &[
