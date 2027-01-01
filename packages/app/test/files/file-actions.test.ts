@@ -3,6 +3,7 @@
  * the real cache and addresses and a small real daemon, with only the system's own dialogs and
  * programs replaced.
  */
+import { getEventListeners } from "node:events";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -324,6 +325,17 @@ describe("copy and drag", () => {
     expect(copies()).toHaveLength(2);
     await actions.close();
     expect(copies()).toHaveLength(1);
+  });
+
+  it("leaves nothing behind on an address for the copies that made room for others", async () => {
+    const handle = await files.open(WINDOW, { ref: daemon.add("a", "text/plain", Buffer.from("x"), "notes.txt") });
+    if (handle.state !== "ready") throw new Error("not ready");
+    const { ended } = files.grant(WINDOW, handle.url)!;
+    const own = () => getEventListeners(ended, "abort").length;
+    const before = own();
+    for (let i = 0; i < 103; i += 1) await actions.run(WINDOW, { action: "prepareDrag", file: { url: handle.url } });
+    await vi.waitFor(() => expect(copies()).toHaveLength(100));
+    expect(own() - before).toBe(100);
   });
 
   describe("a copy asked for without an address", () => {
