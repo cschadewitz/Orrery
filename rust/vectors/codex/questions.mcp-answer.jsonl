@@ -1,0 +1,3 @@
+{"case":"accepted","input":{"action":"accept","content":{"name":"x","n":1}},"output":{"action":"accept","content":{"name":"x","n":1},"_meta":null}}
+{"case":"declined","input":{"action":"decline"},"output":{"action":"decline","content":null,"_meta":null}}
+{"case":"no answer","input":null,"output":{"action":"cancel","content":null,"_meta":null}}

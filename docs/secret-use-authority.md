@@ -48,7 +48,9 @@ variable is not followed; rotating the value at the same variable needs no new g
 
 A pinned secret may also name its `purpose`. Absent means `review-judge`. Feedback triggers
 (#1852, experimental, see [feedback-triggers.md](feedback-triggers.md)) add `feedback-source`
-(the read token) and `feedback-publisher` (the publish token). A judge refuses a secret pinned
+(the read token) and `feedback-publisher` (the publish token). An issue tracker's read token
+(#349, incubating) is `tracker-source`: `orrery trackers` reads it in the owner's own process, no
+grant covers it, and the daemon never reads it. A judge refuses a secret pinned
 for any other purpose, and no source may be pinned for two purposes. These tokens are not
 granted through `secrets` and not by `orrery auth issue --secret`, which refuses them, and
 `secrets: "*"` does not cover them. A credential's separate `feedbackSecrets` field names each

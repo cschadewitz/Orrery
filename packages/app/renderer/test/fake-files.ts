@@ -13,6 +13,7 @@ import {
   type ArtifactsListParams,
   type ArtifactsListResult,
   type ArtifactView,
+  type FileRef,
 } from "@orrery/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import type { FileHandle, FilesBridge } from "../../src/files-bridge.js";
@@ -36,6 +37,9 @@ export interface FakeFiles {
   strayReleases: string[];
 }
 
+/** What a file is known by here: an artifact's id or a media id. */
+const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : ref.mediaId);
+
 /** `address` turns an artifact id and a counter into what goes in a `src`. */
 export function fakeFiles(address = (id: string, n: number): string => `orrery-file:${id}-${n}`): FakeFiles {
   const answers = new Map<string, FileAnswer>();
@@ -46,13 +50,14 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
 
   const bridge: FilesBridge = {
     async open({ ref }): Promise<BridgeResult<FileHandle>> {
-      const n = opened.push(ref.artifactId);
+      const id = idOf(ref);
+      const n = opened.push(id);
       await gate;
-      const answer = answers.get(ref.artifactId) ?? "unreachable";
+      const answer = answers.get(id) ?? "unreachable";
       if (answer === "unreachable")
         return { ok: false, error: { code: "DAEMON_UNREACHABLE", message: "nothing answered" } };
       if (answer.state !== "ready") return { ok: true, result: answer };
-      const url = address(ref.artifactId, n);
+      const url = address(id, n);
       out.add(url);
       return { ok: true, result: { ...answer, url } };
     },

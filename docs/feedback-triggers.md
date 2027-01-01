@@ -19,7 +19,8 @@ or with `ORRERY_EXPERIMENTAL=feedback-triggers,codex-app-server` where the daemo
 starts with the flag on, and the app shows it before it saves a change that turns the flag on.
 
 **Start small:** enroll a scratch repository first, with a read and a publish token scoped to that
-one repository. To pause, run `orrery triggers disable <bindingId>`: the app only shows triggers here.
+one repository. To pause it, use **Pause** on its card in the app (**Runs**, then **Triggers**) or run
+`orrery triggers disable <bindingId>`.
 
 With the flag on, `orrery serve` (not `--read-only`, with an auth directory) runs the intake poller
 and, beside it, the batcher, dispatcher, recovery sweep and publishing sweep (the "Daemon" row
@@ -155,11 +156,14 @@ feedbackTriggers:
     # Directories beyond the system's own that a verify command may read, read-only:
     # a language runtime's install, say. [] for none.
     toolchain: [/opt/node]
+    # Optional: directories inside the work directory that each verify command gets
+    # empty and writable. Everything else there is read-only.
+    scratch: [node_modules/.vite-temp]
 ```
 
 - **Absent** (the default): `serve` asks the host nothing. Verify runs in a checkout, its evidence
   is provisional, and every push is held with `verify-provisional`, as before the setting.
-- **Set**: `serve` asks the host once, at its start, with `systemFeedbackVerifyIsolation({ toolchain })`:
+- **Set**: `serve` asks the host once, at its start, with `systemFeedbackVerifyIsolation({ toolchain, scratch })`:
   Linux, the system's bubblewrap, every toolchain directory acceptable, and a probe that passes.
   Available, the stages give verify that host (`verifyIsolation`), and verify runs on bound inputs
   ("Verify inputs" under "How it is built"). Anything else is unavailable: nothing changes from
@@ -173,6 +177,14 @@ feedbackTriggers:
   `/usr/local/etc`, or above or inside them; more than 16, or one twice. `serve` checks each again
   where it runs (`feedbackToolchainProblem`: a real directory with no link on the way, not the
   daemon's own home or temporary directory), against the same lists.
+- **`scratch`** (#453) is for tools that must write beside what they read, such as vite's
+  `node_modules/.vite-temp` or a `coverage` directory. Each is a tmpfs of the command's own (in
+  memory): empty when the command starts, gone when it ends, never seen by the next one. After
+  prepare, Orrery makes each directory if it is missing, and the receipt lists them. Verify fails
+  if one holds anything already, is or holds a file the snapshot tracks, or is reached through a
+  link, so a scratch directory never hides an input. The configuration takes at most 16, relative
+  to the work directory, none inside another and none in `.git`. It is not a quota: sealed verify
+  limits neither memory nor processes, and what a command writes in scratch uses the host's memory.
 - **`orrery triggers status`** says after the bindings whether this host offers it: not set; set
   but unavailable, with the reason; or available, with bubblewrap's version and the toolchain
   (`sealedVerify` in `--json`). It asks the host as `serve` does, with the configuration file as it
@@ -181,10 +193,39 @@ feedbackTriggers:
   ends. So it can differ from what the running daemon decided at its start; the daemon's log says
   that.
 
-What it does not cover. The toolchain is named, not digested: whatever is in those directories,
+#### Repositories with dependencies
+
+Prepare has no network, so it installs from a package store already on the host, named in
+`toolchain`. Orrery does not fill that store. Do it as the host's administrator, outside a run,
+from a lockfile you trust, and again whenever a pull request changes the lockfile: until then
+prepare fails for that pull request and nothing is pushed.
+
+| Tool | Fill the store (network) | `prepare` vector (no network) |
+| --- | --- | --- |
+| pnpm 12 | `pnpm fetch --store-dir /opt/deps/pnpm` | `pnpm install --offline --frozen-lockfile --frozen-store --trust-lockfile --store-dir /opt/deps/pnpm` |
+| npm | `npm ci --ignore-scripts --cache /opt/deps/npm` | `npm ci --offline --ignore-scripts --cache /opt/deps/npm` |
+| Go | `GOMODCACHE=/opt/deps/go go mod download` | none; verify with `env GOMODCACHE=/opt/deps/go GOPROXY=off GOTOOLCHAIN=local go test ./...` |
+
+- Put the store under `/opt`, writable by its administrator only: `/var`, `/srv`, a home and
+  `/tmp` are refused as toolchain directories. `toolchain` for the first row is
+  `[/opt/node, /opt/deps/pnpm]`.
+- pnpm's `--frozen-store` opens the store read-only. `--trust-lockfile` skips its supply-chain
+  policy check, which needs registry metadata; `pnpm fetch` made that check when the store was
+  filled, on the lockfile it was given.
+- The same prepare also runs first in the agent's checkout, in Codex's sandbox, where an install
+  script that starts another program can be refused (`spawnSync … EPERM`). Hence npm's
+  `--ignore-scripts`.
+- What prepare installs into the work directory is in the receipt's digest. A store that a verify
+  command reads directly, as Go does, is named but not digested, like the rest of the toolchain.
+- If a verify command fails because it cannot write (`EROFS`, or Node's `ENOENT … mkdir`), name
+  that directory in `scratch`. vitest and vite need `node_modules/.vite-temp`.
+
+#### What sealed verify does not cover
+
+The toolchain is named, not digested: whatever is in those directories,
 and in the system's own, a verify command can read and run, read-only. Verify commands, prepare
-included, have no network but loopback, so a prepare that downloads dependencies fails: they must
-already be in the snapshot or the toolchain. Linux only. A process of the same user outside the
+included, have no network but loopback, so a prepare that downloads dependencies fails
+("Repositories with dependencies" above). Linux only. A process of the same user outside the
 namespace could still change the work directory while a command runs. Experimental, not a certified
 guard.
 
@@ -236,7 +277,7 @@ again without one.
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
 | Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. A claim that a later pass finds still unfinished under the key (a daemon killed mid-admission) is left `uncertain` for the recovery sweep, which reconciles the original admission and never admits another. |
-| Verify inputs | `packages/engine/src/triggers/verify-inputs.ts`, used by the verify step only when the source carries `verifyIsolation`. The snapshot tree is written by object id (`git checkout-index` from a private index, no hook, filter or attribute conversion, no `.git`) and proved against the tree independently, every file hashed as a git blob. Commands run through the system's bubblewrap: user, pid, ipc, uts and network namespaces of their own (loopback only), no capabilities, a cleared environment, the work directory read-only (writable for prepare), `HOME` and `/tmp` on tmpfs, a read-only root. Of the host only the system's program and library roots (with `/usr/local` covered empty), the dynamic linker's and alternatives' entries of `/etc`, and the toolchain directories the daemon names (`feedbackTriggers.verifyIsolation.toolchain` under `serve`; never `/etc`, `/opt`, `/usr` or `/usr/local` whole, a home, `/var`, `/tmp` or `/run`) are there, read-only. A probe shows the mount table holds exactly those, read-only, before the host is offered. Not covered: the toolchain is named, not digested; a process of the same user outside the namespace could change the work directory while a command runs (it is digested again afterwards, which shows a lasting change only); Linux only. |
+| Verify inputs | `packages/engine/src/triggers/verify-inputs.ts`, used by the verify step only when the source carries `verifyIsolation`. The snapshot tree is written by object id (`git checkout-index` from a private index, no hook, filter or attribute conversion, no `.git`) and proved against the tree independently, every file hashed as a git blob. Commands run through the system's bubblewrap: user, pid, ipc, uts and network namespaces of their own (loopback only), no capabilities, a cleared environment, the work directory read-only (writable for prepare; the `scratch` directories the operator names are empty tmpfs mounts in it), `HOME` and `/tmp` on tmpfs, a read-only root. Of the host only the system's program and library roots (with `/usr/local` covered empty), the dynamic linker's and alternatives' entries of `/etc`, and the toolchain directories the daemon names (`feedbackTriggers.verifyIsolation.toolchain` under `serve`; never `/etc`, `/opt`, `/usr` or `/usr/local` whole, a home, `/var`, `/tmp` or `/run`) are there, read-only. A probe shows the mount table holds exactly those, read-only, before the host is offered. Not covered: the toolchain is named, not digested; a process of the same user outside the namespace could change the work directory while a command runs (it is digested again afterwards, which shows a lasting change only); Linux only. |
 | Publisher gates | Before a push, all of these must hold: every verify step exited 0; its receipts and the candidate are `input-bound` on one inputs digest, as recorded by the run's own verify and candidate steps (otherwise the push is held with `verify-provisional`); the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value (the catalog's values are read only for this check, once every check before it passed, so a push already held opens no secret; values that cannot be read hold the push as `secret-in-diff`); the binding is current. At the push, the publisher also needs the publish token for any remote but a local `file:` one, read only then (`publisher-secret-unavailable`; nothing is sent). If any fails, the batch is `held` with an Attention item. |
 | Effect outbox | Each push or comment intent is synced before the call. Each gets one outcome: `success`, `failed`, `uncertain` or `held`. A push is decided by object identity after a lost reply. A comment carries a hidden HMAC tag, and the tag is checked before any retry. Orrery recognises its own effects by that tag and by recorded ids, never by account. |
 
@@ -393,27 +434,42 @@ cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The own
 them only while the flag is on. They are stored apart from the other permissions
 (`triggerPermissions`), so a release from before them grants neither.
 
-`orrery serve` answers `triggers.list`, `triggers.get` and `triggers.changed` with the flag on,
-where it runs the pipeline (it may write its store and has an auth directory): `feedbackReads`
+`orrery serve` answers all five methods and sends `triggers.changed` with the flag on, where it runs
+the pipeline (it may write its store and has an auth directory): `feedbackReads`
 (`packages/cli/src/feedback-reads.ts`) reads the binding store, the lane, batch and intent
 documents, the effect outbox and the intake journal, each whole and read-only, with the poller's
 health from this process (`unknown` until it has polled) and a `lane` change for each lane a
-pipeline cycle moved. It does not yet offer `intake.list`, `intake.get` or `triggers.setEnabled`;
-their stores need a read of one consistent state, and cancel needs the trigger's runs, that are
-not built. So from the app a trigger can be seen but not paused: use `orrery triggers disable` and
-`enable`. Experimental, not a certified guard: each read costs what the stores hold.
+pipeline cycle moved. The same reads answer `intake.list` and `intake.get`: the binding is read
+before and after the journal, and an answer is given only when both are the same generation (tried
+up to five times, then `REVISION_STALE`). Text comes from protected storage and is checked against
+the observation's digest. `feedbackControl` (`packages/cli/src/feedback-control.ts`) answers
+`triggers.setEnabled` on the same binding store `orrery triggers` writes. Its cancel acts as the
+binding's trigger principal: the credential enrollment issued must still be good and the run must
+have been started by it, and the engine's lease check applies as it does to `runs.cancel`. The
+binding and its credential are read again right before each run is aborted or written, and before
+each child of a parked run, so revoking or replacing the credential stops a cancel under way. A run
+is answered as cancelled only once its own record says so. Any other is named with why:
+`principal-revoked`, `run-not-owned`, `run-ended` (it ended without this cancel),
+`run-leased-elsewhere`, `cancel-failed`, or `cancel-requested` when it was asked to stop and had not
+within 5 seconds. The sweeps then hold a cancelled run's lane `run-interrupted`. Experimental, not a
+certified guard: each read costs what the stores hold.
 
-In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
-`triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
-lanes. Opening a binding shows its lanes, recent batches with their dispatch receipt and each
-effect's outcome. A batch's run opens in the run tree. **Pause** and **Resume** call
-`triggers.setEnabled` without `cancel`, with the revision shown, and only on a daemon that lists
-it; a suspended binding offers neither. Each binding keeps its own call in flight and its own
-outcome. A call whose reply never arrives is said as an outcome that could not be confirmed, and
-the view reads again rather than trying the call again. A read the app gets no answer to is said as
-that binding's or that section's failure, and the next notification reads again. The view reads
-when it is opened and again on `triggers.changed`; it never polls. It follows the daemon's pages of
-bindings and says when there are more than it read.
+In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists `triggers.list`
+and `triggers.get`. It shows each binding with its source, intake counts and lanes. Opening a
+binding shows its lanes, recent batches with their dispatch receipt and each effect's outcome. A
+batch's run opens in the run tree. **Pause** and **Resume** call `triggers.setEnabled` without
+`cancel`, with the revision shown, and only on a daemon that lists it; a suspended binding offers
+neither. While a run is running, the card also offers **Pause and cancel runs**, or **Cancel runs**
+when the trigger is already paused. A cancelled run cannot be continued, so that asks on the card
+first, then says how many runs were cancelled and why any was not. On a daemon that lists
+`intake.list` and `intake.get`, an opened binding has **Show feedback**: the newest 50 reviews and
+comments its source saw, what became of each, and one's text when asked for, as plain text. It is
+read when opened and on **Read again**, and says what it left out. Each binding keeps its own call
+in flight and its own outcome. A call whose reply never arrives is said as an outcome that could not
+be confirmed, and the view reads again rather than trying the call again. A read the app gets no
+answer to is said as that binding's or that section's failure, and the next notification reads
+again. The view reads when it is opened and again on `triggers.changed`; it never polls. It follows
+the daemon's pages of bindings and says when there are more than it read.
 
 **Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
 suspended binding with what clears it, and each held or uncertain pull request, or one still

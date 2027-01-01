@@ -100,6 +100,7 @@ import {
   CoordinatorWatchConditionSchema,
   CoordinatorWatchEndReasonSchema,
 } from "@orrery/core/schemas";
+import { AUTH_ERROR_CODES } from "./errors.js";
 
 /**
  * A mandate request's schema and limits (2.88, #1894), re-exported so a renderer's mandate card
@@ -160,6 +161,36 @@ export const COORDINATOR_UPDATE = "coordinator.update";
 
 /** `details.reason` of the refusal for a thread the caller cannot see, or that does not exist. */
 export const COORDINATOR_THREAD_NOT_FOUND = "not-found";
+
+/**
+ * `details.reason` of a decision `coordinator.actions.decide` refused before recording anything, and
+ * `binding-changed`, the app's own refusal before it asks a daemon.
+ */
+const DECISION_REFUSED_REASONS: readonly unknown[] = [
+  COORDINATOR_THREAD_NOT_FOUND,
+  "not-pending",
+  "expired",
+  "args-changed",
+  "not-executable",
+  "not-narrower",
+  "binding-changed",
+];
+
+/**
+ * Whether a failed `coordinator.actions.decide` certainly recorded nothing. False for every other
+ * failure (a lost or unreadable answer, an error after the decision was journaled): the decision may
+ * stand and its call may have started, so a client never calls that one "not decided" (#2445).
+ */
+export function coordinatorDecisionRefused(error: {
+  code: string;
+  details?: Readonly<Record<string, unknown>> | undefined;
+}): boolean {
+  return (
+    (AUTH_ERROR_CODES as readonly string[]).includes(error.code) ||
+    error.code === "PROTOCOL_METHOD" ||
+    (error.code === "COORDINATOR_INVALID" && DECISION_REFUSED_REASONS.includes(error.details?.["reason"]))
+  );
+}
 
 const ThreadId = CoordinatorThreadIdSchema;
 const Title = z.string().trim().min(1).max(200);
@@ -252,6 +283,21 @@ export const CoordinatorThreadSummaryViewSchema = z.object({
   lastSeq: z.number().int().nonnegative(),
 });
 export type CoordinatorThreadSummaryView = z.infer<typeof CoordinatorThreadSummaryViewSchema>;
+
+/** The longest agent id or model name a daemon reports in a `CoordinatorHostView`. */
+export const COORDINATOR_HOST_NAME_MAX = 200;
+
+/**
+ * The agent that answers in a thread, and its model (2.189, #2255). No `agentId`: the daemon has no
+ * `coordinator.agent`, so nothing answers. No `model`: no session of the thread has reported one
+ * since the daemon started. The agent is the one the configuration names now; the model is what the
+ * thread's session last reported, never the configured one repeated.
+ */
+export const CoordinatorHostViewSchema = z.object({
+  agentId: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+  model: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+});
+export type CoordinatorHostView = z.infer<typeof CoordinatorHostViewSchema>;
 
 export const CoordinatorMessageViewSchema = z.object({
   seq: z.number().int().nonnegative(),
@@ -457,6 +503,11 @@ export const CoordinatorThreadViewSchema = CoordinatorThreadSummaryViewSchema.ex
    * daemon before 2.91.
    */
   notifications: z.array(CoordinatorNotificationViewSchema).optional(),
+  /**
+   * What answers in this thread now (2.189, #2255), whole on every page. Absent on a closed thread,
+   * and from a daemon before 2.189, which says nothing about it.
+   */
+  host: CoordinatorHostViewSchema.optional(),
 });
 export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 
@@ -492,6 +543,8 @@ export const CoordinatorThreadsListResultSchema = z.object({
   total: z.number().int().nonnegative(),
   /** Present when more matched after this page: pass it back as `cursor`. */
   nextCursor: CoordinatorThreadsListCursorSchema.optional(),
+  /** The agent a new thread here would have (2.189, #2255), without a model. Absent before 2.189. */
+  host: CoordinatorHostViewSchema.optional(),
   asOf: z.string(),
 });
 export type CoordinatorThreadsListResult = z.infer<typeof CoordinatorThreadsListResultSchema>;

@@ -1,0 +1,10 @@
+{"case":"starting","input":{"name":"a","status":"starting"},"output":{"$":"undefined"}}
+{"case":"ready","input":{"name":"a","status":"ready","error":null},"output":{"$":"undefined"}}
+{"case":"failed","input":{"name":"a","status":"failed","error":"why"},"output":{"$":"undefined"}}
+{"case":"cancelled","input":{"name":"a","status":"cancelled"},"output":{"$":"undefined"}}
+{"case":"no name","input":{"status":"ready"},"output":"an MCP server status without its server"}
+{"case":"an empty name","input":{"name":"","status":"ready"},"output":"an MCP server status without its server"}
+{"case":"a name that is not text","input":{"name":1,"status":"ready"},"output":"an MCP server status without its server"}
+{"case":"an unknown status","input":{"name":"a","status":"Ready"},"output":"an MCP server status Orrery does not know"}
+{"case":"no status","input":{"name":"a"},"output":"an MCP server status Orrery does not know"}
+{"case":"a malformed error","input":{"name":"a","status":"failed","error":{"why":1}},"output":"an MCP server status with a malformed error"}

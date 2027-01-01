@@ -8,16 +8,26 @@
  * this session's draft, listed with the prompt templates, and its file is created by the
  * editor's reviewed Save. The daemon's refusal (an id or file already there, a pattern to add)
  * is shown as it says it.
+ *
+ * The sheet belongs to the daemon whose catalog it was opened on (`studio.adapter.target`). The
+ * folder is added on that daemon only, and once another is in front, or it restarted, the sheet
+ * can only be closed.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
+import { useAuthority, useConnection } from "../chrome/use-connection.js";
+import { useTarget } from "../coordinator/use-coordinator.js";
+import { useUpdateDraft } from "../update-drafts.js";
+import { sameDaemon, writeConnection } from "../workflow/create-offer.js";
 import { registerWorkflowFolder } from "../workflow/new-workflow.js";
 import type { TemplateStudio } from "./context.js";
 import { NEW_TEMPLATE_ID, NEW_TEMPLATE_ID_MAX } from "./model.js";
 
 const SKELETON = "";
+const ELSEWHERE =
+  "The daemon changed or restarted since this was opened, so nothing can be created from here. Close this and start again.";
 
 /** A template id from a name: lower case, words joined by hyphens, slashes kept for folders. */
 export function deriveTemplateId(name: string): string {
@@ -77,6 +87,8 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
     },
     hasUnsentDraft: () => name.trim() !== "",
   });
+  // Another daemon in front asks before this sheet and what was typed go away (`ConnectionBoundary`).
+  useUpdateDraft(busy || name.trim() !== "");
   useEffect(() => {
     live.current = true;
     const previous = document.activeElement;
@@ -95,13 +107,34 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
   const path = `${folder}${id || "<id>"}.md`;
   const registering = target !== undefined && !target.covered && target.pattern !== undefined && addFolder;
 
+  /* The daemon this sheet was opened on, for as long as it is open. */
+  const [opened] = useState(() => studio.adapter.target);
+  const { epoch, identity } = useTarget();
+  const online = useConnection().state === "live";
+  const granted = useAuthority() !== undefined;
+  const blocked = !sameDaemon({ epoch: opened.epoch, identity: opened }, { epoch, identity })
+    ? ELSEWHERE
+    : !online
+      ? "Not connected to the daemon."
+      : !granted
+        ? "This app has no current access to this daemon."
+        : undefined;
+
   const create = async () => {
     setTouched(true);
+    if (blocked !== undefined) return;
     if (busy || idProblem !== undefined || nameProblem !== undefined || target === undefined) return;
+    const from = { epoch: opened.epoch, identity: opened };
+    const expected = writeConnection(from);
+    if (expected === undefined) return setError(ELSEWHERE);
     setBusy(true);
     setError(undefined);
+    const failed = (why: string): void => {
+      setBusy(false);
+      setError(registering ? `The folder was added to the configuration, but no template was created: ${why}` : why);
+    };
     if (registering) {
-      const registered = await registerWorkflowFolder(target.pattern, "templates");
+      const registered = await registerWorkflowFolder(target.pattern, "templates", expected);
       if (!live.current) return;
       if (!registered.ok) {
         setBusy(false);
@@ -112,14 +145,12 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
       // The catalog moved with the configuration; create against the one just read.
       await studio.refresh();
       if (!live.current) return;
+      if (writeConnection(from) === undefined) return failed(ELSEWHERE);
     }
     const outcome = await studio.controller.createTemplate(id, name.trim(), source === SKELETON ? undefined : source);
     if (!live.current) return;
+    if (!outcome.ok) return failed(outcome.message);
     setBusy(false);
-    if (!outcome.ok) {
-      setError(outcome.message);
-      return;
-    }
     announce(`Created ${id}. Review and save it to write the file.`);
     onCreated(id);
   };
@@ -215,7 +246,12 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
             </Text>
           </div>
         )}
-        {error !== undefined && (
+        {blocked !== undefined && !busy && (
+          <Text style="caption" as="p" role="status">
+            {blocked}
+          </Text>
+        )}
+        {error !== undefined && error !== blocked && (
           <Text style="caption" as="p" role="alert">
             {error}
           </Text>
@@ -224,7 +260,12 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
           <Button onClick={onClose} disabled={busy} disabledReason="Creating the template">
             Cancel
           </Button>
-          <Button type="submit" tone="primary" disabled={busy} disabledReason="Creating the template">
+          <Button
+            type="submit"
+            tone="primary"
+            disabled={busy || blocked !== undefined}
+            disabledReason={busy ? "Creating the template" : (blocked ?? "")}
+          >
             {busy ? "Creating…" : "Create prompt template"}
           </Button>
         </div>

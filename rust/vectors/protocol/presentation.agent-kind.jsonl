@@ -1,0 +1,400 @@
+{"case":"1","input":["local","/cline",[" node_modules/@someone/constructor/dist/index.js\n","C:\\x/node_modules/@someone/constructor\\dist\\index.js\n"]],"output":"cline"}
+{"case":"2","input":["orrery-daemon","copilot",[]],"output":"orrery-daemon"}
+{"case":"3","input":["local","﻿node﻿",[]],"output":"custom"}
+{"case":"4","input":["local","a\nb/node.ps1",["\\node_modules\\@someone/gemini\\dist\\index.js "]],"output":"custom"}
+{"case":"5","input":["local","/claude.js",[" /node_modules/a/node_modules/@someone/constructor/dist/index.js","C:\\xnode_modules/@someone/codex-acp/dist/x/index.js\u0000"]],"output":"claude"}
+{"case":"6","input":["local","./node.exe.exe",["node_modules/@someone/Codex-acp/dist/index.js\n"]],"output":"custom"}
+{"case":"7","input":["orrery-daemon","node/",["/x/node_modules/a/node_modules/@agentclientprotocol/Codex-acp/dist/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"8","input":["","./codex.cjs",["a\nnode_modules/@zed-industries/claude-code-acp\\dist\\index.js\u0000","C:\\xnode_modules/@zed-industries/gemini\\dist\\index.js\n"]],"output":"custom"}
+{"case":"9","input":["","pi-acp.exe",[]],"output":"pi"}
+{"case":"10","input":["orrery-daemon","./Codex-ACP.mjs",[" /node_modules/@agentclientprotocol\\gemini/dist/index.mjs "," /node_modules/a/node_modules/@agentclientprotocol\\codex-acp/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"11","input":["local","/opencode",["/x/node_modules/a/node_modules/@someone\\Codex-acp/dist/index.js\u0000","/xnode_modules/@agentclientprotocol/codex-acp/dist/index.js\u0000"]],"output":"opencode"}
+{"case":"12","input":["local","claude-agent-acp.exe.exe",["/x/node_modules/@Zed-industries\\gemini/dist/indexxjs\n","/x/node_modules/a/node_modules/@someone\\codex-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"13","input":["local","\\\\server\\share/node.js",["/xnode_modules/@Zed-industries/claude-agent-acp/dist/index.js ","a\n\\node_modules\\@Zed-industries\\codex-acp/dist/x/index.js﻿"]],"output":"custom"}
+{"case":"14","input":["","C:\\Tools\\pi-acp.exe.exe",[]],"output":"custom"}
+{"case":"15","input":["Orrery-daemon","opencode​",["C:\\xnode_modules/@zed-industries/Codex-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"16","input":["orrery-daemon","./node.sh",[]],"output":"orrery-daemon"}
+{"case":"17","input":["","/copilot.exe",["C:\\x/node_modules/@agentclientprotocol\\gemini/dist/indexxjs"]],"output":"copilot"}
+{"case":"18","input":["orrery-daemon","/opt/tools/node\\",["C:\\x/node_modules/a/node_modules/@agentclientprotocol\\claude-agent-acp/dist/x/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"19","input":["orrery-daemon","node.cmd",[]],"output":"orrery-daemon"}
+{"case":"20","input":["orrery-daemon","/__proto__\\",["/x/node_modules/a/node_modules/@Zed-industries/constructor/dist/indexxjs","/node_modules/a/node_modules/@agentclientprotocol\\codex-acp/dist/index.mjs "]],"output":"orrery-daemon"}
+{"case":"21","input":["local"," /x/node\n",[]],"output":"custom"}
+{"case":"22","input":["","C:\\Tools\\node.ps1",[]],"output":"custom"}
+{"case":"23","input":["Orrery-daemon","\\\\server\\share/cline ",[]],"output":"cline"}
+{"case":"24","input":["local","NODE.sh",["/node_modules/a/node_modules/@Zed-industries/Codex-acp/dist/index.mjs"]],"output":"custom"}
+{"case":"25","input":["Orrery-daemon","./Kodex",[]],"output":"custom"}
+{"case":"26","input":["local","./pİ​",[]],"output":"custom"}
+{"case":"27","input":["","C:\\Tools\\node ",["/x/node_modules/a/node_modules/@Zed-industries/codex-acp/dist/index.js\u0000","a\n/node_modules/a/node_modules/@zed-industries\\claude-agent-acp/dist/index.js "]],"output":"custom"}
+{"case":"28","input":["Orrery-daemon","claude \\",["\\node_modules\\@zed-industries\\codex-acp/dist/x/index.js"]],"output":"custom"}
+{"case":"29","input":["local","\\\\server\\share/node.sh",[]],"output":"custom"}
+{"case":"30","input":["orrery-daemon"," /x/bun.cmd",["/x/node_modules/@zed-industries\\claude-agent-acp/dist/index.js\n"]],"output":"orrery-daemon"}
+{"case":"31","input":["orrery-daemon","/opt/tools/Codex-ACP.mjs",["a\n\\node_modules\\@Zed-industries/claude-agent-acp/dist/x/index.js\u0000"," /node_modules/a/node_modules/@zed-industries\\Codex-acp/dist/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"32","input":["orrery-daemon","node",["/xnode_modules/@someone\\codex-acp\\dist\\index.js﻿","/x/node_modules/@Zed-industries/gemini/dist/indexxjs\u0000"]],"output":"orrery-daemon"}
+{"case":"33","input":["Orrery-daemon","\\\\server\\share/node﻿",["/x\\node_modules\\@zed-industries/gemini/dist/index.js\n"]],"output":"custom"}
+{"case":"34","input":["orrery-daemon","./gemini.js",["/xnode_modules/@someone/Codex-acp\\dist\\index.js\n","/x\\node_modules\\@zed-industries\\codex-acp/dist/indexxjs"]],"output":"orrery-daemon"}
+{"case":"35","input":["","/opt/tools/pi-acp﻿",[" \\node_modules\\@Zed-industries/claude-agent-acp/dist/x/index.js"]],"output":"pi"}
+{"case":"36","input":["orrery-daemon","codex.js",[" \\node_modules\\@Zed-industries/codex-acp/dist/index.js "]],"output":"orrery-daemon"}
+{"case":"37","input":["local","pİ.mjs",[]],"output":"custom"}
+{"case":"38","input":["","a\nb/NODE.exe.exe",[]],"output":"custom"}
+{"case":"39","input":["Orrery-daemon"," /x/node.mjs",[]],"output":"custom"}
+{"case":"40","input":["local","﻿node.sh",[]],"output":"custom"}
+{"case":"41","input":["local"," /x/node.cjs",["/x/node_modules/a/node_modules/@agentclientprotocol/Codex-acp/dist/index.js"]],"output":"custom"}
+{"case":"42","input":["Orrery-daemon","C:\\Tools\\NODE​",["a\n/node_modules/a/node_modules/@someone\\gemini/dist/indexxjs "]],"output":"custom"}
+{"case":"43","input":["orrery-daemon","./node",["/x/node_modules/a/node_modules/@someone/Codex-acp\\dist\\index.js ","/x\\node_modules\\@someone/gemini/dist/x/index.js\n"]],"output":"orrery-daemon"}
+{"case":"44","input":["Orrery-daemon","/opt/tools/node.cjs",[]],"output":"custom"}
+{"case":"45","input":["Orrery-daemon","﻿Codex-ACP\\",[]],"output":"custom"}
+{"case":"46","input":["","/opt/tools/codex.cjs",[]],"output":"custom"}
+{"case":"47","input":["Orrery-daemon","a\nb/.exe.exe",[" node_modules/@zed-industries\\Codex-acp/dist/indexxjs","/x\\node_modules\\@Zed-industries\\gemini/dist/x/index.js﻿"]],"output":"custom"}
+{"case":"48","input":["local","./codex-acp.cjs",["a\nnode_modules/@agentclientprotocol/Codex-acp/dist/index.mjs "]],"output":"custom"}
+{"case":"49","input":["local","/hasOwnProperty.sh",[" /node_modules/a/node_modules/@someone\\claude-agent-acp/dist/indexxjs\n"]],"output":"custom"}
+{"case":"50","input":["local","C:\\Tools\\Kodex.exe",["node_modules/@zed-industries/gemini\\dist\\index.js "," node_modules/@zed-industries/constructor/dist/index.js\u0000"]],"output":"custom"}
+{"case":"51","input":["local"," node.EXE",[" node_modules/@zed-industries\\claude-code-acp\\dist\\index.js","/x/node_modules/a/node_modules/@someone/constructor\\dist\\index.js﻿"]],"output":"custom"}
+{"case":"52","input":["Orrery-daemon","/opt/tools/node.exe",["\\node_modules\\@agentclientprotocol/codex-acp\\dist\\index.js\u0000"]],"output":"custom"}
+{"case":"53","input":["Orrery-daemon","﻿pİ ",["a\n/node_modules/a/node_modules/@agentclientprotocol/Codex-acp/dist/x/index.js","C:\\x/node_modules/@zed-industries\\Codex-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"54","input":["orrery-daemon"," /x/__proto__.ps1",["/node_modules/@Zed-industries/claude-agent-acp/dist/x/index.js﻿"]],"output":"orrery-daemon"}
+{"case":"55","input":["","C:\\Tools\\node.exe.exe",["C:\\x\\node_modules\\@zed-industries/claude-code-acp/dist/indexxjs ","\\node_modules\\@someone\\claude-code-acp/dist/indexxjs\n"]],"output":"custom"}
+{"case":"56","input":["local","/node.ps1",[" \\node_modules\\@zed-industries/claude-agent-acp\\dist\\index.js\u0000","/node_modules/a/node_modules/@Zed-industries\\constructor\\dist\\index.js"]],"output":"custom"}
+{"case":"57","input":["local","node.bat",[]],"output":"custom"}
+{"case":"58","input":["","\\\\server\\share/Kodex.EXE",[]],"output":"custom"}
+{"case":"59","input":["orrery-daemon","/opt/tools/node.exe",["C:\\x/node_modules/a/node_modules/@someone/claude-agent-acp/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"60","input":["local","claude-code-acp.ps1",["C:\\x/node_modules/@someone/claude-code-acp/dist/indexxjs\u0000","a\n\\node_modules\\@zed-industries/claude-agent-acp/dist/index.js "]],"output":"claude"}
+{"case":"61","input":["Orrery-daemon","/copilot.mjs",["/x/node_modules/a/node_modules/@zed-industries/codex-acp/dist/x/index.js\u0000","a\n/node_modules/a/node_modules/@someone\\codex-acp/dist/x/index.js\n"]],"output":"copilot"}
+{"case":"62","input":["","C:\\Tools\\bun\n",["/x/node_modules/@agentclientprotocol\\codex-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"63","input":[""," /x/claude.js",[" /node_modules/a/node_modules/@Zed-industries\\claude-code-acp\\dist\\index.js\n","/x\\node_modules\\@agentclientprotocol/claude-agent-acp/dist/index.js"]],"output":"claude"}
+{"case":"64","input":["Orrery-daemon","./claude.exe.exe",["a\n\\node_modules\\@someone\\Codex-acp/dist/indexxjs\n","/node_modules/@Zed-industries/claude-agent-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"65","input":["","C:\\Tools\\node.js",[]],"output":"custom"}
+{"case":"66","input":["","copilot.js",[]],"output":"custom"}
+{"case":"67","input":["","C:\\Tools\\node ",["C:\\x\\node_modules\\@agentclientprotocol\\Codex-acp/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"68","input":["orrery-daemon","C:\\Tools\\node\\",[" node_modules/@agentclientprotocol\\Codex-acp\\dist\\index.js\n","a\nnode_modules/@zed-industries/claude-code-acp/dist/index.js﻿"]],"output":"orrery-daemon"}
+{"case":"69","input":["","a\nb/.sh",[]],"output":"custom"}
+{"case":"70","input":["local","a\nb/\\",["C:\\x/node_modules/@someone/claude-agent-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"71","input":[""," /x/node.EXE",["/x\\node_modules\\@someone/gemini/dist/index.js"," /node_modules/a/node_modules/@agentclientprotocol\\constructor/dist/index.mjs\n"]],"output":"custom"}
+{"case":"72","input":["local","NODE ",[]],"output":"custom"}
+{"case":"73","input":["local","opencode.ps1",["/node_modules/a/node_modules/@someone/claude-code-acp/dist/index.js"," node_modules/@agentclientprotocol/Codex-acp/dist/index.js﻿"]],"output":"opencode"}
+{"case":"74","input":["orrery-daemon","\\\\server\\share/pİ.js",[" /node_modules/@agentclientprotocol\\claude-agent-acp/dist/index.mjs"," /node_modules/a/node_modules/@agentclientprotocol\\codex-acp/dist/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"75","input":["Orrery-daemon","a\nb/node\n",[]],"output":"custom"}
+{"case":"76","input":["Orrery-daemon","﻿codex-acp.exe.exe",["C:\\x/node_modules/@Zed-industries\\constructor/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"77","input":["local","node/",["a\nnode_modules/@agentclientprotocol\\gemini\\dist\\index.js"]],"output":"custom"}
+{"case":"78","input":["local"," /x/node.mjs",["/x/node_modules/a/node_modules/@Zed-industries\\Codex-acp/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"79","input":["local","NODE ",[]],"output":"custom"}
+{"case":"80","input":["Orrery-daemon"," codex-acp/",["node_modules/@agentclientprotocol\\claude-code-acp/dist/x/index.js","C:\\xnode_modules/@agentclientprotocol/claude-agent-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"81","input":["local","C:\\Tools\\codex ",[" node_modules/@agentclientprotocol/constructor/dist/indexxjs","a\nnode_modules/@zed-industries\\constructor\\dist\\index.js"]],"output":"codex"}
+{"case":"82","input":["","/opt/tools/hasOwnProperty.exe",[]],"output":"custom"}
+{"case":"83","input":["local","a\nb/claude-agent-acp\n",["/node_modules/a/node_modules/@zed-industries/codex-acp/dist/indexxjs"]],"output":"claude"}
+{"case":"84","input":["local","/copilot ",[]],"output":"copilot"}
+{"case":"85","input":["local"," node.cmd",[" /node_modules/@Zed-industries/constructor/dist/x/index.js﻿","C:\\x/node_modules/@agentclientprotocol\\claude-code-acp/dist/index.js"]],"output":"custom"}
+{"case":"86","input":["local","a\nb/node ",["C:\\x/node_modules/@zed-industries/codex-acp\\dist\\index.js\u0000"]],"output":"custom"}
+{"case":"87","input":[""," /x/claude/",[]],"output":"custom"}
+{"case":"88","input":["local","/opt/tools/claude-code-acp.exe.exe",[" /node_modules/@someone/gemini/dist/index.mjs\n","a\n/node_modules/@agentclientprotocol\\claude-code-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"89","input":["local"," node​",[]],"output":"custom"}
+{"case":"90","input":["local","bun\n",["a\n/node_modules/a/node_modules/@someone/claude-code-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"91","input":["Orrery-daemon","node\n",["/node_modules/a/node_modules/@Zed-industries\\claude-agent-acp/dist/index.js","C:\\x/node_modules/@zed-industries/claude-agent-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"92","input":["local","﻿node.cmd",[]],"output":"custom"}
+{"case":"93","input":["orrery-daemon","node.mjs",["a\n/node_modules/a/node_modules/@Zed-industries/constructor/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"94","input":["local","a\nb/node.EXE",["C:\\x/node_modules/a/node_modules/@agentclientprotocol\\gemini\\dist\\index.js\n"," \\node_modules\\@zed-industries\\codex-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"95","input":["Orrery-daemon","\\\\server\\share/node.cjs",[" \\node_modules\\@someone/claude-agent-acp/dist/index.mjs\n"]],"output":"custom"}
+{"case":"96","input":["orrery-daemon","a\nb/NODE ",[]],"output":"orrery-daemon"}
+{"case":"97","input":["local","node ",[]],"output":"custom"}
+{"case":"98","input":["Orrery-daemon","hasOwnProperty.cjs",["/node_modules/@agentclientprotocol/claude-code-acp/dist/indexxjs\u0000"]],"output":"custom"}
+{"case":"99","input":["Orrery-daemon","node",[" /node_modules/@someone\\codex-acp\\dist\\index.js\u0000"]],"output":"custom"}
+{"case":"100","input":["local","﻿claude.bat",["/x\\node_modules\\@agentclientprotocol\\claude-agent-acp/dist/indexxjs "]],"output":"claude"}
+{"case":"101","input":["","/opt/tools/pi﻿",[]],"output":"pi"}
+{"case":"102","input":[""," codex-acp",[]],"output":"codex"}
+{"case":"103","input":["orrery-daemon","claude",["/x/node_modules/@agentclientprotocol\\Codex-acp\\dist\\index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"104","input":["","./node\\",[" \\node_modules\\@Zed-industries\\Codex-acp/dist/x/index.js\n"]],"output":"custom"}
+{"case":"105","input":["local","C:\\Tools\\Kodex.cjs",["\\node_modules\\@Zed-industries/Codex-acp\\dist\\index.js\u0000"]],"output":"custom"}
+{"case":"106","input":["local","C:\\Tools\\node.exe",["C:\\xnode_modules/@Zed-industries/codex-acp/dist/index.js "]],"output":"custom"}
+{"case":"107","input":["Orrery-daemon","a\nb/codex-acp.EXE",[]],"output":"codex"}
+{"case":"108","input":["local"," codex-acp.EXE",[]],"output":"codex"}
+{"case":"109","input":["Orrery-daemon"," /x/node.mjs",["node_modules/@zed-industries\\claude-code-acp/dist/indexxjs\u0000","/node_modules/a/node_modules/@Zed-industries\\constructor/dist/index.mjs\n"]],"output":"custom"}
+{"case":"110","input":["local","node.cjs",[]],"output":"custom"}
+{"case":"111","input":["local"," /x/node.cmd",["C:\\x/node_modules/@someone\\claude-agent-acp/dist/indexxjs","/x/node_modules/a/node_modules/@Zed-industries\\claude-code-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"112","input":["orrery-daemon","/",[]],"output":"orrery-daemon"}
+{"case":"113","input":["local","claude-agent-acp﻿",[" \\node_modules\\@someone\\codex-acp/dist/indexxjs"]],"output":"claude"}
+{"case":"114","input":["orrery-daemon","node.ps1",[" \\node_modules\\@agentclientprotocol\\claude-agent-acp\\dist\\index.js"]],"output":"orrery-daemon"}
+{"case":"115","input":["local","node\n",[]],"output":"custom"}
+{"case":"116","input":["Orrery-daemon","a\nb/node.cmd",["/node_modules/@agentclientprotocol\\constructor/dist/index.mjs"]],"output":"custom"}
+{"case":"117","input":["Orrery-daemon","C:\\Tools\\node.mjs",[]],"output":"custom"}
+{"case":"118","input":["local"," /x/Kodex",[" /node_modules/@someone\\Codex-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"119","input":["local","C:\\Tools\\Kodex​",["C:\\x/node_modules/@someone\\Codex-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"120","input":["orrery-daemon","/opt/tools/Kodex.cmd",["/x/node_modules/a/node_modules/@Zed-industries/constructor/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"121","input":["orrery-daemon","cline/",["a\n/node_modules/@someone/gemini/dist/x/index.js﻿"]],"output":"orrery-daemon"}
+{"case":"122","input":["Orrery-daemon","C:\\Tools\\node.js",[]],"output":"custom"}
+{"case":"123","input":["Orrery-daemon","codex-acp.sh",["a\n\\node_modules\\@agentclientprotocol/constructor/dist/indexxjs\u0000"]],"output":"custom"}
+{"case":"124","input":["local","./pi.cmd",["/x/node_modules/a/node_modules/@agentclientprotocol/constructor\\dist\\index.js"]],"output":"pi"}
+{"case":"125","input":["Orrery-daemon","a\nb/\\",["C:\\x/node_modules/@agentclientprotocol\\codex-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"126","input":["Orrery-daemon"," /x/codex\\",[]],"output":"custom"}
+{"case":"127","input":["local","C:\\Tools\\opencode.exe",[]],"output":"opencode"}
+{"case":"128","input":["local","﻿copilot.exe.exe",["\\node_modules\\@agentclientprotocol/claude-code-acp/dist/x/index.js ","/x/node_modules/a/node_modules/@agentclientprotocol\\Codex-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"129","input":["local","/opt/tools/node.sh",[]],"output":"custom"}
+{"case":"130","input":["local","__proto__.exe.exe",["a\n/node_modules/@someone/claude-code-acp/dist/x/index.js﻿","/node_modules/@Zed-industries\\Codex-acp/dist/index.js "]],"output":"custom"}
+{"case":"131","input":["local","node",[" /node_modules/a/node_modules/@Zed-industries/Codex-acp/dist/index.mjs\u0000"]],"output":"custom"}
+{"case":"132","input":["orrery-daemon","\\\\server\\share/node\n",["/node_modules/@Zed-industries/gemini/dist/indexxjs ","node_modules/@agentclientprotocol/codex-acp/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"133","input":["local","Kodex.sh",["C:\\x/node_modules/a/node_modules/@Zed-industries/gemini\\dist\\index.js\n"]],"output":"custom"}
+{"case":"134","input":["","/opt/tools/node﻿",["C:\\xnode_modules/@Zed-industries\\Codex-acp\\dist\\index.js ","a\nnode_modules/@zed-industries\\gemini/dist/x/index.js\u0000"]],"output":"custom"}
+{"case":"135","input":["local","C:\\Tools\\claude-agent-acp​",[" node_modules/@agentclientprotocol/claude-agent-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"136","input":["orrery-daemon","node.js",[]],"output":"orrery-daemon"}
+{"case":"137","input":["","﻿node/",[" node_modules/@Zed-industries/claude-code-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"138","input":["orrery-daemon"," /x/pi-acp\n",[]],"output":"orrery-daemon"}
+{"case":"139","input":["local","﻿claude-agent-acp ",["a\n/node_modules/@agentclientprotocol\\codex-acp/dist/index.js\u0000","/node_modules/a/node_modules/@Zed-industries/claude-agent-acp/dist/indexxjs"]],"output":"claude"}
+{"case":"140","input":["local","Kodex.exe.exe",["/x/node_modules/@Zed-industries\\codex-acp\\dist\\index.js","/x/node_modules/a/node_modules/@zed-industries/constructor\\dist\\index.js﻿"]],"output":"custom"}
+{"case":"141","input":["orrery-daemon","./node.bat",[" /node_modules/@zed-industries/codex-acp/dist/index.mjs","/x\\node_modules\\@zed-industries\\claude-agent-acp/dist/index.mjs﻿"]],"output":"orrery-daemon"}
+{"case":"142","input":["Orrery-daemon"," /x/pi-acp.exe",["C:\\x/node_modules/a/node_modules/@zed-industries\\constructor\\dist\\index.js\u0000","a\n\\node_modules\\@agentclientprotocol\\constructor\\dist\\index.js"]],"output":"pi"}
+{"case":"143","input":["local","a\nb/pi.exe.exe",["a\nnode_modules/@zed-industries\\codex-acp/dist/indexxjs\u0000"]],"output":"custom"}
+{"case":"144","input":["local"," claude .exe.exe",[]],"output":"custom"}
+{"case":"145","input":["Orrery-daemon","cline\n",["a\n/node_modules/a/node_modules/@agentclientprotocol\\claude-code-acp/dist/index.mjs\u0000"]],"output":"custom"}
+{"case":"146","input":["local","/opt/tools/codex.exe.exe",["a\nnode_modules/@agentclientprotocol\\claude-code-acp/dist/index.js","a\n/node_modules/a/node_modules/@Zed-industries\\claude-agent-acp/dist/index.mjs"]],"output":"custom"}
+{"case":"147","input":["local","C:\\Tools\\node.mjs",[" /node_modules/a/node_modules/@someone/claude-agent-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"148","input":["local","/node.cmd",["C:\\x/node_modules/@zed-industries\\constructor/dist/x/index.js "]],"output":"custom"}
+{"case":"149","input":["Orrery-daemon","\\\\server\\share/hasOwnProperty.ps1",["a\n/node_modules/a/node_modules/@someone\\codex-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"150","input":["orrery-daemon"," /x/node.mjs",[" /node_modules/@zed-industries\\claude-code-acp/dist/index.js\u0000","a\n\\node_modules\\@Zed-industries/claude-agent-acp/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"151","input":["local","/pi\\",["/node_modules/@agentclientprotocol\\claude-agent-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"152","input":["orrery-daemon","claude-agent-acp ",["a\n\\node_modules\\@agentclientprotocol/claude-code-acp\\dist\\index.js","/node_modules/a/node_modules/@zed-industries\\Codex-acp/dist/index.js"]],"output":"orrery-daemon"}
+{"case":"153","input":["orrery-daemon","NODE\n",["a\n\\node_modules\\@zed-industries\\Codex-acp/dist/indexxjs "]],"output":"orrery-daemon"}
+{"case":"154","input":["local"," /x/cline.exe",["\\node_modules\\@Zed-industries\\gemini/dist/index.mjs ","\\node_modules\\@someone\\Codex-acp\\dist\\index.js"]],"output":"cline"}
+{"case":"155","input":["local","./claude ",[]],"output":"claude"}
+{"case":"156","input":["orrery-daemon","__proto__",["a\nnode_modules/@Zed-industries/Codex-acp/dist/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"157","input":["Orrery-daemon","claude.cmd",[]],"output":"claude"}
+{"case":"158","input":["orrery-daemon","node.sh",["C:\\xnode_modules/@someone/gemini/dist/x/index.js"," /node_modules/@zed-industries\\codex-acp/dist/index.mjs﻿"]],"output":"orrery-daemon"}
+{"case":"159","input":["Orrery-daemon","/opt/tools/claude.exe",[]],"output":"claude"}
+{"case":"160","input":["local","\\\\server\\share/node\\",["node_modules/@Zed-industries/Codex-acp/dist/index.js\u0000","a\n/node_modules/@agentclientprotocol/Codex-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"161","input":["local","a\nb/node\\",["\\node_modules\\@someone/Codex-acp/dist/x/index.js"," node_modules/@Zed-industries/constructor/dist/index.js"]],"output":"custom"}
+{"case":"162","input":[""," /x/node.EXE",["a\n/node_modules/@Zed-industries\\gemini/dist/index.js"]],"output":"custom"}
+{"case":"163","input":["","codex\\",[]],"output":"custom"}
+{"case":"164","input":["orrery-daemon"," node.EXE",["C:\\x\\node_modules\\@agentclientprotocol/constructor/dist/indexxjs﻿","\\node_modules\\@zed-industries/claude-code-acp\\dist\\index.js"]],"output":"orrery-daemon"}
+{"case":"165","input":["local","gemini﻿",["C:\\xnode_modules/@agentclientprotocol/gemini/dist/index.js","/x/node_modules/@someone\\claude-agent-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"166","input":["orrery-daemon","/opt/tools/copilot/",[]],"output":"orrery-daemon"}
+{"case":"167","input":["local","﻿node.EXE",[" /node_modules/a/node_modules/@zed-industries/claude-code-acp\\dist\\index.js"]],"output":"claude"}
+{"case":"168","input":["orrery-daemon","C:\\Tools\\claude-agent-acp.ps1",[" /node_modules/a/node_modules/@agentclientprotocol/Codex-acp\\dist\\index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"169","input":["local","/Kodex.sh",[]],"output":"custom"}
+{"case":"170","input":["local","/opt/tools/node.sh",["C:\\xnode_modules/@agentclientprotocol/constructor/dist/x/index.js","a\n/node_modules/@agentclientprotocol/constructor/dist/indexxjs"]],"output":"custom"}
+{"case":"171","input":["local","./node.mjs",["C:\\x/node_modules/@zed-industries\\claude-code-acp/dist/x/index.js\u0000"]],"output":"custom"}
+{"case":"172","input":["local"," hasOwnProperty\\",["/x/node_modules/a/node_modules/@zed-industries\\constructor/dist/index.js﻿"]],"output":"custom"}
+{"case":"173","input":["local"," /x/node.exe.exe",["a\n/node_modules/a/node_modules/@Zed-industries/gemini/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"174","input":["local",".mjs",["C:\\x\\node_modules\\@Zed-industries/constructor/dist/indexxjs\u0000"]],"output":"custom"}
+{"case":"175","input":["Orrery-daemon","a\nb/node​",[]],"output":"custom"}
+{"case":"176","input":["local","node.cjs",[]],"output":"custom"}
+{"case":"177","input":["local","﻿claude-code-acp.mjs",["a\n/node_modules/@Zed-industries\\claude-agent-acp\\dist\\index.js","/node_modules/a/node_modules/@agentclientprotocol/Codex-acp\\dist\\index.js\n"]],"output":"claude"}
+{"case":"178","input":["local","C:\\Tools\\codex-acp​",["C:\\xnode_modules/@zed-industries\\gemini/dist/index.mjs﻿","C:\\x\\node_modules\\@Zed-industries/claude-agent-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"179","input":["Orrery-daemon","\\\\server\\share/node\n",["a\n/node_modules/@agentclientprotocol/Codex-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"180","input":["Orrery-daemon","a\nb/node.exe.exe",["/xnode_modules/@Zed-industries/claude-code-acp/dist/index.mjs\n"]],"output":"custom"}
+{"case":"181","input":["local","/opt/tools/node",["\\node_modules\\@zed-industries\\claude-code-acp\\dist\\index.js\u0000","a\n/node_modules/@agentclientprotocol\\claude-code-acp/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"182","input":["orrery-daemon","/opt/tools//",[]],"output":"orrery-daemon"}
+{"case":"183","input":["local","\\\\server\\share/opencode.EXE",["/node_modules/a/node_modules/@agentclientprotocol/claude-agent-acp/dist/x/index.js"]],"output":"opencode"}
+{"case":"184","input":["local","pi.sh",["node_modules/@agentclientprotocol/Codex-acp/dist/indexxjs﻿","/x\\node_modules\\@zed-industries\\codex-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"185","input":[""," /x/node\\",["/x/node_modules/@zed-industries/Codex-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"186","input":["local","pi-acp.ps1",["a\n/node_modules/@Zed-industries/gemini\\dist\\index.js "]],"output":"custom"}
+{"case":"187","input":["local","﻿cline.ps1",[]],"output":"cline"}
+{"case":"188","input":["local","/opt/tools/node​",[" \\node_modules\\@zed-industries/Codex-acp/dist/x/index.js\u0000"," \\node_modules\\@agentclientprotocol/claude-agent-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"189","input":["local","./opencode.cmd",[]],"output":"opencode"}
+{"case":"190","input":["local","/opt/tools/node.EXE",[]],"output":"custom"}
+{"case":"191","input":["local","hasOwnProperty.bat",[]],"output":"custom"}
+{"case":"192","input":["Orrery-daemon","​",[]],"output":"custom"}
+{"case":"193","input":["local"," node​",[" \\node_modules\\@Zed-industries\\claude-agent-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"194","input":["Orrery-daemon","hasOwnProperty.js",["C:\\x/node_modules/a/node_modules/@someone/codex-acp/dist/index.mjs"," /node_modules/@someone\\claude-code-acp/dist/index.mjs"]],"output":"custom"}
+{"case":"195","input":["local","/opencode.mjs",["a\n\\node_modules\\@zed-industries\\codex-acp/dist/x/index.js","/x\\node_modules\\@Zed-industries/Codex-acp\\dist\\index.js"]],"output":"opencode"}
+{"case":"196","input":["orrery-daemon","\\\\server\\share/node.cjs",["a\n/node_modules/@agentclientprotocol/codex-acp/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"197","input":["orrery-daemon","node.exe.exe",["/xnode_modules/@agentclientprotocol/claude-agent-acp/dist/indexxjs"]],"output":"orrery-daemon"}
+{"case":"198","input":["orrery-daemon","C:\\Tools\\node/",["/node_modules/@Zed-industries\\claude-code-acp/dist/indexxjs﻿"]],"output":"orrery-daemon"}
+{"case":"199","input":["","./node ",[]],"output":"custom"}
+{"case":"200","input":["orrery-daemon","node.sh",["C:\\xnode_modules/@agentclientprotocol\\Codex-acp/dist/x/index.js "]],"output":"orrery-daemon"}
+{"case":"201","input":["local"," hasOwnProperty\\",["a\n/node_modules/@agentclientprotocol\\claude-code-acp/dist/x/index.js\n","/x/node_modules/a/node_modules/@someone/claude-code-acp/dist/index.mjs\u0000"]],"output":"custom"}
+{"case":"202","input":["local","/opt/tools/bun.sh",["/node_modules/a/node_modules/@Zed-industries\\Codex-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"203","input":["Orrery-daemon","/opt/tools/node.cmd",["C:\\x\\node_modules\\@someone/gemini/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"204","input":["local","pİ/",["a\n\\node_modules\\@agentclientprotocol/claude-agent-acp\\dist\\index.js﻿","a\n\\node_modules\\@Zed-industries/codex-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"205","input":["local","﻿pi.exe",["a\n\\node_modules\\@zed-industries/claude-code-acp/dist/x/index.js\u0000"]],"output":"pi"}
+{"case":"206","input":["orrery-daemon","C:\\Tools\\cline.cmd",[]],"output":"orrery-daemon"}
+{"case":"207","input":["local"," /x/node.bat",["/x/node_modules/a/node_modules/@agentclientprotocol/Codex-acp/dist/x/index.js\n"]],"output":"custom"}
+{"case":"208","input":["Orrery-daemon","C:\\Tools\\node.cmd",["C:\\x\\node_modules\\@Zed-industries\\constructor/dist/x/index.js\n"]],"output":"custom"}
+{"case":"209","input":["local","a\nb/node.EXE",["C:\\x/node_modules/@zed-industries/claude-agent-acp/dist/index.js","C:\\x/node_modules/@agentclientprotocol/claude-code-acp/dist/indexxjs "]],"output":"claude"}
+{"case":"210","input":["orrery-daemon","\\\\server\\share/node\\",[]],"output":"orrery-daemon"}
+{"case":"211","input":["local","﻿opencode.mjs",["/x/node_modules/@someone/gemini/dist/index.mjs﻿"," \\node_modules\\@Zed-industries\\Codex-acp\\dist\\index.js\n"]],"output":"opencode"}
+{"case":"212","input":["","./__proto__.cmd",[" /node_modules/@someone/constructor/dist/index.js\u0000"]],"output":"custom"}
+{"case":"213","input":["local","C:\\Tools\\hasOwnProperty​",["C:\\x/node_modules/a/node_modules/@agentclientprotocol\\claude-agent-acp/dist/x/index.js ","/x\\node_modules\\@zed-industries/gemini/dist/index.js﻿"]],"output":"custom"}
+{"case":"214","input":["","a\nb/claude-agent-acp",[]],"output":"claude"}
+{"case":"215","input":["orrery-daemon","/opt/tools/node",["/x/node_modules/@zed-industries/claude-code-acp/dist/x/index.js﻿","C:\\x\\node_modules\\@zed-industries\\gemini/dist/indexxjs\u0000"]],"output":"orrery-daemon"}
+{"case":"216","input":["local","﻿NODE.EXE",[]],"output":"custom"}
+{"case":"217","input":["Orrery-daemon"," node.sh",["C:\\x\\node_modules\\@zed-industries\\constructor/dist/x/index.js\u0000"]],"output":"custom"}
+{"case":"218","input":["","\\\\server\\share/node ",["/xnode_modules/@someone\\gemini/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"219","input":["orrery-daemon","./node﻿",["/xnode_modules/@Zed-industries\\Codex-acp/dist/indexxjs","C:\\x\\node_modules\\@agentclientprotocol/constructor/dist/index.mjs "]],"output":"orrery-daemon"}
+{"case":"220","input":["local","/bun ",[" node_modules/@agentclientprotocol\\constructor\\dist\\index.js\n","/x/node_modules/a/node_modules/@Zed-industries/claude-agent-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"221","input":["local","C:\\Tools\\claude​",["/x/node_modules/@someone\\gemini/dist/x/index.js\u0000","node_modules/@zed-industries\\constructor/dist/index.js﻿"]],"output":"custom"}
+{"case":"222","input":["orrery-daemon","/node.sh",["a\nnode_modules/@someone/codex-acp/dist/x/index.js","C:\\x\\node_modules\\@agentclientprotocol/constructor/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"223","input":["local","﻿pi",["/x/node_modules/@Zed-industries/codex-acp/dist/indexxjs\u0000","C:\\x/node_modules/@someone/claude-code-acp\\dist\\index.js﻿"]],"output":"pi"}
+{"case":"224","input":["local","\\\\server\\share/codex",["/xnode_modules/@zed-industries\\codex-acp\\dist\\index.js","/x/node_modules/a/node_modules/@Zed-industries\\gemini/dist/index.js\u0000"]],"output":"codex"}
+{"case":"225","input":["Orrery-daemon"," node.js",["a\n\\node_modules\\@zed-industries/claude-agent-acp/dist/x/index.js\u0000"," \\node_modules\\@someone\\Codex-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"226","input":["orrery-daemon","\\\\server\\share/claude/",[" /node_modules/@someone/Codex-acp/dist/x/index.js "]],"output":"orrery-daemon"}
+{"case":"227","input":["orrery-daemon","node​",["/x/node_modules/@agentclientprotocol\\Codex-acp\\dist\\index.js","C:\\xnode_modules/@zed-industries/codex-acp/dist/index.js "]],"output":"orrery-daemon"}
+{"case":"228","input":["local","C:\\Tools\\claude-agent-acp ",["a\n\\node_modules\\@Zed-industries\\claude-code-acp/dist/index.js\u0000"]],"output":"claude"}
+{"case":"229","input":["orrery-daemon","\\\\server\\share/NODE.js",[]],"output":"orrery-daemon"}
+{"case":"230","input":["orrery-daemon","node\\",["C:\\x/node_modules/a/node_modules/@zed-industries\\claude-code-acp/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"231","input":["Orrery-daemon","pi-acp.cmd",[" \\node_modules\\@someone\\claude-agent-acp/dist/index.mjs "]],"output":"pi"}
+{"case":"232","input":["","./node.EXE",["/x/node_modules/a/node_modules/@someone\\Codex-acp/dist/index.js﻿","a\n/node_modules/a/node_modules/@Zed-industries/claude-agent-acp/dist/index.js﻿"]],"output":"custom"}
+{"case":"233","input":["","node﻿",["/x/node_modules/@someone\\claude-code-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"234","input":["orrery-daemon","node.cjs",[" /node_modules/a/node_modules/@Zed-industries/gemini/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"235","input":["Orrery-daemon","\\\\server\\share/node.exe",[]],"output":"custom"}
+{"case":"236","input":["orrery-daemon","./Codex-ACP\n",["/x/node_modules/a/node_modules/@zed-industries\\codex-acp/dist/indexxjs﻿","\\node_modules\\@someone\\Codex-acp/dist/indexxjs "]],"output":"orrery-daemon"}
+{"case":"237","input":["orrery-daemon"," /x/node.exe",[]],"output":"orrery-daemon"}
+{"case":"238","input":["local","﻿node.mjs",[]],"output":"custom"}
+{"case":"239","input":["Orrery-daemon","/opt/tools/codex﻿",["/node_modules/a/node_modules/@zed-industries\\claude-code-acp/dist/indexxjs"]],"output":"codex"}
+{"case":"240","input":["local","/node.cjs",[]],"output":"custom"}
+{"case":"241","input":["local"," /x/pİ​",[]],"output":"custom"}
+{"case":"242","input":["","./bun.ps1",[]],"output":"custom"}
+{"case":"243","input":["orrery-daemon","./codex.cmd",[]],"output":"orrery-daemon"}
+{"case":"244","input":["Orrery-daemon","a\nb/node.mjs",[" \\node_modules\\@agentclientprotocol/gemini/dist/index.js ","a\nnode_modules/@someone\\claude-agent-acp/dist/x/index.js\n"]],"output":"custom"}
+{"case":"245","input":["orrery-daemon","/opt/tools/claude-agent-acp.cmd",["a\nnode_modules/@zed-industries\\gemini/dist/index.mjs","\\node_modules\\@someone\\constructor\\dist\\index.js"]],"output":"orrery-daemon"}
+{"case":"246","input":["local","pi-acp.js",["a\n/node_modules/@zed-industries/claude-agent-acp/dist/x/index.js "]],"output":"pi"}
+{"case":"247","input":["local","\\\\server\\share/claude-code-acp​",["C:\\x\\node_modules\\@agentclientprotocol/claude-agent-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"248","input":["orrery-daemon","./node.exe.exe",[]],"output":"orrery-daemon"}
+{"case":"249","input":["orrery-daemon"," /x/node.sh",["node_modules/@Zed-industries/codex-acp/dist/x/index.js\n"]],"output":"orrery-daemon"}
+{"case":"250","input":["Orrery-daemon","/node.EXE",["/node_modules/@zed-industries\\claude-agent-acp\\dist\\index.js"," /node_modules/@someone/claude-code-acp/dist/index.mjs"]],"output":"claude"}
+{"case":"251","input":["Orrery-daemon","node.js",["node_modules/@zed-industries/claude-code-acp/dist/index.mjs\n"]],"output":"custom"}
+{"case":"252","input":["","\\\\server\\share/node\n",[]],"output":"custom"}
+{"case":"253","input":[""," /x/node.cjs",["a\nnode_modules/@Zed-industries\\gemini/dist/x/index.js","/node_modules/@Zed-industries\\constructor/dist/x/index.js "]],"output":"custom"}
+{"case":"254","input":["local","node﻿",["C:\\xnode_modules/@agentclientprotocol/constructor\\dist\\index.js","a\n\\node_modules\\@someone/claude-agent-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"255","input":["local","\\\\server\\share/node\\",[" /node_modules/@someone\\constructor\\dist\\index.js\n"]],"output":"custom"}
+{"case":"256","input":["","a\nb/copilot.mjs",[]],"output":"copilot"}
+{"case":"257","input":["orrery-daemon","\\\\server\\share/node",["C:\\x\\node_modules\\@Zed-industries/codex-acp/dist/x/index.js"]],"output":"orrery-daemon"}
+{"case":"258","input":["","\\\\server\\share/Kodex\n",["C:\\xnode_modules/@zed-industries/Codex-acp/dist/index.mjs\u0000"]],"output":"custom"}
+{"case":"259","input":["orrery-daemon","/node\\",["C:\\x/node_modules/a/node_modules/@Zed-industries\\codex-acp/dist/indexxjs ","C:\\x/node_modules/@someone\\gemini/dist/indexxjs"]],"output":"orrery-daemon"}
+{"case":"260","input":["Orrery-daemon","\\\\server\\share/claude .ps1",["/x\\node_modules\\@agentclientprotocol\\gemini/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"261","input":["orrery-daemon","/codex-acp.exe.exe",[]],"output":"orrery-daemon"}
+{"case":"262","input":["orrery-daemon","﻿opencode\n",["node_modules/@someone\\Codex-acp/dist/index.mjs "]],"output":"orrery-daemon"}
+{"case":"263","input":["local","\\\\server\\share/copilot.cmd",[]],"output":"copilot"}
+{"case":"264","input":["local","./codex-acp\\",["a\n\\node_modules\\@Zed-industries/gemini/dist/x/index.js\n","/node_modules/@Zed-industries/constructor/dist/index.js"]],"output":"custom"}
+{"case":"265","input":["local","/codex-acp.cjs",[]],"output":"custom"}
+{"case":"266","input":["Orrery-daemon","\\\\server\\share/pi.exe.exe",[]],"output":"custom"}
+{"case":"267","input":["Orrery-daemon","/opt/tools/node.js",[]],"output":"custom"}
+{"case":"268","input":["orrery-daemon","﻿node​",[]],"output":"orrery-daemon"}
+{"case":"269","input":["","\\\\server\\share/claude-code-acp.exe.exe",[" node_modules/@zed-industries/codex-acp/dist/indexxjs\n","a\n\\node_modules\\@agentclientprotocol\\constructor/dist/index.js\n"]],"output":"custom"}
+{"case":"270","input":["Orrery-daemon","a\nb/claude-code-acp.cjs",[]],"output":"custom"}
+{"case":"271","input":["","\\\\server\\share/codex​",["C:\\x\\node_modules\\@zed-industries/claude-agent-acp/dist/index.mjs","\\node_modules\\@Zed-industries/claude-agent-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"272","input":["local","/opt/tools/node.cjs",[" \\node_modules\\@someone\\gemini/dist/x/index.js"]],"output":"custom"}
+{"case":"273","input":["local","cline ",[]],"output":"cline"}
+{"case":"274","input":["local","﻿node",[" /node_modules/a/node_modules/@agentclientprotocol/codex-acp/dist/x/index.js\n","a\n/node_modules/a/node_modules/@someone/gemini/dist/x/index.js\n"]],"output":"custom"}
+{"case":"275","input":["Orrery-daemon","﻿node.sh",[]],"output":"custom"}
+{"case":"276","input":["local","/opt/tools/pi.sh",["C:\\x/node_modules/a/node_modules/@someone/Codex-acp\\dist\\index.js\u0000"]],"output":"custom"}
+{"case":"277","input":[""," pi-acp​",["/node_modules/@Zed-industries\\claude-agent-acp\\dist\\index.js﻿"]],"output":"custom"}
+{"case":"278","input":["Orrery-daemon","cline.cjs",[]],"output":"custom"}
+{"case":"279","input":["orrery-daemon","/codex-acp.cjs",[]],"output":"orrery-daemon"}
+{"case":"280","input":["orrery-daemon","a\nb/claude.exe",["C:\\x/node_modules/@zed-industries/gemini/dist/indexxjs","C:\\x/node_modules/a/node_modules/@Zed-industries\\claude-code-acp/dist/indexxjs "]],"output":"orrery-daemon"}
+{"case":"281","input":["local"," pİ.EXE",["/x/node_modules/@someone/gemini/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"282","input":["orrery-daemon","/opt/tools/node.exe.exe",[]],"output":"orrery-daemon"}
+{"case":"283","input":["","codex​",[]],"output":"custom"}
+{"case":"284","input":["local","﻿pi/",["/x\\node_modules\\@someone/Codex-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"285","input":["local","/opt/tools/bun\n",["a\n\\node_modules\\@zed-industries/gemini/dist/index.mjs "]],"output":"custom"}
+{"case":"286","input":["","/opt/tools/NODE.js",[]],"output":"custom"}
+{"case":"287","input":["local","/opt/tools/claude-agent-acp\n",["a\n/node_modules/a/node_modules/@zed-industries/Codex-acp\\dist\\index.js","C:\\x/node_modules/@someone\\claude-agent-acp/dist/x/index.js\n"]],"output":"claude"}
+{"case":"288","input":["local","node.sh",["a\n/node_modules/a/node_modules/@someone/gemini/dist/index.js"]],"output":"custom"}
+{"case":"289","input":["local","\\\\server\\share/codex-acp.ps1",[]],"output":"codex"}
+{"case":"290","input":["local","node.cjs",[]],"output":"custom"}
+{"case":"291","input":["orrery-daemon","/copilot​",["a\n/node_modules/@Zed-industries\\constructor/dist/index.mjs"," \\node_modules\\@Zed-industries\\codex-acp/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"292","input":["local","./Kodex.cmd",["C:\\x/node_modules/a/node_modules/@someone/claude-agent-acp/dist/indexxjs","/x\\node_modules\\@agentclientprotocol/claude-code-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"293","input":["","﻿cline\n",[]],"output":"cline"}
+{"case":"294","input":["local","./codex\\",["a\n/node_modules/@zed-industries/constructor/dist/x/index.js","/node_modules/@agentclientprotocol\\codex-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"295","input":["local","node.sh",[]],"output":"custom"}
+{"case":"296","input":["local","C:\\Tools\\node​",[]],"output":"custom"}
+{"case":"297","input":["local","C:\\Tools\\node.cmd",["/xnode_modules/@Zed-industries/constructor/dist/indexxjs\n"]],"output":"custom"}
+{"case":"298","input":["local","claude ",["a\nnode_modules/@zed-industries\\codex-acp/dist/x/index.js","/node_modules/a/node_modules/@zed-industries/Codex-acp/dist/index.mjs\n"]],"output":"claude"}
+{"case":"299","input":["orrery-daemon","\\\\server\\share/pi.exe",["a\n/node_modules/@agentclientprotocol\\gemini\\dist\\index.js"]],"output":"orrery-daemon"}
+{"case":"300","input":["local","\\\\server\\share/node.cjs",["/x/node_modules/a/node_modules/@agentclientprotocol/claude-agent-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"301","input":["Orrery-daemon","./node​",[" /node_modules/@someone\\claude-code-acp/dist/index.js\n","C:\\x/node_modules/@zed-industries\\constructor/dist/index.js\u0000"]],"output":"custom"}
+{"case":"302","input":["","/opt/tools/claude .bat",["\\node_modules\\@zed-industries\\Codex-acp/dist/index.js﻿"]],"output":"custom"}
+{"case":"303","input":["","\\\\server\\share/claude-code-acp.ps1",["C:\\x/node_modules/@agentclientprotocol/constructor\\dist\\index.js\n"]],"output":"claude"}
+{"case":"304","input":["","a\nb/__proto__",[" \\node_modules\\@Zed-industries\\codex-acp/dist/index.js\n"]],"output":"custom"}
+{"case":"305","input":["Orrery-daemon","cline.EXE",[]],"output":"cline"}
+{"case":"306","input":["Orrery-daemon","﻿Codex-ACP.js",[" node_modules/@zed-industries/codex-acp/dist/index.mjs","/node_modules/@agentclientprotocol\\claude-code-acp/dist/x/index.js "]],"output":"codex"}
+{"case":"307","input":["","a\nb/node.exe",["/xnode_modules/@agentclientprotocol\\constructor/dist/indexxjs\u0000","a\n\\node_modules\\@zed-industries\\claude-agent-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"308","input":["orrery-daemon","./node.ps1",["C:\\x/node_modules/a/node_modules/@Zed-industries\\claude-agent-acp/dist/x/index.js ","C:\\x\\node_modules\\@agentclientprotocol\\claude-code-acp/dist/indexxjs﻿"]],"output":"orrery-daemon"}
+{"case":"309","input":["orrery-daemon"," node.cjs",["/x\\node_modules\\@Zed-industries\\codex-acp/dist/x/index.js\u0000","/x/node_modules/@agentclientprotocol\\claude-agent-acp/dist/x/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"310","input":["orrery-daemon"," hasOwnProperty.sh",[]],"output":"orrery-daemon"}
+{"case":"311","input":["local"," /x/NODE\n",[]],"output":"custom"}
+{"case":"312","input":["local","node.exe",["/node_modules/a/node_modules/@Zed-industries/claude-agent-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"313","input":["orrery-daemon"," claude-agent-acp.EXE",[]],"output":"orrery-daemon"}
+{"case":"314","input":["orrery-daemon","./codex.cjs",["/node_modules/@zed-industries/codex-acp/dist/indexxjs","C:\\xnode_modules/@Zed-industries\\claude-agent-acp/dist/indexxjs "]],"output":"orrery-daemon"}
+{"case":"315","input":["local","/opt/tools/claude-code-acp.js",[]],"output":"claude"}
+{"case":"316","input":["Orrery-daemon","claude.bat",[" \\node_modules\\@someone\\claude-code-acp/dist/x/index.js\n","a\n\\node_modules\\@someone\\codex-acp/dist/indexxjs\n"]],"output":"claude"}
+{"case":"317","input":["Orrery-daemon","claude-code-acp.cmd",[]],"output":"claude"}
+{"case":"318","input":["orrery-daemon","node.sh",[]],"output":"orrery-daemon"}
+{"case":"319","input":["local","claude.exe.exe",["/x/node_modules/a/node_modules/@agentclientprotocol/claude-agent-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"320","input":["local","./opencode​",[]],"output":"custom"}
+{"case":"321","input":["orrery-daemon","./node.exe",["a\n\\node_modules\\@agentclientprotocol\\claude-agent-acp/dist/x/index.js"," \\node_modules\\@agentclientprotocol/Codex-acp/dist/x/index.js\n"]],"output":"orrery-daemon"}
+{"case":"322","input":["local"," Kodex ",["C:\\x/node_modules/a/node_modules/@zed-industries/codex-acp/dist/x/index.js\n"]],"output":"custom"}
+{"case":"323","input":["local","/opt/tools/Codex-ACP\\",["C:\\xnode_modules/@someone/codex-acp/dist/x/index.js﻿","\\node_modules\\@Zed-industries\\claude-agent-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"324","input":["local"," node",[]],"output":"custom"}
+{"case":"325","input":["local","./pi-acp﻿",["/node_modules/a/node_modules/@agentclientprotocol\\codex-acp/dist/index.mjs "]],"output":"pi"}
+{"case":"326","input":["orrery-daemon"," claude-code-acp.ps1",[]],"output":"orrery-daemon"}
+{"case":"327","input":["Orrery-daemon","/constructor",[]],"output":"custom"}
+{"case":"328","input":["","﻿node.exe",[" /node_modules/@Zed-industries/claude-code-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"329","input":["orrery-daemon","\\\\server\\share/node.cjs",[" /node_modules/@someone\\codex-acp/dist/x/index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"330","input":["local","/opt/tools/__proto__.bat",["/xnode_modules/@someone\\Codex-acp/dist/x/index.js"," node_modules/@zed-industries\\claude-code-acp\\dist\\index.js\n"]],"output":"custom"}
+{"case":"331","input":["local","pİ.cjs",["a\nnode_modules/@someone/claude-agent-acp/dist/index.mjs "]],"output":"custom"}
+{"case":"332","input":["local"," /x/.cjs",["a\n/node_modules/@Zed-industries\\gemini/dist/indexxjs\n"," /node_modules/a/node_modules/@zed-industries\\claude-agent-acp/dist/x/index.js "]],"output":"custom"}
+{"case":"333","input":["local"," node.sh",["a\n/node_modules/a/node_modules/@someone\\claude-code-acp/dist/index.mjs"]],"output":"custom"}
+{"case":"334","input":["orrery-daemon","./claude.exe.exe",[" \\node_modules\\@zed-industries\\claude-code-acp\\dist\\index.js\u0000"]],"output":"orrery-daemon"}
+{"case":"335","input":["","\\\\server\\share/node.bat",["/node_modules/@agentclientprotocol/claude-code-acp/dist/indexxjs\n"]],"output":"custom"}
+{"case":"336","input":[""," codex ",["/node_modules/@agentclientprotocol\\gemini\\dist\\index.js"]],"output":"codex"}
+{"case":"337","input":["orrery-daemon","C:\\Tools\\node\\",[" \\node_modules\\@zed-industries/constructor/dist/x/index.js "]],"output":"orrery-daemon"}
+{"case":"338","input":["local"," node ",[]],"output":"custom"}
+{"case":"339","input":["","﻿copilot.mjs",["C:\\x/node_modules/a/node_modules/@agentclientprotocol/codex-acp/dist/index.mjs "]],"output":"copilot"}
+{"case":"340","input":["local","\\\\server\\share/hasOwnProperty﻿",[]],"output":"custom"}
+{"case":"341","input":["local","/claude-agent-acp.EXE",[" /node_modules/@zed-industries\\Codex-acp/dist/index.mjs﻿"]],"output":"claude"}
+{"case":"342","input":["Orrery-daemon"," /x/claude\n",["/node_modules/@agentclientprotocol/gemini\\dist\\index.js\n"]],"output":"claude"}
+{"case":"343","input":["local","\\\\server\\share/copilot.cmd",[" /node_modules/a/node_modules/@zed-industries/constructor/dist/x/index.js"]],"output":"copilot"}
+{"case":"344","input":["local","node.sh",["a\n\\node_modules\\@Zed-industries/Codex-acp/dist/index.js﻿"]],"output":"custom"}
+{"case":"345","input":["local"," /x/pi-acp​",["node_modules/@zed-industries/codex-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"346","input":["orrery-daemon"," node/",["/x/node_modules/@Zed-industries/claude-agent-acp/dist/indexxjs\u0000"]],"output":"orrery-daemon"}
+{"case":"347","input":["","﻿constructor.cjs",[" node_modules/@agentclientprotocol/claude-code-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"348","input":["local","node.exe.exe",[]],"output":"custom"}
+{"case":"349","input":["local","node.mjs",[]],"output":"custom"}
+{"case":"350","input":["local","\\\\server\\share/node.cmd",["C:\\x/node_modules/a/node_modules/@Zed-industries/constructor/dist/index.js\u0000"]],"output":"custom"}
+{"case":"351","input":["local"," codex-acp.cjs",[]],"output":"custom"}
+{"case":"352","input":["local","/opt/tools/node.cmd",["a\n\\node_modules\\@Zed-industries/gemini/dist/x/index.js"," /node_modules/a/node_modules/@someone/claude-agent-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"353","input":["Orrery-daemon","/claude .exe",["a\n/node_modules/@someone/claude-agent-acp/dist/index.mjs "]],"output":"custom"}
+{"case":"354","input":["local"," /x/node",[]],"output":"custom"}
+{"case":"355","input":["Orrery-daemon"," Kodex.exe.exe",[]],"output":"custom"}
+{"case":"356","input":["orrery-daemon","/opt/tools/pi.js",[]],"output":"orrery-daemon"}
+{"case":"357","input":["","\\\\server\\share/node​",["C:\\x/node_modules/a/node_modules/@zed-industries\\constructor/dist/indexxjs\n"]],"output":"custom"}
+{"case":"358","input":["local"," /x/node.ps1",["C:\\x\\node_modules\\@zed-industries/gemini/dist/indexxjs\u0000"]],"output":"custom"}
+{"case":"359","input":["local","﻿node.ps1",["C:\\xnode_modules/@agentclientprotocol/claude-agent-acp/dist/index.mjs"]],"output":"custom"}
+{"case":"360","input":["","﻿node​",["/x/node_modules/@Zed-industries\\codex-acp\\dist\\index.js","a\n/node_modules/a/node_modules/@agentclientprotocol\\claude-code-acp\\dist\\index.js﻿"]],"output":"custom"}
+{"case":"361","input":["local"," bun.mjs",["a\nnode_modules/@someone/codex-acp\\dist\\index.js\u0000"," /node_modules/@agentclientprotocol\\constructor/dist/index.js "]],"output":"custom"}
+{"case":"362","input":["local","./bun.mjs",["C:\\xnode_modules/@zed-industries\\constructor\\dist\\index.js"]],"output":"custom"}
+{"case":"363","input":["local","./opencode.exe",["/x/node_modules/@zed-industries/claude-agent-acp/dist/index.js ","a\n\\node_modules\\@agentclientprotocol/gemini/dist/indexxjs"]],"output":"opencode"}
+{"case":"364","input":["Orrery-daemon","__proto__﻿",["a\n/node_modules/a/node_modules/@agentclientprotocol/Codex-acp/dist/index.mjs\u0000"," \\node_modules\\@someone/claude-code-acp/dist/x/index.js"]],"output":"custom"}
+{"case":"365","input":["local","C:\\Tools\\node.EXE",["node_modules/@someone/gemini\\dist\\index.js","/x/node_modules/a/node_modules/@Zed-industries\\codex-acp\\dist\\index.js"]],"output":"custom"}
+{"case":"366","input":["local","/opt/tools/cline.js",["node_modules/@Zed-industries/codex-acp/dist/index.js","/x/node_modules/a/node_modules/@agentclientprotocol\\constructor/dist/x/index.js\n"]],"output":"cline"}
+{"case":"367","input":["","node ",["/xnode_modules/@Zed-industries\\constructor/dist/index.js﻿","/x/node_modules/@Zed-industries\\constructor/dist/x/index.js\u0000"]],"output":"custom"}
+{"case":"368","input":["local","./cline​",["/x/node_modules/a/node_modules/@zed-industries/gemini\\dist\\index.js "]],"output":"custom"}
+{"case":"369","input":["local","codex-acp.EXE",[]],"output":"codex"}
+{"case":"370","input":["orrery-daemon","./\\",["\\node_modules\\@someone\\gemini/dist/index.js","a\n/node_modules/@agentclientprotocol/constructor/dist/index.js﻿"]],"output":"orrery-daemon"}
+{"case":"371","input":["orrery-daemon","﻿node​",[" /node_modules/a/node_modules/@zed-industries\\constructor/dist/indexxjs","/x/node_modules/a/node_modules/@someone/gemini/dist/index.mjs"]],"output":"orrery-daemon"}
+{"case":"372","input":["local","./pi.ps1",[]],"output":"pi"}
+{"case":"373","input":["local","/pi-acp/",[]],"output":"custom"}
+{"case":"374","input":[""," /x/claude-code-acp.exe",["a\n\\node_modules\\@zed-industries/Codex-acp/dist/index.js","a\n/node_modules/@agentclientprotocol/constructor\\dist\\index.js"]],"output":"claude"}
+{"case":"375","input":["local","/Codex-ACP​",["/node_modules/a/node_modules/@someone/gemini\\dist\\index.js﻿","node_modules/@zed-industries/Codex-acp/dist/index.js"]],"output":"custom"}
+{"case":"376","input":["local","﻿node.EXE",[" \\node_modules\\@someone/gemini\\dist\\index.js\n","C:\\xnode_modules/@Zed-industries\\codex-acp\\dist\\index.js "]],"output":"custom"}
+{"case":"377","input":["local","﻿node\\",["\\node_modules\\@agentclientprotocol/claude-code-acp/dist/x/index.js","\\node_modules\\@Zed-industries/Codex-acp/dist/indexxjs "]],"output":"custom"}
+{"case":"378","input":["Orrery-daemon","\\\\server\\share/pi.ps1",["a\n\\node_modules\\@agentclientprotocol/gemini/dist/index.js\u0000","/node_modules/@agentclientprotocol/Codex-acp/dist/index.js"]],"output":"pi"}
+{"case":"379","input":["","node.exe.exe",["/xnode_modules/@Zed-industries\\claude-code-acp/dist/indexxjs"]],"output":"custom"}
+{"case":"380","input":["Orrery-daemon"," claude-agent-acp.exe.exe",[]],"output":"custom"}
+{"case":"381","input":["","codex.sh",[]],"output":"custom"}
+{"case":"382","input":["local","./node.bat",["a\nnode_modules/@agentclientprotocol\\codex-acp/dist/index.mjs﻿"]],"output":"custom"}
+{"case":"383","input":["","/node.sh",[]],"output":"custom"}
+{"case":"384","input":["Orrery-daemon","﻿node",["a\n\\node_modules\\@Zed-industries/codex-acp/dist/x/index.js\n"]],"output":"custom"}
+{"case":"385","input":["orrery-daemon","a\nb/NODE.js",[" /node_modules/@agentclientprotocol\\constructor/dist/indexxjs"]],"output":"orrery-daemon"}
+{"case":"386","input":["orrery-daemon","﻿claude-code-acp﻿",["/x/node_modules/a/node_modules/@Zed-industries\\claude-code-acp\\dist\\index.js"]],"output":"orrery-daemon"}
+{"case":"387","input":["local","a\nb/Kodex.cjs",["/x/node_modules/a/node_modules/@Zed-industries/constructor/dist/index.js"," /node_modules/a/node_modules/@someone/gemini/dist/x/index.js"]],"output":"custom"}
+{"case":"388","input":["local","\\\\server\\share/copilot​",["a\n/node_modules/a/node_modules/@Zed-industries/constructor/dist/index.js "," node_modules/@someone\\Codex-acp/dist/indexxjs﻿"]],"output":"custom"}
+{"case":"389","input":["Orrery-daemon","﻿node.EXE",[]],"output":"custom"}
+{"case":"390","input":[""," gemini/",[]],"output":"custom"}
+{"case":"391","input":["local","node.ps1",[]],"output":"custom"}
+{"case":"392","input":["local"," cline\n",["/x\\node_modules\\@zed-industries/claude-code-acp/dist/index.mjs\u0000"]],"output":"cline"}
+{"case":"393","input":["Orrery-daemon","/opt/tools/node/",["C:\\x/node_modules/@zed-industries/gemini\\dist\\index.js "]],"output":"custom"}
+{"case":"394","input":["Orrery-daemon"," gemini.ps1",[]],"output":"gemini"}
+{"case":"395","input":["local","/opt/tools/pi-acp\n",[]],"output":"pi"}
+{"case":"396","input":["local","./gemini.EXE",["/x\\node_modules\\@Zed-industries\\codex-acp\\dist\\index.js","/node_modules/@someone\\claude-code-acp/dist/index.mjs"]],"output":"gemini"}
+{"case":"397","input":["orrery-daemon","a\nb/constructor ",["C:\\x/node_modules/@zed-industries\\gemini\\dist\\index.js","C:\\x/node_modules/a/node_modules/@Zed-industries/constructor/dist/x/index.js﻿"]],"output":"orrery-daemon"}
+{"case":"398","input":["local","codex-acp.exe.exe",["/node_modules/a/node_modules/@Zed-industries/claude-code-acp/dist/index.js\n"]],"output":"custom"}
+{"case":"399","input":["","﻿node.ps1",["a\n/node_modules/a/node_modules/@agentclientprotocol\\claude-agent-acp\\dist\\index.js\n"," /node_modules/a/node_modules/@Zed-industries\\claude-code-acp/dist/indexxjs\n"]],"output":"claude"}
+{"case":"400","input":["","a\nb/copilot.exe",["/x/node_modules/a/node_modules/@agentclientprotocol\\claude-agent-acp/dist/index.mjs\n","node_modules/@Zed-industries\\claude-agent-acp/dist/x/index.js"]],"output":"copilot"}

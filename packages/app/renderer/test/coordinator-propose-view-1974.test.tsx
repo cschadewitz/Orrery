@@ -7,7 +7,7 @@
  * Views surface with the panel still docked beside it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
@@ -314,6 +314,20 @@ describe("a proposal through the chrome (#1974)", () => {
     expect(within(first).queryByText(/^spec\./)).toBeNull();
     expect(within(second).getByRole("button", { name: "Approve" }).getAttribute("aria-disabled")).toBe("true");
     expect(second.textContent).toMatch(/no reading of the view this app can show/);
+  });
+
+  it("names the view on its card alone: the notification, the title bar and the rail say only that something waits", async () => {
+    const { binding: _b, ...good } = proposal(NEW);
+    mount([good]);
+    const section = await screen.findByRole("region", { name: "Coordinator actions" });
+    await waitFor(() => expect(section.textContent).toContain(TITLE));
+    await waitFor(() => expect(fake.alerts.at(-1)?.waiting).toBe(1));
+    const [alert] = fake.alerts.at(-1)!.items.filter((item) => item.tier === "action");
+    expect(alert).toMatchObject({ body: "Let the coordinator propose a view" });
+    expect(JSON.stringify(fake.alerts)).not.toContain(JSON.stringify(TITLE).slice(1, -1));
+    expect(document.querySelector(".orrery-titlebar")!.textContent).toMatch(/\b1\s+waiting/);
+    expect(document.querySelector(".orrery-titlebar")!.textContent).not.toContain(TITLE);
+    expect(screen.getByRole("navigation", { name: "Surfaces" }).textContent).not.toContain(TITLE);
   });
 
   it("links the view a proposal named, gated or covered, to Views, with the panel still docked beside it", async () => {

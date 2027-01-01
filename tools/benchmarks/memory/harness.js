@@ -76,6 +76,8 @@ const METHODS = [
 const MEMORY_METHODS = ["memory.add", "memory.list"];
 const GATE = "accept";
 const DEFAULT_MAX_CORRECTIONS = 2;
+/** Where a workspace holds what its workflow's steps produced (`produces` in workflows/). */
+const DELIVERABLES = ".orrery";
 const DEFAULT_REQUEST_TIMEOUT_MS = 30 * 60_000;
 const POLL_MS = 100;
 
@@ -223,9 +225,9 @@ async function makeWorkspace(side, fixture, workspace, home) {
   await git("init", "--quiet", "--initial-branch=main");
   await git("config", "user.name", "Memory benchmark");
   await git("config", "user.email", "memory-benchmark@example.invalid");
-  // Orrery keeps each step's deliverables under .orrery/ in the workspace; they are not the agent's work.
+  // Orrery keeps each step's deliverables there in the workspace; they are not the agent's work.
   await files(side, [
-    { op: "write", path: join(workspace, ".git", "info", "exclude"), text: ".orrery/\n", append: true },
+    { op: "write", path: join(workspace, ".git", "info", "exclude"), text: `${DELIVERABLES}/\n`, append: true },
   ]);
   await git("add", "--all");
   await git("commit", "--quiet", "--message", "Fixture");
@@ -736,7 +738,16 @@ export async function runOne({
       const site = sites.get(request.workspace);
       const call = site.callers[request.as];
       const requestStarted = performance.now();
-      if (index > 0) await arm.betweenRequests(armContext);
+      if (index > 0) {
+        await arm.betweenRequests(armContext);
+        // The reports earlier steps wrote are no part of the repository, and they say what the
+        // person said: left in the workspace they would carry it to the next request in every
+        // arm, the one that carries nothing included.
+        await files(
+          side,
+          [...sites.values()].map((each) => ({ op: "remove", path: join(each.workspace, DELIVERABLES) })),
+        );
+      }
       // What the person tells Orrery's memory as they make the request, before it is made. An arm
       // without Orrery's memory has nowhere to tell it: the request's body says it all the same.
       if (arm.remember && request.remember.length) {

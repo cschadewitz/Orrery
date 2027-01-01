@@ -722,6 +722,60 @@ its own `useViewData`; `compare-model.ts` is the difference, over two specs `rea
 read: nodes by id, added, removed, changed (the props named) or moved, and bindings by id. A
 difference is marked by a word and a stroke style, with no colour of its own.
 
+### The Evals surface (incubating, #2475)
+
+`renderer/src/evals/` is the surface over `evals.*`, listed by `surfacesFor(methods)` as Views is.
+`use-evals.ts` holds the reads. `evals.changed` names an experiment and nothing else, so it is a
+reason to read again: one experiment and its open trials whole, and in the list that one experiment
+alone, folded in by id, so a running experiment moves without the pages being read again. Suites are
+files with no push, so they are read when the surface opens and by **Read again**. Every read and act
+is bound to the connection it was shown under (`src/main/bound-calls.ts`, the mechanism Views' fence
+now shares).
+
+Where one version stands against another is `comparisons[].text`, drawn as it came. The app has no
+arithmetic of its own for it, so the page and the command line cannot disagree. The marks for a
+trial's verdict, a comparison and an experiment's state are `evalVerdict`, `evalComparison` and
+`evalExperimentState` in `semantics.json`; they are not run statuses and are not drawn as chips.
+
+The grid is a `VirtualList` in its `grid` role, so only the rows on screen are drawn. Its
+`activeDescendant` prop names the selected cell where every other list names the selected row, and a
+cell's accessible name is its case, its version and every count in words. With more versions than
+fit, the box around the list scrolls sideways, header and rows together; a column is never narrower
+than `--evals-cell-width`.
+
+The suite editor (#2476, protocol 2.177) keeps the file's own document as its draft, with nothing
+filled in, and the daemon writes only what differs, so comments and order stay. Drafts live in
+`suite-drafts.tsx`, outside React, keyed by workspace and file. `suite-model.ts` has the
+rules: text that is not a value yet is kept as text for the check to speak about, `mergeDraft` puts
+one person's changes on another's by id, and `problemsOf` hands each problem to the field that takes
+it, or to the part around it when none does, so none is lost. Checks are the daemon's
+(`evals.suites.check`), asked when typing rests; the app has no rules of its own for a suite.
+
+A save whose answer is lost is not a refused save. It is written down in its draft before it is sent,
+and only an answer that `settlesAct`, or the file itself, crosses it out: the editor reads the file
+again, at once or when the daemon answers, and says whether it has the changes, is as it was, or has
+somebody else's. Until then nothing more is saved. A draft is kept by workspace, so it outlives a
+daemon's restart: `useUpdateDraft` is told that it is `kept`, and `ConnectionBoundary` does not ask to
+discard it. An app update still waits for it.
+
+A plan names the experiment it would start, and is held while the person looks at it: pressing Start
+again after a lost answer sends the same id, so it cannot start a second one.
+
+### The Memory surface (experimental, #1407)
+
+`renderer/src/memory/` is the surface over `memory.*`, listed by `surfacesFor(methods)` as Views
+is. `memory-model.ts` is what it decides (order, filters, which controls a note has, the words,
+what the form sends), `use-memory.ts` reads `memory.list` when the surface opens, on a new
+subscription and on `memory.changed`, and sends the changes, and `memory-surface.tsx` draws it.
+The list is a two-line `VirtualList` in the `list` scope; its pane is the `memory-list` boundary,
+`--memory-list-width` wide by default. A waiting note is Attention's `ProposalCard` and the
+Digest half is Attention's `MemorySection`, given a period and its own sentence on when it is made.
+
+What was read, a change in flight, its outcome and a half-written note belong to the connection
+scope they began under. When it moves they are hidden in the same render and an answer that lands
+later is dropped. Pausing learning is an edit on the Settings draft (`memory.learningPaused`), so
+it is reviewed and saved in Settings and nowhere else.
+
 ## Writing, and the alerts that come of it
 
 **A control asks whether it may write; it does not find out by failing.** `useWritability()`
@@ -953,7 +1007,10 @@ called out on the screen that needs it so nobody implements a placeholder by acc
    estimate and often absent (#1402). The run board's **Usage** sums it over the run's own
    sessions (#1820): `~$0.42 (agent estimate)`, with how many sessions are not counted and whether
    child runs are left out, "not reported" when none did, and "unavailable" from a daemon older
-   than 2.165 or for a run with too many reports to read. Token counts are not recorded. In the step detail it would belong in the header beside
+   than 2.165 or for a run with too many reports to read. Since 0.12.0 the update also records the
+   session's token totals (#345), which the Claude and Codex routes report and an ACP agent does not,
+   and Usage adds them: `1.2M tokens in, 34K out`, cached input included, with "at least" when a
+   session's own totals leave work out. In the step detail it would belong in the header beside
    duration, and the layout leaves room for exactly one more metric there.
 
 One thing the model *did not* supply and the daemon now derives on read: an open decision has

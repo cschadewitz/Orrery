@@ -1,0 +1,3 @@
+{"case":"1","input":0,"output":"kept"}
+{"case":"2","input":262144,"output":"kept"}
+{"case":"3","input":262145,"output":{"omitted":"too-large"}}

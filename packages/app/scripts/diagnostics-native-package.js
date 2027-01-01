@@ -25,7 +25,9 @@ const MAC_SOURCES = Object.freeze({
   "diagnostics_storage.node": "storage.c",
   "owned_fs.node": "owned-fs.c",
 });
-const addonsFor = (platform) => (platform === "win32" ? [...NATIVE_ADDONS, "first_run_windows.node"] : NATIVE_ADDONS);
+/** Windows also carries the first-run and store addon, and the command hooks' Job Object (#2073). */
+export const WINDOWS_NATIVE_ADDONS = Object.freeze([...NATIVE_ADDONS, "first_run_windows.node", "hook_job.node"]);
+const addonsFor = (platform) => (platform === "win32" ? WINDOWS_NATIVE_ADDONS : NATIVE_ADDONS);
 const nativeSources = ["binding.gyp", "clock-math.h", "clock.c", "storage.c", "owned-fs.c"];
 const maxAddonBytes = 4 * 1024 * 1024;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -49,6 +51,7 @@ function sourceDigest(root, platform = "darwin") {
         "keys-windows.c",
         "windows-delay-load.c",
         "owned-fs.c",
+        "hook-job-windows.c",
       ]
     : nativeSources) {
     digest.update(name + "\0");

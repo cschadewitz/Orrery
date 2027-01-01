@@ -49,6 +49,8 @@ export default defineConfig({
       "@orrery/testing/child-bundle": src("testing", "child-bundle"),
       "@orrery/testing/bare-remote": src("testing", "bare-remote"),
       "@orrery/testing/fake-github": src("testing", "fake-github"),
+      "@orrery/testing/fake-tracker": src("testing", "fake-tracker"),
+      "@orrery/testing/tracker-conformance": src("testing", "tracker-conformance"),
       "@orrery/testing/two-daemons": src("testing", "two-daemons"),
       "@orrery/testing/tailnet-machines": src("testing", "tailnet-machines"),
       "@orrery/testing/two-machines": src("testing", "two-machines"),

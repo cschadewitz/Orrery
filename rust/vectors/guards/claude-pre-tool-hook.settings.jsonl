@@ -1,0 +1,5 @@
+{"case":"1","input":{"command":"/opt/orrery","args":["entry","/c/x.json"]},"output":{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"/opt/orrery","args":["entry","/c/x.json"],"timeout":10,"onFailure":"block"}]}]}}}
+{"case":"2","input":{"command":"/opt/orrery","args":["entry","/c/x.json"],"attestArgs":["entry","--attest","/c/x.json"]},"output":{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/opt/orrery","args":["entry","--attest","/c/x.json"],"timeout":10}]}],"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"/opt/orrery","args":["entry","/c/x.json"],"timeout":10,"onFailure":"block"}]}]}}}
+{"case":"3","input":{"command":"/opt/orrery","args":[]},"output":{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"/opt/orrery","args":[],"timeout":10,"onFailure":"block"}]}]}}}
+{"case":"4","input":{"command":"orrery","args":["x"]},"error":{"name":"Error","message":"the hook command must be an absolute path"}}
+{"case":"5","input":{"command":"/opt/orrery","args":["x",""]},"error":{"name":"Error","message":"the hook command must be an absolute path"}}

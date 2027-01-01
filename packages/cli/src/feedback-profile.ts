@@ -8,15 +8,17 @@
  * on a grant scoped to the one trigger execution (`feedbackTrustedCommand` in @orrery/engine),
  * never on a standing rule in the agent's shared policy.
  */
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { loadEffectivePermissionPolicy, permissionPolicyPath } from "@orrery/agents";
-import { loadWorkflows, OrreryError, type FeedbackArgv, type OrreryConfig } from "@orrery/core";
+import { loadWorkflows, OrreryError, parseOrreryConfig, type FeedbackArgv, type OrreryConfig } from "@orrery/core";
 import {
   checkFeedbackProfile,
   workflowRevision,
   type FeedbackProfileCheck,
   type FeedbackProfileInput,
 } from "@orrery/engine";
-import { loadConfig, releaseAssets } from "./bootstrap.js";
+import { findConfig, parseConfigFile, releaseAssets } from "./bootstrap.js";
 
 type Vectors = { prepare?: FeedbackArgv; verify: readonly FeedbackArgv[] };
 
@@ -64,6 +66,18 @@ function refused(problems: readonly string[]): OrreryError {
   );
 }
 
+/**
+ * The config as its file reads now, and nothing more. The daemon asks while it runs, and
+ * `loadConfig` also turns the file's `experimental:` features on or off for the whole process,
+ * moves an old store and enters its update window: all of that waits for the daemon's next start.
+ */
+async function readConfig(cwd: string, configPath?: string): Promise<{ config: OrreryConfig; configDir: string }> {
+  const file = configPath ?? (await findConfig(cwd));
+  if (!file) return { config: parseOrreryConfig({}), configDir: resolve(cwd) };
+  const config = parseOrreryConfig(parseConfigFile(file, await readFile(file, "utf8")));
+  return { config, configDir: dirname(resolve(file)) };
+}
+
 /** The profile check for a workspace: checks and digests the profile as the config reads now. */
 export function workspaceProfileCheck(
   cwd: string,
@@ -71,7 +85,7 @@ export function workspaceProfileCheck(
   platform: NodeJS.Platform = process.platform,
 ): FeedbackProfileCheck {
   return async (request) => {
-    const { config, configDir } = await loadConfig(cwd, configPath);
+    const { config, configDir } = await readConfig(cwd, configPath);
     const result = checkFeedbackProfile(await profileInput(config, configDir, request, platform));
     if (!result.ok) throw refused(result.problems);
     return { profileDigest: result.profileDigest };

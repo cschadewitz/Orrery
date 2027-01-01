@@ -1,0 +1,4 @@
+{"case":"1","input":"","output":[]}
+{"case":"2","input":"build.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1PEXp5bQcW4Nwqk9sTVx0yBdaWuBTnbmYPKwVNEoHk\n","output":["SHA256:FSj9jalG3PdYjLb9z30TC8bLWeeOfqYnTblPQZzAS0w"]}
+{"case":"3","input":"# comment ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1PEXp5bQcW4Nwqk9sTVx0yBdaWuBTnbmYPKwVNEoHk\n[build.example]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1PEXp5bQcW4Nwqk9sTVx0yBdaWuBTnbmYPKwVNEoHk a comment\r\n|1|x|y ssh-rsa AAAA==\n","output":["SHA256:FSj9jalG3PdYjLb9z30TC8bLWeeOfqYnTblPQZzAS0w","SHA256:cJ6AyISHokEeHuTfufIqhhSS0gxHZRUMDHlKvXD4FHw"]}
+{"case":"4","input":" indented ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ1PEXp5bQcW4Nwqk9sTVx0yBdaWuBTnbmYPKwVNEoHk\nshort ssh-ed25519\nodd ssh-ed25519 not*base64\n","output":["SHA256:wJAKonAiZ0wrjMkfp69O9zzbBjfvs8VOLhAktjfYxA8"]}

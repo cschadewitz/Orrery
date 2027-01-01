@@ -11,7 +11,9 @@
  *
  * `sdlc` is at version `3` while both runs recorded `2`: that is the `◷ pinned` case from
  * docs/design/70-workflow-editing.md, and it is deliberate — a fixture where every run is on
- * the newest version is a fixture in which the pinned chip can never be tested.
+ * the newest version is a fixture in which the pinned chip can never be tested. `sdlc` v2 is
+ * kept, as the daemon keeps every version a run started on (#179), and it has a node v3
+ * dropped (`announce`), so a test can tell which of the two graphs is on screen.
  */
 import type { WorkflowSummaryView, WorkflowView } from "@orrery/protocol";
 
@@ -341,6 +343,29 @@ export const WORKFLOW_VIEWS: Readonly<Record<string, WorkflowView>> = {
   "sdlc::fanout::auth-ui": FANOUT_BRANCHES[0]!,
   "sdlc::fanout::auth-docs": FANOUT_BRANCHES[1]!,
 };
+
+/** The end of `sdlc` as it was at v2: a node v3 no longer has, between the gate and the end. */
+const ANNOUNCE = { id: "announce", type: "agent", name: "Announce the rollout", fields: { role: "writer" } };
+
+/** `sdlc` at v2, the version `run-parent` and `run-gate` started on. */
+export const SDLC_V2: WorkflowView = {
+  ...SDLC,
+  version: "2",
+  nodes: [
+    ...SDLC.nodes.map((node) =>
+      node.nested ? { ...node, nested: node.nested.map((graph) => ({ ...graph, version: "2" })) } : node,
+    ),
+    ANNOUNCE,
+  ],
+  edges: [
+    ...SDLC.edges.map((edge) => (edge.to === "done" ? { ...edge, to: ANNOUNCE.id } : edge)),
+    { from: ANNOUNCE.id, to: "done" },
+  ],
+  pinned: true,
+};
+
+/** Older versions the daemon kept because a run started on them, which `workflows.get` serves by version. */
+export const KEPT_WORKFLOW_VIEWS: readonly WorkflowView[] = [SDLC_V2];
 
 /** `workflows.list`: the registered workflows only, by id, as the daemon orders them. */
 export const WORKFLOWS: readonly WorkflowSummaryView[] = [AI_SDLC, NIGHTLY, SDLC, SDLC_ITEM].map((w) => ({

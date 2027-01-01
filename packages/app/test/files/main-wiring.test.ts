@@ -19,6 +19,7 @@ const shell = vi.hoisted(() => ({
   events: undefined as unknown as import("node:events").EventEmitter,
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
   schemes: vi.fn(),
+  picked: "",
 }));
 
 vi.mock("electron", async () => {
@@ -33,14 +34,14 @@ vi.mock("electron", async () => {
       whenReady: () => new Promise(() => {}),
       on: vi.fn(),
     },
-    BrowserWindow: { getAllWindows: () => [] },
+    BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
     ipcMain: Object.assign(shell.events, {
       handle: (channel: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(channel, handler),
     }),
     nativeTheme: { on: vi.fn() },
     protocol: { registerSchemesAsPrivileged: shell.schemes },
     session: {},
-    dialog: {},
+    dialog: { showOpenDialog: () => Promise.resolve({ canceled: false, filePaths: [shell.picked] }) },
     Menu: {},
     Notification: {},
   };
@@ -51,6 +52,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.resetModules();
+  shell.events.removeAllListeners();
   shell.handlers.clear();
   shell.schemes.mockClear();
   await rm(shell.directory, { recursive: true, force: true });
@@ -167,6 +169,70 @@ describe.each([
     await vi.waitFor(() => expect(there()).toEqual(["url", "both"]));
     app.forgetUrl(DAEMON);
     await vi.waitFor(() => expect(there()).toEqual([]));
+    await app.close();
+  });
+});
+
+describe("files kept for a saved HTTPS connection", () => {
+  const OLD = "https://old.invalid";
+  const NEW = "https://new.invalid";
+
+  /** The app with a saved connection, and one kept file that only it holds. */
+  async function withKeptFile() {
+    const { invoke } = await start("remote-files,docker-images", () => mkdir(join(shell.directory, "remote-files")));
+    const { AppFiles } = await import("../../src/main/files/app-files.js");
+    const { urlHolder } = await import("../../src/main/files/holders.js");
+    const { writeIndex } = await import("../../src/main/files/cache-index.js");
+    const { HttpsConnections } = await import("../../src/main/https-connections.js");
+    const changed = vi.spyOn(AppFiles.prototype, "savedChanged");
+    const saved = (await invoke("orrery:https.save", { name: "Home", url: OLD })) as {
+      ok: true;
+      value: { id: string; url: string };
+    };
+    expect(saved).toMatchObject({ ok: true });
+    const hash = createHash("sha256").update("kept").digest("hex");
+    const file = join(shell.directory, "remote-files", hash);
+    await writeFile(file, "kept");
+    const files = new Map([[hash, { size: 4, used: 1, holders: new Set([urlHolder(saved.value.url)]) }]]);
+    await writeIndex(join(shell.directory, "remote-files"), "0".repeat(32), { clock: 1, runs: [], files });
+    const app = changed.mock.contexts[0] as InstanceType<typeof AppFiles>;
+    app.start();
+    return { invoke, app, view: saved.value, HttpsConnections, there: () => existsSync(file) };
+  }
+
+  it("stay when it is only renamed", async () => {
+    const { invoke, app, view, there } = await withKeptFile();
+    await expect(invoke("orrery:https.save", { id: view.id, name: "Work", url: OLD })).resolves.toMatchObject({
+      ok: true,
+    });
+    await app.close();
+    expect(there()).toBe(true);
+  });
+
+  it.each([
+    ["it moves to another URL", "orrery:https.save", (id: string) => ({ id, name: "Home", url: NEW })],
+    ["it is removed", "orrery:https.remove", (id: string) => id],
+    ["its credential is forgotten", "orrery:https.forgetCredential", (id: string) => id],
+  ])("go when %s", async (_, channel, params) => {
+    const { invoke, app, view, there } = await withKeptFile();
+    expect(there()).toBe(true);
+    await expect(invoke(channel, params(view.id))).resolves.toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(there()).toBe(false));
+    await app.close();
+  });
+
+  it("go when another credential is imported, and stay when the import is refused", async () => {
+    const { invoke, app, view, HttpsConnections, there } = await withKeptFile();
+    shell.picked = join(shell.directory, "credential");
+    await writeFile(shell.picked, "a stand-in, never read as a credential");
+    // There is no keychain here, so what the import itself does is stood in for.
+    const sealed = vi.spyOn(HttpsConnections.prototype, "importCredential");
+    sealed.mockRejectedValueOnce(new Error("refused"));
+    await expect(invoke("orrery:https.importCredential", view.id)).resolves.toMatchObject({ ok: false });
+    expect(there()).toBe(true);
+    sealed.mockResolvedValueOnce(view as never);
+    await expect(invoke("orrery:https.importCredential", view.id)).resolves.toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(there()).toBe(false));
     await app.close();
   });
 });

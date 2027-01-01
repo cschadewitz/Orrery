@@ -1,0 +1,6 @@
+{"case":"1","input":{"text":"  /compact"},"output":"The person's message:\n  /compact"}
+{"case":"2","input":{"text":"/init now"},"output":"The person's message:\n/init now"}
+{"case":"3","input":{"text":"what is running?"},"output":"what is running?"}
+{"case":"4","input":{"text":"﻿ /x"},"output":"The person's message:\n﻿ /x"}
+{"case":"5","input":{"text":"a /b"},"output":"a /b"}
+{"case":"6","input":{"text":""},"output":""}

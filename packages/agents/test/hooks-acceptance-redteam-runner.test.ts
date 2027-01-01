@@ -13,12 +13,12 @@
  *   decision, never the hook's own answer. A stderr flood on exit 2 is cut to 2,000 characters.
  * - **RT-7 fork and exit.** A program that starts a child in a new session with its pipes closed,
  *   answers `continue` and exits: a failure (`left-running`); in a pid namespace the child is ended
- *   and the end is `verified`; in a cgroup leaf it is only `observed`, which
- *   `requireVerifiedCompletion` refuses, so the answer is never counted.
+ *   and the end is `verified`, in a Job Object `observed` with `assurance: job`; in a cgroup leaf it is only `observed`, which
+ *   `requireAcceptedCompletion` refuses, so the answer is never counted.
  * - **RT-8 secret canary (runner).** A secret the hook was given, written back in its reason or on
  *   stderr, comes back `[REDACTED]`.
  *
- * Where the host has no containment (Windows, a Linux host with neither route) every case checks
+ * Where the host has no containment (macOS, a Linux host with neither route, Windows without Orrery's addon) every case checks
  * the refusal instead: nothing started, the event's failure decision, the fixed code.
  */
 import {
@@ -37,10 +37,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hookFailureDecision, HOOK_LIMITS, serializeHookEnvelope, type HookEventName } from "@orrery/core";
 import {
-  HookCompletionUnverified,
+  HookCompletionNotAccepted,
   hookProcessSlots,
   hookProgramDigest,
-  requireVerifiedCompletion,
+  hookCompletionAccepted,
+  requireAcceptedCompletion,
   runHookCommand,
   type HookCommandRequest,
   type HookCommandResult,
@@ -55,6 +56,7 @@ const DELIVERY_ID = "hd_01JF8ZC003D3E4F5G6H7J8K9MN";
 const HOST = hookContainment();
 const UNCONTAINED = HOST.refusal;
 const ENDED = HOST.containment?.best ?? "verified";
+const COUNTS = hookCompletionAccepted({ completion: ENDED, assurance: HOST.containment?.assurance });
 const OWN_NS = WINDOWS ? undefined : readlinkSync("/proc/self/ns/pid");
 
 let work: string;
@@ -123,8 +125,8 @@ async function run<E extends HookEventName>(
   opts: HookRunnerOptions = options(),
 ): Promise<HookCommandResult<E> | undefined> {
   const result = await runHookCommand(r, opts);
-  if (result.completion === "verified") expect(requireVerifiedCompletion(result)).toBe(result);
-  else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+  if (result.completion === ENDED && COUNTS) expect(requireAcceptedCompletion(result)).toBe(result);
+  else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   if (UNCONTAINED === undefined) return result;
   expect(result).toMatchObject({
     outcome: "failed",
@@ -395,16 +397,18 @@ describe("RT-7: a hook that forks and exits", () => {
       completion: ENDED,
     });
     expect(stillRunning(child)).toBe(false);
-    if (ENDED === "verified") expect(requireVerifiedCompletion(result).decision).toBe("deny");
-    else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+    if (COUNTS) expect(requireAcceptedCompletion(result).decision).toBe("deny");
+    else expect(() => requireAcceptedCompletion(result)).toThrow(HookCompletionNotAccepted);
   });
 
   it("a cgroup-like (observed) end of a clean answer is still not counted", async () => {
     const result = await run(request("tool.pre", ["linger", "10"]));
     if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED });
-    const observed = { ...result, completion: "observed" as const };
-    expect(() => requireVerifiedCompletion(observed)).toThrow(HookCompletionUnverified);
+    // A Job Object's end carries an assurance; a cgroup leaf's has none.
+    const { assurance: _job, ...bare } = result;
+    const observed = { ...bare, completion: "observed" as const };
+    expect(() => requireAcceptedCompletion(observed)).toThrow(HookCompletionNotAccepted);
   });
 });
 

@@ -228,6 +228,7 @@ import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principa
 import type { DraftInstance } from "./workflow-drafts.js";
 import type { TriggersModel } from "./triggers-model.js";
 import type { TriggersControl } from "./triggers-control.js";
+import { evalsMethods, type EvalsMethodsSource } from "./evals/methods.js";
 import type { IntakeModel } from "./intake-model.js";
 import type { HookActor, HooksModel } from "./hooks-model.js";
 import {
@@ -284,6 +285,9 @@ import {
   HOOKS_LIST_METHOD,
   HOOKS_REVOKE_METHOD,
   HOOKS_TEST_METHOD,
+  HOOK_FIELDS,
+  hookDeliveryForReader,
+  hooksTestForReader,
   HOOKS_TRUST_METHOD,
   HooksDeliveriesListParamsSchema,
   HooksDeliveriesRetryParamsSchema,
@@ -659,6 +663,8 @@ export interface MethodContext {
   intake?: IntakeModel | undefined;
   /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
   triggersControl?: TriggersControl | undefined;
+  /** Evals (#2474), present only with the `evals` flag on and a source wired. */
+  evals?: EvalsMethodsSource | undefined;
   /**
    * A view's data (#1968), present only while the `agent-ui` flag is on and the daemon stores
    * views: where `ui.data.query` reads a stored revision, the per-principal rate limit, and the
@@ -751,6 +757,12 @@ export interface MethodContext {
    * and the workflow scope - immediately before the simulation is created.
    */
   dryRunAuthority?: ((workflowId: string) => Promise<void>) | undefined;
+  /**
+   * Set only by the authenticating guard (#2446): recheck, against the caller's current credential,
+   * that it may read this run, for a method whose resource is not the run it names. It throws
+   * `RUN_NOT_FOUND` for a hidden run, as for one that is not there.
+   */
+  runReadAuthority?: ((runId: string) => Promise<void>) | undefined;
   /** Orrery's own version, reported in `hello`. */
   orreryVersion: string;
   maintenance?: Maintenance | undefined;
@@ -938,6 +950,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
+      ...(ctx.hooks ? { hookFields: [...HOOK_FIELDS] } : {}),
     };
   },
 };
@@ -1016,6 +1029,7 @@ export const inputsList: Method<Parameters<ReadModel["inputsList"]>[0], InputsLi
       // Only authenticated projections may install these fields, never a legacy read model.
       delete input.revision;
       delete input.revisionActionId;
+      delete input.phoneGate;
       return input;
     });
     const restricted = ctx.inputRevisionRestrictions
@@ -1574,7 +1588,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
     table[HOOKS_DELIVERIES_LIST_METHOD] = {
       params: HooksDeliveriesListParamsSchema,
-      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+      handle: async ({ assurance, ...p }: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => {
+        const result = await hooks.deliveries(p, call.planRunVisible);
+        return { ...result, deliveries: result.deliveries.map((d) => hookDeliveryForReader(d, assurance)) };
+      },
     };
     // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
     if (ctx.control && hooks.acting && ctx.hookActor) {
@@ -1591,16 +1608,17 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       if (hooks.testing)
         table[HOOKS_TEST_METHOD] = {
           params: HooksTestParamsSchema,
-          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+          handle: async (p: z.infer<typeof HooksTestParamsSchema>, call) => {
             actor(call);
-            return hooks.test(p, call.planRunVisible);
+            return hooksTestForReader(await hooks.test(p, call.planRunVisible), p.assurance);
           },
         };
       table[HOOKS_DELIVERIES_RETRY_METHOD] = {
         params: HooksDeliveriesRetryParamsSchema,
-        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+        handle: async (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
           actor(call);
-          return hooks.retry(p, call.planRunVisible);
+          const result = await hooks.retry(p, call.planRunVisible);
+          return { ...result, delivery: hookDeliveryForReader(result.delivery, undefined) };
         },
       };
     }
@@ -1963,6 +1981,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
     };
   }
+  if (ctx.evals) Object.assign(table, evalsMethods(ctx.evals));
   if (ctx.triggersControl && ctx.control) {
     const control = ctx.triggersControl;
     table[TRIGGERS_SET_ENABLED_METHOD] = {

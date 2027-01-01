@@ -26,6 +26,7 @@ import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
 import { hookMcpServerIssue } from "./hooks/tool-handlers.js";
 import { PeerCollaborationConfigSchema } from "./peers/collaboration.js";
 import { FeedbackTriggersConfigSchema } from "./model/feedback-triggers.js";
+import { RUN_TURN_LIMIT_MAX } from "./model/one-off.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -450,7 +451,7 @@ export const OrreryConfigSchema = z
           .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
       .optional(),
-    /** The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on. */
+    /** The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on. */
     mobile: z
       .object({
         /**
@@ -557,6 +558,12 @@ export const OrreryConfigSchema = z
           })
           .strict()
           .default({ maxActions: 20, maxHours: 24 }),
+        /**
+         * One-off workflows (#2445, incubating `one-off-workflows`): the most agent turns a one-off
+         * run may take when its proposal names no limit. Unset: `ONE_OFF_DEFAULT_MAX_TURNS`. The
+         * approval card always shows the limit that applies.
+         */
+        oneOffMaxTurns: z.number().int().min(1).max(RUN_TURN_LIMIT_MAX).optional(),
       })
       .strict()
       .optional(),

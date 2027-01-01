@@ -6,9 +6,11 @@ import {
   COORDINATOR_MANDATE_NEVER_COVERS,
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
 } from "@orrery/core/schemas";
 import {
   OPERATOR_OPERATIONS,
+  WorkflowDraftCreateParamsSchema,
   OPERATOR_TOOL_APPROVALS,
   OPERATOR_TOOL_AUDIENCES,
   OPERATOR_TOOL_EFFECTS,
@@ -250,6 +252,14 @@ describe("operator tool registry", () => {
       dry_run_workflow_draft: "workflowDrafts.dryRun",
       discard_workflow_draft: "workflowDrafts.discard",
     });
+    // Saving a one-off run's graph (2.182, #2446) is a person's action on the run, never this tool's.
+    const shape: z.ZodRawShape = OPERATOR_OPERATIONS.createWorkflowDraft.input.shape;
+    const create = { target: { kind: "local" }, workflowId: "w", name: "W" };
+    const run = { kind: "run", runId: "r" };
+    expect(WorkflowDraftCreateParamsSchema.safeParse({ workflowId: "w", name: "W", from: run }).success).toBe(true);
+    const source = (from: unknown) => z.safeParse(shape.from!, from).success;
+    expect([source(undefined), source({ kind: "blank" }), source(run)]).toEqual([true, true, false]);
+    expect(Object.keys(shape).sort()).toEqual([...Object.keys(create), "from"].sort());
     // No draft tool publishes; nothing deletes, renames, undoes or redoes.
     expect(tools.map((t) => t.method)).not.toContain("workflowDrafts.publish");
     const methods = OPERATOR_TOOLS.map((t) => t.method);
@@ -517,9 +527,10 @@ describe("the tools a coordinator mandate may cover (#1894)", () => {
     expect(OPERATOR_TOOLS.map((t) => t.name)).not.toContain(COORDINATOR_REQUEST_MANDATE_TOOL);
     // What a mandate never covers stays out of what it may cover.
     for (const name of COORDINATOR_MANDATE_NEVER_COVERS) expect(COORDINATOR_MANDATE_TOOLS).not.toContain(name);
-    // One list (#1892, #1894): every ask-always tool of the registry, and the mandate request.
+    // One list (#1892, #1894): every ask-always tool of the registry, and the coordinator's own
+    // tools that are always a card: the mandate request and a one-off workflow (#2445).
     expect([...COORDINATOR_MANDATE_NEVER_COVERS].sort()).toEqual(
-      [...COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL].sort(),
+      [...COORDINATOR_ASK_ALWAYS_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL, RUN_ONE_OFF_WORKFLOW_TOOL].sort(),
     );
     expect(COORDINATOR_MANDATE_NEVER_COVERS).toEqual(
       expect.arrayContaining(["respond_to_approval", "publish_workflow_draft", "request_mandate"]),

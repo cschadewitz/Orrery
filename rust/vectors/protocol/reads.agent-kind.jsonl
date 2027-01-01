@@ -1,0 +1,28 @@
+{"case":"1","input":["acp","claude-agent-acp"],"output":"claude"}
+{"case":"2","input":["acp","claude-code-acp"],"output":"claude"}
+{"case":"3","input":["acp"," /usr/local/bin/codex-acp "],"output":"codex"}
+{"case":"4","input":["acp","C:\\Tools\\gemini.cmd"],"output":"gemini"}
+{"case":"5","input":["acp","/opt/opencode/OpenCode.exe"],"output":"opencode"}
+{"case":"6","input":["acp","pi-acp"],"output":"pi"}
+{"case":"7","input":["acp","pi.exe.cmd"],"output":"custom"}
+{"case":"8","input":["acp","copilot.sh"],"output":"custom"}
+{"case":"9","input":["acp","cline.mjs"],"output":"cline"}
+{"case":"10","input":["acp","/opt/claude/"],"output":"custom"}
+{"case":"11","input":["acp",".exe"],"output":"custom"}
+{"case":"12","input":["acp",""],"output":"custom"}
+{"case":"13","input":["acp","constructor"],"output":"custom"}
+{"case":"14","input":["acp","__proto__"],"output":"custom"}
+{"case":"15","input":["orrery-daemon",""],"output":"orrery-daemon"}
+{"case":"16","input":["orrery-daemon","codex"],"output":"orrery-daemon"}
+{"case":"17","input":["acp","node",["/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js"]],"output":"codex"}
+{"case":"18","input":["acp","node",[" /x/node_modules/@zed-industries/claude-code-acp/dist/index.js\n"]],"output":"claude"}
+{"case":"19","input":["acp","node",["/x/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"]],"output":"claude"}
+{"case":"20","input":["acp","node",["/x/node_modules/@agentclientprotocol/copilot/dist/index.js"]],"output":"custom"}
+{"case":"21","input":["acp","node",["/x/node_modules/@agentclientprotocol/constructor/dist/index.js"]],"output":"custom"}
+{"case":"22","input":["acp","node",["/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js.bak"]],"output":"custom"}
+{"case":"23","input":["acp","node",["/x/node_modules/@someone/codex-acp/dist/index.js"]],"output":"custom"}
+{"case":"24","input":["acp","node",["codex"]],"output":"custom"}
+{"case":"25","input":["acp","C:\\nodejs\\Node.EXE",["C:\\npm\\node_modules\\@agentclientprotocol\\codex-acp\\dist\\index.js"]],"output":"codex"}
+{"case":"26","input":["acp","node",["--inspect","/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js"]],"output":"custom"}
+{"case":"27","input":["acp","node",[]],"output":"custom"}
+{"case":"28","input":["acp","bun",["/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js"]],"output":"custom"}
