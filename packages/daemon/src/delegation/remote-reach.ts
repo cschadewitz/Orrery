@@ -46,7 +46,7 @@ export interface ReachTarget {
 export interface Reached {
   name: string;
   call: ConnectionCall;
-  /** Whether the connection can never be made again. */
+  /** Whether a lost connection is not made again. */
   lost: () => boolean;
 }
 
@@ -112,14 +112,17 @@ export async function reachRemote<T>(
     await tunnel.open().catch((error: unknown) => {
       throw transport.failed() ? enrollAgain(name, profile) : new RemoteUnreachable("ssh", error);
     });
+    let reachedOnce = false;
     const isTheirs = async (call: ConnectionCall) => {
       const hello = HelloResultSchema.parse(await call("hello", { client: "orrery-daemon/files", ...helloOffer() }));
       if (!daemonRelation(hello.protocol) || !sendsFiles(hello)) throw refused(cannotSendFiles(name));
       const { target: there, principalId } = OperatorDiscoverySchema.parse(await call("operator.discover", {}));
       mustBeTheirs(there.workspaceId, principalId);
+      reachedOnce = true;
     };
     return await client.onProvenConnections(isTheirs, (call) =>
-      use({ name, call, lost: () => transport.failed() !== undefined }),
+      // One that was never reached is not waited for: the person is told at once.
+      use({ name, call, lost: () => !reachedOnce || transport.failed() !== undefined }),
     );
   } catch (error) {
     throw toldOfRemote(error, name, profile);

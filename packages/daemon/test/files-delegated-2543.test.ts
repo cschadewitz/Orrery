@@ -482,6 +482,12 @@ describe("what the parent says when it cannot get the file", () => {
     down = true;
     await told("AGENT_TRANSPORT", "Build box did not answer");
     down = false;
+    // One whose connection ends at once is not tried again and again.
+    const { calls } = await impostor({ hello: "never" });
+    onCall = () => dialled.at(-1)!.destroy();
+    await told("AGENT_TRANSPORT", "Build box did not answer");
+    expect(calls.map((c) => c.method)).toEqual(["hello"]);
+    onCall = () => {};
     await impostor({ "files.stat": "never" });
     const began = Date.now();
     await told("AGENT_TRANSPORT", "Build box did not answer");
