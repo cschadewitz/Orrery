@@ -7,7 +7,9 @@ use orrery_js::json::parse;
 use orrery_js::{date, regexp};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::LEGACY_SERVER_COMMAND;
-use orrery_protocol::remote_access::{RemoteResult, RemoteTunnel, TunnelRefusal, with_legacy_server_command};
+use orrery_protocol::remote_access::{
+    RemoteResult, RemoteTunnel, TunnelRefusal, listed_json, with_legacy_server_command,
+};
 use orrery_sys::fs::{RmOptions, sync as fs};
 
 use super::journal::{PendingRevoke, pending_revoke_file, write_pending_revokes};
@@ -215,7 +217,9 @@ async fn list_over(tunnel: &dyn RemoteTunnel, remote: &RemoteDaemonSpec) -> Opti
     if result.code != 0 {
         return None;
     }
-    REMOTE_CREDENTIALS_SCHEMA.read(&parse(&result.stdout).ok()?).ok()
+    // Also when the ssh user's shell printed lines before it: the issuing whose answer could not be read for
+    // the same reason is taken back here.
+    REMOTE_CREDENTIALS_SCHEMA.read(&listed_json(&result.stdout)?).ok()
 }
 
 /// What an enrollment reached, which a journaled credential must have been issued by.

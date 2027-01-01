@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_base::{OrreryError, spawn};
+use orrery_js::json::stringify;
 use orrery_testkit::{TempWorkspace, local, local_paused, settle};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::sleep;
@@ -897,4 +898,18 @@ mod tailnet_profiles {
             assert_eq!(own.refused().await, TunnelRefusalCode::ApprovalNeeded);
         });
     }
+}
+
+#[test]
+fn reads_a_credential_list_also_after_lines_the_servers_shell_printed() {
+    let listed = |text: &str| listed_json(text).map(|list| stringify(&list));
+    let one = r#"[{"id":"a"}]"#;
+    assert_eq!(listed("[]\n").as_deref(), Some("[]"));
+    assert_eq!(listed(&format!("[1] Welcome\n[]\r\n{one}\n")).as_deref(), Some(one));
+    // Among other text an empty list may be anything, and a list begins its line and ends the output.
+    for none in ["Welcome\n[]", "Welcome [1]", "[1]\nBye", "{}", ""] {
+        assert_eq!(listed(none), None, "{none:?}");
+    }
+    assert_eq!(listed(&format!("{}{one}", "[x\n".repeat(63))).as_deref(), Some(one));
+    assert_eq!(listed(&format!("{}{one}", "[x\n".repeat(64))), None);
 }

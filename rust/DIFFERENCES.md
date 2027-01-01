@@ -137,8 +137,6 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - The patterns of an eval suite are matched in a process of the daemon itself with a hidden argument, not in
   a worker thread. It is ended after the same time, and one that needs too much memory gives no grade.
-- An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
-  living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
 - On Windows a journal whose last line a crash cut off is mended by the next write. In the TypeScript only an
   ordinary write can do that there. A durable write, and any write to an inbox or an experiment, may not cut the

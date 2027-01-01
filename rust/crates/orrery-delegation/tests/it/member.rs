@@ -82,6 +82,8 @@ pub struct Member {
     pub issues_as: Cell<Option<PresetName>>,
     /// Refuse `auth revoke`.
     pub refuses_revoke: Cell<bool>,
+    /// What the ssh user's shell prints before every command's output.
+    pub shell_noise: Cell<&'static str>,
     pub proof: Cell<Proof>,
     /// Permissions its daemon grants every credential beyond what the record holds: widened after issue.
     pub also_holds: RefCell<Vec<Permission>>,
@@ -108,6 +110,7 @@ impl Member {
             release: Cell::new(Release::Current),
             issues_as: Cell::default(),
             refuses_revoke: Cell::default(),
+            shell_noise: Cell::default(),
             proof: Cell::new(Proof::Current),
             also_holds: RefCell::default(),
             also_answers: RefCell::default(),
@@ -307,7 +310,7 @@ impl Member {
         self.commands.borrow_mut().push(command.to_vec());
         let done = |code, stdout: String, line: &str| RemoteResult {
             code,
-            stdout,
+            stdout: format!("{}{stdout}", self.shell_noise.get()),
             server_lines: if line.is_empty() { vec![] } else { vec![line.to_owned()] },
             ran_as: None,
         };
@@ -401,6 +404,9 @@ pub struct TunnelTo {
     sealed: RefCell<Option<String>>,
     /// ssh cannot reach the machine.
     pub down: bool,
+    /// Another program there, which has the daemon's port from the second connection on.
+    pub taker: Option<Rc<Member>>,
+    dialled: Cell<bool>,
 }
 
 impl TunnelTo {
@@ -411,6 +417,8 @@ impl TunnelTo {
             pinned_only,
             sealed: RefCell::default(),
             down: false,
+            taker: None,
+            dialled: Cell::default(),
         }
     }
 }
@@ -444,7 +452,8 @@ impl RemoteTunnel for TunnelTo {
     }
 
     fn connect(&self) -> Result<Box<dyn Connection>> {
-        Ok(self.member.dial())
+        let again = self.dialled.replace(true);
+        Ok(self.taker.as_ref().filter(|_| again).unwrap_or(&self.member).dial())
     }
 
     async fn exec(&self, command: &[String], _timeout_ms: u64) -> Result<RemoteResult> {

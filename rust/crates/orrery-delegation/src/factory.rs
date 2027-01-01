@@ -351,7 +351,7 @@ async fn open_remote(
     while enrollment_in_progress(&files.enrollment_file) {
         if since.elapsed() > wait {
             let message = format!(
-                "Remote {id} is being enrolled ({}.lock) and that has not finished. Nothing was sent.",
+                "Remote {id} is being enrolled and that has not finished. Nothing was sent. If none is running, remove {}.lock.",
                 files.enrollment_file
             );
             return Err(refuse(Reason::EnrollmentInProgress, message));
