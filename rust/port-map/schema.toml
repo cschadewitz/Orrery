@@ -310,7 +310,7 @@ rust = ["rust/crates/orrery-auth/tests/it/files_permission_2539.rs", "rust/crate
 [[test]]
 ts = "packages/daemon/test/files-snapshots-2539.test.ts"
 state = "ported"
-blob = "d389c6efee238853efc0dec34012c186ccb1c68d"
+blob = "188add9029402c6d2731703e44b9e2ebd58c09c1"
 rust = ["rust/crates/orrery-reads/tests/it/files_snapshots_2539.rs"]
 
 [[test]]
