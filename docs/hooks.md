@@ -1858,7 +1858,9 @@ caller with that authority on this daemon, never to another daemon.
   An `http` hook's attempts also go through the effect outbox, so a crash after its answer was
   recorded redelivers nothing ([The `http` handler](#the-http-handler-1942)).
 - **Limits:** `hooks.limits.maxConcurrent` processes per daemon (default 16); at most 8 hooks per
-  gate; a gate waiting for a slot spends its own timeout; `queuePerHook` (default 1,000) pending
+  gate; a gate waiting for a slot spends its own timeout. Hooks that only observe never take the last
+  quarter of the processes (at least one, when `maxConcurrent` is above 1), and a free one goes to a
+  waiting gate first, so slow notification hooks do not hold up a hook that decides; `queuePerHook` (default 1,000) pending
   deliveries, after which new ones are recorded `skipped: backlog` and an attention item is
   raised. No delivery is dropped without a record.
 
