@@ -466,6 +466,9 @@ export class PlanService {
    * without its blockers. Until the item is written nothing refers to what was stored for it, and
    * calling this again with the same id starts over, in this plan or another.
    *
+   * A slug in use is refused. Like every change here, that holds within this process: another one that
+   * adds the same slug between the check and the write is not seen.
+   *
    * Linking its request and what waits for it is the caller's, afterwards: `linkRequest` and
    * `bindWaitingFor` can be repeated.
    */

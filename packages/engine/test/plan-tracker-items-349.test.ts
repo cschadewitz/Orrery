@@ -172,6 +172,32 @@ describe("adding tracker items to a plan", () => {
     await expect(pick(["parent"], other)).rejects.toMatchObject({ message: expect.stringMatching(/another plan/) });
   });
 
+  it("links the children a parent was picked with, whatever a sync says before the pick is completed", async () => {
+    const parent = tracker.add({ title: "parent" });
+    const x = tracker.add({ title: "x", parent: parent.ref });
+    await read();
+    const [child] = await pick(["x"]);
+    const put = stores.plan.plans.put.bind(stores.plan.plans);
+    // The first write after the parent is there.
+    stores.plan.plans.put = async () => {
+      throw new Error("stopped");
+    };
+    await expect(pick(["parent"])).rejects.toThrow("stopped");
+    stores.plan.plans.put = put;
+    expect(await ready()).toEqual(["x"]);
+
+    mappings = mappings.map((mapping) => {
+      if (mapping.item.title !== "x") return mapping;
+      const { parent: _removed, ...item } = mapping.item;
+      return { ...mapping, item };
+    });
+    expect(mappings.find((mapping) => mapping.item.title === "x")).toMatchObject({ item: { ref: x.ref } });
+    expect(await ready()).toEqual(["x"]);
+    const [done] = await pick(["parent"]);
+    expect(done).toMatchObject({ added: false, waitsOutside: [] });
+    expect((await stores.workItems.get(child!.workItem.id))!.parentId).toBe(done!.workItem.id);
+  });
+
   it("leaves nothing in the first plan when a stopped pick goes to another", async () => {
     const a = tracker.add({ title: "a" });
     const parent = tracker.add({ title: "parent", dependencies: [a.ref] });

@@ -511,13 +511,13 @@ rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orre
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
 state = "ported"
-blob = "05b4f84983c5923989828f1d3ec4cc68185a3ba2"
+blob = "22174f6767b34f747ed0dd80924a1b857da4d89e"
 rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/tracker-items.ts"
 state = "not-needed"
-blob = "b60095e1d3bb0be24c22b30a002493b5a11ae5d8"
+blob = "e916d50efc27f53a5ae5136066ebf55e84d3dd73"
 note = "Only `orrery trackers` uses it."
 
 [[source]]
@@ -805,7 +805,7 @@ rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 [[test]]
 ts = "packages/engine/test/plan-tracker-items-349.test.ts"
 state = "not-needed"
-blob = "f78b7586cec932e596dadf3e02587a07b58da8f4"
+blob = "8d3073ae52b542055f68ed11b182bb56db780d26"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]

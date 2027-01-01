@@ -9,7 +9,7 @@
  *   finds the work item that is there.
  * - **Never without its blockers.** What an item waits for, as it was last read, is stored before the
  *   work item is (`PlanService.addWorkItem`). A pick that stops before that has added nothing. After
- *   that the item is complete, and no later sync changes what it waits for.
+ *   that the item is complete, and no later sync changes what it waits for or which children it has.
  * - **Only the item itself ends a wait for it.** What is not in the plan is named by the tracker's own
  *   identity (`trackerExternalKey`), never by a slug that other work could have.
  *
@@ -61,6 +61,9 @@ const trackerWorkItemId = (key: string): string => keyedId("wi", "tracker-item",
 /**
  * Add the picked items to the plan. Every item is checked before the first is written. Two calls at
  * once must be kept apart by the caller (`FileTrackerSourceStore.exclusively`).
+ *
+ * A slug the plan uses for other work is refused, but only as far as this process can see: a plan has
+ * no lock across processes, so a daemon that registers the same slug at the same moment is not.
  */
 export async function addTrackerItems(
   services: { plan: PlanService; stores: Pick<Stores, "requests" | "workItems"> },
@@ -115,20 +118,16 @@ export async function addTrackerItems(
     await finish(mapping);
   }
 
-  const { dependencies } = await service.snapshot(plan.id);
+  const after = await service.snapshot(plan.id);
   return picks.map(({ mapping, added }) => {
-    const workItem = items.get(mapping.key)!;
-    const waitsOutside = dependencies.flatMap((d) =>
+    const workItem = after.items.find((item) => item.id === trackerWorkItemId(mapping.key))!;
+    const waitsOutside = after.dependencies.flatMap((d) =>
       d.from === workItem.id && d.status === "open" && d.target.kind === "external"
         ? [d.target.description ?? d.target.key]
         : [],
     );
     return { mapping, workItem, added, waitsOutside };
   });
-
-  function childrenOf(key: string): [string, WorkItem][] {
-    return [...items].filter(([child, item]) => item.planId === plan.id && !item.parentId && parentOf(child) === key);
-  }
 
   /** Write the item. Before this nothing in any plan refers to it, and after it the item is complete. */
   async function add(mapping: TrackerMapping): Promise<void> {
@@ -171,9 +170,11 @@ export async function addTrackerItems(
       updatedAt: now,
     });
     const targets = waitsFor.map(({ target }) => target);
-    // Until `finish` has linked its children, which cannot name it as their parent before it exists.
-    if (childrenOf(mapping.key).length)
-      targets.push({ kind: "external", key: holdKeyOf(mapping), description: "its sub-issues are being linked" });
+    // The children that are here cannot name it as their parent before it exists. One wait for each
+    // holds it until `finish` has linked that child, and says which they are, whatever is synced since.
+    for (const [key, child] of items)
+      if (child.planId === plan.id && !child.parentId && parentOf(key) === mapping.key)
+        targets.push({ kind: "external", key: `${holdsOf(mapping)}${child.id}`, description: `linking ${child.slug}` });
     items.set(mapping.key, await service.addWorkItem(plan.id, item, targets, origin));
   }
 
@@ -181,19 +182,17 @@ export async function addTrackerItems(
   async function finish(mapping: TrackerMapping): Promise<void> {
     const item = items.get(mapping.key)!;
     await service.linkRequest(plan.id, item.requestId, origin);
-    for (const [key, child] of childrenOf(mapping.key))
-      items.set(key, await service.updateWorkItem(child.id, { parentId: item.id }, origin));
-    const held = (await service.snapshot(plan.id)).dependencies.find(
-      (d) =>
-        d.from === item.id &&
-        d.status === "open" &&
-        d.target.kind === "external" &&
-        d.target.key === holdKeyOf(mapping),
-    );
-    if (held) await service.resolveDependency(held.id, "satisfied", "its sub-issues are linked", origin);
+    for (const { id, from, status, target } of (await service.snapshot(plan.id)).dependencies) {
+      if (from !== item.id || status !== "open" || target.kind !== "external") continue;
+      if (!target.key.startsWith(holdsOf(mapping))) continue;
+      const child = await stores.workItems.get(target.key.slice(holdsOf(mapping).length));
+      if (child && !child.parentId) await service.updateWorkItem(child.id, { parentId: item.id }, origin);
+      await service.resolveDependency(id, "satisfied", "it is linked", origin);
+    }
     await service.bindWaitingFor(plan.id, item, origin, [externalKeyOf(mapping)]);
   }
 }
 
 const externalKeyOf = ({ item }: TrackerMapping) => trackerExternalKey({ kind: "item", ref: item.ref });
-const holdKeyOf = (mapping: TrackerMapping) => `${externalKeyOf(mapping)}/sub-issues`;
+/** What the keys of its holds begin with. The id of a child's work item follows. */
+const holdsOf = (mapping: TrackerMapping) => `${externalKeyOf(mapping)}/sub-issue/`;

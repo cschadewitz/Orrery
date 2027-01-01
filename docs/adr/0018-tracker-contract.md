@@ -51,6 +51,12 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
   change what it waits for.
 - **Only the issue itself ends a wait for it.** The external dependency is named by the tracker's own
   identity for the issue, in a form no slug can have, so other work with a like name does not count.
+- **A parent is held until its sub-issues are linked.** It has one wait for each sub-issue that was in
+  the plan when it was picked, which names that one. A pick that stopped is completed from these, not
+  from a later sync.
+- **A slug the plan uses already is refused, within one process.** Two picks exclude each other, but a
+  plan has no lock across processes. A daemon that registers work of the same slug in the moment
+  between the check and the write is not noticed, and the plan then has two items of that name (#2748).
 - **The token is pinned for this one use.** It is a configured secret with the purpose
   `tracker-source`, read in the owner's own process and sent only to the tracker's API.
 - **A lost answer is looked into, not retried.** A write is a stored intent first, in the effect
