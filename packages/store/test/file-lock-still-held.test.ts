@@ -45,8 +45,12 @@ describe("provable owner recovery (the config file's lock, #701 review)", () => 
         ).rejects.toMatchObject({
           code: "STORE_LOCK_TIMEOUT",
         });
-        // The default mode, by host name, still clears the same lock.
-        expect(await withFileLock(lock, async () => "ran", { timeoutMs: 1_000 })).toBe("ran");
+        // The default mode, by host name, still clears the same lock. A system without liveness
+        // domains (macOS) cannot place a holder that names one, so there that lock stays too.
+        const byHost = withFileLock(lock, async () => "ran", { timeoutMs: 1_000 });
+        if ("domain" in holder && livenessDomain() === null)
+          await expect(byHost).rejects.toMatchObject({ code: "STORE_LOCK_TIMEOUT" });
+        else expect(await byHost).toBe("ran");
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 import { buildNativePackage } from "../../packages/app/scripts/diagnostics-native-package.js";
 
 /** What a headless daemon loads; server-bundle.py's NATIVE_FILES. */
-export const SERVER_NATIVE_FILES = Object.freeze(["first_run_windows.node", "owned_fs.node"]);
+export const SERVER_NATIVE_FILES = Object.freeze(["first_run_windows.node", "hook_job.node", "owned_fs.node"]);
 const MAX_BYTES = 16 * 1024 * 1024;
 
 /** `bytes`, only if `sums` (a SHASUMS256.txt) lists `name` exactly once with their digest. */

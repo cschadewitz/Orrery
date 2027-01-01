@@ -66,6 +66,7 @@ describe("ios-testflight.yml", () => {
     expect(signed.run).toContain("--mode signed");
     const dist = upload.steps[index(upload, "Check the App Store export")];
     expect(dist.run).toContain("--mode distribution");
+    for (const step of [signed, dist]) expect(step.run).toContain("--watch-entitlements");
     expect(upload.steps[up].run).toContain('--file "$IPA_PATH"');
     // The export writes the .ipa and sends nothing; only the checked file is uploaded.
     expect(exportOptions).toMatch(/<key>destination<\/key>\s*<string>export<\/string>/);
@@ -117,6 +118,26 @@ describe("archive-check.py", () => {
     NSFaceIDUsageDescription: "Confirms each command.",
     ...extra,
   });
+  const watchBundle = `${bundle}.watchkitapp`;
+  const watchInfo = (extra = {}) => ({
+    CFBundleIdentifier: watchBundle,
+    CFBundleShortVersionString: "0.1.0",
+    CFBundleVersion: "41.1",
+    CFBundlePackageType: "APPL",
+    CFBundleDisplayName: "Orrery",
+    ITSAppUsesNonExemptEncryption: false,
+    WKApplication: true,
+    WKCompanionAppBundleIdentifier: bundle,
+    MinimumOSVersion: "10.0",
+    UIDeviceFamily: [4],
+    ...extra,
+  });
+  const watchEnts = (extra = {}) => ({
+    "application-identifier": `${team}.${watchBundle}`,
+    "com.apple.developer.team-identifier": team,
+    "get-task-allow": true,
+    ...extra,
+  });
   const signedEnts = (extra = {}) => ({
     "application-identifier": `${team}.${bundle}`,
     "com.apple.developer.team-identifier": team,
@@ -125,7 +146,10 @@ describe("archive-check.py", () => {
     ...extra,
   });
 
-  const run = (mode, { infoPlist = info(), ents, profile = mode !== "unsigned", nested = false, archive } = {}) => {
+  const run = (
+    mode,
+    { infoPlist = info(), ents, profile = mode !== "unsigned", nested = false, archive, watch = {} } = {},
+  ) => {
     const dir = join(root, String(count++));
     const app = join(dir, "Orrery Companion.app");
     mkdirSync(app, { recursive: true });
@@ -133,10 +157,22 @@ describe("archive-check.py", () => {
     if (profile) writeFileSync(join(app, "embedded.mobileprovision"), "profile");
     if (nested) mkdirSync(join(app, "PlugIns", "Widget.appex"), { recursive: true });
     plist(join(dir, "ents.plist"), ents);
+    if (watch) {
+      const watchApp = join(app, "Watch", "Orrery Watch.app");
+      mkdirSync(watchApp, { recursive: true });
+      plist(join(watchApp, "Info.plist"), watch.infoPlist ?? watchInfo());
+      if (profile) writeFileSync(join(watchApp, "embedded.mobileprovision"), "profile");
+      if (watch.nested) mkdirSync(join(watchApp, "PlugIns", "Complication.appex"), { recursive: true });
+      if (watch.second) mkdirSync(join(app, "Watch", "Other.app"));
+    }
     const args = [script, "--mode", mode, "--app", app, "--entitlements", join(dir, "ents.plist")];
     if (archive) {
       plist(join(dir, "archive.plist"), { ApplicationProperties: archive });
       args.push("--archive-info", join(dir, "archive.plist"));
+    }
+    if (mode !== "unsigned") {
+      plist(join(dir, "watch.plist"), watch?.ents ?? watchEnts({ "get-task-allow": mode === "signed" }));
+      args.push("--watch-entitlements", join(dir, "watch.plist"));
     }
     args.push("--bundle-id", bundle, "--version", "0.1.0", "--build", "41.1", "--report", join(dir, "report"));
     const env = { ...process.env, EXPECTED_TEAM_ID: mode === "unsigned" ? "" : team };
@@ -236,11 +272,46 @@ describe("archive-check.py", () => {
         "Info.plist keeps App Transport Security on",
         "Info.plist has no unresolved build setting",
         "Info.plist ITSAppUsesNonExemptEncryption",
-        "no app extension, watch app or app clip in the bundle",
+        "no app extension or app clip in the bundle",
         "no provisioning profile in the unsigned archive",
       ]),
     );
     expect(r.stdout).toContain("::error title=Archive check (unsigned)::");
+  });
+
+  it("fails without the Watch app, or with a second one", () => {
+    const ents = { "aps-environment": "development" };
+    const none = run("unsigned", { ents, watch: null });
+    expect(none.failed).toEqual(["the Watch folder holds exactly the expected app", "Watch app: is embedded"]);
+    const two = run("unsigned", { ents, watch: { second: true } });
+    expect(two.failed).toEqual(["the Watch folder holds exactly the expected app"]);
+  });
+
+  it("holds the Watch app to its own id, version, keys and no capability", () => {
+    const r = run("signed", {
+      ents: signedEnts(),
+      watch: {
+        infoPlist: watchInfo({
+          CFBundleIdentifier: "com.example.watch",
+          CFBundleVersion: "1",
+          WKCompanionAppBundleIdentifier: "com.example.other",
+          WKBackgroundModes: ["workout-processing"],
+          NSMotionUsageDescription: "How you move.",
+        }),
+        ents: watchEnts({ "aps-environment": "development" }),
+        nested: true,
+      },
+    });
+    expect(r.status).toBe(1);
+    expect([...r.failed].sort()).toEqual([
+      "Watch app: CFBundleIdentifier",
+      "Watch app: CFBundleVersion",
+      "Watch app: Info.plist has no key that widens the app",
+      "Watch app: Info.plist privacy prompts are the expected ones",
+      "Watch app: WKCompanionAppBundleIdentifier",
+      "Watch app: capabilities are exactly the expected ones",
+      "Watch app: no app extension or app clip in the bundle",
+    ]);
   });
 
   it("refuses a signed check without the team id", () => {

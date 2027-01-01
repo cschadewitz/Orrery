@@ -69,6 +69,20 @@ function verifyBlob(artifact: Artifact, bytes: Uint8Array): void {
   if (sha256(bytes) !== artifact.contentHash) throw invalidBlob(artifact);
 }
 
+/**
+ * Every read of the index reads all of it, so one record that no reader accepts, such as a plugin's
+ * artifact of kind "Test Report", would hide every artifact of every run.
+ */
+function refuseUnreadable(artifact: Artifact): void {
+  const checked = ArtifactSchema.safeParse(artifact);
+  if (checked.success) return;
+  const issues = checked.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  throw new OrreryError("ARTIFACT_INVALID", `artifact ${artifact.id} cannot be recorded: ${issues.join("; ")}`, {
+    id: artifact.id,
+    issues,
+  });
+}
+
 /** Never interpret an invalid hash from an old or damaged index as a filesystem path. */
 function blobPath(dir: string, artifact: Artifact): string {
   if (!/^[a-f0-9]{64}$/.test(artifact.contentHash)) throw invalidBlob(artifact);
@@ -198,6 +212,7 @@ export class FileArtifactStore implements ArtifactStore {
   }
   async put(artifact: Artifact, content: ArtifactContent): Promise<void> {
     const record = structuredClone(artifact);
+    refuseUnreadable(record);
     const bytes = toBytes(content);
     verifyBlob(record, bytes);
     await publishBlob(join(this.base, "blobs"), record, bytes);

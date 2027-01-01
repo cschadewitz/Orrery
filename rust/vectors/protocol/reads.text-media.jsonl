@@ -1,0 +1,15 @@
+{"case":"1","input":"text/plain","output":true}
+{"case":"2","input":"TEXT/Markdown; charset=utf-8","output":true}
+{"case":"3","input":" application/json ","output":true}
+{"case":"4","input":"application/json;charset=utf-8","output":true}
+{"case":"5","input":"application/vnd.api+json","output":true}
+{"case":"6","input":"image/svg+xml","output":true}
+{"case":"7","input":"application/x+yaml; a=b","output":true}
+{"case":"8","input":"application/x-ndjson","output":true}
+{"case":"9","input":"application/x-sh","output":true}
+{"case":"10","input":"application/x-patch","output":true}
+{"case":"11","input":"application/octet-stream","output":false}
+{"case":"12","input":"image/png","output":false}
+{"case":"13","input":"application/jsonp","output":false}
+{"case":"14","input":"","output":false}
+{"case":"15","input":";text/plain","output":false}

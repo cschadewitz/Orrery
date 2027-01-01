@@ -9,7 +9,8 @@
  */
 import type { JSX, ReactNode } from "react";
 import type { FollowedRun, RunSummaryView } from "@orrery/protocol";
-import { Button, ObjectId, StateView, StatusChip, Text, Time, textClass } from "../../ui/index.js";
+import { Button, Chip, ObjectId, StateView, StatusChip, Text, Time, textClass } from "../../ui/index.js";
+import { ONE_OFF } from "../run-rows.js";
 import { PHASE_WORDS, ownerText, progressText, recoveryLines, usageText, waitText } from "./board-model.js";
 import type { BoardRecovery } from "./use-board-recovery.js";
 
@@ -91,6 +92,7 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
         >
           {name}
         </button>
+        {run?.oneOff && <Chip>{ONE_OFF}</Chip>}
         <ObjectId id={followed.runId} kind="run" />
       </div>
       <Text style="caption" as="p" className="orrery-board__phase" role="status">

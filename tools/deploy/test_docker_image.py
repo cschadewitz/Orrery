@@ -796,6 +796,12 @@ class BuildImage(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("neither loaded here nor pushed", result.stderr)
 
+    def test_a_rust_daemon_goes_only_into_a_bundle_that_is_still_to_be_made(self):
+        result = self.build("--unsigned-dev", self.bundle, "--rust-daemon", sys.executable)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--rust-daemon goes with --from-checkout", result.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_from_checkout_refuses_uncommitted_changes(self):
         if not shutil.which("git"):
             self.skipTest("needs git")
@@ -862,6 +868,24 @@ class Entrypoint(unittest.TestCase):
 
     def leftovers(self):
         return sorted(p.name for p in self.state.iterdir() if p.name.startswith(".orrery.config.yaml."))
+
+    def test_the_lock_outlives_a_node_process_that_the_rust_daemon_replaces(self):
+        # Node keeps every descriptor but the standard streams from the program that takes its place.
+        orrery = self.bin / "orrery"
+        orrery.write_text(f"""#!/bin/sh
+[ "$1" = serve ] || exit 0
+exec 9<&-
+if flock -n '{self.state}' true; then echo lost; else echo held; fi
+""")
+        orrery.chmod(0o755)
+        self.library = (self.library.replace("/usr/local/bin/orrery", str(orrery))
+                        .replace("\nWORKSPACES=/workspaces\n", f"\nWORKSPACES='{self.tmp}'\n", 1))
+        self.config.write_text(OPERATOR_CONFIG)
+        for daemon, lock in (("rust", "held"), ("node", "lost")):
+            with self.subTest(daemon=daemon):
+                self.env["ORRERY_DAEMON_IMPL"] = daemon
+                result = self.run_sh("check_account() { :; }\nserve")
+                self.assertEqual((result.returncode, result.stdout), (0, f"{lock}\n"), result.stderr)
 
     def test_first_start_publishes_a_new_config_without_a_temporary_file_left(self):
         result = self.run_sh("first_start_config")

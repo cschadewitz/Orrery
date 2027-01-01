@@ -8,14 +8,18 @@
  * a comparison is a second `get` and a line diff done here (`diff.ts`), because the wire
  * carries bodies and not diffs.
  *
- * Four decisions written down because each of them is a thing not to re-open casually:
+ * Five decisions written down because each of them is a thing not to re-open casually:
  *
- * - **Markdown is raw, permanently for now, and there is no toggle (#245).** A markdown
+ * - **Text is raw, permanently for now, and there is no rendered toggle (#245).** A markdown
  *   renderer is a dependency decision — `packages/app` takes `react`, `zod` and the two
  *   `@orrery/*` workspaces and nothing else — and the input is untrusted: agents write the
  *   bodies. Rule 8 settles it as well: an artifact is machine output and stays in mono.
  *   Reopening this means naming the sanitising renderer in a new issue, not adding a
  *   toggle.
+ * - **A picture, a recording and a video are shown (#2538), by `FilePreview`.** Only while the
+ *   daemon serves the `files.*` reads and the bridge has them; otherwise nothing here changes.
+ *   Which it is comes from the artifact's media type. SVG is both a picture and text an agent
+ *   wrote, so it has a switch between the two, and it is a picture in an `img` only.
  * - **An omitted body shows its reason where the body would be.** `artifacts.get` declines
  *   a binary or oversized blob with `omitted: { reason, detail }`, and `detail` is written
  *   in words for exactly this spot. It is not an error state: nothing failed, and a retry
@@ -26,10 +30,13 @@
  * - **Diff gutters are text, never colour alone** (rule 4). `+` and `−` are in the line;
  *   `.orrery-diff__line--add` / `--del` tint it as the third channel.
  */
-import { useEffect, useLayoutEffect, useMemo, useState, type JSX } from "react";
-import type { RunsGetResult } from "@orrery/protocol";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type JSX } from "react";
+import { isTextMediaType, type ArtifactView, type RunsGetResult } from "@orrery/protocol";
+import { useConnection } from "../chrome/use-connection.js";
+import { filesServed, isPictureAndText } from "../files/index.js";
 import { useKeyboard } from "../keyboard-context.js";
-import { Menu, ObjectId, StateView, Text, Time, textClass, unit, type MenuItem } from "../ui/index.js";
+import { Menu, ObjectId, StateView, Text, Time, textClass, unit, useKeepFocus, type MenuItem } from "../ui/index.js";
+import { ArtifactFile, ComparedArtifacts, PictureOrText } from "./artifact-files.js";
 import { diffText, gutterFor, type DiffLine } from "./diff.js";
 import { useArtifactPanel, type ArtifactTarget } from "./panel-context.js";
 import { useArtifactBody, useArtifactsList } from "./use-artifacts.js";
@@ -77,6 +84,25 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
   const current = versions.find((a) => a.version === target.version);
   const body = useArtifactBody(target.runId, target.name, target.version);
   const against = useArtifactBody(target.runId, target.name, target.compareWith);
+  const keep = useKeepFocus<HTMLDivElement>();
+
+  /* What is shown as a file. A daemon that turned out to have no `files.*` methods is remembered
+     by the handshake that said it had them, so the next handshake is believed afresh. */
+  const { methods } = useConnection();
+  const [unserved, setUnserved] = useState<readonly string[]>();
+  const onUnsupported = useCallback(() => setUnserved(methods), [methods]);
+  const served = filesServed(methods, window.orrery.files) && unserved !== methods;
+  const artifact = `${target.runId}/${target.name}`;
+  const [textOf, setTextOf] = useState<string>();
+  const asText = textOf === artifact;
+  const view = current ?? body.artifact;
+  const other =
+    target.compareWith === undefined
+      ? undefined
+      : (versions.find((a) => a.version === target.compareWith) ?? against.artifact);
+  const isBoth = (a: ArtifactView | undefined): boolean => served && a !== undefined && isPictureAndText(a.mediaType);
+  const isFile = (a: ArtifactView | undefined): boolean =>
+    served && a !== undefined && (isBoth(a) ? !asText : !isTextMediaType(a.mediaType));
 
   /* `[` and `]` step the version. Registered in the `panel` scope for as long as the panel
      is showing an artifact, so they cannot collide with a list's keys underneath and so
@@ -113,7 +139,7 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
   );
 
   return (
-    <div className="orrery-artifact">
+    <div {...keep} className="orrery-artifact" role="group" aria-label={`${target.name}@v${target.version}`}>
       <div className="orrery-artifact__head">
         <span className={`orrery-artifact__name ${textClass("mono-strong")}`}>{target.name}</span>
         <div className="orrery-vers" role="group" aria-label="Artifact versions">
@@ -164,15 +190,33 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
 
       <Provenance target={target} current={current} consumers={consumers} producer={producer} />
 
-      <Body
-        loading={body.loading || against.loading}
-        error={body.error}
-        text={body.text}
-        omitted={body.omitted}
-        {...(target.compareWith === undefined ? {} : { againstText: against.text ?? "" })}
-        compareWith={target.compareWith}
-        currentVersion={target.version}
-      />
+      {(isBoth(view) || isBoth(other)) && (
+        <PictureOrText asText={asText} onChange={(text) => setTextOf(text ? artifact : undefined)} />
+      )}
+      {view !== undefined && other !== undefined && (isFile(view) || isFile(other)) ? (
+        <ComparedArtifacts
+          sides={[
+            {
+              artifact: other,
+              ...(isFile(other) ? {} : { body: <Body {...against} currentVersion={other.version} /> }),
+            },
+            { artifact: view, ...(isFile(view) ? {} : { body: <Body {...body} currentVersion={view.version} /> }) },
+          ]}
+          onUnsupported={onUnsupported}
+        />
+      ) : view !== undefined && isFile(view) ? (
+        <ArtifactFile artifact={view} onUnsupported={onUnsupported} />
+      ) : (
+        <Body
+          loading={body.loading || against.loading}
+          error={body.error}
+          text={body.text}
+          omitted={body.omitted}
+          {...(target.compareWith === undefined ? {} : { againstText: against.text ?? "" })}
+          compareWith={target.compareWith}
+          currentVersion={target.version}
+        />
+      )}
     </div>
   );
 }
@@ -272,8 +316,8 @@ function Body(props: BodyProps): JSX.Element {
     return <DiffBody from={againstText} to={text} fromVersion={compareWith} toVersion={currentVersion} />;
   }
 
-  /* Raw, and only raw. There is no rendered toggle here, and its absence is the design:
-     a markdown renderer is a dependency this package has not taken. */
+  /* Text is raw, and only raw. There is no rendered toggle here, and its absence is the
+     design: a markdown renderer is a dependency this package has not taken. */
   return <pre className={`orrery-artifact__body ${textClass("mono-body")}`}>{text}</pre>;
 }
 

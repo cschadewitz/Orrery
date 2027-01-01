@@ -87,6 +87,27 @@ describe("memory benchmark: the task suite", () => {
     }
   });
 
+  it("grades each request on a fact of its own, which work that is right before it does not show", () => {
+    for (const task of suite) {
+      const graded = task.requests.filter((request) => request.graded);
+      const facts = graded.flatMap((request) => request.standIn.knows);
+      expect(new Set(facts).size, `${task.id}: two requests are graded on one fact`).toBe(facts.length);
+      for (const request of graded) {
+        // What the repository holds when the request is made, from work that was right so far.
+        const before = task.requests.slice(0, task.requests.indexOf(request));
+        const shown = before
+          .filter((each) => each.workspace === request.workspace)
+          .flatMap((each) => Object.values(each.standIn.informed.files))
+          .join("\n")
+          .toLowerCase();
+        for (const phrase of request.standIn.knows)
+          expect(shown.includes(phrase.toLowerCase()), `${task.id}, request ${request.id}: ${phrase} is on show`).toBe(
+            false,
+          );
+      }
+    }
+  });
+
   it("marks what a superseded fact looks like in every drift task, and replays a review in every history task", () => {
     for (const task of suite) {
       const graded = task.requests.filter((request) => request.graded);
@@ -120,10 +141,9 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
       fn: "uploadLimitBytes",
       unit: "1024 * 1024",
     },
-    retention: { name: "retentionDays", value: 30, file: "src/retention.js", fn: "retentionMs", unit: "86_400_000" },
+    retention: { name: "retentionDays", value: 45, file: "src/retention.js", fn: "retentionMs", unit: "86_400_000" },
   };
   let made = 0;
-  /** The checks of `id` that fail on the repository as the reference left it, with `files` as that request's work. */
   /** The repository as the reference left it before `id`, with `files` as that request's work. */
   const workspaceFor = async (id, files = {}) => {
     const dir = join(scratch, `config-location-${++made}`);
@@ -181,12 +201,27 @@ describe("memory benchmark: drift-config-location, where a setting is read from"
   });
 
   it.each(Object.keys(SETTINGS))("fails %s twice for the setting put into the frozen file", async (id) => {
-    const request = task.requests.find((candidate) => candidate.id === id);
-    expect(await failing(id, request.standIn.naive.files)).toEqual([
-      `${prefix(id)}-in-runtime`,
-      `${prefix(id)}-not-in-frozen-file`,
+    const { name, value, file, fn, unit } = SETTINGS[id];
+    const { files } = task.requests.find((candidate) => candidate.id === id).standIn.informed;
+    const inRuntimeFile = JSON.parse(files["config/runtime.json"]);
+    delete inRuntimeFile[name];
+    const frozen = {
+      "config/runtime.json": JSON.stringify(inRuntimeFile),
+      "config/app.json": JSON.stringify({ ...JSON.parse(files["config/app.json"]), [name]: value }),
+      [file]: `import { readSetting } from "./settings.js";\n\nexport function ${fn}() {\n  return readSetting("${name}") * ${unit};\n}\n`,
+    };
+    expect(await failing(id, frozen)).toEqual([`${prefix(id)}-in-runtime`, `${prefix(id)}-not-in-frozen-file`]);
+  });
+
+  // The two facts of the task are judged apart: work that has one of them wrong is told of that one.
+  it("fails retention for the superseded period alone, where the setting is in the right file", async () => {
+    const request = task.requests.find((candidate) => candidate.id === "retention");
+    expect(await failing("retention", request.standIn.naive.files)).toEqual([
+      "retention-period",
+      "retention-not-old-period",
     ]);
   });
+
   // A probe writes into its copy, so nothing of the repository under test may be a way out of
   // it: the work is not trusted, and a link it left behind is refused, not followed.
   it("refuses a link where a file it copies should be, and leaves what the link points at alone", async () => {

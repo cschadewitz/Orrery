@@ -215,6 +215,54 @@ public struct MobileAttentionItem: Sendable, Hashable, Codable {
     public var openedAt: String
     public var owner: MobileAttentionOwner
     public var evidence: MobileEvidence
+    /// A gate this phone may answer (protocol 2.172). Absent: it is answered on the desktop.
+    public var phoneGate: MobilePhoneGate?
+}
+
+/// `MobilePhoneGateSchema` (protocol 2.172): a gate its workflow marked `phone: continue-or-stop`,
+/// verified by the daemon from the graph the run pinned. Ids and the step's own id only: never the
+/// question or a label. The phone words it itself (``question``, ``continueWords``, ``stopWords``).
+public struct MobilePhoneGate: Sendable, Hashable, Codable {
+    /// An open name. Only ``continueOrStop`` is answered from this phone; any other shape is
+    /// answered on the desktop.
+    public var shape: String
+    /// The run's root workflow id.
+    public var workflowId: String
+    /// The gate node's id, as its author wrote it: at most 80 code points.
+    public var stepName: String
+    public var continueOptionId: String
+    public var stopOptionId: String
+
+    public init(shape: String, workflowId: String, stepName: String, continueOptionId: String, stopOptionId: String) {
+        self.shape = shape
+        self.workflowId = workflowId
+        self.stepName = stepName
+        self.continueOptionId = continueOptionId
+        self.stopOptionId = stopOptionId
+    }
+
+    /// `MOBILE_PHONE_GATE_SHAPES`: the one shape this build answers.
+    public static let continueOrStop = "continue-or-stop"
+    /// `MOBILE_PHONE_GATE_WORDS`.
+    public static let continueWords = "Continue"
+    public static let stopWords = "Stop the run"
+
+    /// Whether this build knows the shape, so it may offer the two answers.
+    public var isContinueOrStop: Bool { sameScalars(shape, Self.continueOrStop) }
+
+    /// "Let <workflow> continue past <step>?": Orrery's words, filled with two ids.
+    public var question: String { "Let \(workflowId) continue past \(stepName)?" }
+
+    /// One of the two answers.
+    public enum Answer: Sendable, Hashable { case proceed, stop }
+
+    /// Which answer an option id names, compared scalar by scalar as the daemon compares ids.
+    public func answer(for optionId: String?) -> Answer? {
+        guard let optionId else { return nil }
+        if sameScalars(optionId, continueOptionId) { return .proceed }
+        if sameScalars(optionId, stopOptionId) { return .stop }
+        return nil
+    }
 }
 
 /// What is kept of an item whose `source` this build does not know: enough to place a row that

@@ -177,6 +177,24 @@ describe("ui.data.query bound to the connection it ran under", () => {
     expect(b.uiDataQuery).not.toHaveBeenCalled();
   });
 
+  it("withholds a refusal that comes back after a new grant, and passes it on when nothing moved", async () => {
+    const { a, now, handlers, view } = fixture();
+    const words = "the view belongs to another grant";
+    const refuse = () => {
+      let reject!: (reason: unknown) => void;
+      a.uiDataQuery.mockImplementationOnce(() => new Promise((_resolve, no) => (reject = no)));
+      const read = handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
+      return { read, reject: () => reject(new DaemonClientError({ code: "UI_VIEW_NOT_FOUND", message: words })) };
+    };
+    const same = refuse();
+    same.reject();
+    await expect(same.read).rejects.toMatchObject({ error: { message: words } });
+    const moved = refuse();
+    now.authority = 2;
+    moved.reject();
+    await refusedAsStale(moved.read);
+  });
+
   it("reads nothing without a grant, and tells one grant's binding from the next", async () => {
     const { a, now, handlers, selected } = fixture();
     const granted = handlers.current()!;

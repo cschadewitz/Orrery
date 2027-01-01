@@ -1,0 +1,15 @@
+{"case":"1","input":"daemon/a","output":{"origin":{"scope":"daemon"},"id":"a"}}
+{"case":"2","input":"daemon","output":{"$":"undefined"}}
+{"case":"3","input":"daemon/a/b","output":{"$":"undefined"}}
+{"case":"4","input":"workflow/w/a","output":{"origin":{"scope":"workflow","workflowId":"w"},"id":"a"}}
+{"case":"5","input":"workflow/a","output":{"$":"undefined"}}
+{"case":"6","input":"node/w/n/a","output":{"origin":{"scope":"node","workflowId":"w","nodeId":"n"},"id":"a"}}
+{"case":"7","input":"node/w/n_1/a-b","output":{"origin":{"scope":"node","workflowId":"w","nodeId":"n_1"},"id":"a-b"}}
+{"case":"8","input":"node/w//a","output":{"$":"undefined"}}
+{"case":"9","input":"node/w/n/a/b","output":{"$":"undefined"}}
+{"case":"10","input":"repo/a","output":{"$":"undefined"}}
+{"case":"11","input":"daemon/a b","output":{"$":"undefined"}}
+{"case":"12","input":"daemon/é","output":{"$":"undefined"}}
+{"case":"13","input":"","output":{"$":"undefined"}}
+{"case":"14","input":"/","output":{"$":"undefined"}}
+{"case":"15","input":"toString/a","output":{"$":"undefined"}}

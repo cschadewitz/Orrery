@@ -109,6 +109,12 @@
  * `coordinator.use` and the method's permission) and makes it through `execute`, exactly as an
  * approved card's call, with `via.mandate` naming the mandate.
  *
+ * One-off workflows (#2442, #2445, `one-off.ts`; with `one-off-workflows` on too).
+ * `check_one_off_workflow` and `run_one_off_workflow` are the coordinator's own tools as well, offered
+ * while the owner may write and start any workflow. The first reads. The second is always a card,
+ * whose action stores the daemon's reading of the graph under `checked`; `execute` starts it only
+ * while all of that still holds.
+ *
  * Watches (#1895). `watch_run` and `notify_user` are the coordinator's own tools (never in the shared
  * registry, so never over MCP), offered while this daemon runs watches, reads are allowed and the
  * owner's credential holds `coordinator.use` and may read a run (`watchesOffered`). The service makes
@@ -146,8 +152,11 @@
  * - First use. A thread reaches a linked daemon only after its owner approved that daemon in it, on a
  *   card: the first call that names it is proposed as an action with its arguments and, under
  *   `firstUse`, the store that daemon's discovery named. Approving it makes no call there: it checks
- *   the daemon still names that store, and the thread may use it from then on (the agent calls again). Every later call in the thread must find that same store there, or it is refused and the
- *   coordinator asks again. A mandate never covers it, nor any call that names a daemon.
+ *   the daemon still names that store, and the thread may use it from then on (the agent calls
+ *   again). Every later call in the thread must find that same store there. When it does not (a daemon
+ *   that restarted is another instance), the approval covers nothing: nothing is asked of that daemon,
+ *   and the call is proposed as a first use again, naming the store it serves now and, under
+ *   `replaces`, the one approved before (#2255). A mandate never covers it, nor any call that names a daemon.
  * - Reads answer `{ daemon, name, result }`: the label is this daemon's, the result the tool's own
  *   contract, parsed, and the store in it must be the one the connection discovered. It is data.
  * - Changes are actions like any other: gated here, journaled with `daemon` and the target that
@@ -177,6 +186,7 @@ import {
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   COORDINATOR_WATCH_TOOL,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
   CoordinatorMandateRequestSchema,
   type CoordinatorWatchEndReason,
   type CoordinatorMandateRequest,
@@ -223,6 +233,13 @@ import {
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
 import { LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
+import {
+  agentOneOffArgs,
+  isCoordinatorOneOffTool,
+  type CoordinatorOneOff,
+  type CoordinatorOneOffPolicy,
+  type CoordinatorOneOffTool,
+} from "./one-off.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
 import {
   PROPOSE_UI_VIEW_TOOL,
@@ -591,6 +608,10 @@ export interface CoordinatorGatewayOptions {
   approvals?: () => CoordinatorApprovals | undefined;
   /** This daemon's project memory for the coordinator (#1905); absent with `project-memory` off. */
   memory?: CoordinatorMemory | undefined;
+  /** One-off workflows (#2440); absent with `one-off-workflows` off. */
+  oneOff?: CoordinatorOneOff | undefined;
+  /** `coordinator.oneOffMaxTurns`: the turn limit of a one-off run that names none. */
+  oneOffMaxTurns?: () => number | undefined;
   /** Absent: no tool that changes anything is offered. */
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
@@ -651,7 +672,8 @@ export interface CoordinatorDaemonGrant {
 
 /**
  * The key of a first-use approval's arguments (#1899): the call it was asked in place of, stored with
- * the store that daemon's discovery named, `{ target }`. The model never sends it (the tool schemas
+ * the store that daemon's discovery named, `{ target }`, and when the thread had approved another
+ * store there before, that one as `replaces`. The model never sends it (the tool schemas
  * are strict); its presence is what makes an action a first use rather than the call itself.
  */
 export const COORDINATOR_FIRST_USE_KEY = "firstUse";
@@ -692,7 +714,8 @@ export function routedDaemonOf(args: Readonly<Record<string, unknown>> | undefin
  * The call an action was proposed for, as the agent made it (the journal's `tool.called`): for a
  * first-use approval, without the store it names; for a routed change, without the target the daemon
  * stored; for an answer, without the input's snapshot; for a publish, without the review; for a view
- * proposal, without the daemon's reading of it (#1974).
+ * proposal, without the daemon's reading of it (#1974); for a one-off workflow, without what the
+ * daemon checked (#2445).
  */
 export function actionCall(action: { readonly tool: string; readonly args?: Readonly<Record<string, unknown>> }): {
   tool: string;
@@ -706,6 +729,7 @@ export function actionCall(action: { readonly tool: string; readonly args?: Read
   }
   if (action.tool === "publish_workflow_draft") return { tool: action.tool, args: agentPublishArgs(args) };
   if (action.tool === PROPOSE_UI_VIEW_TOOL) return { tool: action.tool, args: agentViewArgs(args) };
+  if (action.tool === RUN_ONE_OFF_WORKFLOW_TOOL) return { tool: action.tool, args: agentOneOffArgs(args) };
   const agent = agentArgs(args);
   if (routedDaemonOf(agent) !== undefined) {
     const { target: _target, ...rest } = agent;
@@ -771,7 +795,15 @@ export type LinkedWatchRead =
       grant: string;
     }
   /** The watch cannot go on as it was set. */
-  | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+  | {
+      ok: false;
+      state: "ended";
+      reason: LinkedWatchEnd;
+      code: string;
+      message: string;
+      /** The store the daemon serves now, when it ended only because that is not the one approved. */
+      changedTo?: OperatorTarget;
+    };
 
 /** Local authority found lost just before a linked watch's page would have been sent (#1900): nothing was sent. */
 class LinkedWatchWithheld extends Error {
@@ -1114,6 +1146,10 @@ export class CoordinatorGateway {
   }
 
   /** Whether the approvals in force offer `effect` as an action: only an explicit `ask`. */
+  private oneOffPolicy(): CoordinatorOneOffPolicy {
+    return { reads: this.readAllowed(), runs: this.asks("run") };
+  }
+
   private asks(effect: "message" | "mutate" | "run"): boolean {
     return this.options.approvals?.()?.[effect] === "ask";
   }
@@ -1299,6 +1335,8 @@ export class CoordinatorGateway {
     // A mandate request is decided by whoever may be offered it; its scope is checked against the
     // request itself (`mandateRefusal`) at the decision and again at the grant.
     if (toolName === COORDINATOR_REQUEST_MANDATE_TOOL) return this.mandatesOffered(actor);
+    if (toolName === RUN_ONE_OFF_WORKFLOW_TOOL)
+      return this.options.oneOff?.offers(actor, toolName, this.oneOffPolicy()) ?? false;
     // Anything on a linked daemon (#1899) is decided only by the person who enrolled its link.
     const daemon = routedDaemonOf(args);
     if (daemon !== undefined && this.linkRefusal(daemon, actor.principalId) !== undefined) return false;
@@ -1347,6 +1385,7 @@ export class CoordinatorGateway {
     grants?: readonly Permission[],
   ): boolean {
     if (isCoordinatorMemoryTool(method)) return this.options.memory?.holds(actor, method) ?? false;
+    if (isCoordinatorOneOffTool(method)) return this.options.oneOff?.holds(actor) ?? false;
     if (authority === "act") return this.options.mayAct?.(actor, method) ?? false;
     // A scoped read is delivered only under a check that asks for its grants: fail closed without one.
     if (grants?.length) return this.options.current ? this.options.current(actor, method, grants) : false;
@@ -1543,7 +1582,14 @@ export class CoordinatorGateway {
     try {
       read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
         if (!sameTarget(session.target, approved.target))
-          return ended("link-changed", "TARGET_CHANGED", `${daemon} now serves another store than the one approved`);
+          return {
+            ok: false,
+            state: "ended",
+            reason: "link-changed",
+            code: "TARGET_CHANGED",
+            message: `${daemon} now serves another store than the one approved`,
+            changedTo: session.target,
+          };
         if (!session.tools.includes(tool.name))
           return ended("authority", "AUTH_FORBIDDEN", `${daemon} no longer lets the coordinator read a run's events`);
         const events: LinkedWatchEvent[] = [];
@@ -1690,6 +1736,9 @@ export class CoordinatorGateway {
       scope.daemonGrant?.(daemon),
     );
     if (read.ok) return read;
+    // The daemon serves another store than the one approved (#2255): asked for again, as `routed` does.
+    if (read.state === "ended" && read.changedTo !== undefined && !scope.watchTurn)
+      return this.firstUseOf(actor, COORDINATOR_WATCH_TOOL, daemon, asked, read.changedTo, approved.target);
     // A watch starts from a complete read only: its cursor is the log's end, never a guess at it.
     if (read.state === "incomplete")
       return {
@@ -1743,6 +1792,7 @@ export class CoordinatorGateway {
         },
       });
     if (this.watchesOffered(actor)) tools.push(...watchToolViews(this.options.linked !== undefined));
+    tools.push(...(this.options.oneOff?.tools(actor, this.oneOffPolicy()) ?? []));
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 
@@ -1949,12 +1999,17 @@ export class CoordinatorGateway {
         );
     }
     if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked, owner!);
-    const changed = (target: OperatorTarget) =>
-      refuse(
-        "denied",
-        "TARGET_CHANGED",
-        `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread; nothing was asked of it. Call again to ask the person to approve it as it is now.`,
-      );
+    // The daemon restarted, or its store was replaced, since the person approved it here: the old
+    // approval covers nothing now, so the call is asked for again as a first use of the store it
+    // serves now (#2255). A watch's turn asks for nothing.
+    const changed = (target: OperatorTarget): GatewayAnswer | GatedCall =>
+      scope?.watchTurn
+        ? refuse(
+            "denied",
+            "TARGET_CHANGED",
+            `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread, and a turn a watch started asks for no approval; nothing was asked of it. The person can approve it as it is now when they next ask about it.`,
+          )
+        : this.firstUseOf(actor, name, daemon, asked, target, grant.target);
     try {
       return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
@@ -2080,7 +2135,31 @@ export class CoordinatorGateway {
         refs: [],
       };
     }
-    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target } };
+    return this.firstUseOf(actor, name, daemon, asked, target);
+  }
+
+  /**
+   * The card for a first use of `daemon` at `target`, the store a verified connection just named:
+   * the thread's first call there, or its first since the daemon came to serve another store than
+   * the one approved (a restart is another instance). Asked afresh whether the person may be asked.
+   */
+  private firstUseOf(
+    actor: MutationActor,
+    name: string,
+    daemon: string,
+    asked: Record<string, unknown>,
+    target: OperatorTarget,
+    /** The store this thread's earlier approval named, when this asks again because it changed. */
+    replaces?: OperatorTarget,
+  ): GatewayAnswer | GatedCall {
+    if (!this.firstUseOffered(actor))
+      return {
+        outcome: "denied",
+        code: "AUTH_FORBIDDEN",
+        message: `this thread has no approval to use ${daemon} as it is now, and the person cannot be asked for one here (coordinator.approvals)`,
+        refs: [],
+      };
+    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target, ...(replaces ? { replaces } : {}) } };
     if (Buffer.byteLength(JSON.stringify(args)) > COORDINATOR_ACTION_ARGS_MAX)
       return {
         outcome: "error",
@@ -2145,7 +2224,7 @@ export class CoordinatorGateway {
           daemon,
           status: "not-approved" as const,
           checkedAt: checkedAt(),
-          message: `this thread has no approval to use ${daemon}: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
+          message: `this thread has no approval to use ${daemon} as it is now: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
         };
       return {
         daemon,
@@ -2481,6 +2560,78 @@ export class CoordinatorGateway {
     };
   }
 
+  /** One one-off workflow tool call: the check's answer, or a proposal gated as an action. Never started here. */
+  private async oneOffCall(
+    actor: MutationActor,
+    name: CoordinatorOneOffTool,
+    args: unknown,
+    scope: CoordinatorCallScope | undefined,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
+      outcome,
+      code,
+      message: clipLine(message, 4000),
+      refs: [],
+    });
+    const oneOff = this.options.oneOff;
+    if (!oneOff?.offers(actor, name, this.oneOffPolicy()))
+      return refuse("denied", "NOT_SUPPORTED", `the coordinator offers no tool ${name}`);
+    if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
+      return refuse("error", "PROTOCOL_MESSAGE", "the arguments exceed 64 KiB");
+    try {
+      if (name === RUN_ONE_OFF_WORKFLOW_TOOL) {
+        // The service refuses it by name first (#1895); this is the gateway's own refusal of the same.
+        if (scope?.watchTurn)
+          return refuse("denied", "WATCH_TURN", "a turn a watch started never proposes a one-off workflow");
+        const proposal = await oneOff.propose(args, this.options.oneOffMaxTurns?.());
+        if (!proposal.ok) return refuse(proposal.outcome, proposal.code, proposal.message);
+        return { outcome: "gated", tool: name, effect: "run", method: name, args: proposal.args };
+      }
+      const result = oneOff.check(args);
+      if (!result) return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
+      return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [], method: name };
+    } catch (error) {
+      return refuse("error", errorCode(error), "Orrery could not check the graph; nothing was proposed");
+    }
+  }
+
+  /** Start an approved one-off workflow (#2445) as `approver`. Never throws. */
+  private async executeOneOff(
+    approver: MutationActor,
+    args: Record<string, unknown>,
+    via: CoordinatorVia,
+    due: () => boolean,
+    key: string,
+  ): Promise<ExecutedAnswer> {
+    const mayRun = () => this.mayDecide(approver, RUN_ONE_OFF_WORKFLOW_TOOL);
+    const answer = (await this.options.oneOff?.start(approver, args, via, due, mayRun)) ?? {
+      state: "refused" as const,
+      code: "NOT_SUPPORTED",
+      message: "one-off workflows are turned off on this daemon",
+    };
+    const refs = "runId" in answer && answer.runId !== undefined ? [answer.runId] : [];
+    if (answer.state === "started") {
+      const { state: _state, ...result } = answer;
+      return {
+        outcome: "ok",
+        made: true,
+        result,
+        resultDigest: coordinatorDigest(result),
+        refs,
+        receipt: answer.runId,
+      };
+    }
+    const unknown = answer.state === "unknown";
+    return {
+      outcome: unknown ? "unknown" : "failed",
+      made: unknown,
+      refs,
+      receipt: key,
+      code: unknown ? "unconfirmed" : answer.code,
+      message: answer.message,
+    };
+  }
+
   /** One memory tool call (#1905), with what the journal keeps of it. */
   private async memoryCall(
     actor: MutationActor,
@@ -2518,6 +2669,7 @@ export class CoordinatorGateway {
   ): Promise<GatewayAnswer | GatedCall> {
     if (isCoordinatorMemoryTool(name)) return this.memoryCall(actor, name, args, context);
     if (name === COORDINATOR_REQUEST_MANDATE_TOOL) return this.requestMandate(actor, args);
+    if (isCoordinatorOneOffTool(name)) return this.oneOffCall(actor, name, args, scope);
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,
@@ -3181,6 +3333,7 @@ export class CoordinatorGateway {
     const stored = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     if (isFirstUse(stored)) return this.executeUse(approver, stored, due, key);
     if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key, via);
+    if (name === RUN_ONE_OFF_WORKFLOW_TOOL) return this.executeOneOff(approver, stored, via, due, key);
     // `daemon: "here"` is this daemon: the call as the tool takes it.
     if (Object.hasOwn(stored, "daemon")) args = splitDaemon(stored).rest;
     let made = false;

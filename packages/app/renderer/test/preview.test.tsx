@@ -30,9 +30,10 @@ describe("the primitive preview", () => {
   });
 
   it("renders the graph canvas's corner — the controls and the minimap — in each theme", () => {
-    /* The corner's own demo, and the two graphs embedded in the `trends-and-graphs` view (#1976),
-       which draw the same controls and keep their minimap hidden until asked. */
-    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length * 3);
+    /* The corner's own demo, the two graphs embedded in the `trends-and-graphs` view (#1976) and
+       the three of the one-off workflow card (#2445), which draw the same controls and keep their
+       minimap hidden until asked. */
+    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length * 6);
     expect(markup.match(/class="orrery-graphmap"/g)).toHaveLength(THEMES.length);
     expect(markup).toContain('aria-label="Lay out top to bottom"');
   });
@@ -121,6 +122,19 @@ describe("the primitive preview", () => {
     /* A URL in a note is characters: the gallery's only links are the page's own. */
     expect(specs).toContain("https://example.com/runbook");
     expect(/<a\b|href=|<img\b|src=/.test(specs)).toBe(false);
+  });
+
+  it("shows a file of a run in each theme: shown, held for reduced motion, omitted, failed and as a card", () => {
+    expect(markup.match(/>A file of a run</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/alt="orders-by-week\.svg"/g)).toHaveLength(THEMES.length);
+    expect(markup.match(/>Show moving picture</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/This file holds a value the run protects\./g)).toHaveLength(THEMES.length);
+    expect(markup.match(/The file could not be reached, or it is not a picture this app can show\./g)).toHaveLength(
+      THEMES.length,
+    );
+    expect(markup.match(/orders-by-region-and-channel-final-reviewed-copy-2026-12-24\.pdf</g)).toHaveLength(
+      THEMES.length,
+    );
   });
 
   it("shows text that does not fit: a one-line save bar whose sentence gives way, and counts as units", () => {

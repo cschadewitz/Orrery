@@ -1,0 +1,77 @@
+# A configuration that uses every section, for config.rec.mjs to change one thing at a time.
+version: 3
+storeDir: store
+admissionRetry: { maxClaimsPerWorkspace: 10 }
+limits: { maxAgentSessions: 4, agentSlotWaitMs: 1000 }
+capabilities:
+  mcpServers: { github: { command: gh-mcp, args: [--x], env: { TOKEN: { secret: gh }, B: plain } } }
+  skills: { review: { path: skills/review, version: "2" } }
+  workspace: { mcpServers: { enable: [github] }, skills: { available: [review] } }
+secrets:
+  gh: { provider: env, name: GH_TOKEN, host: local }
+  file: { provider: file, path: /run/secret, host: box }
+review: { plainRules: { enabled: false, judge: { any: 1 }, experimental: { kinds: { edits: true } } } }
+hosts:
+  - { id: local, type: local }
+  - { id: box, type: ssh, host: build.example, user: ci, workspaceRoot: /srv/work }
+agents:
+  - id: claude
+    name: Claude
+    command: claude-agent-acp
+    args: [--flag]
+    env: { TOKEN: { secret: gh }, PLAIN: x }
+    roles: [planner, reviewer]
+    mcpServers: [{ name: inline, command: inline-mcp, env: { A: { secret: gh } } }]
+    capabilities: { mcpServers: { disable: [github] }, skills: { enable: [review] } }
+    permissions:
+      default: ask
+      rules:
+        - { match: { kind: execute, command: "npm *" }, decision: deny }
+        - { match: { pathPrefix: /etc }, decision: deny }
+    sessionMode: per-step
+    turnTimeoutMs: 1000
+  - { id: codex, command: codex, hostId: box }
+  - { id: far, type: orrery-daemon, profile: laptop, workflow: remote, promptVar: task, gitRef: refs/heads/main }
+  - { id: pooled, type: orrery-daemon, pool: builders, workflow: remote }
+remotes:
+  - { id: laptop, destination: user@laptop, sshPort: 22, jump: { destination: gate } }
+  - { id: tower, destination: tower, tailnet: { node: nAbc123, name: tower } }
+  - { id: spare, destination: spare }
+pools:
+  - { id: builders, name: Builders, remotes: [laptop, tower], draining: [tower] }
+dashboard: { members: [laptop] }
+roles: { builder: codex }
+workflows: [flows/*.yaml]
+templates: []
+program: { workflow: program }
+planning:
+  plan: roadmap
+  policy: { strategy: risk-first, concurrency: 2, riskAppetite: high }
+  riskMatrix: { scale: 4, thresholds: { high: 9 } }
+workspace: { provider: git-worktree, repo: ., branchPrefix: orrery/ }
+humanInput: { mode: auto, option: approve }
+plugins: [./plugin.js]
+experimental: { hooks: true, coordinator: true, tailnet-hosts: false }
+collaboration: { groups: { team: {} }, limits: { inboxTurns: 1 } }
+feedbackTriggers: { verifyIsolation: { toolchain: [/opt/node] } }
+hooks:
+  sources: [daemon, workflow]
+  limits: { maxConcurrent: 2, queuePerHook: 5, retainDays: 7 }
+  http: { allowedUrls: ["https://hooks.example/*"] }
+  list:
+    - {
+        id: gate,
+        event: run.admit,
+        command: { program: /opt/gate, args: [--all] },
+        timeout: 5,
+        env: { KEY: { secret: gh } },
+      }
+    - { id: post, event: [run.finished, run.paused], http: { url: "https://hooks.example/run" }, payload: full }
+    - {
+        id: tool,
+        event: run.finished,
+        mcp: { server: github, tool: comment, input: { run: { field: run.id }, note: done } },
+      }
+memory: { privateEntries: true, briefTokens: 100, consolidate: { enabled: true, maxBudgetUsd: 0.5 } }
+mobile: { push: { provider: relay, url: "https://relay.example", credentialFile: relay.token } }
+coordinator: { agent: claude, linkedDaemons: [laptop], approvals: { run: deny }, mandates: { maxActions: 0 } }
