@@ -289,12 +289,15 @@ folded! {
         step_run_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
-        /// The watch turn that answered it, once one did.
+        /// The watch turn that answers or answered it. Absent again once that turn failed under it (#2676).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn_id: Option<String>,
         /// Why it was kept out of every prompt (`watch.withheld`), if it was.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         withheld: Option<CoordinatorFireWithheldReason>,
+        /// `turn_id` failed as the turns before it had, and no other starts for it (#2676).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        untold: bool,
     }
 }
 
@@ -501,6 +504,14 @@ pub fn coordinator_pending_fires(thread: &CoordinatorThread) -> Vec<CoordinatorP
         .collect();
     pending.sort_by_key(|p| p.fire.seq);
     pending
+}
+
+/// How a turn ended that may not have told the agent its fires, and is counted against them (#2676).
+pub fn coordinator_tell_failed(turn: &CoordinatorTurn) -> bool {
+    matches!(
+        turn.status,
+        CoordinatorTurnStatus::Failed | CoordinatorTurnStatus::Interrupted
+    )
 }
 
 /// Why a mandate does not cover an action; `None` from `coordinator_mandate_covers` when it does.

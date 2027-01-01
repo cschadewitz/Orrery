@@ -182,7 +182,7 @@ rust = ["rust/crates/orrery-admission/src/checkpoint_attempt.rs"]
 [[source]]
 ts = "packages/engine/src/configuration-generation.ts"
 state = "ported"
-blob = "ee376e7208d16cb9060b9135d11bee12fd589bc3"
+blob = "697b3a179012a5673fecb7f9b5523745bdfe812f"
 rust = ["rust/crates/orrery-admission/src/configuration_generation.rs", "rust/crates/orrery-admission/src/configuration_generation/changes.rs", "rust/crates/orrery-admission/src/configuration_generation/launch.rs", "rust/crates/orrery-admission/src/configuration_generation/runtime.rs", "rust/crates/orrery-admission/src/launch.rs", "rust/crates/orrery-run/src/generation.rs"]
 note = "baseCommit serves only the runner of eval experiments, which the daemon never reaches."
 
@@ -739,7 +739,7 @@ rust = ["rust/crates/orrery-admission/tests/it/config_generation_integration.rs"
 [[test]]
 ts = "packages/engine/test/config-generation.test.ts"
 state = "ported"
-blob = "36f434e572ac97819f89d905acd964d491aaa578"
+blob = "bb60679f59e207ae2b3a29058b47354cbea8681e"
 rust = ["rust/crates/orrery-admission/tests/it/configuration_generation.rs"]
 
 [[test]]

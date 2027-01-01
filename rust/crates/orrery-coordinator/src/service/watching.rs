@@ -13,7 +13,6 @@ use orrery_schema::Parse;
 
 use super::actions::{CallAnswer, call_arguments};
 use super::calls::{Withheld, withheld};
-use super::grants::mandate_approver;
 use super::linked::LinkedPoll;
 use super::mandates::MandateDecision;
 use super::{CoordinatorService, Live, RunningTurn, SessionBinding, by_daemon, by_person, daemon_grant};
@@ -441,7 +440,9 @@ impl CoordinatorService {
             let daemon = gated.daemon.as_deref();
             mandate.approver == thread.owner
                 && coordinator_mandate_covers(mandate, &gated.tool, Some(&record), daemon, &now).is_none()
-                && self.gateway().may_use_mandate(&mandate_approver(mandate), &gated.tool)
+                && self
+                    .gateway()
+                    .may_use_mandate(&self.mandate_approver(mandate), &gated.tool)
         };
         if !thread.mandates.values().any(covers) {
             return Ok(Unasked::Uncovered);
@@ -524,6 +525,7 @@ impl CoordinatorService {
             !threads.is_empty()
         });
         self.0.wake_timers.borrow_mut().remove(thread_id);
+        self.0.slot_waiters.borrow_mut().shift_remove(thread_id);
         let mut polls = self.0.linked_polls.borrow_mut();
         polls.retain(|_, poll| {
             let other = poll.thread_id != thread_id;
@@ -567,6 +569,14 @@ impl CoordinatorService {
         });
     }
 
+    /// The actor a watch reads as: its owner, as the credential that stands for the one it was set under
+    /// (#2675).
+    pub(super) fn watch_actor(&self, watch: &CoordinatorWatch) -> MutationActor {
+        let mut actor = MutationActor::new(watch.owner.clone());
+        actor.credential_id = Some(self.gateway().carried_on(&watch.credential_id));
+        actor
+    }
+
     /// With the thread's action lock held: read the watched run's log on from where the watch last looked, in
     /// order, and fire for each event that meets a condition. Before each fire (and before a run's end ends
     /// it) the owner's credential is checked as it stands now and must still read the run; if not, the watch
@@ -597,7 +607,7 @@ impl CoordinatorService {
         let Some(source) = self.options().watch_source.clone() else {
             return Ok(());
         };
-        let actor = watch_actor(watch);
+        let actor = self.watch_actor(watch);
         let mut fires = watch.fires.len();
         let mut seen = watch.cursor.max(self.watch_seen(&watch.id));
         loop {
@@ -799,13 +809,6 @@ impl CoordinatorService {
         }
         Ok(())
     }
-}
-
-/// The actor a watch reads as: its owner, with the credential it was set under.
-pub(super) fn watch_actor(watch: &CoordinatorWatch) -> MutationActor {
-    let mut actor = MutationActor::new(watch.owner.clone());
-    actor.credential_id = Some(watch.credential_id.clone());
-    actor
 }
 
 pub(super) fn active_watches(thread: &CoordinatorThread) -> impl Iterator<Item = &CoordinatorWatch> {

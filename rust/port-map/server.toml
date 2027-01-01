@@ -19,7 +19,7 @@ rust = ["rust/crates/orrery-auth/src/bootstrap.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/credentials.ts"
 state = "ported"
-blob = "b4d3800b4d11738440ac45e003b7ec68c02a1382"
+blob = "033ffa45ba42b89b06e5f84c397a9d935f8d6589"
 rust = ["rust/crates/orrery-auth/src/credentials.rs"]
 
 [[source]]
@@ -139,7 +139,7 @@ rust = ["rust/crates/orrery-auth/src/notifications.rs"]
 [[source]]
 ts = "packages/daemon/src/server.ts"
 state = "ported"
-blob = "4eff795dc1431e286067f72b90ef4057468505be"
+blob = "31a2aad6a38d0897d98cae62142665ea5a31af47"
 rust = ["rust/crates/orrery-server/src/server.rs", "rust/crates/orrery-server/src/server/coordinator.rs", "rust/crates/orrery-server/src/server/dashboard.rs", "rust/crates/orrery-server/src/server/dispatch.rs", "rust/crates/orrery-server/src/server/host_resources.rs", "rust/crates/orrery-server/src/server/mobile.rs", "rust/crates/orrery-server/src/server/operator.rs", "rust/crates/orrery-server/src/server/operator_reads.rs", "rust/crates/orrery-server/src/server/peers.rs", "rust/crates/orrery-server/src/server/routes.rs", "rust/crates/orrery-server/src/server/runtime_idle.rs", "rust/crates/orrery-server/src/server/views.rs", "rust/crates/orrery-server/src/http.rs", "rust/crates/orrery-server/src/http/wire.rs"]
 
 [[source]]
@@ -235,7 +235,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 [[test]]
 ts = "packages/daemon/test/auth-credentials.test.ts"
 state = "ported"
-blob = "826fe8f41c8545dfb334c7ade057221eadc8c1b1"
+blob = "f492910ec1c3f90ae7549d9a388955573abb1abc"
 rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 
 [[test]]

@@ -26,5 +26,5 @@ impl OwnershipFile {
 }
 
 /// `OwnershipFileSchema`
-pub static OWNERSHIP_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
+pub static OWNERSHIP_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
 orrery_schema::parsed!(OwnershipFile, OWNERSHIP_FILE_SCHEMA);

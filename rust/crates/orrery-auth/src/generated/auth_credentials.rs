@@ -106,6 +106,13 @@ pub struct CredentialRecord {
     /// Issued by the daemon for local clients at startup, and revoked at the next startup.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bootstrap: bool,
+    /// The bootstrap credential that took this one's place when the daemon started again (#2675). Written
+    /// with `revokedAt`, by `bootstrap` alone and only on a record nobody had revoked: a credential a
+    /// person revoked or rotated names none. It gives this record no authority back; what was granted
+    /// under it may carry on as its successor (`carriedOn`). A reader from before it drops the key, and
+    /// nothing carries on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub succeeded_by: Option<String>,
 }
 
 impl CredentialRecord {
@@ -144,6 +151,7 @@ impl CredentialRecord {
             expires_at: None,
             revoked_at: None,
             bootstrap: false,
+            succeeded_by: None,
         }
     }
 }
@@ -246,8 +254,8 @@ orrery_schema::string_enum! {
 }
 
 /// `CredentialRecordSchema`
-pub static CREDENTIAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+pub static CREDENTIAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
 /// `CredentialFileSchema`
-pub static CREDENTIAL_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
+pub static CREDENTIAL_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
 orrery_schema::parsed!(CredentialRecord, CREDENTIAL_RECORD_SCHEMA);
 orrery_schema::parsed!(CredentialFile, CREDENTIAL_FILE_SCHEMA);

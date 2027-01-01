@@ -36,6 +36,7 @@ pub trait CoordinatorTools {
     fn may_decide(&self, actor: &MutationActor, tool: &str, args: Option<&JsonObject>) -> bool;
     fn mandate_refusal(&self, actor: &MutationActor, request: &Json) -> Option<MandateRefusal>;
     fn may_use_mandate(&self, approver: &MutationActor, tool: &str) -> bool;
+    fn carried_on(&self, credential_id: &str) -> String;
     fn owner_in_force(&self, actor: &MutationActor) -> bool;
     fn watches_offered(&self, actor: &MutationActor) -> bool;
     async fn watch_read(&self, actor: &MutationActor, run_id: &str) -> WatchRead;
@@ -98,6 +99,9 @@ impl CoordinatorTools for CoordinatorGateway {
     }
     fn may_use_mandate(&self, approver: &MutationActor, tool: &str) -> bool {
         CoordinatorGateway::may_use_mandate(self, approver, tool)
+    }
+    fn carried_on(&self, credential_id: &str) -> String {
+        CoordinatorGateway::carried_on(self, credential_id)
     }
     fn owner_in_force(&self, actor: &MutationActor) -> bool {
         CoordinatorGateway::owner_in_force(self, actor)

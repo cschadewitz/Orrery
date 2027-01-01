@@ -17,7 +17,8 @@
 //!   never a repository. Only an agent on this daemon's own machine is opened, where that directory is.
 //! - **Reserved slot.** It takes a `coordinator` slot (`SessionSlots::reserve`), outside
 //!   `limits.maxAgentSessions` and every agent and host cap, bounded by `coordinator.maxLiveSessions`.
-//!   The slot is returned once the agent's process is confirmed gone.
+//!   The slot is returned once the agent's process is confirmed gone. A caller may take the slot first
+//!   (`reserve`) and open with it, so a turn that must not start without a session asks before.
 //! - **Resume.** A thread's earlier session id is asked for again (`resume_session_id`); whether the
 //!   route loaded it or opened a fresh session is reported, so the service primes a fresh one from
 //!   the journal.
@@ -101,6 +102,20 @@ impl HostedSession {
     }
 }
 
+/// The configured agent, where it runs, and the coordinator slot held for its session.
+pub struct ReservedSession {
+    spec: Rc<AgentSpec>,
+    host: Rc<dyn AgentHost>,
+    slot: SessionSlot,
+}
+
+impl ReservedSession {
+    /// Give the slot back: no session is opened in it.
+    pub fn release(self) {
+        self.slot.release();
+    }
+}
+
 /// `details.reason` when every coordinator slot is held.
 pub const COORDINATOR_NO_SLOT: &str = "no-coordinator-slot";
 
@@ -126,14 +141,9 @@ impl CoordinatorHost {
         CoordinatorHost { options }
     }
 
-    /// Open `config.agent` for `thread_id`, its tools reaching `binding`.
-    pub async fn open(
-        &self,
-        thread_id: &str,
-        config: &CoordinatorHostConfig,
-        binding: Rc<dyn GatewaySessionBinding>,
-        resume_session_id: Option<String>,
-    ) -> Result<HostedSession> {
+    /// Hold a slot for a session of `config.agent`, or say why there is none ([`COORDINATOR_NO_SLOT`] when
+    /// every slot is held). `open` takes what this answers; one that is not opened is released.
+    pub fn reserve(&self, config: &CoordinatorHostConfig) -> Result<ReservedSession> {
         let Some(agent_id) = &config.agent else {
             return Err(refused(
                 ErrorCode::NotSupported,
@@ -176,6 +186,20 @@ impl CoordinatorHost {
                 COORDINATOR_NO_SLOT,
             ));
         };
+        Ok(ReservedSession { spec, host, slot })
+    }
+
+    /// Open `config.agent` for `thread_id`, its tools reaching `binding`, in `reserved` when given.
+    pub async fn open(
+        &self,
+        thread_id: &str,
+        config: &CoordinatorHostConfig,
+        binding: Rc<dyn GatewaySessionBinding>,
+        resume_session_id: Option<String>,
+        reserved: Option<ReservedSession>,
+    ) -> Result<HostedSession> {
+        let reserved = reserved.map_or_else(|| self.reserve(config), Ok)?;
+        let ReservedSession { spec, host, slot } = reserved;
         let opening = Opening {
             session_factory: self.options.session_factory.clone(),
             transport: self.options.transport.clone(),

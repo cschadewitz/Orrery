@@ -601,6 +601,45 @@ fn writes_one_live_owner_token_for_same_user_clients_and_rotates_it_on_every_sta
 }
 
 #[test]
+fn names_the_credential_that_took_a_replaced_ones_place_never_one_somebody_revoked() {
+    run(async {
+        let dir = dir();
+        let auth = dir.path().join("auth");
+        let opened = open_auth_directory(&auth).unwrap();
+        let held = &opened.credentials;
+        let first = bootstrap_local_owner(&opened).await.unwrap();
+        let viewer = IssueOptions {
+            principal: "ci".to_owned(),
+            preset: Some(PresetName::Viewer),
+            ..IssueOptions::default()
+        };
+        let other = held.issue(viewer).await.unwrap().credential.id;
+        let second = bootstrap_local_owner(&opened).await.unwrap();
+        let third = bootstrap_local_owner(&open_auth_directory(&auth).unwrap())
+            .await
+            .unwrap();
+        // Any number of starts later, and only an id: the old credential stays revoked.
+        for id in [&first, &second, &third] {
+            assert_eq!(held.carried_on(id), third);
+        }
+        assert_eq!(held.current(&first).unwrap_err().reason, CredentialFailure::Revoked);
+        // Another credential stands for itself, rotated or not, and so does an id it does not hold.
+        let rotated = held.rotate(&other, Expiry::default()).await.unwrap().credential.id;
+        for id in [&*other, &*rotated, "unknown-id-0"] {
+            assert_eq!(held.carried_on(id), id);
+        }
+        // Revoked on purpose, or rotated by hand, it ends the line: the next start takes no one's place.
+        assert!(held.revoke(&third).await.unwrap());
+        let fourth = bootstrap_local_owner(&opened).await.unwrap();
+        assert_eq!(held.carried_on(&first), third);
+        assert!(held.current(&held.carried_on(&first)).is_err());
+        held.rotate(&fourth, Expiry::default()).await.unwrap();
+        bootstrap_local_owner(&opened).await.unwrap();
+        assert_eq!(held.carried_on(&fourth), fourth);
+    });
+}
+
+#[test]
 fn reads_nothing_from_a_file_that_does_not_hold_a_token() {
     let dir = dir();
     let file = dir.path().join("token");
