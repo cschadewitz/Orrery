@@ -610,6 +610,10 @@ export interface OrreryBridge {
     list: (
       params: UiRead<import("@orrery/protocol").MemoryListParams>,
     ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryListResult>>>;
+    /** The moves one note has made (protocol 2.190). */
+    history: (
+      params: UiRead<import("@orrery/protocol").MemoryHistoryParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryHistoryResult>>>;
     add: (
       params: UiAct<import("@orrery/protocol").MemoryAddParams>,
     ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;

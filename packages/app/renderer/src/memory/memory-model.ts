@@ -10,11 +10,13 @@
 import {
   MEMORY_ADD_METHOD,
   MEMORY_FORGET_METHOD,
+  MEMORY_HISTORY_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_UNPIN_METHOD,
   MemoryAddParamsSchema,
   type MemoryAddParams,
+  type MemoryMoveView,
   type MemoryEntryView,
   type MemoryPlaceKindParam,
   type MemorySupersedeParams,
@@ -126,10 +128,59 @@ export function placeWords(place: MemoryEntryView["place"]): string {
   return place.kind === "everywhere" ? "everywhere" : place.kind === "repo" ? "to this repository" : "to this project";
 }
 
+/* ---------- the moves it has made ---------- */
+
+/**
+ * One move in words: what happened, then the notes it names, then by whom. The reason is said
+ * apart, since it is somebody's own words. A kind this app does not know is said by its name: a
+ * newer daemon's history is shown, never dropped.
+ */
+export function moveWords(move: MemoryMoveView): { what: string; notes: readonly string[]; who: string } {
+  const replaced = move.replaced ?? [];
+  const taking = (what: string): string => (replaced.length === 0 ? what : `${what}, replacing`);
+  const { origin } = move;
+  const who =
+    origin.kind === "person"
+      ? "by a person"
+      : origin.kind === "agent"
+        ? "by an agent"
+        : origin.kind === "policy"
+          ? `by the policy ${origin.policy ?? "that was set"}`
+          : "by Orrery";
+  const said = (what: string, notes: readonly string[] = replaced) => ({ what, notes, who });
+  switch (move.kind) {
+    case "written":
+      return said(taking(move.status === "proposed" ? "Proposed" : "Written"));
+    case "activated":
+      return said(taking("Accepted"));
+    case "replaced":
+      return said("Took the place of");
+    case "superseded":
+      return said("Replaced by", move.by === undefined ? [] : [move.by]);
+    case "confirmed":
+      return said("Confirmed");
+    case "stale":
+      return said("Marked stale");
+    case "held":
+      return said(
+        move.failed
+          ? `Left for a person: the gate ${move.gate ?? ""} could not answer`
+          : `Left for a person by the gate ${move.gate ?? ""}`,
+      );
+    case "level":
+      return said(
+        move.to === "L3" ? "Pinned" : move.from === "L3" ? "Unpinned" : `Moved from ${move.from} to ${move.to}`,
+      );
+    default:
+      return said(move.kind);
+  }
+}
+
 /* ---------- what a note may be asked ---------- */
 
-/** Which writes the daemon lists. An absent one has no control. */
+/** What the daemon lists beside the notes themselves. An absent one has no control, or no section. */
 export interface MemoryOffered {
+  history: boolean;
   add: boolean;
   supersede: boolean;
   pin: boolean;
@@ -140,6 +191,7 @@ export interface MemoryOffered {
 export function memoryOffered(methods: readonly string[]): MemoryOffered {
   const has = (method: string): boolean => methods.includes(method);
   return {
+    history: has(MEMORY_HISTORY_METHOD),
     add: has(MEMORY_ADD_METHOD),
     supersede: has(MEMORY_SUPERSEDE_METHOD),
     pin: has(MEMORY_PIN_METHOD),

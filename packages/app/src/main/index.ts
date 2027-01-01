@@ -856,6 +856,7 @@ handle("orrery:memory.declinePin", (params: Parameters<typeof memoryBound.declin
   memoryBound.declinePin(params),
 );
 handle("orrery:memory.list", (params: Parameters<typeof memoryBound.list>[0]) => memoryBound.list(params));
+handle("orrery:memory.history", (params: Parameters<typeof memoryBound.history>[0]) => memoryBound.history(params));
 handle("orrery:memory.add", (params: Parameters<typeof memoryBound.add>[0]) => memoryBound.add(params));
 handle("orrery:memory.supersede", (params: Parameters<typeof memoryBound.supersede>[0]) =>
   memoryBound.supersede(params),

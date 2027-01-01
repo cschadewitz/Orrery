@@ -54,6 +54,7 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "memory.reject",
     "memory.undo",
     "memory.declinePin",
+    "memory.history",
     "remotes.binding",
     "remotes.tailnetBinding",
     "runs.liveSession",

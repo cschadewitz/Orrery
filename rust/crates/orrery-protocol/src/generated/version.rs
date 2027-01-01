@@ -4,16 +4,10 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.201 (#2073; experimental flag `hooks`) says how a command hook on Windows ended. `hooks.test` may
-/// answer `containment: "job-object"`, and its answer, a delivery in `hooks.deliveries.list` and the
-/// `hook.ran` event may carry `assurance: "job"` beside `completion: "observed"`: the hook's Job Object
-/// was shown empty, which is not the `verified` of a pid namespace but which Orrery accepts. The two
-/// answers' schemas are strict, so both values are sent only to a client that asks with the new
-/// optional parameter `assurance: true`; anyone else, and `hooks.deliveries.retry`, gets the bare
-/// `observed`. An older reader of `hook.ran` drops the field and sees the same. A daemon without the
-/// parameter refuses it, so the daemon names it in the new optional `hello.hookFields` and a client
-/// sends it only then, never on the strength of a minor. 2.172-2.178, 2.180-2.182 and 2.184-2.199 are
-/// assigned to other work, so a daemon at 2.201 does not by that alone have them. An addition.
+/// 2.190 (#1407, project memory; experimental flag `project-memory`) adds `memory.history`
+/// (`memory.read`): the moves one note the caller may see has made, read from the memory journal.
+/// Landed after 2.201, so a daemon at 2.190 or above may not have it: a client reads
+/// `hello.methods` and never the minor. An addition.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 201 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they

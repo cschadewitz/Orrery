@@ -1329,6 +1329,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * sends it only then, never on the strength of a minor. 2.172-2.178, 2.180-2.182 and 2.184-2.199 are
  * assigned to other work, so a daemon at 2.201 does not by that alone have them. An addition.
  */
+/**
+ * 2.190 (#1407, project memory; experimental flag `project-memory`) adds `memory.history`
+ * (`memory.read`): the moves one note the caller may see has made, read from the memory journal.
+ * Landed after 2.201, so a daemon at 2.190 or above may not have it: a client reads
+ * `hello.methods` and never the minor. An addition.
+ */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 201 };
 
 /**

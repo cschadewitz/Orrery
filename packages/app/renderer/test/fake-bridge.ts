@@ -213,6 +213,7 @@ export type MethodName =
   | "claims.release"
   | "memory.digest"
   | "memory.list"
+  | "memory.history"
   | "memory.add"
   | "memory.supersede"
   | "memory.unpin"
@@ -335,6 +336,7 @@ export interface Handlers {
   "memory.list": (
     params: import("@orrery/protocol").MemoryListParams,
   ) => Answer<import("@orrery/protocol").MemoryListResult>;
+  "memory.history": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryHistoryResult>;
   "memory.add": (params: import("@orrery/protocol").MemoryAddParams) => Answer<MemoryEntryResult>;
   "memory.supersede": (params: import("@orrery/protocol").MemorySupersedeParams) => Answer<MemoryEntryResult>;
   "memory.unpin": (params: import("@orrery/protocol").MemoryUnpinParams) => Answer<MemoryEntryResult>;
@@ -1119,6 +1121,7 @@ const defaults: Handlers = {
   // `HELLO.methods`, so Attention shows no memory section unless a test lists the methods.
   "memory.digest": () => ok({ since: AS_OF, until: AS_OF, admitted: [], waiting: [], asOf: AS_OF }),
   "memory.list": () => ok({ entries: [], asOf: AS_OF }),
+  "memory.history": ({ id }) => ok({ id, moves: [], earlier: 0, asOf: AS_OF }),
   "memory.add": () => err("MEMORY_INVALID", "this fake keeps no memory"),
   "memory.supersede": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.unpin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
@@ -1357,6 +1360,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const memoryClient = {
     memoryDigest: daemonRead("memory.digest"),
     memoryList: daemonRead("memory.list"),
+    memoryHistory: daemonRead("memory.history"),
     memoryAccept: daemonAct("memory.accept"),
     memoryReject: daemonAct("memory.reject"),
     memoryUndo: daemonAct("memory.undo"),
@@ -1506,6 +1510,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => uiAct("memory.pin", params, memoryBound.pin),
       declinePin: (params) => uiAct("memory.declinePin", params, memoryBound.declinePin),
       list: (params) => uiAnswer(() => memoryBound.list(params)),
+      history: (params) => uiAnswer(() => memoryBound.history(params)),
       add: (params) => uiAct("memory.add", params, memoryBound.add),
       supersede: (params) => uiAct("memory.supersede", params, memoryBound.supersede),
       unpin: (params) => uiAct("memory.unpin", params, memoryBound.unpin),

@@ -53,6 +53,7 @@ import {
   type ConsolidationCheck,
   featureEnabled,
   memoryEntries,
+  memoryMoves,
   MemoryKindSchema,
   MemoryPlaceSchema,
   MemoryTopicSchema,
@@ -73,6 +74,7 @@ import {
   type MemoryEventInput,
   type MemoryKind,
   type MemoryLevel,
+  type MemoryMove,
   type MemoryOwner,
   type MemoryPlace,
   type MemorySearchOptions,
@@ -1053,6 +1055,19 @@ export class MemoryService {
   async get(actor: MutationActor, entryId: string): Promise<MemoryEntry> {
     const found = (await this.list(actor)).find((entry) => entry.id === entryId);
     return found ?? refuse("not-found", `no memory entry ${entryId}`, { entryId });
+  }
+
+  /**
+   * The moves an entry `actor` may see has made, oldest first (#1407), or `not-found` exactly as
+   * `get` answers. Whether it is still there is decided by the same read of the journal its moves
+   * come from, so a forget that lands after `get` ends the history too, its purge done or not. Whose
+   * it is never changes, so that is `get`'s to decide.
+   */
+  async history(actor: MutationActor, entryId: string): Promise<MemoryMove[]> {
+    await this.get(actor, entryId);
+    const { journalId } = await this.find(entryId);
+    const moves = memoryMoves(await this.journalEvents(journalId), entryId);
+    return moves.length > 0 ? moves : refuse("not-found", `no memory entry ${entryId}`, { entryId });
   }
 
   /**

@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-auth/src/link_proof.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/operations.ts"
 state = "ported"
-blob = "803d8c8e55e07d133bf34fe3189a000e3f6e77a8"
+blob = "936a38ab830eaa93d52545fc1eac4168776058ae"
 rust = ["rust/crates/orrery-auth/src/operations.rs"]
 
 [[source]]
@@ -127,7 +127,7 @@ rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 [[source]]
 ts = "packages/daemon/src/methods.ts"
 state = "ported"
-blob = "b8d93df8abb3e30b7e6779860f57981677e15ce2"
+blob = "393d0306dd2440e5b7ea959ff3cb373705063358"
 rust = ["rust/crates/orrery-server/src/methods.rs", "rust/crates/orrery-server/src/methods/admissions.rs", "rust/crates/orrery-server/src/methods/agents.rs", "rust/crates/orrery-server/src/methods/config.rs", "rust/crates/orrery-server/src/methods/control.rs", "rust/crates/orrery-server/src/methods/coordinator.rs", "rust/crates/orrery-server/src/methods/devices.rs", "rust/crates/orrery-server/src/methods/hooks.rs", "rust/crates/orrery-server/src/methods/inputs.rs", "rust/crates/orrery-server/src/methods/judge.rs", "rust/crates/orrery-server/src/methods/mobile.rs", "rust/crates/orrery-server/src/methods/operator.rs", "rust/crates/orrery-server/src/methods/operator_reads.rs", "rust/crates/orrery-server/src/methods/peer_bridge.rs", "rust/crates/orrery-server/src/methods/plan.rs", "rust/crates/orrery-server/src/methods/reads.rs", "rust/crates/orrery-server/src/methods/remotes.rs", "rust/crates/orrery-server/src/methods/row.rs", "rust/crates/orrery-server/src/methods/secrets.rs", "rust/crates/orrery-server/src/methods/triggers.rs", "rust/crates/orrery-server/src/methods/ui.rs", "rust/crates/orrery-server/src/methods/files.rs"]
 
 [[source]]

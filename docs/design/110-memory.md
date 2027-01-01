@@ -86,6 +86,18 @@ Settings, where every configuration change is reviewed and saved. An unsaved cha
 The `memory.*` keys are one advanced group, **Project memory**, closed until opened. Its help says
 they are used only while the feature is on, since the form does not know the flag.
 
+## The moves a note has made
+
+The open note's **Moves**, oldest first, from `memory.history` (protocol 2.190): written or proposed,
+left for a person by a gate, accepted, confirmed, marked stale, pinned or unpinned, moved between
+levels, replaced. Each says when, by whom, any other note it names, and the reason if one was given.
+At most the newest 200 are shown, with a count of the rest. It is read again whenever the notes are,
+and is absent on a daemon that does not list the read. A kind this app does not know is shown by its
+name.
+
+A later read that got no answer keeps the moves, with the time they are from and why. One the daemon
+refused takes them away: the note may be forgotten, or no longer this person's to see.
+
 ## The connection it was shown under
 
 What one daemon, or one grant on it, returned is never drawn under another. When either moves, the
@@ -105,5 +117,4 @@ daemon it was written for may have made it.
 
 ## Not built
 
-- **The moves a note has made.** They are in the daemon's journal, which has no read yet.
 - **Pages.** There is no page editor, and none is planned here (#1407).

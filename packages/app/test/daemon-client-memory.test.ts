@@ -8,6 +8,7 @@ import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_FORGET_METHOD,
+  MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_SUPERSEDE_METHOD,
   MEMORY_UNPIN_METHOD,
@@ -81,6 +82,12 @@ describe("the memory review methods", () => {
     const active = { ...entry, status: "active" };
     const answers: Record<string, unknown> = {
       [MEMORY_LIST_METHOD]: { entries: [entry], asOf },
+      [MEMORY_HISTORY_METHOD]: {
+        id: "mem_1",
+        moves: [{ at: asOf, origin: entry.origin, kind: "later" }],
+        earlier: 0,
+        asOf,
+      },
       [MEMORY_ADD_METHOD]: { entry: active, asOf },
       [MEMORY_SUPERSEDE_METHOD]: { entry: { ...active, id: "mem_9", supersedes: ["mem_1"] }, asOf },
       [MEMORY_UNPIN_METHOD]: { entry: active, asOf },
@@ -95,6 +102,8 @@ describe("the memory review methods", () => {
     );
     const text = "Use pnpm here.";
     expect((await client.memoryList()).entries.map((e) => e.id)).toEqual(["mem_1"]);
+    // A kind of move this app does not know is kept, not refused.
+    expect((await client.memoryHistory({ id: "mem_1" })).moves.map((move) => move.kind)).toEqual(["later"]);
     expect((await client.memoryAdd({ kind: "convention", text })).entry.status).toBe("active");
     expect((await client.memorySupersede({ id: "mem_1", kind: "convention", text })).entry.supersedes).toEqual([
       "mem_1",
@@ -103,6 +112,7 @@ describe("the memory review methods", () => {
     expect((await client.memoryForget({ id: "mem_1" })).remains).toEqual(["Backups made before now may hold it."]);
     expect(seen).toEqual([
       { method: MEMORY_LIST_METHOD, params: {} },
+      { method: MEMORY_HISTORY_METHOD, params: { id: "mem_1" } },
       { method: MEMORY_ADD_METHOD, params: { kind: "convention", text } },
       { method: MEMORY_SUPERSEDE_METHOD, params: { id: "mem_1", kind: "convention", text } },
       { method: MEMORY_UNPIN_METHOD, params: { id: "mem_1" } },

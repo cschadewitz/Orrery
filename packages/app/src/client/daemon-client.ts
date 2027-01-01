@@ -162,6 +162,8 @@ import {
   MEMORY_UNDO_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
+  MEMORY_HISTORY_METHOD,
+  MemoryHistoryResultSchema,
   MEMORY_ADD_METHOD,
   MEMORY_FORGET_METHOD,
   MEMORY_LIST_METHOD,
@@ -170,6 +172,7 @@ import {
   MemoryListResultSchema,
   MemoryDeclinePinResultSchema,
   type MemoryAddParams,
+  type MemoryHistoryParams,
   type MemoryForgetParams,
   type MemoryListParams,
   type MemorySupersedeParams,
@@ -761,6 +764,10 @@ export class DaemonClient {
   /** The Memory surface (#1407): the notes the caller may see, and a person's changes to them. */
   memoryList(params: MemoryListParams = {}) {
     return this.call(MEMORY_LIST_METHOD, params, MemoryListResultSchema);
+  }
+  /** The moves one note has made (#1407, protocol 2.190). */
+  memoryHistory(params: MemoryHistoryParams) {
+    return this.call(MEMORY_HISTORY_METHOD, params, MemoryHistoryResultSchema);
   }
   memoryAdd(params: MemoryAddParams) {
     return this.call(MEMORY_ADD_METHOD, params, MemoryEntryResultSchema);

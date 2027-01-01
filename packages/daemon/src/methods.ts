@@ -155,6 +155,7 @@ import {
   MemoryUndoParamsSchema,
   MemoryDeclinePinParamsSchema,
   MEMORY_GET_METHOD,
+  MEMORY_HISTORY_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_SUPERSEDE_METHOD,
@@ -162,6 +163,7 @@ import {
   MemoryAddParamsSchema,
   MemoryForgetParamsSchema,
   MemoryGetParamsSchema,
+  MemoryHistoryParamsSchema,
   MemoryLevelParamsSchema,
   MemoryListParamsSchema,
   MemorySupersedeParamsSchema,
@@ -1636,6 +1638,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[MEMORY_DIGEST_METHOD] = {
       params: MemoryDigestParamsSchema,
       handle: (p: z.infer<typeof MemoryDigestParamsSchema>, call) => memory.digest(p, call.mutationActor),
+    };
+    table[MEMORY_HISTORY_METHOD] = {
+      params: MemoryHistoryParamsSchema,
+      handle: (p: z.infer<typeof MemoryHistoryParamsSchema>, call) => memory.history(p, call.mutationActor),
     };
     if (ctx.control) {
       table[MEMORY_ADD_METHOD] = {

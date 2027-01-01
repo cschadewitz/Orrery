@@ -385,6 +385,7 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     // see; these grants are workspace-wide and only an unrestricted scope holds them.
     ("memory.list", needs(P::MemoryRead, R::Nothing)),
     ("memory.get", needs(P::MemoryRead, R::Nothing)),
+    ("memory.history", needs(P::MemoryRead, R::Nothing)),
     ("memory.add", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.supersede", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.pin", needs(P::MemoryWrite, R::Nothing).mutation()),

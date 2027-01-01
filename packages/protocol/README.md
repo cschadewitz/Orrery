@@ -35,7 +35,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.9, 2.10 | dry runs: `workflowDrafts.dryRun`, `runs.dryRunReport`, `RunSummaryView.dryRun` and the `runs.list` `dryRuns` filter (2.9, #183); `capabilities` on the `setWorkflow` draft operation (2.10, #335) |
 | 2.13, 2.18, 2.19, 2.21 | delegation remotes: `remotes.list`, `remotes.enroll` (2.13, #1206), `remotes.binding` (2.18, #1229); behind the `tailnet-hosts` flag, remote pools on `agents.list` (2.19, #1237) and `remotes.tailnetBinding` (2.21, #1229) |
 | 2.14 | `startedBy` and `cancelledBy` on `RunSummaryView` (#365) |
-| 2.15, 2.16, 2.17, 2.20 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20) |
+| 2.15, 2.16, 2.17, 2.20, 2.190 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20), `memory.history` (2.190, #1407) |
 | 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
 | 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
@@ -422,7 +422,7 @@ The conditions use these words:
 | `remotes.list`, `remotes.binding` | `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
-| `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `memory.list`, `memory.get`, `memory.digest`, `memory.history` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy`, `devices.setMode` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
 | `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
 | `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
