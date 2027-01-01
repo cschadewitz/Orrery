@@ -723,15 +723,15 @@ enrollment. Each limit is a token bucket of that size that refills evenly over a
 | Bucket | Size | Spent by |
 | --- | --- | --- |
 | reads | 120 a minute | every `mobile.*` read, and `mobile.watch` |
-| artifact reads | 20 a minute | `mobile.artifact` and `mobile.fileStat`, which also spend a read, and the first `mobile.filePiece` of a file that was not just described |
+| artifact reads | 20 a minute | `mobile.artifact` and `mobile.fileStat`, which also spend a read, and a `mobile.filePiece` for which the daemon has to prepare the file |
 | file pieces | 120 a minute | `mobile.filePiece`, and nothing else |
 | renewals | 6 a minute | `mobile.renew`, with or without a proof |
 
 A call past a limit answers `MOBILE_RATE_LIMITED` with `{ retryable: true }`. That is decided
 after the daemon knows who is asking and before the parameters are read or anything is looked
 up, so a refused call costs one map lookup. It spends nothing: an artifact read refused by the
-artifact bucket does not use up a read. (The one exception: a file piece that also needs an artifact
-read and is refused that has spent its piece.) The buckets are keyed by enrollment and not by
+artifact bucket does not use up a read. (The one exception: a file piece that also needs an
+artifact read and is refused it, just before the file would be prepared, has spent its piece.) The buckets are keyed by enrollment and not by
 credential, so a renewal refills nothing. A restart forgets them. A rate-limited call is not a
 denial and is not audited.
 
@@ -739,9 +739,11 @@ A piece is at most 256 KiB, so a 25 MiB file is 100 pieces. They fit in one full
 a longer file goes on at two pieces, 512 KiB, a second. A download therefore takes nothing from the
 other reads, and none of their limits was raised for it. Before the daemon sends any of a file it
 reads, searches and hashes all of it, and that is what the artifact bucket bounds: describing a file
-spends one, and so does a piece of a version other than the one this enrollment last described or
-read. A phone that alternates between two files, or names a new one with each piece, is stopped after
-20.
+spends one, and so does each piece for which the daemon has to do that work. The result is held for
+everybody, 256 MiB at most, so a piece of a held file spends none, and a file that another one pushed
+out is paid for again by the phone that asks for it. Neither a phone that alternates between files
+nor two phones that push out each other's can have more than 20 prepared for each of them in a
+minute.
 
 `mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
 revoked while a change is being authorized, runs outside the scope, a run-scoped device that

@@ -68,7 +68,7 @@ public enum Fixtures {
     /// file-cases.json: variants of files.json entries, in the shape of command-cases.json.
     public static let fileCases: [CommandCase] = {
         guard case .array(let items) = try! load("file-cases") else { fatalError("file-cases.json is not an array") }
-        return items.map(CommandCase.init)
+        return items.map { CommandCase($0, file: "files") }
     }()
 
     /// A base fixture from packets, notifications or local, or a materialized case.
@@ -180,7 +180,7 @@ public struct CommandCase: Sendable {
     public let accepts: Bool
     public let reason: MobileRejectReason?
     public let path: String?
-    /// The fixture file the base is read from: `commands` or `phone-gates`.
+    /// The fixture file the base is read from: `commands`, `phone-gates` or `files`.
     public let file: String
 
     init(_ value: JSONValue, file: String = "commands") {
@@ -200,7 +200,13 @@ public struct CommandCase: Sendable {
     }
 
     public func materialize() -> JSONValue {
-        (file == "phone-gates" ? Fixtures.phoneGate(base) : Fixtures.command(base)).applying(changes)
+        let base =
+            switch file {
+            case "phone-gates": Fixtures.phoneGate(base)
+            case "files": Fixtures.file(base)
+            default: Fixtures.command(base)
+            }
+        return base.applying(changes)
     }
 }
 
