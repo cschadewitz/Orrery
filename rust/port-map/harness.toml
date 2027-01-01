@@ -428,7 +428,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/session.rs"]
 [[test]]
 ts = "packages/cli/test/codex-app-server-ssh-real-1166.test.ts"
 state = "ported"
-blob = "5570b11c5759cb1bc21ecda236b3ee0b2f72963e"
+blob = "c384b258bfdd866700d4734b1e4a52269f33edd8"
 rust = ["rust/crates/orrery-daemon/tests/codex/ssh.rs"]
 
 [[test]]

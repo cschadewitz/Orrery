@@ -11,16 +11,29 @@
  * (`/tmp/codex-bwrap-synthetic-mount-targets-<uid>`) with an entry for each directory it made,
  * named by the device and inode of the directory and of its parent, holding the name and one
  * marker for each helper process that uses it. A second entry, by a hash of the path, marks the
- * helpers that use a directory they did not make. A directory goes only when, under the
- * registry's own lock, which Codex takes for its every change:
+ * helpers that use a directory they did not make. A helper removes its entries as it ends; one
+ * that is killed leaves them, so an entry alone proves nothing: the directory can be gone and its
+ * inode number given to another. A directory goes only when, under the registry's own lock, which
+ * Codex takes for its every change, all of this holds:
  *
- * - the registry has the entry for that very directory, under that name, owned by this user; and
- * - no marker in either entry names a process that is still there.
+ * - the registry has the entry for that directory, under that name, owned by this user;
+ * - the directory was born before the entry was written, at most five seconds. The helper writes
+ *   the entry just after it makes the directory and while it holds it open, so a later directory
+ *   with the same inode number is born after it. A file system that does not say when a directory
+ *   was born has nothing removed;
+ * - no marker in either entry may be in use, see `used` in the script. What cannot be read counts
+ *   as in use.
  *
- * It goes with `rmdir`, which refuses a directory that holds anything. In every other case, and
- * on a host without `bash`, `flock` or the registry, everything stays as it is. The registry's
- * entries are left to Codex. Its layout is Codex's and can change with a version: the real-Codex
- * suites of #1068 and #1026 fail when a cancelled command's directories stay.
+ * Codex's lock does not stop other programs, and Linux removes by name only. So the directory is
+ * held open, which keeps its inode number its own, and moved into a new private directory beside
+ * it. What was moved is removed only if it is the one held, and with `rmdir`, which refuses one
+ * that holds anything. Anything else is put back, never over something new: then it stays in the
+ * private directory, and the log says where.
+ *
+ * In every other case, and on a host without `bash`, `flock`, GNU `stat` or the registry,
+ * everything stays as it is. The registry's entries are left to Codex. Its layout is Codex's and
+ * can change with a version: the real-Codex suites of #1068 and #1026 fail when a cancelled
+ * command's directories stay.
  */
 import { describeError, type Logger } from "@orrery/core";
 import { shellQuote, type AgentHost } from "./host.js";
@@ -29,9 +42,13 @@ import { shellQuote, type AgentHost } from "./host.js";
 const PROTECTED_NAMES = [".agents", ".aws", ".codex", ".git"];
 const TIMEOUT_MS = 10_000;
 
-/** Run as `bash -s -- <workspace> <registry's parent>`; prints the name of each directory it removed. */
+/**
+ * Run as `bash -s -- <workspace> <registry's parent>`; prints the name of each directory it
+ * removed, and `held <path>` for one it moved and could not put back.
+ */
 const SCRIPT = `
-export LC_ALL=C
+export LC_ALL=C TZ=UTC
+shopt -s nullglob
 command -v flock >/dev/null 2>&1 || exit 0
 own() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }
 registry="$(cd -P -- "$2" && pwd)/codex-bwrap-synthetic-mount-targets-$(id -u)"
@@ -46,28 +63,71 @@ hash() {
   done
   printf %016x "$h"
 }
-# Whether a marker in the directory names a process that is there and is not a zombie.
+# Whether the process id is certainly no process's here. A zombie has ended.
+gone() {
+  local said stat
+  said="$(kill -0 "$1" 2>&1)" || { [[ "$said" == *"No such process"* ]]; return; }
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" && [[ "\${stat##*) }" == Z* ]]
+}
+# Whether no process of a container has the id either: only the first PID namespace sees them all.
+nowhere() {
+  local all
+  [ "$(readlink /proc/self/ns/pid)" = "pid:[4026531836]" ] || return 1
+  all="$(cat /proc/[0-9]*/status 2>/dev/null)"
+  [[ "$all" == *NSpid:* ]] || return 1
+  ! grep -E "^NSpid:(.*[[:space:]])?$1([[:space:]]|$)" <<<"$all" >/dev/null
+}
+# Whether a helper may still use what this entry is for. One that made the directory, or shares it
+# with the maker, holds a lock on its marker ("synthetic"), which any PID namespace sees. One that
+# found the directory there holds none ("existing"), so its id must be nobody's anywhere.
 used() {
-  local marker pid stat
+  local marker pid
+  [ -e "$1" ] || [ -L "$1" ] || return 1
+  own "$1" && [ -r "$1" ] && [ -x "$1" ] || return 0
   for marker in "$1"/*; do
     pid="\${marker##*/}"
-    case "$pid" in '' | *[!0-9]*) continue ;; esac
-    [ -d "/proc/$pid" ] || continue
-    stat="$(cat "/proc/$pid/stat" 2>/dev/null)" || continue
-    case "\${stat##*) }" in Z*) ;; *) return 0 ;; esac
+    case "$pid" in name) continue ;; '' | 0* | *[!0-9]*) return 0 ;; esac
+    [ -f "$marker" ] && [ ! -L "$marker" ] || return 0
+    { flock -n 7; } 2>/dev/null 7<"$marker" || return 0
+    gone "$pid" || gone "$pid" || return 0
+    [ "$(cat "$marker" 2>/dev/null)" = synthetic ] || nowhere "$pid" || return 0
   done
   return 1
 }
+# Whether the directory held open as 8 was born before the entry was written, and just before.
+made_for() {
+  local born born_at written written_at
+  read -r born born_at < <(stat -L -c '%W %w' /proc/self/fd/8 2>/dev/null)
+  read -r written written_at < <(stat -c '%Y %y' "$1/name" 2>/dev/null)
+  [[ "$born" =~ ^[1-9][0-9]*$ && "$written" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ ! "$born_at" > "$written_at" ]] && ((written - born <= 5))
+}
+# Remove the directory of this name, held open as 8.
+remove() {
+  local name="$1" leaf entry
+  leaf="$(stat -L -c %d-%i /proc/self/fd/8 2>/dev/null)" && [ -n "$leaf" ] || return
+  entry="$registry/object-$(stat -c %d-%i .)-$leaf"
+  own "$entry" && [ "$(cat "$entry/name" 2>/dev/null)" = "$name" ] && made_for "$entry" || return
+  used "$entry" && return
+  used "$registry/$(hash "$PWD/$name")" && return
+  used "$registry/$(hash "\${workspace%/}/$name")" && return
+  [ -n "$private" ] || private="$(mktemp -d ./.orrery-leftover-XXXXXXXX)" || return
+  # Not stopped halfway by a connection that ends.
+  trap '' HUP INT TERM
+  mv -nT -- "$name" "$private/$name" 2>/dev/null
+  if [ "$(stat -c %d-%i "$private/$name" 2>/dev/null)" = "$leaf" ] && rmdir -- "$private/$name" 2>/dev/null; then
+    echo "$name"
+    return
+  fi
+  mv -nT -- "$private/$name" "$name" 2>/dev/null
+  if [ -e "$private/$name" ] || [ -L "$private/$name" ]; then echo "held $private/$name"; fi
+}
+workspace="$1" private=
 exec 9<"$registry/lock" && flock -w 5 9 || exit 3
 for name in ${PROTECTED_NAMES.join(" ")}; do
-  own "$name" || continue
-  entry="$registry/object-$(stat -c %d-%i .)-$(stat -c %d-%i "$name")"
-  own "$entry" && [ "$(cat "$entry/name" 2>/dev/null)" = "$name" ] || continue
-  used "$entry" && continue
-  used "$registry/$(hash "$PWD/$name")" && continue
-  used "$registry/$(hash "\${1%/}/$name")" && continue
-  rmdir -- "$name" 2>/dev/null && echo "$name"
+  own "$name" && { remove "$name"; } 2>/dev/null 8<"$name/."
 done
+[ -z "$private" ] || rmdir -- "$private" 2>/dev/null
 exit 0
 `;
 
@@ -91,6 +151,11 @@ export async function clearCodexSandboxLeftovers(
     const removed = stdout.split("\n").filter((name) => PROTECTED_NAMES.includes(name));
     if (removed.length)
       logger.info("removed the empty directories a stopped Codex command's sandbox left in the workspace", { removed });
+    const held = stdout.split("\n").flatMap((line) => (line.startsWith("held ") ? [line.slice("held ".length)] : []));
+    if (held.length)
+      logger.warn("moved a directory another program had just put in the workspace, and could not put it back", {
+        held,
+      });
     if (code !== 0)
       logger.warn("could not check the workspace for directories a stopped Codex command's sandbox left", { code });
     return removed;

@@ -273,9 +273,13 @@ agents:
 - **Folders a killed command leaves, until the session closes.** Codex's Linux sandbox makes empty
   `.agents`, `.aws`, `.codex` and `.git` directories in the workspace while a command runs, and
   leaves them when it kills the command, as on a cancel (#1068). Orrery removes them when the
-  session closes, on this route and on the ACP one. It removes only a directory that Codex's own
-  records show Codex made, that is empty, and that no running sandbox uses. It needs `bash` and
-  `flock` on the machine Codex runs on; without them the directories stay.
+  session closes, on this route and on the ACP one. It removes only an empty
+  directory that Codex's own records show Codex made, that was not replaced since, and that no
+  running sandbox uses. In doubt it stays. It needs `bash`, `flock` and GNU `stat` on the machine
+  Codex runs on, and a file system that says when a directory was made. In a container, a
+  directory that a second cancelled command of the session used stays too, because Orrery cannot
+  see there whether another sandbox uses it. Codex makes the same directories in `/tmp`
+  and in other folders it may write; Orrery clears only the workspace.
 - **A process of your own user.** The pins are checked by path, before Codex starts. On their
   own they catch a package that drifted, an update Orrery has not verified, or a file swapped
   before the start, but a process running as you could still replace a file between Orrery's
