@@ -673,7 +673,10 @@ fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             let got = call("runs.get", json!({ "runId": run_id }));
-            if got["result"]["run"]["status"] == json!(status) {
+            // The run reads as waiting once its question is recorded, a moment before it has paused there and
+            // can be continued.
+            let there = status != "waiting" || got["result"]["continuation"].is_object();
+            if got["result"]["run"]["status"] == json!(status) && there {
                 return got["result"].clone();
             }
             assert!(Instant::now() < deadline, "{got}");
