@@ -11,6 +11,7 @@ import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { DirectAdmissionService, type DirectCapturedLaunch } from "../src/direct-admission.js";
+import type { LaunchSelection } from "../src/configuration-generation.js";
 import { readAdmissionExecutionStatus } from "../src/admission-execution.js";
 import { submissionFixture } from "./request-submission-fixture.js";
 import type {
@@ -84,7 +85,7 @@ async function fixture(
     return runId;
   });
   const launch: DirectCapturedLaunch = { ...baseLaunch, startRun: start };
-  const capture = vi.fn(async () => launch),
+  const capture = vi.fn(async (_selection: LaunchSelection) => launch),
     restore = vi.fn(async () => launch);
   const authority: DirectAdmissionAuthority = {
     workspaceId: f.authority.workspaceId,
@@ -132,6 +133,26 @@ it("admits a direct run without fabricating a Request or driving execution; retr
   // Fresh validation and preparation each capture; accepted replay does neither.
   expect(f.capture).toHaveBeenCalledTimes(2);
   expect(f.start).toHaveBeenCalledTimes(1);
+});
+
+it("takes a generation from before a restart only from the coordinator's approved action (#2677)", async () => {
+  const f = await fixture();
+  const command = { workflowId: "program", expectedConfigGeneration: "gen" };
+  const ask = async (attribution?: "verified" | "caller-reported") => {
+    const from = {
+      workspaceId: "11111111-1111-4111-8111-111111111111",
+      threadId: "thr_01JZZZZZZZZZZZZZZZZZZZZZZZ",
+      actionId: "act_1",
+    };
+    f.capture.mockClear();
+    const asked = attribution ? { ...command, coordinator: { ...from, attribution } } : command;
+    await f.service.admitRun(asked, { idempotencyKey: attribution ?? "person" }, f.authority);
+    return f.capture.mock.calls.map(([selection]) => selection.acrossRestart);
+  };
+  expect(await ask()).toEqual([false, false]);
+  // Another daemon's coordinator, through the credential it holds here, is a client like any other.
+  expect(await ask("caller-reported")).toEqual([false, false]);
+  expect(await ask("verified")).toEqual([true, true]);
 });
 
 it("records an admission's turn limit with the run (#2443), and a replay must state the same one", async () => {

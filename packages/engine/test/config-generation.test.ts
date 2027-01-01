@@ -332,8 +332,8 @@ it.each(["workflow", "itemWorkflow"] as const)("rejects removal of unchanged pro
 });
 
 describe("a start that names the generation before a restart (#2677)", () => {
-  const start = (generations: ConfigurationGenerations, expectedConfigGeneration: string) =>
-    generations.captureLaunch({ purpose: "workflow", workflowId: "flow", expectedConfigGeneration });
+  const start = (generations: ConfigurationGenerations, expectedConfigGeneration: string, acrossRestart = true) =>
+    generations.captureLaunch({ purpose: "workflow", workflowId: "flow", expectedConfigGeneration, acrossRestart });
   const stale = { code: "CONFIG_STALE" };
 
   it("is captured from the generation in use when nothing changed", async () => {
@@ -342,6 +342,8 @@ describe("a start that names the generation before a restart (#2677)", () => {
     const next = await restart(true);
     expect(next.current.snapshot.id).not.toBe(before);
     expect((await start(next, before)).generationId).toBe(next.current.snapshot.id);
+    // Only for a start that says it may be from before a restart: anyone else reads the one in use first.
+    await expect(start(next, before, false)).rejects.toMatchObject(stale);
   });
 
   it("is refused when the configuration, a workflow, a template or the saved file changed", async () => {

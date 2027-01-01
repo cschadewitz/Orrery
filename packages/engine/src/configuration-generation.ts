@@ -23,6 +23,7 @@ import {
   type OneOffCheckContext,
   type OrreryConfig,
   type PromptTemplate,
+  type RunCoordinator,
   type WorkflowDefinition,
 } from "@orrery/core";
 import type { WorkflowVersionStore } from "@orrery/store";
@@ -36,7 +37,19 @@ export interface LaunchSelection {
   workflowVersion?: string;
   expectedWorkflowRevision?: string;
   expectedConfigGeneration?: string;
+  /**
+   * `expectedConfigGeneration` may be from before a restart of this daemon, when nothing it recorded
+   * changed (#2677). Only for a start the coordinator proposed and a person approved: anyone else names
+   * the generation they read from this daemon, and is refused one that is not in use.
+   */
+  acrossRestart?: boolean;
 }
+/**
+ * Whether this daemon's own coordinator makes a start, for an action a person approved: what
+ * `LaunchSelection.acrossRestart` is for. Only the daemon records `verified`, never a caller.
+ */
+export const byOwnCoordinator = (coordinator: RunCoordinator | undefined): boolean =>
+  coordinator?.attribution === "verified";
 export type BoundLaunchOptions = Omit<
   StartRunOptions,
   "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline" | "unrecorded"
@@ -361,7 +374,11 @@ export class ConfigurationGenerations {
     selection = { ...selection };
     const material = this.current; // Capture before the first await.
     const expected = selection.expectedConfigGeneration;
-    if (expected !== undefined && expected !== material.snapshot.id && !(await this.unchangedSince(expected, material)))
+    if (
+      expected !== undefined &&
+      expected !== material.snapshot.id &&
+      !(selection.acrossRestart && (await this.unchangedSince(expected, material)))
+    )
       throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before launching");
     return this.captureMaterial(selection, material);
   };

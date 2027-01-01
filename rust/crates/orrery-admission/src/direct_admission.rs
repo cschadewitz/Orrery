@@ -31,7 +31,7 @@ use crate::admission_retry::{RegisteredRetryClaims, RetryClaimChecks};
 use crate::generated::direct_admission::{
     Binding, DIRECT_ADMISSION_COMMAND_SCHEMA, MATERIAL_SCHEMA, Refusal, RefusalCode,
 };
-use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch};
+use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch, by_own_coordinator};
 
 /// What an admission was prepared with. Creation, replay and recovery all work from it, never from
 /// a later lookup.
@@ -207,6 +207,7 @@ impl AdmitRun {
             workflow_version: given(&command.workflow_version),
             expected_workflow_revision: given(&command.expected_workflow_revision),
             expected_config_generation: given(&command.expected_config_generation),
+            across_restart: by_own_coordinator(command.coordinator.as_ref()),
             ..LaunchSelection::workflow(&command.workflow_id)
         };
         let launch = self.launches.capture_launch(selection).await?;

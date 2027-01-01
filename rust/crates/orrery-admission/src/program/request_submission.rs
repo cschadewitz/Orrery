@@ -28,7 +28,7 @@ use crate::admission_execution::{
     publish_admission_execution_policy, require_admission_execution_policy,
 };
 use crate::admission_retry::{RegisteredRetryClaims, RetryClaimChecks};
-use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch};
+use crate::launch::{CapturedLaunch, LaunchSelection, Launches, RecordedLaunch, by_own_coordinator};
 
 /// In-memory Request input shared by preflight and admission; constructing it writes no state.
 pub fn submission_request(command: &SubmissionCommand, clock: &dyn Clock, request_id: Option<String>) -> Request {
@@ -346,7 +346,11 @@ impl Submissions {
             OrreryError::new(ErrorCode::WorkflowInputInvalid, "invalid Request submission")
                 .with_details(json!({ "errors": errors, "warnings": [] }))
         })?;
-        let captured = self.launches.capture_launch(selection(&command)).await?;
+        let captured = self.launches.capture_launch(LaunchSelection {
+            across_restart: by_own_coordinator(command.coordinator.as_ref()),
+            ..selection(&command)
+        });
+        let captured = captured.await?;
         let resolved = on_workflow(&command, &captured.workflow().id);
         authority.authorize(&resolved).await?;
         require_correlation(&*captured)?;

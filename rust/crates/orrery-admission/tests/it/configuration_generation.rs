@@ -423,8 +423,13 @@ fn a_launch_keeps_its_generation_across_an_apply() {
 
 /// The generation a start that names `before` is captured from.
 async fn started(generations: &ConfigurationGenerations, before: &str) -> Result<String> {
+    started_by(generations, before, true).await
+}
+
+async fn started_by(generations: &ConfigurationGenerations, before: &str, across_restart: bool) -> Result<String> {
     let selection = LaunchSelection {
         expected_config_generation: Some(before.to_owned()),
+        across_restart,
         ..LaunchSelection::workflow("flow")
     };
     let launch = generations.capture_launch(selection).await?;
@@ -440,6 +445,9 @@ fn a_start_proposed_before_a_restart_is_captured_from_the_same_configuration_in_
         let now = next.current().snapshot.id.clone();
         assert_ne!(now, before);
         assert_eq!(started(&next, &before).await.unwrap(), now);
+        // Only for a start that says it may be from before a restart: anyone else reads the one in use first.
+        let refused = started_by(&next, &before, false).await;
+        assert_eq!(error(refused), ErrorCode::ConfigStale);
     });
 }
 

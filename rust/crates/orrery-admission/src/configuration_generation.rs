@@ -509,6 +509,7 @@ fn recorded(purpose: LaunchPurpose, recorded: RecordedLaunch) -> LaunchSelection
         workflow_version: Some(recorded.workflow.version),
         expected_workflow_revision: Some(recorded.workflow.revision),
         expected_config_generation: None,
+        across_restart: false,
     }
 }
 
@@ -519,7 +520,7 @@ impl Launches for ConfigurationGenerations {
         let material = self.current();
         if let Some(expected) = &selection.expected_config_generation
             && *expected != material.snapshot.id
-            && !self.unchanged_since(expected, &material).await
+            && !(selection.across_restart && self.unchanged_since(expected, &material).await)
         {
             return Err(stale("launching"));
         }
