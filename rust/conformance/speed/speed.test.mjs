@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { test } from "node:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { work } from "./apps.mjs";
 import { clientOf } from "./client.mjs";
 import { measureReads } from "./reads.mjs";
 import { rowsOf } from "./report.mjs";
@@ -144,4 +148,83 @@ test("a missing round or figure is not a number, and survives the artifact", () 
   assert.deepEqual(rowsOf(JSON.parse(JSON.stringify(rounds))), expected);
   const fewer = { ...rounds, Rust: rounds.Rust.slice(1) };
   assert.deepEqual(rowsOf(fewer)[0], ["a, ms", "3.00", "2.00", "-"]);
+});
+
+/** Two agents and two apps on a daemon that is none. `hears(app, beat)` says whether an app is told of a beat. */
+async function loaded({ hears = () => true, answers = () => true }) {
+  const dir = mkdtempSync(join(tmpdir(), "speed-load-"));
+  const stop = join(dir, "stop");
+  const apps = [];
+  const timers = new Set();
+  let runs = 0;
+  const run = (runId) => {
+    let beat = 0;
+    const timer = setInterval(() => {
+      const last = existsSync(stop);
+      const title = `${last ? "last beat" : "beat"} ${beat} at ${Date.now()}`;
+      for (const [app, seen] of apps.entries()) {
+        if (hears(app, beat)) seen("agent.update", { runId, updates: [{ title }] });
+        if (last) seen("event.appended", { runId, event: { type: "run.completed" } });
+      }
+      beat++;
+      if (last) clearInterval(timer);
+    }, 20);
+    timers.add(timer);
+  };
+  const daemon = {
+    usage: () => undefined,
+    watch: async (_, seen) => (apps.push(seen), () => {}),
+    async call(method) {
+      if (!answers(method, runs)) return undefined;
+      if (method !== "requests.submit") return "{}";
+      const runId = `run${runs++}`;
+      run(runId);
+      return JSON.stringify({ result: { runId } });
+    },
+  };
+  try {
+    return await work(daemon, { agents: 2, apps: 2, steady: 0.2, stop, patience: 0.5 });
+  } finally {
+    timers.forEach(clearInterval);
+    rmSync(dir, { recursive: true });
+  }
+}
+
+test("a load is complete once every app has heard of every beat and every end", async () => {
+  const figures = await loaded({});
+  assert.deepEqual(new Set(Object.values(figures).map(({ status }) => status)), new Set(["completed"]));
+  const { done, values } = figures["an update's age in an app"];
+  assert.ok(done >= 2 * 2 * 5, `${done} updates`);
+  assert.ok(values["median ms"] < 20);
+});
+
+test("a submission that the busy store refused is sent again and counted", async () => {
+  let refusals = 2;
+  const figures = await loaded({
+    answers(method) {
+      if (method !== "requests.submit" || refusals-- <= 0) return true;
+      throw Object.assign(new Error("busy"), { refusal: "STORE_LOCK_TIMEOUT" });
+    },
+  });
+  assert.equal(figures["submissions refused because the store was busy"].values[""], 2);
+  assert.equal(figures["a submission's answer"].done, 2);
+});
+
+test("a load with an update that one app never hears of is a timeout, with no ratio", async () => {
+  const figures = await loaded({ hears: (app, beat) => app === 0 || beat !== 3 });
+  const what = "an update's age in an app";
+  assert.equal(figures[what].status, "timeout");
+  const whole = await loaded({});
+  const row = rowsOf({ TypeScript: [whole], Rust: [figures] }).find(([name]) => name.startsWith(what));
+  assert.equal(row.at(-1), "-");
+});
+
+test("a load whose agents do not all start is measured no further", async () => {
+  const figures = await loaded({ answers: (method, runs) => method !== "requests.submit" || runs < 1 });
+  assert.deepEqual(statuses(figures), {
+    "a submission's answer": "timeout",
+    "submissions refused because the store was busy": "timeout",
+    "from a submission until its agent writes": "timeout",
+  });
+  assert.equal(figures["a submission's answer"].done, 1);
 });

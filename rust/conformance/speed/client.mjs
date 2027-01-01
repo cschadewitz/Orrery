@@ -27,8 +27,9 @@ export function clientOf({ hostname, port, headers, atOnce }) {
           answer.once("end", () => {
             const text = Buffer.concat(chunks).toString("utf8");
             // Reading each answer would measure this client. A refusal is short.
-            if (text.length < 10_000 && !JSON.parse(text).ok) reject(new Error(`${method}: ${text}`));
-            else answered(text);
+            const { ok, error } = text.length < 10_000 ? JSON.parse(text) : { ok: true };
+            if (ok) answered(text);
+            else reject(Object.assign(new Error(`${method}: ${text}`), { refusal: error?.code }));
           });
         },
       );
@@ -50,6 +51,20 @@ export function clientOf({ hostname, port, headers, atOnce }) {
       sent.end(body);
     });
 
+  /** Call `seen` with each notification of `methods`, about all runs, over a connection of its own. Gives what ends it. */
+  const watch = (methods, seen) =>
+    new Promise((open, reject) => {
+      const socket = new WebSocket(`ws://${hostname}:${port}/socket`, { headers });
+      socket.on("error", reject);
+      socket.on("message", (data) => {
+        const { kind, ok, error, method, params } = JSON.parse(data);
+        if (kind === "response") return ok ? open(() => socket.close()) : reject(new Error(error.message));
+        if (params) seen(method, params);
+      });
+      const subscribe = JSON.stringify({ kind: "request", id: "1", method: "subscribe", params: { methods } });
+      socket.once("open", () => socket.send(subscribe));
+    });
+
   return {
     call,
     async must(method, params, until) {
@@ -58,19 +73,8 @@ export function clientOf({ hostname, port, headers, atOnce }) {
       return JSON.parse(text).result;
     },
     /** Call `seen` with each event of each run, as an app that shows the runs gets them. Gives what ends it. */
-    events: (seen) =>
-      new Promise((open, reject) => {
-        const socket = new WebSocket(`ws://${hostname}:${port}/socket`, { headers });
-        socket.on("error", reject);
-        socket.on("message", (data) => {
-          const { kind, ok, error, params } = JSON.parse(data);
-          if (kind === "response") return ok ? open(() => socket.close()) : reject(new Error(error.message));
-          if (params?.event) seen(params.event);
-        });
-        const params = { methods: ["event.appended"] };
-        const subscribe = JSON.stringify({ kind: "request", id: "1", method: "subscribe", params });
-        socket.once("open", () => socket.send(subscribe));
-      }),
+    events: (seen) => watch(["event.appended"], (_, { event }) => seen(event)),
+    watch,
     close: () => agent.destroy(),
   };
 }
