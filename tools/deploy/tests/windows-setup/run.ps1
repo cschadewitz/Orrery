@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
 . (Join-Path $PSScriptRoot "left-behind.ps1")
+. (Join-Path $PSScriptRoot "crash.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 $stem = "orrery-server-$Version-win-x64"
@@ -262,6 +263,11 @@ try {
   $run = Invoke-Setup "trust"
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "start" "ok" "healthy"
+
+  Test-CrashCases $root 6722
+  $run = Invoke-Setup "trust"
+  Assert ($run.code -eq 0) "exit $($run.code)"
+  Assert-Step $run "start" "repaired" "healthy"
 
   Case "a failed repair registers the managed task back as it was, still this setup's, still running"
   $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
