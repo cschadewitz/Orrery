@@ -241,11 +241,11 @@ fn never_sends_the_members_credential_workspace_principal_or_address_to_a_caller
             let of_member = json!({ "daemon": "build-box" });
             answers.push(f.hub.read(&f.token, kind, of_member).await);
         }
-        for answer in answers {
-            for secret in f.secrets("build-box") {
+        for (packet, answer) in answers.iter().enumerate() {
+            for (what, secret) in f.secrets("build-box").iter().enumerate() {
                 assert!(
-                    !stringify(&answer).contains(&secret),
-                    "what only the hub may hold is in {answer}"
+                    !stringify(answer).contains(secret),
+                    "secret {what} is in packet {packet}"
                 );
             }
         }
