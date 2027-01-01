@@ -273,13 +273,21 @@ No change.
 
 ### Known issues
 
+Fixes for both are planned for 0.11.1.
+
 - If the SSH connection behind a tunnel to a remote server fails at the wrong moment, the command or
-  daemon that holds the tunnel can stop (#2715). Run the command again, or start the daemon again.
-  Releases since 0.8.0 have this too. A fix is planned for 0.11.1.
-- Enrolling a remote server, or setting up its configuration, can leave a working credential behind on the
-  server when its shell prints other text around the answer, and after a crash can refuse to enroll
-  that server again (#2717). `orrery auth list` on the server shows its credentials and
-  `orrery auth revoke <id>` removes one. 0.10.0 has this too. A fix is planned for 0.11.1.
+  daemon that holds the tunnel can stop (#2715). Start the daemon again if it stopped. After
+  `orrery remote add`, check first what it had already set up (the `remotes:` entry in your
+  configuration, and the server's own) before you run it again. Releases since 0.8.0 have this too.
+- Enrolling a remote server, or setting up its configuration, has gaps in how it handles credentials and
+  its lock (#2717). 0.10.0 has them too.
+  - When the server's shell prints other text around the answer, a working credential can stay behind.
+    `orrery auth list` on the server shows its credentials. Revoke only the one from the failed
+    enrollment, which you can tell by its label, principal and expiry, with `orrery auth revoke <id>`.
+  - After a crash, enrolling that server again can be refused.
+  - Leave remote enrollment for the experimental web dashboard (`daemon-dashboard`) off, and do not
+    enroll a saved dashboard connection again.
+  - Do not use the coordinator while a server is being enrolled.
 
 ## 0.11.0-rc.5 - 2026-12-31
 
