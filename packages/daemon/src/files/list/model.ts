@@ -12,7 +12,8 @@
  * step's tool wrote: such an entry has no `stepRunId`, because nothing says which step did it.
  *
  * **A step that another daemon ran** has what it delivered and returned here. The paths its tools named
- * are in that daemon's workspace, and may be the same as paths of this one, so they are left out.
+ * are in that daemon's workspace, and may be the same as paths of this one, so they are left out. Who ran
+ * a step is on record with the delegation. The log need not show it: such a step may have named no file.
  *
  * **Pages.** The order does not depend on when a page is asked for, and the cursor says after which
  * file to go on, so a file that does not change is on exactly one page. What the log recorded after
@@ -147,10 +148,16 @@ export function fileList(source: FileListSource): FileList {
       }
       if (!caller.folders) return answer(false);
 
-      const isElsewhere = (step: string): boolean =>
-        Object.hasOwn(steps, step) && source.options?.delegated?.has(state, step) === true;
-      const named = new Set([...log.folders.keys(), ...[...log.written.values()].map((file) => file.stepRunId)]);
-      const elsewhere = new Set([...named].filter(isElsewhere));
+      const delegated = source.options?.delegated;
+      const isElsewhere = (step: string): boolean => {
+        try {
+          return delegated?.has(state, step) === true;
+        } catch {
+          // A record that cannot be read is still one of a step that was handed over.
+          return true;
+        }
+      };
+      const elsewhere = new Set(Object.keys(steps).filter(isElsewhere));
       if (stepRunId === undefined ? elsewhere.size > 0 : elsewhere.has(stepRunId)) gaps.add("elsewhere");
       if (stepRunId !== undefined && elsewhere.has(stepRunId)) return answer(false);
 
@@ -289,25 +296,28 @@ function foldersOf(run: {
     return there;
   };
   /** The folder of the step's a path is in, or the run's, and its name there. */
-  const placed = (step: string, path: string): { key: string; name: string } => {
+  const placed = (step: string, path: string): { key: string; name: string } | undefined => {
     const folder = folderOf(step);
     const inStep = relativeTo(folder, path);
-    const key = isOwn(folder) ? "" : owners.get(keyOf(folder))!;
-    if (inStep !== undefined) return { key, name: inStep };
+    const key = isOwn(folder) ? "" : owners.get(keyOf(folder));
+    // A folder that only a step of another daemon has is not listed, and its names are no other folder's.
+    if (inStep !== undefined) return key === undefined ? undefined : { key, name: inStep };
     // Named by a path through a link, or elsewhere: the host tells which.
     return { key: "", name: relativeTo(own, path) ?? path };
   };
   for (const { stepRunId: step, path } of [...log.written.values()].sort((a, b) => a.seq - b.seq)) {
     if (elsewhere.has(step)) continue;
-    const { key, name } = placed(step, path);
+    const at = placed(step, path);
+    if (!at) continue;
+    const { key, name } = at;
     if (stepRunId === undefined || step === stepRunId) put(written, key, () => new Map()).set(name, step);
     else put(byOthers, key, () => new Set()).add(name);
   }
   const deliver = (files: readonly FoundFile[], into: Map<string, Set<string>>): void => {
     for (const { file, path } of files) {
       if (path === undefined) continue;
-      const { key, name } = placed(file.stepRunId, path);
-      put(into, key, () => new Set()).add(name);
+      const at = placed(file.stepRunId, path);
+      if (at) put(into, at.key, () => new Set()).add(at.name);
     }
   };
   deliver(recorded, delivered);

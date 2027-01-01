@@ -24,8 +24,9 @@ import {
   type FilesListResult,
 } from "@orrery/protocol";
 import { fileStores } from "@orrery/store";
-import { Snapshots } from "@orrery/daemon";
+import { delegatedWorkspaces, DelegationReceipts, Snapshots } from "@orrery/daemon";
 import { MOBILE_OPERATIONS } from "../src/auth/operations.js";
+import { StepRuns } from "../src/delegation/step-runs.js";
 import { harness, type Harness } from "./security-harness.js";
 
 const SECRET = "sëcret-hunter2-value";
@@ -63,7 +64,17 @@ async function start(host: AgentHost, more: Work = {}): Promise<void> {
     {
       cwd: p("ws"),
       hosts: [host],
-      files: { refuse: [p("ws", ".orrery"), p("ws", "orrery.config.yaml")], copies: new Snapshots(p("copies")) },
+      files: {
+        refuse: [p("ws", ".orrery"), p("ws", "orrery.config.yaml")],
+        copies: new Snapshots(p("copies")),
+        delegated: delegatedWorkspaces({
+          receiptsDir: p("delegations"),
+          remotes: () => [],
+          ready: () => {
+            throw new Error("a listing asked another daemon");
+          },
+        }),
+      },
       ...more,
     },
   );
@@ -197,6 +208,16 @@ const steps = async (...ids: string[]) => {
     steps: { ...state.steps, ...Object.fromEntries(ids.map((id) => [id, { ...any!, id }])) },
   }));
 };
+/** Makes the step one that another daemon ran: by the run it became there, or only by what was asked of it. */
+const handOver = (stepRunId: string, known: "run" | "receipt") => {
+  const parentRunId = h.runs.alice;
+  const as = { workspaceId: "w", principalId: "alice" };
+  if (known === "run")
+    return new StepRuns(p("delegations")).record({ parentRunId, stepRunId, profile: "box", remoteRunId: "r", ...as });
+  const binding = { ...as, credentialId: "c", workflowId: "x", configGeneration: "g", enrollment: "e", target: "t" };
+  const receipt = { parentRunId, delegationId: stepRunId, profile: "box", generation: 0, key: "k", binding };
+  new DelegationReceipts(p("delegations")).write({ ...receipt, state: "submitting" });
+};
 const protect = async (secret: string) => {
   const { execution } = h.stores;
   const sensitivity = { sensitiveNames: [], secrets: [secret] };
@@ -211,6 +232,49 @@ const protect = async (secret: string) => {
 };
 
 describe("the files of a run in a git worktree", () => {
+  it.each(["run", "receipt"] as const)(
+    "are not those of a step another daemon ran that named none, known by its %s",
+    async (known) => {
+      const ws = await startInWorktrees();
+      await steps(STEP, OTHER);
+      handOver(OTHER, known);
+      await writeFile(join(ws, "edited.txt"), "changed here\n");
+      await writeFile(join(ws, "out.md"), "brought back\n");
+      await deliver("out", join(ws, "out.md"), OTHER);
+      await picture("shot.png", OTHER);
+      const delivered = [`media shot.png by ${OTHER}`, `artifact out.md by ${OTHER}`];
+      const why = expect.stringContaining("Files of a step that another daemon ran are not listed") as string;
+      const isTold = async () => {
+        vi.mocked(reads.look).mockClear();
+        vi.mocked(reads.changes).mockClear();
+        const theirs = await list({ stepRunId: OTHER });
+        expect(theirs.entries.map(short)).toEqual(delivered);
+        expect(theirs.incomplete).toEqual(why);
+        expect(reads.look).not.toHaveBeenCalled();
+        expect(reads.changes).not.toHaveBeenCalled();
+        const whole = await list();
+        expect(whole.entries.map(short)).toEqual([...delivered, "changed edited.txt"]);
+        expect(whole.incomplete).toEqual(why);
+        const local = await list({ stepRunId: STEP });
+        expect(local.entries.map(short)).toEqual(["changed edited.txt"]);
+        expect(local.incomplete).toBeUndefined();
+      };
+      await isTold();
+
+      // What is on record cannot be read any more: that it was handed over is known all the same.
+      const records = known === "run" ? p("delegations", "steps") : p("delegations");
+      const names = (await readdir(records)).filter((name) => name.endsWith(".json"));
+      expect(names).toHaveLength(1);
+      await writeFile(join(records, names[0]!), "{");
+      await isTold();
+
+      // A file it delivered to a folder of its own does not hide the run's file of that name.
+      await session(OTHER, p("apart"));
+      await deliver("edited", p("apart", "edited.txt"), OTHER);
+      expect((await list()).entries.map(short)).toContain("changed edited.txt");
+    },
+  );
+
   it("are what its tools wrote and what git calls changed since it began, each once and by path", async () => {
     const ws = await startInWorktrees();
     expect(await list()).toEqual({ entries: [] });
