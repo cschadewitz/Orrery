@@ -1,6 +1,6 @@
 //! Starting an agent and opening its session, and ending both again when that fails.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
@@ -306,6 +306,7 @@ async fn start(session: &Rc<Shared>, plan: &SessionSecretPlan) -> Result<Servers
         process,
         connection: connection.clone(),
         relay,
+        codex_adapter: Cell::new(false),
         terminating: OnceCell::new(),
     };
     // Nothing was awaited since the connection opened, so nothing was read from it yet.
@@ -538,6 +539,9 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
     }
     // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
     if codex {
+        if let Some(running) = session.running.get() {
+            running.codex_adapter.set(true);
+        }
         name_codex_session(session, connection).await?;
     }
     // The agent took the session: a listing made with a stand-in's credential has come by now, or comes

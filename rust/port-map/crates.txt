@@ -50,6 +50,7 @@ packages/agents/src/tool-hooks.ts                  orrery-guards
 packages/agents/src/claude-acp-title.ts            orrery-guards
 packages/agents/src/codex-exec-*.ts                orrery-guards
 packages/agents/src/codex-image.ts                 orrery-guards
+packages/agents/src/codex-sandbox-leftovers.ts     orrery-guards
 packages/agents/src/codex-app-server-exec-gate.ts  orrery-guards
 packages/agents/src/claude-sdk/**                  orrery-claude
 packages/agents/src/claude-code-options.ts         orrery-guards

@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/agents/src/acp-session.ts"
 state = "ported"
-blob = "7adc20c3423a326375739f17c617e6e02f85b170"
+blob = "c7b5895433067eda13d97d51e00f579d3e8f6483"
 rust = ["rust/crates/orrery-acp/src/acp_session.rs", "rust/crates/orrery-acp/src/acp_session/asks.rs", "rust/crates/orrery-acp/src/acp_session/files.rs", "rust/crates/orrery-acp/src/acp_session/mcp.rs", "rust/crates/orrery-acp/src/acp_session/session.rs", "rust/crates/orrery-acp/src/acp_session/start.rs", "rust/crates/orrery-acp/src/acp_session/state.rs"]
 
 [[source]]

@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use futures_util::future::try_join_all;
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_guards::codex_sandbox_leftovers::{REGISTRY_PARENT, clear_codex_sandbox_leftovers};
 use orrery_js::number::round;
 use serde_json::{Value, json};
 
@@ -151,6 +152,11 @@ impl Session {
             let exits = try_join_all(owned.iter().map(|c| c.proc.exited())).await;
             session.say_terminated.resolve(exits.map(|_| ()));
         }));
+        // With every app-server gone: what a killed command's sandbox left in the workspace (#1068).
+        if outcome.is_ok() && self.may_have_run.get() {
+            let options = &self.setup.opts;
+            clear_codex_sandbox_leftovers(&*options.host, &options.cwd, self.logger(), REGISTRY_PARENT).await;
+        }
         outcome
     }
 

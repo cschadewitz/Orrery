@@ -449,6 +449,10 @@ pub(super) struct Session {
     pub checked_sandbox: RefCell<Option<Value>>,
     /// Whether a command step is running: at most one, and never beside a turn (#1180).
     pub running_command: Cell<bool>,
+    /// Whether Codex may have run a command in this session, whose sandbox can leave directories
+    /// behind (#1068). Set by a turn or a command step, not by a command Codex reports: Codex can
+    /// report one only after it runs, and a cancel and close can come first.
+    pub may_have_run: Cell<bool>,
     /// A person's reasons for declining that are known not to have reached the turn they were about
     /// (#1174): it ended first, or Codex answered the steer with an error. Each goes to the model
     /// ahead of the next prompt, and stays here until a `turn/start` carrying it is accepted.
@@ -547,6 +551,7 @@ impl Session {
             cancel_not_carried_out: Cell::default(),
             checked_sandbox: RefCell::default(),
             running_command: Cell::default(),
+            may_have_run: Cell::default(),
             undelivered: RefCell::default(),
             turn_ids: RefCell::default(),
             rewinding: Cell::default(),

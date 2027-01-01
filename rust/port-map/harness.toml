@@ -477,7 +477,7 @@ rust = ["rust/crates/orrery-daemon/tests/codex/adapter/hook.rs", "rust/crates/or
 [[test]]
 ts = "packages/cli/test/codex-installed-evidence-1026.test.ts"
 state = "ported"
-blob = "3860812903ee4bf1f595fe79eabaa2a620a766d2"
+blob = "23385bea2faf40eeabe30e9f89ce03169aee7da3"
 rust = ["rust/crates/orrery-daemon/tests/codex/adapter/installed_evidence.rs"]
 note = "The hook's program is orrery-daemon itself, as in a run."
 
@@ -492,6 +492,12 @@ ts = "packages/cli/test/codex-own-memory-acceptance-1399.test.ts"
 state = "ported"
 blob = "61baff726e486929907b5d6faaefa41b0b91e3df"
 rust = ["rust/crates/orrery-daemon/tests/codex/adapter/own_memory.rs", "rust/crates/orrery-daemon/tests/codex/adapter/mod.rs"]
+
+[[test]]
+ts = "packages/cli/test/codex-sandbox-leftovers-real-1068.test.ts"
+state = "ported"
+blob = "84e7442d2f68d3b2a946330045e468305c53b644"
+rust = ["rust/crates/orrery-daemon/tests/codex/sandbox_leftovers.rs", "rust/crates/orrery-codex/src/codex_app_server_session/tests/sandbox_leftovers.rs"]
 
 [[test]]
 ts = "packages/cli/test/commands.test.ts"

@@ -27,6 +27,7 @@ mod orrery_tools;
 mod questions;
 mod recovery;
 mod review;
+mod sandbox_leftovers;
 #[cfg(target_os = "linux")]
 mod ssh;
 #[cfg(unix)]
