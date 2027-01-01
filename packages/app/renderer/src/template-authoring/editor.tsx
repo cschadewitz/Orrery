@@ -99,6 +99,8 @@ export function TemplateAuthoringEditor({
     ...(state.review?.errors ?? state.base.errors ?? catalogErrors(state.base.assets)),
     ...(state.errors ?? []),
   ];
+  // A daemon's message names the file; its key is a digest that says nothing to a person.
+  const errorName = (key: string | undefined) => state.base.assets.find((entry) => entry.key === key)?.id;
   const writeReason = state.blocked ?? state.base.writeReason;
   const editable = source !== undefined && writeReason === undefined;
   const variables = templateVariables(asset, state.base.assets, fromStep?.variables);
@@ -353,7 +355,7 @@ export function TemplateAuthoringEditor({
         <div aria-label="Prompt template validation errors">
           {errors.map((error, index) => (
             <Text key={index} style="caption">
-              {error.key ? `${error.key}: ` : ""}
+              {errorName(error.key) ? `${errorName(error.key)}: ` : ""}
               {error.message}
             </Text>
           ))}

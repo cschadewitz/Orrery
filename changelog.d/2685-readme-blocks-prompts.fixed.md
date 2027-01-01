@@ -1,0 +1,1 @@
+- **templates:** A README in the templates folder no longer stops every prompt from being saved and applied, and a broken template stops only itself and the prompts that include it. The refusal names the file (#2685).

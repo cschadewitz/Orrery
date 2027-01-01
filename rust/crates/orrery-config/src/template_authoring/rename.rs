@@ -365,7 +365,8 @@ impl Templates {
         }
         // The catalog as it will be: still exactly valid, every use of the old id gone.
         if unchecked.is_empty() {
-            if let Some(error) = catalog_diagnostics(&mut sources, &workflows).first() {
+            if let Some(error) = catalog_diagnostics(&mut sources, &workflows, &|path| self.display(path), None).first()
+            {
                 return Err(invalid(format!(
                     "The renamed catalog would not be valid: {} Repair it before renaming.",
                     error.message

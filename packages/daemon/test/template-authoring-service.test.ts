@@ -103,6 +103,117 @@ describe("bounded template authoring service", () => {
     expect(await readFile(join(f.dir, ".orrery-template-history.json"), "utf8")).not.toContain("instruction");
   });
 
+  describe("with another file that is not right (#2685)", () => {
+    /** An edit of the review prompt, as the app sends it. */
+    async function edit(f: Awaited<ReturnType<typeof fixture>>, text: string) {
+      const catalog = await f.service.read(target, authorize);
+      const source = catalog.assets.find((asset) => asset.id === "sdlc/review")!;
+      const candidate = {
+        target,
+        key: source.key,
+        expectedSourceRevision: source.revision,
+        expectedCatalogRevision: catalog.catalogRevision,
+        expectedConfigGeneration: catalog.generation,
+        draftSequence: 1,
+        text,
+      };
+      const review = await f.service.validate(candidate, authorize);
+      return { catalog, candidate, review, save: () => f.service.save(candidate, review.candidateRevision, authorize) };
+    }
+    const publish = async (f: Awaited<ReturnType<typeof fixture>>) => {
+      const catalog = await f.service.read(target, authorize);
+      return f.service.publish(
+        {
+          target,
+          expectedCatalogRevision: catalog.catalogRevision,
+          expectedConfigRevision: catalog.configRevision,
+          expectedConfigGeneration: catalog.generation,
+        },
+        authorize,
+      );
+    };
+    const BROKEN = "---\nname: No ID\n---\nText\n";
+
+    it("takes a README for no template: it stops neither Save, Apply nor a delete", async () => {
+      const f = await fixture();
+      await writeFile(join(f.dir, "templates", "README.md"), "# Our prompts\n\nUse {{ with care.\n");
+      const { catalog, review, save } = await edit(f, `${f.source}More.\n`);
+      expect(catalog.errors).toEqual([]);
+      expect(catalog.assets.map((asset) => asset.id)).toEqual(["sdlc/review"]);
+      expect(review.errors).toEqual([]);
+      await save();
+      expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toContain("More.");
+      await publish(f);
+      const now = await f.service.read(target, authorize);
+      const mine = now.assets.find((asset) => asset.id === "sdlc/review")!;
+      const check = await f.service.remove(
+        {
+          target,
+          key: mine.key,
+          expectedSourceRevision: mine.revision,
+          expectedCatalogRevision: now.catalogRevision,
+          expectedConfigGeneration: now.generation,
+          validateOnly: true,
+        },
+        authorize,
+      );
+      expect(check.unchecked).toEqual([]);
+    });
+
+    it("refuses to take the front matter off the prompt that is edited, and names its file", async () => {
+      const f = await fixture();
+      const { review, save } = await edit(f, "Only text\n");
+      expect(review.errors.map((error) => error.code)).toEqual(["front-matter"]);
+      await expect(save()).rejects.toThrow("templates/review.md: Declare a valid ID");
+    });
+
+    it("saves and previews beside a broken template, which Apply names", async () => {
+      const f = await fixture();
+      await writeFile(join(f.dir, "templates", "broken.md"), BROKEN);
+      const { catalog, candidate, review, save } = await edit(f, `${f.source}More.\n`);
+      expect(catalog.errors.map((error) => error.message)).toEqual([
+        expect.stringMatching(/^templates\/broken\.md: Declare a valid ID/),
+      ]);
+      expect(review.errors).toEqual([]);
+      const view = {
+        target,
+        id: "sdlc/review",
+        fixtures: { values: {}, artifacts: {} },
+        expectedCatalogRevision: catalog.catalogRevision,
+        expectedConfigGeneration: catalog.generation,
+      };
+      expect((await f.service.preview(view, authorize)).text).toBe("Reviewed instruction");
+      expect((await f.service.preview({ ...view, candidate }, authorize)).text).toContain("More.");
+      await save();
+      await expect(publish(f)).rejects.toThrow("templates/broken.md: Declare a valid ID");
+    });
+
+    it("refuses a prompt that includes a broken one, also through another", async () => {
+      const f = await fixture();
+      await writeFile(join(f.dir, "templates", "broken.md"), BROKEN);
+      await writeFile(join(f.dir, "templates", "middle.md"), "---\nid: middle\n---\n{{> broken}}\n");
+      const direct = await edit(f, `${f.source}{{> broken}}\n`);
+      expect(direct.review.errors.map((error) => error.message)).toEqual([
+        expect.stringMatching(/^templates\/review\.md: An exact-ID partial is missing/),
+      ]);
+      const through = await edit(f, `${f.source}{{> middle}}\n`);
+      expect(through.review.errors.map((error) => error.message)).toEqual([
+        expect.stringMatching(/^templates\/middle\.md: An exact-ID partial is missing/),
+      ]);
+      expect((await edit(f, `${f.source}More.\n`)).review.errors).toEqual([]);
+    });
+
+    it("still refuses what the edit itself breaks elsewhere", async () => {
+      const f = await fixture();
+      await writeFile(join(f.dir, "templates", "broken.md"), BROKEN);
+      await writeFile(join(f.dir, "templates", "user.md"), "---\nid: user\n---\n{{> sdlc/review}}\n");
+      const { review } = await edit(f, "---\nid: sdlc/renamed\n---\nReviewed instruction\n");
+      expect(review.errors.map((error) => error.message)).toEqual([
+        expect.stringMatching(/^templates\/user\.md: An exact-ID partial is missing/),
+      ]);
+    });
+  });
+
   it("reports exact-ID template partial consumers alongside catalog use sites", async () => {
     const f = await fixture();
     await writeFile(join(f.dir, "templates", "review.md"), f.source + "{{> partials/context}}\n");
