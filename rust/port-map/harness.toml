@@ -732,7 +732,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
 state = "covered"
-blob = "9bcc0ab0bf74c812b182a365e7abff45c5dc34f0"
+blob = "3778a5e015ebf68a4811fb4e7e7b5b848ed8d17d"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
