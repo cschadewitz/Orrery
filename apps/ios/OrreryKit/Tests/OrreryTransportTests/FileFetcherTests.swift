@@ -112,6 +112,11 @@ final class FileFetcherTests: XCTestCase {
         try FileFetcher(enrollment: Packets.enrollment, http: http, cache: cache, cost: cost, clock: waits.clock)
     }
 
+    /// A description as `describe` gives it now.
+    private func described(_ stat: MobileFileStat) throws -> DescribedFile {
+        try DescribedFile(stat: stat, lease: XCTUnwrap(cache.lease(enrollmentId: Packets.enrollment.enrollmentId)))
+    }
+
     /// Bytes that differ from piece to piece.
     private func made(_ count: Int) -> [UInt8] {
         (0..<count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 12) }
@@ -133,7 +138,7 @@ final class FileFetcherTests: XCTestCase {
     func testDescribesAFile() async throws {
         let http = StubHTTP { StubHTTP.ok($0, Fixtures.file("stat")) }
         let ref = MobileFileRef.media(runId: "synthetic-run-waiting", mediaId: "synthetic-media-screenshot")
-        let stat = try await fetcher(http).describe(ref).get()
+        let stat = try await fetcher(http).describe(ref).get().stat
         XCTAssertEqual(stat.state, .available)
         XCTAssertEqual(http.calls.first?.method, "mobile.fileStat")
         XCTAssertEqual(http.calls.first?.params, Fixtures.file("stat-request"))
@@ -151,7 +156,7 @@ final class FileFetcherTests: XCTestCase {
         let daemon = FileDaemon(Self.picture)
         XCTAssertEqual(daemon.hash, Fixtures.file("stat")[member: "contentHash"]?.stringValue)
         let fetcher = try fetcher(daemon.http)
-        let file = try url(await fetcher.fetch(daemon.stat))
+        let file = try url(await fetcher.fetch(described(daemon.stat)))
         XCTAssertTrue(file.isFileURL)
         XCTAssertFalse(file.absoluteString.contains(Packets.enrollment.token))
         XCTAssertFalse(file.path.contains("checkout"), "a file's own name is never a path")
@@ -160,7 +165,7 @@ final class FileFetcherTests: XCTestCase {
         XCTAssertEqual(call.params?[member: "ref"], Fixtures.file("piece-request")[member: "ref"])
         XCTAssertEqual(call.params?[member: "contentHash"], Fixtures.file("piece-request")[member: "contentHash"])
         // Opened again: from the phone.
-        _ = try url(await fetcher.fetch(daemon.stat))
+        _ = try url(await fetcher.fetch(described(daemon.stat)))
         XCTAssertEqual(daemon.http.calls.count, 1)
     }
 
@@ -168,7 +173,7 @@ final class FileFetcherTests: XCTestCase {
         let bytes = made(2 * Self.piece + 10)
         let daemon = FileDaemon(bytes)
         let seen = Seen()
-        let file = try url(await fetcher(daemon.http).fetch(daemon.stat) { received, _ in await seen.add(received) })
+        let file = try url(await fetcher(daemon.http).fetch(described(daemon.stat)) { received, _ in await seen.add(received) })
         XCTAssertEqual([UInt8](try Data(contentsOf: file)), bytes)
         XCTAssertEqual(daemon.offsets, [0, Self.piece, 2 * Self.piece])
         let progress = await seen.progress
@@ -180,8 +185,9 @@ final class FileFetcherTests: XCTestCase {
         let bytes = made(2 * Self.piece)
         let daemon = FileDaemon(bytes)
         let fetcher = try fetcher(daemon.http)
+        let shown = try described(daemon.stat)
         let screen = Task {
-            await fetcher.fetch(daemon.stat) { received, _ in
+            await fetcher.fetch(shown) { received, _ in
                 if received > 0 { withUnsafeCurrentTask { $0?.cancel() } }
             }
         }
@@ -189,7 +195,7 @@ final class FileFetcherTests: XCTestCase {
         XCTAssertEqual(stopped, .failed(.cancelled))
         XCTAssertEqual(daemon.offsets, [0])
         XCTAssertEqual(storedNames(), ["\(daemon.hash).part"])
-        let file = try url(await fetcher.fetch(daemon.stat))
+        let file = try url(await fetcher.fetch(described(daemon.stat)))
         XCTAssertEqual(daemon.offsets, [0, Self.piece])
         XCTAssertEqual([UInt8](try Data(contentsOf: file)), bytes)
     }
@@ -198,7 +204,7 @@ final class FileFetcherTests: XCTestCase {
         let daemon = FileDaemon(Self.picture)
         let forged = [UInt8](repeating: 7, count: Self.picture.count)
         daemon.instead { [unowned daemon] call, _ in daemon.piece(call, bytes: forged) }
-        let result = await (try fetcher(daemon.http)).fetch(daemon.stat)
+        let result = try await fetcher(daemon.http).fetch(described(daemon.stat))
         XCTAssertEqual(result, .failed(.damaged))
         XCTAssertEqual(daemon.offsets, [0], "bytes that all came from this fetch are not asked for twice")
         XCTAssertEqual(storedNames(), [])
@@ -207,8 +213,9 @@ final class FileFetcherTests: XCTestCase {
     func testAPartWithWrongBytesIsFetchedOnceMoreFromTheStart() async throws {
         let bytes = made(Self.piece + 5)
         let daemon = FileDaemon(bytes)
-        try cache.draft(contentHash: daemon.hash, size: bytes.count).append([UInt8](repeating: 7, count: Self.piece))
-        let file = try url(await fetcher(daemon.http).fetch(daemon.stat))
+        let part = try cache.draft(contentHash: daemon.hash, size: bytes.count, lease: described(daemon.stat).lease)
+        try part.append([UInt8](repeating: 7, count: Self.piece))
+        let file = try url(await fetcher(daemon.http).fetch(described(daemon.stat)))
         XCTAssertEqual(daemon.offsets, [Self.piece, 0, Self.piece])
         XCTAssertEqual([UInt8](try Data(contentsOf: file)), bytes)
     }
@@ -218,7 +225,7 @@ final class FileFetcherTests: XCTestCase {
             let daemon = FileDaemon(made(Self.piece + 5))
             let code = Fixtures.file(fixture)[member: "code"]!.stringValue!
             daemon.instead { call, count in count == 0 ? nil : StubHTTP.error(call, code) }
-            let result = await (try fetcher(daemon.http)).fetch(daemon.stat)
+            let result = try await fetcher(daemon.http).fetch(described(daemon.stat))
             XCTAssertEqual(result, .failed(failure))
             XCTAssertEqual(storedNames(), [], fixture)
             XCTAssertEqual(waits.seconds, [], "neither is tried again")
@@ -243,7 +250,7 @@ final class FileFetcherTests: XCTestCase {
                 guard case .success(let envelope) = MobileWire.decodeJSON(reply.body), let result = envelope[member: "result"] else { return nil }
                 return StubHTTP.ok(call, change(result))
             }
-            let result = await (try fetcher(daemon.http)).fetch(daemon.stat)
+            let result = try await fetcher(daemon.http).fetch(described(daemon.stat))
             XCTAssertEqual(result, .failed(.unreadable), name)
             XCTAssertEqual(daemon.offsets.count, 1, name)
         }
@@ -252,12 +259,12 @@ final class FileFetcherTests: XCTestCase {
     func testTooManyPiecesIsWaitedOut() async throws {
         let daemon = FileDaemon(Self.picture)
         daemon.instead { call, count in count < 3 ? StubHTTP.error(call, "MOBILE_RATE_LIMITED", retryable: true) : nil }
-        _ = try url(await fetcher(daemon.http).fetch(daemon.stat))
+        _ = try url(await fetcher(daemon.http).fetch(described(daemon.stat)))
         XCTAssertEqual(waits.seconds, [1, 1, 1])
 
         let stuck = FileDaemon(made(80))
         stuck.instead { call, _ in StubHTTP.error(call, "MOBILE_RATE_LIMITED", retryable: true) }
-        let result = await (try fetcher(stuck.http)).fetch(stuck.stat)
+        let result = try await fetcher(stuck.http).fetch(described(stuck.stat))
         XCTAssertEqual(result, .failed(.busy))
         XCTAssertEqual(stuck.offsets.count, FileFetcher.patience + 1)
     }
@@ -265,12 +272,12 @@ final class FileFetcherTests: XCTestCase {
     func testALostConnectionIsTriedAgainAndThenReported() async throws {
         let daemon = FileDaemon(Self.picture)
         daemon.instead { _, count in if count < 2 { throw TransportFailure.offline } else { nil } }
-        _ = try url(await fetcher(daemon.http).fetch(daemon.stat))
+        _ = try url(await fetcher(daemon.http).fetch(described(daemon.stat)))
         XCTAssertEqual(waits.seconds, [1, 2])
 
         let away = FileDaemon(made(80))
         away.instead { _, _ in throw TransportFailure.offline }
-        let result = await (try fetcher(away.http)).fetch(away.stat)
+        let result = try await fetcher(away.http).fetch(described(away.stat))
         XCTAssertEqual(result, .failed(.unavailable))
         XCTAssertEqual(away.offsets.count, 4)
     }
@@ -278,7 +285,7 @@ final class FileFetcherTests: XCTestCase {
     func testARefusedCredentialIsNotTriedAgain() async throws {
         let daemon = FileDaemon(Self.picture)
         daemon.instead { call, _ in StubHTTP.error(call, "AUTH_INVALID", status: 401) }
-        let result = await (try fetcher(daemon.http)).fetch(daemon.stat)
+        let result = try await fetcher(daemon.http).fetch(described(daemon.stat))
         XCTAssertEqual(result, .failed(.revoked))
         XCTAssertEqual(daemon.offsets.count, 1)
     }
@@ -287,12 +294,12 @@ final class FileFetcherTests: XCTestCase {
         let size = FileCostRule.freeBytes + 1
         for cost in [NetworkCost(expensive: true, constrained: false), NetworkCost(expensive: false, constrained: true), .unknown] {
             let daemon = FileDaemon(Self.picture, size: size)
-            let result = await (try fetcher(daemon.http, cost: StubCost(cost))).fetch(daemon.stat)
+            let result = try await fetcher(daemon.http, cost: StubCost(cost)).fetch(described(daemon.stat))
             XCTAssertEqual(result, .waitsForTap(remaining: size))
             XCTAssertEqual(daemon.offsets, [], "nothing is fetched before the tap")
         }
         let small = FileDaemon(Self.picture)
-        _ = try url(await fetcher(small.http, cost: StubCost(.unknown)).fetch(small.stat))
+        _ = try url(await fetcher(small.http, cost: StubCost(.unknown)).fetch(described(small.stat)))
     }
 
     func testLeavingWiFiInTheMiddleStopsAndAsksForTheRest() async throws {
@@ -304,12 +311,13 @@ final class FileFetcherTests: XCTestCase {
             if count == 0 { cost.become(NetworkCost(expensive: true, constrained: false)) }
             return count < 2 ? nil : StubHTTP.error(call, "ARTIFACT_MISSING")
         }
-        let asked = await fetcher.fetch(daemon.stat)
+        let file = try described(daemon.stat)
+        let asked = await fetcher.fetch(file)
         XCTAssertEqual(asked, .waitsForTap(remaining: size - Self.piece))
         // A yes to that many bytes goes on from there; a yes to fewer does not.
-        let fewer = await fetcher.fetch(daemon.stat, allowed: size - Self.piece - 1)
+        let fewer = await fetcher.fetch(file, allowed: size - Self.piece - 1)
         XCTAssertEqual(fewer, asked)
-        _ = await fetcher.fetch(daemon.stat, allowed: size - Self.piece)
+        _ = await fetcher.fetch(file, allowed: size - Self.piece)
         XCTAssertEqual(daemon.offsets, [0, Self.piece, 2 * Self.piece])
     }
 
@@ -321,20 +329,73 @@ final class FileFetcherTests: XCTestCase {
             return nil
         }
         let fetcher = try fetcher(daemon.http)
-        let result = await fetcher.fetch(daemon.stat)
+        let file = try described(daemon.stat)
+        let result = await fetcher.fetch(file)
         XCTAssertEqual(result, .failed(.withheld))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
-        let after = await fetcher.fetch(daemon.stat)
+        let after = await fetcher.fetch(file)
         XCTAssertEqual(after, .failed(.withheld), "and nothing is fetched into a closed cache")
         XCTAssertEqual(daemon.offsets.count, 2)
+        let asked = await fetcher.describe(daemon.stat.ref)
+        XCTAssertEqual(asked, .failure(.withheld), "nor is the daemon asked about one")
+        XCTAssertEqual(daemon.offsets.count, daemon.http.calls.count)
+    }
+
+    /// The phone is paired anew between what was said about a file and its fetch.
+    func testWhatWasDescribedBeforeTheFilesWereRemovedIsNotFetchedAfter() async throws {
+        let cache = self.cache!
+        let id = Packets.enrollment.enrollmentId
+        let daemon = FileDaemon(made(Self.piece + 5))
+        let fetcher = try fetcher(daemon.http)
+        let before = try described(daemon.stat)
+        try cache.close()
+        try cache.open(enrollmentId: id)
+        let late = await fetcher.fetch(before)
+        XCTAssertEqual(late, .failed(.withheld))
+        XCTAssertEqual(daemon.offsets, [])
+        XCTAssertEqual(storedNames(), [])
+
+        // Removed while the daemon was answering about the file.
+        let http = StubHTTP { call in
+            try cache.clear()
+            return StubHTTP.ok(call, Fixtures.file("stat"))
+        }
+        let slow = try self.fetcher(http)
+        let answered = try await slow.describe(daemon.stat.ref).get()
+        let after = await slow.fetch(answered)
+        XCTAssertEqual(after, .failed(.withheld))
+        XCTAssertEqual(http.calls.count, 1)
+    }
+
+    /// One fetch waits for another, and the files are removed meanwhile.
+    func testAFetchThatWaitedItsTurnIsEndedByWhatHappenedMeanwhile() async throws {
+        let cache = self.cache!
+        let id = Packets.enrollment.enrollmentId
+        let daemon = FileDaemon(made(Self.piece + 5))
+        daemon.instead { _, count in
+            if count == 0 {
+                try cache.close()
+                try cache.open(enrollmentId: id)
+            }
+            return nil
+        }
+        let fetcher = try fetcher(daemon.http)
+        let file = try described(daemon.stat)
+        async let first = fetcher.fetch(file)
+        async let second = fetcher.fetch(file)
+        let results = await [first, second]
+        XCTAssertEqual(results, [.failed(.withheld), .failed(.withheld)])
+        XCTAssertEqual(daemon.offsets, [0], "the one that waited asks for nothing")
+        XCTAssertEqual(storedNames(), [])
     }
 
     func testTwoScreensFetchOneAfterTheOther() async throws {
         let bytes = made(Self.piece + 5)
         let daemon = FileDaemon(bytes)
         let fetcher = try fetcher(daemon.http)
-        async let first = fetcher.fetch(daemon.stat)
-        async let second = fetcher.fetch(daemon.stat)
+        let file = try described(daemon.stat)
+        async let first = fetcher.fetch(file)
+        async let second = fetcher.fetch(file)
         let files = try [url(await first), url(await second)]
         XCTAssertEqual(files[0], files[1])
         XCTAssertEqual(daemon.offsets, [0, Self.piece], "the second finds what the first fetched")
@@ -344,7 +405,7 @@ final class FileFetcherTests: XCTestCase {
         var stat = FileDaemon(Self.picture).stat
         stat.file?.mediaType = "video/webm"
         let http = StubHTTP { _ in throw TransportFailure.offline }
-        let result = await (try fetcher(http)).fetch(stat)
+        let result = try await fetcher(http).fetch(described(stat))
         XCTAssertEqual(result, .failed(.withheld))
         XCTAssertEqual(http.calls.count, 0)
     }

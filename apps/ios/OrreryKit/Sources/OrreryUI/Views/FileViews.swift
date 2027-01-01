@@ -73,7 +73,7 @@ struct FileScreen: View {
     let ref: MobileFileRef
     @Environment(\.fileAccess) private var access
     @Environment(\.scenePhase) private var scenePhase
-    @State private var preview: FilePreview?
+    @State private var stage = FileStage()
     /// The bytes the person said yes to over a network that costs.
     @State private var allowed = 0
     @State private var attempt = 0
@@ -81,28 +81,21 @@ struct FileScreen: View {
     @State private var sharing = false
     #endif
 
-    /// What the work depends on: when it changes, the fetch under way ends and another begins.
-    private struct Work: Hashable {
-        var rights: FileRights
-        var allowed: Int
-        var attempt: Int
-        var inFront: Bool
-    }
-
-    private var rights: FileRights { FileRights.of(snapshot.session?.data) }
-
-    private var work: Work {
-        Work(rights: rights, allowed: allowed, attempt: attempt, inFront: scenePhase != .background)
+    private var question: FileQuestion {
+        FileQuestion(
+            item: snapshot.file(ref, runId: runId), rights: FileRights.of(snapshot.session?.data),
+            authority: snapshot.session?.context, allowed: allowed, attempt: attempt, inFront: scenePhase != .background)
     }
 
     var body: some View {
+        let question = self.question
         Group {
-            if let item = snapshot.file(ref, runId: runId) {
+            if let item = question.item {
                 // One view whichever of the two it shows, so that the work is not begun again when
-                // the card gives way to the preview.
-                ZStack { content(preview ?? FilePreview(listed: item)) }
+                // the card gives way to the preview. An answer to another question is not shown.
+                ZStack { content(stage.preview(for: question) ?? FilePreview(listed: item), question.rights) }
                     .accessibilityElement(children: .contain)
-                    .task(id: work) { await open(item) }
+                    .task(id: question) { await open(question) }
             } else {
                 // The data that listed it is gone, and so is what was shown of it.
                 ScreenColumn {
@@ -110,28 +103,36 @@ struct FileScreen: View {
                 }
             }
         }
+        // At once, and also when it changes back before the work for it began.
+        .onChange(of: question) { _, next in
+            stage.turn(to: next)
+            #if os(iOS)
+            sharing = false
+            #endif
+        }
         .navigationTitle("File")
         .accessibilityIdentifier("screen.file")
     }
 
-    private func open(_ item: MobileFileItem) async {
-        guard work.inFront else { return }
+    private func open(_ question: FileQuestion) async {
+        guard question.inFront, let item = question.item else { return }
+        let turn = stage.begin(question)
         // No place to keep a file on this phone.
-        guard let access else { return show(FilePreview(listed: item, phase: .card(.noBytes(rights == .contents ? .notStored : .withheld)))) }
-        await FileOpening.open(item, rights: rights, service: access.service, allowed: allowed) { next in
-            await show(next)
+        guard let access else {
+            return show(FilePreview(listed: item, phase: .card(.noBytes(question.rights == .contents ? .notStored : .withheld))), turn)
+        }
+        await FileOpening.open(item, rights: question.rights, service: access.service, allowed: question.allowed) { next in
+            await show(next, turn)
         }
     }
 
-    private func show(_ next: FilePreview) {
-        // What is on screen stays there while the daemon is asked about it again.
-        if case .shown? = preview?.phase, next.isUnderWay { return }
-        preview = next
+    private func show(_ next: FilePreview, _ turn: Int) {
+        guard stage.show(next, turn: turn) else { return }
         if next.phase == .card(.noBytes(.revoked)) { access?.onRevoked() }
     }
 
     @ViewBuilder
-    private func content(_ preview: FilePreview) -> some View {
+    private func content(_ preview: FilePreview, _ rights: FileRights) -> some View {
         if let file = preview.shared(rights) {
             shown(file)
         } else {

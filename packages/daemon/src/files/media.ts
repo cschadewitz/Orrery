@@ -25,7 +25,7 @@ export interface MediaFileSource {
 }
 
 export function mediaFiles(source: MediaFileSource): FileResolver<"media"> {
-  return async (ref) => {
+  return async (ref, beforePrepare) => {
     const { runId, mediaId } = ref;
     // Both come from a client, and the first becomes a file name in the store.
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(runId) || !AGENT_MEDIA_ID.test(mediaId)) throw mediaNotFound(ref);
@@ -42,6 +42,7 @@ export function mediaFiles(source: MediaFileSource): FileResolver<"media"> {
     for (;;) {
       const { needles, revision } = current;
       const body = await source.prepared.get(key, revision, async () => {
+        beforePrepare?.();
         const media = await readRunMedia(stores, runId, mediaId);
         if (!media) throw mediaNotFound(ref);
         const stored = media.stored;

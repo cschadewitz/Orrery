@@ -206,14 +206,6 @@ public struct FilePreview: Sendable, Hashable {
         self.init(file: MobileFileDescription(name: item.name, mediaType: item.mediaType, size: item.size), phase: phase)
     }
 
-    /// Whether this only says that work goes on.
-    public var isUnderWay: Bool {
-        switch phase {
-        case .asking, .fetching: true
-        case .waitsForTap, .shown, .card: false
-        }
-    }
-
     /// The file to preview and to offer in the share sheet: only one that is here and that this
     /// phone may have, so both end when the owner takes that back.
     public func shared(_ rights: FileRights) -> FetchedFile? {
@@ -222,10 +214,69 @@ public struct FilePreview: Sendable, Hashable {
     }
 }
 
+/// What a file's screen shows is an answer to. When any of it changes, what was shown is taken off the
+/// screen, with its share button, until the daemon has answered again.
+public struct FileQuestion: Sendable, Hashable {
+    /// As the run or the approval lists it now. Nil when neither does any more.
+    public var item: MobileFileItem?
+    public var rights: FileRights
+    /// Which daemon answers for which phone, and under which policy.
+    public var authority: MobileContext?
+    /// The bytes the person said yes to over a network that costs.
+    public var allowed: Int
+    public var attempt: Int
+    /// Whether the app is in front. Coming back asks again.
+    public var inFront: Bool
+
+    public init(item: MobileFileItem?, rights: FileRights, authority: MobileContext?, allowed: Int = 0, attempt: Int = 0, inFront: Bool = true) {
+        self.item = item
+        self.rights = rights
+        self.authority = authority
+        self.allowed = allowed
+        self.attempt = attempt
+        self.inFront = inFront
+    }
+}
+
+/// The preview of one file's screen, held together with the question it answers. An answer to an
+/// earlier question is dropped, also one that is the same question asked before something changed.
+public struct FileStage: Sendable {
+    private var question: FileQuestion?
+    private var turn = 0
+    private var preview: FilePreview?
+
+    public init() {}
+
+    /// Ask anew: nothing is shown until the turn given back reports.
+    public mutating func begin(_ question: FileQuestion) -> Int {
+        self.question = question
+        turn += 1
+        preview = nil
+        return turn
+    }
+
+    /// The screen asks something else now. Nothing is shown until a turn for it began and reported.
+    public mutating func turn(to question: FileQuestion) {
+        if question != self.question { _ = begin(question) }
+    }
+
+    /// What a turn has to show. False when another began since, and then nothing changes.
+    public mutating func show(_ next: FilePreview, turn: Int) -> Bool {
+        guard turn == self.turn else { return false }
+        preview = next
+        return true
+    }
+
+    /// The answer to exactly this question, if it has come.
+    public func preview(for question: FileQuestion) -> FilePreview? {
+        question == self.question ? preview : nil
+    }
+}
+
 /// Describes and fetches files. `FileFetcher` is the live one.
 public protocol FileService: Sendable {
-    func describe(_ ref: MobileFileRef) async -> Result<MobileFileStat, FileFailure>
-    func fetch(_ stat: MobileFileStat, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch
+    func describe(_ ref: MobileFileRef) async -> Result<DescribedFile, FileFailure>
+    func fetch(_ described: DescribedFile, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch
 }
 
 extension FileFetcher: FileService {}
@@ -253,11 +304,12 @@ public enum FileOpening {
         await tell(preview)
         var refused: String?
         while true {
-            let stat: MobileFileStat
+            let described: DescribedFile
             switch await service.describe(item.ref) {
-            case .success(let described): stat = described
+            case .success(let answer): described = answer
             case .failure(let failure): return await end(.noBytes(failure))
             }
+            let stat = described.stat
             if let file = stat.file { preview.file = file }
             switch stat.state {
             case .withheld: return await end(.noBytes(.withheld))
@@ -270,7 +322,7 @@ public enum FileOpening {
             // The version just refused, described again: asking for it a third time changes nothing.
             guard let hash = stat.contentHash, hash != refused else { return await end(.noBytes(.missing)) }
             let file = preview.file
-            let outcome = await service.fetch(stat, allowed: allowed) { received, size in
+            let outcome = await service.fetch(described, allowed: allowed) { received, size in
                 await tell(FilePreview(file: file, phase: .fetching(received: received, size: size)))
             }
             switch outcome {

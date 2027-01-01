@@ -459,14 +459,15 @@ final class LifecycleTests: XCTestCase {
             try vault.save(enrollment)
             try files.open(enrollmentId: enrollment.enrollmentId)
             let bytes = Array("a picture".utf8)
-            let draft = try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count)
+            let lease = try XCTUnwrap(files.lease(enrollmentId: enrollment.enrollmentId))
+            let draft = try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count, lease: lease)
             try draft.append(bytes)
             _ = try draft.finish(type: XCTUnwrap(FileType(mediaType: "image/png")))
             _ = lifecycle.phase(after: .versionMismatch)
             XCTAssertTrue(FileManager.default.fileExists(atPath: root.path), "an old daemon ends nothing")
             end()
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.path), ending)
-            XCTAssertThrowsError(try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count), ending)
+            XCTAssertThrowsError(try files.draft(contentHash: OrrerySHA256.hex(bytes), size: bytes.count, lease: lease), ending)
         }
     }
 

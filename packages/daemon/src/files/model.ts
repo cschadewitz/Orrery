@@ -31,10 +31,19 @@ export type ResolvedFile = { file: ServedFile } | { omitted: FileOmitted };
 type RefOf<K extends FileRef["kind"]> = Extract<FileRef, { kind: K }>;
 
 /**
+ * Called right before a body is read, hashed and searched whole for this caller, and not when the
+ * one held for everybody answers. It may throw, which ends the call before any of that work.
+ */
+export type BeforePrepare = () => void;
+
+/**
  * Finds what a ref names as this daemon would send it now. A ref that names nothing throws the
  * not-found of its kind, the one the guard gives a caller who may not see it.
  */
-export type FileResolver<K extends FileRef["kind"]> = (ref: RefOf<K>) => Promise<ResolvedFile>;
+export type FileResolver<K extends FileRef["kind"]> = (
+  ref: RefOf<K>,
+  beforePrepare?: BeforePrepare,
+) => Promise<ResolvedFile>;
 
 /** One resolver for each kind of ref. A new kind in the protocol does not compile without one. */
 export type FileResolvers = { readonly [K in FileRef["kind"]]: FileResolver<K> };
@@ -42,20 +51,20 @@ export type FileResolvers = { readonly [K in FileRef["kind"]]: FileResolver<K> }
 export class FilesModel {
   constructor(private readonly resolvers: FileResolvers) {}
 
-  private resolve<K extends FileRef["kind"]>(ref: RefOf<K>): Promise<ResolvedFile> {
-    return this.resolvers[ref.kind](ref);
+  private resolve<K extends FileRef["kind"]>(ref: RefOf<K>, beforePrepare?: BeforePrepare): Promise<ResolvedFile> {
+    return this.resolvers[ref.kind](ref, beforePrepare);
   }
 
-  async stat(ref: FileRef): Promise<FilesStatResult> {
-    const found = await this.resolve(ref);
+  async stat(ref: FileRef, beforePrepare?: BeforePrepare): Promise<FilesStatResult> {
+    const found = await this.resolve(ref, beforePrepare);
     if ("omitted" in found) return { omitted: found.omitted };
     const { name, mediaType, size, contentHash, redacted } = found.file;
     return { file: { ref, name, mediaType, size, contentHash, ...(redacted ? { redacted } : {}) } };
   }
 
-  async read(params: FilesReadParams): Promise<FilesReadResult> {
+  async read(params: FilesReadParams, beforePrepare?: BeforePrepare): Promise<FilesReadResult> {
     const { ref, contentHash, offset } = params;
-    const found = await this.resolve(ref);
+    const found = await this.resolve(ref, beforePrepare);
     if ("omitted" in found)
       throw new OrreryError("FILE_CHANGED", `this file is not sent any more: ${found.omitted.detail}`);
     const { file } = found;

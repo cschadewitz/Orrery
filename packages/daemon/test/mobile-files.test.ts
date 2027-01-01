@@ -28,6 +28,8 @@ import {
 import { DeviceRegistry, type DeviceRecord } from "../src/auth/devices.js";
 import type { Principal, ResourceScope } from "../src/auth/principal.js";
 import { MOBILE_RATE_LIMITS, MobileFacade, type MobileReadAuthority, type MobileViewer } from "../src/mobile-facade.js";
+import { FilesModel, type FileResolvers } from "../src/files/model.js";
+import { PreparedBodies } from "../src/files/prepared-bodies.js";
 import { MobileFileMethods } from "../src/mobile-files.js";
 import { FakePushProvider } from "../src/push/fake.js";
 import { harness, type Harness } from "./security-harness.js";
@@ -393,7 +395,10 @@ describe("in the middle of a file", () => {
     expect((await stat(three.device, three.media.ref)).state).toBe("withheld");
   });
 
-  /** The two methods over the real facade, with a device and a run that a test changes at will. */
+  /**
+   * The two methods over the real facade and the real cache of prepared files, which has room for one
+   * file here, with a device and a run that a test changes at will.
+   */
   function unit(during: (state: { viewer: MobileViewer; allowed: boolean }) => void, limits = {}) {
     let now = Date.parse("2026-10-04T10:00:00Z");
     const principal = { id: "owner", credentialId: "c1", scope: ALL } as Principal;
@@ -422,25 +427,38 @@ describe("in the middle of a file", () => {
       now: () => new Date(now),
       limits,
     });
-    const file = { name: "a.png", mediaType: "image/png", size: 4 };
-    const read = vi.fn(async ({ contentHash, offset }: { contentHash: string; offset: number }) => {
-      during(state);
-      return { contentHash, offset, data: "AAAA", size: 4 };
+    const bodies = new PreparedBodies(4);
+    const contents = (n: number) => Buffer.from(String(n).padStart(4, "0"));
+    const prepared = vi.fn((artifactId: string) => {
+      const bytes = contents(Number(artifactId.slice(1)));
+      return { bytes, contentHash: sha256(bytes), mediaType: "image/png" };
     });
+    const read = vi.fn((bytes: Buffer, offset: number, length: number) => {
+      during(state);
+      return bytes.subarray(offset, offset + length);
+    });
+    const artifact: FileResolvers["artifact"] = async ({ artifactId }, beforePrepare) => {
+      const body = await bodies.get(artifactId, "r1", async () => {
+        beforePrepare?.();
+        return prepared(artifactId);
+      });
+      if ("omitted" in body) return body;
+      const { bytes, contentHash, mediaType } = body;
+      return {
+        file: { name: "a.png", mediaType, size: 4, contentHash, read: (from, length) => read(bytes, from, length) },
+      };
+    };
     const methods = new MobileFileMethods({
       facade,
       allowsRun,
       index: { owner: async () => "run_1" },
-      // Every hash asked for is the current one: the versions here are the test's.
-      files: { stat: async (ref) => ({ file: { ref, ...file, contentHash: hashes.get(JSON.stringify(ref))! } }), read },
+      files: new FilesModel({ artifact } as FileResolvers),
     });
-    const hashes = new Map<string, string>();
-    const authority: MobileReadAuthority = { current: () => ({ ...state.viewer }) };
-    const params = (n: number) => {
-      const ref = { kind: "artifact" as const, artifactId: `a${n}` };
-      hashes.set(JSON.stringify(ref), sha256(String(n)));
-      return pieceOf(ref, sha256(String(n)));
-    };
+    const phone = (enrollmentId: string): MobileReadAuthority => ({
+      current: () => ({ ...state.viewer, enrollmentId }),
+    });
+    const authority = phone("e1");
+    const params = (n: number) => pieceOf({ kind: "artifact" as const, artifactId: `a${n}` }, sha256(contents(n)));
     const code = (work: Promise<unknown>) =>
       work.then(
         () => "ok",
@@ -450,7 +468,8 @@ describe("in the middle of a file", () => {
       facade,
       authority,
       read,
-      piece: (n: number) => code(methods.piece(params(n), authority)),
+      prepared,
+      piece: (n: number, from = "e1") => code(methods.piece(params(n), phone(from))),
       stat: (n: number) => code(methods.stat({ ref: params(n).ref }, authority)),
       wait: (ms: number) => (now += ms),
     };
@@ -491,13 +510,31 @@ describe("in the middle of a file", () => {
 
   it("does not let pieces of many files past the artifact allowance", async () => {
     const phone = unit(() => {});
-    // Alternating between two files names another version each time.
+    // Alternating between two files that do not fit together has one prepared each time.
     for (let n = 0; n < MOBILE_RATE_LIMITS.artifacts; n++) expect(await phone.piece(n % 2)).toBe("ok");
     expect(await phone.piece(0)).toBe("MOBILE_RATE_LIMITED");
     expect(await phone.stat(0)).toBe("MOBILE_RATE_LIMITED");
-    // The file in hand goes on: it was the last one read.
+    // The file in hand goes on: it was the last one prepared.
     expect(await phone.piece(1)).toBe("ok");
     expect(phone.read).toHaveBeenCalledTimes(MOBILE_RATE_LIMITS.artifacts + 1);
+    expect(phone.prepared).toHaveBeenCalledTimes(MOBILE_RATE_LIMITS.artifacts);
+  });
+
+  it("does not let two phones have each other's file prepared again and again", async () => {
+    const both = unit(() => {});
+    const answers = { e1: [] as string[], e2: [] as string[] };
+    // Each reads on in the one file it named first, and each piece pushes the other's file out.
+    for (let n = 0; n < 60; n++)
+      for (const [i, from] of (["e1", "e2"] as const).entries()) answers[from].push(await both.piece(i, from));
+    expect(both.prepared).toHaveBeenCalledTimes(2 * MOBILE_RATE_LIMITS.artifacts);
+    // Then one waits, and its file pushes out the other's no more.
+    expect(answers.e1.slice(MOBILE_RATE_LIMITS.artifacts).every((given) => given === "MOBILE_RATE_LIMITED")).toBe(true);
+    expect(answers.e2.every((given) => given === "ok")).toBe(true);
+    // What is held costs nobody anything.
+    expect(await both.piece(1, "e1")).toBe("ok");
+    both.wait(3_000);
+    expect(await both.piece(0, "e1")).toBe("ok");
+    expect(both.prepared).toHaveBeenCalledTimes(2 * MOBILE_RATE_LIMITS.artifacts + 1);
   });
 
   it("fetches 25 MiB in one go, with the reads the app makes beside it", async () => {

@@ -9,8 +9,9 @@
 // the next fetch goes on. A finished file is hashed again each time it is opened.
 //
 // `close()` belongs to forgetting an enrollment. It removes everything, and a fetch still under way
-// can store nothing afterwards: each write asks, under the same lock, whether the cache is still the
-// one the fetch began with.
+// can store nothing afterwards and is given no file: it holds a `FileLease` from before it asked the
+// daemon about the file, and each read and write asks, under the same lock, whether that lease still
+// stands. Opening the cache again, even for the same enrollment, does not bring an old lease back.
 
 import Foundation
 
@@ -25,21 +26,53 @@ public enum FileCacheError: Error, Sendable, Hashable {
     case storage
 }
 
+/// The right to use the cache as it is now: for one enrollment, and until files are next removed as a
+/// whole. Taken before the daemon is asked about a file, and used for everything done about that file.
+public struct FileLease: Sendable, Hashable {
+    fileprivate let generation: Int
+}
+
+/// What the cache asks of the disk and may be refused, apart so that a test can refuse it or do
+/// something in the middle of it.
+struct FileDisk: Sendable {
+    /// Every file in a folder, with its size and when it was last opened.
+    var files: @Sendable (URL) throws -> [(url: URL, size: Int, opened: Date)]
+    var remove: @Sendable (URL) throws -> Void
+    var digest: @Sendable (Int32) -> String?
+
+    static let system = FileDisk(
+        files: { folder in
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+            return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)).map { url in
+                let values = try url.resourceValues(forKeys: keys)
+                return (url: url, size: values.fileSize ?? 0, opened: values.contentModificationDate ?? .distantPast)
+            }
+        },
+        remove: { try FileManager.default.removeItem(at: $0) },
+        digest: { FileDigest.hex(of: $0) })
+}
+
 public final class FileCache: @unchecked Sendable {
     /// The most the phone keeps. The files opened longest ago go first.
     public static let standardLimit = 200 * 1024 * 1024
 
     let root: URL
     let limit: Int
+    private let disk: FileDisk
     private let lock = NSLock()
     /// The folder of the enrollment the cache is open for.
     private var folder: URL?
     /// Moves on whenever files are removed as a whole, which ends every fetch begun before.
     private var generation = 0
 
-    public init(root: URL, limit: Int = FileCache.standardLimit) {
+    public convenience init(root: URL, limit: Int = FileCache.standardLimit) {
+        self.init(root: root, limit: limit, disk: .system)
+    }
+
+    init(root: URL, limit: Int, disk: FileDisk) {
         self.root = root
         self.limit = limit
+        self.disk = disk
     }
 
     /// `Library/Caches/OrreryCompanion/files` in the app's container.
@@ -67,6 +100,14 @@ public final class FileCache: @unchecked Sendable {
         }
     }
 
+    /// A lease on the files of `enrollmentId`, or nil when the cache is not open for it.
+    public func lease(enrollmentId: String) -> FileLease? {
+        lock.withLock {
+            guard let folder, folder.lastPathComponent == OrrerySHA256.hex(enrollmentId.utf8) else { return nil }
+            return FileLease(generation: generation)
+        }
+    }
+
     /// Remove every file and stay open: the owner took back the right to have them.
     public func clear() throws {
         try lock.withLock { try removeAll() }
@@ -88,51 +129,52 @@ public final class FileCache: @unchecked Sendable {
     }
 
     /// The finished file with this content, or nil. One whose bytes are not that content any more
-    /// is removed.
-    public func file(contentHash: String, type: FileType) -> URL? {
-        guard Self.isHash(contentHash), let (folder, began) = try? current() else { return nil }
-        let url = folder.appendingPathComponent("\(contentHash).\(type.fileExtension)")
-        let descriptor = systemOpen(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { return nil }
-        defer { systemClose(descriptor) }
-        guard Self.regularSize(descriptor) != nil, FileDigest.hex(of: descriptor) == contentHash else {
-            try? whileCurrent(began) { _ in _ = unlink(url.path) }
-            return nil
+    /// is removed. Hashing takes a while and holds nobody up, so the lease is asked again after it,
+    /// and with it whether the name still leads to the file that was hashed.
+    public func file(contentHash: String, type: FileType, lease: FileLease) throws -> URL? {
+        guard Self.isHash(contentHash) else { return nil }
+        let opened = try whileCurrent(lease) { folder -> (url: URL, descriptor: Int32)? in
+            let url = folder.appendingPathComponent("\(contentHash).\(type.fileExtension)")
+            let descriptor = systemOpen(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            return descriptor >= 0 ? (url: url, descriptor: descriptor) : nil
         }
-        // Opened now: the last to go when room is needed.
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
-        return url
+        guard let (url, descriptor) = opened else { return nil }
+        defer { systemClose(descriptor) }
+        let isWhole = Self.regularSize(descriptor) != nil && disk.digest(descriptor) == contentHash
+        return try whileCurrent(lease) { _ in
+            guard Self.leads(url, to: descriptor) else { return nil }
+            guard isWhole else {
+                unlink(url.path)
+                return nil
+            }
+            // Opened now: the last to go when room is needed.
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+            return url
+        }
     }
 
     /// Where the bytes of a file go while they arrive: new, or what an earlier fetch left.
-    public func draft(contentHash: String, size: Int) throws -> FileDraft {
+    /// Refused when there is no room for the whole file and none can be made.
+    public func draft(contentHash: String, size: Int, lease: FileLease) throws -> FileDraft {
         guard Self.isHash(contentHash), size >= 0 else { throw FileCacheError.wrongHash }
         guard size <= limit else { throw FileCacheError.tooLarge }
-        let (_, began) = try current()
-        return try whileCurrent(began) { folder in
+        return try whileCurrent(lease) { folder in
             let url = folder.appendingPathComponent("\(contentHash).part")
-            Self.makeRoom(for: size, limit: limit, in: folder, keeping: url.lastPathComponent)
+            try makeRoom(for: size, in: folder, keeping: url.lastPathComponent)
             let descriptor = try Self.openPart(url, size: size)
             guard let received = Self.regularSize(descriptor) else {
                 systemClose(descriptor)
                 throw FileCacheError.storage
             }
             return FileDraft(
-                cache: self, generation: began, url: url, descriptor: descriptor, contentHash: contentHash, size: size, received: received)
-        }
-    }
-
-    private func current() throws -> (URL, Int) {
-        try lock.withLock {
-            guard let folder else { throw FileCacheError.closed }
-            return (folder, generation)
+                cache: self, lease: lease, url: url, descriptor: descriptor, contentHash: contentHash, size: size, received: received)
         }
     }
 
     /// Do something to the folder while nothing can empty or close the cache.
-    fileprivate func whileCurrent<T>(_ began: Int, _ body: (URL) throws -> T) throws -> T {
+    fileprivate func whileCurrent<T>(_ lease: FileLease, _ body: (URL) throws -> T) throws -> T {
         try lock.withLock {
-            guard let folder, generation == began else { throw FileCacheError.closed }
+            guard let folder, generation == lease.generation else { throw FileCacheError.closed }
             // `clear` removed the folder with the files.
             if !FileManager.default.fileExists(atPath: folder.path) {
                 do {
@@ -176,20 +218,25 @@ public final class FileCache: @unchecked Sendable {
         return Int(info.st_size)
     }
 
+    /// Whether the name `url` still leads to the open file.
+    fileprivate static func leads(_ url: URL, to descriptor: Int32) -> Bool {
+        var named = stat()
+        var held = stat()
+        return lstat(url.path, &named) == 0 && fstat(descriptor, &held) == 0
+            && named.st_ino == held.st_ino && named.st_dev == held.st_dev
+    }
+
     /// Remove the files opened longest ago until `size` more fit beside the rest.
-    private static func makeRoom(for size: Int, limit: Int, in folder: URL, keeping name: String) {
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
-        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
-        var files = urls.filter { $0.lastPathComponent != name }.map { url in
-            let values = try? url.resourceValues(forKeys: keys)
-            return (url: url, size: values?.fileSize ?? 0, opened: values?.contentModificationDate ?? .distantPast)
-        }
+    /// Throws when the folder cannot be read, or when what could not be removed leaves too little.
+    private func makeRoom(for size: Int, in folder: URL, keeping name: String) throws {
+        guard var files = try? disk.files(folder).filter({ $0.url.lastPathComponent != name }) else { throw FileCacheError.storage }
         files.sort { $0.opened < $1.opened }
         var total = files.reduce(0) { $0 + $1.size }
         for file in files where total + size > limit {
-            guard (try? FileManager.default.removeItem(at: file.url)) != nil else { continue }
+            guard (try? disk.remove(file.url)) != nil else { continue }
             total -= file.size
         }
+        guard total + size <= limit else { throw FileCacheError.storage }
     }
 
     private static func makeFolder(_ url: URL) throws {
@@ -214,7 +261,7 @@ public final class FileCache: @unchecked Sendable {
 /// One file while its bytes arrive. Used by one fetch at a time.
 public final class FileDraft: @unchecked Sendable {
     private let cache: FileCache
-    private let generation: Int
+    private let lease: FileLease
     private let url: URL
     private let descriptor: Int32
     private let contentHash: String
@@ -222,9 +269,9 @@ public final class FileDraft: @unchecked Sendable {
     /// How many bytes from the start are on disk.
     public private(set) var received: Int
 
-    fileprivate init(cache: FileCache, generation: Int, url: URL, descriptor: Int32, contentHash: String, size: Int, received: Int) {
+    fileprivate init(cache: FileCache, lease: FileLease, url: URL, descriptor: Int32, contentHash: String, size: Int, received: Int) {
         self.cache = cache
-        self.generation = generation
+        self.lease = lease
         self.url = url
         self.descriptor = descriptor
         self.contentHash = contentHash
@@ -237,7 +284,7 @@ public final class FileDraft: @unchecked Sendable {
     /// Add the bytes that follow the ones already here.
     public func append(_ bytes: [UInt8]) throws {
         guard received + bytes.count <= size else { throw FileCacheError.tooLarge }
-        try cache.whileCurrent(generation) { _ in
+        try cache.whileCurrent(lease) { _ in
             var written = 0
             while written < bytes.count {
                 let count = bytes[written...].withUnsafeBytes { pwrite(descriptor, $0.baseAddress, $0.count, off_t(received + written)) }
@@ -255,7 +302,7 @@ public final class FileDraft: @unchecked Sendable {
 
     /// Throw the bytes away and begin again.
     public func restart() throws {
-        try cache.whileCurrent(generation) { _ in
+        try cache.whileCurrent(lease) { _ in
             guard ftruncate(descriptor, 0) == 0 else { throw FileCacheError.storage }
             received = 0
         }
@@ -263,8 +310,8 @@ public final class FileDraft: @unchecked Sendable {
 
     /// Give up this file: remove the part.
     public func discard() {
-        try? cache.whileCurrent(generation) { _ in
-            if isStillTheNamedFile() { unlink(url.path) }
+        try? cache.whileCurrent(lease) { _ in
+            if FileCache.leads(url, to: descriptor) { unlink(url.path) }
         }
     }
 
@@ -276,19 +323,11 @@ public final class FileDraft: @unchecked Sendable {
             try restart()
             throw FileCacheError.wrongHash
         }
-        return try cache.whileCurrent(generation) { folder in
+        return try cache.whileCurrent(lease) { folder in
             let finished = folder.appendingPathComponent("\(contentHash).\(type.fileExtension)")
-            guard isStillTheNamedFile(), rename(url.path, finished.path) == 0 else { throw FileCacheError.storage }
+            guard FileCache.leads(url, to: descriptor), rename(url.path, finished.path) == 0 else { throw FileCacheError.storage }
             return finished
         }
-    }
-
-    /// Whether the part's name still leads to the file that was written and hashed.
-    private func isStillTheNamedFile() -> Bool {
-        var named = stat()
-        var held = stat()
-        return lstat(url.path, &named) == 0 && fstat(descriptor, &held) == 0
-            && named.st_ino == held.st_ino && named.st_dev == held.st_dev
     }
 }
 

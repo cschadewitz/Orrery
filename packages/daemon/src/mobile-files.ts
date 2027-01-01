@@ -21,9 +21,10 @@
  * **How often.** Pieces have an allowance of their own, 120 a minute: a 25 MiB file is 100 pieces
  * and fits in it, and a download neither spends nor is stopped by the allowance of the other reads.
  * What the smaller artifact allowance protects is not bytes but work: the daemon reads, searches and
- * hashes a whole file before it sends any of it. So describing a file spends one of those 20, and so
- * does a piece of any version other than the one this enrollment last described or read. A phone can
- * therefore make the daemon prepare no more files in a minute than before.
+ * hashes a whole file before it sends any of it, and holds the result for everybody in a cache that
+ * other files push it out of. So describing a file spends one of those 20, and a piece spends one
+ * each time the daemon has to prepare the file for it. However many phones take turns pushing each
+ * other's files out, each can make the daemon prepare no more files in a minute than before.
  */
 import { isOrreryError } from "@orrery/core";
 import {
@@ -35,7 +36,6 @@ import {
   MobileFilePieceResultSchema,
   MobileFileStatParamsSchema,
   MobileFileStatResultSchema,
-  type FileView,
   type MobileFilePieceResult,
   type MobileFileRef,
   type MobileFiles,
@@ -43,7 +43,7 @@ import {
 } from "@orrery/protocol";
 import type { z } from "zod";
 import type { Principal } from "./auth/principal.js";
-import type { FilesModel } from "./files/model.js";
+import type { BeforePrepare, FilesModel } from "./files/model.js";
 import type { RunFileFilter, RunFileIndex } from "./files/run-files.js";
 import {
   bodiesGranted,
@@ -101,9 +101,6 @@ export interface MobileFilesOptions {
   now?: (() => Date) | undefined;
 }
 
-/** How many enrollments' current file is remembered. One forgotten costs that phone one token. */
-const REMEMBERED = 1024;
-
 const servedToPhones = (type: string): boolean => (MOBILE_FILE_TYPES as readonly string[]).includes(type);
 
 /**
@@ -121,9 +118,6 @@ interface Call<P> {
 }
 
 export class MobileFileMethods {
-  /** The version each enrollment last described or read. */
-  private readonly current = new Map<string, string>();
-
   constructor(private readonly opts: MobileFilesOptions) {}
 
   /** `mobile.fileStat`: what a file is, and whether its bytes may come to this phone. */
@@ -132,7 +126,8 @@ export class MobileFileMethods {
       const { viewer, params } = call;
       const { ref } = params;
       await call.visible(ref);
-      const { file, omitted } = await this.opts.files.stat(ref);
+      // The call itself spent one.
+      const { file, omitted } = await this.opts.files.stat(ref, this.spend(authority, 1));
       await call.visible(ref);
       const result = {
         context: this.opts.facade.context(viewer),
@@ -148,7 +143,6 @@ export class MobileFileMethods {
         if (!state) throw mobileError("MOBILE_UNAVAILABLE");
         return MobileFileStatResultSchema.parse({ ...result, state });
       }
-      this.remember(viewer, file);
       return MobileFileStatResultSchema.parse({
         ...result,
         state: "available",
@@ -164,23 +158,22 @@ export class MobileFileMethods {
       const { viewer, params } = call;
       const { ref, contentHash } = params;
       if (!bodiesGranted(viewer)) throw mobileError("AUTH_FORBIDDEN");
-      if (this.current.get(viewer.enrollmentId) !== versionKey(params))
-        this.opts.facade.admitDevice(authority, ["artifacts"]);
       await call.visible(ref);
-      const { file } = await this.opts.files.stat(ref);
+      const spend = this.spend(authority);
+      const { file } = await this.opts.files.stat(ref, spend);
       if (!file || file.contentHash !== contentHash) throw mobileError("ARTIFACT_MISSING");
       if (!servedToPhones(file.mediaType)) throw mobileError("AUTH_FORBIDDEN");
-      const piece = await this.opts.files.read(params);
+      const piece = await this.opts.files.read(params, spend);
       await call.visible(ref);
-      this.remember(viewer, params);
       return MobileFilePieceResultSchema.parse({ context: this.opts.facade.context(viewer), ...piece });
     });
   }
 
-  private remember(viewer: MobileViewer, version: Pick<FileView, "ref" | "contentHash">): void {
-    this.current.delete(viewer.enrollmentId);
-    this.current.set(viewer.enrollmentId, versionKey(version));
-    if (this.current.size > REMEMBERED) this.current.delete(this.current.keys().next().value!);
+  /** One of the phone's artifact reads for each file the daemon prepares, after the first `paid`. */
+  private spend(authority: MobileReadAuthority, paid = 0): BeforePrepare {
+    return () => {
+      if (paid-- <= 0) this.opts.facade.admitDevice(authority, ["artifacts"]);
+    };
   }
 
   /**
@@ -213,11 +206,4 @@ export class MobileFileMethods {
       throw fileError(error);
     }
   }
-}
-
-/** A version of a file, as one string: the ids and the hash, in one order. */
-function versionKey({ ref, contentHash }: Pick<FileView, "ref" | "contentHash">): string {
-  return JSON.stringify(
-    ref.kind === "artifact" ? [ref.kind, ref.artifactId, contentHash] : [ref.kind, ref.runId, ref.mediaId, contentHash],
-  );
 }

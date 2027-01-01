@@ -73,19 +73,18 @@ public struct FixtureFileService: FileService {
         return snapshot
     }
 
-    public func describe(_ ref: MobileFileRef) async -> Result<MobileFileStat, FileFailure> {
-        switch ref {
-        case stat.ref: .success(stat)
-        case protected.ref: .success(protected)
-        default: .failure(.withheld)
-        }
+    public func describe(_ ref: MobileFileRef) async -> Result<DescribedFile, FileFailure> {
+        guard let stat = [stat, protected].first(where: { $0.ref == ref }), let lease = cache.lease(enrollmentId: stat.context.enrollmentId)
+        else { return .failure(.withheld) }
+        return .success(DescribedFile(stat: stat, lease: lease))
     }
 
-    public func fetch(_ stat: MobileFileStat, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch {
+    public func fetch(_ described: DescribedFile, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch {
+        let stat = described.stat
         guard stat == self.stat, let file = stat.file, let hash = stat.contentHash, let type = FileType(mediaType: file.mediaType)
         else { return .failed(.missing) }
         do {
-            let draft = try cache.draft(contentHash: hash, size: file.size)
+            let draft = try cache.draft(contentHash: hash, size: file.size, lease: described.lease)
             try draft.restart()
             try draft.append(bytes)
             return .fetched(FetchedFile(url: try draft.finish(type: type), type: type, description: file))

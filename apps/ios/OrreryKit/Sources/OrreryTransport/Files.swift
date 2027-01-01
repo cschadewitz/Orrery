@@ -65,6 +65,18 @@ public enum FileFailure: Error, Sendable, Hashable {
     }
 }
 
+/// What the daemon said about a file, and the lease on this phone's files from before it was asked.
+/// Files removed since then, or a cache opened for another phone, end it: it fetches nothing.
+public struct DescribedFile: Sendable, Hashable {
+    public var stat: MobileFileStat
+    public let lease: FileLease
+
+    public init(stat: MobileFileStat, lease: FileLease) {
+        self.stat = stat
+        self.lease = lease
+    }
+}
+
 /// A file on this phone whose bytes were checked.
 public struct FetchedFile: Sendable, Hashable {
     public var url: URL
@@ -123,30 +135,33 @@ public actor FileFetcher {
     }
 
     /// What the daemon says about a file now, and what this phone may do with it.
-    public func describe(_ ref: MobileFileRef) async -> Result<MobileFileStat, FileFailure> {
+    public func describe(_ ref: MobileFileRef) async -> Result<DescribedFile, FileFailure> {
+        // Before the question, so that files removed while the answer is on its way end it.
+        guard let lease = cache.lease(enrollmentId: enrollment.enrollmentId) else { return .failure(.withheld) }
         let params = JSONValue.object([JSONMember("ref", ref.json)])
         return await ask(MobileFileContract.statMethod, params, MobileWire.parseFileStat).flatMap { stat in
             guard isOurs(stat.context), stat.ref == ref else { return .failure(.unreadable) }
-            return .success(stat)
+            return .success(DescribedFile(stat: stat, lease: lease))
         }
     }
 
-    /// The file `stat` describes, from the cache or from the daemon. `allowed` is the number of
+    /// The described file, from the cache or from the daemon. `allowed` is the number of
     /// bytes the person said yes to, and `progress` gets the bytes there are and the whole size.
     public func fetch(
-        _ stat: MobileFileStat, allowed: Int = 0, progress: @Sendable (Int, Int) async -> Void = { _, _ in }
+        _ described: DescribedFile, allowed: Int = 0, progress: @Sendable (Int, Int) async -> Void = { _, _ in }
     ) async -> FileFetch {
+        let (stat, lease) = (described.stat, described.lease)
         guard stat.state == .available, isOurs(stat.context), let file = stat.file, let contentHash = stat.contentHash,
             let type = FileType(mediaType: file.mediaType)
         else { return .failed(.withheld) }
         await takeTurn()
         defer { endTurn() }
         if Task.isCancelled { return .failed(.cancelled) }
-        if let url = cache.file(contentHash: contentHash, type: type) {
-            return .fetched(FetchedFile(url: url, type: type, description: file))
-        }
         do {
-            let draft = try cache.draft(contentHash: contentHash, size: file.size)
+            if let url = try cache.file(contentHash: contentHash, type: type, lease: lease) {
+                return .fetched(FetchedFile(url: url, type: type, description: file))
+            }
+            let draft = try cache.draft(contentHash: contentHash, size: file.size, lease: lease)
             // Bytes from an earlier fetch may be the wrong ones: that is worth one more try.
             var mayRestart = draft.received > 0
             while true {

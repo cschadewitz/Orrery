@@ -233,16 +233,21 @@ as well when the owner allows this phone artifact bodies. Without `files` nothin
   each piece is the one it asked for, and SHA-256 of the whole file before a viewer gets it. Leaving
   the screen, or the app going to the background, cancels the request; the part stays and the next
   fetch goes on from it. A file that changed is described again once and fetched as it is now.
+- **Asked again.** When the app comes back to the front, the list names the file otherwise, or the
+  session's rights, policy revision or daemon change, the preview and its share button go at once and
+  come back only after the daemon has answered again (`FileStage`).
 - **Mobile data.** More than 5 MiB still to fetch on mobile data, a personal hotspot or in Low Data
   Mode waits for a tap on a button that says the size. The network is looked at before every piece, so
   at most one piece is under way when it changes. Until iOS has said what the network is, it counts as
   one that costs.
 - **On the phone.** `FileCache` keeps files in `Library/Caches/OrreryCompanion/files`, in one folder
   for the one enrollment, named by content hash, with complete file protection and excluded from
-  backup. 200 MiB at most: the files opened longest ago go first. Everything is removed when the
-  phone is revoked, expires, pairs anew or is answered by another identity, when a session stops
-  listing `fileBodies`, and at a launch without a credential. A fetch under way at that moment can
-  store nothing more. If removing fails, the next of these tries again.
+  backup. 200 MiB at most: the files opened longest ago go first, and a file is not fetched when no
+  room can be made for it. Everything is removed when the phone is revoked, expires, pairs anew or is
+  answered by another identity, when a session stops listing `fileBodies`, and at a launch without a
+  credential. A fetch holds a lease on the cache from before it asks about the file, so one that
+  began or waited before that moment can store nothing and is given no file afterwards, also when the
+  same phone pairs again. If removing fails, the next of these tries again.
 - **Previews.** Pictures (PNG, JPEG, GIF, WebP, AVIF) in Quick Look, MP3, M4A, WAV and MP4 in AVKit,
   PDF in PDFKit, chosen by the type the daemon checked and never by the name. Each viewer gets a local
   file. Links in a document open nothing. Anything else is a card. VoiceOver calls a preview by the

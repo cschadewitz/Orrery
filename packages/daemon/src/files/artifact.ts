@@ -93,7 +93,7 @@ async function prepare(
 }
 
 export function artifactFiles(source: ArtifactFileSource): FileResolver<"artifact"> {
-  return async ({ artifactId }) => {
+  return async ({ artifactId }, beforePrepare) => {
     const { artifacts, execution } = source.stores();
     const artifact = await artifacts.get(artifactId);
     if (!artifact) throw artifactNotFound({ artifactId });
@@ -116,7 +116,10 @@ export function artifactFiles(source: ArtifactFileSource): FileResolver<"artifac
         return { omitted: GONE };
       }
       const { needles, revision } = current;
-      const body = await source.prepared.get(key, revision, () => prepare(artifact, needles, artifacts));
+      const body = await source.prepared.get(key, revision, async () => {
+        beforePrepare?.();
+        return prepare(artifact, needles, artifacts);
+      });
       // A large body takes a while to prepare, and in it a value may be added or the store lose the body.
       current = await now();
       if (current.revision !== revision) continue;

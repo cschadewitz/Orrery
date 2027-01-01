@@ -14,20 +14,26 @@ import XCTest
 private actor ScriptedFiles: FileService {
     private var stats: [Result<MobileFileStat, FileFailure>]
     private var fetches: [FileFetch]
+    private let lease: FileLease
     private(set) var described: [MobileFileRef] = []
     private(set) var fetched: [(hash: String?, allowed: Int)] = []
 
     init(_ stats: [Result<MobileFileStat, FileFailure>], _ fetches: [FileFetch] = []) {
         self.stats = stats
         self.fetches = fetches
+        let cache = FileCache(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        guard (try? cache.open(enrollmentId: "phone")) != nil, let lease = cache.lease(enrollmentId: "phone") else { fatalError() }
+        self.lease = lease
+        try? cache.close()
     }
 
-    func describe(_ ref: MobileFileRef) async -> Result<MobileFileStat, FileFailure> {
+    func describe(_ ref: MobileFileRef) async -> Result<DescribedFile, FileFailure> {
         described.append(ref)
-        return stats.removeFirst()
+        return stats.removeFirst().map { DescribedFile(stat: $0, lease: lease) }
     }
 
-    func fetch(_ stat: MobileFileStat, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch {
+    func fetch(_ described: DescribedFile, allowed: Int, progress: @Sendable (Int, Int) async -> Void) async -> FileFetch {
+        let stat = described.stat
         fetched.append((stat.contentHash, allowed))
         await progress(0, stat.file?.size ?? 0)
         return fetches.removeFirst()
@@ -271,6 +277,69 @@ final class FileModelTests: XCTestCase {
         }.value
         let phases = await shown.phases
         XCTAssertEqual(phases, [.asking])
+    }
+
+    /// The question a screen that shows the picture has asked.
+    private func question(_ change: (inout FileQuestion) -> Void = { _ in }) throws -> FileQuestion {
+        let snapshot = try snapshot()
+        var question = FileQuestion(item: try picture(), rights: .contents, authority: snapshot.session?.context)
+        change(&question)
+        return question
+    }
+
+    func testAPreviewIsTakenAwayUntilTheDaemonHasAnsweredAgain() throws {
+        let file = try fetchedPicture()
+        let shown = FilePreview(file: file.description, phase: .shown(file))
+        let asked = try question()
+        let changes: [(String, (inout FileQuestion) -> Void)] = [
+            ("the file is listed otherwise", { $0.item?.size += 1 }),
+            ("nothing lists it", { $0.item = nil }),
+            ("the owner changed what this phone may have", { $0.authority?.policyRevision = "another-revision" }),
+            ("another boot of the daemon answers", { $0.authority?.instanceId = "another-boot" }),
+            ("no session", { $0.authority = nil }),
+            ("names only", { $0.rights = .names }),
+            ("the app left the front", { $0.inFront = false }),
+            ("asked again", { $0.attempt += 1 }),
+        ]
+        for (what, change) in changes {
+            var stage = FileStage()
+            let turn = stage.begin(asked)
+            XCTAssertNil(stage.preview(for: asked), "nothing before an answer")
+            XCTAssertTrue(stage.show(shown, turn: turn))
+            XCTAssertEqual(stage.preview(for: asked)?.shared(.contents), file)
+            let now = try question(change)
+            // In the same pass in which the screen learns of it, before any work for it began.
+            XCTAssertNil(stage.preview(for: now), what)
+            _ = stage.begin(now)
+            XCTAssertNil(stage.preview(for: now), what)
+            // Changed back: the old answer is not the answer to this.
+            let again = stage.begin(asked)
+            XCTAssertNil(stage.preview(for: asked), what)
+            XCTAssertFalse(stage.show(shown, turn: turn), "the first one's answer came late")
+            XCTAssertNil(stage.preview(for: asked), what)
+            XCTAssertTrue(stage.show(shown, turn: again))
+            XCTAssertNotNil(stage.preview(for: asked), what)
+        }
+    }
+
+    func testARefusalWhenTheAppComesBackLeavesNothingToShare() async throws {
+        let file = try fetchedPicture()
+        let asked = try question()
+        var stage = FileStage()
+        let before = stage.begin(asked)
+        XCTAssertTrue(stage.show(FilePreview(file: file.description, phase: .shown(file)), turn: before))
+        stage.turn(to: asked)
+        XCTAssertNotNil(stage.preview(for: asked)?.shared(.contents), "the same question takes nothing away")
+        stage.turn(to: try question { $0.inFront = false })
+        let turn = stage.begin(asked)
+        // Each step of the new answer, from the first: the preview is back in none of them.
+        let phases = try await open(ScriptedFiles([.success(try stat("stat-withheld"))]))
+        XCTAssertEqual(phases, [.asking, .card(.noBytes(.withheld))])
+        for phase in phases {
+            XCTAssertTrue(stage.show(FilePreview(file: file.description, phase: phase), turn: turn))
+            XCTAssertEqual(stage.preview(for: asked)?.phase, phase)
+            XCTAssertNil(stage.preview(for: asked)?.shared(.contents))
+        }
     }
 
     func testEveryReasonHasItsOwnWordsAndOnlySomeOfferRetry() {
