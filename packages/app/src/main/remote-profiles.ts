@@ -2122,9 +2122,38 @@ export class RemoteProfiles {
     profile: ConnectionProfile,
     run: (command: string[]) => Promise<RemoteResult>,
     keys: string,
+  ): Promise<void> {
+    const { entry, token, attempt } = await this.issue(profile, run, keys);
+    const revision = this.revision(profile.id);
+    try {
+      const slot = await this.put(token);
+      // Sealing can wait on the keyring's prompt (#1460): the record is read and committed
+      // after it, in one step, and only into the profile as it was when the credential was issued.
+      if (this.revision(profile.id) !== revision) {
+        this.vault.remove(slot);
+        throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
+      }
+      const record = this.record(profile.id) ?? { version: 1 as const };
+      this.commit(profile.id, { ...record, next: { ...entry, slot } }, [slot]);
+    } catch {
+      // Not kept: take it back now, or remember to.
+      if (await this.takeBack(profile, run, entry)) this.settledAttempt(attempt);
+      throw credentialRefusal("store-failed", profile);
+    }
+    this.settledAttempt(attempt);
+  }
+
+  /**
+   * Have the server issue a credential. Only its attempt is on record: whoever asked keeps it or
+   * takes it back, and then settles the attempt. Cut off before that, the next connect revokes it.
+   */
+  private async issue(
+    profile: ConnectionProfile,
+    run: (command: string[]) => Promise<RemoteResult>,
+    keys: string,
     /** Signing in again for workspace files (#2540): the same principal, and only a credential that reads them. */
     files?: { principal: string },
-  ): Promise<void> {
+  ): Promise<{ entry: Omit<IssuedEntry, "slot">; token: string; attempt: SignInAttempt }> {
     const principal = files?.principal ?? principalFor(this.deps.hostname ?? osHostname(), this.installation);
     const expiresAt = new Date(this.now() + this.policy.ttlMs);
     // On record before the server is asked: until the answer is dealt with, it may hold a
@@ -2182,23 +2211,7 @@ export class RemoteProfiles {
       if (await this.takeBack(profile, run, entry)) this.settledAttempt(attempt);
       throw new FilesNotGranted();
     }
-    const revision = this.revision(profile.id);
-    try {
-      const slot = await this.put(issued.token);
-      // Sealing can wait on the keyring's prompt (#1460): the record is read and committed
-      // after it, in one step, and only into the profile as it was when the credential was issued.
-      if (this.revision(profile.id) !== revision) {
-        this.vault.remove(slot);
-        throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
-      }
-      const record = this.record(profile.id) ?? { version: 1 as const };
-      this.commit(profile.id, { ...record, next: { ...entry, slot } }, [slot]);
-    } catch {
-      // Not kept: take it back now, or remember to.
-      if (await this.takeBack(profile, run, entry)) this.settledAttempt(attempt);
-      throw credentialRefusal("store-failed", profile);
-    }
-    this.settledAttempt(attempt);
+    return { entry, token: issued.token, attempt };
   }
 
   /** Revoke a credential that will not be used, or put it on the list still to revoke. */
@@ -2322,10 +2335,11 @@ export class RemoteProfiles {
    * before workspace files existed reads them (#2540). Only for a credential this app issued, and
    * only on an open connection. Never throws and never says anything to the person.
    *
-   * The new credential is staged first and proven by the daemon, then becomes the profile's in one
-   * record write, then the connection moves to it, and only then is the old one revoked. Stopped
-   * anywhere, the record names a sign-in that works, and what is left over is on record too: staged,
-   * still to revoke, or an attempt that a later connect or try settles (`settleAttempts`).
+   * The daemon proves the new credential first. Then it becomes the profile's in one record write,
+   * then the connection moves to it, and only then is the old one revoked. Until it is proven it is
+   * never staged, because any connect, also an older app's, switches to what is staged without asking
+   * what it holds. It is only an attempt on record, and a later connect or try has the server revoke
+   * what an attempt left (`settleAttempts`). So stopped anywhere, the record names a sign-in that works.
    */
   renewForFiles(id: string, connected: FilesRenewalContext): Promise<FilesRenewal> {
     const running = this.renewals.get(id);
@@ -2391,75 +2405,80 @@ export class RemoteProfiles {
     if (held.verdict !== "accepted" || !held.grants || held.workspaceId !== current.workspaceId) return "not-now";
     if (held.grants.permissions.includes(WORKSPACE_FILES_PERMISSION)) return "held";
 
-    const target = targetOf(profile, keys);
-    if (next) {
-      // Staged by an earlier try or by an ordinary renewal: the daemon says whether it will do. One
-      // for another principal is the next connect's to settle.
-      if (next.principal !== current.principal) return "not-now";
-    } else {
-      if (this.filesNotes.cannot(id, target, connected.daemonVersion)) return "not-offered";
-      // Nothing new while the server cannot say what an earlier try left there.
-      if (unread || !connected.mayGoOn()) return "not-now";
-      try {
-        await this.stage(profile, run, keys, { principal: current.principal });
-      } catch (error) {
-        if (!(error instanceof FilesNotGranted)) throw error;
-        this.filesNotes.setCannot(id, target, connected.daemonVersion);
-        return "not-offered";
-      }
-    }
-    const outcome = await this.switchForFiles(profile, run, ask, keys, held.grants, connected);
-    if (outcome !== "not-offered") return outcome;
-    // What was staged before says nothing about what the server would issue now.
+    // Staged by an ordinary sign-in: the next connect's to settle.
     if (next) return "not-now";
-    this.filesNotes.setCannot(id, target, connected.daemonVersion);
+
+    const target = targetOf(profile, keys);
+    if (this.filesNotes.cannot(id, target, connected.daemonVersion)) return "not-offered";
+    // Nothing new while the server cannot say what an earlier try left there.
+    if (unread || !connected.mayGoOn()) return "not-now";
+    let issued: Awaited<ReturnType<RemoteProfiles["issue"]>>;
+    try {
+      issued = await this.issue(profile, run, keys, { principal: current.principal });
+    } catch (error) {
+      if (!(error instanceof FilesNotGranted)) throw error;
+      this.filesNotes.setCannot(id, target, connected.daemonVersion);
+      return "not-offered";
+    }
+    let outcome: Awaited<ReturnType<RemoteProfiles["switchForFiles"]>>;
+    try {
+      outcome = await this.switchForFiles(profile, issued, current, ask, keys, held.grants, connected);
+    } finally {
+      // The record says whether it was kept, also when something failed after that write. One that was
+      // not is taken back, or stays an attempt to settle.
+      const kept = this.record(id)?.current?.credentialId === issued.entry.credentialId;
+      if (kept || (await this.takeBack(profile, run, issued.entry))) this.settledAttempt(issued.attempt);
+    }
+    if (outcome === "not-offered") this.filesNotes.setCannot(id, target, connected.daemonVersion);
+    if (outcome !== "renewed") return outcome;
+    // Linux: the leases have the new token before anything asks for it.
+    await Promise.all([...(this.credentialWatchers.get(id) ?? [])].map((load) => load()));
+    if (await connected.handOver()) await this.revokeRetired(profile, run, keys).catch(() => undefined);
     return outcome;
   }
 
-  /** Switch to the staged credential once the daemon says it is as good as the one in use, and reads workspace files. */
+  /** Make the issued credential the profile's once the daemon says it differs from the one in use by workspace files alone. */
   private async switchForFiles(
     profile: ConnectionProfile,
-    run: (command: string[]) => Promise<RemoteResult>,
+    { entry, token }: { entry: Omit<IssuedEntry, "slot">; token: string },
+    current: IssuedEntry,
     ask: (token: string, principal: string) => Promise<GrantsAnswer>,
     keys: string,
     held: Grants,
     connected: FilesRenewalContext,
   ): Promise<"renewed" | "not-offered" | "not-now"> {
     const { id } = profile;
-    const { current, next } = this.record(id) ?? {};
-    if (!current || !next || next.target.hostKeys !== keys) return "not-now";
-    const token = this.vault.has(next.slot) ? await this.readable(next.slot) : undefined;
-    if (!token || token === UNREADABLE) {
-      if (!this.remember(id, next)) return "not-now";
-      await this.revokeRetired(profile, run, keys);
-      return "not-now";
-    }
-    const answer = await ask(token, next.principal);
-    if (answer.verdict === "unknown" || !connected.mayGoOn()) return "not-now";
-    const fits =
-      answer.verdict === "accepted" &&
-      answer.workspaceId !== undefined &&
-      answer.workspaceId === current.workspaceId &&
-      tokenCredentialId(token) === next.credentialId &&
-      answer.grants !== undefined &&
-      replaces(answer.grants, held);
-    if (!fits) {
-      if (!this.remember(id, next)) return "not-now";
-      await this.revokeRetired(profile, run, keys);
+    const revision = this.revision(id);
+    const answer = await ask(token, entry.principal);
+    if (answer.verdict === "unknown") return "not-now";
+    const { workspaceId } = answer;
+    if (
+      answer.verdict !== "accepted" ||
+      workspaceId === undefined ||
+      workspaceId !== current.workspaceId ||
+      answer.grants === undefined ||
+      !replaces(answer.grants, held)
+    )
       return "not-offered";
-    }
-    // Still the two that were asked about, and the pins still vouch for the keys they were asked through.
+    const slot = await this.put(token);
+    // Sealing can wait on the keyring. Still the profile and the credential that were asked about,
+    // and the pins still vouch for the keys they were asked through.
     const latest = this.record(id);
-    if (latest?.next?.slot !== next.slot || latest.current?.slot !== current.slot || this.hostKeys(profile) !== keys)
+    if (
+      !connected.mayGoOn() ||
+      this.revision(id) !== revision ||
+      latest?.current?.slot !== current.slot ||
+      latest.next !== undefined ||
+      this.hostKeys(profile) !== keys
+    ) {
+      this.vault.remove(slot);
       return "not-now";
-    this.commit(id, {
-      version: 1,
-      current: { ...next, workspaceId: answer.workspaceId },
-      retired: this.retiredWith(latest, current),
-    });
-    // Linux: the leases have the new token before anything asks for it.
-    await Promise.all([...(this.credentialWatchers.get(id) ?? [])].map((load) => load()));
-    if (await connected.handOver()) await this.revokeRetired(profile, run, keys).catch(() => undefined);
+    }
+    this.commit(
+      id,
+      { version: 1, current: { ...entry, slot, workspaceId }, retired: this.retiredWith(latest, current) },
+      [slot],
+    );
     return "renewed";
   }
 

@@ -561,7 +561,7 @@ describe("a sign-in that is stopped", () => {
   });
 
   it("goes no further once the connection changes, before anything is issued and before the switch", async () => {
-    const { app, host, context } = await signedInBefore();
+    const { app, host, context, slots, unsettled } = await signedInBefore();
     const lease = await app.open("lab");
     const before = lease.auth.read();
     await expect(app.renewForFiles("lab", context({ mayGoOn: () => false }))).resolves.toBe("not-now");
@@ -569,11 +569,12 @@ describe("a sign-in that is stopped", () => {
     const mayGoOn = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
     await expect(app.renewForFiles("lab", context({ mayGoOn }))).resolves.toBe("not-now");
     expect(lease.auth.read()).toBe(before);
-    expect(host.live()).toHaveLength(2);
-    // The one that was issued is used by the next try. No other is asked for.
+    // The one that was issued is taken back, and the next try asks for another.
+    expect(host.live()).toEqual([host.credentials[0]!.id]);
+    expect(unsettled()).toEqual([]);
+    expect(slots()).toHaveLength(1);
     await expect(app.renewForFiles("lab", context())).resolves.toBe("renewed");
-    expect(host.ran("issue")).toHaveLength(1);
-    expect(host.live()).toEqual([host.credentials[1]!.id]);
+    expect(host.live()).toEqual([host.credentials[2]!.id]);
     await lease.release();
   });
 
@@ -596,25 +597,81 @@ describe("a sign-in that is stopped", () => {
     await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
     expect(lease.auth.read()).toBe(before);
     host.says = () => undefined;
-    await expect(app.renewForFiles("lab", context())).resolves.toBe("renewed");
-    expect(host.ran("issue")).toHaveLength(1);
-    await lease.release();
-  });
-
-  it("takes back what was staged before and does not read workspace files, and asks for another", async () => {
-    const { app, host, context } = await signedInBefore();
-    const lease = await app.open("lab");
-    host.says = ({ id }) => (id === host.credentials[1]?.id ? { verdict: "unknown" } : undefined);
-    await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
-    // As one that an ordinary renewal staged when the server did not know the permission yet.
-    const staged = host.credentials[1]!;
-    staged.permissions = staged.permissions.filter((permission) => permission !== "files.read");
-    host.says = () => undefined;
-    await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
     expect(host.live()).toEqual([host.credentials[0]!.id]);
     await expect(app.renewForFiles("lab", context())).resolves.toBe("renewed");
     expect(host.live()).toEqual([host.credentials[2]!.id]);
     await lease.release();
+  });
+
+  /** What the daemon says of the one that is issued for files, and why it must never be used. */
+  const UNFIT: [string, (host: Host) => void][] = [
+    [
+      "runs another set of workflows",
+      (host) => (host.says = (c) => (reads(c) ? given(host, c, ["nightly"]) : undefined)),
+    ],
+    ["holds less than the one in use", (host) => (host.extra = [])],
+    ["may do more than read files", (host) => host.extra.push("orrery.admin")],
+  ];
+  const reads = ({ permissions }: Credential) => permissions.includes("files.read");
+  const given = (host: Host, { permissions }: Credential, workflows: "*" | string[]): GrantsAnswer => ({
+    verdict: "accepted",
+    workspaceId: host.workspaceId,
+    grants: { permissions, runs: host.runs, workflows },
+  });
+
+  it.each(UNFIT)(
+    "never switches to one that %s, wherever the app ends and however it connects then",
+    async (_, change) => {
+      const crossed = new Set<string>();
+      for (let nth = 1; ; nth += 1) {
+        const { app, start, host, context, clock, record, slots, unsettled } = await signedInBefore();
+        change(host);
+        const lease = await app.open("lab");
+        const before = lease.auth.read();
+        const [old] = host.credentials;
+        const state = stop({
+          nth,
+          dies: true,
+          // Nothing an ordinary connect, also an older app's, would switch to.
+          watch: () => expect(record().next).toBeUndefined(),
+        });
+        await app.renewForFiles("lab", context());
+        steps.at = () => undefined;
+        if (state.stoppedAt === undefined) break;
+        const where = `step ${nth}, ${state.stoppedAt}`;
+        crossed.add(state.stoppedAt);
+
+        const again = start();
+        clock.now += 11 * 60_000;
+        const next = await again.open("lab");
+        expect(next.auth.read(), where).toBe(before);
+        expect(record(), where).toMatchObject({ current: { credentialId: old!.id } });
+        expect(host.live(), where).toEqual([old!.id]);
+        expect(unsettled(), where).toEqual([]);
+        expect(slots(), where).toHaveLength(1);
+        await next.release();
+      }
+      expect([...crossed]).toEqual(
+        expect.arrayContaining(["after auth issue", "before asking the daemon", "before auth revoke"]),
+      );
+    },
+  );
+
+  it("leaves what an ordinary sign-in staged to the next connect, which switches to it", async () => {
+    const { app, start, host, context, clock, record } = await signedInBefore();
+    clock.now += 70 * DAY;
+    host.says = ({ id }) => (id === host.credentials[1]?.id ? { verdict: "unknown" } : undefined);
+    const lease = await app.open("lab");
+    const staged = host.credentials[1]!;
+    expect(record().next).toMatchObject({ credentialId: staged.id });
+    await expect(app.renewForFiles("lab", context())).resolves.toBe("not-now");
+    expect(host.ran("issue")).toHaveLength(1);
+    await lease.release();
+    host.says = () => undefined;
+    const next = await start().open("lab");
+    expect(next.auth.read()).toBe(staged.token);
+    expect(host.live()).toEqual([staged.id]);
+    await next.release();
   });
 
   it("is still revoked when the profile is removed", async () => {
@@ -749,6 +806,7 @@ describe("a server that does not give the permission", () => {
 
   it.each<[string, (host: Host) => void]>([
     ["holds less than the one in use", (host) => (host.extra = [])],
+    ["may do more than read files", (host) => host.extra.push("orrery.admin")],
     [
       "reads other runs",
       (host) =>
@@ -851,11 +909,12 @@ describe("what the app remembers of it", () => {
 
 describe("replaces", () => {
   const held = { permissions: ["orrery.read", "orrery.write"], runs: "all", workflows: ["b", "a"] };
-  it("takes a credential that reads files and gives everything the one before gave", () => {
+  it("takes a credential that reads files and is the same in everything else", () => {
     const next = { ...held, permissions: ["files.read", ...held.permissions], workflows: ["a", "b"] };
     expect(replaces(next, held)).toBe(true);
     expect(replaces(held, held)).toBe(false);
     expect(replaces({ ...next, permissions: ["files.read", "orrery.read"] }, held)).toBe(false);
+    expect(replaces({ ...next, permissions: [...next.permissions, "orrery.admin"] }, held)).toBe(false);
     expect(replaces({ ...next, runs: "own" }, held)).toBe(false);
     expect(replaces({ ...next, workflows: "*" }, held)).toBe(false);
   });
