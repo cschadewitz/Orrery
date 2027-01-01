@@ -440,6 +440,51 @@ describe("JevHttpProvider", () => {
     });
   });
 
+  it.each([["sk-live\nSECRET"], ["sk-live\r\nx-more: SECRET"], ["sk-live\u0000SECRET"], ["sk-live-SECRET\u2026"]])(
+    "refuses the key %j, which no header can carry, without quoting it",
+    async (apiKey) => {
+      // The real `fetch`: its own error for such a header quotes the whole of it.
+      const error = await new JevHttpProvider({ apiKey, baseUrl: "http://127.0.0.1:9" })
+        .evaluate(request, { signal })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(JevProviderError);
+      expect(error).toMatchObject({
+        retryable: false,
+        message: "the API key holds a character that an HTTP header cannot carry",
+      });
+    },
+  );
+
+  it("takes its key out of what an API or the network answers", async () => {
+    const apiKey = "sk-live-SECRET";
+    const failing = (fetchImpl: () => Promise<Response>) =>
+      new JevHttpProvider({ apiKey, fetch: fetchImpl }).evaluate(request, { signal });
+    // The key lies across the end of the excerpt: none of it is quoted.
+    const body = `${"x".repeat(395)}${apiKey}`;
+    await expect(failing(async () => new Response(`bad key ${apiKey}`, { status: 401 }))).rejects.toMatchObject({
+      message: "HTTP 401: bad key [REDACTED]",
+    });
+    await expect(failing(async () => new Response(body, { status: 401 }))).rejects.toMatchObject({
+      message: `HTTP 401: ${"x".repeat(395)}[REDA`,
+    });
+    await expect(failing(() => Promise.reject(new Error(`no route for ${apiKey}`)))).rejects.toMatchObject({
+      message: "request failed: no route for [REDACTED]",
+    });
+  });
+
+  it("sends a key that ends in a line break, as a header drops it", async () => {
+    const sent: string[] = [];
+    const p = new JevHttpProvider({
+      apiKey: "k\n",
+      fetch: async (_url: unknown, init?: RequestInit) => {
+        sent.push(new Headers(init!.headers).get("authorization")!);
+        return new Response('{"answers":{}}');
+      },
+    });
+    await p.evaluate(request, { signal });
+    expect(sent).toEqual(["Bearer k"]);
+  });
+
   it("lets the caller's abort through untouched", async () => {
     const ac = new AbortController();
     const p = new JevHttpProvider({
