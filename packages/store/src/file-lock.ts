@@ -660,11 +660,22 @@ export async function withFileLock<T>(
   }
 }
 
+/**
+ * Whether `token` is no longer in `path`, for an error of a call on it. A new lock that is yet to be
+ * filled may stand there by then, and on macOS nobody can look for a token in it ({@link marked}):
+ * the call gives EACCES, where other systems say ENOENT.
+ */
+const isUnlisted = async (path: string, token: string) =>
+  await readdir(path).then(
+    (names) => !names.includes(token),
+    (error: unknown) => codeOf(error) === "ENOENT",
+  );
+
 async function removeToken(path: string, token: string): Promise<boolean> {
   try {
     await unlink(join(path, token));
   } catch (error) {
-    if (codeOf(error) === "ENOENT") return false;
+    if (codeOf(error) === "ENOENT" || (await isUnlisted(path, token))) return false;
     throw error;
   }
   // Crucially, only the successful unlink winner gets here. A delayed contender
@@ -701,7 +712,10 @@ async function judge(path: string, options: FileLockOptions): Promise<Judged> {
   } catch (error) {
     if (codeOf(error) === "ENOENT") return { state: "empty" };
     if (codeOf(error) === "EISDIR" || sharing(error)) return { state: "live" };
-    if (!(error instanceof SyntaxError)) throw error;
+    if (!(error instanceof SyntaxError)) {
+      if (await isUnlisted(path, token)) return { state: "empty" };
+      throw error;
+    }
     // A token torn by a power loss (often zero bytes: its data never reached the disk) names
     // no holder. Only one whose name records an earlier boot is provably dead; an empty
     // directory, or a torn token with no boot in its name, stays closed.

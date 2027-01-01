@@ -26,7 +26,7 @@ rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 [[source]]
 ts = "packages/store/src/file-lock.ts"
 state = "ported"
-blob = "8057871ee90c4632e6513b9a4c59d879a6c8d99e"
+blob = "9b96a8a8c334c8e6c5e2a3dac1393afb43fb7f85"
 rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/file_lock/claim.rs", "rust/crates/orrery-sys/src/identity.rs"]
 
 [[source]]
@@ -212,6 +212,12 @@ ts = "packages/protocol/test/first-run-fence-windows-boot.test.ts"
 state = "ported"
 blob = "81dca79ab99460b0573c4bfe679b72544dadf767"
 rust = ["rust/crates/orrery-protocol/src/first_run_fence_tests.rs"]
+
+[[test]]
+ts = "packages/store/test/file-lock-anew.test.ts"
+state = "ported"
+blob = "de9ed802ebd0d506b611e4e5de8e43fb925dc4d0"
+rust = ["rust/crates/orrery-sys/src/file_lock_tests.rs"]
 
 [[test]]
 ts = "packages/store/test/file-lock-cross-host.test.ts"

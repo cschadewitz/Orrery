@@ -8,7 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use orrery_base::Promise;
 use tempfile::TempDir;
 
-use super::claim::marked;
+use super::claim::{UNFILLED_MODE, marked};
 use super::*;
 use crate::fs::faults;
 use crate::identity::{boot_tag, machine_tag_of, windows_boot_tag};
@@ -1224,6 +1224,79 @@ mod an_empty_lock_directory {
     }
 }
 
+/// Between a contender's look at the names in the lock and its next call on the token, the lock is given up and
+/// another contender has made its own, not filled yet. On macOS that directory lets nobody look for a token in it.
+#[cfg(unix)]
+mod a_lock_made_anew_under_a_contender {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+    use super::*;
+
+    fn held_by(pid: impl Into<i64>) -> Dir {
+        Dir::left_by(&json!({ "pid": pid.into(), "host": here().hostname, "at": date::now() }))
+    }
+
+    /// Answers EACCES to the first `syscall` on the token, and puts the new lock there first if `anew`.
+    fn refuse_first(dir: &Dir, syscall: &'static str, anew: bool) -> faults::Guard {
+        let (lock, refused) = (dir.lock.clone(), AtomicBool::new(false));
+        let token = path::join(&[&lock, &dir.tokens()[0].0]);
+        faults::on(move |call| {
+            if call.syscall != syscall || call.path != token || refused.swap(true, SeqCst) {
+                return None;
+            }
+            if anew {
+                std::fs::remove_dir_all(&lock).unwrap();
+                fs::sync::mkdir_mode(&lock, UNFILLED_MODE).unwrap();
+            }
+            Some(NodeError::of("EACCES", syscall))
+        })
+    }
+
+    #[tokio::test]
+    async fn is_waited_for_like_any_other() {
+        for (pid, syscall) in [(i64::from(process::pid()), "open"), (DEAD_PID, "unlink")] {
+            let dir = held_by(pid);
+            let _refused = refuse_first(&dir, syscall, true);
+            // Nobody fills it, so this contender takes it over in the end.
+            dir.taken(&here(), &wait(5_000)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn is_not_taken_for_the_reason_while_the_token_is_still_there() {
+        for (pid, syscall) in [(i64::from(process::pid()), "open"), (DEAD_PID, "unlink")] {
+            let dir = held_by(pid);
+            let tokens = dir.tokens();
+            let _refused = refuse_first(&dir, syscall, false);
+            let error = dir.shut_out(&here(), &wait(5_000)).await;
+            assert!(error.message().starts_with("EACCES: "), "{error:?}");
+            assert_eq!(dir.tokens(), tokens);
+        }
+    }
+
+    /// The same with nothing made up: what this system really says to contenders that never pause.
+    #[test]
+    fn is_waited_for_when_many_want_one_lock() {
+        let dir = Dir::new();
+        let contend = || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            runtime.unwrap().block_on(async {
+                for _ in 0..300 {
+                    with_file_lock(&dir.lock, &wait(20_000), async |_| Ok(())).await?;
+                }
+                Ok::<_, OrreryError>(())
+            })
+        };
+        std::thread::scope(|scope| {
+            let contenders = [0; 6].map(|_| scope.spawn(contend));
+            for contender in contenders {
+                contender.join().unwrap().unwrap();
+            }
+        });
+        assert!(dir.is_empty());
+    }
+}
+
 /// Another process tidies a claim that has no token yet: its maker starts over.
 mod a_claim_tidied_by_another_process {
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -1349,7 +1422,8 @@ mod contended {
             })();
             match cleared {
                 Ok(true) => continue,
-                Err(error) if !error.is("ENOENT") && !sharing(windows, &error) => panic!("{error}"),
+                // EACCES also on macOS: see `is_unlisted`.
+                Err(error) if !["ENOENT", "EPERM", "EACCES"].contains(&error.code) => panic!("{error}"),
                 _ => pause(4.0).await,
             }
         }
