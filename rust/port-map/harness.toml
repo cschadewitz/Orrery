@@ -769,7 +769,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/cli/test/delegation-files-2543.test.ts"
 state = "covered"
-blob = "5dd50269a17575712f50d665597f4faab435a106"
+blob = "8411b59e04f7638ab401f5bb01c8531b84d9f8ad"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

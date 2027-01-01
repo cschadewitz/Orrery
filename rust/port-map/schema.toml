@@ -298,7 +298,7 @@ rust = ["rust/crates/orrery-server/tests/it/files.rs"]
 [[test]]
 ts = "packages/daemon/test/files-delegated-2543.test.ts"
 state = "ported"
-blob = "f382f593409d5aea73824bce9b2228348cb63b2f"
+blob = "7d0ddf3a795359f3f5f1bcf61b27f46e317f5188"
 rust = ["rust/crates/orrery-server/tests/it/files_delegated_2543.rs"]
 
 [[test]]

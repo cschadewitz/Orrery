@@ -101,7 +101,7 @@ rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
 state = "ported"
-blob = "98cc98eae773caa008e9c2b10a882641fc670766"
+blob = "a70cede0f9a7d76841d46ab940d07f1832be3398"
 rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/files.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
 
 [[source]]
@@ -149,25 +149,25 @@ rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/remote-client.ts"
 state = "ported"
-blob = "81ee6803316796380f2c8bb3212a0ac6eee3f3b6"
+blob = "aaedd35904ce4ca32c61acc22437c779c723bc68"
 rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remote-file.ts"
 state = "ported"
-blob = "6b2d5e769d739ed43e410de5f76de06f7a89e8d3"
+blob = "ab51938dbe43e21706140758a997eb6f3dacc530"
 rust = ["rust/crates/orrery-delegation/src/remote_file.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remote-media.ts"
 state = "ported"
-blob = "bbe7bd4757acbb7a7fd01b1619de1f4f65fe6db2"
+blob = "d98a8f569f9f585ec520334d60e7ccce0190cc61"
 rust = ["rust/crates/orrery-delegation/src/remote_media.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remote-reach.ts"
 state = "ported"
-blob = "009643184877b4598cdb463bb486e4c00b0c71f7"
+blob = "b75f0c9fcab7d1c89bb9195a1b5f684316670a88"
 rust = ["rust/crates/orrery-delegation/src/remote_reach.rs"]
 
 [[source]]
