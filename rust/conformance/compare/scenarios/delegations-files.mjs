@@ -545,6 +545,8 @@ async function play({ start, workspace, record: kept, near }) {
   Object.assign(way, { instead: holds });
   const stopped = await admit("give-paints", { vars: { word: OURS } });
   await reached;
+  // The pictures the agent returned are copied meanwhile, on connections of their own.
+  await ends.until("its last picture", async () => (await mediaOf(stopped)).some(({ size }) => size > MIB));
   record("cancelled", await daemon.call("runs.cancel", { runId: stopped }, { quiet: true }));
   await ended(stopped);
   Object.assign(way, { instead: undefined });
@@ -560,6 +562,7 @@ async function play({ start, workspace, record: kept, near }) {
   const handed = await admit("give-looks", { vars: { word: OURS }, origin });
   await asked(handed);
   const handedStep = (await stepsOf(handed)).give;
+  await ends.until("its last picture", async () => (await mediaOf(handed)).some(({ size }) => size > MIB));
   way.said.splice(0);
   for (const [named, more] of [
     ["of the run", {}],
