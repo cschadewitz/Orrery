@@ -96,5 +96,5 @@ export function servedMediaType(declared: string, head: Buffer): string {
   const essence = Object.hasOwn(ALIASES, claimed) ? ALIASES[claimed]! : claimed;
   if (Object.hasOwn(SIGNATURES, essence)) return SIGNATURES[essence]!(head) ? essence : OPAQUE_MEDIA_TYPE;
   // A client may put this in a header: anything that is not a media type is not passed on.
-  return /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+\s*(?:;[\x20-\x7e]*)?$/.test(declared) ? declared : OPAQUE_MEDIA_TYPE;
+  return /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+[ \t]*(?:;[\x20-\x7e]*)?$/.test(declared) ? declared : OPAQUE_MEDIA_TYPE;
 }

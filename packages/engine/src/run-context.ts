@@ -212,7 +212,9 @@ export class RunContext {
    */
   holdsProtectedBytes(bytes: Buffer): boolean {
     const secrets = this.redactionInputs()?.secrets ?? [];
-    return protectedNeedles(secrets).some((needle) => Buffer.byteLength(needle) >= 4 && bytes.includes(needle));
+    // As bytes: Node ends the whole process over a string that holds half of a surrogate pair.
+    const needles = protectedNeedles(secrets).map((needle) => Buffer.from(needle, "utf8"));
+    return needles.some((needle) => needle.length >= 4 && bytes.includes(needle));
   }
 
   /**
