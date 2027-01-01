@@ -464,13 +464,14 @@ export class PlanService {
    * Add one work item that is ready to be scheduled the moment it can be seen: what it waits for is
    * stored before the item is, so neither a schedule made meanwhile nor a stop half-way can show it
    * without its blockers. Until the item is written nothing refers to what was stored for it, and
-   * calling this again with the same id starts over.
+   * calling this again with the same id starts over. `names` are as in `bindWaitingFor`.
    */
   async addWorkItem(
     planId: string,
     item: WorkItem,
     waitsFor: readonly DependencyTarget[],
     origin: PlanOrigin,
+    names: readonly string[] = [],
   ): Promise<WorkItem> {
     return this.withPlan(planId, async () => {
       if (await this.stores.workItems.get(item.id))
@@ -488,15 +489,23 @@ export class PlanService {
       await this.journal({ type: "work-item.added", planId, origin, payload: { workItem } });
       for (const dependency of dependencies)
         await this.journal({ type: "dependency.added", planId, origin, payload: { dependency } });
-      await this.bindWaitingFor(planId, workItem, origin);
+      await this.bindWaitingFor(planId, workItem, origin, names);
       return workItem;
     });
   }
 
-  /** Point what waits for work called `item.slug` at the item, now that it is here. */
-  async bindWaitingFor(planId: string, item: WorkItem, origin: PlanOrigin): Promise<void> {
+  /**
+   * Point what waits for work called `item.slug` at the item, now that it is here, and what waits for
+   * it under one of `names`: external keys that mean exactly this item.
+   */
+  async bindWaitingFor(
+    planId: string,
+    item: WorkItem,
+    origin: PlanOrigin,
+    names: readonly string[] = [],
+  ): Promise<void> {
     return this.withPlan(planId, async () => {
-      await this.bindExternals(planId, (key) => (key === item.slug ? item : undefined), origin);
+      await this.bindExternals(planId, (key) => (key === item.slug || names.includes(key) ? item : undefined), origin);
       await this.reconcile(planId, origin);
     });
   }

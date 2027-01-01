@@ -141,6 +141,32 @@ describe("adding tracker items to a plan", () => {
     expect(await titles(service)).toEqual(["c"]);
   });
 
+  it("binds an item to exactly the one it waits for when that is imported and picked later", async () => {
+    const b = tracker.add({ title: "b" });
+    tracker.add({ title: "other" });
+    tracker.add({ title: "a", dependencies: [b.ref] });
+    await read();
+    const all = mappings;
+    mappings = all.filter((mapping) => mapping.item.title !== "b");
+    const [a] = await pick(["a"]);
+    const [outside] = a!.waitsOutside;
+    expect(outside).not.toBe(all[0]!.slug);
+    const ready = async () => (await service.schedule(plan.id)).ready.map((r) => r.workItemId);
+
+    mappings = all;
+    const [other] = await pick(["other"]);
+    await service.updateWorkItem(other!.workItem.id, { status: "done" }, origin);
+    // Imported, but not picked: still outside, and still waited for.
+    expect(await pick(["a"])).toMatchObject([{ added: false, waitsOutside: [outside] }]);
+    expect(await ready()).toEqual([]);
+
+    const [picked] = await pick(["b"]);
+    expect(await waits(a!.workItem)).toEqual([{ kind: "work-item", workItemId: picked!.workItem.id }]);
+    expect(await ready()).toEqual([picked!.workItem.id]);
+    await service.updateWorkItem(picked!.workItem.id, { status: "done" }, origin);
+    expect(await ready()).toEqual([a!.workItem.id]);
+  });
+
   it("forgets what a pick that added nothing had stored", async () => {
     const a = tracker.add({ title: "a" });
     const c = tracker.add({ title: "c", dependencies: [a.ref] });

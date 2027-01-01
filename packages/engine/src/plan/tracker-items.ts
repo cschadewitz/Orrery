@@ -20,6 +20,7 @@ import {
   parseDependencyRef,
   proposePlanItem,
   RequestSchema,
+  trackerExternalKey,
   TRACKERS_FLAG,
   WorkItemSchema,
   type DependencyTarget,
@@ -109,9 +110,11 @@ export async function addTrackerItems(
   // Children first, so a parent is never seen without them and taken for work of its own.
   for (const { mapping, added } of [...picks].sort((a, b) => depth(b.mapping.key) - depth(a.mapping.key))) {
     const known = here(mapping.key);
+    // What waits for it may have been picked before it was imported, when it had no slug.
+    const names = [trackerExternalKey({ kind: "item", ref: mapping.item.ref })];
     if (!added && known) {
       // A stop after the item was written can have left others waiting for its slug.
-      await service.bindWaitingFor(plan.id, known, origin);
+      await service.bindWaitingFor(plan.id, known, origin, names);
       continue;
     }
     const proposal = proposePlanItem(mapping, byKey);
@@ -158,7 +161,7 @@ export async function addTrackerItems(
       updatedAt: now,
     });
     const targets = waitsFor.map(({ target }) => target);
-    items.set(mapping.key, await service.addWorkItem(plan.id, item, targets, origin));
+    items.set(mapping.key, await service.addWorkItem(plan.id, item, targets, origin, names));
   }
 
   const { dependencies } = await service.snapshot(plan.id);

@@ -42,7 +42,8 @@ names and addresses change. GitHub comes first (#349, #350); others follow one a
 - **A person picks what enters a plan.** `orrery trackers pick` adds the issues it is given and no
   others. The plan item has the text of the last sync, and a later sync does not change it, because
   anyone may edit a public issue and the text is handed to an agent. An open issue it waits for that
-  was not picked is an external dependency, which binds when that one is picked. An issue's
+  was not picked is an external dependency, which binds when that one is picked, also if it was not imported yet at
+  the time. One in another repository never binds: a person marks it done. An issue's
   Request and work item have ids made from the issue's key, so picking it twice adds it once.
 - **A picked issue is never seen without what it waits for.** That is stored before the work item is,
   and a schedule reads the items before the dependencies. A pick that stops before the work item is

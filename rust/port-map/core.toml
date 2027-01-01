@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 [[source]]
 ts = "packages/core/src/trackers/import.ts"
 state = "not-needed"
-blob = "1aebdc9e1306000a3468a7a2bfdb47f36ef4de36"
+blob = "9f0c691064f560450ccb754f78d1e657ea8867ff"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
@@ -511,13 +511,13 @@ rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orre
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
 state = "ported"
-blob = "ca33f2a1098912ac9abbf9e08424e56bc793ea6b"
+blob = "455169d13c89c7d4473e40456e1ac4338ca4a27d"
 rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/tracker-items.ts"
 state = "not-needed"
-blob = "625d60492b174d717b9d50d9f13c946c24cc5f86"
+blob = "0397e511cde869a5258d933f8aabd908a897d890"
 note = "Only `orrery trackers` uses it."
 
 [[source]]
@@ -805,7 +805,7 @@ rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 [[test]]
 ts = "packages/engine/test/plan-tracker-items-349.test.ts"
 state = "not-needed"
-blob = "9e5da1d8ba7abbff86ce56eb79d56fe5d8511379"
+blob = "a4269c1ad1371207945ea0bc05780f93bdae2de6"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]

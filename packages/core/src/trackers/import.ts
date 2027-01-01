@@ -218,7 +218,7 @@ export function proposePlanItem(
       native,
       "It waits for an item that is not imported. The plan shows it as an external dependency.",
     );
-    return `external:${externalKey(relation)}`;
+    return `external:${trackerExternalKey(relation)}`;
   });
   const parent = item.parent && find(item.parent);
   if (item.parent && !parent)
@@ -292,8 +292,11 @@ function keepUnread(known: TrackerItem, read: TrackerItem): TrackerItem {
 const relationText = (relation: TrackerRelation) =>
   relation.kind === "item" ? trackerItemKey(relation.ref) : relation.url;
 
-/** A key for work outside the plan: readable, the same each time, and different for each item. */
-function externalKey(relation: TrackerRelation): string {
+/**
+ * What a plan calls an item that is not imported: readable, the same each time, and different for each
+ * item. When the item is imported later, the dependency is found by this and not by the item's slug.
+ */
+export function trackerExternalKey(relation: TrackerRelation): string {
   const text =
     relation.kind === "item"
       ? `${relation.ref.source.provider} ${relation.ref.source.namespace} ${relation.ref.nativeId}`
