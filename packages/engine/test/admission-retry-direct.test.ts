@@ -203,6 +203,30 @@ it("isolated duplicate admissions retain one workspace and never repeat executio
   expect(await f.stores.workItems.list()).toEqual([]);
 });
 
+it("names a base branch the repository does not have, and reserves nothing for the run (#2673)", async () => {
+  const f = await fixture(undefined, true);
+  const workspaces = (baseBranch?: string) =>
+    new GitWorktreeProvider({
+      host: new LocalHost({ id: "local", type: "local" }),
+      repo: f.dir,
+      worktreeRoot: join(f.dir, "trees"),
+      isolateRoots: true,
+      ...(baseBranch !== undefined ? { baseBranch } : {}),
+    });
+  const admit = () => f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "base" }, f.authority);
+  f.orc.workspaceProvider = workspaces("mian");
+  await expect(admit()).rejects.toMatchObject({
+    code: "CONFIG_INVALID",
+    message: expect.stringMatching(/base branch 'mian' was not found in its repository.*workspace\.baseBranch/),
+    details: { path: "workspace.baseBranch", baseBranch: "mian" },
+  });
+  expect(f.start).not.toHaveBeenCalled();
+  expect(await f.orc.listRuns()).toEqual([]);
+  // Nothing was claimed: the same key starts the run once the branch is put right.
+  f.orc.workspaceProvider = workspaces();
+  expect(await admit()).toMatchObject({ state: "resolved", result: { state: "accepted" } });
+});
+
 it("keeps exact owned receipt and private-input guard after provisioning but before publication", async () => {
   const f = await fixture("publication", true);
   const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "failed-root" }, f.authority);

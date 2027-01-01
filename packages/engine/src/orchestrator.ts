@@ -196,6 +196,7 @@ import { checkpointSeed, resumeBlocked } from "./checkpoint-attempt.js";
 import {
   gitRefAllowanceValid,
   gitRefMoved,
+  isBaseBranchMissing,
   gitRefRefusal,
   LocalWorkspaceProvider,
   type WorkspaceProvider,
@@ -1181,6 +1182,17 @@ export class Orchestrator {
       if (opts.gitRefObject !== undefined && gitRefObject !== opts.gitRefObject)
         throw gitRefMoved(opts.gitRef, "it moved after the run was admitted; admit the run again");
       return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}), gitRefObject };
+    }
+    // A root run that gets a checkout of its own starts from the base branch. Said before anything is
+    // reserved for the run (#2673): once it is, a failure can only be reported as one to reconcile.
+    if (!this.dryRun && !opts.evalTrial && !opts.workspace && !opts.parentRunId && !opts.workItemId && !opts.inline) {
+      const provider =
+        generation && this.generationWorkspaceProvider
+          ? this.generationWorkspaceProvider(generation)
+          : this.workspaceProvider;
+      await provider.baseCommit?.().catch((error: unknown) => {
+        if (isBaseBranchMissing(error)) throw error;
+      });
     }
     return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}) };
   }
