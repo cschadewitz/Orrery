@@ -1,5 +1,5 @@
 /** Lists of every run look for each run's private records: they share listings, and never an old one (#2683). */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,12 +20,15 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 it("sees what changed after another call's listing began", async () => {
+  // That listing has read the directory, and its answer is still on the way.
+  const began = readdirSync(dir);
+  let arrive = (_names: string[]) => {};
+  vi.mocked(readdir).mockReturnValueOnce(new Promise<string[]>((done) => (arrive = done)) as never);
   const first = privateJsonNames(dir, "a.");
-  // Long enough for that listing to be over before its answer is taken.
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   rmSync(join(dir, "a.1.json"));
   writeFileSync(join(dir, "a.3.json"), "{}");
   const second = privateJsonNames(dir, "a.");
+  arrive(began);
   expect((await second).sort()).toEqual(["a.2.json", "a.3.json"]);
   expect((await first).sort()).toEqual(["a.1.json", "a.2.json"]);
 });
