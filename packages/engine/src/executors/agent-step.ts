@@ -283,6 +283,12 @@ class UpdateRecorder {
     // than per chunk, and it notifies nobody - see `AgentHealthTracker.touch`.
     this.ctx.agents.health.touch(this.agentId);
     const s = e.summary;
+    if (e.media && this.ctx.keepMedia) {
+      // An event of its own, also within a message: it names what came at this point (#2536).
+      void this.flush();
+      this.append(s, e.media);
+      return;
+    }
     if (s.kind === "agent_message_chunk" || s.kind === "agent_thought_chunk") {
       if (this.bufferKind && this.bufferKind !== s.kind) void this.flush();
       this.bufferKind = s.kind;
@@ -306,15 +312,17 @@ class UpdateRecorder {
     await this.flush();
     return this.failure;
   }
-  private append(update: AgentUpdateSummary): void {
+  private append(update: AgentUpdateSummary, media?: SessionUpdateEvent["media"]): void {
     this.tail = this.tail.then(async () => {
       // Once one append has failed the step is finished either way; queueing more writes
       // against a store that is already refusing them only multiplies the log lines.
       if (this.failure !== undefined) return;
       try {
+        // Stored first: an event never names bytes that are not there.
+        const kept = media && (await this.ctx.keepMedia?.(media));
         await this.ctx.emit({
           type: "agent.update",
-          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update },
+          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update: { ...update, ...kept } },
         });
       } catch (e) {
         this.failure = e;
@@ -638,6 +646,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let timedOut = false;
       let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
@@ -693,6 +702,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        timedOut = turn.timedOut === true;
         finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
@@ -805,8 +815,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         });
         stopReason = inboxTurn.stopReason;
+        timedOut = inboxTurn.timedOut === true;
         if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       }
+
+      // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+      // result. Any other step with required deliverables is judged by them, below: all there and
+      // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+      if (timedOut && (spec.output || !deliverables.some((d) => d.required)))
+        return {
+          kind: "failed",
+          error: {
+            code: "STEP_TIMEOUT",
+            message: `step ${ctx.nodeId}: the agent's turn went over its time limit of ${timeoutMs} ms and was stopped before it finished`,
+            details: { nodeId: ctx.nodeId, stopReason, timeoutMs },
+          },
+        };
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a

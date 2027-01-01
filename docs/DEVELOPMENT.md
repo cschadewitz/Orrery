@@ -87,9 +87,13 @@ then has to install the new version, which the release note must say.
 2. Generate the protocol types with the new binary
    (`node tools/codex-protocol.mjs generate --codex <binary>`), remove the old version's
    directory, and read the diff: new request, notification and error kinds may need handling.
+   Then `node tools/codex-protocol-rust.mjs generate` writes the Rust daemon's side from it.
 3. Move the versions (`git grep` the old ones, also with escaped dots) in the workflows, docs,
    source and tests, and the digests in `packages/agents/src/codex-image.ts`,
-   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`.
+   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`. The Rust
+   daemon has the same digests and pairs in `rust/crates/orrery-guards/src` (`codex_image.rs`,
+   `native_tool_hook_session.rs`, `own_memory.rs`); `rust/tools/vectors.mjs record codex guards`
+   writes the recorded answers again, and `cargo xtask map drift` lists the TypeScript to compare.
    Changelogs, benchmark records and signed guard receipts keep the version they were made with.
 4. Set the versions in `tools/deploy/host-agents-lock.js` and run
    `node tools/deploy/host-agents-lock.js codex`, which leaves the other agents' packages alone.
@@ -105,8 +109,9 @@ then has to install the new version, which the release note must say.
 6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
    `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's
    `dist/index.js`, `ORRERY_CODEX_OTHER_RUNTIME` to a Codex of another version and
-   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. The Codex
-   workflows run the same suites on the pull request.
+   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. With the first
+   three set, `cargo test -p orrery-daemon --test codex` in `rust/` runs the Rust daemon's. The Codex
+   workflows and `rust-daemon.yml` run the same suites on the pull request.
 
 ## CI
 
@@ -525,6 +530,10 @@ host. `test/smoke/daemon.ts` adds a second host, a failed run and a parked gate 
 daemon's own RPC and config file. **Do not change `orrery demo` for this**; it is a first look
 at Orrery and has its own users.
 
+`remote-files.spec.ts` runs with it (#2537): the built app with the `remote-files` flag on, showing
+a picture and a video from a small daemon over a direct URL and over an SSH profile. The `ssh`
+program and the OS keychain are stood in for; its header says exactly what is real.
+
 Run it:
 
 ```bash
@@ -722,6 +731,14 @@ keyring and the real gcr unlock prompt, answered with xdotool. It covers the win
 reappearing on Wayland (#858) and the keyring prompt (#857). It runs as the `linux-native` job
 of App smoke on hosted `ubuntu-24.04`. See
 [packages/app/test/native-linux/README.md](../packages/app/test/native-linux/README.md).
+
+### Native Mac acceptance
+
+`pnpm run app:mac-native` uses the **installed** `/Applications/Orrery.app` on an Apple Silicon Mac:
+first-run setup, the sample, an agent's file writes, a gate, a failure, quit and reopen. `Mac app`
+(`.github/workflows/mac-app.yml`) builds and installs it on `macos-15` every night and on demand. The
+build is unsigned, so Gatekeeper and the release artifact are not covered. See
+[packages/app/test/native-mac/README.md](../packages/app/test/native-mac/README.md).
 
 ## Flaky tests are fixed, not waited out
 

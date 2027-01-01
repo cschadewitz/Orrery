@@ -21,6 +21,7 @@ export * from "./model/request.js";
 export * from "./model/agent.js";
 export * from "./model/remote-pool-edits.js";
 export * from "./model/agent-own-memory.js";
+export * from "./model/agent-media.js";
 export * from "./model/command-words.js";
 export * from "./model/run.js";
 export * from "./model/workflow.js";
@@ -55,3 +56,4 @@ export * from "./hooks/index.js";
 
 export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";
+export * from "./start-problem.js";

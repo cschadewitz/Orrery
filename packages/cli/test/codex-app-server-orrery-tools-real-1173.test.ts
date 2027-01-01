@@ -13,11 +13,14 @@
  * - a step's session (the read not admitted) declares only the plan and deliverable tools;
  * - a resumed thread keeps the tools Codex was given, and a session that does not admit the read
  *   refuses a call to it.
+ *
+ * Such a session also has Codex's experimental API, so its background terminals are listed and
+ * stopped here (#1652).
  */
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, vi } from "vitest";
 import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   CODEX_ORRERY_READ_REFUSALS,
@@ -130,7 +133,50 @@ describe.skipIf(!CODEX)("Orrery's own tools inside the real pinned Codex", () =>
     };
     return { opened: openCodexAppServerSession(options), io, records, decisions, asked, updates };
   };
+  const allowOnce = (req: AskRequest) => req.options.find((o) => o.kind === "allow_once")?.optionId;
   const notes = () => join(workspace, "notes.txt");
+
+  it("lists a command left running in a background terminal, and stops it (#1652)", async () => {
+    const s = session({ permissions: { default: "allow" }, orreryTools: "steps", answer: allowOnce });
+    const opened = await s.opened;
+    const beats = join(workspace, "beats.txt");
+    const size = () =>
+      stat(beats).then(
+        (f) => f.size,
+        () => 0,
+      );
+    try {
+      const live = opened.liveControls!;
+      expect(live.kinds).toContain("stop-task");
+      expect((await live.diagnostics()).tasks).toEqual([]);
+      const cmd = "while :; do echo beat >> beats.txt; sleep 0.1; done";
+      await opened.prompt(
+        script({
+          tool: "exec_command",
+          args: { cmd, yield_time_ms: 500, sandbox_permissions: "require_escalated", justification: "test" },
+        }),
+      );
+      const { tasks } = await live.diagnostics();
+      expect(tasks).toEqual([
+        { taskId: expect.stringMatching(/^[0-9]+$/) as string, type: "terminal", description: cmd },
+      ]);
+      const before = await size();
+      await vi.waitFor(async () => expect(await size()).toBeGreaterThan(before), 5_000);
+      await expect(live.apply({ kind: "stop-task", taskId: tasks[0]!.taskId })).resolves.toEqual({
+        record: `background terminal ${tasks[0]!.taskId} stopped`,
+      });
+      await vi.waitFor(async () => expect((await live.diagnostics()).tasks).toEqual([]), 5_000);
+      // Stopped, and not only off the list: the file no longer grows.
+      const after = await size();
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(await size()).toBe(after);
+      await expect(live.apply({ kind: "stop-task", taskId: tasks[0]!.taskId })).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+    } finally {
+      await opened.close();
+    }
+  }, 60_000);
 
   it("reads a file the policy allows through Orrery's owned fs gate, and hands Codex its contents", async () => {
     const s = session({ permissions: { default: "allow", rules: [] } });

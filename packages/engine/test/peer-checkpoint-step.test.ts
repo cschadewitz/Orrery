@@ -109,8 +109,11 @@ function orchestrate(factory: SessionFactory, delivery: StepPeerDelivery) {
   return { orchestrator, stores };
 }
 
-/** A forkable session that records each prompt, and runs `during` inside the first turn. */
-function fakeSessions(during: () => Promise<unknown>) {
+/**
+ * A forkable session that records each prompt, and runs `during` inside the first turn. Its time
+ * limit ends turn number `overLimit`.
+ */
+function fakeSessions(during: () => Promise<unknown>, overLimit = 0) {
   const prompts: { input: string; options: PromptOptions }[] = [];
   const factory: SessionFactory = async (o) => {
     const session: AgentSession & { forkPoint?: string } = {
@@ -127,7 +130,9 @@ function fakeSessions(during: () => Promise<unknown>) {
         prompts.push({ input: typeof input === "string" ? input : JSON.stringify(input), options });
         if (prompts.length === 1) await during();
         session.forkPoint = `fp-${prompts.length}`;
-        return { stopReason: "end_turn", durationMs: 1, forkPoint: session.forkPoint };
+        const ended = { durationMs: 1, forkPoint: session.forkPoint };
+        if (prompts.length === overLimit) return { ...ended, stopReason: "cancelled", timedOut: true };
+        return { ...ended, stopReason: "end_turn" };
       },
       onUpdate: () => () => {},
       cancel: async () => {},
@@ -183,6 +188,19 @@ describe("checkpoint delivery in an agent step", () => {
     const completed = events.filter((e) => e.type === "agent.turn.completed").map((e) => e.payload);
     expect(started.map((p) => (p as { forkPoint?: unknown }).forkPoint)).toEqual(["fp-0", "fp-1"]);
     expect(completed.map((p) => (p as { forkPoint?: unknown }).forkPoint)).toEqual(["fp-1", "fp-2"]);
+  });
+
+  it.each([
+    ["the step's own turn, which gets no inbox turn after it", 1],
+    ["an inbox turn", 2],
+  ])("fails the step when its time limit ends %s (#2671)", async (_which, overLimit) => {
+    const { send, delivery } = await setup();
+    const sessions = fakeSessions(() => send("during the turn"), overLimit);
+    const { orchestrator } = orchestrate(sessions.factory, delivery);
+    const state = await orchestrator.startAndRun({ workflowId: "peers" });
+    expect(sessions.prompts).toHaveLength(overLimit);
+    expect(state.run.status).toBe("failed");
+    expect(state.run.error?.code).toBe("STEP_TIMEOUT");
   });
 
   it("gives a participant revoked during its turn no inbox turn, and completes the step (#1856)", async () => {

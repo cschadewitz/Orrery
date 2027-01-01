@@ -35,6 +35,7 @@ import {
   AUTH_ERROR_CODES,
   COORDINATOR_THREAD_NOT_FOUND,
   COORDINATOR_THREAD_PAGE_MAX,
+  type CoordinatorHostView,
   type CoordinatorThreadSummaryView,
   type CoordinatorThreadView,
   type ProtocolError,
@@ -60,7 +61,13 @@ export const THREADS_SHOWN = 50;
 export type ThreadsState =
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; threads: readonly CoordinatorThreadSummaryView[]; total: number };
+  | {
+      phase: "ready";
+      threads: readonly CoordinatorThreadSummaryView[];
+      total: number;
+      /** What a new thread here would be answered by (2.189); absent from an older daemon. */
+      answers?: CoordinatorHostView | undefined;
+    };
 
 export type ThreadState =
   | { phase: "none" }
@@ -273,7 +280,12 @@ export function useCoordinator(
       setThreadsOf({
         scope: access,
         state: answer.ok
-          ? { phase: "ready", threads: answer.result.threads, total: answer.result.total }
+          ? {
+              phase: "ready",
+              threads: answer.result.threads,
+              total: answer.result.total,
+              answers: answer.result.host,
+            }
           : { phase: "error", message: say(answer.error) },
       });
     });

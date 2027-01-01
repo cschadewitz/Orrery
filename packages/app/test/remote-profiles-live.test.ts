@@ -232,7 +232,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     // First connect: issued on the server, stored in the slot, accepted by the daemon.
     const lease = await profiles.open(view.id);
     const issued = liveCredentials();
-    expect(issued).toMatchObject([{ label: `orrery-app-${view.id}` }]);
+    expect(issued).toMatchObject([{ label: expect.stringMatching(`^orrery-app-${view.id}-[0-9a-f]{16}$`) }]);
     expect(issued[0]!.principal).toMatch(/^desktop-live-desktop-[a-z2-7]{16}$/);
     const client = new DaemonClient(lease.url, lease.transport.fetch, {
       auth: lease.auth,
@@ -266,4 +266,38 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     expect(outcome, `record before removal: ${before}; live: ${JSON.stringify(liveCredentials())}`).toBe("revoked");
     expect(liveCredentials()).toEqual([]);
   }, 120_000);
+
+  it.skipIf(process.platform === "win32")(
+    "a sign-in that fails on a noisy shell leaves no credential on the server",
+    async () => {
+      const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "orrery-ssh-noisy-"));
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      const server = join(dir, "server");
+      mkdirSync(server);
+      const config = join(server, "orrery.config.yaml");
+      writeFileSync(config, "{}\n");
+      const main = resolve(fileURLToPath(import.meta.url), "../../../cli/dist/main.js");
+      const command = join(dir, "orrery");
+      // Text before the CLI's own output, as a start-up file with an `echo` prints it.
+      writeFileSync(command, `#!/bin/sh\necho "Welcome to the box"\nexec "${process.execPath}" "${main}" "$@"\n`);
+      chmodSync(command, 0o755);
+      const auth = openAuthDirectory(join(server, "auth"));
+      const profiles = new RemoteProfiles({ dir: join(dir, "app"), cipher, hostname: "live-desktop" });
+      cleanup.push(() => profiles.close());
+      const view = profiles.save({
+        name: "Noisy",
+        destination: live!.destination,
+        ...(live!.sshPort ? { sshPort: live!.sshPort } : {}),
+        identityFile: live!.identity,
+        serverCommand: command,
+        serverConfig: config,
+        owner: true,
+      });
+      for (let i = 0; i < 2; i++) await expect(profiles.open(view.id)).rejects.toMatchObject({ code: "cli-failed" });
+      const issued = auth.credentials.list().filter((c) => c.label?.startsWith(`orrery-app-${view.id}-`));
+      expect(issued).toHaveLength(2);
+      expect(issued.filter((c) => !c.revokedAt)).toEqual([]);
+    },
+    120_000,
+  );
 });

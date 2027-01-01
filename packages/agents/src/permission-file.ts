@@ -1,7 +1,7 @@
 /** Shared sidecar file mechanics. All policy writers use this lock and exact byte revision. */
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, readlinkSync, type Stats } from "node:fs";
-import { lstat, mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, rmdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { OrreryError } from "@orrery/core";
@@ -17,6 +17,30 @@ export async function revisionOf(file: string): Promise<string> {
       .digest("hex");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw e;
+  }
+}
+
+/**
+ * Write `text` to a new file beside `file`, for the caller to rename over it, and return its path. Nobody
+ * can guess the name and place a link there, and it has the permissions `file` has, from before its first
+ * byte: a file its owner made private stays private.
+ */
+export async function writeBeside(file: string, text: string): Promise<string> {
+  let mode: number | undefined;
+  try {
+    mode = (await stat(file)).mode & 0o777;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const beside = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(beside, text, { encoding: "utf8", flag: "wx", ...(mode === undefined ? {} : { mode }) });
+    // The process's umask may have taken some away. Windows keeps its permissions elsewhere.
+    if (mode !== undefined && process.platform !== "win32") await chmod(beside, mode);
+    return beside;
+  } catch (e) {
+    await rm(beside, { force: true });
     throw e;
   }
 }

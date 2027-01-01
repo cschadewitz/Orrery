@@ -24,6 +24,7 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { runNotFound } from "./auth/errors.js";
 import { presentationRevision } from "./operator-commands.js";
 import { EvalTrials, passesTrialFilter } from "./eval-trials.js";
 import { isDeepStrictEqual } from "node:util";
@@ -53,6 +54,8 @@ import {
   isCoordinatorVia,
   isHookVia,
   OrreryError,
+  phoneGateOf,
+  unlistedWorkflowKind,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -130,6 +133,7 @@ import {
   type RunsDryRunReportResult,
 } from "@orrery/protocol";
 import { artifactFiles } from "./files/artifact.js";
+import { mediaFiles } from "./files/media.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
@@ -137,6 +141,47 @@ import { standingRulePreview } from "./standing-preview.js";
 import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
+
+/**
+ * A phone gate's marker (#476, protocol 2.172) for `nodeId` of a pinned definition: only for a gate
+ * marked `phone: continue-or-stop` that verifies (`phoneGateOf`), whose recorded and listed options
+ * are exactly the ones it declares, in order. The workflow id is the run's root id.
+ */
+function phoneGateMarker(
+  definition: WorkflowGraph,
+  nodeId: string,
+  workflowId: string,
+  recorded: readonly { id: string }[],
+  listed: readonly { id: string }[],
+): OpenInputView["phoneGate"] {
+  const checked = phoneGateOf(definition, nodeId);
+  if (!checked?.ok) return undefined;
+  const node = definition.nodes[nodeId];
+  if (node?.type !== "gate") return undefined;
+  const declared = node.options.map((option) => option.id);
+  if (
+    !isDeepStrictEqual(
+      recorded.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  if (
+    !isDeepStrictEqual(
+      listed.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  const { gate } = checked;
+  return {
+    shape: gate.shape,
+    workflowId: workflowId.split(INLINE_WORKFLOW_SEPARATOR)[0]!,
+    stepName: gate.stepName,
+    continueOptionId: gate.continueOptionId,
+    stopOptionId: gate.stopOptionId,
+  };
+}
 
 /** Resolve an inline graph only within the stored root, without any live-definition fallback. */
 function storedInputDefinition(root: WorkflowDefinition, workflowId: string): WorkflowDefinition | undefined {
@@ -554,7 +599,14 @@ class Pass {
     const item = await this.workItem(summary.workItemId);
     if (item) return { name: item.title, workItem: workItemView(item) };
     const request = await this.request(summary.requestId);
-    return { name: request?.title ?? summary.workflowId };
+    // A one-off workflow's id is one Orrery made (#2446): its run is called what it was asked to do,
+    // and a graph inside it by its place there.
+    const [root, ...inner] = summary.workflowId.split(INLINE_WORKFLOW_SEPARATOR);
+    const named =
+      inner.length > 0 && unlistedWorkflowKind(root!) === "one-off"
+        ? inner.join(INLINE_WORKFLOW_SEPARATOR)
+        : (summary.oneOff?.task ?? summary.workflowId);
+    return { name: request?.title ?? named };
   }
 
   async runView(facts: RunFacts): Promise<RunSummaryView> {
@@ -661,11 +713,18 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
+    // One for both kinds, so the memory it may hold is one amount.
+    const prepared = new PreparedBodies();
     this.files = new FilesModel({
       artifact: artifactFiles({
         stores: () => this.orc.stores,
         requireReadable: (artifact) => this.requireArtifactReadable(artifact),
-        prepared: new PreparedBodies(),
+        prepared,
+      }),
+      media: mediaFiles({
+        stores: () => this.orc.stores,
+        requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
+        prepared,
       }),
     });
   }
@@ -901,6 +960,7 @@ export class ReadModel {
    */
   async inputRevisionActionId(
     input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+    found?: { phoneGate?: OpenInputView["phoneGate"] },
   ): Promise<string | undefined> {
     if (input.kind !== "decision" || input.live) return undefined;
     const unavailable = () => new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
@@ -959,6 +1019,14 @@ export class ReadModel {
       )
         throw unavailable();
     }
+    // A phone gate (#476, protocol 2.172), from the same pinned lookup: never a second one.
+    const phoneGate = phoneGateMarker(
+      definition,
+      before.step.nodeId,
+      workflowId,
+      before.request.options,
+      input.options,
+    );
     const after = await current();
     if (
       !isDeepStrictEqual(after.created, before.created) ||
@@ -966,7 +1034,30 @@ export class ReadModel {
       !isDeepStrictEqual(after.request.options, before.request.options)
     )
       throw unavailable();
+    if (found && phoneGate) found.phoneGate = phoneGate;
     return actionId;
+  }
+
+  /**
+   * Whether this pending input is a phone gate (#476, protocol 2.172): a durable workflow gate whose
+   * node, in the definition the run pinned, is marked `phone: continue-or-stop` and verifies
+   * (`phoneGateOf`), offered with exactly the two options that definition declares. Read by
+   * {@link inputRevisionActionId}'s one pinned lookup, with the run's provenance revision checked:
+   * a run that pinned no definition (it predates versioning) has no phone gate. Like that
+   * projection, the caller authorizes and filters the input first. Every doubt is `undefined`,
+   * which keeps the gate on the desktop.
+   */
+  async inputPhoneGate(
+    input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+  ): Promise<OpenInputView["phoneGate"]> {
+    if (input.kind !== "decision" || input.live) return undefined;
+    const found: { phoneGate?: OpenInputView["phoneGate"] } = {};
+    try {
+      await this.inputRevisionActionId(input, found);
+    } catch {
+      return undefined;
+    }
+    return found.phoneGate;
   }
 
   /** Who owns which work item, and whether the run that took it is still alive. */
@@ -1226,6 +1317,21 @@ export class ReadModel {
       if (facts?.summary.workflowId === def.id && !facts.summary.dryRun) versions.add(facts.summary.workflowVersion);
     }
     return [...versions].sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * The graph a one-off run recorded when it started (#2446), for saving it as a workflow. Only from
+   * the workflow-version store: no file ever held it. A run of a published workflow is refused, since
+   * that workflow can be copied itself, and so is a run below the one-off, whose graph is part of it.
+   */
+  async oneOffRunDefinition(runId: string): Promise<WorkflowDefinition> {
+    const [first] = await this.orc.eventsRange(runId, { limit: 1 });
+    if (first?.type !== "run.created") throw runNotFound(runId);
+    const { oneOff, workflowId, workflowVersion } = first.payload;
+    if (!oneOff) throw new OrreryError("CONFIG_INVALID", "Only a one-off run's graph can be saved as a workflow.");
+    const recorded = await this.orc.stores.workflows.get(workflowId, workflowVersion);
+    if (!recorded) throw new OrreryError("CONFIG_INVALID", "This store no longer has the graph that run started on.");
+    return recorded;
   }
 
   /**

@@ -277,6 +277,14 @@ export const GateNodeSchema = NodeBaseSchema.extend({
   autoApproveWhen: ConditionSchema.optional(),
   /** An option's `id`. Defaults to the first option's when `autoApproveWhen` fires. */
   autoOption: z.string().optional(),
+  /**
+   * `continue-or-stop` marks a gate a paired phone may answer (#476, protocol 2.172): two options,
+   * one routed past the gate and one to an `end` with outcome `cancelled` or `failure`, which
+   * `validateWorkflow` checks from the graph (`workflow/phone-gate.ts`). Absent: the gate is
+   * answered on the desktop only. A release that does not know the field drops it, so the gate
+   * stays on the desktop there.
+   */
+  phone: z.string().optional(),
 });
 export type GateNode = z.infer<typeof GateNodeSchema>;
 

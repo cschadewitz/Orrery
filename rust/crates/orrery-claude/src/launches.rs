@@ -1,0 +1,677 @@
+//! Which processes on this machine belong to one local Claude Code launch, and what a daemon that crashed
+//! left running (#1954, #1953). Linux only: everything here is read from `/proc`, and on any other system
+//! nothing is marked, recorded or swept.
+//!
+//! **The marker.** Claude Code runs every Bash command in a session and process group of its own, so killing
+//! Claude Code's group ends Claude Code and leaves its commands. Each launch therefore carries a random token
+//! in its environment ([`CLAUDE_SDK_LAUNCH_VARIABLE`], as on an SSH host, `remote`), which what it starts
+//! inherits: a stop that takes everything signals each process whose environment holds that token, read again
+//! right before the signal. A process that was given another environment is not found.
+//!
+//! **Not permitted to read.** Linux refuses the environment of another user's process, and of one of Orrery's
+//! own user that is protected (some sandbox helpers are). Such a process counts as outside the launch only on
+//! other evidence ([`outside`]); without it, it may be one of the launch's, and the launch is not confirmed
+//! gone.
+//!
+//! **Unknown is not gone.** A read that fails for any other reason (no file descriptor left, an I/O error)
+//! says nothing about the process. It is reported as unknown: nothing is signalled, nothing is confirmed as
+//! stopped, and the record is kept for the next start.
+//!
+//! **Pids.** Orrery reads a process's identity and then signals its pid, as two operations. Reading right
+//! before the signal leaves very little time for the process to exit and its pid to be given to another one,
+//! but does not rule that out.
+//!
+//! **The record.** Nothing ends Claude Code when Orrery's own process dies without closing it. One file per
+//! running launch, `<token>.json`, names Claude Code's process and Orrery's, each by pid and start time, with
+//! the boot and pid namespace they were read in. It is removed once the process has exited.
+//! [`stop_left_claude_code`] reads them when a daemon starts: where Orrery's process is gone and Claude Code's
+//! is still that very process, carrying that token, Claude Code is stopped as a normal close stops it (#1951):
+//! what it started is not signalled.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::Duration;
+
+use futures_util::future::join_all;
+use orrery_base::child_process::Signal;
+use orrery_base::{Json, Logger, json, node_path};
+use orrery_js::json;
+use orrery_sys::fs::{WriteOptions, sync};
+use orrery_sys::{NodeError, SysResult, process};
+use tokio::time::{Instant, sleep};
+
+use crate::remote::CLAUDE_SDK_LAUNCH_VARIABLE;
+
+/// How long a leftover Claude Code gets to exit after SIGTERM, and again after SIGKILL.
+const LEFT_STOP: Duration = Duration::from_secs(2);
+const LEFT_POLL: Duration = Duration::from_millis(25);
+/// How often the process list is read again, at most.
+const PASSES: usize = 10;
+
+/// Whether processes can be told apart by what `/proc` says of them.
+const READABLE: bool = cfg!(target_os = "linux");
+
+/// One process: its pid and its start time in clock ticks since boot, so a reused pid is another process.
+#[derive(Clone, Debug, PartialEq)]
+struct ProcessId {
+    pid: i64,
+    start: String,
+}
+
+/// `/^\d+$/`
+fn is_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A fresh launch token, or `None` where nothing could read it back.
+pub fn claude_launch_token() -> Option<String> {
+    READABLE.then(crate::remote::claude_sdk_remote_token)
+}
+
+/// What reading a `/proc/<pid>` file says once that process is gone.
+fn is_gone(error: &NodeError) -> bool {
+    error.is("ENOENT") || error.is("ESRCH")
+}
+
+/// `process.kill`: a number that is no pid is an error of the call and names nobody.
+fn signal(pid: i64, signal: i32) -> SysResult<()> {
+    let Ok(pid) = i32::try_from(pid) else {
+        return Err(NodeError::of("ERR_INVALID_ARG_TYPE", "kill"));
+    };
+    process::kill(pid, signal)
+}
+
+struct Stat {
+    parent: i64,
+    /// In clock ticks since boot.
+    start: String,
+    kernel_thread: bool,
+}
+/// `PF_KTHREAD` in the kernel's `include/linux/sched.h`.
+const KERNEL_THREAD: u64 = 0x0020_0000;
+
+/// What `/proc/<pid>/stat` says of a process.
+enum StatFound {
+    Stat(Stat),
+    /// There is no such process.
+    Gone,
+    Unknown,
+}
+
+fn stat_of(pid: i64) -> StatFound {
+    let stat = match sync::read_file(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat,
+        Err(error) if !is_gone(&error) => return StatFound::Unknown,
+        // `/proc` can hide other users' processes, so the kernel is asked as well.
+        Err(_) => {
+            return match signal(pid, 0) {
+                Err(error) if error.is("ESRCH") => StatFound::Gone,
+                _ => StatFound::Unknown,
+            };
+        }
+    };
+    parsed_stat(&stat)
+}
+
+fn parsed_stat(stat: &[u8]) -> StatFound {
+    // The command name can hold anything, a closing bracket included: fields count from the last one.
+    let name_end = stat.iter().rposition(|byte| *byte == b')').map_or(1, |at| at + 2);
+    let rest = String::from_utf8_lossy(stat.get(name_end..).unwrap_or_default());
+    let fields: Vec<&str> = rest.split(' ').collect();
+    // A zombie has exited; only its parent has not read that yet.
+    if matches!(fields.first(), Some(&"Z" | &"X")) {
+        return StatFound::Gone;
+    }
+    let number = |at: usize| fields.get(at).copied().filter(|field| is_digits(field));
+    let (Some(parent), Some(flags), Some(start)) = (number(1), number(6), number(19)) else {
+        return StatFound::Unknown;
+    };
+    let (Ok(parent), Ok(flags)) = (parent.parse(), flags.parse::<u64>()) else {
+        return StatFound::Unknown;
+    };
+    StatFound::Stat(Stat {
+        parent,
+        start: start.to_owned(),
+        kernel_thread: flags & KERNEL_THREAD != 0,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looked {
+    Runs,
+    Gone,
+    Unknown,
+}
+
+/// Whether that very process still runs. Its pid with another start time is another process.
+fn look(p: &ProcessId) -> Looked {
+    match stat_of(p.pid) {
+        StatFound::Gone => Looked::Gone,
+        StatFound::Unknown => Looked::Unknown,
+        StatFound::Stat(now) if now.start == p.start => Looked::Runs,
+        StatFound::Stat(_) => Looked::Gone,
+    }
+}
+
+/// The launch token in a process's environment.
+enum TokenFound {
+    Token(Vec<u8>),
+    None,
+    /// It exited, or has no environment left, as one that is exiting.
+    Gone,
+    /// Orrery may not read it.
+    Denied,
+    Unknown,
+}
+
+fn token_of(pid: i64) -> TokenFound {
+    match sync::read_file(format!("/proc/{pid}/environ")) {
+        Ok(environment) if environment.is_empty() => TokenFound::Gone,
+        Ok(environment) => {
+            let prefix = format!("{CLAUDE_SDK_LAUNCH_VARIABLE}=");
+            let mut entries = environment.split(|byte| *byte == 0);
+            let token = entries.find_map(|entry| entry.strip_prefix(prefix.as_bytes()));
+            token.map_or(TokenFound::None, |token| TokenFound::Token(token.to_owned()))
+        }
+        Err(error) if is_gone(&error) => TokenFound::Gone,
+        Err(error) if error.is("EACCES") || error.is("EPERM") => TokenFound::Denied,
+        Err(_) => TokenFound::Unknown,
+    }
+}
+
+fn carries(pid: i64, token: &str) -> bool {
+    matches!(token_of(pid), TokenFound::Token(found) if found == token.as_bytes())
+}
+
+/// One launch: its token, and when its Claude Code started, where that could be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeLaunch {
+    pub token: String,
+    pub start: Option<String>,
+}
+
+/// When a process just started began, for [`ClaudeLaunch`].
+pub fn claude_launch_start(pid: u32) -> Option<String> {
+    if !READABLE {
+        return None;
+    }
+    match stat_of(i64::from(pid)) {
+        StatFound::Stat(stat) => Some(stat.start),
+        StatFound::Gone | StatFound::Unknown => None,
+    }
+}
+
+/// Orrery's process, its ancestors and init. When a parent exits, Linux gives its children to one of their
+/// own ancestors, or to init. So the parent of a process of the launch is another process of the launch or one
+/// of these. `None` when a read failed.
+fn adopters() -> Option<HashSet<i64>> {
+    let mut found = HashSet::from([1]);
+    let mut pid = i64::from(process::pid());
+    while pid > 1 && found.insert(pid) {
+        let StatFound::Stat(stat) = stat_of(pid) else {
+            return None;
+        };
+        pid = stat.parent;
+    }
+    Some(found)
+}
+
+/// Whether the first of two start times is earlier. The kernel writes them as 64-bit numbers.
+fn earlier(start: &str, than: &str) -> bool {
+    matches!((start.parse::<u64>(), than.parse::<u64>()), (Ok(start), Ok(than)) if start < than)
+}
+
+/// Whether there is evidence, without its environment, that a process is none of this launch's: it has
+/// exited; it is a kernel thread; it started before the launch's Claude Code; or its parent is not one a
+/// process of the launch can have, and is itself outside, or belongs to another launch.
+fn outside(pid: i64, launch: &ClaudeLaunch, adopting: Option<&HashSet<i64>>, depth: usize) -> bool {
+    let stat = match stat_of(pid) {
+        StatFound::Gone => return true,
+        StatFound::Unknown => return false,
+        StatFound::Stat(stat) => stat,
+    };
+    if stat.kernel_thread || launch.start.as_ref().is_some_and(|start| earlier(&stat.start, start)) {
+        return true;
+    }
+    // 0 is a parent in another pid namespace, which says nothing here.
+    if adopting.is_none_or(|adopting| adopting.contains(&stat.parent)) || stat.parent == 0 || depth >= 64 {
+        return false;
+    }
+    match token_of(stat.parent) {
+        TokenFound::Token(token) if token == launch.token.as_bytes() => return false,
+        TokenFound::Token(_) => {}
+        _ if !outside(stat.parent, launch, adopting, depth + 1) => return false,
+        _ => {}
+    }
+    // Still its parent, so what was read above was that process, and not another one given its pid.
+    match stat_of(pid) {
+        StatFound::Gone => true,
+        StatFound::Unknown => false,
+        StatFound::Stat(again) => again.start == stat.start && again.parent == stat.parent,
+    }
+}
+
+/// The processes of a launch that a reading of the process list found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClaudeLaunchProcesses {
+    pub pids: Vec<i64>,
+    /// False when there may be others.
+    pub complete: bool,
+}
+
+/// One reading of the process list, and the listed processes that had exited when read.
+fn scan(listed: SysResult<Vec<String>>, launch: &ClaudeLaunch) -> (ClaudeLaunchProcesses, HashSet<i64>) {
+    let mut found = ClaudeLaunchProcesses::default();
+    let mut gone = HashSet::new();
+    let Ok(names) = listed else {
+        return (found, gone);
+    };
+    // Init is always there: one that is not listed means that `/proc` hides other users' processes.
+    found.complete = names.iter().any(|name| name == "1");
+    let mut adopting = None;
+    let own = i64::from(process::pid());
+    for name in names.iter().filter(|name| is_digits(name)) {
+        let Ok(pid) = name.parse::<i64>() else { continue };
+        if pid == own {
+            continue;
+        }
+        match token_of(pid) {
+            TokenFound::Token(token) if token == launch.token.as_bytes() => found.pids.push(pid),
+            TokenFound::Token(_) | TokenFound::None => {}
+            TokenFound::Gone => {
+                gone.insert(pid);
+            }
+            TokenFound::Unknown => found.complete = false,
+            TokenFound::Denied if found.complete => {
+                if matches!(stat_of(pid), StatFound::Gone) {
+                    gone.insert(pid);
+                } else {
+                    let adopting: &Option<HashSet<i64>> = adopting.get_or_insert_with(adopters);
+                    found.complete = outside(pid, launch, adopting.as_ref(), 0);
+                }
+            }
+            TokenFound::Denied => {}
+        }
+    }
+    (found, gone)
+}
+
+/// The processes running now that carry this launch's token; Orrery's own is never one of them. `complete` is
+/// false when there may be others: a read failed, or was refused for a process that nothing shows to be
+/// outside the launch. A process that exits while the list is read can leave a child that is not in that
+/// list, so finding none counts once a reading meets no newly exited one.
+pub fn claude_launch_processes(launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
+    listed_launch_processes(|| sync::readdir("/proc"), launch)
+}
+
+fn listed_launch_processes(list: impl Fn() -> SysResult<Vec<String>>, launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
+    let mut seen = HashSet::new();
+    for _ in 0..PASSES {
+        let (found, gone) = scan(list(), launch);
+        if !found.pids.is_empty() || !found.complete || gone.is_subset(&seen) {
+            return found;
+        }
+        seen.extend(gone);
+    }
+    ClaudeLaunchProcesses::default()
+}
+
+/// SIGKILL every process of this launch. A process can start another while the list is read, so it is read
+/// again until a pass finds none, for a bounded number of passes; one with a failed read is tried once more.
+pub fn kill_claude_launch(launch: &ClaudeLaunch) {
+    for pass in 0..PASSES {
+        let found = claude_launch_processes(launch);
+        if found.pids.is_empty() && (found.complete || pass > 0) {
+            return;
+        }
+        for pid in found.pids {
+            if carries(pid, &launch.token) {
+                // An error: gone in the meantime, or not Orrery's to signal.
+                let _ = send(pid, Signal::KILL);
+            }
+        }
+    }
+}
+
+fn send(pid: i64, sent: Signal) -> SysResult<()> {
+    match sent.number() {
+        Some(number) => signal(pid, number),
+        None => Err(NodeError::of("ERR_UNKNOWN_SIGNAL", "kill")),
+    }
+}
+
+/// Where a pid means something: this boot, and this pid namespace.
+#[derive(PartialEq)]
+struct Place {
+    boot: String,
+    pid_namespace: String,
+}
+
+fn here() -> Option<Place> {
+    let boot = sync::read_text("/proc/sys/kernel/random/boot_id").ok()?;
+    Some(Place {
+        boot: orrery_js::string::trim(&boot).to_owned(),
+        pid_namespace: sync::readlink("/proc/self/ns/pid").ok()?,
+    })
+}
+
+/// A launch that was just started.
+pub struct StartedClaudeLaunch<'a> {
+    pub token: &'a str,
+    pub pid: u32,
+    pub agent_id: &'a str,
+}
+
+/// The record of a running launch.
+#[must_use = "the record stays until it is told to go"]
+#[derive(Default)]
+pub struct RecordedClaudeLaunch {
+    file: Option<String>,
+}
+
+impl RecordedClaudeLaunch {
+    /// Remove the record.
+    pub fn forget(&self) {
+        let Some(file) = &self.file else { return };
+        remove(file);
+        remove(&format!("{file}.new"));
+    }
+}
+
+/// `rmSync(path, { force: true })`. A record that stays, of a process that is gone, is dropped by the next sweep.
+fn remove(path: &str) {
+    let _ = sync::unlink(path);
+}
+
+/// Record a launch in `dir`, before anything else runs once it is started. The answer removes the record. A
+/// record that cannot be written costs only the cleanup after a crash, never the launch: it is logged.
+pub fn record_claude_launch(dir: &str, launch: &StartedClaudeLaunch<'_>, logger: &dyn Logger) -> RecordedClaudeLaunch {
+    let unrecorded = |error: &str| {
+        logger.warn(
+            "Orrery could not record this Claude Code; if Orrery crashes, it is not stopped at the next start",
+            json!({ "agentId": launch.agent_id, "error": error }),
+        );
+    };
+    let place = here();
+    let claude = stat_of(i64::from(launch.pid));
+    let owner = stat_of(i64::from(process::pid()));
+    let (Some(place), StatFound::Stat(claude), StatFound::Stat(owner)) = (place, &claude, owner) else {
+        // Exited already: there is nothing to leave behind.
+        if !matches!(claude, StatFound::Gone) {
+            unrecorded("a read of /proc failed");
+        }
+        return RecordedClaudeLaunch::default();
+    };
+    let record = json!({
+        "version": 1,
+        "agentId": launch.agent_id,
+        "boot": place.boot,
+        "pidNamespace": place.pid_namespace,
+        "claude": { "pid": launch.pid, "start": claude.start },
+        "owner": { "pid": process::pid(), "start": owner.start },
+    });
+    let file = node_path::join(&[dir, &format!("{}.json", launch.token)]);
+    let written = || -> SysResult<()> {
+        let partial = format!("{file}.new");
+        sync::mkdir_all_mode(dir, 0o700)?;
+        let private = WriteOptions {
+            mode: 0o600,
+            ..WriteOptions::default()
+        };
+        sync::write_file_with(&partial, json::stringify(&record), private)?;
+        sync::rename(&partial, &file)
+    };
+    if let Err(error) = written() {
+        unrecorded(error.code);
+    }
+    RecordedClaudeLaunch { file: Some(file) }
+}
+
+struct LaunchRecord {
+    agent_id: String,
+    place: Place,
+    /// Claude Code's own process, never one it started.
+    claude: ProcessId,
+    /// The Orrery process that started it.
+    owner: ProcessId,
+}
+
+/// `Number.MAX_SAFE_INTEGER`
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+fn process_id(value: Option<&Json>) -> Option<ProcessId> {
+    let value = value?;
+    let pid = value.get("pid")?.as_f64()?;
+    let start = value.get("start")?.as_str()?;
+    // Never 0, 1 or a negative number, which would name a group or everything.
+    let valid = pid.fract() == 0.0 && pid > 1.0 && pid <= MAX_SAFE_INTEGER && is_digits(start);
+    valid.then(|| ProcessId {
+        pid: pid as i64,
+        start: start.to_owned(),
+    })
+}
+
+fn launch_record(text: &str) -> Option<LaunchRecord> {
+    let record = json::parse(text).ok()?;
+    let text = |name: &str| record.get(name).and_then(Json::as_str).map(str::to_owned);
+    if record.get("version")?.as_f64() != Some(1.0) {
+        return None;
+    }
+    Some(LaunchRecord {
+        agent_id: text("agentId")?,
+        place: Place {
+            boot: text("boot")?,
+            pid_namespace: text("pidNamespace")?,
+        },
+        claude: process_id(record.get("claude"))?,
+        owner: process_id(record.get("owner"))?,
+    })
+}
+
+/// The token a record's file is named for.
+fn recorded_token(name: &str) -> Option<&str> {
+    let token = name.strip_suffix(".json")?;
+    let hex = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    (token.len() == 32 && token.bytes().all(hex)).then_some(token)
+}
+
+/// Whether that very process is seen to be gone in time; not being able to tell is not that.
+async fn gone_in_time(p: &ProcessId) -> bool {
+    let end = Instant::now() + LEFT_STOP;
+    while look(p) != Looked::Gone {
+        if Instant::now() >= end {
+            return false;
+        }
+        sleep(LEFT_POLL).await;
+    }
+    true
+}
+
+/// What a sweep did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftClaudeCode {
+    pub stopped: usize,
+    pub left: usize,
+}
+
+struct Sweep {
+    dir: String,
+    logger: Rc<dyn Logger>,
+    stopped: Cell<usize>,
+    left: Cell<usize>,
+}
+
+impl Sweep {
+    fn untold(&self, about: Json) {
+        self.left.set(self.left.get() + 1);
+        self.logger.warn(
+            "Orrery could not tell whether an Orrery process left a Claude Code running; it stopped nothing",
+            about,
+        );
+    }
+
+    async fn look_at(&self, name: &str, token: &str, place: &Place) {
+        let path = node_path::join(&[&self.dir, name]);
+        let text = match sync::read_text(&path) {
+            Ok(text) => text,
+            Err(error) if error.is("ENOENT") => return remove(&path),
+            Err(_) => return self.untold(json!({ "records": 1 })),
+        };
+        // Another boot's processes are all gone; a file that is no record names none.
+        let record = match launch_record(&text) {
+            Some(record) if record.place.boot == place.boot => record,
+            _ => return remove(&path),
+        };
+        // Pids mean something else in another container that shares this store.
+        if record.place.pid_namespace != place.pid_namespace {
+            return;
+        }
+        let claude = &record.claude;
+        let about = || json!({ "agentId": record.agent_id, "pid": claude.pid });
+        match look(&record.owner) {
+            Looked::Runs => return,
+            Looked::Unknown => return self.untold(about()),
+            Looked::Gone => {}
+        }
+        // Read right before the signal; see "Pids" above for what that leaves.
+        let stop =
+            |sent: Signal| look(claude) == Looked::Runs && carries(claude.pid, token) && send(claude.pid, sent).is_ok();
+        if !stop(Signal::TERM) {
+            return match look(claude) {
+                Looked::Gone => remove(&path),
+                Looked::Runs | Looked::Unknown => self.untold(about()),
+            };
+        }
+        if !gone_in_time(claude).await {
+            stop(Signal::KILL);
+        }
+        if gone_in_time(claude).await {
+            remove(&path);
+            self.stopped.set(self.stopped.get() + 1);
+            self.logger.warn(
+                "stopped a Claude Code that an Orrery process left running when it ended without closing it",
+                about(),
+            );
+        } else {
+            self.left.set(self.left.get() + 1);
+            self.logger.warn(
+                "Orrery could not stop a Claude Code left running by an Orrery process that ended",
+                about(),
+            );
+        }
+    }
+}
+
+/// Stop each Claude Code recorded in `dir` whose Orrery process is gone, and log what was stopped. A launch of
+/// an Orrery process still running, or one recorded in another container, is left alone. So is one that Orrery
+/// cannot tell about: it gets no signal, its record is kept, and that is logged.
+pub async fn stop_left_claude_code(dir: &str, logger: Rc<dyn Logger>) -> LeftClaudeCode {
+    if !READABLE {
+        return LeftClaudeCode::default();
+    }
+    let names = match sync::readdir(dir) {
+        Ok(names) => names,
+        Err(error) => {
+            // ENOENT: nothing was ever recorded.
+            if !error.is("ENOENT") {
+                logger.warn(
+                    "Orrery could not look for a Claude Code left running by an Orrery process that ended",
+                    json!({ "error": error.code }),
+                );
+            }
+            return LeftClaudeCode::default();
+        }
+    };
+    let records: Vec<(&str, &str)> = names
+        .iter()
+        .filter_map(|name| Some((name.as_str(), recorded_token(name)?)))
+        .collect();
+    if records.is_empty() {
+        return LeftClaudeCode::default();
+    }
+    let sweep = Sweep {
+        dir: dir.to_owned(),
+        logger,
+        stopped: Cell::new(0),
+        left: Cell::new(0),
+    };
+    match here() {
+        Some(place) => {
+            join_all(records.iter().map(|(name, token)| sweep.look_at(name, token, &place))).await;
+        }
+        None => sweep.untold(json!({ "records": records.len() })),
+    }
+    LeftClaudeCode {
+        stopped: sweep.stopped.get(),
+        left: sweep.left.get(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn does_not_take_a_proc_that_hides_other_users_processes_for_a_complete_list() {
+        let launch = ClaudeLaunch {
+            token: "b".repeat(32),
+            start: None,
+        };
+        let hiding = || sync::readdir("/proc").map(|names| names.into_iter().filter(|name| name != "1").collect());
+        assert_eq!(
+            listed_launch_processes(hiding, &launch),
+            ClaudeLaunchProcesses::default()
+        );
+    }
+
+    #[test]
+    fn a_process_is_read_after_the_last_bracket_of_its_name() {
+        let stat = |name: &str, state: &str| {
+            let flags = "0 0 0 0";
+            format!("7 ({name}) {state} 5 {flags} 4194560 {} 8123 0\n", ["0"; 12].join(" "))
+        };
+        for name in ["node", "a) Z 1 (b", ")"] {
+            let StatFound::Stat(found) = parsed_stat(stat(name, "S").as_bytes()) else {
+                panic!("{name} was not read")
+            };
+            assert_eq!(
+                (found.parent, &*found.start, found.kernel_thread),
+                (5, "8123", false),
+                "{name}"
+            );
+        }
+        assert!(matches!(parsed_stat(stat("node", "Z").as_bytes()), StatFound::Gone));
+        for cut in ["", "7 (node", "7 (node) S 5 0"] {
+            assert!(matches!(parsed_stat(cut.as_bytes()), StatFound::Unknown), "{cut}");
+        }
+    }
+
+    #[test]
+    fn only_a_whole_record_is_one() {
+        let text = r#"{"version":1,"agentId":"a","boot":"b","pidNamespace":"n","claude":{"pid":7,"start":"9"},"owner":{"pid":8,"start":"10"}}"#;
+        assert!(launch_record(text).is_some());
+        for (from, to) in [
+            (r#""version":1"#, r#""version":2"#),
+            (r#""version":1"#, r#""version":"1""#),
+            (r#""boot":"b","#, ""),
+            (r#""agentId":"a""#, r#""agentId":7"#),
+            (r#""pid":7"#, r#""pid":1"#),
+            (r#""pid":7"#, r#""pid":0"#),
+            (r#""pid":7"#, r#""pid":-7"#),
+            (r#""pid":7"#, r#""pid":7.5"#),
+            (r#""pid":7"#, r#""pid":"7""#),
+            (r#""pid":7"#, r#""pid":9007199254740992"#),
+            (r#""start":"10""#, r#""start":"""#),
+            (r#""start":"10""#, r#""start":"1 0""#),
+            (r#""start":"10""#, r#""start":10"#),
+        ] {
+            assert!(text.contains(from));
+            assert!(launch_record(&text.replace(from, to)).is_none(), "{to}");
+        }
+        for none in ["", "{", "null", "[]", "1"] {
+            assert!(launch_record(none).is_none(), "{none}");
+        }
+    }
+}

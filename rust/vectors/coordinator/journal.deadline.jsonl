@@ -1,0 +1,4 @@
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse","input":["2026-12-11T00:00:00.000Z","2026-12-11T01:00:00.000+01:00"],"output":true}
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse (2)","input":["2026-12-11T00:00:00.000Z","2026-12-11T00:59:59.999+01:00"],"output":false}
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse (3)","input":["tomorrow","2026-12-11T00:00:00.000Z"],"output":true}
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse (4)","input":["2026-12-11T00:00:00.000Z","2026-12-11 00:00"],"output":true}

@@ -492,10 +492,13 @@ export async function startDemoDaemon(flags: SmokeFlags = {}): Promise<Daemon> {
       };
     },
     stop: async () => {
-      const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "exit") : undefined;
+      // Not before its output ends: a daemon in a process of its own has the same output, and on Windows ends just
+      // after the `orrery serve` that was killed.
+      const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "close") : undefined;
       serve.kill("SIGTERM");
       await exited;
-      await rm(dir, { recursive: true, force: true });
+      // Windows may take a moment longer to let go of it.
+      await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
       await rm(hookDir, { recursive: true, force: true });
     },
   };
@@ -585,10 +588,10 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
   serve.stderr?.on("data", (d: Buffer) => output.push(d.toString()));
 
   const stop = async () => {
-    const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "exit") : undefined;
+    const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "close") : undefined;
     serve.kill("SIGTERM");
     await exited;
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   };
 
   try {

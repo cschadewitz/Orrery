@@ -6,7 +6,12 @@ import { StructuredEditorSession, type EditorSnapshot } from "./structured-form/
 import { atPath, projectEdits } from "./structured-form/collection-model.js";
 import type { EditIntent } from "./structured-form/contracts.js";
 import { reconcileConfigurationEdits } from "./reconciliation.js";
-import { bindSavedConfigurationForReopening, type ReopenBinding } from "../first-run/reopen-binding.js";
+import { reopenProblems, type ReopenProblem } from "../../../src/reopen-shape.js";
+import {
+  bindSavedConfigurationForReopening,
+  isWorkspaceConfig,
+  type ReopenBinding,
+} from "../first-run/reopen-binding.js";
 import { hookChanges, type HookChanges } from "../hooks/hooks-model.js";
 import {
   ConfigurationAdapter,
@@ -145,6 +150,12 @@ export class ConfigurationStudio {
    * same draft sequence, a replaced editor or a changed target needs a fresh choice.
    */
   private warningsAccepted: { review: ConfigReview; revision: string; target: EditorTarget } | undefined;
+  /** The project the app's own workspace was set up for, when this is that workspace's configuration (#2596). */
+  private reopenTarget: { project: string } | undefined;
+  /** Set while that is being read; a save waits for it, so it never starts with the warning still unknown. */
+  private reopenTargetRead: Promise<void> | undefined;
+  /** The person's choice to save, for this exact review, a change the app cannot reopen with. */
+  private unreopenableAccepted: ConfigReview | undefined;
   mode: "form" | "raw" = "form";
   constructor(
     private data: ConfigGetResult,
@@ -237,6 +248,8 @@ export class ConfigurationStudio {
       return `This daemon does not offer ${method}.`;
     if (this.mode === "form" && !this.shape)
       return "Structured metadata is missing or unsupported. The authorized raw editor is available.";
+    if (action === "save" && this.reopenTargetRead)
+      return "Checking whether the app can still reopen this workspace with the change.";
     if (action === "apply") {
       if (!this.data.generation) return "Saved generation status is unavailable.";
       if (this.dirty) return "Save the reviewed draft before applying it.";
@@ -505,6 +518,47 @@ export class ConfigurationStudio {
   experimentalWarnings(): FeatureFlag[] {
     return this.review ? this.adapter.experimentalWarnings() : [];
   }
+  /**
+   * What in the reviewed change would stop the app from reopening its own workspace (#2596). A configuration
+   * that already could not be reopened is not held back again: the choice was made, or the file came that way.
+   */
+  reopenProblems(): readonly ReopenProblem[] {
+    if (!this.review || !this.reopenTarget) return [];
+    if (reopenProblems(this.data.config.parsed, this.reopenTarget).length > 0) return [];
+    return reopenProblems(this.adapter.candidateParsed, this.reopenTarget);
+  }
+  reopenProblemsAccepted(): boolean {
+    return this.review !== undefined && this.unreopenableAccepted === this.review;
+  }
+  acceptReopenProblems(accept: boolean): void {
+    this.unreopenableAccepted = accept ? this.review : undefined;
+    this.emit();
+  }
+  /** Read with each review: the workspace may have been set up or bound since the last one. */
+  private readReopenTarget(): void {
+    const setup = this.bridge.firstRun;
+    if (!setup?.reviewConfiguration) return;
+    const read = setup
+      .status()
+      .then(
+        (status) => {
+          // Unbound or unread, the saved configuration already needs Project setup, which says why.
+          return status.ok &&
+            status.result.state === "prepared" &&
+            isWorkspaceConfig(this.data.config.path, status.result.workspace)
+            ? { project: status.result.project }
+            : undefined;
+        },
+        () => undefined,
+      )
+      .then((target) => {
+        if (this.disposed || this.reopenTargetRead !== read) return;
+        this.reopenTargetRead = undefined;
+        this.reopenTarget = target;
+        this.emit();
+      });
+    this.reopenTargetRead = read;
+  }
   /** Whether the person accepted the warnings for the review being saved now, on this target. */
   experimentalWarningsAccepted(): boolean {
     const review = this.review;
@@ -529,11 +583,13 @@ export class ConfigurationStudio {
   async validate(): Promise<void> {
     if (this.busy || !this.dirty || this.reason("validate")) return;
     this.combined = undefined;
+    this.readReopenTarget();
     if (this.mode === "form") {
       const pending = this.session.validate();
       this.emit();
       await pending;
       this.emit();
+      await this.reopenTargetRead;
       return;
     }
     const sequence = this.rawSequence;
@@ -573,11 +629,13 @@ export class ConfigurationStudio {
         this.rawState = { ...this.rawState, phase: "editing" };
       this.emit();
     }
+    await this.reopenTargetRead;
   }
   async save(policyConfirmed = false): Promise<void> {
     const review = this.review;
     if (!review || this.busy || this.reason("save") || (this.adapter.policyChange() && !policyConfirmed)) return;
     if (this.experimentalWarnings().length > 0 && !this.experimentalWarningsAccepted()) return;
+    if (this.reopenProblems().length > 0 && !this.reopenProblemsAccepted()) return;
     if (this.mode === "form") {
       if (policyConfirmed) this.session.confirmPolicy(this.state.sequence);
       const pending = this.session.save();

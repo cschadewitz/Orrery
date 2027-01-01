@@ -703,12 +703,12 @@ or refused as not comparable.
 ## The gate
 
 What the benchmark has to show before project memory is on by default is written down in
-[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, before any Orrery
-arm has produced a number. `gate.js` computes the verdict from the scheduled runs' reports
+[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, first before any
+Orrery arm had produced a number. `gate.js` computes the verdict from the scheduled runs' reports
 (`evaluateGate(loadGate(), reports)`, oldest report first):
 
 ```js
-{ pass: false, gate: { revision: 1, digest: "sha256:..." }, runs: 3,
+{ pass: false, gate: { revision: 2, digest: "sha256:..." }, runs: 3,
   arms: { "orrery-memory": { pass: false, streak: 0, needed: 3, latest: { pass: false, reasons: ["codex: ..."], configurations: { ... } } },
           both: { ... } } }
 ```

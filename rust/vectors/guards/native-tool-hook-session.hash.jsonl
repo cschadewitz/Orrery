@@ -1,0 +1,4 @@
+{"case":"1","input":{"command":"'/opt/orrery' 'x'","seconds":30},"output":"sha256:9dd476e9592ef0be15460e065cb577b1575ed7bf801fe444c4d6534ad356cb77"}
+{"case":"2","input":{"command":"it's \"quoted\" \\ and\ttabbed","seconds":30},"output":"sha256:c30b2ef74629cc0710d7e554529ed8503fb1f10b759dd3fa3652eeb4da8e66f8"}
+{"case":"3","input":{"command":"ünï😀 ","seconds":30},"output":"sha256:7255e5040687a50f61b54b9bb844c9b11979c4f947a96a0fbe7a2eb8cbf501fc"}
+{"case":"4","input":{"command":"","seconds":30},"output":"sha256:f76a679ebc4cb0221a0b216b9565d3b5885cf16b06c377c425a555ad3795c093"}

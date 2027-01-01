@@ -41,10 +41,13 @@ import {
   FileContinuationLocatorStore,
   FileFeedbackBindingStore,
   JsonlCoordinatorJournal,
+  JsonlExperimentJournal,
   jsonlIntakeJournal,
+  ProtectedIntakePayloadStore,
   workspaceIdentity,
 } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
+import { feedbackControl } from "../feedback-control.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
@@ -56,7 +59,7 @@ import {
   localDirectAdmissionAuthority,
   authorityForNewLocalIntent,
 } from "../local-submission-authority.js";
-import { releaseAssets } from "../bootstrap.js";
+import { claudeLaunchesDir, releaseAssets } from "../bootstrap.js";
 
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -78,6 +81,7 @@ import {
   ReadModel,
   answerAndResume,
   startDaemon,
+  startDelegationCleanup,
   createDaemonIdentity,
   daemonHostResourceSource,
   daemonExecutionRuntime,
@@ -129,7 +133,9 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
+import { cliCommand } from "../cli-command.js";
+import { runRustDaemon, rustDaemonBinary } from "../rust-daemon.js";
+import { portGivenUp, takeLauncher, takeOwner, watchLauncher, watchOwner } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -146,6 +152,7 @@ import {
   oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
+  TRACKERS_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -175,7 +182,7 @@ import {
   createPeerRuntime,
   directRunPeerRefusal,
 } from "@orrery/engine";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, stopLeftClaudeCode } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
 import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
@@ -206,6 +213,7 @@ import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
+import { TRACKERS_HELP, TRACKERS_USAGE, trackersCommand } from "./trackers.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -795,6 +803,12 @@ export const commands: Record<string, Command> = {
   ...(incubatingHelp(EVALS_FLAG, EVAL_HELP)
     ? { eval: { help: EVAL_HELP, usage: EVAL_USAGE, run: (ctx: CommandContext) => evalCommand(ctx) } }
     : {}),
+  // Absent while `planning-trackers` is off, for the same reason (#349).
+  ...(incubatingHelp(TRACKERS_FLAG, TRACKERS_HELP)
+    ? {
+        trackers: { help: TRACKERS_HELP, usage: TRACKERS_USAGE, run: (ctx: CommandContext) => trackersCommand(ctx) },
+      }
+    : {}),
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,
@@ -835,9 +849,9 @@ export const commands: Record<string, Command> = {
   },
 
   store: {
-    help: "store [format | carry-forward | sqlite convert|switch|import|backup <file>|restore <file>|verify]  Check, upgrade, back up or convert where runs are stored.",
+    help: "store [format | carry-forward | restore <backup.zip> <new folder> | sqlite convert|switch|import|backup <file>|restore <file>|verify]  Check, upgrade, back up or convert where runs are stored.",
     usage:
-      "format shows the store's format and whether this version can open it.\ncarry-forward upgrades a store from an older version. Stop every other daemon and command first.\nsqlite convert copies the store into a new SQLite store and uses that; the original is left as it was.\nsqlite import, backup <file>, restore <file> and verify build, copy, restore and check the SQLite data.\n",
+      "format shows the store's format and whether this version can open it.\ncarry-forward upgrades a store from an older version. Stop every other daemon and command first.\nrestore puts a Windows backup from format-backups into a new folder, private to you, for an older version to open.\nsqlite convert copies the store into a new SQLite store and uses that; the original is left as it was.\nsqlite import, backup <file>, restore <file> and verify build, copy, restore and check the SQLite data.\n",
     run: storeCommand,
   },
 
@@ -935,6 +949,11 @@ export const commands: Record<string, Command> = {
       // reading the run later sees the reasoning where the decision is, rather than in
       // whichever terminal it was typed into. The run itself branches on the option alone.
       const note = ctx.flags.note as string | undefined;
+      // Gate hooks this process cannot ask (#2600): refused before the answer is recorded.
+      if (resume) {
+        const asked = (await app.orchestrator.pendingInputs()).find((input) => input.id === requestId);
+        if (asked) await app.orchestrator.assertMayContinue(asked.runId);
+      }
       const detach = resume ? attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet)) : () => {};
       try {
         // The same function the daemon's `inputs.answer` calls (`@orrery/daemon`): answer,
@@ -999,7 +1018,10 @@ export const commands: Record<string, Command> = {
         "--proxy-socket <socket> opens the same listener for a TLS sidecar in front of a containerized daemon (Linux, incubating 'docker-images' flag; no Tailscale check).\n",
       ) +
       "--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (experimental flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n--dashboard-lan <address>:<port> (with --dashboard) also serves it on the local network: a separate TLS listener, dashboard routes only, bound to one private address of this machine (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10; never 0.0.0.0, ::, public or tailnet addresses). Peers must be on that interface's subnet; --dashboard-allow <cidr> (repeatable, private ranges only) adds more. --dashboard-name <name> (repeatable) adds a host name browsers may use. --dashboard-tls-cert <file> --dashboard-tls-key <file> name your own certificate; otherwise the daemon makes one in auth/ (key created owner-only and checked owner-only on every reuse; on Windows kept in auth\\dashboard-lan through the protected-storage layer, or in memory for that start only where that folder cannot be made private) and prints its SHA-256 fingerprint to compare with the browser's warning.\n",
-    run: (ctx) => serveDaemon(ctx),
+    run: (ctx) => {
+      const rust = rustDaemonBinary();
+      return rust ? runRustDaemon(rust, ctx) : serveDaemon(ctx);
+    },
   },
 
   dashboard: {
@@ -1240,6 +1262,13 @@ export async function serveWithInstalledPluginRelease(
 ): Promise<number> {
   if (!installedPluginRelease || ctx.flags["unauthenticated-loopback"])
     throw new OrreryError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
+  const rust = rustDaemonBinary();
+  if (rust) {
+    const code = await runRustDaemon(rust, ctx, installedPluginRelease);
+    // A launcher that catches what `serveDaemon` throws learns of a daemon that failed the same way.
+    if (code !== 0) throw new OrreryError("RUN_STATE", `the Rust daemon ended with code ${code}, and said why`);
+    return code;
+  }
   // Snapshot the caller's reference and command context before asynchronous startup.
   return serveDaemon(
     { ...ctx, flags: { ...ctx.flags }, positionals: [...ctx.positionals] },
@@ -1247,13 +1276,31 @@ export async function serveWithInstalledPluginRelease(
   );
 }
 
+const unreadOutput = () => {};
+
+/**
+ * The daemon can outlive whoever reads its output: `orrery serve | head`, or an app that crashed,
+ * whose daemon has yet to close (`watchOwner`). Every write then fails, and an `error` nobody listens
+ * for ends the bundled daemon, or, where `installProcessErrorHandlers` reports it, is another write
+ * that fails, without end. Here and not in an entry point, because `main.ts` and the bundle
+ * (build-daemon.js) differ.
+ */
+function serveWithoutReader(): void {
+  for (const stream of [process.stdout, process.stderr])
+    if (!stream.listeners("error").includes(unreadOutput)) stream.on("error", unreadOutput);
+}
+
 async function serveDaemon(ctx: CommandContext, installedPluginRelease?: InstalledPluginRelease): Promise<number> {
+  serveWithoutReader();
   assertClosedUpdateCommand("serve", ctx.flags);
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
+  // The desktop app's own daemon ends with the app, so a reopened app is the only one on the store.
+  const owner = takeOwner();
+  const ownerWatch = owner && watchOwner(owner);
   // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
   const launcher = takeLauncher();
   const launcherWatch = launcher === undefined ? undefined : watchLauncher(launcher);
@@ -1483,6 +1530,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
+  // Claude Code a crashed daemon left running on the Claude Agent SDK route (#1953) is stopped before any
+  // run is driven again, so a step that starts over does not share its workspace with it.
+  if (!readOnly) await stopLeftClaudeCode(claudeLaunchesDir({ configDir: app.configDir, storeDir }), app.logger);
   // Peer collaboration (#373, #375; experimental flag `peer-collaboration`): the one peer service over
   // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
@@ -1506,7 +1556,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         shim: peerShimLauncher({
           tokens: sessionTokens,
           endpoint: () => shimAddress.endpoint,
-          ...shimCommand(),
+          ...cliCommand(),
           // The shim checks the flag itself and reads no configuration (it starts in the agent's
           // worktree), so it is told the one feature it serves: this runtime exists only with it on.
           env: { ORRERY_EXPERIMENTAL: PEER_COLLABORATION_FLAG },
@@ -1699,7 +1749,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   // Feedback triggers' reads (#1852, #2152; experimental flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
-  // and changes once they start.
+  // and changes once they start. Beside them, pause, resume and cancel over the same stores (#454).
   const feedbackTriggerReads =
     !readOnly && authDir && featureEnabled("feedback-triggers")
       ? feedbackReads({
@@ -1707,8 +1757,23 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           workspaceId,
           bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
+          payloads: new ProtectedIntakePayloadStore(storeDir),
         })
       : undefined;
+  const feedbackTriggerControl =
+    feedbackTriggerReads && authDir
+      ? feedbackControl({
+          workspaceId,
+          bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
+          credentials: authDir.credentials,
+          orchestrator: app.orchestrator,
+          reads: feedbackTriggerReads,
+        })
+      : undefined;
+  // Whether a parent run may still use its delegations: an ended run is never taken up again (#2606).
+  const parentActive = async (runId: string) => (await app.orchestrator.peerRunStatus(runId)) === "live";
+  // Work that had not ended is taken up again by itself, except where a person has to ask for it.
+  const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
   launcherWatch?.look();
   const daemon = await startDaemon({
@@ -1753,7 +1818,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         }
       : {}),
     runtimeIdle: liveRuntime,
-    ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
+    ...(feedbackTriggerReads
+      ? { triggersSource: feedbackTriggerReads.source, intakeSource: feedbackTriggerReads.intake }
+      : {}),
+    ...(feedbackTriggerControl ? { triggersControlSource: feedbackTriggerControl } : {}),
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
     // Where the plain-language rule judge's setup stands (#701): the active generation's
@@ -1772,6 +1840,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             config: () => app.generations.current.snapshot.config,
             receiptsDir: resolvePath(storeDir, "delegations"),
+            parentActive,
             principal: async (purpose = DEFAULT_PURPOSE) =>
               issuingPrincipal(purpose, { workspaceId, machineName: hostname() }),
             admitted: () => app.firstRunWriter?.check() ?? true,
@@ -1861,6 +1930,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                       material: () => app.generations.current,
                       context: () => app.generations.validationContext(),
                       permissionFiles: [permissionPolicyPath(app.configDir)],
+                      launch: { generations: app.generations, workflows: app.orchestrator.stores.workflows },
                     },
                   }
                 : {}),
@@ -1880,10 +1950,26 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // Experiments (#2474), used only with the `evals` flag on; a `--read-only` daemon reads them.
+    evalsSource: {
+      orchestrator: app.orchestrator,
+      generations: app.generations,
+      journal: new JsonlExperimentJournal(storeDir, { logger: app.logger }),
+      configDir: app.configDir,
+      pickUp: !explicitRecovery,
+    },
     // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
     // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
     // `hooks.test` (#1944) only where live dispatch is wired: its writable-roots resolver.
-    ...(hookTrust ? { hooksSource: hookTrust.hooksSource(hookDispatch?.test) } : {}),
+    // An `orrery` hook's calls (#1943) go through the daemon's own guarded table, handed back here.
+    ...(hookTrust
+      ? {
+          hooksSource: {
+            ...hookTrust.hooksSource(hookDispatch?.test),
+            ...(hookDispatch ? { onOperator: hookDispatch.operator } : {}),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -2016,7 +2102,6 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         recoveringContinuations = undefined;
       });
   };
-  const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   if (!explicitRecovery) recoverContinuations();
   const continuationTimer =
     daemon.recoverContinuations && !explicitRecovery ? setInterval(recoverContinuations, 5_000) : undefined;
@@ -2098,6 +2183,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                 verify: binding.verify,
               }).catch(() => undefined)
             )?.profileDigest,
+        })
+      : undefined;
+  // What ended runs left going on a remote that could not be reached then (#2606).
+  const delegationCleanup =
+    !readOnly && !explicitRecovery
+      ? startDelegationCleanup({
+          remotes: () => app.generations.current.snapshot.config.remotes,
+          configDir: app.configDir,
+          receiptsDir: resolvePath(storeDir, "delegations"),
+          parentActive,
+          activity: app.delegationActivity,
+          logger: app.logger.child({ component: "delegation" }),
         })
       : undefined;
   // Hooks (#1937, experimental flag `hooks`): the daemon's own records on the lifecycle bus, which
@@ -2184,6 +2281,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     launcherWatch?.serving(stop);
+    ownerWatch?.serving(stop);
   });
   daemonRecords?.stopping();
   // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
@@ -2191,11 +2289,13 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();
+  await delegationCleanup?.close();
   consolidator?.close();
   await app.peers?.stop();
   await judgeAgentPool.close();
   app.sessionTokens?.revokeAll();
   await recoveringContinuations;
+  await daemon.stopEvals?.();
   liveRuntime?.close();
   hostResources?.close();
   await daemon.close();
@@ -2208,22 +2308,6 @@ function usesAgent(def: unknown): boolean {
   if (Array.isArray(def)) return def.some(usesAgent);
   if (!def || typeof def !== "object") return false;
   return Object.entries(def).some(([key, value]) => (key === "agent" && value !== undefined) || usesAgent(value));
-}
-
-/**
- * How this process starts the CLI again, for the stdio shim (#1855): the same node binary and CLI
- * entry, with any module loader flags it was started with (a source checkout runs through `tsx`).
- */
-function shimCommand(): { command: string; args: string[] } {
-  const loaders: string[] = [];
-  const argv = process.execArgv;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (/^--(import|loader|experimental-loader|require)=/.test(arg)) loaders.push(arg);
-    else if (/^--(import|loader|experimental-loader|require)$/.test(arg) && argv[i + 1] !== undefined)
-      loaders.push(arg, argv[++i]!);
-  }
-  return { command: process.execPath, args: [...loaders, ...(process.argv[1] ? [process.argv[1]] : [])] };
 }
 
 /** The loopback URL of a listener on `host`, or undefined when it does not listen on loopback. */

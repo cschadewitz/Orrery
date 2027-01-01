@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  EVALS_CHANGED,
   UI_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
@@ -77,6 +78,7 @@ import {
 import { actorOf, targetOf, type AuditRecord, type AuditSink } from "./audit.js";
 import {
   artifactNotFound,
+  mediaNotFound,
   authForbidden,
   authRequired,
   claimNotFound,
@@ -513,6 +515,13 @@ export class Authorizer {
                 )
                   throw authForbidden();
                 if (!workflowAllowed(current.scope, workflowId)) throw workflowNotFound(workflowId);
+              },
+              runReadAuthority: async (runId) => {
+                if (!this.currentPrincipal) throw authRequired();
+                const current = this.currentPrincipal(principal);
+                if (current.id !== principal.id || current.credentialId !== principal.credentialId)
+                  throw authForbidden();
+                if (!(await this.seesRun(current, runId))) throw runNotFound(runId);
               },
               attributeStartedRun: async (runId) => {
                 this.attributeRun(runId, principal);
@@ -988,6 +997,9 @@ export class Authorizer {
           runId: await this.resolver.artifactRun(ref.artifactId),
           missing: () => artifactNotFound({ artifactId: ref.artifactId }),
         };
+      case "media":
+        // The caller named the run. Whether that run names the media is the resolver's to check.
+        return { runId: ref.runId, missing: () => mediaNotFound(ref) };
     }
   }
 
@@ -1124,6 +1136,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
+      // Names an experiment and nothing in it. Which ones reach this subscriber is decided before
+      // this, by what they run and who started them (`EvalsService.changesFor`, #2474).
+      case EVALS_CHANGED:
+        return holds(principal, "runs.read");
       // Names a view and carries no content. Whose views reach this subscriber is decided
       // before this, by who owns them (`UiViewService.changesFor`, #1967).
       case UI_CHANGED:

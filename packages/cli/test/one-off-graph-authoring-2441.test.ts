@@ -25,13 +25,13 @@ import { homedir, hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalHost } from "@orrery/agents";
-import { AgentSpecSchema, consoleLogger } from "@orrery/core";
+import { AgentSpecSchema, consoleLogger, ONE_OFF_GRAPH_FORMAT } from "@orrery/core";
 import { scriptedCoordinatorFactory } from "@orrery/testing";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { redactionProblems } from "../../daemon/test/coordinator-views-recording.js";
 import { listen, liveProxy, liveUsageLine, readBody, readLiveKeyFile, spentUsd } from "./live-model-proxy.js";
 import { authorGraphs, CHECK_SERVER, CHECK_TOOL, summaryTable, tally } from "./one-off-graph-authoring.js";
-import { checkOneOffGraph, ONE_OFF_GRAPH_FORMAT } from "./one-off-graph-check.js";
+import { checkOneOffGraph } from "./one-off-graph-check.js";
 import { ONE_OFF_TASKS, TASK_CONTEXT } from "./one-off-graph-tasks.js";
 
 const LIVE = process.env.ORRERY_ONE_OFF_GRAPHS_LIVE === "1";

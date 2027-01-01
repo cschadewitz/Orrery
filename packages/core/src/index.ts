@@ -9,6 +9,7 @@ export * from "./schemas.js";
 export * from "./ids.js";
 export * from "./config.js";
 export * from "./features.js";
+export * from "./start-problem.js";
 export * from "./release-assets.js";
 
 // Hooks (#1933, experimental flag `hooks`): the parts that read the file system or hash, so not in
@@ -53,3 +54,5 @@ export * from "./events/run-usage.js";
 export type * from "./model/tool-execution-guards.js";
 export type * from "./model/strict-permission.js";
 export * from "./strict-permission.js";
+
+export * from "./credential-text.js";

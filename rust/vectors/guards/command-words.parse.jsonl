@@ -1,0 +1,934 @@
+{"case":"1","input":"","output":{"parts":[]}}
+{"case":"2","input":" ","output":{"parts":[]}}
+{"case":"3","input":"\t","output":{"parts":[]}}
+{"case":"4","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"5","input":"git push","output":{"parts":[{"words":["git push"],"loose":["git","push"]}]}}
+{"case":"6","input":"git push","output":{"parts":[{"words":["git push"],"loose":["git","push"]}]}}
+{"case":"7","input":"'","output":{"parts":[{"words":[],"loose":[],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"8","input":"\"","output":{"parts":[{"words":[],"loose":[],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"9","input":"\\","output":{"parts":[{"words":[],"loose":[],"unsure":"a trailing backslash"}],"unreadable":"a trailing backslash"}}
+{"case":"10","input":"a\\","output":{"parts":[{"words":[],"loose":["a"],"unsure":"a trailing backslash"}],"unreadable":"a trailing backslash"}}
+{"case":"11","input":"a\\\nb","output":{"parts":[{"words":["ab"],"loose":["ab"]}]}}
+{"case":"12","input":"$'x'","output":{"parts":[{"words":["$x"],"loose":["x"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"13","input":"$\"x\"","output":{"parts":[{"words":["$x"],"loose":["x"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"14","input":"a#b","output":{"parts":[{"words":["a#b"],"loose":["a#b"]}]}}
+{"case":"15","input":"# only a comment","output":{"parts":[]}}
+{"case":"16","input":"a;;b","output":{"parts":[{"words":["a"],"loose":["a"]},{"words":["b"],"loose":["b"]}]}}
+{"case":"17","input":"a&&&b","output":{"parts":[{"words":["a"],"loose":["a"]},{"words":["b"],"loose":["b"]}]}}
+{"case":"18","input":"!x","output":{"parts":[{"words":["!x"],"loose":["!x"]}]}}
+{"case":"19","input":"! git push","output":{"parts":[{"words":["!","git","push"],"loose":["!","git","push"]}]}}
+{"case":"20","input":"if true; then git push; fi","output":{"parts":[{"words":["if","true"],"loose":["if","true"]},{"words":["then","git","push"],"loose":["then","git","push"]},{"words":["fi"],"loose":["fi"]}]}}
+{"case":"21","input":"for x in a b; do rm $x; done","output":{"parts":[{"words":["for","x","in","a","b"],"loose":["for","x","in","a","b"]},{"words":["do","rm","$x"],"loose":["do","rm","x"],"unsure":"a variable, glob or expansion"},{"words":["done"],"loose":["done"]}]}}
+{"case":"22","input":"{ git push; }","output":{"parts":[{"words":["{","git","push"],"loose":["git","push"],"unsure":"a variable, glob or expansion"},{"words":["}"],"loose":[],"unsure":"a variable, glob or expansion"}]}}
+{"case":"23","input":"[[ -f x ]] && git push","output":{"parts":[{"words":["[[","-f","x","]]"],"loose":["[[","-f","x","]]"],"unsure":"a variable, glob or expansion"},{"words":["git","push"],"loose":["git","push"]}]}}
+{"case":"24","input":"f() { git push; }","output":{"parts":[{"words":[],"loose":["f","git","push"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"25","input":"git push\r\nls","output":{"parts":[{"words":["git","push"],"loose":["git","push"]},{"words":["ls"],"loose":["ls"]}]}}
+{"case":"26","input":"3>&1 git push","output":{"parts":[{"words":["git","push"],"loose":["git","push"]}]}}
+{"case":"27","input":"git push >&2","output":{"parts":[{"words":["git","push"],"loose":["git","push"]}]}}
+{"case":"28","input":"git push 2>&-","output":{"parts":[{"words":["git","push"],"loose":["git","push"],"unsure":"a redirection"},{"words":["-"],"loose":["-"]}]}}
+{"case":"29","input":"2 > x","output":{"parts":[{"words":["2"],"loose":["2","x"],"unsure":"a redirection"}]}}
+{"case":"30","input":"cd dir && git push","output":{"parts":[{"words":["cd","dir"],"loose":["cd","dir"]},{"words":["git","push"],"loose":["git","push"]}]}}
+{"case":"31","input":"cd a b","output":{"parts":[{"words":["cd","a","b"],"loose":["cd","a","b"]}]}}
+{"case":"32","input":"😀 git push","output":{"parts":[{"words":["😀","git","push"],"loose":["😀","git","push"]}]}}
+{"case":"33","input":"bash -lc \"git push\"","output":{"parts":[{"words":["bash","-lc","git push"],"loose":["bash","-lc","git","push"],"unsure":"a wrapper (bash)"}]}}
+{"case":"34","input":"bash -lc 'bash -c \"git push\"'","output":{"parts":[{"words":["bash","-lc","bash -c \"git push\""],"loose":["bash","-lc","bash","-c","git","push"],"unsure":"a wrapper (bash)"}]}}
+{"case":"35","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"36","input":"bash -lc '/usr/bin/git;npm'","output":{"parts":[{"words":["bash","-lc","/usr/bin/git;npm"],"loose":["bash","-lc","/usr/bin/git","npm"],"unsure":"a wrapper (bash)"}]}}
+{"case":"37","input":"sudo git.exe publish run","output":{"parts":[{"words":["sudo","git.exe","publish","run"],"loose":["sudo","git.exe","publish","run"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"38","input":"(eval ./run.sh\n/usr/bin/git)","output":{"parts":[{"words":[],"loose":["eval","./run.sh","/usr/bin/git"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"39","input":"rm # note & ./run.sh commit publish push > out.txt","output":{"parts":[{"words":["rm"],"loose":["rm"]}]}}
+{"case":"40","input":"npm) & git.exe\nC:\\bin\\npm.cmd","output":{"parts":[{"words":[],"loose":["npm","git.exe","C:","bin","npm.cmd"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"41","input":"/usr/bin/git  \"a\\\"b\"  publish","output":{"parts":[{"words":["/usr/bin/git","a\"b","publish"],"loose":["/usr/bin/git","a","b","publish"]}]}}
+{"case":"42","input":"ls push \"\" repo;./run.sh  -rf  -m","output":{"parts":[{"words":["ls","push","","repo"],"loose":["ls","push","repo"]},{"words":["./run.sh","-rf","-m"],"loose":["./run.sh","-rf","-m"]}]}}
+{"case":"43","input":"sudo -u root ls \"a && b\" 2>/dev/null;GIT && /usr/bin/git  -m  --force  build","output":{"parts":[{"words":["sudo","-u","root","ls","a && b"],"loose":["sudo","-u","root","ls","a","b","/dev/null"],"unsure":"a redirection"},{"words":["GIT"],"loose":["GIT"]},{"words":["/usr/bin/git","-m","--force","build"],"loose":["/usr/bin/git","-m","--force","build"]}]}}
+{"case":"44","input":"git.exe \"a && b\"","output":{"parts":[{"words":["git.exe","a && b"],"loose":["git.exe","a","b"]}]}}
+{"case":"45","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"46","input":"node  commit  ? >> log","output":{"parts":[{"words":["node","commit","?"],"loose":["node","commit","?","log"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"47","input":"C:\\bin\\npm.cmd '*' --force test)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","*","--force","test"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"48","input":"echo push run # note","output":{"parts":[{"words":["echo","push","run"],"loose":["echo","push","run"]}]}}
+{"case":"49","input":"bash -lc 'A=b C=d C:\\bin\\npm.cmd -C'","output":{"parts":[{"words":["bash","-lc","A=b C=d C:\\bin\\npm.cmd -C"],"loose":["bash","-lc","A","b","C","d","C:","bin","npm.cmd","-C"],"unsure":"a wrapper (bash)"}]}}
+{"case":"50","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"51","input":"npm run repo -m & GIT 'GIT status '' publish'","output":{"parts":[{"words":["npm","run","repo","-m"],"loose":["npm","run","repo","-m"]},{"words":["GIT","GIT status  publish"],"loose":["GIT","GIT","status","publish"]}]}}
+{"case":"52","input":"rm a*b -rf &> f |& A=b C=d node","output":{"parts":[{"words":["rm","a*b","-rf"],"loose":["rm","a*b","-rf","f"],"unsure":"a variable, glob or expansion"},{"words":["node"],"loose":["A","b","C","d","node"],"unsure":"an environment assignment"}]}}
+{"case":"53","input":"GIT push `id` & npm -C status","output":{"parts":[{"words":[],"loose":["GIT","push","id","npm","-C","status"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"54","input":"git status commit '$HOME'","output":{"parts":[{"words":["git","status","commit","$HOME"],"loose":["git","status","commit","HOME"]}]}}
+{"case":"55","input":"./run.sh -m origin status","output":{"parts":[{"words":["./run.sh","-m","origin","status"],"loose":["./run.sh","-m","origin","status"]}]}}
+{"case":"56","input":"nohup  npm  test  -rf  publish","output":{"parts":[{"words":["nohup","npm","test","-rf","publish"],"loose":["nohup","npm","test","-rf","publish"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"57","input":"command echo é origin","output":{"parts":[{"words":["command","echo","é","origin"],"loose":["command","echo","é","origin"],"unsure":"a wrapper (command)"}]}}
+{"case":"58","input":"C:\\bin\\npm.cmd publish run $(id) | echo -rf push || git origin ?","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","publish","run","id","echo","-rf","push","git","origin","?"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"59","input":"npm 'npm test \"a && b\" build'","output":{"parts":[{"words":["npm","npm test \"a && b\" build"],"loose":["npm","npm","test","a","b","build"]}]}}
+{"case":"60","input":"GIT test || git *","output":{"parts":[{"words":["GIT","test"],"loose":["GIT","test"]},{"words":["git","*"],"loose":["git","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"61","input":"GIT repo 'it'\\''s' && node -rf --force origin","output":{"parts":[{"words":["GIT","repo","it's"],"loose":["GIT","repo","it","s"]},{"words":["node","-rf","--force","origin"],"loose":["node","-rf","--force","origin"]}]}}
+{"case":"62","input":"echo status -C x","output":{"parts":[{"words":["echo","status","-C","x"],"loose":["echo","status","-C","x"]}]}}
+{"case":"63","input":"bash -lc '/usr/bin/git \"$HOME\" status;node build [ab] -C $(id); ./run.sh'","output":{"parts":[{"words":["bash","-lc","/usr/bin/git \"$HOME\" status;node build [ab] -C $(id); ./run.sh"],"loose":["bash","-lc","/usr/bin/git","HOME","status","node","build","[ab]","-C","id","./run.sh"],"unsure":"a wrapper (bash)"}]}}
+{"case":"64","input":"npm [ab] {a,b} origin","output":{"parts":[{"words":["npm","[ab]","{a,b}","origin"],"loose":["npm","[ab]","a,b","origin"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"65","input":"ls \"a\\\"b\" commit | git.exe -C --force","output":{"parts":[{"words":["ls","a\"b","commit"],"loose":["ls","a","b","commit"]},{"words":["git.exe","-C","--force"],"loose":["git.exe","-C","--force"]}]}}
+{"case":"66","input":"npm `id`","output":{"parts":[{"words":[],"loose":["npm","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"67","input":"C:\\bin\\npm.cmd&&C:\\bin\\npm.cmd -rf","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]},{"words":["C:binnpm.cmd","-rf"],"loose":["C:binnpm.cmd","-rf"]}]}}
+{"case":"68","input":"ls publish |& echo repo push","output":{"parts":[{"words":["ls","publish"],"loose":["ls","publish"]},{"words":["echo","repo","push"],"loose":["echo","repo","push"]}]}}
+{"case":"69","input":"rm origin -m commit;node run -rf build","output":{"parts":[{"words":["rm","origin","-m","commit"],"loose":["rm","origin","-m","commit"]},{"words":["node","run","-rf","build"],"loose":["node","run","-rf","build"]}]}}
+{"case":"70","input":"git -rf --force","output":{"parts":[{"words":["git","-rf","--force"],"loose":["git","-rf","--force"]}]}}
+{"case":"71","input":"time ./run.sh publish","output":{"parts":[{"words":["time","./run.sh","publish"],"loose":["time","./run.sh","publish"],"unsure":"a wrapper (time)"}]}}
+{"case":"72","input":"git status build commit","output":{"parts":[{"words":["git","status","build","commit"],"loose":["git","status","build","commit"]}]}}
+{"case":"73","input":"npm commit repo publish","output":{"parts":[{"words":["npm","commit","repo","publish"],"loose":["npm","commit","repo","publish"]}]}}
+{"case":"74","input":"GIT  -m","output":{"parts":[{"words":["GIT","-m"],"loose":["GIT","-m"]}]}}
+{"case":"75","input":"rm commit --force origin","output":{"parts":[{"words":["rm","commit","--force","origin"],"loose":["rm","commit","--force","origin"]}]}}
+{"case":"76","input":"node publish build || xargs ./run.sh","output":{"parts":[{"words":["node","publish","build"],"loose":["node","publish","build"]},{"words":["xargs","./run.sh"],"loose":["xargs","./run.sh"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"77","input":"rm 'a b' \"a && b\" -C","output":{"parts":[{"words":["rm","a b","a && b","-C"],"loose":["rm","a","b","a","b","-C"]}]}}
+{"case":"78","input":"C:\\bin\\npm.cmd commit build |& git run build push && node -m push","output":{"parts":[{"words":["C:binnpm.cmd","commit","build"],"loose":["C:binnpm.cmd","commit","build"]},{"words":["git","run","build","push"],"loose":["git","run","build","push"]},{"words":["node","-m","push"],"loose":["node","-m","push"]}]}}
+{"case":"79","input":"bash -lc 'echo -C {a,b} '$HOME''","output":{"parts":[{"words":["bash","-lc","echo -C {a,b} $HOME"],"loose":["bash","-lc","echo","-C","a,b","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"80","input":"npm '*'","output":{"parts":[{"words":["npm","*"],"loose":["npm","*"]}]}}
+{"case":"81","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"82","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"83","input":"git -m run {a,b}","output":{"parts":[{"words":["git","-m","run","{a,b}"],"loose":["git","-m","run","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"84","input":"bash -c echo x origin; npm --force commit |& GIT -m commit -C","output":{"parts":[{"words":["bash","-c","echo","x","origin"],"loose":["bash","-c","echo","x","origin"],"unsure":"a wrapper (bash)"},{"words":["npm","--force","commit"],"loose":["npm","--force","commit"]},{"words":["GIT","-m","commit","-C"],"loose":["GIT","-m","commit","-C"]}]}}
+{"case":"85","input":"C:\\bin\\npm.cmd) | ./run.sh -m","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","./run.sh","-m"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"86","input":"eval  git  -m  'it'\\''s'","output":{"parts":[{"words":["eval","git","-m","it's"],"loose":["eval","git","-m","it","s"],"unsure":"a wrapper (eval)"}]}}
+{"case":"87","input":"git x -m -C","output":{"parts":[{"words":["git","x","-m","-C"],"loose":["git","x","-m","-C"]}]}}
+{"case":"88","input":"(/usr/bin/git&&GIT publish)","output":{"parts":[{"words":[],"loose":["/usr/bin/git","GIT","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"89","input":"ls publish *","output":{"parts":[{"words":["ls","publish","*"],"loose":["ls","publish","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"90","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"91","input":"C:\\bin\\npm.cmd x","output":{"parts":[{"words":["C:binnpm.cmd","x"],"loose":["C:binnpm.cmd","x"]}]}}
+{"case":"92","input":"C:\\bin\\npm.cmd)\nGIT","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","GIT"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"93","input":"ls x run status","output":{"parts":[{"words":["ls","x","run","status"],"loose":["ls","x","run","status"]}]}}
+{"case":"94","input":"command node status commit repo && node  repo  'a b'  --force","output":{"parts":[{"words":["command","node","status","commit","repo"],"loose":["command","node","status","commit","repo"],"unsure":"a wrapper (command)"},{"words":["node","repo","a b","--force"],"loose":["node","repo","a","b","--force"]}]}}
+{"case":"95","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"96","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"97","input":"A=b C=d rm","output":{"parts":[{"words":["rm"],"loose":["A","b","C","d","rm"],"unsure":"an environment assignment"}]}}
+{"case":"98","input":"git;./run.sh push repo run","output":{"parts":[{"words":["git"],"loose":["git"]},{"words":["./run.sh","push","repo","run"],"loose":["./run.sh","push","repo","run"]}]}}
+{"case":"99","input":"echo&&GIT","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"100","input":"git repo |& GIT -m","output":{"parts":[{"words":["git","repo"],"loose":["git","repo"]},{"words":["GIT","-m"],"loose":["GIT","-m"]}]}}
+{"case":"101","input":"xargs ./run.sh repo commit <(a)&&sudo -u root echo --force test","output":{"parts":[{"words":[],"loose":["xargs","./run.sh","repo","commit","a","sudo","-u","root","echo","--force","test"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"102","input":"sh -lc rm build -C; echo","output":{"parts":[{"words":["sh","-lc","rm","build","-C"],"loose":["sh","-lc","rm","build","-C"],"unsure":"a wrapper (sh)"},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"103","input":"/usr/bin/git test","output":{"parts":[{"words":["/usr/bin/git","test"],"loose":["/usr/bin/git","test"]}]}}
+{"case":"104","input":"git.exe <<EOF&&git.exe --force","output":{"parts":[{"words":["git.exe"],"loose":["git.exe","EOF"],"unsure":"a redirection"},{"words":["git.exe","--force"],"loose":["git.exe","--force"]}]}}
+{"case":"105","input":"echo \"a\\\"b\"","output":{"parts":[{"words":["echo","a\"b"],"loose":["echo","a","b"]}]}}
+{"case":"106","input":"C:\\bin\\npm.cmd publish x -C\ngit","output":{"parts":[{"words":["C:binnpm.cmd","publish","x","-C"],"loose":["C:binnpm.cmd","publish","x","-C"]},{"words":["git"],"loose":["git"]}]}}
+{"case":"107","input":"rm -C repo\nC:\\bin\\npm.cmd","output":{"parts":[{"words":["rm","-C","repo"],"loose":["rm","-C","repo"]},{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"108","input":"(GIT origin & eval  echo  build $(id))","output":{"parts":[{"words":[],"loose":["GIT","origin","eval","echo","build","id"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"109","input":"npm repo publish","output":{"parts":[{"words":["npm","repo","publish"],"loose":["npm","repo","publish"]}]}}
+{"case":"110","input":"GIT commit;npm a*b a*b status || ls --force","output":{"parts":[{"words":["GIT","commit"],"loose":["GIT","commit"]},{"words":["npm","a*b","a*b","status"],"loose":["npm","a*b","a*b","status"],"unsure":"a variable, glob or expansion"},{"words":["ls","--force"],"loose":["ls","--force"]}]}}
+{"case":"111","input":"node \"$HOME\" 'a b' |& git.exe repo $(id)","output":{"parts":[{"words":[],"loose":["node","HOME","a","b","git.exe","repo","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"112","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"113","input":"./run.sh build;node [ab] -m ''","output":{"parts":[{"words":["./run.sh","build"],"loose":["./run.sh","build"]},{"words":["node","[ab]","-m",""],"loose":["node","[ab]","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"114","input":"C:\\bin\\npm.cmd commit","output":{"parts":[{"words":["C:binnpm.cmd","commit"],"loose":["C:binnpm.cmd","commit"]}]}}
+{"case":"115","input":"xargs 'xargs git' <<EOF || node a*b 'a b' test;node","output":{"parts":[{"words":["xargs","xargs git"],"loose":["xargs","xargs","git","EOF"],"unsure":"a redirection"},{"words":["node","a*b","a b","test"],"loose":["node","a*b","a","b","test"],"unsure":"a variable, glob or expansion"},{"words":["node"],"loose":["node"]}]}}
+{"case":"116","input":"/usr/bin/git '/usr/bin/git -m'","output":{"parts":[{"words":["/usr/bin/git","/usr/bin/git -m"],"loose":["/usr/bin/git","/usr/bin/git","-m"]}]}}
+{"case":"117","input":"bash -lc 'command git.exe commit commit 'open'","output":{"parts":[{"words":[],"loose":["bash","-lc","command","git.exe","commit","commit","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"118","input":"C:\\bin\\npm.cmd a\\ b status","output":{"parts":[{"words":["C:binnpm.cmd","a b","status"],"loose":["C:binnpm.cmd","a","b","status"]}]}}
+{"case":"119","input":"exec node -m origin","output":{"parts":[{"words":["exec","node","-m","origin"],"loose":["exec","node","-m","origin"],"unsure":"a wrapper (exec)"}]}}
+{"case":"120","input":"exec C:\\bin\\npm.cmd build status commit 2>/dev/null","output":{"parts":[{"words":["exec","C:binnpm.cmd","build","status","commit"],"loose":["exec","C:binnpm.cmd","build","status","commit","/dev/null"],"unsure":"a redirection"}]}}
+{"case":"121","input":"git test commit x && git run -m","output":{"parts":[{"words":["git","test","commit","x"],"loose":["git","test","commit","x"]},{"words":["git","run","-m"],"loose":["git","run","-m"]}]}}
+{"case":"122","input":"npm |& ls publish -m","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["ls","publish","-m"],"loose":["ls","publish","-m"]}]}}
+{"case":"123","input":"C:\\bin\\npm.cmd repo) || echo","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","repo","echo"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"124","input":"CI=1 echo 'it'\\''s' build & ./run.sh 'it'\\''s' $X publish","output":{"parts":[{"words":["echo","it's","build"],"loose":["CI","1","echo","it","s","build"],"unsure":"an environment assignment"},{"words":["./run.sh","it's","$X","publish"],"loose":["./run.sh","it","s","X","publish"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"125","input":"C:\\bin\\npm.cmd -rf","output":{"parts":[{"words":["C:binnpm.cmd","-rf"],"loose":["C:binnpm.cmd","-rf"]}]}}
+{"case":"126","input":"C:\\bin\\npm.cmd --force * status","output":{"parts":[{"words":["C:binnpm.cmd","--force","*","status"],"loose":["C:binnpm.cmd","--force","*","status"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"127","input":"C:\\bin\\npm.cmd \"a\\\"b\" status status","output":{"parts":[{"words":["C:binnpm.cmd","a\"b","status","status"],"loose":["C:binnpm.cmd","a","b","status","status"]}]}}
+{"case":"128","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"129","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"130","input":"command node a\\ b a\\ b repo&&./run.sh é test","output":{"parts":[{"words":["command","node","a b","a b","repo"],"loose":["command","node","a","b","a","b","repo"],"unsure":"a wrapper (command)"},{"words":["./run.sh","é","test"],"loose":["./run.sh","é","test"]}]}}
+{"case":"131","input":"/usr/bin/git  run  origin","output":{"parts":[{"words":["/usr/bin/git","run","origin"],"loose":["/usr/bin/git","run","origin"]}]}}
+{"case":"132","input":"rm \"a\\\"b\" '$HOME' &> f & eval C:\\bin\\npm.cmd","output":{"parts":[{"words":["rm","a\"b","$HOME"],"loose":["rm","a","b","HOME","f"],"unsure":"a redirection"},{"words":["eval","C:binnpm.cmd"],"loose":["eval","C:binnpm.cmd"],"unsure":"a wrapper (eval)"}]}}
+{"case":"133","input":"eval rm --force","output":{"parts":[{"words":["eval","rm","--force"],"loose":["eval","rm","--force"],"unsure":"a wrapper (eval)"}]}}
+{"case":"134","input":"npm x é \"a && b\"","output":{"parts":[{"words":["npm","x","é","a && b"],"loose":["npm","x","é","a","b"]}]}}
+{"case":"135","input":"node commit; git origin publish push","output":{"parts":[{"words":["node","commit"],"loose":["node","commit"]},{"words":["git","origin","publish","push"],"loose":["git","origin","publish","push"]}]}}
+{"case":"136","input":"time C:\\bin\\npm.cmd & GIT","output":{"parts":[{"words":["time","C:binnpm.cmd"],"loose":["time","C:binnpm.cmd"],"unsure":"a wrapper (time)"},{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"137","input":"rm -C -C || git a*b --force |& GIT)","output":{"parts":[{"words":[],"loose":["rm","-C","-C","git","a*b","--force","GIT"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"138","input":"./run.sh {a,b} build --force & git.exe commit publish --force","output":{"parts":[{"words":["./run.sh","{a,b}","build","--force"],"loose":["./run.sh","a,b","build","--force"],"unsure":"a variable, glob or expansion"},{"words":["git.exe","commit","publish","--force"],"loose":["git.exe","commit","publish","--force"]}]}}
+{"case":"139","input":"nohup node test $(id)","output":{"parts":[{"words":[],"loose":["nohup","node","test","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"140","input":"/usr/bin/git  status  --force |& node test status --force","output":{"parts":[{"words":["/usr/bin/git","status","--force"],"loose":["/usr/bin/git","status","--force"]},{"words":["node","test","status","--force"],"loose":["node","test","status","--force"]}]}}
+{"case":"141","input":"CI=1 'CI=1 echo -m -rf status'","output":{"parts":[{"words":[],"loose":["CI","1","CI","1","echo","-m","-rf","status"],"unsure":"an environment assignment"}]}}
+{"case":"142","input":"rm repo commit commit","output":{"parts":[{"words":["rm","repo","commit","commit"],"loose":["rm","repo","commit","commit"]}]}}
+{"case":"143","input":"bash -lc 'ls run \"a\\\"b\" push && C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd  push  origin' || /usr/bin/git'","output":{"parts":[{"words":["bash","-lc","ls run \"a\\\"b\" push && C:\\bin\\npm.cmd C:binnpm.cmd","push","origin || /usr/bin/git"],"loose":["bash","-lc","ls","run","a","b","push","C:","bin","npm.cmd","C:binnpm.cmd","push","origin","/usr/bin/git"],"unsure":"a wrapper (bash)"}]}}
+{"case":"144","input":"rm -C '' '';exec  C:\\bin\\npm.cmd","output":{"parts":[{"words":["rm","-C","",""],"loose":["rm","-C"]},{"words":["exec","C:binnpm.cmd"],"loose":["exec","C:binnpm.cmd"],"unsure":"a wrapper (exec)"}]}}
+{"case":"145","input":"/usr/bin/git commit --force status","output":{"parts":[{"words":["/usr/bin/git","commit","--force","status"],"loose":["/usr/bin/git","commit","--force","status"]}]}}
+{"case":"146","input":"bash -c C:\\bin\\npm.cmd a*b é || git.exe ''","output":{"parts":[{"words":["bash","-c","C:binnpm.cmd","a*b","é"],"loose":["bash","-c","C:binnpm.cmd","a*b","é"],"unsure":"a variable, glob or expansion"},{"words":["git.exe",""],"loose":["git.exe"]}]}}
+{"case":"147","input":"./run.sh '*' x < in","output":{"parts":[{"words":["./run.sh","*","x"],"loose":["./run.sh","*","x","in"],"unsure":"a redirection"}]}}
+{"case":"148","input":"./run.sh build","output":{"parts":[{"words":["./run.sh","build"],"loose":["./run.sh","build"]}]}}
+{"case":"149","input":"C:\\bin\\npm.cmd -m run -m","output":{"parts":[{"words":["C:binnpm.cmd","-m","run","-m"],"loose":["C:binnpm.cmd","-m","run","-m"]}]}}
+{"case":"150","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"151","input":"echo repo x origin | C:\\bin\\npm.cmd status publish","output":{"parts":[{"words":["echo","repo","x","origin"],"loose":["echo","repo","x","origin"]},{"words":["C:binnpm.cmd","status","publish"],"loose":["C:binnpm.cmd","status","publish"]}]}}
+{"case":"152","input":"xargs git.exe;C:\\bin\\npm.cmd * push","output":{"parts":[{"words":["xargs","git.exe"],"loose":["xargs","git.exe"],"unsure":"a wrapper (xargs)"},{"words":["C:binnpm.cmd","*","push"],"loose":["C:binnpm.cmd","*","push"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"153","input":"rm run repo ''","output":{"parts":[{"words":["rm","run","repo",""],"loose":["rm","run","repo"]}]}}
+{"case":"154","input":"command 'command  git';node publish é 2>&1","output":{"parts":[{"words":["command","command  git"],"loose":["command","command","git"],"unsure":"a wrapper (command)"},{"words":["node","publish","é"],"loose":["node","publish","é"]}]}}
+{"case":"155","input":"ls&&sh 'sh -lc git publish *' | npm publish test publish","output":{"parts":[{"words":["ls"],"loose":["ls"]},{"words":["sh","sh -lc git publish *"],"loose":["sh","sh","-lc","git","publish","*"],"unsure":"a wrapper (sh)"},{"words":["npm","publish","test","publish"],"loose":["npm","publish","test","publish"]}]}}
+{"case":"156","input":"bash -c C:\\bin\\npm.cmd","output":{"parts":[{"words":["bash","-c","C:binnpm.cmd"],"loose":["bash","-c","C:binnpm.cmd"],"unsure":"a wrapper (bash)"}]}}
+{"case":"157","input":"GIT ?","output":{"parts":[{"words":["GIT","?"],"loose":["GIT","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"158","input":"rm 'rm -rf status status'\ngit","output":{"parts":[{"words":["rm","rm -rf status status"],"loose":["rm","rm","-rf","status","status"]},{"words":["git"],"loose":["git"]}]}}
+{"case":"159","input":"git origin run --force","output":{"parts":[{"words":["git","origin","run","--force"],"loose":["git","origin","run","--force"]}]}}
+{"case":"160","input":"rm","output":{"parts":[{"words":["rm"],"loose":["rm"]}]}}
+{"case":"161","input":"ls build run publish","output":{"parts":[{"words":["ls","build","run","publish"],"loose":["ls","build","run","publish"]}]}}
+{"case":"162","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"163","input":"echo 2>&1","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"164","input":"echo commit '$HOME'","output":{"parts":[{"words":["echo","commit","$HOME"],"loose":["echo","commit","HOME"]}]}}
+{"case":"165","input":"ls [ab] '' repo","output":{"parts":[{"words":["ls","[ab]","","repo"],"loose":["ls","[ab]","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"166","input":"C:\\bin\\npm.cmd status","output":{"parts":[{"words":["C:binnpm.cmd","status"],"loose":["C:binnpm.cmd","status"]}]}}
+{"case":"167","input":"echo commit && /usr/bin/git x \"$HOME\"","output":{"parts":[{"words":["echo","commit"],"loose":["echo","commit"]},{"words":["/usr/bin/git","x","$HOME"],"loose":["/usr/bin/git","x","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"168","input":"/usr/bin/git # note","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"169","input":"GIT '*' -rf -m\nnpm","output":{"parts":[{"words":["GIT","*","-rf","-m"],"loose":["GIT","*","-rf","-m"]},{"words":["npm"],"loose":["npm"]}]}}
+{"case":"170","input":"sh -lc git.exe é a\\ b&&GIT  test  commit  status","output":{"parts":[{"words":["sh","-lc","git.exe","é","a b"],"loose":["sh","-lc","git.exe","é","a","b"],"unsure":"a wrapper (sh)"},{"words":["GIT","test","commit","status"],"loose":["GIT","test","commit","status"]}]}}
+{"case":"171","input":"git repo","output":{"parts":[{"words":["git","repo"],"loose":["git","repo"]}]}}
+{"case":"172","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"173","input":"./run.sh \"\"\ngit.exe","output":{"parts":[{"words":["./run.sh",""],"loose":["./run.sh"]},{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"174","input":"git.exe)&&git.exe push publish","output":{"parts":[{"words":[],"loose":["git.exe","git.exe","push","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"175","input":"echo -C build","output":{"parts":[{"words":["echo","-C","build"],"loose":["echo","-C","build"]}]}}
+{"case":"176","input":"bash -lc 'GIT publish'","output":{"parts":[{"words":["bash","-lc","GIT publish"],"loose":["bash","-lc","GIT","publish"],"unsure":"a wrapper (bash)"}]}}
+{"case":"177","input":"bash -c echo ?\nxargs ./run.sh x","output":{"parts":[{"words":["bash","-c","echo","?"],"loose":["bash","-c","echo","?"],"unsure":"a variable, glob or expansion"},{"words":["xargs","./run.sh","x"],"loose":["xargs","./run.sh","x"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"178","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"179","input":"/usr/bin/git '/usr/bin/git x -m'","output":{"parts":[{"words":["/usr/bin/git","/usr/bin/git x -m"],"loose":["/usr/bin/git","/usr/bin/git","x","-m"]}]}}
+{"case":"180","input":"./run.sh -m & npm","output":{"parts":[{"words":["./run.sh","-m"],"loose":["./run.sh","-m"]},{"words":["npm"],"loose":["npm"]}]}}
+{"case":"181","input":"eval /usr/bin/git --force\nls","output":{"parts":[{"words":["eval","/usr/bin/git","--force"],"loose":["eval","/usr/bin/git","--force"],"unsure":"a wrapper (eval)"},{"words":["ls"],"loose":["ls"]}]}}
+{"case":"182","input":"echo push $X","output":{"parts":[{"words":["echo","push","$X"],"loose":["echo","push","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"183","input":"git.exe $X -m","output":{"parts":[{"words":["git.exe","$X","-m"],"loose":["git.exe","X","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"184","input":"xargs GIT a*b -m","output":{"parts":[{"words":["xargs","GIT","a*b","-m"],"loose":["xargs","GIT","a*b","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"185","input":"/usr/bin/git -rf build origin 2>&1 || bash -c npm origin x","output":{"parts":[{"words":["/usr/bin/git","-rf","build","origin"],"loose":["/usr/bin/git","-rf","build","origin"]},{"words":["bash","-c","npm","origin","x"],"loose":["bash","-c","npm","origin","x"],"unsure":"a wrapper (bash)"}]}}
+{"case":"186","input":"C:\\bin\\npm.cmd repo $X","output":{"parts":[{"words":["C:binnpm.cmd","repo","$X"],"loose":["C:binnpm.cmd","repo","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"187","input":"bash -lc './run.sh || node -C -C '$HOME''","output":{"parts":[{"words":["bash","-lc","./run.sh || node -C -C $HOME"],"loose":["bash","-lc","./run.sh","node","-C","-C","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"188","input":"ls push -m 'a b')","output":{"parts":[{"words":[],"loose":["ls","push","-m","a","b"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"189","input":"(./run.sh -rf test)","output":{"parts":[{"words":[],"loose":["./run.sh","-rf","test"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"190","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"191","input":"rm status run","output":{"parts":[{"words":["rm","status","run"],"loose":["rm","status","run"]}]}}
+{"case":"192","input":"node 'node run push \"a && b\"'","output":{"parts":[{"words":["node","node run push \"a && b\""],"loose":["node","node","run","push","a","b"]}]}}
+{"case":"193","input":"rm;./run.sh --force &> f","output":{"parts":[{"words":["rm"],"loose":["rm"]},{"words":["./run.sh","--force"],"loose":["./run.sh","--force","f"],"unsure":"a redirection"}]}}
+{"case":"194","input":"git ''&&/usr/bin/git -m test x","output":{"parts":[{"words":["git",""],"loose":["git"]},{"words":["/usr/bin/git","-m","test","x"],"loose":["/usr/bin/git","-m","test","x"]}]}}
+{"case":"195","input":"C:\\bin\\npm.cmd --force |& GIT origin -rf origin","output":{"parts":[{"words":["C:binnpm.cmd","--force"],"loose":["C:binnpm.cmd","--force"]},{"words":["GIT","origin","-rf","origin"],"loose":["GIT","origin","-rf","origin"]}]}}
+{"case":"196","input":"node [ab] publish '$HOME'","output":{"parts":[{"words":["node","[ab]","publish","$HOME"],"loose":["node","[ab]","publish","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"197","input":"rm -rf origin repo&&/usr/bin/git origin push","output":{"parts":[{"words":["rm","-rf","origin","repo"],"loose":["rm","-rf","origin","repo"]},{"words":["/usr/bin/git","origin","push"],"loose":["/usr/bin/git","origin","push"]}]}}
+{"case":"198","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"199","input":"npm --force push --force; echo  push  a\\ b","output":{"parts":[{"words":["npm","--force","push","--force"],"loose":["npm","--force","push","--force"]},{"words":["echo","push","a b"],"loose":["echo","push","a","b"]}]}}
+{"case":"200","input":"/usr/bin/git build","output":{"parts":[{"words":["/usr/bin/git","build"],"loose":["/usr/bin/git","build"]}]}}
+{"case":"201","input":"node origin ? run","output":{"parts":[{"words":["node","origin","?","run"],"loose":["node","origin","?","run"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"202","input":"npm {a,b} && echo \"\" build run","output":{"parts":[{"words":["npm","{a,b}"],"loose":["npm","a,b"],"unsure":"a variable, glob or expansion"},{"words":["echo","","build","run"],"loose":["echo","build","run"]}]}}
+{"case":"203","input":"./run.sh origin [ab]","output":{"parts":[{"words":["./run.sh","origin","[ab]"],"loose":["./run.sh","origin","[ab]"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"204","input":"C:\\bin\\npm.cmd '' status x","output":{"parts":[{"words":["C:binnpm.cmd","","status","x"],"loose":["C:binnpm.cmd","status","x"]}]}}
+{"case":"205","input":"/usr/bin/git '/usr/bin/git push' &> f || /usr/bin/git push","output":{"parts":[{"words":["/usr/bin/git","/usr/bin/git push"],"loose":["/usr/bin/git","/usr/bin/git","push","f"],"unsure":"a redirection"},{"words":["/usr/bin/git","push"],"loose":["/usr/bin/git","push"]}]}}
+{"case":"206","input":"./run.sh build \"$HOME\" test","output":{"parts":[{"words":["./run.sh","build","$HOME","test"],"loose":["./run.sh","build","HOME","test"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"207","input":"node 'node'","output":{"parts":[{"words":["node","node"],"loose":["node","node"]}]}}
+{"case":"208","input":"git push && C:\\bin\\npm.cmd repo push;echo","output":{"parts":[{"words":["git","push"],"loose":["git","push"]},{"words":["C:binnpm.cmd","repo","push"],"loose":["C:binnpm.cmd","repo","push"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"209","input":"./run.sh status","output":{"parts":[{"words":["./run.sh","status"],"loose":["./run.sh","status"]}]}}
+{"case":"210","input":"./run.sh repo\nC:\\bin\\npm.cmd 'C:\\bin\\npm.cmd --force'","output":{"parts":[{"words":["./run.sh","repo"],"loose":["./run.sh","repo"]},{"words":["C:binnpm.cmd","C:\\bin\\npm.cmd --force"],"loose":["C:binnpm.cmd","C:","bin","npm.cmd","--force"]}]}}
+{"case":"211","input":"sudo -u root ls --force repo;npm <<EOF","output":{"parts":[{"words":["sudo","-u","root","ls","--force","repo"],"loose":["sudo","-u","root","ls","--force","repo"],"unsure":"a wrapper (sudo)"},{"words":["npm"],"loose":["npm","EOF"],"unsure":"a redirection"}]}}
+{"case":"212","input":"exec GIT\nC:\\bin\\npm.cmd repo ~","output":{"parts":[{"words":["exec","GIT"],"loose":["exec","GIT"],"unsure":"a wrapper (exec)"},{"words":["C:binnpm.cmd","repo","~"],"loose":["C:binnpm.cmd","repo","~"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"213","input":"npm -rf;rm push -rf <<EOF","output":{"parts":[{"words":["npm","-rf"],"loose":["npm","-rf"]},{"words":["rm","push","-rf"],"loose":["rm","push","-rf","EOF"],"unsure":"a redirection"}]}}
+{"case":"214","input":"sudo -u root echo build","output":{"parts":[{"words":["sudo","-u","root","echo","build"],"loose":["sudo","-u","root","echo","build"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"215","input":"git test <<EOF","output":{"parts":[{"words":["git","test"],"loose":["git","test","EOF"],"unsure":"a redirection"}]}}
+{"case":"216","input":"/usr/bin/git --force origin commit\nrm x ? |& bash 'bash -c npm'","output":{"parts":[{"words":["/usr/bin/git","--force","origin","commit"],"loose":["/usr/bin/git","--force","origin","commit"]},{"words":["rm","x","?"],"loose":["rm","x","?"],"unsure":"a variable, glob or expansion"},{"words":["bash","bash -c npm"],"loose":["bash","bash","-c","npm"],"unsure":"a wrapper (bash)"}]}}
+{"case":"217","input":"rm  origin  -rf  [ab] && node origin origin","output":{"parts":[{"words":["rm","origin","-rf","[ab]"],"loose":["rm","origin","-rf","[ab]"],"unsure":"a variable, glob or expansion"},{"words":["node","origin","origin"],"loose":["node","origin","origin"]}]}}
+{"case":"218","input":"sh -lc git","output":{"parts":[{"words":["sh","-lc","git"],"loose":["sh","-lc","git"],"unsure":"a wrapper (sh)"}]}}
+{"case":"219","input":"rm -m && ./run.sh run publish","output":{"parts":[{"words":["rm","-m"],"loose":["rm","-m"]},{"words":["./run.sh","run","publish"],"loose":["./run.sh","run","publish"]}]}}
+{"case":"220","input":"/usr/bin/git -rf push {a,b}","output":{"parts":[{"words":["/usr/bin/git","-rf","push","{a,b}"],"loose":["/usr/bin/git","-rf","push","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"221","input":"git.exe publish;xargs GIT run&&eval node [ab] repo","output":{"parts":[{"words":["git.exe","publish"],"loose":["git.exe","publish"]},{"words":["xargs","GIT","run"],"loose":["xargs","GIT","run"],"unsure":"a wrapper (xargs)"},{"words":["eval","node","[ab]","repo"],"loose":["eval","node","[ab]","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"222","input":"rm commit","output":{"parts":[{"words":["rm","commit"],"loose":["rm","commit"]}]}}
+{"case":"223","input":"C:\\bin\\npm.cmd | node publish build status <<EOF","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]},{"words":["node","publish","build","status"],"loose":["node","publish","build","status","EOF"],"unsure":"a redirection"}]}}
+{"case":"224","input":"git -C test test\n/usr/bin/git é test commit 'open | GIT x","output":{"parts":[{"words":[],"loose":["git","-C","test","test","/usr/bin/git","é","test","commit","open","GIT","x"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"225","input":"bash -lc 'exec git'","output":{"parts":[{"words":["bash","-lc","exec git"],"loose":["bash","-lc","exec","git"],"unsure":"a wrapper (bash)"}]}}
+{"case":"226","input":"./run.sh './run.sh build \"a\\\"b\"'","output":{"parts":[{"words":["./run.sh","./run.sh build \"a\\\"b\""],"loose":["./run.sh","./run.sh","build","a","b"]}]}}
+{"case":"227","input":"node build repo || /usr/bin/git $X publish commit","output":{"parts":[{"words":["node","build","repo"],"loose":["node","build","repo"]},{"words":["/usr/bin/git","$X","publish","commit"],"loose":["/usr/bin/git","X","publish","commit"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"228","input":"echo $X commit test","output":{"parts":[{"words":["echo","$X","commit","test"],"loose":["echo","X","commit","test"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"229","input":"git.exe -rf test x &> f || ls $X | command node x","output":{"parts":[{"words":["git.exe","-rf","test","x"],"loose":["git.exe","-rf","test","x","f"],"unsure":"a redirection"},{"words":["ls","$X"],"loose":["ls","X"],"unsure":"a variable, glob or expansion"},{"words":["command","node","x"],"loose":["command","node","x"],"unsure":"a wrapper (command)"}]}}
+{"case":"230","input":"bash -c ./run.sh -m -rf --force","output":{"parts":[{"words":["bash","-c","./run.sh","-m","-rf","--force"],"loose":["bash","-c","./run.sh","-m","-rf","--force"],"unsure":"a wrapper (bash)"}]}}
+{"case":"231","input":"(git -C -C)","output":{"parts":[{"words":[],"loose":["git","-C","-C"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"232","input":"(npm)","output":{"parts":[{"words":[],"loose":["npm"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"233","input":"rm -m run publish\nls build -rf publish","output":{"parts":[{"words":["rm","-m","run","publish"],"loose":["rm","-m","run","publish"]},{"words":["ls","build","-rf","publish"],"loose":["ls","build","-rf","publish"]}]}}
+{"case":"234","input":"/usr/bin/git -m origin x","output":{"parts":[{"words":["/usr/bin/git","-m","origin","x"],"loose":["/usr/bin/git","-m","origin","x"]}]}}
+{"case":"235","input":"node --force run\nnode -rf&&ls  status","output":{"parts":[{"words":["node","--force","run"],"loose":["node","--force","run"]},{"words":["node","-rf"],"loose":["node","-rf"]},{"words":["ls","status"],"loose":["ls","status"]}]}}
+{"case":"236","input":"git ~ --force test |& echo --force;GIT origin","output":{"parts":[{"words":["git","~","--force","test"],"loose":["git","~","--force","test"],"unsure":"a variable, glob or expansion"},{"words":["echo","--force"],"loose":["echo","--force"]},{"words":["GIT","origin"],"loose":["GIT","origin"]}]}}
+{"case":"237","input":"A=b C=d GIT || ./run.sh \"\"","output":{"parts":[{"words":["GIT"],"loose":["A","b","C","d","GIT"],"unsure":"an environment assignment"},{"words":["./run.sh",""],"loose":["./run.sh"]}]}}
+{"case":"238","input":"C:\\bin\\npm.cmd run publish","output":{"parts":[{"words":["C:binnpm.cmd","run","publish"],"loose":["C:binnpm.cmd","run","publish"]}]}}
+{"case":"239","input":"git.exe a*b publish","output":{"parts":[{"words":["git.exe","a*b","publish"],"loose":["git.exe","a*b","publish"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"240","input":"echo -rf x && GIT","output":{"parts":[{"words":["echo","-rf","x"],"loose":["echo","-rf","x"]},{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"241","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"242","input":"/usr/bin/git -m build a\\ b 'open","output":{"parts":[{"words":[],"loose":["/usr/bin/git","-m","build","a","b","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"243","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"244","input":"npm build","output":{"parts":[{"words":["npm","build"],"loose":["npm","build"]}]}}
+{"case":"245","input":"/usr/bin/git ?","output":{"parts":[{"words":["/usr/bin/git","?"],"loose":["/usr/bin/git","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"246","input":"rm |& bash -c ls & node","output":{"parts":[{"words":["rm"],"loose":["rm"]},{"words":["bash","-c","ls"],"loose":["bash","-c","ls"],"unsure":"a wrapper (bash)"},{"words":["node"],"loose":["node"]}]}}
+{"case":"247","input":"(git.exe 'git.exe' 2>&1; /usr/bin/git push push publish)","output":{"parts":[{"words":[],"loose":["git.exe","git.exe","2","1","/usr/bin/git","push","push","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"248","input":"GIT -rf publish -C","output":{"parts":[{"words":["GIT","-rf","publish","-C"],"loose":["GIT","-rf","publish","-C"]}]}}
+{"case":"249","input":"node -m test --force","output":{"parts":[{"words":["node","-m","test","--force"],"loose":["node","-m","test","--force"]}]}}
+{"case":"250","input":"env ls publish '' repo && echo -rf status --force || rm status","output":{"parts":[{"words":["env","ls","publish","","repo"],"loose":["env","ls","publish","repo"],"unsure":"a wrapper (env)"},{"words":["echo","-rf","status","--force"],"loose":["echo","-rf","status","--force"]},{"words":["rm","status"],"loose":["rm","status"]}]}}
+{"case":"251","input":"git.exe repo commit push |& /usr/bin/git -C status \"$HOME\"","output":{"parts":[{"words":["git.exe","repo","commit","push"],"loose":["git.exe","repo","commit","push"]},{"words":["/usr/bin/git","-C","status","$HOME"],"loose":["/usr/bin/git","-C","status","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"252","input":"env ./run.sh $X x\nGIT ? -rf '$HOME'","output":{"parts":[{"words":["env","./run.sh","$X","x"],"loose":["env","./run.sh","X","x"],"unsure":"a variable, glob or expansion"},{"words":["GIT","?","-rf","$HOME"],"loose":["GIT","?","-rf","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"253","input":"GIT & C:\\bin\\npm.cmd","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"254","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"255","input":"git.exe build -m","output":{"parts":[{"words":["git.exe","build","-m"],"loose":["git.exe","build","-m"]}]}}
+{"case":"256","input":"git publish && git","output":{"parts":[{"words":["git","publish"],"loose":["git","publish"]},{"words":["git"],"loose":["git"]}]}}
+{"case":"257","input":"git.exe *","output":{"parts":[{"words":["git.exe","*"],"loose":["git.exe","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"258","input":"(node\nls origin commit&&node origin push)","output":{"parts":[{"words":[],"loose":["node","ls","origin","commit","node","origin","push"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"259","input":"./run.sh ?","output":{"parts":[{"words":["./run.sh","?"],"loose":["./run.sh","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"260","input":"GIT test `id`","output":{"parts":[{"words":[],"loose":["GIT","test","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"261","input":"git.exe repo -rf push","output":{"parts":[{"words":["git.exe","repo","-rf","push"],"loose":["git.exe","repo","-rf","push"]}]}}
+{"case":"262","input":"git  build  --force;C:\\bin\\npm.cmd x","output":{"parts":[{"words":["git","build","--force"],"loose":["git","build","--force"]},{"words":["C:binnpm.cmd","x"],"loose":["C:binnpm.cmd","x"]}]}}
+{"case":"263","input":"git.exe publish","output":{"parts":[{"words":["git.exe","publish"],"loose":["git.exe","publish"]}]}}
+{"case":"264","input":"./run.sh && ./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"265","input":"sudo -u root C:\\bin\\npm.cmd build","output":{"parts":[{"words":["sudo","-u","root","C:binnpm.cmd","build"],"loose":["sudo","-u","root","C:binnpm.cmd","build"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"266","input":"(echo push publish)","output":{"parts":[{"words":[],"loose":["echo","push","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"267","input":"node  origin","output":{"parts":[{"words":["node","origin"],"loose":["node","origin"]}]}}
+{"case":"268","input":"git -C x 'it'\\''s' | ls build","output":{"parts":[{"words":["git","-C","x","it's"],"loose":["git","-C","x","it","s"]},{"words":["ls","build"],"loose":["ls","build"]}]}}
+{"case":"269","input":"ls test","output":{"parts":[{"words":["ls","test"],"loose":["ls","test"]}]}}
+{"case":"270","input":"GIT test publish","output":{"parts":[{"words":["GIT","test","publish"],"loose":["GIT","test","publish"]}]}}
+{"case":"271","input":"ls 'it'\\''s'; time 'time ls $X'","output":{"parts":[{"words":["ls","it's"],"loose":["ls","it","s"]},{"words":["time","time ls $X"],"loose":["time","time","ls","X"],"unsure":"a wrapper (time)"}]}}
+{"case":"272","input":"npm build \\\n  x & nohup echo -C | CI=1 rm repo","output":{"parts":[{"words":["npm","build","","x"],"loose":["npm","build","x"]},{"words":["nohup","echo","-C"],"loose":["nohup","echo","-C"],"unsure":"a wrapper (nohup)"},{"words":["rm","repo"],"loose":["CI","1","rm","repo"],"unsure":"an environment assignment"}]}}
+{"case":"273","input":"C:\\bin\\npm.cmd x run run","output":{"parts":[{"words":["C:binnpm.cmd","x","run","run"],"loose":["C:binnpm.cmd","x","run","run"]}]}}
+{"case":"274","input":"node $X < in","output":{"parts":[{"words":["node","$X"],"loose":["node","X","in"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"275","input":"/usr/bin/git commit -m x `id`","output":{"parts":[{"words":[],"loose":["/usr/bin/git","commit","-m","x","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"276","input":"/usr/bin/git push repo '$HOME'","output":{"parts":[{"words":["/usr/bin/git","push","repo","$HOME"],"loose":["/usr/bin/git","push","repo","HOME"]}]}}
+{"case":"277","input":"nohup npm","output":{"parts":[{"words":["nohup","npm"],"loose":["nohup","npm"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"278","input":"rm publish commit '*'","output":{"parts":[{"words":["rm","publish","commit","*"],"loose":["rm","publish","commit","*"]}]}}
+{"case":"279","input":"GIT origin 'it'\\''s'","output":{"parts":[{"words":["GIT","origin","it's"],"loose":["GIT","origin","it","s"]}]}}
+{"case":"280","input":"node publish '' repo || ./run.sh push","output":{"parts":[{"words":["node","publish","","repo"],"loose":["node","publish","repo"]},{"words":["./run.sh","push"],"loose":["./run.sh","push"]}]}}
+{"case":"281","input":"node 2>&1","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"282","input":"node build; bash -c  /usr/bin/git  push","output":{"parts":[{"words":["node","build"],"loose":["node","build"]},{"words":["bash","-c","/usr/bin/git","push"],"loose":["bash","-c","/usr/bin/git","push"],"unsure":"a wrapper (bash)"}]}}
+{"case":"283","input":"git.exe 'git.exe publish commit push'&&echo publish repo","output":{"parts":[{"words":["git.exe","git.exe publish commit push"],"loose":["git.exe","git.exe","publish","commit","push"]},{"words":["echo","publish","repo"],"loose":["echo","publish","repo"]}]}}
+{"case":"284","input":"xargs 'xargs npm push -m' & C:\\bin\\npm.cmd  push && command rm 'a b' `id`","output":{"parts":[{"words":[],"loose":["xargs","xargs","npm","push","-m","C:","bin","npm.cmd","push","command","rm","a","b","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"285","input":"(git.exe --force origin >> log; git -rf))","output":{"parts":[{"words":[],"loose":["git.exe","--force","origin","log","git","-rf"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"286","input":"sh -lc npm & ./run.sh build $X --force","output":{"parts":[{"words":["sh","-lc","npm"],"loose":["sh","-lc","npm"],"unsure":"a wrapper (sh)"},{"words":["./run.sh","build","$X","--force"],"loose":["./run.sh","build","X","--force"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"287","input":"C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd build '' repo'","output":{"parts":[{"words":["C:binnpm.cmd","C:\\bin\\npm.cmd build  repo"],"loose":["C:binnpm.cmd","C:","bin","npm.cmd","build","repo"]}]}}
+{"case":"288","input":"npm build --force commit","output":{"parts":[{"words":["npm","build","--force","commit"],"loose":["npm","build","--force","commit"]}]}}
+{"case":"289","input":"rm ~ --force","output":{"parts":[{"words":["rm","~","--force"],"loose":["rm","~","--force"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"290","input":"rm -m origin -m && ls commit build -C \"open |& C:\\bin\\npm.cmd","output":{"parts":[{"words":[],"loose":["rm","-m","origin","-m","ls","commit","build","-C","open","C:","bin","npm.cmd"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"291","input":"sudo -u root git run & node status","output":{"parts":[{"words":["sudo","-u","root","git","run"],"loose":["sudo","-u","root","git","run"],"unsure":"a wrapper (sudo)"},{"words":["node","status"],"loose":["node","status"]}]}}
+{"case":"292","input":"GIT origin run --force |& git.exe push origin status & rm test","output":{"parts":[{"words":["GIT","origin","run","--force"],"loose":["GIT","origin","run","--force"]},{"words":["git.exe","push","origin","status"],"loose":["git.exe","push","origin","status"]},{"words":["rm","test"],"loose":["rm","test"]}]}}
+{"case":"293","input":"rm push; C:\\bin\\npm.cmd publish test","output":{"parts":[{"words":["rm","push"],"loose":["rm","push"]},{"words":["C:binnpm.cmd","publish","test"],"loose":["C:binnpm.cmd","publish","test"]}]}}
+{"case":"294","input":"GIT build run origin >> log","output":{"parts":[{"words":["GIT","build","run","origin"],"loose":["GIT","build","run","origin","log"],"unsure":"a redirection"}]}}
+{"case":"295","input":"node & eval node push","output":{"parts":[{"words":["node"],"loose":["node"]},{"words":["eval","node","push"],"loose":["eval","node","push"],"unsure":"a wrapper (eval)"}]}}
+{"case":"296","input":"C:\\bin\\npm.cmd build -m; git x","output":{"parts":[{"words":["C:binnpm.cmd","build","-m"],"loose":["C:binnpm.cmd","build","-m"]},{"words":["git","x"],"loose":["git","x"]}]}}
+{"case":"297","input":"ls '' -m","output":{"parts":[{"words":["ls","","-m"],"loose":["ls","-m"]}]}}
+{"case":"298","input":"rm x -C","output":{"parts":[{"words":["rm","x","-C"],"loose":["rm","x","-C"]}]}}
+{"case":"299","input":"echo '*' commit","output":{"parts":[{"words":["echo","*","commit"],"loose":["echo","*","commit"]}]}}
+{"case":"300","input":"/usr/bin/git --force status","output":{"parts":[{"words":["/usr/bin/git","--force","status"],"loose":["/usr/bin/git","--force","status"]}]}}
+{"case":"301","input":"git.exe -m '$HOME' --force","output":{"parts":[{"words":["git.exe","-m","$HOME","--force"],"loose":["git.exe","-m","HOME","--force"]}]}}
+{"case":"302","input":"C:\\bin\\npm.cmd publish","output":{"parts":[{"words":["C:binnpm.cmd","publish"],"loose":["C:binnpm.cmd","publish"]}]}}
+{"case":"303","input":"npm  -m  publish","output":{"parts":[{"words":["npm","-m","publish"],"loose":["npm","-m","publish"]}]}}
+{"case":"304","input":"xargs git","output":{"parts":[{"words":["xargs","git"],"loose":["xargs","git"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"305","input":"nohup node $(id)","output":{"parts":[{"words":[],"loose":["nohup","node","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"306","input":"C:\\bin\\npm.cmd 'it'\\''s'","output":{"parts":[{"words":["C:binnpm.cmd","it's"],"loose":["C:binnpm.cmd","it","s"]}]}}
+{"case":"307","input":"echo publish build test || C:\\bin\\npm.cmd x","output":{"parts":[{"words":["echo","publish","build","test"],"loose":["echo","publish","build","test"]},{"words":["C:binnpm.cmd","x"],"loose":["C:binnpm.cmd","x"]}]}}
+{"case":"308","input":"/usr/bin/git ? publish 'a b' >> log","output":{"parts":[{"words":["/usr/bin/git","?","publish","a b"],"loose":["/usr/bin/git","?","publish","a","b","log"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"309","input":"ls  test","output":{"parts":[{"words":["ls","test"],"loose":["ls","test"]}]}}
+{"case":"310","input":"git repo test;/usr/bin/git publish run;npm \"a && b\" ?","output":{"parts":[{"words":["git","repo","test"],"loose":["git","repo","test"]},{"words":["/usr/bin/git","publish","run"],"loose":["/usr/bin/git","publish","run"]},{"words":["npm","a && b","?"],"loose":["npm","a","b","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"311","input":"C:\\bin\\npm.cmd && ls publish","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]},{"words":["ls","publish"],"loose":["ls","publish"]}]}}
+{"case":"312","input":"git run '' publish","output":{"parts":[{"words":["git","run","","publish"],"loose":["git","run","publish"]}]}}
+{"case":"313","input":"bash -c echo test publish | rm  publish  -m","output":{"parts":[{"words":["bash","-c","echo","test","publish"],"loose":["bash","-c","echo","test","publish"],"unsure":"a wrapper (bash)"},{"words":["rm","publish","-m"],"loose":["rm","publish","-m"]}]}}
+{"case":"314","input":"npm push \\\n  x","output":{"parts":[{"words":["npm","push","","x"],"loose":["npm","push","x"]}]}}
+{"case":"315","input":"C:\\bin\\npm.cmd) && ./run.sh  --force  build","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","./run.sh","--force","build"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"316","input":"npm -rf","output":{"parts":[{"words":["npm","-rf"],"loose":["npm","-rf"]}]}}
+{"case":"317","input":"./run.sh | echo","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"318","input":"git build \"$HOME\"","output":{"parts":[{"words":["git","build","$HOME"],"loose":["git","build","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"319","input":"ls -C a\\ b -C || GIT 'GIT run -C' > out.txt && /usr/bin/git --force origin <(a)","output":{"parts":[{"words":[],"loose":["ls","-C","a","b","-C","GIT","GIT","run","-C","out.txt","/usr/bin/git","--force","origin","a"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"320","input":"npm --force [ab] -C","output":{"parts":[{"words":["npm","--force","[ab]","-C"],"loose":["npm","--force","[ab]","-C"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"321","input":"(npm commit [ab] -m)","output":{"parts":[{"words":[],"loose":["npm","commit","[ab]","-m"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"322","input":"node run \"\"","output":{"parts":[{"words":["node","run",""],"loose":["node","run"]}]}}
+{"case":"323","input":"git 'git -m repo' || echo run --force origin","output":{"parts":[{"words":["git","git -m repo"],"loose":["git","git","-m","repo"]},{"words":["echo","run","--force","origin"],"loose":["echo","run","--force","origin"]}]}}
+{"case":"324","input":"npm commit","output":{"parts":[{"words":["npm","commit"],"loose":["npm","commit"]}]}}
+{"case":"325","input":"npm push\n./run.sh status -rf","output":{"parts":[{"words":["npm","push"],"loose":["npm","push"]},{"words":["./run.sh","status","-rf"],"loose":["./run.sh","status","-rf"]}]}}
+{"case":"326","input":"C:\\bin\\npm.cmd -m a\\ b | node -C -C publish","output":{"parts":[{"words":["C:binnpm.cmd","-m","a b"],"loose":["C:binnpm.cmd","-m","a","b"]},{"words":["node","-C","-C","publish"],"loose":["node","-C","-C","publish"]}]}}
+{"case":"327","input":"/usr/bin/git status commit -rf $(id) && rm -m '' <(a); exec /usr/bin/git \"$HOME\" '$HOME'","output":{"parts":[{"words":[],"loose":["/usr/bin/git","status","commit","-rf","id","rm","-m","a","exec","/usr/bin/git","HOME","HOME"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"328","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"329","input":"echo -m -C\nnpm\ngit run","output":{"parts":[{"words":["echo","-m","-C"],"loose":["echo","-m","-C"]},{"words":["npm"],"loose":["npm"]},{"words":["git","run"],"loose":["git","run"]}]}}
+{"case":"330","input":"echo origin --force ~&&ls -C push publish","output":{"parts":[{"words":["echo","origin","--force","~"],"loose":["echo","origin","--force","~"],"unsure":"a variable, glob or expansion"},{"words":["ls","-C","push","publish"],"loose":["ls","-C","push","publish"]}]}}
+{"case":"331","input":"node  -C  commit  publish&&GIT push -rf","output":{"parts":[{"words":["node","-C","commit","publish"],"loose":["node","-C","commit","publish"]},{"words":["GIT","push","-rf"],"loose":["GIT","push","-rf"]}]}}
+{"case":"332","input":"./run.sh origin test & rm publish","output":{"parts":[{"words":["./run.sh","origin","test"],"loose":["./run.sh","origin","test"]},{"words":["rm","publish"],"loose":["rm","publish"]}]}}
+{"case":"333","input":"git & /usr/bin/git","output":{"parts":[{"words":["git"],"loose":["git"]},{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"334","input":"bash -lc 'echo;npm'","output":{"parts":[{"words":["bash","-lc","echo;npm"],"loose":["bash","-lc","echo","npm"],"unsure":"a wrapper (bash)"}]}}
+{"case":"335","input":"git  x  x  test & npm ''","output":{"parts":[{"words":["git","x","x","test"],"loose":["git","x","x","test"]},{"words":["npm",""],"loose":["npm"]}]}}
+{"case":"336","input":"rm || node -rf -C -C; ./run.sh commit repo","output":{"parts":[{"words":["rm"],"loose":["rm"]},{"words":["node","-rf","-C","-C"],"loose":["node","-rf","-C","-C"]},{"words":["./run.sh","commit","repo"],"loose":["./run.sh","commit","repo"]}]}}
+{"case":"337","input":"/usr/bin/git --force commit test $(id)","output":{"parts":[{"words":[],"loose":["/usr/bin/git","--force","commit","test","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"338","input":"bash 'bash -c rm * '*''","output":{"parts":[{"words":["bash","bash -c rm * *"],"loose":["bash","bash","-c","rm","*","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"339","input":"./run.sh --force repo test","output":{"parts":[{"words":["./run.sh","--force","repo","test"],"loose":["./run.sh","--force","repo","test"]}]}}
+{"case":"340","input":"GIT status","output":{"parts":[{"words":["GIT","status"],"loose":["GIT","status"]}]}}
+{"case":"341","input":"ls commit a*b push","output":{"parts":[{"words":["ls","commit","a*b","push"],"loose":["ls","commit","a*b","push"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"342","input":"./run.sh | echo --force","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["echo","--force"],"loose":["echo","--force"]}]}}
+{"case":"343","input":"xargs rm","output":{"parts":[{"words":["xargs","rm"],"loose":["xargs","rm"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"344","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"345","input":"./run.sh status && node","output":{"parts":[{"words":["./run.sh","status"],"loose":["./run.sh","status"]},{"words":["node"],"loose":["node"]}]}}
+{"case":"346","input":"git.exe '*' -m&&git.exe repo","output":{"parts":[{"words":["git.exe","*","-m"],"loose":["git.exe","*","-m"]},{"words":["git.exe","repo"],"loose":["git.exe","repo"]}]}}
+{"case":"347","input":"rm","output":{"parts":[{"words":["rm"],"loose":["rm"]}]}}
+{"case":"348","input":"eval /usr/bin/git run 2>/dev/null & GIT test commit -C","output":{"parts":[{"words":["eval","/usr/bin/git","run"],"loose":["eval","/usr/bin/git","run","/dev/null"],"unsure":"a redirection"},{"words":["GIT","test","commit","-C"],"loose":["GIT","test","commit","-C"]}]}}
+{"case":"349","input":"sh -lc  ./run.sh  -rf  -C","output":{"parts":[{"words":["sh","-lc","./run.sh","-rf","-C"],"loose":["sh","-lc","./run.sh","-rf","-C"],"unsure":"a wrapper (sh)"}]}}
+{"case":"350","input":"CI=1 C:\\bin\\npm.cmd ? -m publish & ls run build&&command ./run.sh status run","output":{"parts":[{"words":["C:binnpm.cmd","?","-m","publish"],"loose":["CI","1","C:binnpm.cmd","?","-m","publish"],"unsure":"an environment assignment"},{"words":["ls","run","build"],"loose":["ls","run","build"]},{"words":["command","./run.sh","status","run"],"loose":["command","./run.sh","status","run"],"unsure":"a wrapper (command)"}]}}
+{"case":"351","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"352","input":"node;ls push '' origin","output":{"parts":[{"words":["node"],"loose":["node"]},{"words":["ls","push","","origin"],"loose":["ls","push","origin"]}]}}
+{"case":"353","input":"echo  status  -C | ls {a,b} é >> log","output":{"parts":[{"words":["echo","status","-C"],"loose":["echo","status","-C"]},{"words":["ls","{a,b}","é"],"loose":["ls","a,b","é","log"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"354","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"355","input":"exec git push build build","output":{"parts":[{"words":["exec","git","push","build","build"],"loose":["exec","git","push","build","build"],"unsure":"a wrapper (exec)"}]}}
+{"case":"356","input":"rm x \"a\\\"b\" push","output":{"parts":[{"words":["rm","x","a\"b","push"],"loose":["rm","x","a","b","push"]}]}}
+{"case":"357","input":"npm build","output":{"parts":[{"words":["npm","build"],"loose":["npm","build"]}]}}
+{"case":"358","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"359","input":"echo 'echo x'","output":{"parts":[{"words":["echo","echo x"],"loose":["echo","echo","x"]}]}}
+{"case":"360","input":"git.exe \"a\\\"b\"","output":{"parts":[{"words":["git.exe","a\"b"],"loose":["git.exe","a","b"]}]}}
+{"case":"361","input":"git.exe run x é","output":{"parts":[{"words":["git.exe","run","x","é"],"loose":["git.exe","run","x","é"]}]}}
+{"case":"362","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"363","input":"A=b C=d node push","output":{"parts":[{"words":["node","push"],"loose":["A","b","C","d","node","push"],"unsure":"an environment assignment"}]}}
+{"case":"364","input":"echo || /usr/bin/git publish ? -m","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["/usr/bin/git","publish","?","-m"],"loose":["/usr/bin/git","publish","?","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"365","input":"/usr/bin/git push > out.txt & echo origin;node push x repo","output":{"parts":[{"words":["/usr/bin/git","push"],"loose":["/usr/bin/git","push","out.txt"],"unsure":"a redirection"},{"words":["echo","origin"],"loose":["echo","origin"]},{"words":["node","push","x","repo"],"loose":["node","push","x","repo"]}]}}
+{"case":"366","input":"git -rf repo origin","output":{"parts":[{"words":["git","-rf","repo","origin"],"loose":["git","-rf","repo","origin"]}]}}
+{"case":"367","input":"ls -m","output":{"parts":[{"words":["ls","-m"],"loose":["ls","-m"]}]}}
+{"case":"368","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"369","input":"echo é [ab] repo & git run build repo","output":{"parts":[{"words":["echo","é","[ab]","repo"],"loose":["echo","é","[ab]","repo"],"unsure":"a variable, glob or expansion"},{"words":["git","run","build","repo"],"loose":["git","run","build","repo"]}]}}
+{"case":"370","input":"echo test","output":{"parts":[{"words":["echo","test"],"loose":["echo","test"]}]}}
+{"case":"371","input":"/usr/bin/git publish --force repo","output":{"parts":[{"words":["/usr/bin/git","publish","--force","repo"],"loose":["/usr/bin/git","publish","--force","repo"]}]}}
+{"case":"372","input":"env ./run.sh $X {a,b} --force | rm 'a b' -rf &> f","output":{"parts":[{"words":["env","./run.sh","$X","{a,b}","--force"],"loose":["env","./run.sh","X","a,b","--force"],"unsure":"a variable, glob or expansion"},{"words":["rm","a b","-rf"],"loose":["rm","a","b","-rf","f"],"unsure":"a redirection"}]}}
+{"case":"373","input":"sudo npm '*' -C origin && echo run","output":{"parts":[{"words":["sudo","npm","*","-C","origin"],"loose":["sudo","npm","*","-C","origin"],"unsure":"a wrapper (sudo)"},{"words":["echo","run"],"loose":["echo","run"]}]}}
+{"case":"374","input":"eval GIT '$HOME'","output":{"parts":[{"words":["eval","GIT","$HOME"],"loose":["eval","GIT","HOME"],"unsure":"a wrapper (eval)"}]}}
+{"case":"375","input":"node run && git publish repo","output":{"parts":[{"words":["node","run"],"loose":["node","run"]},{"words":["git","publish","repo"],"loose":["git","publish","repo"]}]}}
+{"case":"376","input":"exec C:\\bin\\npm.cmd -m x","output":{"parts":[{"words":["exec","C:binnpm.cmd","-m","x"],"loose":["exec","C:binnpm.cmd","-m","x"],"unsure":"a wrapper (exec)"}]}}
+{"case":"377","input":"sh -lc /usr/bin/git status -m","output":{"parts":[{"words":["sh","-lc","/usr/bin/git","status","-m"],"loose":["sh","-lc","/usr/bin/git","status","-m"],"unsure":"a wrapper (sh)"}]}}
+{"case":"378","input":"ls -rf & git.exe run","output":{"parts":[{"words":["ls","-rf"],"loose":["ls","-rf"]},{"words":["git.exe","run"],"loose":["git.exe","run"]}]}}
+{"case":"379","input":"eval 'eval git.exe'&&rm -rf","output":{"parts":[{"words":["eval","eval git.exe"],"loose":["eval","eval","git.exe"],"unsure":"a wrapper (eval)"},{"words":["rm","-rf"],"loose":["rm","-rf"]}]}}
+{"case":"380","input":"./run.sh test status -C;ls build\nrm --force publish \"open","output":{"parts":[{"words":[],"loose":["./run.sh","test","status","-C","ls","build","rm","--force","publish","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"381","input":"time git \\\n  x&&echo '*' run commit","output":{"parts":[{"words":["time","git","","x"],"loose":["time","git","x"],"unsure":"a wrapper (time)"},{"words":["echo","*","run","commit"],"loose":["echo","*","run","commit"]}]}}
+{"case":"382","input":"rm '$HOME' origin status","output":{"parts":[{"words":["rm","$HOME","origin","status"],"loose":["rm","HOME","origin","status"]}]}}
+{"case":"383","input":"nohup git","output":{"parts":[{"words":["nohup","git"],"loose":["nohup","git"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"384","input":"node test [ab] status; ls","output":{"parts":[{"words":["node","test","[ab]","status"],"loose":["node","test","[ab]","status"],"unsure":"a variable, glob or expansion"},{"words":["ls"],"loose":["ls"]}]}}
+{"case":"385","input":"npm a*b publish push","output":{"parts":[{"words":["npm","a*b","publish","push"],"loose":["npm","a*b","publish","push"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"386","input":"xargs node push x a*b","output":{"parts":[{"words":["xargs","node","push","x","a*b"],"loose":["xargs","node","push","x","a*b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"387","input":"(git.exe publish < in && git.exe status test build)","output":{"parts":[{"words":[],"loose":["git.exe","publish","in","git.exe","status","test","build"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"388","input":"/usr/bin/git origin repo x & time /usr/bin/git origin","output":{"parts":[{"words":["/usr/bin/git","origin","repo","x"],"loose":["/usr/bin/git","origin","repo","x"]},{"words":["time","/usr/bin/git","origin"],"loose":["time","/usr/bin/git","origin"],"unsure":"a wrapper (time)"}]}}
+{"case":"389","input":"ls \\\n  x","output":{"parts":[{"words":["ls","","x"],"loose":["ls","x"]}]}}
+{"case":"390","input":"bash -lc 'rm 'rm commit''","output":{"parts":[{"words":["bash","-lc","rm rm","commit"],"loose":["bash","-lc","rm","rm","commit"],"unsure":"a wrapper (bash)"}]}}
+{"case":"391","input":"git.exe 'open; npm  status  *  'a b'","output":{"parts":[{"words":[],"loose":["git.exe","open","npm","status","*","a","b"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"392","input":"git.exe --force a\\ b \"\" $(id);git '*' commit status","output":{"parts":[{"words":[],"loose":["git.exe","--force","a","b","id","git","*","commit","status"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"393","input":"C:\\bin\\npm.cmd commit","output":{"parts":[{"words":["C:binnpm.cmd","commit"],"loose":["C:binnpm.cmd","commit"]}]}}
+{"case":"394","input":"bash -lc 'echo'","output":{"parts":[{"words":["bash","-lc","echo"],"loose":["bash","-lc","echo"],"unsure":"a wrapper (bash)"}]}}
+{"case":"395","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"396","input":"C:\\bin\\npm.cmd '$HOME'","output":{"parts":[{"words":["C:binnpm.cmd","$HOME"],"loose":["C:binnpm.cmd","HOME"]}]}}
+{"case":"397","input":"./run.sh -C test run && git.exe&&echo","output":{"parts":[{"words":["./run.sh","-C","test","run"],"loose":["./run.sh","-C","test","run"]},{"words":["git.exe"],"loose":["git.exe"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"398","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"399","input":"rm test |& rm '' build commit","output":{"parts":[{"words":["rm","test"],"loose":["rm","test"]},{"words":["rm","","build","commit"],"loose":["rm","build","commit"]}]}}
+{"case":"400","input":"rm '$HOME' -m publish;echo publish","output":{"parts":[{"words":["rm","$HOME","-m","publish"],"loose":["rm","HOME","-m","publish"]},{"words":["echo","publish"],"loose":["echo","publish"]}]}}
+{"case":"401","input":"echo&&node","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["node"],"loose":["node"]}]}}
+{"case":"402","input":"/usr/bin/git status -m","output":{"parts":[{"words":["/usr/bin/git","status","-m"],"loose":["/usr/bin/git","status","-m"]}]}}
+{"case":"403","input":"echo --force run","output":{"parts":[{"words":["echo","--force","run"],"loose":["echo","--force","run"]}]}}
+{"case":"404","input":"C:\\bin\\npm.cmd --force {a,b} run","output":{"parts":[{"words":["C:binnpm.cmd","--force","{a,b}","run"],"loose":["C:binnpm.cmd","--force","a,b","run"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"405","input":"echo <<EOF","output":{"parts":[{"words":["echo"],"loose":["echo","EOF"],"unsure":"a redirection"}]}}
+{"case":"406","input":"node push | ./run.sh push push -C","output":{"parts":[{"words":["node","push"],"loose":["node","push"]},{"words":["./run.sh","push","push","-C"],"loose":["./run.sh","push","push","-C"]}]}}
+{"case":"407","input":"C:\\bin\\npm.cmd commit -m \"\"","output":{"parts":[{"words":["C:binnpm.cmd","commit","-m",""],"loose":["C:binnpm.cmd","commit","-m"]}]}}
+{"case":"408","input":"eval rm 'it'\\''s' push push","output":{"parts":[{"words":["eval","rm","it's","push","push"],"loose":["eval","rm","it","s","push","push"],"unsure":"a wrapper (eval)"}]}}
+{"case":"409","input":"/usr/bin/git repo status x","output":{"parts":[{"words":["/usr/bin/git","repo","status","x"],"loose":["/usr/bin/git","repo","status","x"]}]}}
+{"case":"410","input":"GIT a*b | ls $X status -rf","output":{"parts":[{"words":["GIT","a*b"],"loose":["GIT","a*b"],"unsure":"a variable, glob or expansion"},{"words":["ls","$X","status","-rf"],"loose":["ls","X","status","-rf"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"411","input":"rm 'rm publish'; nohup ./run.sh -C -C origin & C:\\bin\\npm.cmd status run","output":{"parts":[{"words":["rm","rm publish"],"loose":["rm","rm","publish"]},{"words":["nohup","./run.sh","-C","-C","origin"],"loose":["nohup","./run.sh","-C","-C","origin"],"unsure":"a wrapper (nohup)"},{"words":["C:binnpm.cmd","status","run"],"loose":["C:binnpm.cmd","status","run"]}]}}
+{"case":"412","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"413","input":"git.exe -m 'it'\\''s' publish","output":{"parts":[{"words":["git.exe","-m","it's","publish"],"loose":["git.exe","-m","it","s","publish"]}]}}
+{"case":"414","input":"/usr/bin/git a\\ b","output":{"parts":[{"words":["/usr/bin/git","a b"],"loose":["/usr/bin/git","a","b"]}]}}
+{"case":"415","input":"ls -C 'open","output":{"parts":[{"words":[],"loose":["ls","-C","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"416","input":"echo publish publish run","output":{"parts":[{"words":["echo","publish","publish","run"],"loose":["echo","publish","publish","run"]}]}}
+{"case":"417","input":"echo commit -rf","output":{"parts":[{"words":["echo","commit","-rf"],"loose":["echo","commit","-rf"]}]}}
+{"case":"418","input":"./run.sh * |& GIT -rf publish","output":{"parts":[{"words":["./run.sh","*"],"loose":["./run.sh","*"],"unsure":"a variable, glob or expansion"},{"words":["GIT","-rf","publish"],"loose":["GIT","-rf","publish"]}]}}
+{"case":"419","input":"/usr/bin/git -m repo","output":{"parts":[{"words":["/usr/bin/git","-m","repo"],"loose":["/usr/bin/git","-m","repo"]}]}}
+{"case":"420","input":"ls -rf","output":{"parts":[{"words":["ls","-rf"],"loose":["ls","-rf"]}]}}
+{"case":"421","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"422","input":"/usr/bin/git build $X","output":{"parts":[{"words":["/usr/bin/git","build","$X"],"loose":["/usr/bin/git","build","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"423","input":"./run.sh | rm 'rm push'","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["rm","rm push"],"loose":["rm","rm","push"]}]}}
+{"case":"424","input":"ls  -rf  publish <<EOF & echo -m publish &> f","output":{"parts":[{"words":["ls","-rf","publish"],"loose":["ls","-rf","publish","EOF"],"unsure":"a redirection"},{"words":["echo","-m","publish"],"loose":["echo","-m","publish","f"],"unsure":"a redirection"}]}}
+{"case":"425","input":"GIT&&npm x","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["npm","x"],"loose":["npm","x"]}]}}
+{"case":"426","input":"npm publish build origin","output":{"parts":[{"words":["npm","publish","build","origin"],"loose":["npm","publish","build","origin"]}]}}
+{"case":"427","input":"/usr/bin/git run x -rf && npm","output":{"parts":[{"words":["/usr/bin/git","run","x","-rf"],"loose":["/usr/bin/git","run","x","-rf"]},{"words":["npm"],"loose":["npm"]}]}}
+{"case":"428","input":"git.exe || C:\\bin\\npm.cmd # note","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]},{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"429","input":"node ?","output":{"parts":[{"words":["node","?"],"loose":["node","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"430","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"431","input":"rm x * status <<EOF;xargs git.exe run commit\nls","output":{"parts":[{"words":["rm","x","*","status"],"loose":["rm","x","*","status","EOF"],"unsure":"a variable, glob or expansion"},{"words":["xargs","git.exe","run","commit"],"loose":["xargs","git.exe","run","commit"],"unsure":"a wrapper (xargs)"},{"words":["ls"],"loose":["ls"]}]}}
+{"case":"432","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"433","input":"git --force & xargs  git  \"\"  {a,b}  'a b'","output":{"parts":[{"words":["git","--force"],"loose":["git","--force"]},{"words":["xargs","git","","{a,b}","a b"],"loose":["xargs","git","a,b","a","b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"434","input":"eval ls run -C repo","output":{"parts":[{"words":["eval","ls","run","-C","repo"],"loose":["eval","ls","run","-C","repo"],"unsure":"a wrapper (eval)"}]}}
+{"case":"435","input":"GIT {a,b} || rm || bash -c git.exe","output":{"parts":[{"words":["GIT","{a,b}"],"loose":["GIT","a,b"],"unsure":"a variable, glob or expansion"},{"words":["rm"],"loose":["rm"]},{"words":["bash","-c","git.exe"],"loose":["bash","-c","git.exe"],"unsure":"a wrapper (bash)"}]}}
+{"case":"436","input":"ls x build test & C:\\bin\\npm.cmd -C \"a\\\"b\"","output":{"parts":[{"words":["ls","x","build","test"],"loose":["ls","x","build","test"]},{"words":["C:binnpm.cmd","-C","a\"b"],"loose":["C:binnpm.cmd","-C","a","b"]}]}}
+{"case":"437","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"438","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"439","input":"GIT -C origin x&&npm status push status&&C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd' 2>&1","output":{"parts":[{"words":["GIT","-C","origin","x"],"loose":["GIT","-C","origin","x"]},{"words":["npm","status","push","status"],"loose":["npm","status","push","status"]},{"words":["C:binnpm.cmd","C:\\bin\\npm.cmd"],"loose":["C:binnpm.cmd","C:","bin","npm.cmd"]}]}}
+{"case":"440","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"441","input":"/usr/bin/git run -C repo; echo x","output":{"parts":[{"words":["/usr/bin/git","run","-C","repo"],"loose":["/usr/bin/git","run","-C","repo"]},{"words":["echo","x"],"loose":["echo","x"]}]}}
+{"case":"442","input":"(rm)","output":{"parts":[{"words":[],"loose":["rm"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"443","input":"/usr/bin/git \"$HOME\" --force origin","output":{"parts":[{"words":["/usr/bin/git","$HOME","--force","origin"],"loose":["/usr/bin/git","HOME","--force","origin"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"444","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"445","input":"/usr/bin/git '' {a,b}","output":{"parts":[{"words":["/usr/bin/git","","{a,b}"],"loose":["/usr/bin/git","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"446","input":"git.exe x","output":{"parts":[{"words":["git.exe","x"],"loose":["git.exe","x"]}]}}
+{"case":"447","input":"git.exe ?","output":{"parts":[{"words":["git.exe","?"],"loose":["git.exe","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"448","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"449","input":"./run.sh 'a b' status |& C:\\bin\\npm.cmd","output":{"parts":[{"words":["./run.sh","a b","status"],"loose":["./run.sh","a","b","status"]},{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"450","input":"CI=1 ls repo -rf publish;npm -rf -C publish","output":{"parts":[{"words":["ls","repo","-rf","publish"],"loose":["CI","1","ls","repo","-rf","publish"],"unsure":"an environment assignment"},{"words":["npm","-rf","-C","publish"],"loose":["npm","-rf","-C","publish"]}]}}
+{"case":"451","input":"GIT && ls run -C & echo 'echo  run  -rf' 'open","output":{"parts":[{"words":[],"loose":["GIT","ls","run","-C","echo","echo","run","-rf","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"452","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"453","input":"C:\\bin\\npm.cmd repo push","output":{"parts":[{"words":["C:binnpm.cmd","repo","push"],"loose":["C:binnpm.cmd","repo","push"]}]}}
+{"case":"454","input":"command ./run.sh [ab] \"$HOME\" status","output":{"parts":[{"words":["command","./run.sh","[ab]","$HOME","status"],"loose":["command","./run.sh","[ab]","HOME","status"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"455","input":"(npm)","output":{"parts":[{"words":[],"loose":["npm"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"456","input":"node 'node' \\\n  x && git.exe -C --force","output":{"parts":[{"words":["node","node","","x"],"loose":["node","node","x"]},{"words":["git.exe","-C","--force"],"loose":["git.exe","-C","--force"]}]}}
+{"case":"457","input":"echo commit","output":{"parts":[{"words":["echo","commit"],"loose":["echo","commit"]}]}}
+{"case":"458","input":"git.exe run |& C:\\bin\\npm.cmd commit 'a b' $X)","output":{"parts":[{"words":[],"loose":["git.exe","run","C:","bin","npm.cmd","commit","a","b","X"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"459","input":"CI=1 git commit status;/usr/bin/git","output":{"parts":[{"words":["git","commit","status"],"loose":["CI","1","git","commit","status"],"unsure":"an environment assignment"},{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"460","input":"sudo -u root C:\\bin\\npm.cmd run run -rf > out.txt&&/usr/bin/git -rf publish","output":{"parts":[{"words":["sudo","-u","root","C:binnpm.cmd","run","run","-rf"],"loose":["sudo","-u","root","C:binnpm.cmd","run","run","-rf","out.txt"],"unsure":"a redirection"},{"words":["/usr/bin/git","-rf","publish"],"loose":["/usr/bin/git","-rf","publish"]}]}}
+{"case":"461","input":"env echo -m publish --force\nnpm repo build publish","output":{"parts":[{"words":["env","echo","-m","publish","--force"],"loose":["env","echo","-m","publish","--force"],"unsure":"a wrapper (env)"},{"words":["npm","repo","build","publish"],"loose":["npm","repo","build","publish"]}]}}
+{"case":"462","input":"bash -lc '(npm --force origin &> f || rm commit é)'","output":{"parts":[{"words":["bash","-lc","(npm --force origin &> f || rm commit é)"],"loose":["bash","-lc","npm","--force","origin","f","rm","commit","é"],"unsure":"a wrapper (bash)"}]}}
+{"case":"463","input":"ls run run","output":{"parts":[{"words":["ls","run","run"],"loose":["ls","run","run"]}]}}
+{"case":"464","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"465","input":"git.exe x&&echo é build origin","output":{"parts":[{"words":["git.exe","x"],"loose":["git.exe","x"]},{"words":["echo","é","build","origin"],"loose":["echo","é","build","origin"]}]}}
+{"case":"466","input":"./run.sh&&/usr/bin/git","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"467","input":"GIT run 'a b' > out.txt","output":{"parts":[{"words":["GIT","run","a b"],"loose":["GIT","run","a","b","out.txt"],"unsure":"a redirection"}]}}
+{"case":"468","input":"A=b 'A=b C=d GIT publish --force' || echo build run","output":{"parts":[{"words":[],"loose":["A","b","A","b","C","d","GIT","publish","--force"],"unsure":"an environment assignment"},{"words":["echo","build","run"],"loose":["echo","build","run"]}]}}
+{"case":"469","input":"command git -m [ab] commit |& npm --force\ngit a*b status","output":{"parts":[{"words":["command","git","-m","[ab]","commit"],"loose":["command","git","-m","[ab]","commit"],"unsure":"a variable, glob or expansion"},{"words":["npm","--force"],"loose":["npm","--force"]},{"words":["git","a*b","status"],"loose":["git","a*b","status"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"470","input":"git.exe -m","output":{"parts":[{"words":["git.exe","-m"],"loose":["git.exe","-m"]}]}}
+{"case":"471","input":"echo --force {a,b} ''","output":{"parts":[{"words":["echo","--force","{a,b}",""],"loose":["echo","--force","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"472","input":"ls & echo x push --force","output":{"parts":[{"words":["ls"],"loose":["ls"]},{"words":["echo","x","push","--force"],"loose":["echo","x","push","--force"]}]}}
+{"case":"473","input":"ls -C run origin","output":{"parts":[{"words":["ls","-C","run","origin"],"loose":["ls","-C","run","origin"]}]}}
+{"case":"474","input":"xargs ./run.sh origin","output":{"parts":[{"words":["xargs","./run.sh","origin"],"loose":["xargs","./run.sh","origin"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"475","input":"bash -lc 'sudo -u root /usr/bin/git\nxargs ./run.sh -m'","output":{"parts":[{"words":["bash","-lc","sudo -u root /usr/bin/git\nxargs ./run.sh -m"],"loose":["bash","-lc","sudo","-u","root","/usr/bin/git","xargs","./run.sh","-m"],"unsure":"a wrapper (bash)"}]}}
+{"case":"476","input":"npm --force status x&&node ~","output":{"parts":[{"words":["npm","--force","status","x"],"loose":["npm","--force","status","x"]},{"words":["node","~"],"loose":["node","~"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"477","input":"bash -lc 'git'","output":{"parts":[{"words":["bash","-lc","git"],"loose":["bash","-lc","git"],"unsure":"a wrapper (bash)"}]}}
+{"case":"478","input":"sudo C:\\bin\\npm.cmd repo x status && nohup 'nohup git'","output":{"parts":[{"words":["sudo","C:binnpm.cmd","repo","x","status"],"loose":["sudo","C:binnpm.cmd","repo","x","status"],"unsure":"a wrapper (sudo)"},{"words":["nohup","nohup git"],"loose":["nohup","nohup","git"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"479","input":"command npm test -C commit","output":{"parts":[{"words":["command","npm","test","-C","commit"],"loose":["command","npm","test","-C","commit"],"unsure":"a wrapper (command)"}]}}
+{"case":"480","input":"bash -lc 'echo build; git || command C:\\bin\\npm.cmd 2>&1'","output":{"parts":[{"words":["bash","-lc","echo build; git || command C:\\bin\\npm.cmd 2>&1"],"loose":["bash","-lc","echo","build","git","command","C:","bin","npm.cmd","2","1"],"unsure":"a wrapper (bash)"}]}}
+{"case":"481","input":"git commit x&&sh -lc GIT x -rf","output":{"parts":[{"words":["git","commit","x"],"loose":["git","commit","x"]},{"words":["sh","-lc","GIT","x","-rf"],"loose":["sh","-lc","GIT","x","-rf"],"unsure":"a wrapper (sh)"}]}}
+{"case":"482","input":"npm $X $X","output":{"parts":[{"words":["npm","$X","$X"],"loose":["npm","X","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"483","input":"CI=1 git.exe repo test","output":{"parts":[{"words":["git.exe","repo","test"],"loose":["CI","1","git.exe","repo","test"],"unsure":"an environment assignment"}]}}
+{"case":"484","input":"/usr/bin/git x run origin","output":{"parts":[{"words":["/usr/bin/git","x","run","origin"],"loose":["/usr/bin/git","x","run","origin"]}]}}
+{"case":"485","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"486","input":"echo commit build&&/usr/bin/git '/usr/bin/git build' & C:\\bin\\npm.cmd test test --force","output":{"parts":[{"words":["echo","commit","build"],"loose":["echo","commit","build"]},{"words":["/usr/bin/git","/usr/bin/git build"],"loose":["/usr/bin/git","/usr/bin/git","build"]},{"words":["C:binnpm.cmd","test","test","--force"],"loose":["C:binnpm.cmd","test","test","--force"]}]}}
+{"case":"487","input":"git $X --force # note","output":{"parts":[{"words":["git","$X","--force"],"loose":["git","X","--force"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"488","input":"rm 'rm' $(id)\nls origin -rf status","output":{"parts":[{"words":[],"loose":["rm","rm","id","ls","origin","-rf","status"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"489","input":"C:\\bin\\npm.cmd run -m commit","output":{"parts":[{"words":["C:binnpm.cmd","run","-m","commit"],"loose":["C:binnpm.cmd","run","-m","commit"]}]}}
+{"case":"490","input":"node run && rm {a,b}","output":{"parts":[{"words":["node","run"],"loose":["node","run"]},{"words":["rm","{a,b}"],"loose":["rm","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"491","input":"npm  repo  run  '*'","output":{"parts":[{"words":["npm","repo","run","*"],"loose":["npm","repo","run","*"]}]}}
+{"case":"492","input":"rm \"a && b\" repo","output":{"parts":[{"words":["rm","a && b","repo"],"loose":["rm","a","b","repo"]}]}}
+{"case":"493","input":"git [ab] --force commit","output":{"parts":[{"words":["git","[ab]","--force","commit"],"loose":["git","[ab]","--force","commit"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"494","input":"rm -m&&GIT 'it'\\''s' {a,b} commit","output":{"parts":[{"words":["rm","-m"],"loose":["rm","-m"]},{"words":["GIT","it's","{a,b}","commit"],"loose":["GIT","it","s","a,b","commit"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"495","input":"bash -lc 'echo 'it'\\''s''","output":{"parts":[{"words":[],"loose":["bash","-lc","echo","it","s"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"496","input":"(exec GIT)","output":{"parts":[{"words":[],"loose":["exec","GIT"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"497","input":"C:\\bin\\npm.cmd push commit ~;command git","output":{"parts":[{"words":["C:binnpm.cmd","push","commit","~"],"loose":["C:binnpm.cmd","push","commit","~"],"unsure":"a variable, glob or expansion"},{"words":["command","git"],"loose":["command","git"],"unsure":"a wrapper (command)"}]}}
+{"case":"498","input":"GIT -m -rf","output":{"parts":[{"words":["GIT","-m","-rf"],"loose":["GIT","-m","-rf"]}]}}
+{"case":"499","input":"npm a\\ b origin test; GIT '' test","output":{"parts":[{"words":["npm","a b","origin","test"],"loose":["npm","a","b","origin","test"]},{"words":["GIT","","test"],"loose":["GIT","test"]}]}}
+{"case":"500","input":"xargs ./run.sh run commit é","output":{"parts":[{"words":["xargs","./run.sh","run","commit","é"],"loose":["xargs","./run.sh","run","commit","é"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"501","input":"./run.sh -rf -rf -m & /usr/bin/git \"a && b\" build","output":{"parts":[{"words":["./run.sh","-rf","-rf","-m"],"loose":["./run.sh","-rf","-rf","-m"]},{"words":["/usr/bin/git","a && b","build"],"loose":["/usr/bin/git","a","b","build"]}]}}
+{"case":"502","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"503","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"504","input":"C:\\bin\\npm.cmd -C -m status","output":{"parts":[{"words":["C:binnpm.cmd","-C","-m","status"],"loose":["C:binnpm.cmd","-C","-m","status"]}]}}
+{"case":"505","input":"node -m build; ./run.sh repo $(id);C:\\bin\\npm.cmd * push","output":{"parts":[{"words":[],"loose":["node","-m","build","./run.sh","repo","id","C:","bin","npm.cmd","*","push"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"506","input":"rm '$HOME' commit a\\ b;node -rf","output":{"parts":[{"words":["rm","$HOME","commit","a b"],"loose":["rm","HOME","commit","a","b"]},{"words":["node","-rf"],"loose":["node","-rf"]}]}}
+{"case":"507","input":"git.exe 'a b' -rf;C:\\bin\\npm.cmd origin x origin;/usr/bin/git","output":{"parts":[{"words":["git.exe","a b","-rf"],"loose":["git.exe","a","b","-rf"]},{"words":["C:binnpm.cmd","origin","x","origin"],"loose":["C:binnpm.cmd","origin","x","origin"]},{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"508","input":"eval GIT commit build status $(id)","output":{"parts":[{"words":[],"loose":["eval","GIT","commit","build","status","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"509","input":"ls 'it'\\''s' run -C","output":{"parts":[{"words":["ls","it's","run","-C"],"loose":["ls","it","s","run","-C"]}]}}
+{"case":"510","input":"command npm build \"$HOME\"","output":{"parts":[{"words":["command","npm","build","$HOME"],"loose":["command","npm","build","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"511","input":"git.exe publish [ab] build","output":{"parts":[{"words":["git.exe","publish","[ab]","build"],"loose":["git.exe","publish","[ab]","build"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"512","input":"git.exe -m run","output":{"parts":[{"words":["git.exe","-m","run"],"loose":["git.exe","-m","run"]}]}}
+{"case":"513","input":"git.exe --force; git --force ? -rf; git \"$HOME\" ?","output":{"parts":[{"words":["git.exe","--force"],"loose":["git.exe","--force"]},{"words":["git","--force","?","-rf"],"loose":["git","--force","?","-rf"],"unsure":"a variable, glob or expansion"},{"words":["git","$HOME","?"],"loose":["git","HOME","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"514","input":"echo publish origin -m","output":{"parts":[{"words":["echo","publish","origin","-m"],"loose":["echo","publish","origin","-m"]}]}}
+{"case":"515","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"516","input":"npm || time npm build & ./run.sh","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["time","npm","build"],"loose":["time","npm","build"],"unsure":"a wrapper (time)"},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"517","input":"ls * [ab] |& eval C:\\bin\\npm.cmd -m status","output":{"parts":[{"words":["ls","*","[ab]"],"loose":["ls","*","[ab]"],"unsure":"a variable, glob or expansion"},{"words":["eval","C:binnpm.cmd","-m","status"],"loose":["eval","C:binnpm.cmd","-m","status"],"unsure":"a wrapper (eval)"}]}}
+{"case":"518","input":"ls --force -rf test & npm build --force x <(a)","output":{"parts":[{"words":[],"loose":["ls","--force","-rf","test","npm","build","--force","x","a"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"519","input":"GIT x commit run","output":{"parts":[{"words":["GIT","x","commit","run"],"loose":["GIT","x","commit","run"]}]}}
+{"case":"520","input":"eval /usr/bin/git -C -C","output":{"parts":[{"words":["eval","/usr/bin/git","-C","-C"],"loose":["eval","/usr/bin/git","-C","-C"],"unsure":"a wrapper (eval)"}]}}
+{"case":"521","input":"git.exe\necho [ab] status -rf","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]},{"words":["echo","[ab]","status","-rf"],"loose":["echo","[ab]","status","-rf"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"522","input":"time npm build --force&&CI=1 git.exe ? origin -m","output":{"parts":[{"words":["time","npm","build","--force"],"loose":["time","npm","build","--force"],"unsure":"a wrapper (time)"},{"words":["git.exe","?","origin","-m"],"loose":["CI","1","git.exe","?","origin","-m"],"unsure":"an environment assignment"}]}}
+{"case":"523","input":"node push commit build","output":{"parts":[{"words":["node","push","commit","build"],"loose":["node","push","commit","build"]}]}}
+{"case":"524","input":"rm -m run","output":{"parts":[{"words":["rm","-m","run"],"loose":["rm","-m","run"]}]}}
+{"case":"525","input":"npm origin -C | rm push","output":{"parts":[{"words":["npm","origin","-C"],"loose":["npm","origin","-C"]},{"words":["rm","push"],"loose":["rm","push"]}]}}
+{"case":"526","input":"git -C -rf | echo commit -rf commit","output":{"parts":[{"words":["git","-C","-rf"],"loose":["git","-C","-rf"]},{"words":["echo","commit","-rf","commit"],"loose":["echo","commit","-rf","commit"]}]}}
+{"case":"527","input":"(ls build | git 'a b' -m -rf;ls)","output":{"parts":[{"words":[],"loose":["ls","build","git","a","b","-m","-rf","ls"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"528","input":"rm 'rm repo'&&./run.sh","output":{"parts":[{"words":["rm","rm repo"],"loose":["rm","rm","repo"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"529","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"530","input":"C:\\bin\\npm.cmd | GIT x | git.exe a\\ b é","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]},{"words":["GIT","x"],"loose":["GIT","x"]},{"words":["git.exe","a b","é"],"loose":["git.exe","a","b","é"]}]}}
+{"case":"531","input":"GIT --force","output":{"parts":[{"words":["GIT","--force"],"loose":["GIT","--force"]}]}}
+{"case":"532","input":"sudo -u root GIT","output":{"parts":[{"words":["sudo","-u","root","GIT"],"loose":["sudo","-u","root","GIT"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"533","input":"command ./run.sh | ls < in || ./run.sh $X","output":{"parts":[{"words":["command","./run.sh"],"loose":["command","./run.sh"],"unsure":"a wrapper (command)"},{"words":["ls"],"loose":["ls","in"],"unsure":"a redirection"},{"words":["./run.sh","$X"],"loose":["./run.sh","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"534","input":"(echo  commit; nohup ./run.sh x commit -m)","output":{"parts":[{"words":[],"loose":["echo","commit","nohup","./run.sh","x","commit","-m"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"535","input":"GIT # note\n./run.sh 'it'\\''s'\necho push build","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["./run.sh","it's"],"loose":["./run.sh","it","s"]},{"words":["echo","push","build"],"loose":["echo","push","build"]}]}}
+{"case":"536","input":"node run {a,b} origin","output":{"parts":[{"words":["node","run","{a,b}","origin"],"loose":["node","run","a,b","origin"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"537","input":"xargs echo; /usr/bin/git","output":{"parts":[{"words":["xargs","echo"],"loose":["xargs","echo"],"unsure":"a wrapper (xargs)"},{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"538","input":"eval /usr/bin/git","output":{"parts":[{"words":["eval","/usr/bin/git"],"loose":["eval","/usr/bin/git"],"unsure":"a wrapper (eval)"}]}}
+{"case":"539","input":"ls -rf ? run","output":{"parts":[{"words":["ls","-rf","?","run"],"loose":["ls","-rf","?","run"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"540","input":"node x --force ''","output":{"parts":[{"words":["node","x","--force",""],"loose":["node","x","--force"]}]}}
+{"case":"541","input":"GIT $X&&echo {a,b} -rf publish","output":{"parts":[{"words":["GIT","$X"],"loose":["GIT","X"],"unsure":"a variable, glob or expansion"},{"words":["echo","{a,b}","-rf","publish"],"loose":["echo","a,b","-rf","publish"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"542","input":"ls build","output":{"parts":[{"words":["ls","build"],"loose":["ls","build"]}]}}
+{"case":"543","input":"echo ?\nrm","output":{"parts":[{"words":["echo","?"],"loose":["echo","?"],"unsure":"a variable, glob or expansion"},{"words":["rm"],"loose":["rm"]}]}}
+{"case":"544","input":"git publish || C:\\bin\\npm.cmd -C","output":{"parts":[{"words":["git","publish"],"loose":["git","publish"]},{"words":["C:binnpm.cmd","-C"],"loose":["C:binnpm.cmd","-C"]}]}}
+{"case":"545","input":"/usr/bin/git -C","output":{"parts":[{"words":["/usr/bin/git","-C"],"loose":["/usr/bin/git","-C"]}]}}
+{"case":"546","input":"bash -lc 'git --force test 'it'\\''s' >> log |& ./run.sh |& node repo origin'","output":{"parts":[{"words":[],"loose":["bash","-lc","git","--force","test","it","s","log","./run.sh","node","repo","origin"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"547","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"548","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"549","input":"./run.sh -rf build x;./run.sh","output":{"parts":[{"words":["./run.sh","-rf","build","x"],"loose":["./run.sh","-rf","build","x"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"550","input":"node origin push publish","output":{"parts":[{"words":["node","origin","push","publish"],"loose":["node","origin","push","publish"]}]}}
+{"case":"551","input":"rm commit","output":{"parts":[{"words":["rm","commit"],"loose":["rm","commit"]}]}}
+{"case":"552","input":"npm -rf \"a && b\"; GIT status","output":{"parts":[{"words":["npm","-rf","a && b"],"loose":["npm","-rf","a","b"]},{"words":["GIT","status"],"loose":["GIT","status"]}]}}
+{"case":"553","input":"npm;git -rf {a,b} origin","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["git","-rf","{a,b}","origin"],"loose":["git","-rf","a,b","origin"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"554","input":"C:\\bin\\npm.cmd commit status","output":{"parts":[{"words":["C:binnpm.cmd","commit","status"],"loose":["C:binnpm.cmd","commit","status"]}]}}
+{"case":"555","input":"echo -rf build","output":{"parts":[{"words":["echo","-rf","build"],"loose":["echo","-rf","build"]}]}}
+{"case":"556","input":"npm \\\n  x","output":{"parts":[{"words":["npm","","x"],"loose":["npm","x"]}]}}
+{"case":"557","input":"echo -C |& C:\\bin\\npm.cmd -C push","output":{"parts":[{"words":["echo","-C"],"loose":["echo","-C"]},{"words":["C:binnpm.cmd","-C","push"],"loose":["C:binnpm.cmd","-C","push"]}]}}
+{"case":"558","input":"xargs C:\\bin\\npm.cmd a\\ b push <<EOF && npm -rf","output":{"parts":[{"words":["xargs","C:binnpm.cmd","a b","push"],"loose":["xargs","C:binnpm.cmd","a","b","push","EOF"],"unsure":"a redirection"},{"words":["npm","-rf"],"loose":["npm","-rf"]}]}}
+{"case":"559","input":"node status origin > out.txt","output":{"parts":[{"words":["node","status","origin"],"loose":["node","status","origin","out.txt"],"unsure":"a redirection"}]}}
+{"case":"560","input":"bash -lc 'git.exe push 'it'\\''s''","output":{"parts":[{"words":[],"loose":["bash","-lc","git.exe","push","it","s"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"561","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"562","input":"/usr/bin/git run | GIT x -m push&&GIT build","output":{"parts":[{"words":["/usr/bin/git","run"],"loose":["/usr/bin/git","run"]},{"words":["GIT","x","-m","push"],"loose":["GIT","x","-m","push"]},{"words":["GIT","build"],"loose":["GIT","build"]}]}}
+{"case":"563","input":"node \\\n  x","output":{"parts":[{"words":["node","","x"],"loose":["node","x"]}]}}
+{"case":"564","input":"C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd -C test'","output":{"parts":[{"words":["C:binnpm.cmd","C:\\bin\\npm.cmd -C test"],"loose":["C:binnpm.cmd","C:","bin","npm.cmd","-C","test"]}]}}
+{"case":"565","input":"node build run '*'","output":{"parts":[{"words":["node","build","run","*"],"loose":["node","build","run","*"]}]}}
+{"case":"566","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"567","input":"sudo -u root git publish","output":{"parts":[{"words":["sudo","-u","root","git","publish"],"loose":["sudo","-u","root","git","publish"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"568","input":"echo status --force origin","output":{"parts":[{"words":["echo","status","--force","origin"],"loose":["echo","status","--force","origin"]}]}}
+{"case":"569","input":"/usr/bin/git build <(a)","output":{"parts":[{"words":[],"loose":["/usr/bin/git","build","a"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"570","input":"./run.sh; GIT repo","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["GIT","repo"],"loose":["GIT","repo"]}]}}
+{"case":"571","input":"ls push test commit","output":{"parts":[{"words":["ls","push","test","commit"],"loose":["ls","push","test","commit"]}]}}
+{"case":"572","input":"git status & sudo /usr/bin/git build status","output":{"parts":[{"words":["git","status"],"loose":["git","status"]},{"words":["sudo","/usr/bin/git","build","status"],"loose":["sudo","/usr/bin/git","build","status"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"573","input":"npm -rf -rf","output":{"parts":[{"words":["npm","-rf","-rf"],"loose":["npm","-rf","-rf"]}]}}
+{"case":"574","input":"echo publish status '' || bash -c npm | ./run.sh x -C -C","output":{"parts":[{"words":["echo","publish","status",""],"loose":["echo","publish","status"]},{"words":["bash","-c","npm"],"loose":["bash","-c","npm"],"unsure":"a wrapper (bash)"},{"words":["./run.sh","x","-C","-C"],"loose":["./run.sh","x","-C","-C"]}]}}
+{"case":"575","input":"A=b C=d /usr/bin/git a*b -rf commit &> f","output":{"parts":[{"words":["/usr/bin/git","a*b","-rf","commit"],"loose":["A","b","C","d","/usr/bin/git","a*b","-rf","commit","f"],"unsure":"an environment assignment"}]}}
+{"case":"576","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"577","input":"GIT -m","output":{"parts":[{"words":["GIT","-m"],"loose":["GIT","-m"]}]}}
+{"case":"578","input":"ls push || GIT build","output":{"parts":[{"words":["ls","push"],"loose":["ls","push"]},{"words":["GIT","build"],"loose":["GIT","build"]}]}}
+{"case":"579","input":"rm \"a && b\" ? repo","output":{"parts":[{"words":["rm","a && b","?","repo"],"loose":["rm","a","b","?","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"580","input":"sudo -u root rm","output":{"parts":[{"words":["sudo","-u","root","rm"],"loose":["sudo","-u","root","rm"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"581","input":"ls status --force\nnode -C repo x","output":{"parts":[{"words":["ls","status","--force"],"loose":["ls","status","--force"]},{"words":["node","-C","repo","x"],"loose":["node","-C","repo","x"]}]}}
+{"case":"582","input":"npm build x status","output":{"parts":[{"words":["npm","build","x","status"],"loose":["npm","build","x","status"]}]}}
+{"case":"583","input":"git run push","output":{"parts":[{"words":["git","run","push"],"loose":["git","run","push"]}]}}
+{"case":"584","input":"ls 'a b' status publish","output":{"parts":[{"words":["ls","a b","status","publish"],"loose":["ls","a","b","status","publish"]}]}}
+{"case":"585","input":"/usr/bin/git test publish run","output":{"parts":[{"words":["/usr/bin/git","test","publish","run"],"loose":["/usr/bin/git","test","publish","run"]}]}}
+{"case":"586","input":"npm repo run","output":{"parts":[{"words":["npm","repo","run"],"loose":["npm","repo","run"]}]}}
+{"case":"587","input":"/usr/bin/git \"a && b\" -m && npm 'npm push'&&echo é","output":{"parts":[{"words":["/usr/bin/git","a && b","-m"],"loose":["/usr/bin/git","a","b","-m"]},{"words":["npm","npm push"],"loose":["npm","npm","push"]},{"words":["echo","é"],"loose":["echo","é"]}]}}
+{"case":"588","input":"echo test&&echo -m","output":{"parts":[{"words":["echo","test"],"loose":["echo","test"]},{"words":["echo","-m"],"loose":["echo","-m"]}]}}
+{"case":"589","input":"GIT test commit","output":{"parts":[{"words":["GIT","test","commit"],"loose":["GIT","test","commit"]}]}}
+{"case":"590","input":"(C:\\bin\\npm.cmd publish)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"591","input":"command ./run.sh push publish;ls 'ls -C repo run' | npm","output":{"parts":[{"words":["command","./run.sh","push","publish"],"loose":["command","./run.sh","push","publish"],"unsure":"a wrapper (command)"},{"words":["ls","ls -C repo run"],"loose":["ls","ls","-C","repo","run"]},{"words":["npm"],"loose":["npm"]}]}}
+{"case":"592","input":"bash -lc 'ls '' 'a b' <<EOF | /usr/bin/git --force x build;ls -m origin 2>/dev/null'","output":{"parts":[{"words":["bash","-lc","ls  a","b <<EOF | /usr/bin/git --force x build;ls -m origin 2>/dev/null"],"loose":["bash","-lc","ls","a","b","EOF","/usr/bin/git","--force","x","build","ls","-m","origin","2","/dev/null"],"unsure":"a wrapper (bash)"}]}}
+{"case":"593","input":"ls # note","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"594","input":"/usr/bin/git '/usr/bin/git --force'","output":{"parts":[{"words":["/usr/bin/git","/usr/bin/git --force"],"loose":["/usr/bin/git","/usr/bin/git","--force"]}]}}
+{"case":"595","input":"git.exe test -rf","output":{"parts":[{"words":["git.exe","test","-rf"],"loose":["git.exe","test","-rf"]}]}}
+{"case":"596","input":"bash -lc 'eval ls --force'","output":{"parts":[{"words":["bash","-lc","eval ls --force"],"loose":["bash","-lc","eval","ls","--force"],"unsure":"a wrapper (bash)"}]}}
+{"case":"597","input":"npm repo;C:\\bin\\npm.cmd status","output":{"parts":[{"words":["npm","repo"],"loose":["npm","repo"]},{"words":["C:binnpm.cmd","status"],"loose":["C:binnpm.cmd","status"]}]}}
+{"case":"598","input":"GIT || bash -c git","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["bash","-c","git"],"loose":["bash","-c","git"],"unsure":"a wrapper (bash)"}]}}
+{"case":"599","input":"git.exe","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"600","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"601","input":"rm -m publish -C","output":{"parts":[{"words":["rm","-m","publish","-C"],"loose":["rm","-m","publish","-C"]}]}}
+{"case":"602","input":"node  repo  status","output":{"parts":[{"words":["node","repo","status"],"loose":["node","repo","status"]}]}}
+{"case":"603","input":"npm x -rf x","output":{"parts":[{"words":["npm","x","-rf","x"],"loose":["npm","x","-rf","x"]}]}}
+{"case":"604","input":"/usr/bin/git origin","output":{"parts":[{"words":["/usr/bin/git","origin"],"loose":["/usr/bin/git","origin"]}]}}
+{"case":"605","input":"exec GIT repo origin test >> log\nrm","output":{"parts":[{"words":["exec","GIT","repo","origin","test"],"loose":["exec","GIT","repo","origin","test","log"],"unsure":"a redirection"},{"words":["rm"],"loose":["rm"]}]}}
+{"case":"606","input":"sudo -u root  npm  '$HOME'  -C  $X >> log","output":{"parts":[{"words":["sudo","-u","root","npm","$HOME","-C","$X"],"loose":["sudo","-u","root","npm","HOME","-C","X","log"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"607","input":"exec rm run","output":{"parts":[{"words":["exec","rm","run"],"loose":["exec","rm","run"],"unsure":"a wrapper (exec)"}]}}
+{"case":"608","input":"/usr/bin/git origin & node commit 'it'\\''s' --force","output":{"parts":[{"words":["/usr/bin/git","origin"],"loose":["/usr/bin/git","origin"]},{"words":["node","commit","it's","--force"],"loose":["node","commit","it","s","--force"]}]}}
+{"case":"609","input":"ls x build -rf","output":{"parts":[{"words":["ls","x","build","-rf"],"loose":["ls","x","build","-rf"]}]}}
+{"case":"610","input":"git.exe run -m\nls --force origin & echo","output":{"parts":[{"words":["git.exe","run","-m"],"loose":["git.exe","run","-m"]},{"words":["ls","--force","origin"],"loose":["ls","--force","origin"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"611","input":"echo 'echo run -m'","output":{"parts":[{"words":["echo","echo run -m"],"loose":["echo","echo","run","-m"]}]}}
+{"case":"612","input":"sudo -u root npm publish x","output":{"parts":[{"words":["sudo","-u","root","npm","publish","x"],"loose":["sudo","-u","root","npm","publish","x"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"613","input":"GIT commit repo","output":{"parts":[{"words":["GIT","commit","repo"],"loose":["GIT","commit","repo"]}]}}
+{"case":"614","input":"A=b C=d git * repo&&./run.sh","output":{"parts":[{"words":["git","*","repo"],"loose":["A","b","C","d","git","*","repo"],"unsure":"an environment assignment"},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"615","input":"git.exe 'it'\\''s' origin test","output":{"parts":[{"words":["git.exe","it's","origin","test"],"loose":["git.exe","it","s","origin","test"]}]}}
+{"case":"616","input":"bash -lc 'xargs 'xargs git test'; npm push run push'","output":{"parts":[{"words":["bash","-lc","xargs xargs","git","test; npm push run push"],"loose":["bash","-lc","xargs","xargs","git","test","npm","push","run","push"],"unsure":"a wrapper (bash)"}]}}
+{"case":"617","input":"ls&&/usr/bin/git -m","output":{"parts":[{"words":["ls"],"loose":["ls"]},{"words":["/usr/bin/git","-m"],"loose":["/usr/bin/git","-m"]}]}}
+{"case":"618","input":"./run.sh run build |& npm status","output":{"parts":[{"words":["./run.sh","run","build"],"loose":["./run.sh","run","build"]},{"words":["npm","status"],"loose":["npm","status"]}]}}
+{"case":"619","input":"GIT&&echo","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"620","input":"C:\\bin\\npm.cmd ~ ?","output":{"parts":[{"words":["C:binnpm.cmd","~","?"],"loose":["C:binnpm.cmd","~","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"621","input":"A=b C=d GIT","output":{"parts":[{"words":["GIT"],"loose":["A","b","C","d","GIT"],"unsure":"an environment assignment"}]}}
+{"case":"622","input":"git.exe 'it'\\''s' & ls status -C x","output":{"parts":[{"words":["git.exe","it's"],"loose":["git.exe","it","s"]},{"words":["ls","status","-C","x"],"loose":["ls","status","-C","x"]}]}}
+{"case":"623","input":"git.exe x repo repo\ngit.exe build '*' status","output":{"parts":[{"words":["git.exe","x","repo","repo"],"loose":["git.exe","x","repo","repo"]},{"words":["git.exe","build","*","status"],"loose":["git.exe","build","*","status"]}]}}
+{"case":"624","input":"git test ''&&node -m","output":{"parts":[{"words":["git","test",""],"loose":["git","test"]},{"words":["node","-m"],"loose":["node","-m"]}]}}
+{"case":"625","input":"nohup 'nohup  git.exe  -m  commit  -C'\n/usr/bin/git run publish","output":{"parts":[{"words":["nohup","nohup  git.exe  -m  commit  -C"],"loose":["nohup","nohup","git.exe","-m","commit","-C"],"unsure":"a wrapper (nohup)"},{"words":["/usr/bin/git","run","publish"],"loose":["/usr/bin/git","run","publish"]}]}}
+{"case":"626","input":"bash -lc 'git'","output":{"parts":[{"words":["bash","-lc","git"],"loose":["bash","-lc","git"],"unsure":"a wrapper (bash)"}]}}
+{"case":"627","input":"(node repo x test)","output":{"parts":[{"words":[],"loose":["node","repo","x","test"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"628","input":"C:\\bin\\npm.cmd push -m","output":{"parts":[{"words":["C:binnpm.cmd","push","-m"],"loose":["C:binnpm.cmd","push","-m"]}]}}
+{"case":"629","input":"git -rf -m","output":{"parts":[{"words":["git","-rf","-m"],"loose":["git","-rf","-m"]}]}}
+{"case":"630","input":"git '*'; echo $X -C","output":{"parts":[{"words":["git","*"],"loose":["git","*"]},{"words":["echo","$X","-C"],"loose":["echo","X","-C"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"631","input":"npm x status","output":{"parts":[{"words":["npm","x","status"],"loose":["npm","x","status"]}]}}
+{"case":"632","input":"git.exe run -m publish > out.txt","output":{"parts":[{"words":["git.exe","run","-m","publish"],"loose":["git.exe","run","-m","publish","out.txt"],"unsure":"a redirection"}]}}
+{"case":"633","input":"rm $X push","output":{"parts":[{"words":["rm","$X","push"],"loose":["rm","X","push"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"634","input":"xargs rm","output":{"parts":[{"words":["xargs","rm"],"loose":["xargs","rm"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"635","input":"GIT run status","output":{"parts":[{"words":["GIT","run","status"],"loose":["GIT","run","status"]}]}}
+{"case":"636","input":"rm repo;GIT status -C a*b \\\n  x |& git.exe -m --force commit","output":{"parts":[{"words":["rm","repo"],"loose":["rm","repo"]},{"words":["GIT","status","-C","a*b","","x"],"loose":["GIT","status","-C","a*b","x"],"unsure":"a variable, glob or expansion"},{"words":["git.exe","-m","--force","commit"],"loose":["git.exe","-m","--force","commit"]}]}}
+{"case":"637","input":"sh -lc npm |& GIT x","output":{"parts":[{"words":["sh","-lc","npm"],"loose":["sh","-lc","npm"],"unsure":"a wrapper (sh)"},{"words":["GIT","x"],"loose":["GIT","x"]}]}}
+{"case":"638","input":"node test","output":{"parts":[{"words":["node","test"],"loose":["node","test"]}]}}
+{"case":"639","input":"echo [ab] repo","output":{"parts":[{"words":["echo","[ab]","repo"],"loose":["echo","[ab]","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"640","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"641","input":"C:\\bin\\npm.cmd  '$HOME'  x","output":{"parts":[{"words":["C:binnpm.cmd","$HOME","x"],"loose":["C:binnpm.cmd","HOME","x"]}]}}
+{"case":"642","input":"nohup /usr/bin/git -C é -C; sudo -u root rm repo","output":{"parts":[{"words":["nohup","/usr/bin/git","-C","é","-C"],"loose":["nohup","/usr/bin/git","-C","é","-C"],"unsure":"a wrapper (nohup)"},{"words":["sudo","-u","root","rm","repo"],"loose":["sudo","-u","root","rm","repo"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"643","input":"C:\\bin\\npm.cmd -m push push","output":{"parts":[{"words":["C:binnpm.cmd","-m","push","push"],"loose":["C:binnpm.cmd","-m","push","push"]}]}}
+{"case":"644","input":"git.exe \"a && b\" commit build","output":{"parts":[{"words":["git.exe","a && b","commit","build"],"loose":["git.exe","a","b","commit","build"]}]}}
+{"case":"645","input":"GIT --force 'it'\\''s' {a,b}\n./run.sh status","output":{"parts":[{"words":["GIT","--force","it's","{a,b}"],"loose":["GIT","--force","it","s","a,b"],"unsure":"a variable, glob or expansion"},{"words":["./run.sh","status"],"loose":["./run.sh","status"]}]}}
+{"case":"646","input":"git 'git -C -m' & npm 'npm -C '*''","output":{"parts":[{"words":["git","git -C -m"],"loose":["git","git","-C","-m"]},{"words":["npm","npm -C *"],"loose":["npm","npm","-C","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"647","input":"/usr/bin/git -m repo","output":{"parts":[{"words":["/usr/bin/git","-m","repo"],"loose":["/usr/bin/git","-m","repo"]}]}}
+{"case":"648","input":"git.exe 'git.exe --force * \"\"'","output":{"parts":[{"words":["git.exe","git.exe --force * \"\""],"loose":["git.exe","git.exe","--force","*"]}]}}
+{"case":"649","input":"nohup git.exe '*'\ngit.exe x '' --force && echo 'echo -m' >> log","output":{"parts":[{"words":["nohup","git.exe","*"],"loose":["nohup","git.exe","*"],"unsure":"a wrapper (nohup)"},{"words":["git.exe","x","","--force"],"loose":["git.exe","x","--force"]},{"words":["echo","echo -m"],"loose":["echo","echo","-m","log"],"unsure":"a redirection"}]}}
+{"case":"650","input":"sh -lc git.exe <<EOF |& eval /usr/bin/git status origin x","output":{"parts":[{"words":["sh","-lc","git.exe"],"loose":["sh","-lc","git.exe","EOF"],"unsure":"a redirection"},{"words":["eval","/usr/bin/git","status","origin","x"],"loose":["eval","/usr/bin/git","status","origin","x"],"unsure":"a wrapper (eval)"}]}}
+{"case":"651","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"652","input":"ls commit && env 'env echo repo -m ?' $(id)","output":{"parts":[{"words":[],"loose":["ls","commit","env","env","echo","repo","-m","?","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"653","input":"./run.sh origin \"a\\\"b\" $(id) && ls \\\n  x","output":{"parts":[{"words":[],"loose":["./run.sh","origin","a","b","id","ls","x"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"654","input":"/usr/bin/git -C status run < in","output":{"parts":[{"words":["/usr/bin/git","-C","status","run"],"loose":["/usr/bin/git","-C","status","run","in"],"unsure":"a redirection"}]}}
+{"case":"655","input":"echo é\ngit.exe --force commit status","output":{"parts":[{"words":["echo","é"],"loose":["echo","é"]},{"words":["git.exe","--force","commit","status"],"loose":["git.exe","--force","commit","status"]}]}}
+{"case":"656","input":"C:\\bin\\npm.cmd \"open","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"657","input":"git '*' commit status; npm || npm publish","output":{"parts":[{"words":["git","*","commit","status"],"loose":["git","*","commit","status"]},{"words":["npm"],"loose":["npm"]},{"words":["npm","publish"],"loose":["npm","publish"]}]}}
+{"case":"658","input":"node {a,b}","output":{"parts":[{"words":["node","{a,b}"],"loose":["node","a,b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"659","input":"bash -lc '/usr/bin/git origin'","output":{"parts":[{"words":["bash","-lc","/usr/bin/git origin"],"loose":["bash","-lc","/usr/bin/git","origin"],"unsure":"a wrapper (bash)"}]}}
+{"case":"660","input":"git.exe test {a,b} -C","output":{"parts":[{"words":["git.exe","test","{a,b}","-C"],"loose":["git.exe","test","a,b","-C"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"661","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"662","input":"git.exe && C:\\bin\\npm.cmd ~ -m run && git","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]},{"words":["C:binnpm.cmd","~","-m","run"],"loose":["C:binnpm.cmd","~","-m","run"],"unsure":"a variable, glob or expansion"},{"words":["git"],"loose":["git"]}]}}
+{"case":"663","input":"GIT '' --force --force","output":{"parts":[{"words":["GIT","","--force","--force"],"loose":["GIT","--force","--force"]}]}}
+{"case":"664","input":"./run.sh publish | node test && GIT","output":{"parts":[{"words":["./run.sh","publish"],"loose":["./run.sh","publish"]},{"words":["node","test"],"loose":["node","test"]},{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"665","input":"GIT publish","output":{"parts":[{"words":["GIT","publish"],"loose":["GIT","publish"]}]}}
+{"case":"666","input":"nohup 'nohup C:\\bin\\npm.cmd ?'\nbash -c git.exe push -m; git","output":{"parts":[{"words":["nohup","nohup C:\\bin\\npm.cmd ?"],"loose":["nohup","nohup","C:","bin","npm.cmd","?"],"unsure":"a wrapper (nohup)"},{"words":["bash","-c","git.exe","push","-m"],"loose":["bash","-c","git.exe","push","-m"],"unsure":"a wrapper (bash)"},{"words":["git"],"loose":["git"]}]}}
+{"case":"667","input":"sudo ./run.sh ? -m","output":{"parts":[{"words":["sudo","./run.sh","?","-m"],"loose":["sudo","./run.sh","?","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"668","input":"env GIT publish &> f","output":{"parts":[{"words":["env","GIT","publish"],"loose":["env","GIT","publish","f"],"unsure":"a redirection"}]}}
+{"case":"669","input":"git.exe push |& ./run.sh push","output":{"parts":[{"words":["git.exe","push"],"loose":["git.exe","push"]},{"words":["./run.sh","push"],"loose":["./run.sh","push"]}]}}
+{"case":"670","input":"GIT push run [ab])","output":{"parts":[{"words":[],"loose":["GIT","push","run","[ab]"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"671","input":"GIT [ab]","output":{"parts":[{"words":["GIT","[ab]"],"loose":["GIT","[ab]"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"672","input":"git;GIT 'GIT origin origin'","output":{"parts":[{"words":["git"],"loose":["git"]},{"words":["GIT","GIT origin origin"],"loose":["GIT","GIT","origin","origin"]}]}}
+{"case":"673","input":"npm |& echo","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"674","input":"C:\\bin\\npm.cmd * test run 2>/dev/null&&command C:\\bin\\npm.cmd test status","output":{"parts":[{"words":["C:binnpm.cmd","*","test","run"],"loose":["C:binnpm.cmd","*","test","run","/dev/null"],"unsure":"a variable, glob or expansion"},{"words":["command","C:binnpm.cmd","test","status"],"loose":["command","C:binnpm.cmd","test","status"],"unsure":"a wrapper (command)"}]}}
+{"case":"675","input":"ls ''; ./run.sh build push test","output":{"parts":[{"words":["ls",""],"loose":["ls"]},{"words":["./run.sh","build","push","test"],"loose":["./run.sh","build","push","test"]}]}}
+{"case":"676","input":"command ls status -rf","output":{"parts":[{"words":["command","ls","status","-rf"],"loose":["command","ls","status","-rf"],"unsure":"a wrapper (command)"}]}}
+{"case":"677","input":"GIT build push","output":{"parts":[{"words":["GIT","build","push"],"loose":["GIT","build","push"]}]}}
+{"case":"678","input":"node status 'it'\\''s' publish;./run.sh './run.sh -rf commit commit'","output":{"parts":[{"words":["node","status","it's","publish"],"loose":["node","status","it","s","publish"]},{"words":["./run.sh","./run.sh -rf commit commit"],"loose":["./run.sh","./run.sh","-rf","commit","commit"]}]}}
+{"case":"679","input":"echo || git  -m  status  run > out.txt;xargs echo [ab]","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["git","-m","status","run"],"loose":["git","-m","status","run","out.txt"],"unsure":"a redirection"},{"words":["xargs","echo","[ab]"],"loose":["xargs","echo","[ab]"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"680","input":"ls build","output":{"parts":[{"words":["ls","build"],"loose":["ls","build"]}]}}
+{"case":"681","input":"eval git.exe <<EOF\necho [ab] --force repo","output":{"parts":[{"words":["eval","git.exe"],"loose":["eval","git.exe","EOF"],"unsure":"a redirection"},{"words":["echo","[ab]","--force","repo"],"loose":["echo","[ab]","--force","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"682","input":"bash -lc 'rm  a\\ b  publish'","output":{"parts":[{"words":["bash","-lc","rm  a\\ b  publish"],"loose":["bash","-lc","rm","a","b","publish"],"unsure":"a wrapper (bash)"}]}}
+{"case":"683","input":"(npm x -C)","output":{"parts":[{"words":[],"loose":["npm","x","-C"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"684","input":"bash -lc 'ls test \\\n  x'","output":{"parts":[{"words":["bash","-lc","ls test \\\n  x"],"loose":["bash","-lc","ls","test","x"],"unsure":"a wrapper (bash)"}]}}
+{"case":"685","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"686","input":"time git -m","output":{"parts":[{"words":["time","git","-m"],"loose":["time","git","-m"],"unsure":"a wrapper (time)"}]}}
+{"case":"687","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"688","input":"/usr/bin/git ~ |& ls commit","output":{"parts":[{"words":["/usr/bin/git","~"],"loose":["/usr/bin/git","~"],"unsure":"a variable, glob or expansion"},{"words":["ls","commit"],"loose":["ls","commit"]}]}}
+{"case":"689","input":"sh -lc git -m publish -m","output":{"parts":[{"words":["sh","-lc","git","-m","publish","-m"],"loose":["sh","-lc","git","-m","publish","-m"],"unsure":"a wrapper (sh)"}]}}
+{"case":"690","input":"ls push run","output":{"parts":[{"words":["ls","push","run"],"loose":["ls","push","run"]}]}}
+{"case":"691","input":"rm x","output":{"parts":[{"words":["rm","x"],"loose":["rm","x"]}]}}
+{"case":"692","input":"./run.sh -C","output":{"parts":[{"words":["./run.sh","-C"],"loose":["./run.sh","-C"]}]}}
+{"case":"693","input":"sudo -u root npm --force && ./run.sh  run  $X","output":{"parts":[{"words":["sudo","-u","root","npm","--force"],"loose":["sudo","-u","root","npm","--force"],"unsure":"a wrapper (sudo)"},{"words":["./run.sh","run","$X"],"loose":["./run.sh","run","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"694","input":"npm commit publish test","output":{"parts":[{"words":["npm","commit","publish","test"],"loose":["npm","commit","publish","test"]}]}}
+{"case":"695","input":"git.exe |& npm x &> f","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]},{"words":["npm","x"],"loose":["npm","x","f"],"unsure":"a redirection"}]}}
+{"case":"696","input":"rm $X publish || node repo","output":{"parts":[{"words":["rm","$X","publish"],"loose":["rm","X","publish"],"unsure":"a variable, glob or expansion"},{"words":["node","repo"],"loose":["node","repo"]}]}}
+{"case":"697","input":"(time node x commit ?)","output":{"parts":[{"words":[],"loose":["time","node","x","commit","?"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"698","input":"rm build","output":{"parts":[{"words":["rm","build"],"loose":["rm","build"]}]}}
+{"case":"699","input":"npm  ~","output":{"parts":[{"words":["npm","~"],"loose":["npm","~"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"700","input":"ls status -rf | git x commit -C","output":{"parts":[{"words":["ls","status","-rf"],"loose":["ls","status","-rf"]},{"words":["git","x","commit","-C"],"loose":["git","x","commit","-C"]}]}}
+{"case":"701","input":"sudo ./run.sh push -m origin","output":{"parts":[{"words":["sudo","./run.sh","push","-m","origin"],"loose":["sudo","./run.sh","push","-m","origin"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"702","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"703","input":"CI=1 npm [ab] # note","output":{"parts":[{"words":["npm","[ab]"],"loose":["CI","1","npm","[ab]"],"unsure":"an environment assignment"}]}}
+{"case":"704","input":"git test","output":{"parts":[{"words":["git","test"],"loose":["git","test"]}]}}
+{"case":"705","input":"command git.exe commit origin -rf","output":{"parts":[{"words":["command","git.exe","commit","origin","-rf"],"loose":["command","git.exe","commit","origin","-rf"],"unsure":"a wrapper (command)"}]}}
+{"case":"706","input":"rm \"$HOME\" run '*'","output":{"parts":[{"words":["rm","$HOME","run","*"],"loose":["rm","HOME","run","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"707","input":"git.exe ~ commit&&./run.sh","output":{"parts":[{"words":["git.exe","~","commit"],"loose":["git.exe","~","commit"],"unsure":"a variable, glob or expansion"},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"708","input":"git \"open","output":{"parts":[{"words":[],"loose":["git","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"709","input":"./run.sh [ab] test","output":{"parts":[{"words":["./run.sh","[ab]","test"],"loose":["./run.sh","[ab]","test"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"710","input":"git status || eval C:\\bin\\npm.cmd push","output":{"parts":[{"words":["git","status"],"loose":["git","status"]},{"words":["eval","C:binnpm.cmd","push"],"loose":["eval","C:binnpm.cmd","push"],"unsure":"a wrapper (eval)"}]}}
+{"case":"711","input":"./run.sh --force test","output":{"parts":[{"words":["./run.sh","--force","test"],"loose":["./run.sh","--force","test"]}]}}
+{"case":"712","input":"echo && npm -rf & ls origin","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["npm","-rf"],"loose":["npm","-rf"]},{"words":["ls","origin"],"loose":["ls","origin"]}]}}
+{"case":"713","input":"git.exe {a,b} publish x & rm","output":{"parts":[{"words":["git.exe","{a,b}","publish","x"],"loose":["git.exe","a,b","publish","x"],"unsure":"a variable, glob or expansion"},{"words":["rm"],"loose":["rm"]}]}}
+{"case":"714","input":"rm x |& ls repo","output":{"parts":[{"words":["rm","x"],"loose":["rm","x"]},{"words":["ls","repo"],"loose":["ls","repo"]}]}}
+{"case":"715","input":"bash -lc '/usr/bin/git -C -rf -rf\nnpm repo status'","output":{"parts":[{"words":["bash","-lc","/usr/bin/git -C -rf -rf\nnpm repo status"],"loose":["bash","-lc","/usr/bin/git","-C","-rf","-rf","npm","repo","status"],"unsure":"a wrapper (bash)"}]}}
+{"case":"716","input":"echo || xargs ls test","output":{"parts":[{"words":["echo"],"loose":["echo"]},{"words":["xargs","ls","test"],"loose":["xargs","ls","test"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"717","input":"echo '' -C","output":{"parts":[{"words":["echo","","-C"],"loose":["echo","-C"]}]}}
+{"case":"718","input":"rm | git.exe -rf x","output":{"parts":[{"words":["rm"],"loose":["rm"]},{"words":["git.exe","-rf","x"],"loose":["git.exe","-rf","x"]}]}}
+{"case":"719","input":"npm push ? test |& /usr/bin/git build","output":{"parts":[{"words":["npm","push","?","test"],"loose":["npm","push","?","test"],"unsure":"a variable, glob or expansion"},{"words":["/usr/bin/git","build"],"loose":["/usr/bin/git","build"]}]}}
+{"case":"720","input":"CI=1 echo build push","output":{"parts":[{"words":["echo","build","push"],"loose":["CI","1","echo","build","push"],"unsure":"an environment assignment"}]}}
+{"case":"721","input":"echo -C status origin | /usr/bin/git publish","output":{"parts":[{"words":["echo","-C","status","origin"],"loose":["echo","-C","status","origin"]},{"words":["/usr/bin/git","publish"],"loose":["/usr/bin/git","publish"]}]}}
+{"case":"722","input":"C:\\bin\\npm.cmd || npm --force","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]},{"words":["npm","--force"],"loose":["npm","--force"]}]}}
+{"case":"723","input":"/usr/bin/git&&C:\\bin\\npm.cmd -m -rf build","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]},{"words":["C:binnpm.cmd","-m","-rf","build"],"loose":["C:binnpm.cmd","-m","-rf","build"]}]}}
+{"case":"724","input":"git ? <<EOF || /usr/bin/git publish repo -m | time node origin run --force","output":{"parts":[{"words":["git","?"],"loose":["git","?","EOF"],"unsure":"a variable, glob or expansion"},{"words":["/usr/bin/git","publish","repo","-m"],"loose":["/usr/bin/git","publish","repo","-m"]},{"words":["time","node","origin","run","--force"],"loose":["time","node","origin","run","--force"],"unsure":"a wrapper (time)"}]}}
+{"case":"725","input":"/usr/bin/git a\\ b && command 'command GIT commit -rf ~'\nrm $X","output":{"parts":[{"words":["/usr/bin/git","a b"],"loose":["/usr/bin/git","a","b"]},{"words":["command","command GIT commit -rf ~"],"loose":["command","command","GIT","commit","-rf","~"],"unsure":"a wrapper (command)"},{"words":["rm","$X"],"loose":["rm","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"726","input":"ls -m \"$HOME\" test","output":{"parts":[{"words":["ls","-m","$HOME","test"],"loose":["ls","-m","HOME","test"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"727","input":"sudo -u root /usr/bin/git --force $(id)","output":{"parts":[{"words":[],"loose":["sudo","-u","root","/usr/bin/git","--force","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"728","input":"git commit&&./run.sh '$HOME' a*b ? < in","output":{"parts":[{"words":["git","commit"],"loose":["git","commit"]},{"words":["./run.sh","$HOME","a*b","?"],"loose":["./run.sh","HOME","a*b","?","in"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"729","input":"ls commit ~ x","output":{"parts":[{"words":["ls","commit","~","x"],"loose":["ls","commit","~","x"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"730","input":"sudo npm ~ \"a\\\"b\" \"a\\\"b\"","output":{"parts":[{"words":["sudo","npm","~","a\"b","a\"b"],"loose":["sudo","npm","~","a","b","a","b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"731","input":"GIT x","output":{"parts":[{"words":["GIT","x"],"loose":["GIT","x"]}]}}
+{"case":"732","input":"git && exec git.exe commit","output":{"parts":[{"words":["git"],"loose":["git"]},{"words":["exec","git.exe","commit"],"loose":["exec","git.exe","commit"],"unsure":"a wrapper (exec)"}]}}
+{"case":"733","input":"./run.sh status","output":{"parts":[{"words":["./run.sh","status"],"loose":["./run.sh","status"]}]}}
+{"case":"734","input":"npm --force repo repo\nnohup ./run.sh build {a,b} push || A=b C=d rm","output":{"parts":[{"words":["npm","--force","repo","repo"],"loose":["npm","--force","repo","repo"]},{"words":["nohup","./run.sh","build","{a,b}","push"],"loose":["nohup","./run.sh","build","a,b","push"],"unsure":"a variable, glob or expansion"},{"words":["rm"],"loose":["A","b","C","d","rm"],"unsure":"an environment assignment"}]}}
+{"case":"735","input":"git commit publish publish","output":{"parts":[{"words":["git","commit","publish","publish"],"loose":["git","commit","publish","publish"]}]}}
+{"case":"736","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"737","input":"npm -rf -C $X","output":{"parts":[{"words":["npm","-rf","-C","$X"],"loose":["npm","-rf","-C","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"738","input":"node test $X run","output":{"parts":[{"words":["node","test","$X","run"],"loose":["node","test","X","run"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"739","input":"echo build x ~&&/usr/bin/git test -C origin &> f; sudo rm","output":{"parts":[{"words":["echo","build","x","~"],"loose":["echo","build","x","~"],"unsure":"a variable, glob or expansion"},{"words":["/usr/bin/git","test","-C","origin"],"loose":["/usr/bin/git","test","-C","origin","f"],"unsure":"a redirection"},{"words":["sudo","rm"],"loose":["sudo","rm"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"740","input":"bash -c git push && git.exe test commit","output":{"parts":[{"words":["bash","-c","git","push"],"loose":["bash","-c","git","push"],"unsure":"a wrapper (bash)"},{"words":["git.exe","test","commit"],"loose":["git.exe","test","commit"]}]}}
+{"case":"741","input":"C:\\bin\\npm.cmd \"\" build x","output":{"parts":[{"words":["C:binnpm.cmd","","build","x"],"loose":["C:binnpm.cmd","build","x"]}]}}
+{"case":"742","input":"(C:\\bin\\npm.cmd <<EOF)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","EOF"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"743","input":"rm","output":{"parts":[{"words":["rm"],"loose":["rm"]}]}}
+{"case":"744","input":"/usr/bin/git build run build","output":{"parts":[{"words":["/usr/bin/git","build","run","build"],"loose":["/usr/bin/git","build","run","build"]}]}}
+{"case":"745","input":"git.exe -C -C publish)","output":{"parts":[{"words":[],"loose":["git.exe","-C","-C","publish"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"746","input":"ls push é x","output":{"parts":[{"words":["ls","push","é","x"],"loose":["ls","push","é","x"]}]}}
+{"case":"747","input":"GIT <(a) && git -rf","output":{"parts":[{"words":[],"loose":["GIT","a","git","-rf"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"748","input":"nohup node -C 'it'\\''s' build","output":{"parts":[{"words":["nohup","node","-C","it's","build"],"loose":["nohup","node","-C","it","s","build"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"749","input":"/usr/bin/git --force run | /usr/bin/git -m commit","output":{"parts":[{"words":["/usr/bin/git","--force","run"],"loose":["/usr/bin/git","--force","run"]},{"words":["/usr/bin/git","-m","commit"],"loose":["/usr/bin/git","-m","commit"]}]}}
+{"case":"750","input":"rm 'rm'","output":{"parts":[{"words":["rm","rm"],"loose":["rm","rm"]}]}}
+{"case":"751","input":"npm x ?","output":{"parts":[{"words":["npm","x","?"],"loose":["npm","x","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"752","input":"git  publish&&C:\\bin\\npm.cmd","output":{"parts":[{"words":["git","publish"],"loose":["git","publish"]},{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"753","input":"/usr/bin/git -rf -rf","output":{"parts":[{"words":["/usr/bin/git","-rf","-rf"],"loose":["/usr/bin/git","-rf","-rf"]}]}}
+{"case":"754","input":"ls origin origin ?","output":{"parts":[{"words":["ls","origin","origin","?"],"loose":["ls","origin","origin","?"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"755","input":"node  repo  \"a && b\"  repo;node push","output":{"parts":[{"words":["node","repo","a && b","repo"],"loose":["node","repo","a","b","repo"]},{"words":["node","push"],"loose":["node","push"]}]}}
+{"case":"756","input":"xargs ./run.sh","output":{"parts":[{"words":["xargs","./run.sh"],"loose":["xargs","./run.sh"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"757","input":"node x","output":{"parts":[{"words":["node","x"],"loose":["node","x"]}]}}
+{"case":"758","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"759","input":"C:\\bin\\npm.cmd --force & GIT push publish","output":{"parts":[{"words":["C:binnpm.cmd","--force"],"loose":["C:binnpm.cmd","--force"]},{"words":["GIT","push","publish"],"loose":["GIT","push","publish"]}]}}
+{"case":"760","input":"node -rf","output":{"parts":[{"words":["node","-rf"],"loose":["node","-rf"]}]}}
+{"case":"761","input":"GIT test push; npm test&&npm repo","output":{"parts":[{"words":["GIT","test","push"],"loose":["GIT","test","push"]},{"words":["npm","test"],"loose":["npm","test"]},{"words":["npm","repo"],"loose":["npm","repo"]}]}}
+{"case":"762","input":"ls publish run&&C:\\bin\\npm.cmd '$HOME'","output":{"parts":[{"words":["ls","publish","run"],"loose":["ls","publish","run"]},{"words":["C:binnpm.cmd","$HOME"],"loose":["C:binnpm.cmd","HOME"]}]}}
+{"case":"763","input":"env  GIT |& echo repo -C status # note","output":{"parts":[{"words":["env","GIT"],"loose":["env","GIT"],"unsure":"a wrapper (env)"},{"words":["echo","repo","-C","status"],"loose":["echo","repo","-C","status"]}]}}
+{"case":"764","input":"(C:\\bin\\npm.cmd  -rf)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","-rf"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"765","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"766","input":"/usr/bin/git --force","output":{"parts":[{"words":["/usr/bin/git","--force"],"loose":["/usr/bin/git","--force"]}]}}
+{"case":"767","input":"npm || git {a,b} -C -C","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["git","{a,b}","-C","-C"],"loose":["git","a,b","-C","-C"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"768","input":"GIT build a\\ b","output":{"parts":[{"words":["GIT","build","a b"],"loose":["GIT","build","a","b"]}]}}
+{"case":"769","input":"git.exe $X push *","output":{"parts":[{"words":["git.exe","$X","push","*"],"loose":["git.exe","X","push","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"770","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"771","input":"echo 'it'\\''s' -m é","output":{"parts":[{"words":["echo","it's","-m","é"],"loose":["echo","it","s","-m","é"]}]}}
+{"case":"772","input":"echo -rf; /usr/bin/git -m push -C","output":{"parts":[{"words":["echo","-rf"],"loose":["echo","-rf"]},{"words":["/usr/bin/git","-m","push","-C"],"loose":["/usr/bin/git","-m","push","-C"]}]}}
+{"case":"773","input":"CI=1 rm","output":{"parts":[{"words":["rm"],"loose":["CI","1","rm"],"unsure":"an environment assignment"}]}}
+{"case":"774","input":"time C:\\bin\\npm.cmd -m","output":{"parts":[{"words":["time","C:binnpm.cmd","-m"],"loose":["time","C:binnpm.cmd","-m"],"unsure":"a wrapper (time)"}]}}
+{"case":"775","input":"sudo -u root C:\\bin\\npm.cmd '$HOME' '*' x","output":{"parts":[{"words":["sudo","-u","root","C:binnpm.cmd","$HOME","*","x"],"loose":["sudo","-u","root","C:binnpm.cmd","HOME","*","x"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"776","input":"./run.sh ~ * build;sudo node | git.exe 'git.exe -C status a\\ b'","output":{"parts":[{"words":["./run.sh","~","*","build"],"loose":["./run.sh","~","*","build"],"unsure":"a variable, glob or expansion"},{"words":["sudo","node"],"loose":["sudo","node"],"unsure":"a wrapper (sudo)"},{"words":["git.exe","git.exe -C status a\\ b"],"loose":["git.exe","git.exe","-C","status","a","b"]}]}}
+{"case":"777","input":"node run && GIT commit | node","output":{"parts":[{"words":["node","run"],"loose":["node","run"]},{"words":["GIT","commit"],"loose":["GIT","commit"]},{"words":["node"],"loose":["node"]}]}}
+{"case":"778","input":"./run.sh \"a\\\"b\"","output":{"parts":[{"words":["./run.sh","a\"b"],"loose":["./run.sh","a","b"]}]}}
+{"case":"779","input":"bash -lc './run.sh'","output":{"parts":[{"words":["bash","-lc","./run.sh"],"loose":["bash","-lc","./run.sh"],"unsure":"a wrapper (bash)"}]}}
+{"case":"780","input":"GIT x","output":{"parts":[{"words":["GIT","x"],"loose":["GIT","x"]}]}}
+{"case":"781","input":"./run.sh -rf push -m; sudo 'sudo node'","output":{"parts":[{"words":["./run.sh","-rf","push","-m"],"loose":["./run.sh","-rf","push","-m"]},{"words":["sudo","sudo node"],"loose":["sudo","sudo","node"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"782","input":"(git)","output":{"parts":[{"words":[],"loose":["git"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"783","input":"git.exe 'git.exe commit origin' \"open","output":{"parts":[{"words":[],"loose":["git.exe","git.exe","commit","origin","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"784","input":"env git -rf -C&&ls * $(id)","output":{"parts":[{"words":[],"loose":["env","git","-rf","-C","ls","*","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"785","input":"npm &> f","output":{"parts":[{"words":["npm"],"loose":["npm","f"],"unsure":"a redirection"}]}}
+{"case":"786","input":"node & ./run.sh","output":{"parts":[{"words":["node"],"loose":["node"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"787","input":"rm --force push","output":{"parts":[{"words":["rm","--force","push"],"loose":["rm","--force","push"]}]}}
+{"case":"788","input":"CI=1 /usr/bin/git origin push","output":{"parts":[{"words":["/usr/bin/git","origin","push"],"loose":["CI","1","/usr/bin/git","origin","push"],"unsure":"an environment assignment"}]}}
+{"case":"789","input":"time node repo `id`; git.exe repo -C -rf","output":{"parts":[{"words":[],"loose":["time","node","repo","id","git.exe","repo","-C","-rf"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"790","input":"./run.sh a\\ b | /usr/bin/git '';rm test","output":{"parts":[{"words":["./run.sh","a b"],"loose":["./run.sh","a","b"]},{"words":["/usr/bin/git",""],"loose":["/usr/bin/git"]},{"words":["rm","test"],"loose":["rm","test"]}]}}
+{"case":"791","input":"node push run run\nls origin","output":{"parts":[{"words":["node","push","run","run"],"loose":["node","push","run","run"]},{"words":["ls","origin"],"loose":["ls","origin"]}]}}
+{"case":"792","input":"ls publish test origin","output":{"parts":[{"words":["ls","publish","test","origin"],"loose":["ls","publish","test","origin"]}]}}
+{"case":"793","input":"GIT ~","output":{"parts":[{"words":["GIT","~"],"loose":["GIT","~"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"794","input":"rm 'rm origin' & echo push","output":{"parts":[{"words":["rm","rm origin"],"loose":["rm","rm","origin"]},{"words":["echo","push"],"loose":["echo","push"]}]}}
+{"case":"795","input":"git.exe build || sh -lc rm","output":{"parts":[{"words":["git.exe","build"],"loose":["git.exe","build"]},{"words":["sh","-lc","rm"],"loose":["sh","-lc","rm"],"unsure":"a wrapper (sh)"}]}}
+{"case":"796","input":"./run.sh\ngit.exe  push","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["git.exe","push"],"loose":["git.exe","push"]}]}}
+{"case":"797","input":"C:\\bin\\npm.cmd [ab] x commit < in","output":{"parts":[{"words":["C:binnpm.cmd","[ab]","x","commit"],"loose":["C:binnpm.cmd","[ab]","x","commit","in"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"798","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"799","input":"GIT |& npm é -C &> f","output":{"parts":[{"words":["GIT"],"loose":["GIT"]},{"words":["npm","é","-C"],"loose":["npm","é","-C","f"],"unsure":"a redirection"}]}}
+{"case":"800","input":"command rm","output":{"parts":[{"words":["command","rm"],"loose":["command","rm"],"unsure":"a wrapper (command)"}]}}
+{"case":"801","input":"npm -C |& git.exe status ''","output":{"parts":[{"words":["npm","-C"],"loose":["npm","-C"]},{"words":["git.exe","status",""],"loose":["git.exe","status"]}]}}
+{"case":"802","input":"bash -lc 'node'","output":{"parts":[{"words":["bash","-lc","node"],"loose":["bash","-lc","node"],"unsure":"a wrapper (bash)"}]}}
+{"case":"803","input":"env echo run","output":{"parts":[{"words":["env","echo","run"],"loose":["env","echo","run"],"unsure":"a wrapper (env)"}]}}
+{"case":"804","input":"rm -rf || GIT \"$HOME\"","output":{"parts":[{"words":["rm","-rf"],"loose":["rm","-rf"]},{"words":["GIT","$HOME"],"loose":["GIT","HOME"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"805","input":"git.exe repo x;C:\\bin\\npm.cmd x --force","output":{"parts":[{"words":["git.exe","repo","x"],"loose":["git.exe","repo","x"]},{"words":["C:binnpm.cmd","x","--force"],"loose":["C:binnpm.cmd","x","--force"]}]}}
+{"case":"806","input":"sudo node status x \"a && b\"","output":{"parts":[{"words":["sudo","node","status","x","a && b"],"loose":["sudo","node","status","x","a","b"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"807","input":"GIT origin push","output":{"parts":[{"words":["GIT","origin","push"],"loose":["GIT","origin","push"]}]}}
+{"case":"808","input":"ls","output":{"parts":[{"words":["ls"],"loose":["ls"]}]}}
+{"case":"809","input":"./run.sh -rf -rf","output":{"parts":[{"words":["./run.sh","-rf","-rf"],"loose":["./run.sh","-rf","-rf"]}]}}
+{"case":"810","input":"CI=1 git.exe","output":{"parts":[{"words":["git.exe"],"loose":["CI","1","git.exe"],"unsure":"an environment assignment"}]}}
+{"case":"811","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"812","input":"git  publish  \"$HOME\"  -rf","output":{"parts":[{"words":["git","publish","$HOME","-rf"],"loose":["git","publish","HOME","-rf"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"813","input":"./run.sh -C;npm * ~ origin","output":{"parts":[{"words":["./run.sh","-C"],"loose":["./run.sh","-C"]},{"words":["npm","*","~","origin"],"loose":["npm","*","~","origin"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"814","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"815","input":"git.exe é","output":{"parts":[{"words":["git.exe","é"],"loose":["git.exe","é"]}]}}
+{"case":"816","input":"bash -c C:\\bin\\npm.cmd -C $X || git.exe","output":{"parts":[{"words":["bash","-c","C:binnpm.cmd","-C","$X"],"loose":["bash","-c","C:binnpm.cmd","-C","X"],"unsure":"a variable, glob or expansion"},{"words":["git.exe"],"loose":["git.exe"]}]}}
+{"case":"817","input":"command echo origin; exec ls --force -C repo","output":{"parts":[{"words":["command","echo","origin"],"loose":["command","echo","origin"],"unsure":"a wrapper (command)"},{"words":["exec","ls","--force","-C","repo"],"loose":["exec","ls","--force","-C","repo"],"unsure":"a wrapper (exec)"}]}}
+{"case":"818","input":"./run.sh || git -rf --force","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["git","-rf","--force"],"loose":["git","-rf","--force"]}]}}
+{"case":"819","input":"time ./run.sh -m origin -C","output":{"parts":[{"words":["time","./run.sh","-m","origin","-C"],"loose":["time","./run.sh","-m","origin","-C"],"unsure":"a wrapper (time)"}]}}
+{"case":"820","input":"bash -lc 'GIT --force -C run\ngit.exe 'a b' $(id)'","output":{"parts":[{"words":["bash","-lc","GIT --force -C run\ngit.exe a","b $(id)"],"loose":["bash","-lc","GIT","--force","-C","run","git.exe","a","b","id"],"unsure":"a wrapper (bash)"}]}}
+{"case":"821","input":"ls status -m 'it'\\''s'\necho  publish","output":{"parts":[{"words":["ls","status","-m","it's"],"loose":["ls","status","-m","it","s"]},{"words":["echo","publish"],"loose":["echo","publish"]}]}}
+{"case":"822","input":"rm 'rm'","output":{"parts":[{"words":["rm","rm"],"loose":["rm","rm"]}]}}
+{"case":"823","input":"GIT -m repo run)&&/usr/bin/git || GIT --force","output":{"parts":[{"words":[],"loose":["GIT","-m","repo","run","/usr/bin/git","GIT","--force"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"824","input":"bash -lc 'git origin commit -m | ls {a,b} \"a\\\"b\" publish'","output":{"parts":[{"words":["bash","-lc","git origin commit -m | ls {a,b} \"a\\\"b\" publish"],"loose":["bash","-lc","git","origin","commit","-m","ls","a,b","a","b","publish"],"unsure":"a wrapper (bash)"}]}}
+{"case":"825","input":"node run x | GIT","output":{"parts":[{"words":["node","run","x"],"loose":["node","run","x"]},{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"826","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"827","input":"ls);./run.sh -C publish origin","output":{"parts":[{"words":[],"loose":["ls","./run.sh","-C","publish","origin"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"828","input":"(git.exe run || echo)","output":{"parts":[{"words":[],"loose":["git.exe","run","echo"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"829","input":"npm | npm x origin status || npm repo","output":{"parts":[{"words":["npm"],"loose":["npm"]},{"words":["npm","x","origin","status"],"loose":["npm","x","origin","status"]},{"words":["npm","repo"],"loose":["npm","repo"]}]}}
+{"case":"830","input":"C:\\bin\\npm.cmd publish push |& ./run.sh","output":{"parts":[{"words":["C:binnpm.cmd","publish","push"],"loose":["C:binnpm.cmd","publish","push"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"831","input":"echo","output":{"parts":[{"words":["echo"],"loose":["echo"]}]}}
+{"case":"832","input":"echo x *\ngit repo status","output":{"parts":[{"words":["echo","x","*"],"loose":["echo","x","*"],"unsure":"a variable, glob or expansion"},{"words":["git","repo","status"],"loose":["git","repo","status"]}]}}
+{"case":"833","input":"node 'node '*' build test'&&/usr/bin/git publish *","output":{"parts":[{"words":["node","node * build test"],"loose":["node","node","*","build","test"],"unsure":"a variable, glob or expansion"},{"words":["/usr/bin/git","publish","*"],"loose":["/usr/bin/git","publish","*"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"834","input":"./run.sh -rf '*' push","output":{"parts":[{"words":["./run.sh","-rf","*","push"],"loose":["./run.sh","-rf","*","push"]}]}}
+{"case":"835","input":"echo \"a\\\"b\" -rf # note","output":{"parts":[{"words":["echo","a\"b","-rf"],"loose":["echo","a","b","-rf"]}]}}
+{"case":"836","input":"eval echo {a,b} \"\" test & GIT '*' [ab] x","output":{"parts":[{"words":["eval","echo","{a,b}","","test"],"loose":["eval","echo","a,b","test"],"unsure":"a variable, glob or expansion"},{"words":["GIT","*","[ab]","x"],"loose":["GIT","*","[ab]","x"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"837","input":"sudo ./run.sh --force","output":{"parts":[{"words":["sudo","./run.sh","--force"],"loose":["sudo","./run.sh","--force"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"838","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"839","input":"git run","output":{"parts":[{"words":["git","run"],"loose":["git","run"]}]}}
+{"case":"840","input":"nohup ls","output":{"parts":[{"words":["nohup","ls"],"loose":["nohup","ls"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"841","input":"/usr/bin/git run publish origin","output":{"parts":[{"words":["/usr/bin/git","run","publish","origin"],"loose":["/usr/bin/git","run","publish","origin"]}]}}
+{"case":"842","input":"git repo -rf push","output":{"parts":[{"words":["git","repo","-rf","push"],"loose":["git","repo","-rf","push"]}]}}
+{"case":"843","input":"C:\\bin\\npm.cmd test 'it'\\''s';C:\\bin\\npm.cmd run origin build","output":{"parts":[{"words":["C:binnpm.cmd","test","it's"],"loose":["C:binnpm.cmd","test","it","s"]},{"words":["C:binnpm.cmd","run","origin","build"],"loose":["C:binnpm.cmd","run","origin","build"]}]}}
+{"case":"844","input":"echo x '' commit","output":{"parts":[{"words":["echo","x","","commit"],"loose":["echo","x","commit"]}]}}
+{"case":"845","input":"echo  run","output":{"parts":[{"words":["echo","run"],"loose":["echo","run"]}]}}
+{"case":"846","input":"git","output":{"parts":[{"words":["git"],"loose":["git"]}]}}
+{"case":"847","input":"GIT status&&npm 'a b' -m","output":{"parts":[{"words":["GIT","status"],"loose":["GIT","status"]},{"words":["npm","a b","-m"],"loose":["npm","a","b","-m"]}]}}
+{"case":"848","input":"./run.sh status","output":{"parts":[{"words":["./run.sh","status"],"loose":["./run.sh","status"]}]}}
+{"case":"849","input":"git.exe repo x $X","output":{"parts":[{"words":["git.exe","repo","x","$X"],"loose":["git.exe","repo","x","X"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"850","input":"git ''","output":{"parts":[{"words":["git",""],"loose":["git"]}]}}
+{"case":"851","input":"echo origin || bash -c echo&&CI=1 C:\\bin\\npm.cmd run 'open","output":{"parts":[{"words":[],"loose":["echo","origin","bash","-c","echo","CI","1","C:","bin","npm.cmd","run","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"852","input":"echo $X -m","output":{"parts":[{"words":["echo","$X","-m"],"loose":["echo","X","-m"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"853","input":"node -m commit --force | bash -c ./run.sh origin --force 'open","output":{"parts":[{"words":[],"loose":["node","-m","commit","--force","bash","-c","./run.sh","origin","--force","open"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"854","input":"nohup npm","output":{"parts":[{"words":["nohup","npm"],"loose":["nohup","npm"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"855","input":"nohup git.exe -C","output":{"parts":[{"words":["nohup","git.exe","-C"],"loose":["nohup","git.exe","-C"],"unsure":"a wrapper (nohup)"}]}}
+{"case":"856","input":"GIT build","output":{"parts":[{"words":["GIT","build"],"loose":["GIT","build"]}]}}
+{"case":"857","input":"GIT 'GIT' && GIT \"a\\\"b\"","output":{"parts":[{"words":["GIT","GIT"],"loose":["GIT","GIT"]},{"words":["GIT","a\"b"],"loose":["GIT","a","b"]}]}}
+{"case":"858","input":"rm --force test","output":{"parts":[{"words":["rm","--force","test"],"loose":["rm","--force","test"]}]}}
+{"case":"859","input":"bash -lc 'ls publish -rf <(a)\nC:\\bin\\npm.cmd x repo |& git.exe \"\" push'","output":{"parts":[{"words":["bash","-lc","ls publish -rf <(a)\nC:\\bin\\npm.cmd x repo |& git.exe \"\" push"],"loose":["bash","-lc","ls","publish","-rf","a","C:","bin","npm.cmd","x","repo","git.exe","push"],"unsure":"a wrapper (bash)"}]}}
+{"case":"860","input":"C:\\bin\\npm.cmd build origin origin&&echo --force --force origin)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","build","origin","origin","echo","--force","--force","origin"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"861","input":"npm","output":{"parts":[{"words":["npm"],"loose":["npm"]}]}}
+{"case":"862","input":"ls -C >> log & npm -m","output":{"parts":[{"words":["ls","-C"],"loose":["ls","-C","log"],"unsure":"a redirection"},{"words":["npm","-m"],"loose":["npm","-m"]}]}}
+{"case":"863","input":"echo origin -rf repo & GIT & npm","output":{"parts":[{"words":["echo","origin","-rf","repo"],"loose":["echo","origin","-rf","repo"]},{"words":["GIT"],"loose":["GIT"]},{"words":["npm"],"loose":["npm"]}]}}
+{"case":"864","input":"GIT","output":{"parts":[{"words":["GIT"],"loose":["GIT"]}]}}
+{"case":"865","input":"git.exe \"\" -C origin","output":{"parts":[{"words":["git.exe","","-C","origin"],"loose":["git.exe","-C","origin"]}]}}
+{"case":"866","input":"(sudo 'sudo /usr/bin/git test';git --force build publish # note)","output":{"parts":[{"words":[],"loose":["sudo","sudo","/usr/bin/git","test","git","--force","build","publish","#","note"],"unsure":"a subshell or grouping"}],"unreadable":"a subshell or grouping"}}
+{"case":"867","input":"A=b C=d rm origin | node run a*b; sudo -u root rm test origin -rf","output":{"parts":[{"words":["rm","origin"],"loose":["A","b","C","d","rm","origin"],"unsure":"an environment assignment"},{"words":["node","run","a*b"],"loose":["node","run","a*b"],"unsure":"a variable, glob or expansion"},{"words":["sudo","-u","root","rm","test","origin","-rf"],"loose":["sudo","-u","root","rm","test","origin","-rf"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"868","input":"GIT ? build test","output":{"parts":[{"words":["GIT","?","build","test"],"loose":["GIT","?","build","test"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"869","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"870","input":"ls -rf status","output":{"parts":[{"words":["ls","-rf","status"],"loose":["ls","-rf","status"]}]}}
+{"case":"871","input":"ls > out.txt && node push {a,b} run 2>&1","output":{"parts":[{"words":["ls"],"loose":["ls","out.txt"],"unsure":"a redirection"},{"words":["node","push","{a,b}","run"],"loose":["node","push","a,b","run"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"872","input":"C:\\bin\\npm.cmd <(a)","output":{"parts":[{"words":[],"loose":["C:","bin","npm.cmd","a"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"873","input":"git.exe; git","output":{"parts":[{"words":["git.exe"],"loose":["git.exe"]},{"words":["git"],"loose":["git"]}]}}
+{"case":"874","input":"exec node && GIT -C x -rf","output":{"parts":[{"words":["exec","node"],"loose":["exec","node"],"unsure":"a wrapper (exec)"},{"words":["GIT","-C","x","-rf"],"loose":["GIT","-C","x","-rf"]}]}}
+{"case":"875","input":"CI=1 rm --force && nohup npm repo ? || node","output":{"parts":[{"words":["rm","--force"],"loose":["CI","1","rm","--force"],"unsure":"an environment assignment"},{"words":["nohup","npm","repo","?"],"loose":["nohup","npm","repo","?"],"unsure":"a variable, glob or expansion"},{"words":["node"],"loose":["node"]}]}}
+{"case":"876","input":"GIT x publish run","output":{"parts":[{"words":["GIT","x","publish","run"],"loose":["GIT","x","publish","run"]}]}}
+{"case":"877","input":"git 'it'\\''s' run repo","output":{"parts":[{"words":["git","it's","run","repo"],"loose":["git","it","s","run","repo"]}]}}
+{"case":"878","input":"npm -rf publish --force |& git.exe run run push","output":{"parts":[{"words":["npm","-rf","publish","--force"],"loose":["npm","-rf","publish","--force"]},{"words":["git.exe","run","run","push"],"loose":["git.exe","run","run","push"]}]}}
+{"case":"879","input":"xargs node -C \"a && b\" commit","output":{"parts":[{"words":["xargs","node","-C","a && b","commit"],"loose":["xargs","node","-C","a","b","commit"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"880","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"881","input":"./run.sh publish '$HOME' \"a\\\"b\";xargs rm","output":{"parts":[{"words":["./run.sh","publish","$HOME","a\"b"],"loose":["./run.sh","publish","HOME","a","b"]},{"words":["xargs","rm"],"loose":["xargs","rm"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"882","input":"sudo -u root ls -m | git commit -m -rf |& ./run.sh","output":{"parts":[{"words":["sudo","-u","root","ls","-m"],"loose":["sudo","-u","root","ls","-m"],"unsure":"a wrapper (sudo)"},{"words":["git","commit","-m","-rf"],"loose":["git","commit","-m","-rf"]},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"883","input":"exec git.exe -m","output":{"parts":[{"words":["exec","git.exe","-m"],"loose":["exec","git.exe","-m"],"unsure":"a wrapper (exec)"}]}}
+{"case":"884","input":"echo publish commit -rf","output":{"parts":[{"words":["echo","publish","commit","-rf"],"loose":["echo","publish","commit","-rf"]}]}}
+{"case":"885","input":"xargs C:\\bin\\npm.cmd","output":{"parts":[{"words":["xargs","C:binnpm.cmd"],"loose":["xargs","C:binnpm.cmd"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"886","input":"GIT 'GIT push'","output":{"parts":[{"words":["GIT","GIT push"],"loose":["GIT","GIT","push"]}]}}
+{"case":"887","input":"git  status  a\\ b &> f","output":{"parts":[{"words":["git","status","a b"],"loose":["git","status","a","b","f"],"unsure":"a redirection"}]}}
+{"case":"888","input":"bash -lc 'eval node'","output":{"parts":[{"words":["bash","-lc","eval node"],"loose":["bash","-lc","eval","node"],"unsure":"a wrapper (bash)"}]}}
+{"case":"889","input":"CI=1 C:\\bin\\npm.cmd run","output":{"parts":[{"words":["C:binnpm.cmd","run"],"loose":["CI","1","C:binnpm.cmd","run"],"unsure":"an environment assignment"}]}}
+{"case":"890","input":"rm a*b","output":{"parts":[{"words":["rm","a*b"],"loose":["rm","a*b"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"891","input":"/usr/bin/git [ab] -rf |& ./run.sh","output":{"parts":[{"words":["/usr/bin/git","[ab]","-rf"],"loose":["/usr/bin/git","[ab]","-rf"],"unsure":"a variable, glob or expansion"},{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"892","input":"./run.sh && git repo","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]},{"words":["git","repo"],"loose":["git","repo"]}]}}
+{"case":"893","input":"echo x -C status |& git.exe [ab]","output":{"parts":[{"words":["echo","x","-C","status"],"loose":["echo","x","-C","status"]},{"words":["git.exe","[ab]"],"loose":["git.exe","[ab]"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"894","input":"node -m | GIT  'a b'  '*'","output":{"parts":[{"words":["node","-m"],"loose":["node","-m"]},{"words":["GIT","a b","*"],"loose":["GIT","a","b","*"]}]}}
+{"case":"895","input":"/usr/bin/git x && env C:\\bin\\npm.cmd test","output":{"parts":[{"words":["/usr/bin/git","x"],"loose":["/usr/bin/git","x"]},{"words":["env","C:binnpm.cmd","test"],"loose":["env","C:binnpm.cmd","test"],"unsure":"a wrapper (env)"}]}}
+{"case":"896","input":"git.exe \"a && b\" é repo;command git.exe repo commit","output":{"parts":[{"words":["git.exe","a && b","é","repo"],"loose":["git.exe","a","b","é","repo"]},{"words":["command","git.exe","repo","commit"],"loose":["command","git.exe","repo","commit"],"unsure":"a wrapper (command)"}]}}
+{"case":"897","input":"A=b C=d rm 'open&&C:\\bin\\npm.cmd repo","output":{"parts":[{"words":[],"loose":["A","b","C","d","rm","open","C:","bin","npm.cmd","repo"],"unsure":"an unclosed quote"}],"unreadable":"an unclosed quote"}}
+{"case":"898","input":"git.exe --force","output":{"parts":[{"words":["git.exe","--force"],"loose":["git.exe","--force"]}]}}
+{"case":"899","input":"C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd'&&git.exe repo","output":{"parts":[{"words":["C:binnpm.cmd","C:\\bin\\npm.cmd"],"loose":["C:binnpm.cmd","C:","bin","npm.cmd"]},{"words":["git.exe","repo"],"loose":["git.exe","repo"]}]}}
+{"case":"900","input":"git -C commit test","output":{"parts":[{"words":["git","-C","commit","test"],"loose":["git","-C","commit","test"]}]}}
+{"case":"901","input":"echo run $X repo","output":{"parts":[{"words":["echo","run","$X","repo"],"loose":["echo","run","X","repo"],"unsure":"a variable, glob or expansion"}]}}
+{"case":"902","input":"./run.sh -C $(id)","output":{"parts":[{"words":[],"loose":["./run.sh","-C","id"],"unsure":"command substitution"}],"unreadable":"command substitution"}}
+{"case":"903","input":"A=b C=d npm publish '' \"$HOME\"","output":{"parts":[{"words":["npm","publish","","$HOME"],"loose":["A","b","C","d","npm","publish","HOME"],"unsure":"an environment assignment"}]}}
+{"case":"904","input":"C:\\bin\\npm.cmd  push  x  repo&&git.exe run publish","output":{"parts":[{"words":["C:binnpm.cmd","push","x","repo"],"loose":["C:binnpm.cmd","push","x","repo"]},{"words":["git.exe","run","publish"],"loose":["git.exe","run","publish"]}]}}
+{"case":"905","input":"./run.sh \\\n  x | echo x","output":{"parts":[{"words":["./run.sh","","x"],"loose":["./run.sh","x"]},{"words":["echo","x"],"loose":["echo","x"]}]}}
+{"case":"906","input":"/usr/bin/git","output":{"parts":[{"words":["/usr/bin/git"],"loose":["/usr/bin/git"]}]}}
+{"case":"907","input":"sh -lc GIT -C repo","output":{"parts":[{"words":["sh","-lc","GIT","-C","repo"],"loose":["sh","-lc","GIT","-C","repo"],"unsure":"a wrapper (sh)"}]}}
+{"case":"908","input":"node build \"a\\\"b\";npm x push","output":{"parts":[{"words":["node","build","a\"b"],"loose":["node","build","a","b"]},{"words":["npm","x","push"],"loose":["npm","x","push"]}]}}
+{"case":"909","input":"git a\\ b","output":{"parts":[{"words":["git","a b"],"loose":["git","a","b"]}]}}
+{"case":"910","input":"git push","output":{"parts":[{"words":["git","push"],"loose":["git","push"]}]}}
+{"case":"911","input":"git.exe publish -C origin","output":{"parts":[{"words":["git.exe","publish","-C","origin"],"loose":["git.exe","publish","-C","origin"]}]}}
+{"case":"912","input":"/usr/bin/git -rf origin ? | sh -lc C:\\bin\\npm.cmd -rf -m","output":{"parts":[{"words":["/usr/bin/git","-rf","origin","?"],"loose":["/usr/bin/git","-rf","origin","?"],"unsure":"a variable, glob or expansion"},{"words":["sh","-lc","C:binnpm.cmd","-rf","-m"],"loose":["sh","-lc","C:binnpm.cmd","-rf","-m"],"unsure":"a wrapper (sh)"}]}}
+{"case":"913","input":"node","output":{"parts":[{"words":["node"],"loose":["node"]}]}}
+{"case":"914","input":"git build commit","output":{"parts":[{"words":["git","build","commit"],"loose":["git","build","commit"]}]}}
+{"case":"915","input":"./run.sh","output":{"parts":[{"words":["./run.sh"],"loose":["./run.sh"]}]}}
+{"case":"916","input":"git <<EOF","output":{"parts":[{"words":["git"],"loose":["git","EOF"],"unsure":"a redirection"}]}}
+{"case":"917","input":"node origin --force run;npm <(a)","output":{"parts":[{"words":[],"loose":["node","origin","--force","run","npm","a"],"unsure":"process substitution"}],"unreadable":"process substitution"}}
+{"case":"918","input":"bash -lc 'C:\\bin\\npm.cmd -C commit'","output":{"parts":[{"words":["bash","-lc","C:\\bin\\npm.cmd -C commit"],"loose":["bash","-lc","C:","bin","npm.cmd","-C","commit"],"unsure":"a wrapper (bash)"}]}}
+{"case":"919","input":"sudo  npm","output":{"parts":[{"words":["sudo","npm"],"loose":["sudo","npm"],"unsure":"a wrapper (sudo)"}]}}
+{"case":"920","input":"echo x é publish","output":{"parts":[{"words":["echo","x","é","publish"],"loose":["echo","x","é","publish"]}]}}
+{"case":"921","input":"git.exe --force","output":{"parts":[{"words":["git.exe","--force"],"loose":["git.exe","--force"]}]}}
+{"case":"922","input":"git.exe \"\"","output":{"parts":[{"words":["git.exe",""],"loose":["git.exe"]}]}}
+{"case":"923","input":"git é","output":{"parts":[{"words":["git","é"],"loose":["git","é"]}]}}
+{"case":"924","input":"C:\\bin\\npm.cmd","output":{"parts":[{"words":["C:binnpm.cmd"],"loose":["C:binnpm.cmd"]}]}}
+{"case":"925","input":"nohup echo publish origin | git","output":{"parts":[{"words":["nohup","echo","publish","origin"],"loose":["nohup","echo","publish","origin"],"unsure":"a wrapper (nohup)"},{"words":["git"],"loose":["git"]}]}}
+{"case":"926","input":"npm x status status","output":{"parts":[{"words":["npm","x","status","status"],"loose":["npm","x","status","status"]}]}}
+{"case":"927","input":"xargs ./run.sh test","output":{"parts":[{"words":["xargs","./run.sh","test"],"loose":["xargs","./run.sh","test"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"928","input":"rm  origin  status  origin","output":{"parts":[{"words":["rm","origin","status","origin"],"loose":["rm","origin","status","origin"]}]}}
+{"case":"929","input":"xargs ls publish repo","output":{"parts":[{"words":["xargs","ls","publish","repo"],"loose":["xargs","ls","publish","repo"],"unsure":"a wrapper (xargs)"}]}}
+{"case":"930","input":"node run -rf&&echo","output":{"parts":[{"words":["node","run","-rf"],"loose":["node","run","-rf"]},{"words":["echo"],"loose":["echo"]}]}}
+{"case":"931","input":"ls '' repo","output":{"parts":[{"words":["ls","","repo"],"loose":["ls","repo"]}]}}
+{"case":"932","input":"bash -lc 'GIT'","output":{"parts":[{"words":["bash","-lc","GIT"],"loose":["bash","-lc","GIT"],"unsure":"a wrapper (bash)"}]}}
+{"case":"933","input":"C:\\bin\\npm.cmd -m","output":{"parts":[{"words":["C:binnpm.cmd","-m"],"loose":["C:binnpm.cmd","-m"]}]}}
+{"case":"934","input":"/usr/bin/git push --force && ./run.sh build","output":{"parts":[{"words":["/usr/bin/git","push","--force"],"loose":["/usr/bin/git","push","--force"]},{"words":["./run.sh","build"],"loose":["./run.sh","build"]}]}}

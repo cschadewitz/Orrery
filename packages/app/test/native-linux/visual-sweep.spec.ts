@@ -279,6 +279,9 @@ async function saveRawConfig(page: Page, text: string, label: string) {
     .getByText(/^(Saved and applied\.|Saved\. |Saved, but not active|Applied\. )/)
     .first()
     .waitFor();
+  // "Saved. Not active until it is applied." shows while the file is still being bound for reopening,
+  // and an app that quits then does not find its workspace again.
+  if (!LEGACY_BIND) await page.locator('[data-reopen-binding="bound"]').waitFor({ timeout: 60_000 });
   await capture(page, `${label}-applied`);
 }
 
@@ -449,6 +452,7 @@ async function chooseTheme(page: Page, theme: "light" | "dark") {
  * Attention shows no "could not be refreshed" notice. Each state is captured.
  */
 async function liveStateAgrees(page: Page) {
+  // A count and its unit are joined by a no-break space, so the patterns take any space.
   const counts = async () => {
     await openSurface(page, "Attention");
     const attention = await page.getByTestId("attention").locator(".orrery-attn__head").innerText();
@@ -460,9 +464,9 @@ async function liveStateAgrees(page: Page) {
     await openSurface(page, "Machines");
     const machines = await page.locator("body").innerText();
     return {
-      attention: Number(/(\d+) waiting/.exec(attention)?.[1] ?? 0),
+      attention: Number(/(\d+)\s+waiting/.exec(attention)?.[1] ?? 0),
       badge: Number(badge.trim() || 0),
-      machines: Number(/(\d+) asks? waiting/.exec(machines)?.[1] ?? 0),
+      machines: Number(/(\d+)\s+asks?\s+waiting/.exec(machines)?.[1] ?? 0),
     };
   };
   // The surfaces re-read a moment after each push, so agreement is awaited, not sampled once.
@@ -480,10 +484,14 @@ async function liveStateAgrees(page: Page) {
   await capture(page, "live-state-attention-count");
   await expect(page.getByText(/could not be refreshed/)).toHaveCount(0);
   await openSurface(page, "Runs");
+  // The tree draws only the rows in view, so the seed's 25-minute build is searched for by name.
+  const search = page.getByPlaceholder("Name, id, workflow or agent");
+  await search.fill("Rate-limit the login endpoint");
   await page.getByRole("treeitem").filter({ hasText: "running" }).first().click({ timeout: 5000 });
   await expect(page.getByText(/as of event \d+/).first()).toBeVisible();
   await expect(page.locator(".orrery-statusbar")).not.toContainText(/event \d+/);
   await capture(page, "live-state-status-bar-with-run-open");
+  await search.fill("");
 }
 
 sweep("seed a fresh install and capture every surface", async () => {
@@ -514,14 +522,21 @@ sweep("seed a fresh install and capture every surface", async () => {
     })
     .toBeGreaterThanOrEqual(40)
     .finally(() => capture(page, "seeded-runs"));
-  await openSurface(page, "Agents");
-  for (const agent of ["atlas", "asking-builder", "planner-billing"])
-    await expect(page.getByText(agent, { exact: true }).first()).toBeVisible();
-  await openSurface(page, "Attention");
-  await expect(page.getByText(/^PERMISSION$/i).first()).toBeVisible();
+  await attempt("seeded-agents", async () => {
+    await openSurface(page, "Agents");
+    await capture(page, "seeded-agents");
+    for (const agent of ["atlas", "asking-builder", "planner-billing"])
+      await expect(page.locator(`[data-agent-id="${agent}"]`)).toBeVisible();
+  });
+  await attempt("seeded-questions", async () => {
+    await openSurface(page, "Attention");
+    await expect(page.getByText(/^PERMISSION$/i).first()).toBeVisible();
+  });
   await attempt("live-state", () => liveStateAgrees(page));
-  await openSurface(page, "Workflows");
-  await expect(page.getByText("release-train", { exact: true }).first()).toBeVisible();
+  await attempt("seeded-workflows", async () => {
+    await openSurface(page, "Workflows");
+    await expect(page.getByText("release-train", { exact: true }).first()).toBeVisible();
+  });
   await everySurface(page, "1280");
   for (const surface of SURFACES) {
     await attempt(surface, () => openSurface(page, surface));

@@ -22,5 +22,14 @@ export {
   type OneOffPart,
   type OneOffReached,
 } from "./one-off.js";
+export { launchWorkItemProblem } from "./work-item.js";
 export { evaluateVars, varExpression } from "./vars.js";
 export { oneOffWorkflowId, unlistedWorkflowId, unlistedWorkflowKind, type UnlistedWorkflowKind } from "./unlisted.js";
+export {
+  PHONE_GATE_SHAPE,
+  PHONE_GATE_STEP_NAME_MAX,
+  phoneGateOf,
+  type PhoneGate,
+  type PhoneGateCheck,
+  type PhoneGateShape,
+} from "./phone-gate.js";

@@ -55,7 +55,7 @@ let viewId: string;
 let title: string;
 
 test.beforeAll(async () => {
-  daemon = await startDemoDaemon({ experimental: ["agent-ui"], incubating: ["mobile-companion"] });
+  daemon = await startDemoDaemon({ experimental: ["agent-ui", "mobile-companion"] });
 
   const { runs } = RunsListResultSchema.parse(await daemon.rpc("runs.list", { limit: 50 }));
   const run = runs.find((one) => one.workflowId === WORKFLOW);

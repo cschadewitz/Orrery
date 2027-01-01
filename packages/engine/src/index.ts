@@ -51,6 +51,7 @@ export * from "./triggers/recovery.js";
 export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
+export * from "./configuration-start.js";
 export * from "./configuration-provenance.js";
 
 export {
@@ -109,6 +110,7 @@ export * from "./hooks/tools.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";
+export * from "./hooks/direct-run.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";

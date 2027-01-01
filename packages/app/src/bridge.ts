@@ -183,6 +183,18 @@ export type ProtectedStorageReason = "keyring-locked" | "no-keyring" | "unavaila
 export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed";
 
 /**
+ * The app-local code for a guided launch refused before it was retained or sent (#2595): the
+ * message says why, and the draft can be changed and launched again. `details.held` names the
+ * earlier start of the workflow that stands in the way, when that is the reason.
+ */
+export const LAUNCH_NOT_SENT_CODE = "LAUNCH_NOT_SENT";
+/** `start` came from the command palette (`admissionIntents`), `launch` from Launch work (`guidedLaunch`). */
+export interface HeldLaunch {
+  id: string;
+  kind: "start" | "launch";
+}
+
+/**
  * Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's
  * job, so a screen that does not page says nothing about paging.
  */
@@ -564,28 +576,46 @@ export interface OrreryBridge {
   };
   /**
    * Project memory's review (#1403, experimental flag `project-memory`): present in an app that
-   * knows the methods, and offered only while `hello.methods` lists each.
+   * knows the methods, and offered only while `hello.methods` lists each. Every call names the
+   * connection its screen is drawn for and answers with the one it ran under
+   * (`main/memory-binding.ts`): a read as `expected`, a change as `binding`.
    */
   memory?: {
     digest: (
-      params?: import("@orrery/protocol").MemoryDigestParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDigestResult>>;
+      params: UiRead<import("@orrery/protocol").MemoryDigestParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryDigestResult>>>;
     accept: (
-      params: import("@orrery/protocol").MemoryAcceptParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryAcceptParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     reject: (
-      params: import("@orrery/protocol").MemoryRejectParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryRejectParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
     undo: (
-      params: import("@orrery/protocol").MemoryUndoParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryUndoParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
     /** A pin suggestion's answers (#1404): pin the note, or decline the suggestion. */
     pin: (
-      params: import("@orrery/protocol").MemoryPinParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryPinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
     declinePin: (
-      params: import("@orrery/protocol").MemoryDeclinePinParams,
-    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+      params: UiAct<import("@orrery/protocol").MemoryDeclinePinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryDeclinePinResult>>>;
+    /** The Memory surface's read and writes (#1407): every note the caller may see, and a person's changes. */
+    list: (
+      params: UiRead<import("@orrery/protocol").MemoryListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryListResult>>>;
+    add: (
+      params: UiAct<import("@orrery/protocol").MemoryAddParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
+    supersede: (
+      params: UiAct<import("@orrery/protocol").MemorySupersedeParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
+    unpin: (
+      params: UiAct<import("@orrery/protocol").MemoryUnpinParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryEntryResult>>>;
+    forget: (
+      params: UiAct<import("@orrery/protocol").MemoryForgetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").MemoryForgetResult>>>;
   };
   /**
    * Peer collaboration's reads (#377, experimental flag `peer-collaboration`): present in an app
@@ -669,7 +699,7 @@ export interface OrreryBridge {
     daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
-   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads and pause/resume,
+   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads, pause/resume/cancel and the intake reads,
    * offered only while `hello.methods` lists each.
    */
   triggers?: {
@@ -692,6 +722,17 @@ export interface OrreryBridge {
     setEnabled: (
       params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+    /**
+     * The feedback one binding's source saw (`intake.list`, `intake.get`, protocol 2.80), bound to
+     * the list's connection as `get` is. The text `intakeGet` returns with `payload` is untrusted
+     * data, to be shown as plain text and never acted on.
+     */
+    intakeList: (
+      params: TriggersBound<import("@orrery/protocol").IntakeListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").IntakeListResult>>;
+    intakeGet: (
+      params: TriggersBound<import("@orrery/protocol").IntakeGetParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").IntakeGetResult>>;
   };
   /**
    * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the
@@ -783,6 +824,51 @@ export interface OrreryBridge {
         params: UiAct<import("@orrery/protocol").CoordinatorSendParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
     };
+  };
+  /**
+   * Evals (#2475, incubating flag `evals`): present in an app that knows the methods, and each
+   * offered only while `hello.methods` lists it. Bound as `ui.views` is: a read names the connection
+   * its screen is drawn for (`expected`) and answers with the `binding` it ran under; `start` sends
+   * back the binding of the plan the person was shown, and `cancel` that of the experiment.
+   */
+  evals?: {
+    suites: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesListResult>>>;
+    experiments: (
+      params: UiRead<import("@orrery/protocol").EvalsExperimentsListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsExperimentsListResult>>>;
+    experiment: (
+      params: UiRead<import("@orrery/protocol").EvalsExperimentsGetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsExperimentsGetResult>>>;
+    trials: (
+      params: UiRead<import("@orrery/protocol").EvalsTrialsListParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsTrialsListResult>>>;
+    plan: (
+      params: UiRead<import("@orrery/protocol").EvalsPlanParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsPlanResult>>>;
+    start: (
+      params: UiAct<import("@orrery/protocol").EvalsStartParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsStartResult>>;
+    cancel: (
+      params: UiAct<import("@orrery/protocol").EvalsCancelParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsCancelResult>>;
+    /** Writing suites (#2476, protocol 2.177). `check` and `caseFromRun` change nothing. */
+    suite: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesGetParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesGetResult>>>;
+    choices: (
+      params: UiRead<object>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesChoicesResult>>>;
+    check: (
+      params: UiRead<import("@orrery/protocol").EvalsSuitesCheckParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsSuitesCheckResult>>>;
+    caseFromRun: (
+      params: UiRead<import("@orrery/protocol").EvalsCasesFromRunParams>,
+    ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").EvalsCasesFromRunResult>>>;
+    save: (
+      params: UiAct<import("@orrery/protocol").EvalsSuitesSaveParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").EvalsSuitesSaveResult>>;
   };
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows
@@ -893,8 +979,10 @@ export interface OrreryBridge {
      * Every workflow the daemon has registered, as rows: the viewer's list and, later, the
      * run-start picker (#178). A read, answered by a `--read-only` daemon too — a workflow
      * is a file the daemon has already parsed, and reading it touches no run.
+     *
+     * `expected`: the connection the answer is for, as on `config.get`.
      */
-    list: (params?: Params<WorkflowsListParams>) => Promise<BridgeResult<WorkflowsListResult>>;
+    list: (params?: Params<WorkflowsListParams>, expected?: string) => Promise<BridgeResult<WorkflowsListResult>>;
     /**
      * One workflow's graph: nodes with their per-type fields, edges, and the graphs written
      * inline inside a `loop`, a `parallel` or a `subworkflow` — each with the
@@ -964,8 +1052,11 @@ export interface OrreryBridge {
      * A read, so a `--read-only` daemon answers it. **Nothing is redacted**: `text` is the
      * bytes of the config file. A form that edits a file has to show the file, and a
      * redacted text written back would destroy what it hid.
+     *
+     * `expected`, here and on `set` and `apply`: the connection the asking screen was opened on
+     * (`ui-connection-binding.ts`). Main refuses the call on any other, before asking a daemon.
      */
-    get: (params?: Params<ConfigGetParams>) => Promise<BridgeResult<ConfigGetResult>>;
+    get: (params?: Params<ConfigGetParams>, expected?: string) => Promise<BridgeResult<ConfigGetResult>>;
     /**
      * Write one of them. `expectedRevision` is what was read; a stale one is refused with
      * `CONFIG_STALE` rather than overwritten. Send `patch` from a form — it edits the YAML
@@ -975,9 +1066,9 @@ export interface OrreryBridge {
      * A write: absent from a daemon started `--read-only`, so a caller asks
      * `useWritability()` first rather than finding out by failing.
      */
-    set: (params: ConfigSetParams) => Promise<BridgeResult<ConfigSetResult>>;
+    set: (params: ConfigSetParams, expected?: string) => Promise<BridgeResult<ConfigSetResult>>;
     /** Saved and active remain separate guarded operations. */
-    apply?: (params: ConfigApplyParams) => Promise<BridgeResult<ConfigApplyResult>>;
+    apply?: (params: ConfigApplyParams, expected?: string) => Promise<BridgeResult<ConfigApplyResult>>;
     /**
      * Save a plain-language rule to the permission sidecar (protocol 2.12, #701). A write of
      * standing policy: offered only when the daemon lists `permissions.saveJudgedRule`.
@@ -1015,7 +1106,7 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /**
-   * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
+   * Paired phones (protocol 2.120, #472; experimental flag `mobile-companion`): pair with a QR
    * code and a compared six-digit code, list, rename, revoke and allow commands. Offered only when the daemon
    * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
    */

@@ -12,6 +12,7 @@
  * --read-only` leaves the whole of it out.
  */
 export * from "./read-model.js";
+export * from "./run-media.js";
 export * from "./workflow-model.js";
 export * from "./plan-model.js";
 export * from "./control.js";
@@ -80,6 +81,7 @@ export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
+export * from "./evals/index.js";
 
 export * from "./revision-input.js";
 

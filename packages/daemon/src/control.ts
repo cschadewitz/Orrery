@@ -72,6 +72,7 @@ import {
 } from "@orrery/protocol";
 import { agentSessionsByStep, type ReadModel } from "./read-model.js";
 import { authForbidden } from "./auth/errors.js";
+import { ExecutionAuthorityNarrowed } from "./execution-runtime.js";
 
 export interface AnswerAndResumeOptions {
   actor?: MutationActor | undefined;
@@ -123,6 +124,13 @@ export interface AnswerAndResumeResult {
   request: HumanInputRequest;
   /** The run once it stopped again. Absent when `resume` was false. */
   state?: RunState | undefined;
+}
+
+/** Continuing was refused over who may execute the run, or see it: never over the answer itself. */
+function refusedForAuthority(error: unknown): boolean {
+  const { code, details } = (error ?? {}) as { code?: unknown; details?: Record<string, unknown> };
+  if (code === "RUN_STATE") return details?.executionResumeRequired === true;
+  return code === "RUN_NOT_FOUND" || (typeof code === "string" && code.startsWith("AUTH_"));
 }
 
 /**
@@ -365,18 +373,24 @@ export class ControlModel {
             ? await this.orc.liveInput.withResumeAuthority(runId, undefined, () => this.orc.resume(runId))
             : await this.orc.resume(runId);
         } catch (error) {
-          if (isOrreryError(error, "RUN_STATE") && error.details?.executionResumeRequired)
-            throw new OrreryError(
-              "RUN_STATE",
-              "answer recorded; resume the run explicitly with current launch authority",
-              {
-                ...error.details,
-                runId,
-                requestId: params.requestId,
-                answerRecorded: true,
-              },
-            );
-          throw error;
+          if (!refusedForAuthority(error)) throw error;
+          // The answer is durable whatever refused the attachment, so the refusal always says so
+          // and is never the bare denial, which reads as a refused answer (#409). Only the run's
+          // own principal is told that its credential was narrowed rather than gone.
+          const narrowed = error instanceof ExecutionAuthorityNarrowed && error.concerns(actor?.principalId);
+          throw new OrreryError(
+            "RUN_STATE",
+            narrowed
+              ? "answer recorded; the credential running this run no longer has the grants it needs, so resume the run explicitly with one that does"
+              : "answer recorded; resume the run explicitly with current launch authority",
+            {
+              executionResumeRequired: true,
+              ...(narrowed ? { executionDenied: "AUTH_FORBIDDEN" } : {}),
+              runId,
+              requestId: params.requestId,
+              answerRecorded: true,
+            },
+          );
         }
       },
       ...(params.always

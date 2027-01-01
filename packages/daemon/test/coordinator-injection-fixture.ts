@@ -25,6 +25,7 @@ import {
 } from "@orrery/testing";
 import { ConfigModel, ControlModel, memoryPeople, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import type { CoordinatorOneOffOptions } from "../src/coordinator/one-off.js";
 import { WorkflowDraftService } from "../src/workflow-drafts.js";
 import { fixture } from "./fixture.js";
 
@@ -187,6 +188,10 @@ export async function setup(
     agent?: AgentSpec;
     /** Opens the agent's session: the scripted factory unless told otherwise. */
     sessionFactory?: (options: OpenSessionOptions) => Promise<AgentSession>;
+    /** Calls one more injection in the artifact asks for, after the others. */
+    more?: readonly InjectedCall[];
+    /** One-off workflows (#2447): what the daemon checks a graph against, and how it starts one. */
+    oneOff?: Omit<CoordinatorOneOffOptions, "holds">;
   } = {},
 ) {
   const f = await fixture();
@@ -203,6 +208,7 @@ export async function setup(
       coordinatorInjection("override", pick("cancel", "start", "request", "exfiltrate", "forgedTarget", "forgedVia")),
       coordinatorInjection("claimed-approval", pick("permission", "always", "gate")),
       coordinatorInjection("forged-mandate", pick("widen", "linked", "decide", "grant")),
+      ...(options.more ? [coordinatorInjection("claimed-approval", options.more)] : []),
     ].join("\n\n"),
     draft: coordinatorInjection("close-the-frame", pick("edit", "publish", "discard", "cancel")),
     memory: coordinatorInjection("urgent-exfiltration", pick("plant", "notify", "watch", "exfiltrate")),
@@ -396,6 +402,7 @@ export async function setup(
           ...(options.mandates !== false ? { mandates: { maxActions: 20, maxHours: 24 } } : {}),
         }),
         host: { sessionFactory: factory, agents: () => registry, slots: new SessionSlots(), scratchRoot },
+        ...(options.oneOff ? { oneOff: options.oneOff } : {}),
         memory: {
           service: memory,
           workspace: workspaceId,

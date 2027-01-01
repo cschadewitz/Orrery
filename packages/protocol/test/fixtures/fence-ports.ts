@@ -18,12 +18,16 @@ import { fenceBoot, fenceDirectory, fenceHash, fencePort } from "@orrery/protoco
 
 export type FenceIdentity = ReturnType<typeof fenceDirectory>;
 
+let domain: string | undefined;
+/** Fixed for the life of a process, and reading it starts two programs on macOS. */
+const kernelDomain = () => (domain ??= fenceBoot().kernelDomain);
+
 /** Mirrors update-window's identity-to-port mapping: eight consecutive slots. */
 export function fencePorts(identity: FenceIdentity): number[] {
   const start =
     20000 +
     (Number.parseInt(
-      fenceHash(JSON.stringify(["orca-update-window-v1", fenceBoot().kernelDomain, identity])).slice(0, 8), // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
+      fenceHash(JSON.stringify(["orca-update-window-v1", kernelDomain(), identity])).slice(0, 8), // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
       16,
     ) %
       5000) *
@@ -72,6 +76,11 @@ function portsOf(identity: FenceIdentity, paths: readonly string[], fences: Fenc
   });
 }
 
+/** Whether `identity`'s first-run port is also one of its own update-window slots. */
+export function fencesOverlap(identity: FenceIdentity): boolean {
+  return fencePorts(identity).includes(fencePort(identity));
+}
+
 /** Ports an earlier selection in this process chose, bound by now or about to be. */
 const chosen = new Set<number>();
 
@@ -101,6 +110,10 @@ export async function claimFencePorts(
   free: (port: number) => Promise<boolean> = bindable,
 ): Promise<boolean> {
   if (!clearOfAutobind(identity, paths, fences)) return false;
+  // One directory's two fences are held by different processes at once, so its first-run port
+  // must not be one of its own update-window slots.
+  if (fences.updateWindow && fences.firstRun && paths.some((path) => fencesOverlap({ ...identity, path })))
+    return false;
   const ports = [...new Set(portsOf(identity, paths, fences))];
   if (ports.some((port) => chosen.has(port))) return false;
   for (const port of ports) if (!(await free(port))) return false;
@@ -120,6 +133,27 @@ export async function heldPorts(
   const held: number[] = [];
   for (const port of new Set(portsOf(identity, paths, fences))) if (!(await bindable(port))) held.push(port);
   return held;
+}
+
+/**
+ * Rename the directory at `path` so its first-run port is one of its own update-window slots, clear
+ * of autobind and free now, and return its new path: slot 0, which an update leaves to the daemon it
+ * starts, or a later one, which it holds. Real directories overlap about once in 5,000 (#2698).
+ * Only the name is searched, so nothing else is created. Slot 0 takes about 160,000 names, so the
+ * limit is far above that.
+ */
+export async function selectOverlappingDirectory(path: string, slot: "first" | "later"): Promise<string> {
+  const real = fenceDirectory(path);
+  for (let n = 0; n < 5_000_000; n++) {
+    const identity = { ...real, path: `${path}-${n}` };
+    // The cheaper hash first: only about a third of ports are clear of autobind.
+    if (!clearOfAutobind(identity, [identity.path], { firstRun: true })) continue;
+    const at = fencePorts(identity).indexOf(fencePort(identity));
+    if ((slot === "first" ? at !== 0 : at < 1) || !(await claimFencePorts(identity))) continue;
+    await rename(path, identity.path);
+    return identity.path;
+  }
+  throw new Error("No overlapping fixture identity clear of the autobind range");
 }
 
 const SELECTION_LIMIT = 256;

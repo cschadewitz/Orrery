@@ -20,7 +20,8 @@
  * start is retried on a fresh one), **failure to start** (the child dying, or never
  * answering, must surface as an error carrying its output rather than as a hang), and
  * **shutdown** (`SIGTERM`, then `SIGKILL` if it is ignored, and never a stray daemon
- * outliving the window that started it).
+ * outliving the window that started it, also when the app crashes: the daemon stops once the
+ * stdin pipe this process holds has ended).
  */
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -49,14 +50,14 @@ const LAST_OUTPUT_MS = 2_000;
 /** The child processes this module drives, as much of one as it uses. */
 export type DaemonChild = Pick<
   ChildProcess,
-  "pid" | "exitCode" | "signalCode" | "stdout" | "stderr" | "kill" | "on" | "once"
+  "pid" | "exitCode" | "signalCode" | "stdin" | "stdout" | "stderr" | "kill" | "on" | "once"
 >;
 
 /** `node:child_process`'s `spawn`, narrowed to the one call shape used here. */
 export type SpawnDaemon = (
   command: string,
   args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["ignore", "pipe", "pipe"] },
+  options: { cwd: string; env: NodeJS.ProcessEnv; stdio: ["pipe", "pipe", "pipe"] },
 ) => DaemonChild;
 
 /** How a daemon process ended. `code` and `signal` are the child's, one of them non-null. */
@@ -353,12 +354,16 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
           options.closedUpdate || !options.storeSwitch
             ? undefined
             : `${options.storeSwitch.to}:${options.storeSwitch.after}`,
+        // The daemon stops when its stdin ends (packages/cli/src/launcher-watch.ts). Not a closed
+        // replacement's, whose uncertain child is retained.
+        ORRERY_STOP_WITH_OWNER: options.closedUpdate ? undefined : "1",
         ORRERY_UPDATE_ATTEMPT: options.closedUpdate?.attempt,
         ORRERY_UPDATE_LAUNCH: options.closedUpdate?.token,
         ORRERY_MANAGED_UPDATE_CONTROL: options.closedUpdate ? undefined : env.ORRERY_MANAGED_UPDATE_CONTROL,
         ORRERY_MANAGED_UPDATE_ADDON: options.closedUpdate ? undefined : env.ORRERY_MANAGED_UPDATE_ADDON,
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      // stdin is never written to: it ends with this app, however the app ends.
+      stdio: ["pipe", "pipe", "pipe"],
     });
   } catch (error) {
     observeStartup(options.onStartupDiagnostic, "startup_spawn_failed");
@@ -375,6 +380,8 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
     }
     onLog?.(line);
   });
+  // Nothing is written to it, but a pipe whose daemon died can still report that.
+  child.stdin?.on("error", () => {});
   child.stdout?.on("data", (d: Buffer) => tail.push(d.toString()));
   child.stderr?.on("data", (d: Buffer) => tail.push(d.toString()));
 
