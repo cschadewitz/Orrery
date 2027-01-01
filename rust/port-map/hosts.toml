@@ -64,7 +64,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_workspace_read.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-write-bytes.ts"
 state = "ported"
-blob = "274ecf81da889e2f25d3d42adb809691177ec056"
+blob = "c977f97dd2921775bef0463c855d2b5e79e31fea"
 rust = ["rust/crates/orrery-hosts/src/ssh_write_bytes.rs"]
 
 [[source]]
@@ -179,7 +179,7 @@ rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/step-runs.ts"
 state = "ported"
-blob = "0685b049b7967a859969c3dfe2a3fb7af82b07f6"
+blob = "8c51e6c71e12e943db04935b894290d2a4a98f77"
 rust = ["rust/crates/orrery-delegation/src/step_runs.rs"]
 
 [[source]]
@@ -230,7 +230,7 @@ rust = ["rust/crates/orrery-hosts/src/file_bytes_tests.rs"]
 [[test]]
 ts = "packages/agents/test/host-write-bytes-2543.test.ts"
 state = "ported"
-blob = "c4d22b3dda1515f9de7b3c3cbebf7daa32e2d80a"
+blob = "afee543ae9602e9af1d86a0fd86afe9c2d989be4"
 rust = ["rust/crates/orrery-hosts/src/write_bytes_tests.rs"]
 
 [[test]]

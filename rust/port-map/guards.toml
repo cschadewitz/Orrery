@@ -567,7 +567,7 @@ rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crate
 [[test]]
 ts = "packages/agents/test/workspace-read-2539.test.ts"
 state = "ported"
-blob = "b42737db824049b97fb0bfda50b61a9f88b19fa7"
+blob = "6b1e4ee820a46fed2803ce24e5f68f4d39f6bd4a"
 rust = ["rust/crates/orrery-hosts/tests/it/workspace_read.rs", "rust/crates/orrery-hosts/tests/it/workspace_contained.rs", "rust/crates/orrery-daemon/tests/capabilities/workspace_read_ssh.rs"]
 
 [[test]]
