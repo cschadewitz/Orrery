@@ -245,8 +245,8 @@ describe("the files of a run in a git worktree", () => {
       const delivered = [`media shot.png by ${OTHER}`, `artifact out.md by ${OTHER}`];
       const why = expect.stringContaining("Files of a step that another daemon ran are not listed") as string;
       const isTold = async () => {
-        vi.mocked(reads.look).mockClear();
-        vi.mocked(reads.changes).mockClear();
+        vi.mocked(reads.look!).mockClear();
+        vi.mocked(reads.changes!).mockClear();
         const theirs = await list({ stepRunId: OTHER });
         expect(theirs.entries.map(short)).toEqual(delivered);
         expect(theirs.incomplete).toEqual(why);

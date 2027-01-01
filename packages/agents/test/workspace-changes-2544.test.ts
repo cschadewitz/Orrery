@@ -346,7 +346,9 @@ it("runs the same script on an SSH host, past what its login shell prints", asyn
   const spec = { id: "remote", type: "ssh", host: "invalid", sshBinary: p("ssh"), remoteShell: "sh -c" };
   const host = new SshHost(HostSpecSchema.parse(spec) as never, {});
   const names: (string | undefined)[] = [];
-  expect(await host.fs.workspace!.changes!({ root: ws, base }, (name) => names.push(name))).toEqual(whole);
+  expect(
+    await host.fs.workspace!.changes!({ root: ws, base, rootMayBeLink: true }, (name) => names.push(name)),
+  ).toEqual(whole);
   expect(names).toEqual(["it's new.txt"]);
   host.close();
   // This machine has it as well.
