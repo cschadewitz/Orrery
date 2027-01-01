@@ -931,6 +931,8 @@ export class Workspace {
       }
       if (startupAttempted && !daemon) {
         const reason = daemonStartReason(error);
+        // The setup screen names a code at most. As for the configured workspace's, the whole of it is in the app's log.
+        this.deps.onError?.("the bundled daemon did not start in the chosen workspace", error);
         if (this.firstRunHold === hold) this.firstRunStartFailure = { hold, path, reason };
         throw new FirstRunOwnershipRefusal(error, startFailureMessage(reason, false));
       }

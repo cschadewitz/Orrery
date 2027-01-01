@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { triggersModel } from "@orrery/daemon";
 import { feedbackEffectIds } from "@orrery/engine";
 import type { IntakeHealth } from "@orrery/integrations/github";
-import { FileFeedbackBindingStore, jsonlIntakeJournal } from "@orrery/store";
+import { FileFeedbackBindingStore, jsonlIntakeJournal, ProtectedIntakePayloadStore } from "@orrery/store";
 import { feedbackReads, triggerSourceHealth } from "../src/feedback-reads.js";
 import { BINDING_ID, createFeedbackWorld, openFeedbackDaemon } from "./feedback-pipeline-fixture.js";
 
@@ -114,6 +114,7 @@ describe("the trigger reads serve answers", () => {
       workspaceId: "ws_1",
       bindings: FileFeedbackBindingStore.forConfigDir(root),
       journal: jsonlIntakeJournal(join(root, "store")),
+      payloads: new ProtectedIntakePayloadStore(join(root, "store")),
     });
     const model = triggersModel({ source: reads.source });
     expect((await model.list()).triggers).toEqual([]);
@@ -142,6 +143,7 @@ describe("the trigger reads serve answers", () => {
       workspaceId: "ws_1",
       bindings: FileFeedbackBindingStore.forConfigDir(root),
       journal: jsonlIntakeJournal(root),
+      payloads: new ProtectedIntakePayloadStore(root),
     });
     expect(await reads.source.health("fb_1")).toBeUndefined();
     reads.attachHealth(() => [base]);

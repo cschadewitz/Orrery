@@ -319,17 +319,46 @@ enum Schemas {
         let owner = c.word(value[member: "owner"], path + ["owner"], MobileAttentionOwner.self)
         let evidence = evidence(&c, value[member: "evidence"], path + ["evidence"])
         let files = c.optional(value[member: "files"]) { c, v in fileList(&c, v, path + ["files"]) }
+        let phoneGate = c.optional(value[member: "phoneGate"]) { c, v in Self.phoneGate(&c, v, path + ["phoneGate"]) }
+        // In the contract's order: the phone gate's refinement, then the evidence's.
+        if value[member: "phoneGate"] != nil {
+            c.refine(since: start, path + ["phoneGate"]) { source == .gate && lifetime == .durable }
+        }
         if let evidence {
             c.refine(since: start, path + ["evidence", "artifactIds"]) {
                 evidence.completeness != .omitted || evidence.artifactIds.isEmpty
             }
         }
         guard let source, let runId, let stepRunId, let requestId, let lifetime, let state, let summary, let openedAt,
-            let owner, let evidence, let files, c.issues.count == start
+            let owner, let evidence, let files, let phoneGate, c.issues.count == start
         else { return nil }
         return MobileAttentionItem(
             source: source, runId: runId, stepRunId: stepRunId, requestId: requestId, lifetime: lifetime, state: state,
-            summary: summary, openedAt: openedAt, owner: owner, evidence: evidence, files: files)
+            summary: summary, openedAt: openedAt, owner: owner, evidence: evidence, files: files,
+            phoneGate: phoneGate)
+    }
+
+    /// `MobilePhoneGateSchema` (protocol 2.172), member by member, then its one refinement.
+    static func phoneGate(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobilePhoneGate? {
+        guard let value = c.object(value, path) else { return nil }
+        let start = c.issues.count
+        let shape = c.name(value[member: "shape"], path + ["shape"])
+        let workflowId = c.id(value[member: "workflowId"], path + ["workflowId"])
+        let stepName = c.string(
+            value[member: "stepName"], path + ["stepName"], min: 1, max: MobileContract.phoneGateStepNameLength)
+        let continueOptionId = c.id(value[member: "continueOptionId"], path + ["continueOptionId"])
+        let stopOptionId = c.id(value[member: "stopOptionId"], path + ["stopOptionId"])
+        c.refine(since: start, path + ["stopOptionId"]) {
+            guard case .string(let proceed)? = value[member: "continueOptionId"],
+                case .string(let stop)? = value[member: "stopOptionId"]
+            else { return true }
+            return !sameScalars(proceed, stop)
+        }
+        guard let shape, let workflowId, let stepName, let continueOptionId, let stopOptionId, c.issues.count == start
+        else { return nil }
+        return MobilePhoneGate(
+            shape: shape, workflowId: workflowId, stepName: stepName, continueOptionId: continueOptionId,
+            stopOptionId: stopOptionId)
     }
 
     static func evidence(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileEvidence? {

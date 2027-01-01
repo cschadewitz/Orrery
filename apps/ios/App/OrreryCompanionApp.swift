@@ -13,12 +13,17 @@
 // tapped alert opens Attention (no read is made), and `-orrery-request-notifications` asks for
 // alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
 //
-// Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may answer and
-// cancel, one that is view only, or one paired without a confirmation key. The fixture flow signs
-// nothing and sends nothing.
+// Commands (#476): `-orrery-commands on|read-only|no-key` plays a fixture phone that may cancel
+// (gate answers stay on the desktop, except a phone gate's), one that is view only, or one paired without a confirmation
+// key. With `-orrery-phone-gate` as well, Attention leads with a phone gate (protocol 2.172,
+// `phone-gates.json`) that the fixture phone may answer Continue or Stop the run. The fixture flow
+// signs nothing and sends nothing.
 //
 // A run's files (#2548): `-orrery-files on|names-only` plays a daemon that names files to the phone,
 // with or without their contents. The one picture the fixture has is written to the temporary folder.
+//
+// The Watch app (#2480) is fed by WatchBridge, started here before launch finishes so a refresh from
+// the Watch can start the app in the background. Fixture launches do not start it.
 
 import OrreryPairing
 import OrreryPush
@@ -58,7 +63,7 @@ struct OrreryCompanionApp: App {
     @ViewBuilder
     private var fixtureRoot: some View {
         let options = self.options
-        if let source = FixtureBundle.source() {
+        if let source = FixtureBundle.source(options) {
             let snapshot = FixtureBundle.snapshot(source, options)
             CompanionRootView(
                 snapshot: snapshot,
@@ -130,16 +135,22 @@ enum LiveApp {
 /// The remote notification callbacks SwiftUI has no modifier for.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// No launch argument asks for the fixtures.
+    private static var isLive: Bool {
+        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
+        return fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments)
+    }
+
     func application(
         _ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         AttentionNotifications.install()
+        if Self.isLive { WatchBridge.shared.start(LiveApp.model) }
         return true
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
-        guard fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments) else { return }
+        guard Self.isLive else { return }
         LiveApp.model.pushTokenArrived([UInt8](deviceToken))
     }
 
@@ -156,9 +167,16 @@ enum FixtureBundle {
     static func commands(_ options: LaunchOptions) -> CommandController? {
         if let made = controller { return made }
         guard let url = Bundle.main.url(forResource: "commands", withExtension: "json"),
-            let data = try? Data(contentsOf: url),
-            let service = try? FixtureCommandService(commands: data)
+            let data = try? Data(contentsOf: url)
         else { return nil }
+        var gates: Data?
+        if options.phoneGate {
+            guard let url = Bundle.main.url(forResource: "phone-gates", withExtension: "json"),
+                let read = try? Data(contentsOf: url)
+            else { return nil }
+            gates = read
+        }
+        guard let service = try? FixtureCommandService(commands: data, phoneGates: gates) else { return nil }
         let made = CommandController(
             service: service, hasConfirmationKey: options.hasConfirmationKey, host: "orrery-host.example.invalid",
             synthetic: true)
@@ -191,10 +209,16 @@ enum FixtureBundle {
     @MainActor private static var fileService: FixtureFileService?
 
     /// The fixtures copied into the app bundle as resources, read through the strict decoder.
-    static func source() -> FixtureDataSource? {
+    /// With `-orrery-phone-gate`, Attention is `phone-gates.json`'s.
+    static func source(_ options: LaunchOptions = LaunchOptions()) -> FixtureDataSource? {
         guard let packets = Bundle.main.url(forResource: "packets", withExtension: "json"),
-            let local = Bundle.main.url(forResource: "local", withExtension: "json")
+            let local = Bundle.main.url(forResource: "local", withExtension: "json"),
+            let source = try? FixtureDataSource(packets: Data(contentsOf: packets), local: Data(contentsOf: local))
         else { return nil }
-        return try? FixtureDataSource(packets: Data(contentsOf: packets), local: Data(contentsOf: local))
+        guard options.phoneGate else { return source }
+        guard let gates = Bundle.main.url(forResource: "phone-gates", withExtension: "json"),
+            let data = try? Data(contentsOf: gates)
+        else { return nil }
+        return try? source.withPhoneGates(data)
     }
 }

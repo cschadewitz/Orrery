@@ -76,6 +76,11 @@ describe("the sidecar as a document", () => {
     { kind: "read", titlePattern: "$" },
     { kind: "read", titlePattern: "" },
     { kind: "read", path: "./src/../" },
+    { kind: "read", path: "/" },
+    { kind: "read", path: "C:\\src\\.." },
+    { kind: "read", pathPrefix: "../src/.." },
+    { kind: "edit", titlePattern: "." },
+    { kind: "edit", pathPrefix: "/home" },
     { kind: "execute", scope: "workspace", path: "src/index.ts" },
     { kind: "execute", titlePattern: "^.*$" },
     // Any execute allow: its title or words are not proof of what runs (#702 review).
@@ -93,9 +98,7 @@ describe("the sidecar as a document", () => {
     { kind: "read", path: "src/index.ts" },
     { kind: "edit", pathPrefix: "src" },
     { kind: "read", scope: "workspace" },
-    { kind: "read", path: "/" },
-    { kind: "read", path: "C:\\src\\.." },
-    { kind: "read", pathPrefix: "../src/.." },
+    { kind: "read", pathPrefix: "../src" },
     { kind: "read", path: "\\\\server\\share" },
     { kind: "read", path: "src/..", titlePattern: "^Read file$" },
     { kind: "read", titlePattern: "[" }, // Invalid regex is not a wildcard; schema validation is separate.

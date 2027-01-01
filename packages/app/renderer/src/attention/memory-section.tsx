@@ -27,7 +27,20 @@ import {
 } from "./memory-review.js";
 import type { MemoryReview } from "./use-memory-review.js";
 
-export function MemorySection({ review }: { review: MemoryReview }): JSX.Element | null {
+export interface MemorySectionProps {
+  review: MemoryReview;
+  /** The period the digest covers, in the words its headings use. Attention's is the last week. */
+  period?: string;
+  /** When this digest is made, said under the heading: it differs by surface. */
+  note?: string;
+}
+
+/** Attention's section, and the Digest half of the Memory surface (#1407): one digest, drawn once. */
+export function MemorySection({
+  review,
+  period = "this week",
+  note = DIGEST_NOTE,
+}: MemorySectionProps): JSX.Element | null {
   const writability = useWritability();
   const { state } = review;
   if (state.phase === "off") return null;
@@ -49,7 +62,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
       <Text style="eyebrow" as="h2">
         Memory
       </Text>
-      <Text style="caption">{DIGEST_NOTE}</Text>
+      <Text style="caption">{note}</Text>
       {state.phase === "loading" && <Text style="caption">Reading the memory digest.</Text>}
       {state.phase === "error" && (
         <div role="status">
@@ -69,8 +82,8 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
           </div>
           <Text style="body-strong" as="h3">
             {admitted.length === 0
-              ? "Nothing was made active on its own this week"
-              : `${counted(admitted.length, "note")} made active on its own this week`}
+              ? `Nothing was made active on its own ${period}`
+              : `${counted(admitted.length, "note")} made active on its own ${period}`}
           </Text>
           {admitted.length === 0 && (
             <Text style="caption">
@@ -107,7 +120,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
 }
 
 /** Arms a no-way-back action on one card: Keep first and focused, Esc keeps. */
-function useArm(): {
+export function useArm(): {
   armed: boolean;
   arm: () => void;
   keep: () => void;
@@ -139,7 +152,7 @@ function Outcome({ review, id }: { review: MemoryReview; id: string }): JSX.Elem
   );
 }
 
-function ProposalCard({
+export function ProposalCard({
   entry,
   review,
   cannot,
@@ -157,7 +170,7 @@ function ProposalCard({
   const replaces = entry.replaces;
   return (
     <Card tone="gate" eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {/* A note's text is prose a person or an agent wrote about how to work, in sans. */}
         <Text style="body-strong">{entry.text}</Text>
         {entry.why && <Text style="body">{entry.why}</Text>}
@@ -247,7 +260,7 @@ function AdmissionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={item.entry ? entryEyebrow(item.entry) : "forgotten"}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {item.entry ? (
           <Text style="body-strong">{item.entry.text}</Text>
         ) : (
@@ -305,7 +318,7 @@ function SuggestionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         <Text style="body-strong">{entry.text}</Text>
         <Text style="caption">
           Read {counted(item.reads, "time")} and confirmed {counted(item.confirmations, "time")}.

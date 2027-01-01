@@ -114,8 +114,6 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
-                // The gate's own options, right under the question, when this phone may answer.
-                AnswerCard(row: row, place: .options)
                 // What the question is about, to look at before it is answered (#2548).
                 ApprovalFilesCard(item: item)
                 CardSection(header: "Where") {
@@ -160,8 +158,8 @@ struct ApprovalSummaryScreen: View {
                         .wrapsFully()
                 }
             }
-            // Otherwise, last, why not and how to allow it.
-            AnswerCard(row: row, place: .note)
+            // Last: why this is answered on the desktop, or how to allow commands.
+            AnswerCard(row: row)
         }
     }
 }

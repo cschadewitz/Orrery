@@ -120,6 +120,26 @@ configured agent, end) or a copy of a registered workflow. It says where the fil
 saved, and when no configured `workflows` path covers that folder it offers to add one, a
 `config.set` insert and an Apply that says when a restart is needed.
 
+An open sheet belongs to the daemon it was opened on. Adding the folder and creating the draft
+both name that connection, and the app refuses them on any other. When the same daemon is back it
+is asked again and what was typed stays; on another one, or after a restart, the sheet says to
+close it and start again. The workflows it can copy come from that daemon's own list, so
+**Duplicate** waits until the list and the folder offer were read on one connection. **Save as
+workflow** on a one-off run (#2446) works the same way.
+
+The editor's own offer to add the folder, or a starter's templates path, is made from the draft on
+screen, so it is written on the daemon that draft was read from. It waits while the draft is being
+read again, and the draft bar says why when it is refused. The **New prompt template** sheet (#1379)
+adds its folder only on the daemon whose catalog it was opened on.
+
+Every editor call about a draft - reading it, an edit, undo, redo, review, publish, discard, a dry
+run - goes to the daemon that draft was read from, or is not sent and the bar says so. A copied
+store can hold the same draft at the same revision, so the revision alone does not tell them apart.
+A press counts for the draft on the screen it was made on, even when the next daemon's draft has
+been read and is not drawn yet.
+A review is published where it was made, and **Discard** asks again when another daemon's draft is
+on screen.
+
 Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
 configuration directory; the list shows it as "Draft, not published" and discarding it removes
 the row. Its base is empty, so the editor opens on it as a new workflow and review publishes
@@ -247,17 +267,31 @@ and the two things a reader of this file would otherwise get wrong:
   daemon addresses it by, and laid out by the same function. It is not inlined: a nested
   graph has its own `start` and its own layers, and drawing it inside its container would
   move every node around it.
-- **A run pinned to an older version says so twice.** The `◷ pinned` chip is in the object
-  header, and a caption on the control rail names the version the run recorded *and* the
-  version on screen: "This run is pinned to v2. The graph drawn is v3, the definition on
-  disk — Orrery keeps no copy of the one that ran." The warning-only fallback this section
-  contemplates is not what shipped, but neither is the pinned model: Orrery records the version
-  and cannot execute an older one, so the viewer states both facts rather than implying it is
-  showing what ran. *As of 10 October 2026 the viewer still draws the definition on disk and
-  still says this, although Orrery has kept the pinned version since v0.6.0 and
-  `workflows.get({ id, version })` serves it ("Runs in flight", above): the sentence is now the
-  viewer's out-of-date claim, not Orrery's limit, and moving the viewer to the pinned version is
-  the design-conformance review's follow-up 7.*
+- **A run is drawn on the version it started on, and a pinned one says so twice.** With a run
+  overlaid the viewer asks for the run's recorded version and draws nothing until it has an
+  answer. When the version on disk is another one the `◷ pinned` chip is in the object header and
+  a caption on the control rail names both: "The graph drawn is v2, the version this run is pinned
+  to. The definition on disk is v3." When it is the same one the caption claims the version and no
+  more, because the daemon answers from the file when it kept no copy and does not say which it
+  used: "The graph drawn matches this run's version, v3. If the file was edited without a new
+  version, it may differ from what ran." A run whose workflow has no file any more still draws,
+  without **Edit** and **Launch this workflow**. When the daemon has no copy of the version (a run
+  from before v0.6.0) the definition on disk is drawn and the caption says so: "This run is pinned
+  to v2, and the daemon has no copy of that version. The graph drawn is v3, the definition on
+  disk."
+- **A one-off run says so, and can be kept (#2446).** A run of a graph the coordinator wrote for one
+  task has no workflow file and an id Orrery made, so neither is shown: a plain `One-off` chip
+  stands where the id and version would be, in the viewer's header, on its row in the run tree and
+  on its board card, and the run crumb prints `One-off` for its version. Its graph is not in the
+  Runs filter's workflows. In the viewer **Save as workflow** opens the New workflow sheet with its
+  source fixed to that run (`workflowDrafts.create` from `{ kind: "run" }`, where `listNew`'s `sources` has it), named
+  for the task until changed, and then the editor on an ordinary draft with the ordinary reviewed
+  publish. The button stays on screen when it cannot be used and its tooltip gives the reason, a
+  missing permission included. The sheet belongs to the daemon and the access it was opened with:
+  adding the folder and creating the draft both name that connection, and the app refuses them on
+  any other. When the same daemon is back it is asked again and what was typed stays; on another
+  one, or after a restart, the sheet says to close it and choose **Save as workflow** again. There
+  is no action to start the run again: that takes a new approval.
 - **The run header carries the version, and not the chip.** `Crumb.version` (#177) prints
   `ai-sdlc v11` on the run crumb, from the `workflowVersion` the run recorded — that is the
   "shown wherever a run's workflow is named" above, on the run header. The `◷ pinned` chip is

@@ -4,10 +4,11 @@
  *
  * The order, the word and the glyph are `packages/design/semantics.json`'s (#261). What is
  * this module's is the one thing the design system has no opinion about: which digit the
- * `⌘<n>` shortcut uses, which is the position in that same order, 1-indexed.
+ * `⌘<n>` shortcut uses, which is the position in that same order, 1-indexed. There are nine
+ * digits, so the tenth surface has none (`⌘0` resets the zoom).
  */
 import { SURFACE_IDS, SURFACE_PRESENTATION, type SurfaceId } from "@orrery/design";
-import { UI_VIEWS_LIST_METHOD } from "@orrery/protocol";
+import { EVALS_SUITES_LIST_METHOD, MEMORY_LIST_METHOD, UI_VIEWS_LIST_METHOD } from "@orrery/protocol";
 
 export type { SurfaceId };
 
@@ -15,8 +16,8 @@ export interface SurfaceDef {
   id: SurfaceId;
   /** The nav label, and the accessible name that stays on when the rail collapses. */
   label: string;
-  /** Digit key for the ⌘<n> shortcut, matching the design doc's 1-indexing. */
-  shortcut: number;
+  /** Digit key for the ⌘<n> shortcut, matching the design doc's 1-indexing. Absent past the ninth. */
+  shortcut?: number;
   /**
    * Shown beside the label, and the whole of the navigation below the sidebar breakpoint
    * where `.orrery-nav__label` is hidden. Designed in `semantics.json` and bundled in the
@@ -33,17 +34,22 @@ export interface SurfaceDef {
 }
 
 /**
- * The surfaces a daemon has to offer. Views (#1971) is the first: agent-designed views are behind
- * the daemon's incubating `agent-ui` flag, and with the flag off the methods are not in
- * `hello.methods`, so the app has the seven surfaces it always had.
+ * The surfaces a daemon has to offer. Views (#1971) is behind the daemon's incubating `agent-ui`
+ * flag, Evals (#2475) behind `evals` and Memory (#1407) behind the experimental `project-memory`.
+ * With a flag off its methods are not in `hello.methods`, so with all off the app has the surfaces
+ * it always had.
  */
-const REQUIRES: Partial<Record<SurfaceId, string>> = { views: UI_VIEWS_LIST_METHOD };
+const REQUIRES: Partial<Record<SurfaceId, string>> = {
+  views: UI_VIEWS_LIST_METHOD,
+  evals: EVALS_SUITES_LIST_METHOD,
+  memory: MEMORY_LIST_METHOD,
+};
 
 /** Every surface the design system names, whether or not this daemon offers it. */
 export const SURFACES: readonly SurfaceDef[] = SURFACE_IDS.map((id, index) => ({
   id,
   label: SURFACE_PRESENTATION[id].word,
-  shortcut: index + 1,
+  ...(index < 9 ? { shortcut: index + 1 } : {}),
   glyph: SURFACE_PRESENTATION[id].glyph,
   ...(REQUIRES[id] === undefined ? {} : { requires: REQUIRES[id] }),
 }));
@@ -58,13 +64,18 @@ export const ALWAYS_SURFACES: readonly SurfaceDef[] = SURFACES.filter((surface) 
  * The list survives a disconnect (it is what the last handshake said), so the surface stays
  * while its daemon is away and shows what it last knew.
  *
- * Answers `ALWAYS_SURFACES` itself when nothing more is offered, and one stable array when
- * everything is, so a caller that depends on the result does not re-run on every snapshot.
+ * Answers one stable array for each set of surfaces, so a caller that depends on the result does not
+ * re-run on every snapshot.
  */
 export function surfacesFor(methods: readonly string[]): readonly SurfaceDef[] {
   const shown = SURFACES.filter((surface) => surface.requires === undefined || methods.includes(surface.requires));
   if (shown.length === SURFACES.length) return SURFACES;
   if (shown.length === ALWAYS_SURFACES.length) return ALWAYS_SURFACES;
-  /* v8 ignore next -- one conditional surface today, so a partial rail cannot be built yet */
-  return shown;
+  const key = shown.map((surface) => surface.id).join(" ");
+  const held = PARTIAL.get(key) ?? shown;
+  PARTIAL.set(key, held);
+  return held;
 }
+
+/** The rails with some of the optional surfaces and not others, each made once. */
+const PARTIAL = new Map<string, readonly SurfaceDef[]>();

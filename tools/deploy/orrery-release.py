@@ -716,7 +716,7 @@ class BundleSource:
         path = tools / f"cosign-{COSIGN_VERSION}-{machine}"
         if not path.exists():
             partial = Path(self.typed_dispatch(tempfile.mkdtemp, prefix="cosign-", dir=tools)) / name
-            pushed_dir = getattr(self, "pushed", None)
+            pushed_dir = self.pushed
             pushed = pushed_dir / name if pushed_dir is not None else None
             try:
                 if pushed is not None:
@@ -794,7 +794,7 @@ class BundleSource:
         tuf = self.root / "tools" / "sigstore"
         tuf.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Only an offline stage carries a root, and it was checked against the pin when copied.
-        trust = pushed_trusted_root(directory) if getattr(self, "pushed", None) is not None else None
+        trust = pushed_trusted_root(directory) if self.pushed is not None else None
         # Each accepted repository is tried with its own exact identity; none is a pattern.
         for repository in BUNDLE_REPOSITORIES:
             result = self.typed_process(subprocess.run, [
@@ -840,7 +840,7 @@ class Deployment(BundleSource):
         self._typed_lifetimes = []
         self.manifest = Path(manifest).resolve()
         self.config = json.loads(Path(manifest).read_text())
-        self.root = Path(self.config["root"]).resolve()
+        super().__init__(self.config["root"])
         self.pending = self.root / "activation.json"
         if self.config.get("launchAudit") != "all-cli-acp-and-daemon-launches-migrated":
             raise RuntimeError("Launch inventory is unverified. Inspect wrappers, globs and service manager before bootstrap.")
@@ -1317,6 +1317,11 @@ class Deployment(BundleSource):
         if assertion() is not None:
             raise RuntimeError("Typed workspace inspection ownership unavailable")
         lifetime()
+        if kind == "daemon" and env.get("ORRERY_DAEMON_IMPL") == "rust":
+            # The Rust daemon (incubating flag `rust-daemon`) takes the place of the Node process started
+            # here, and Node passes on no descriptor but the standard streams. The daemon reads nothing
+            # from its standard input, so the lifetime lock goes there.
+            os.dup2(lifetime.descriptor, 0)
         os.execve(meta["node"], command, env)
 
     def offered_release(self, auto, token, channel):
@@ -1523,7 +1528,8 @@ def adopt_runtime_dir(base="/run/user"):
 
 def main():
     if sys.argv[1:2] == ["fetch-bundle"]:
-        return fetch_only(sys.argv[2:])
+        fetch_only(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment", required=True)
     parser.add_argument("action", choices=["stage", "update", "recover", "cli", "acp", "daemon",

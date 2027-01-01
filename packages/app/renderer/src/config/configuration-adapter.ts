@@ -7,6 +7,7 @@ import {
   ConfigApplyResultSchema,
   ConfigApplyParamsSchema,
   experimentalWarningsTurnedOn,
+  START_PROBLEM,
   type FeatureFlag,
   type ConfigGetResult,
   type ConfigSetParams,
@@ -138,7 +139,9 @@ export function safeConfigurationErrors(
   if (shape) for (const document of documents) walk(shape, document, [], true);
   return errors.map((error) => ({
     path: remaining < 0 || paths.get(error.path)?.length !== 1 ? [] : paths.get(error.path)![0]!,
-    message: "Configuration validation refused this field. Check its value and references.",
+    message: error.message.startsWith(START_PROBLEM)
+      ? error.message
+      : "Configuration validation refused this field. Check its value and references.",
   }));
 }
 

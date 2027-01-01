@@ -370,7 +370,9 @@ export function saidOrHook(error: {
 export function summarise(event: OrreryEvent, subject: string): string {
   switch (event.type) {
     case "run.created": {
-      const created = `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
+      const created = event.payload.oneOff
+        ? "Run created from a one-off workflow"
+        : `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
       const c = event.payload.coordinator;
       if (!c) return created;
       // Started through this daemon's coordinator (#1893): its own execution path made the call for the

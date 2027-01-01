@@ -58,4 +58,14 @@ final class FixtureBundleTests: XCTestCase {
         XCTAssertNotNil(FixtureBundle.files(options))
         XCTAssertEqual(FileRights.of(FixtureBundle.snapshot(source, options).session?.data), .contents)
     }
+
+    /// phone-gates.json is bundled: `-orrery-phone-gate` leads Attention with a phone gate
+    /// (protocol 2.172).
+    func testThePhoneGateFixturesDecode() throws {
+        let options = LaunchOptions(arguments: ["-orrery-screen", "approval", "-orrery-commands", "on", "-orrery-phone-gate"])
+        let source = try XCTUnwrap(FixtureBundle.source(options))
+        guard case .known(let item)? = source.attention.data.items.first else { return XCTFail("a known item leads") }
+        XCTAssertEqual(item.phoneGate?.question, "Let synthetic-release continue past deploy?")
+        guard case .phoneGate = AnswerOffer.of(.known(item)) else { return XCTFail("the phone gate is offered") }
+    }
 }

@@ -1,0 +1,8 @@
+{"case":"a hook that ran","input":{"turnId":"t1","run":{"eventName":"preToolUse","status":"completed","statusMessage":"ok","sourcePath":"/h","durationMs":12.5}},"output":{"kind":"hook-run","event":"preToolUse","status":"completed","possibleFailOpen":false,"turnId":"t1","statusMessage":"ok","handler":"/h","durationMs":12.5}}
+{"case":"a deciding hook that failed","input":{"turnId":null,"run":{"eventName":"preToolUse","status":"failed","statusMessage":null,"sourcePath":"/h","durationMs":12.5}},"output":{"kind":"hook-run","event":"preToolUse","status":"failed","possibleFailOpen":true,"handler":"/h","durationMs":12.5}}
+{"case":"a deciding hook that stopped","input":{"run":{"eventName":"permissionRequest","status":"stopped","durationMs":-1}},"output":{"kind":"hook-run","event":"permissionRequest","status":"stopped","possibleFailOpen":true}}
+{"case":"a deciding hook that blocked","input":{"run":{"eventName":"preToolUse","status":"blocked","durationMs":0}},"output":{"kind":"hook-run","event":"preToolUse","status":"blocked","possibleFailOpen":false,"durationMs":0}}
+{"case":"another hook that failed","input":{"run":{"eventName":"postToolUse","status":"failed","durationMs":null}},"output":{"kind":"hook-run","event":"postToolUse","status":"failed","possibleFailOpen":false}}
+{"case":"a hook still running","input":{"run":{"eventName":"preToolUse","status":"running","statusMessage":"ok","sourcePath":"/h","durationMs":12.5}},"output":null}
+{"case":"a hook of no event","input":{"run":{"status":"completed"}},"output":null}
+{"case":"no run","input":{"turnId":"t1"},"output":null}

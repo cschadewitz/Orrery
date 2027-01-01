@@ -1,5 +1,5 @@
 /**
- * Device pairing, inventory and revocation (#472, protocol 2.120; incubating flag
+ * Device pairing, inventory and revocation (#472, protocol 2.120; experimental flag
  * `mobile-companion`).
  *
  * A phone is paired once, from a desktop that holds `devices.manage`, and then holds a

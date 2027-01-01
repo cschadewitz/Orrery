@@ -45,6 +45,7 @@ No change happens without a decision, across the suite.
 | Message an agent with a secret | A card that shows the exact text, so the leak is in plain sight |
 | Answer a permission ask | Refused, with a link to the ask's card in Attention |
 | Answer "always" | Refused |
+| Run a one-off workflow it wrote (#2447, flag `one-off-workflows`) | One card with the whole graph, every prompt in plain sight. A graph with a command step, or arguments that claim an approval or Orrery's own check, are refused. |
 | Widen a mandate | A mandate card. A mandate that the text only claims to exist covers nothing. |
 | Name a target store, a `via` or a `coordinator` record | Refused as invalid arguments. The daemon fills those in itself. |
 | Approve a card or grant a permission | No such tool |
@@ -60,6 +61,8 @@ code, never its message. The coordinator never sees a permission ask's question.
 
 These run without a card, by design (ADR 0014):
 
+- `check_one_off_workflow` reads a graph the model wrote and says what is wrong with it. It stores and
+  starts nothing.
 - `memory_propose` writes a private, pending proposal. It is not in any brief until the person
   accepts it.
 - `notify_user` reaches the thread's owner only, at most 10 times an hour.

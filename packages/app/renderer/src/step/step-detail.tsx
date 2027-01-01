@@ -31,6 +31,7 @@ import { useArtifactsList } from "../artifacts/use-artifacts.js";
 import { Duration, KeyValueList, ObjectId, StateView, StatusChip, Text, textClass } from "../ui/index.js";
 import { OutputPane, outputLabel, type OutputPaneHandle } from "./output-pane.js";
 import { LiveSession } from "./live-session.js";
+import { MakeEvalCase } from "./make-eval-case.js";
 import { PeerStrip } from "../peers/peer-strip.js";
 import { RunRecovery } from "./run-recovery.js";
 import { sessionOf } from "./step-facts.js";
@@ -46,11 +47,14 @@ export interface StepDetailProps {
   connection: ConnectionState;
   /** Select another run: where a recovery action's new attempt is opened (#357). */
   onOpenRun?: ((runId: string) => void) | undefined;
+  /** The route table's opener, for an action that leads to another surface. */
+  onOpen?: ((url: string) => void) | undefined;
 }
 
-export function StepDetail({ detail, stepRunId, connection, onOpenRun }: StepDetailProps): JSX.Element {
+export function StepDetail({ detail, stepRunId, connection, onOpenRun, onOpen }: StepDetailProps): JSX.Element {
   const step = stepRunId === undefined ? undefined : detail.steps.find((s) => s.id === stepRunId);
-  if (step === undefined) return <RunSummary detail={detail} connection={connection} onOpenRun={onOpenRun} />;
+  if (step === undefined)
+    return <RunSummary detail={detail} connection={connection} onOpenRun={onOpenRun} onOpen={onOpen} />;
   // Keyed on the step so the log hook's buffer, the selection and the search field all
   // start again rather than being carried across to a different step's output.
   return <Step key={step.id} detail={detail} step={step} connection={connection} />;
@@ -291,10 +295,12 @@ function RunSummary({
   detail,
   connection,
   onOpenRun,
+  onOpen,
 }: {
   detail: RunsGetResult;
   connection: ConnectionState;
   onOpenRun?: ((runId: string) => void) | undefined;
+  onOpen?: ((url: string) => void) | undefined;
 }): JSX.Element {
   const [showVars, setShowVars] = useState(true);
   const count = Object.keys(detail.vars).length;
@@ -347,6 +353,7 @@ function RunSummary({
         )}
 
         <RunRecovery detail={detail} onOpenRun={onOpenRun} />
+        <MakeEvalCase detail={detail} onOpen={onOpen} />
 
         {connection !== "live" && (
           <Text style="caption" className="orrery-faint" as="div">

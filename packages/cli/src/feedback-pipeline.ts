@@ -825,6 +825,7 @@ export async function startFeedbackTriggers(wiring: FeedbackTriggersWiring): Pro
       bubblewrap: sealed.status.bubblewrap,
       version: sealed.status.version,
       toolchain: sealed.status.toolchain,
+      ...(sealed.status.scratch ? { scratch: sealed.status.scratch } : {}),
     });
   else if (sealed?.status.state === "unavailable")
     wiring.logger.warn(

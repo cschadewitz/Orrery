@@ -55,7 +55,9 @@ import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/st
  * No body is read for it either.
  */
 import {
+  EVALS_FLAG,
   featureEnabled,
+  oneOffWorkflowsEnabled,
   isOrreryError,
   OrreryError,
   PEER_COLLABORATION_FLAG,
@@ -64,7 +66,7 @@ import {
   type Clock,
   type MutationActor,
 } from "@orrery/core";
-import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
+import type { createRevisionInputServices, createRevisionRuntime, HookOrrerySettings } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
@@ -80,6 +82,7 @@ import {
   protocolError,
   SESSION_RPC_PATH,
   socketUrlFor,
+  type InputsListResult,
   type PeersSteerParams,
   type PeersSteerResult,
   type ProtocolError,
@@ -91,15 +94,22 @@ import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
-import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
+import { directAdmissionAuthority, newAdmissionFence } from "./admission-retry.js";
+import {
+  LOCAL_PRINCIPAL,
+  holds,
+  holdsMobile,
+  peerParticipationEnabled,
+  type Permission,
+  type Principal,
+} from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
-import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
-import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource, type MobileViewer } from "./mobile-facade.js";
+import { MobileCommands, deviceCommandPrincipal, operatorMobileCommandHandlers } from "./mobile-commands.js";
 import { MobileFileMethods, mobileFileLists } from "./mobile-files.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
@@ -115,6 +125,8 @@ import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOption
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
+import { EvalsService, type EvalsSource } from "./evals/service.js";
+import { EvalSuitesService } from "./evals/suites.js";
 import {
   CoordinatorDispatchLapsed,
   CoordinatorGateway,
@@ -136,6 +148,10 @@ import {
   type CoordinatorInvoke,
   type CoordinatorMemoryAuthority,
   type CoordinatorMemoryOptions,
+  CoordinatorOneOff,
+  type CoordinatorOneOffOptions,
+  oneOffStart,
+  type OneOffStartOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
   LinkedDaemons,
@@ -146,6 +162,7 @@ import type { CoordinatorJournal } from "@orrery/store";
 import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
 import { uiDataAccess } from "./ui/data/access.js";
 import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
+import { hookOperatorExecute } from "./hook-operator.js";
 import { hooksModel, type HooksModel, type HooksModelOptions } from "./hooks-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -288,6 +305,11 @@ export interface DaemonOptions extends MethodContext {
   /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
   triggersControlSource?: TriggersControlSource;
   /**
+   * What experiments are run with (#2474): used only while the `evals` flag is on. Without `control`
+   * (`--read-only`) they can be read, and none is run.
+   */
+  evalsSource?: EvalsSource;
+  /**
    * Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag
    * is on and the daemon authenticates its callers. Absent, a daemon with a `storeDir` keeps them
    * in that store (`<store>/ui-views/`); a test gives an in-memory journal.
@@ -296,8 +318,14 @@ export interface DaemonOptions extends MethodContext {
   /**
    * The hook reads and `hooks.changed` (#1938): served only while the `hooks` flag is on, whatever
    * is passed here. `onModel` hands back the model so the caller can say when hooks changed.
+   * `onOperator` hands back the executor an `orrery` hook's call goes through (#1943), over this
+   * daemon's own guarded table: only beside `control` and with token authentication, whose
+   * credentials the call is bound to.
    */
-  hooksSource?: HooksModelOptions & { onModel?: ((model: HooksModel) => void) | undefined };
+  hooksSource?: HooksModelOptions & {
+    onModel?: ((model: HooksModel) => void) | undefined;
+    onOperator?: ((execute: HookOrrerySettings["execute"]) => void) | undefined;
+  };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -399,6 +427,20 @@ export interface CoordinatorServiceSource {
    */
   memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
   /**
+   * One-off workflows (#2440): what a graph is checked against and how an approved one is started.
+   * Used only with the incubating `one-off-workflows` flag on. The daemon adds the credential check.
+   */
+  oneOff?:
+    | (Omit<CoordinatorOneOffOptions, "holds"> & {
+        /**
+         * What the daemon's own start of an approved graph (#2444) captures and records with. It is
+         * admitted through `admissionRetries`, so without that, or without token authentication,
+         * graphs can be checked and not run. `start` overrides it.
+         */
+        launch?: Pick<OneOffStartOptions, "generations" | "workflows"> | undefined;
+      })
+    | undefined;
+  /**
    * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
    * enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
    * this daemon alone.
@@ -421,6 +463,11 @@ export interface DaemonHandle {
   dashboardLan?: { url: string; fingerprint: string; peers: readonly string[] } | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
+  /**
+   * Start no more eval trials and let go of those under way (#2474), present when experiments are
+   * served. `close` does it too; call it first when their execution authority ends before that.
+   */
+  stopEvals?: (() => Promise<void>) | undefined;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
   recoverContinuations?: (() => Promise<void>) | undefined;
   /** The attention outbox (#475), when a push provider was given. Stopped by `close`. */
@@ -730,8 +777,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         if (!visibility.get(input.runId)) continue;
         if (authority() !== original || !(await authorizer.runs.allows(principal(), input.runId)))
           throw authForbidden();
-        const actionId = await reads.inputRevisionActionId(input);
-        projected.push({ ...input, ...(actionId === undefined ? {} : { revisionActionId: actionId }) });
+        // A phone gate's marker (#476, 2.172) comes from the same pinned lookup, never a second.
+        const found: { phoneGate?: (typeof input)["phoneGate"] } = {};
+        const actionId = await reads.inputRevisionActionId(input, found);
+        projected.push({
+          ...input,
+          ...(actionId === undefined ? {} : { revisionActionId: actionId }),
+          ...(found.phoneGate ? { phoneGate: found.phoneGate } : {}),
+        });
       }
       await recheck();
       return { inputs: projected, recheck };
@@ -1148,6 +1201,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   const mobileReads = ctx.reads;
   const mobileLeases = opts.operatorSources?.leases;
   if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    // Each listed row is already one the device may read. A durable gate's phone-gate marker
+    // (#476, 2.172) is read from the definition its run pinned; the facade and the answer handler
+    // decide whether this device may use it.
+    const withPhoneGates = async (result: InputsListResult): Promise<InputsListResult> => {
+      const inputs = [];
+      for (const input of result.inputs) {
+        const phoneGate = await mobileReads.inputPhoneGate(input);
+        inputs.push(phoneGate ? { ...input, phoneGate } : input);
+      }
+      return { ...result, inputs };
+    };
     const sources = opts.operatorSources;
     // To read, never to act: a run that borrows its readers is visible, and nothing more.
     const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
@@ -1157,7 +1221,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       events: sources.events,
       leases: mobileLeases,
       allowsRun,
-      inputs: (scope) => mobileReads.inputsList({}, scope),
+      inputs: async (scope) => withPhoneGates(await mobileReads.inputsList({}, scope)),
       artifactRun: sources.artifactRun,
       artifact: sources.artifact,
     });
@@ -1168,12 +1232,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const watch = ctx.source !== undefined;
     // A run's files on a phone (#2548) need both flags.
     const filesServed = featureEnabled("remote-files");
+    // Whether a device may answer a phone gate of a run (#476, protocol 2.172): exactly what a
+    // `mobile.commandPrepare` of an answer checks first, so an item never offers what its
+    // preparation would refuse for who the device is. Set once the command surface exists.
+    let answersServed = false;
+    const phoneGates = async (viewer: MobileViewer, runId: string): Promise<boolean> => {
+      if (!answersServed || !viewer.confirmKey) return false;
+      try {
+        return await authorizer.runs.allows(deviceCommandPrincipal(viewer, "inputs.answer"), runId);
+      } catch {
+        return false;
+      }
+    };
     const facade = new MobileFacade({
       identity,
       protocol: PROTOCOL_VERSION,
       allowsRun,
       watch,
       commands: mobileCommandsServed,
+      phoneGates,
       ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
       ...(filesServed ? { files: mobileFileLists(mobileReads.runFiles) } : {}),
       source,
@@ -1195,9 +1272,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               workspaceId,
               // To act, not to read: a run that borrows its readers grants a restricted device nothing.
               allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
-              inputs: (principal, runId) => {
+              inputs: async (principal, runId) => {
                 const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
-                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+                return withPhoneGates(await mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible }));
               },
               getState: (runId) => control.executionOrchestrator.getState(runId),
               control,
@@ -1205,6 +1282,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             }),
           })
         : undefined;
+    answersServed = commands !== undefined;
     ctx.mobile = {
       facade,
       ...(commands ? { commands } : {}),
@@ -1294,6 +1372,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   };
   let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
   let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
+  // Whether a thread owner's credential may write and start any workflow (#2445).
+  let coordinatorOneOffHolds: (actor: MutationActor) => boolean = () => false;
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
@@ -1303,6 +1383,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   let coordinatorGrantKey: (actor: MutationActor) => string | undefined = () => undefined;
   let coordinatorExecute: CoordinatorExecute = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  /** The start of an approved one-off workflow (#2444), through the admission `runs.admit` uses. */
+  const oneOffStarter = (launch: Pick<OneOffStartOptions, "generations" | "workflows"> | undefined) => {
+    const { admissionRetries: admissions, submissionWorkspaceId: workspaceId } = ctx;
+    if (!launch || !admissions || !workspaceId || auth.mode !== "token") return undefined;
+    return oneOffStart({
+      ...launch,
+      workspaceId,
+      authorizer,
+      admissions,
+      admissionOpen: newAdmissionFence(maintenance),
+      principal: async (approver) => {
+        const current = approver.credentialId ? auth.credentials.current(approver.credentialId) : undefined;
+        if (!current?.ok || current.principal.id !== approver.principalId) throw authInvalid();
+        return current.principal;
+      },
+    });
   };
   let coordinatorService: CoordinatorService | undefined;
   if (opts.coordinatorSource && featureEnabled("coordinator")) {
@@ -1316,6 +1413,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ? new CoordinatorMemory({
               ...svc.memory,
               holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
+            })
+          : undefined;
+      const oneOff =
+        svc.oneOff && oneOffWorkflowsEnabled()
+          ? new CoordinatorOneOff({
+              ...svc.oneOff,
+              start: svc.oneOff.start ?? oneOffStarter(svc.oneOff.launch),
+              holds: (actor) => coordinatorOneOffHolds(actor),
             })
           : undefined;
       // Remote use (#1908): linked daemons, their watches and the app relay stay behind the
@@ -1341,6 +1446,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           approvals: () => svc.config()?.approvals,
           mandates: () => svc.config()?.mandates,
           memory,
+          oneOff,
+          oneOffMaxTurns: () => svc.config()?.oneOffMaxTurns,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
@@ -1411,6 +1518,28 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ctx.triggers = triggersModel({ source: opts.triggersSource });
   if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
     ctx.triggersControl = triggersControl(opts.triggersControlSource);
+  if (opts.evalsSource && featureEnabled(EVALS_FLAG)) {
+    const current = (actor: MutationActor): Principal | undefined => {
+      if (auth.mode !== "token") return actor.principalId === LOCAL_PRINCIPAL.id ? LOCAL_PRINCIPAL : undefined;
+      const latest = actor.credentialId ? auth.credentials.current(actor.credentialId) : undefined;
+      return latest?.ok && latest.principal.id === actor.principalId ? latest.principal : undefined;
+    };
+    const service = new EvalsService(opts.evalsSource, {
+      writable: ctx.control !== undefined,
+      current,
+      attributeRun: async (runId, principalId) => {
+        const { ownership } = authorizer.runs;
+        ownership.record(runId, principalId);
+        await ownership.flush(runId);
+        if (ownership.owner(runId) !== principalId)
+          throw new OrreryError("INTERNAL", "run ownership could not be persisted; execution was not started");
+      },
+      admissionClosed: () => maintenance.admissionClosed(),
+    });
+    const { config } = ctx;
+    const suites = config && new EvalSuitesService(opts.evalsSource, service, config);
+    ctx.evals = { service, ...(suites ? { suites } : {}), current };
+  }
   if (opts.intakeSource && featureEnabled("feedback-triggers"))
     ctx.intake = intakeModel({
       source: opts.intakeSource,
@@ -1458,9 +1587,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.hooksSource && featureEnabled("hooks")) {
     // The owner's acts (#1944) only beside `control`: a --read-only daemon reads hooks, never acts.
-    const { acts, ...reads } = opts.hooksSource;
+    const { acts, onModel, onOperator: _onOperator, ...reads } = opts.hooksSource;
     ctx.hooks = hooksModel(ctx.control && acts ? { ...reads, acts } : reads);
-    opts.hooksSource.onModel?.(ctx.hooks);
+    onModel?.(ctx.hooks);
     if (ctx.hooks.acting)
       ctx.hookActor = (invocation) => {
         const bound = principalOf(invocation);
@@ -1910,6 +2039,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  // An `orrery` hook's calls (#1943): through the same guarded, drained table as every transport.
+  if (ctx.hooks && ctx.control && auth.mode === "token")
+    opts.hooksSource?.onOperator?.(
+      hookOperatorExecute({
+        methods,
+        ctx,
+        principals: (id) => auth.credentials.currentForPrincipal(id),
+        authorizer,
+      }),
+    );
   /**
    * As the person, narrowed to the coordinator's reads, plus a scoped read's grants (#1875,
    * `coordinatorReadGrants`) for that read alone: never more than the person holds now.
@@ -1978,6 +2117,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       return holds(latest.principal, "coordinator.use") ? latest.principal : undefined;
     };
     coordinatorOwnerInForce = (actor) => approverNow(actor) !== undefined;
+    // Approving a one-off workflow writes a workflow and starts it, so it takes what publishing and
+    // starting one take. Those grants are never on a credential kept to some workflows.
+    coordinatorOneOffHolds = (actor) => {
+      const principal = approverNow(actor);
+      return (
+        principal !== undefined &&
+        (["config.read", "config.write", "runs.start"] as const).every((permission) => holds(principal, permission))
+      );
+    };
     coordinatorGrantKey = (actor) => {
       if (auth.mode !== "token" || !actor.credentialId) return undefined;
       const latest = auth.credentials.current(actor.credentialId);
@@ -2396,6 +2544,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       : undefined;
   // Only once the daemon is up: a failed start leaves no timer behind.
   mobileOutbox?.start();
+  ctx.evals?.service.start();
   // Members are read once this daemon serves: the first read of each now.
   dashboardHub?.start();
   return {
@@ -2406,12 +2555,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
     ...(mobileOutbox ? { mobileOutbox } : {}),
+    ...(ctx.evals ? { stopEvals: () => ctx.evals!.service.close() } : {}),
     ...(lan && lanServer ? { dashboardLan: { url: lanUrl(lan), fingerprint: lan.fingerprint, peers: lan.peers } } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        const evalsStopped = ctx.evals?.service.close();
         const outboxStopped = mobileOutbox?.close();
         dashboardWatches?.close();
         dashboardRuntime?.signInRequests?.table.close();
@@ -2440,6 +2591,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         await Promise.allSettled(pending);
         await admissionsStopped;
         await outboxStopped;
+        await evalsStopped;
         await ctx.ui?.close();
         await hubClosed;
       });

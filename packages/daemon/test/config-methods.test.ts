@@ -7,7 +7,7 @@
  * whatever this file assumed. The two documents are written and read back the way `orrery
  * serve` would find them.
  */
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -549,6 +549,83 @@ describe("config.set on the permissions document", () => {
  * Config surface open, or one of them and a script - must not both land: the second is a
  * replace of bytes the first has already replaced, and it wins only by arriving second.
  */
+describe("the paths a config.set patch may name", () => {
+  /** Every place a patch is applied: the YAML file with text, blank or absent, and the sidecar. */
+  const targets = [
+    { name: "a config file with text", document: "config", text: "version: 1\nagents: []\n" },
+    { name: "a blank config file", document: "config", text: "\n" },
+    { name: "no config file", document: "config", text: undefined },
+    { name: "the permissions document", document: "permissions", text: "agents: []\n" },
+  ] as const;
+
+  async function setAt(target: (typeof targets)[number], patch: { path: string; value?: unknown }[]) {
+    const { dir, model } = await workspace({ bare: true });
+    if (target.text !== undefined) await writeFile(join(dir, "orrery.config.yaml"), target.text, "utf8");
+    const { revision } = await model.read(target.document);
+    return model.set({ document: target.document, expectedRevision: revision, validateOnly: true, patch });
+  }
+
+  describe.each(targets)("$name", (target) => {
+    it.each(["__proto__.injected", "agents.__proto__.injected", "agents.constructor.prototype.injected", "__proto__"])(
+      "refuses %s, and no other object sees it",
+      async (path) => {
+        const inherited = () => (({}) as Record<string, unknown>).injected;
+        try {
+          await expect(setAt(target, [{ path, value: 1 }])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+          await expect(setAt(target, [{ path }])).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+          expect(inherited()).toBeUndefined();
+        } finally {
+          delete (Object.prototype as Record<string, unknown>).injected;
+        }
+      },
+    );
+
+    it("refuses an index past a list's next free one, before anything fills it", async () => {
+      for (const path of ["made[4000000000]", "made[1]", "made[0][7]", "made.x[2].y"])
+        await expect(setAt(target, [{ path, value: 1 }])).rejects.toMatchObject({
+          code: "CONFIG_INVALID",
+          message: expect.stringContaining("skips list entries"),
+        });
+      for (const key of ["length", "1e9"])
+        await expect(
+          setAt(target, [
+            { path: "made[0]", value: 1 },
+            { path: `made.${key}`, value: 4_000_000_000 },
+          ]),
+        ).rejects.toMatchObject({ code: "CONFIG_INVALID", message: expect.stringContaining("is not a field path") });
+    });
+
+    it("still fills a list from its start, one entry after another", async () => {
+      const { document } = await setAt(target, [
+        { path: "made[0].id", value: "a" },
+        { path: "made[1].id", value: "b" },
+        { path: "made[0].id", value: "c" },
+      ]);
+      expect(document.parsed).toMatchObject({ made: [{ id: "c" }, { id: "b" }] });
+    });
+  });
+
+  it("gives no agent a rule that is in neither document", async () => {
+    const { model } = await workspace();
+    const before = (await model.get()).effective;
+    const { revision } = await model.read("permissions");
+    const rules = [{ match: { kind: "execute", titlePattern: "^injected$" }, decision: "allow" }];
+    try {
+      await model
+        .set({
+          document: "permissions",
+          expectedRevision: revision,
+          validateOnly: true,
+          patch: [{ path: "__proto__.permissions", value: { rules } }],
+        })
+        .catch(() => undefined);
+      expect((await model.get()).effective).toEqual(before);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).permissions;
+    }
+  });
+});
+
 describe("two concurrent config.set on the YAML", () => {
   it("lets exactly one through and tells the other its revision is stale", async () => {
     const { dir, model } = await workspace();
@@ -721,5 +798,47 @@ describe("config.changed", () => {
     subscription.stop();
 
     expect(frames.filter((f) => f.method === CONFIG_CHANGED)).toHaveLength(0);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("the temporary file a config write goes through", () => {
+  it.each([
+    ["config", 0o600],
+    ["config", 0o664],
+    ["permissions", 0o600],
+    ["permissions", 0o664],
+  ] as const)("leaves the %s document the permissions it had", async (document, mode) => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-config-mode-"));
+    try {
+      const model = new ConfigModel({ configDir: dir });
+      const { path } = await model.read(document);
+      await writeFile(path, document === "config" ? "version: 1\n" : '{"version":1,"agents":{}}', "utf8");
+      await chmod(path, mode);
+      const { revision } = await model.read(document);
+      const text = document === "config" ? "version: 1\nagents: []\n" : '{"version":1,"agents":{"a":{"rules":[]}}}';
+      const written = await model.set({ document, expectedRevision: revision, text });
+      expect(written.document.revision).not.toBe(revision);
+      expect((await stat(path)).mode & 0o777).toBe(mode);
+      expect((await readdir(dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["config", "permissions"] as const)("follows no link placed beside the %s document", async (document) => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-config-temp-"));
+    try {
+      const elsewhere = join(dir, "elsewhere");
+      await writeFile(elsewhere, "untouched", "utf8");
+      const model = new ConfigModel({ configDir: dir });
+      const { path, revision } = await model.read(document);
+      await symlink(elsewhere, `${path}.${process.pid}.tmp`);
+      const text = document === "config" ? "version: 1\n" : '{"version":1,"agents":{}}';
+      await model.set({ document, expectedRevision: revision, text });
+      expect(await readFile(elsewhere, "utf8")).toBe("untouched");
+      expect((await model.read(document)).exists).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

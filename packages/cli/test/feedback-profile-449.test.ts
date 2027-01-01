@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { featureEnabled, setProcessOptIns } from "@orrery/core";
 import { FileFeedbackBindingStore } from "@orrery/store";
 import { workspaceProfileCheck } from "../src/feedback-profile.js";
 import { triggersCommand } from "../src/commands/triggers.js";
@@ -45,6 +46,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  setProcessOptIns({});
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -63,6 +65,17 @@ describe("workspaceProfileCheck", () => {
     expect(profileDigest).toMatch(/^sha256:/);
     expect(await readFile(file(), "utf8")).toBe(before);
     expect(await workspaceProfileCheck(dir, undefined, "linux")(request)).toEqual({ profileDigest });
+  });
+
+  // The daemon checks the profile while it runs, and `experimental:` waits for its next restart.
+  it("leaves this process's experimental features as they were, whatever the file says now", async () => {
+    setProcessOptIns({ "feedback-triggers": true });
+    await writeFile(file(), `${config(CODEX)}experimental: { feedback-triggers: false, hooks: true }\n`);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const { profileDigest } = await workspaceProfileCheck(dir, undefined, "linux")(request);
+    expect(profileDigest).toMatch(/^sha256:/);
+    expect(featureEnabled("hooks")).toBe(false);
+    expect(featureEnabled("feedback-triggers")).toBe(true);
   });
 
   it("refuses a standing allow rule for a vector in the agent's policy (synthetic rule)", async () => {

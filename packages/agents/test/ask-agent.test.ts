@@ -126,6 +126,19 @@ describe("asking over ACP", () => {
     expect(await asker.ask("again")).toMatchObject({ text: '{"ok":true}' });
   });
 
+  it("asks Claude only in the mode where its tool calls come to Orrery", async () => {
+    const asker = await open(acpAgent({ ASK_CLAUDE_MODES: "auto,default" }));
+    await asker.ask("first");
+    const sent = lines().filter((l) => l.method === "session/set_config_option" || l.method === "session/prompt");
+    expect(sent[0]).toMatchObject({ params: { configId: "mode", value: "default" } });
+    expect(sent.some((l) => l.method === "session/prompt")).toBe(true);
+  });
+
+  it("does not ask a Claude that cannot leave a mode where it settles its own calls", async () => {
+    expect(await codeOf(open(acpAgent({ ASK_CLAUDE_MODES: "auto" })))).toBe("unsupported");
+    expect(lines().filter((l) => l.method === "session/prompt")).toEqual([]);
+  });
+
   it.each([
     ["silent", "no-answer"],
     ["cut", "truncated"],
@@ -245,7 +258,7 @@ describe.runIf(process.platform !== "win32")("asking through the Claude Agent SD
       command,
       `#!/bin/sh
 case "$1" in
-  --version) echo "2.1.357 (Claude Code)"; exit 0;;
+  --version) echo "2.1.358 (Claude Code)"; exit 0;;
   auth) echo '${STATUS[signedIn]}'; exit ${signedIn === "none" ? 1 : 0};;
 esac
 exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
@@ -264,7 +277,7 @@ exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
     const asker = await open(await claude());
     expect(asker.route).toBe("claude-agent-sdk");
     expect(asker.ownTools).toBe("none");
-    expect(asker.identity).toMatchObject({ version: "2.1.357", account: "plan" });
+    expect(asker.identity).toMatchObject({ version: "2.1.358", account: "plan" });
     expect(await asker.ask("hello there")).toEqual({
       text: "you said: hello there",
       ownTools: "none",

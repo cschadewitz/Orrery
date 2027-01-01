@@ -1,15 +1,21 @@
 # Orrery for iPhone
 
-The mobile companion's native code (#473, incubating flag `mobile-companion`): the Swift package
+The mobile companion's native code (#473, experimental flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
-and, once the owner allows it (#476), answers a waiting durable gate and cancels a run through
-the command contract in the same file.
+and, once the owner allows it (#476), cancels a run through the command contract in the same
+file, and answers a phone gate (protocol 2.172) with Continue or Stop the run. Every other gate
+answer stays on the desktop (below).
 A phone the owner left view only says "View only. Allow commands for this phone in Orrery on your
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
 
-The app pairs with a daemon over the tailnet and reads it live (`LiveCompanionView`). The shared
+The daemon side is experimental: the owner turns it on with `experimental: { mobile-companion: true }`
+in the daemon's `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=mobile-companion`). The app pairs
+with a daemon over the tailnet and reads it live (`LiveCompanionView`). It reaches the daemon over
+HTTPS through the daemon's tailnet ingress (`orrery serve --tailnet-ingress`, behind
+`tailscale serve`), which needs the experimental `tailnet-https` flag too; see
+[daemon security](../../docs/daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux). The shared
 fixtures, labelled "Synthetic preview" on every screen, are played instead when a launch argument
 names a fixture screen or connection, which is how the simulator tests reach each screen.
 
@@ -24,6 +30,8 @@ apps/ios/
   VERSION                      the version TestFlight shows (MARKETING_VERSION of an upload)
   ExportOptions.plist          how ios-testflight.yml exports: upload, internal testing only
   App/                         the app shell: picks a data source, hands snapshots to OrreryUI
+  WatchApp/                    the Watch app's shell, embedded in the iPhone app (watchOS 10)
+  WatchUITests/                XCUITest: every Watch board, two text sizes, accessibility audit
   AppTests/                    unit tests hosted in the app (bundled fixtures, launch routing)
   AppUITests/                  XCUITest: every screen, two text sizes, accessibility audit, the alert
   Push/attention-*.apns       the attention alerts (waiting, failed) the simulator tests send with `simctl push`
@@ -36,6 +44,7 @@ apps/ios/
     Sources/OrreryPairing/     scanned payload, claim, code, delivery proof, renewal, lifecycle
     Sources/OrreryPush/        attention alerts: payload, APNs environment, registration, the tap
     Sources/OrreryDesign/      Tokens.swift (GENERATED) and its SwiftUI face
+    Sources/OrreryWatch/       the Watch app: what the phone sends it, what it shows, its views
     Sources/OrreryUI/Model/    what each screen may show, and its words; Foundation only
     Sources/OrreryUI/Views/    the SwiftUI screens, behind #if canImport(SwiftUI)
     Tests/Fixtures/            test support: reads the shared fixtures by relative path
@@ -47,6 +56,7 @@ apps/ios/
     Tests/OrreryTransportTests/ stubbed RPC and socket: errors, origin, watch, cache, revocation
     Tests/OrreryPairingTests/  payload, claim, code, delivery and renewal against a stub daemon
     Tests/OrreryPushTests/     the alert template, environment, register and unregister, re-pairing races, strings
+    Tests/OrreryWatchTests/    the Watch payloads and board
     Tests/Vectors/             pairing-vectors.json and the TypeScript that generates it
 ```
 
@@ -141,7 +151,7 @@ at once.
 
 ## Commands
 
-Commands are incubating (`mobile-companion`, protocol 2.124) and need the session to list the
+Commands are experimental (`mobile-companion`, protocol 2.124) and need the session to list the
 `commands` capability with policy mode `commands`; the daemon refuses them to a read-only
 enrollment regardless.
 
@@ -150,11 +160,10 @@ enrollment regardless.
   `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`. Its SPKI DER (base64) goes in
   `devices.pairClaim` as `confirmKey`, and the claim's proof covers it (the `confirm-key` line).
   It is stored and forgotten with the enrollment. A phone that cannot make one pairs without it
-  and stays view only; a phone paired before #476 must pair again to answer or cancel.
-- **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run or gate as the phone
-  shows it. The daemon's presentation (consequence, options, nonce, revision) fills a confirm
-  sheet with the host, run, step, input and option; the consequence is worded on the phone from
-  its key, and an answer says it is recorded only. Confirming signs
+  and stays view only; a phone paired before #476 must pair again to cancel.
+- **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run as the phone shows
+  it. The daemon's presentation (consequence, nonce, revision) fills a confirm sheet with the
+  host and the run; the consequence is worded on the phone from its key. Confirming signs
   `orrery-mobile-command-v1` over the exact command with the confirmation key, which asks for Face
   ID or the passcode each time.
 - **The pending command.** `CommandRunner` stores the signed command (`commandId`, intent, nonce,
@@ -163,8 +172,51 @@ enrollment regardless.
   id and signature are sent again, never a new id. After a relaunch or a reconnect the phone only
   looks up; sending again needs a tap. A command the daemon has not settled is shown as in
   progress or unknown, and refusals are worded plainly.
-- **Options.** Attention items carry no option list, so the approval screen prepares once with a
-  probe option id and reads the options from the blocked presentation.
+- **Gate answers stay on the desktop, except phone gates.** A gate's question, option ids and
+  option labels are its workflow author's text, and an id such as `approve` or `yes` says nothing
+  about what the option does there, so the phone could not show the decision the desktop shows.
+  The exception is a gate its workflow marks `phone: continue-or-stop` (protocol 2.172,
+  [docs/WORKFLOWS.md](../../docs/WORKFLOWS.md#phone-gates-phone-continue-or-stop)): the daemon
+  verified from the run's pinned graph that one option continues and the other stops the run, and
+  sends the attention item a `phoneGate` marker with ids only (workflow id, the gate's step name,
+  the two option ids). The approval screen then shows Orrery's own sentence, "Let <workflow>
+  continue past <step>?", with **Continue** and **Stop the run**; the confirm sheet repeats the
+  sentence, words the consequence from `ANSWER_CONTINUE` or `ANSWER_STOP` and the ids, and asks
+  for Face ID or the passcode. A confirmed answer is recorded; it takes effect when the run is
+  resumed in Orrery on the desktop. Nothing the author wrote (question, labels, prompt) reaches the
+  phone. The app finds phone gates by presence alone, never by protocol version: an item or a
+  presentation without `phoneGate`, or with a shape this build does not know, is answered on the
+  desktop. For every other gate the approval screen sends no answer preparation and says "Answer
+  this one in Orrery on your desktop.", and the daemon refuses its answer anyway (`not-available`,
+  no option ids, no nonce). Cancel is unchanged.
+
+## The Watch app
+
+View only (#2480), and fed by the iPhone alone: the daemon is reachable only over the tailnet,
+which a Watch cannot join. The Watch holds no credential, no key and no push address, and
+`OrreryWatch` depends on nothing that could read a daemon.
+
+- **What is kept on the Watch.** The phone sends a `WatchSummary` as the WatchConnectivity
+  application context, which watchOS stores until the next one replaces it: a state, the daemon's
+  waiting count and the time of that read. Never a title, a summary, an id or a host. The Watch
+  shows a count for 15 minutes, the phone cache's limit.
+- **What is memory only.** The rows, at most ten that wait and ten runs, come only in the answer to
+  a refresh. They keep the age of the read that supplied them, and say so under a newer count. They
+  are dropped when the app leaves the front, the count changes or access ends, and an answer
+  that was read before any of these does not bring them back.
+- **A refresh** is the only message the Watch can send, when it comes to the front or on Refresh.
+  `App/WatchBridge.swift` refuses anything else. iOS may start or wake the iPhone app in the
+  background for it; `SessionDriver.readOnce` then does one pass of the ordinary reads, with no
+  socket, no renewal and no command, and the phone answers within 20 seconds.
+- **A locked iPhone.** The credential is readable only while the phone is unlocked. An app still in
+  memory can answer; one iOS has to start cannot, and the Watch says to unlock the iPhone.
+  `CompanionLifecycle` reports `locked` and forgets nothing.
+- **When access ends**, the phone replaces the summary the next time the two connect, and the 15
+  minutes bound it until then.
+
+The simulator tests open a synthetic board with `-orrery-watch
+waiting|clear|unpaired|expired|unreachable|locked`. The link itself needs a paired iPhone and
+Watch and is not covered by them.
 
 ## Files
 
@@ -220,12 +272,30 @@ screen:
 -orrery-request-notifications    ask for alerts at launch (the simulator push test)
 -orrery-commands on|read-only|no-key   the command fixtures: allowed, view only, or paired without a confirmation key
 -orrery-files on|names-only      the file fixtures: contents allowed, or names only
+-orrery-phone-gate               Attention leads with a phone gate (phone-gates.json, protocol 2.172)
 ```
 
-With `-orrery-commands on` the approval screen offers the gate's options and run detail offers
-Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows its receipt. The UI
-tests open the options, the confirm sheet and the outcome at two text sizes, run the
-accessibility audit on each, and check that a view-only phone says how to allow commands.
+With `-orrery-commands on` the approval screen says to answer the gate on the desktop and run
+detail offers Cancel run; confirming plays `commands.json` (no Face ID, no daemon) and shows its
+receipt. With `-orrery-phone-gate` as well, the approval screen is a phone gate's, with Continue
+and Stop the run, and confirming plays `phone-gates.json`. The UI tests open the approval screen,
+the confirm sheets and the outcome at two text sizes, run the accessibility audit on them, and
+check that a view-only phone says how to allow commands.
+
+### Pairing
+
+Without a stored credential the app opens Pairing. On the desktop, Settings › Devices › Pair a
+phone shows the pairing payload as a QR code, until the payload expires. The payload is JSON
+text, never a URL. On the phone, **Scan pairing code** opens VisionKit's
+`DataScannerViewController` for QR codes only; the first code it reads goes, as text, through
+the same `PairingPayload.parse` as text pasted under **Or paste the pairing text**, so anything
+else is refused with "This is not an Orrery pairing code." and nothing in it is opened.
+
+The camera is asked for (`NSCameraUsageDescription`) only when the person first taps Scan. Where
+the scanner cannot open, the button stays on the screen, disabled, with the reason under it
+(`ScannerAccess` in `PairingScreenModel.swift`): the camera was not allowed (turn it on in
+Settings), or there is no camera scanner here, as in the simulator. Pasting works in every case.
+The permission is read again each time the app comes back to the foreground.
 
 Signing is off in `project.yml`; the simulator needs none. `App/OrreryCompanion.entitlements`
 grants `aps-environment` `development` for a signed debug build; with signing off it is not
@@ -265,15 +335,21 @@ XcodeGen, generates the project and runs `xcodebuild test` on a pinned simulator
   accessibility size, with `performAccessibilityAudit()` and a screenshot attachment each;
   every connection fixture on Attention; no screen offers to act; the preview of a file is named for
   VoiceOver, and a phone with names only sees a card. The largest size runs every
-  audit check. The default size runs every check but Dynamic Type: that check enlarges text in
+  audit check, Dynamic Type first and by itself: it resizes the text while it runs, and contrast
+  measured at the same time failed on text that was moving. The default size runs every check but Dynamic Type: that check enlarges text in
   place and reports any text the larger layout pushes under the tab bar as unsupported, so it
-  is proven by the largest-size launch instead.
+  is proven by the largest-size launch instead. `PairingScreenTests` opens the live app with no
+  credential and checks that Scan pairing code is there, disabled with its reason (the simulator
+  has no camera scanner), and that pasting is offered.
 - Then the attention alerts: a second step boots the same simulator and, for each of
   `Push/attention-waiting.apns` and `Push/attention-failed.apns`, sends it with
   `xcrun simctl push` every two seconds and runs its one `PushNotificationTests` case alone
   (skipped elsewhere), requiring that it ran and passed. The waiting alert reads
   "Waiting in Orrery: 3", the failure alert "A run failed in Orrery"; neither shows its key or
   hint, and a tap on either opens Attention from Runs.
+
+A second job runs `OrreryWatchUITests` on a Watch simulator: every synthetic board at both text
+sizes with the audit, and that nothing offers to act.
 
 Run that workflow by hand with `record` checked to export every screenshot from the result
 bundle and upload them as the `ios-snapshots-…` artifact. The screenshots are references for
@@ -323,7 +399,8 @@ check covers:
 - the Info.plist keys: package type, display name, `ITSAppUsesNonExemptEncryption` false,
   iPhone only, iOS 18.0; privacy prompts limited to `NSCameraUsageDescription` and `NSFaceIDUsageDescription` (each with text); no
   `UIBackgroundModes`, file sharing or arbitrary loads; no unresolved `$(...)`;
-- no app extension, watch app or app clip in the bundle; no provisioning profile in the
+- the one Watch app, held to its own bundle id, the same version and build, its Info.plist keys and
+  no capability; no app extension or app clip in the bundle; no provisioning profile in the
   unsigned archive, one in the signed builds;
 - entitlements: `aps-environment` and no other capability. Unsigned, the file the target names
   (`CODE_SIGN_ENTITLEMENTS`, read from the build settings) says `development` and holds no
@@ -430,7 +507,11 @@ proof and needs no key; the first signed run is the first test of signing and up
 
 ## What comes next
 
-1. A device run against a paired daemon, and Pairing in the simulator tests' screen audit.
-2. A device check that a registered token receives an alert from a daemon provider.
+1. Pairing in the simulator tests' screen audit. The read-only device run against a paired daemon,
+   alerts included, passed its phone cases under #477; the accessibility pass and a reinstall
+   check on a device were not run.
+2. A signed physical-device check of cancelling a run (#476, #477), and, as its own check, of
+   recovery: a lost reply, a relaunch and a reconnect with a command pending, and of answering a
+   phone gate Continue and Stop the run against a paired daemon (protocol 2.172).
 3. A device check of a run's files: the viewers, the share sheet, the question on mobile data over the
    tailnet's VPN, and playback when the phone locks. None of it has run on an iPhone.

@@ -23,11 +23,14 @@ import {
   COORDINATOR_PROPOSED_VIEW_KEY,
   CoordinatorProposedViewSchema,
   CoordinatorReviewedPublishSchema,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
+  readOneOffCard,
   type CoordinatorProposedView,
   type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
+  type OneOffCardReading,
 } from "@orrery/protocol";
 import type { AlertItem, CoordinatorActionsBinding } from "../../../src/bridge.js";
 
@@ -92,6 +95,8 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   publish_workflow_draft: "Publish a workflow",
   // #1974: the first proposal of a view in a thread. A draft the person keeps or not, on Views.
   propose_ui_view: "Let the coordinator propose a view",
+  // #2445: a graph for one task, approved and started once.
+  [RUN_ONE_OFF_WORKFLOW_TOOL]: "Run a one-off workflow",
 };
 
 /** The tool whose card draws the reviewed diff it would publish (#1892). */
@@ -116,9 +121,18 @@ export function isFirstUseAction(action: Pick<CoordinatorActionView, "daemon"> &
   );
 }
 
+/** Whether a first use asks again because the daemon is not as the thread last approved it (#2255). */
+function asksAgain(args: unknown): boolean {
+  const first = (args as Record<string, unknown>)[FIRST_USE_KEY];
+  return first !== null && typeof first === "object" && Object.hasOwn(first, "replaces");
+}
+
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool" | "daemon"> & { args?: unknown }): string {
-  if (isFirstUseAction(action)) return "Let the coordinator use a linked daemon in this thread";
+  if (isFirstUseAction(action))
+    return asksAgain(action.args)
+      ? "Let the coordinator use a linked daemon again: it restarted or changed"
+      : "Let the coordinator use a linked daemon in this thread";
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
 }
 
@@ -300,18 +314,26 @@ export function proposalUnshown(action: Pick<CoordinatorActionDetailView, "tool"
     : undefined;
 }
 
+/**
+ * What a `run_one_off_workflow` action would run (#2445): its whole graph with the daemon's reading
+ * of it, or why the card cannot show it and so does not offer approval. `undefined` for any other
+ * action. One that names a linked daemon is never offered: a one-off runs on this daemon only.
+ */
+export function oneOffReading(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args" | "daemon">,
+): OneOffCardReading | undefined {
+  if (action.tool !== RUN_ONE_OFF_WORKFLOW_TOOL) return undefined;
+  if (action.daemon !== undefined) return { ok: false, reason: "a one-off workflow cannot run on a linked daemon" };
+  return readOneOffCard(action.args);
+}
+
 /** The argument paths a proposal's card never draws as rows: the spec, and the reading drawn above. */
 const isProposalBody = (path: string): boolean =>
   ["spec", COORDINATOR_PROPOSED_VIEW_KEY].some(
     (key) => path === key || path.startsWith(`${key}.`) || path.startsWith(`${key}[`),
   );
 
-/** A whole number of bytes in words: "812 bytes", "3.4 KB". */
-export function bytesInWords(bytes: number): string {
-  if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
-  const kb = bytes / 1000;
-  return kb < 1000 ? `${kb.toFixed(1)} KB` : `${(kb / 1000).toFixed(1)} MB`;
-}
+export { bytesInWords } from "../ui/count.js";
 
 /** One argument as a card shows it. */
 export interface ArgRow {

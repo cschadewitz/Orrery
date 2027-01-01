@@ -67,10 +67,18 @@ export function entryEyebrow(entry: Pick<MemoryEntryView, "kind" | "place" | "ow
   return `${entry.kind} · ${whose} · ${where}`;
 }
 
+/** A source that names a coordinator thread and the call in it (`coordinatorSourceRef`, the engine). */
+const COORDINATOR_SOURCE = /^thr_[0-9A-HJKMNP-TV-Z]{26}\//;
+
 /** Why a note waits, in a sentence: who proposed it. Never a guess at why a policy passed it over. */
-export function proposedBy(entry: Pick<MemoryEntryView, "origin" | "trust">): string {
+export function proposedBy(
+  entry: Pick<MemoryEntryView, "origin" | "trust"> & { sources?: MemoryEntryView["sources"] | undefined },
+): string {
   switch (entry.origin.kind) {
     case "agent":
+      // The coordinator's proposals are inferred too, and cite its conversation, not a run (#2255).
+      if (entry.sources?.some((source) => source.kind === "event" && COORDINATOR_SOURCE.test(source.ref)))
+        return "Proposed by the coordinator in a conversation.";
       return entry.trust === "inferred" ? "Learned from a finished request." : "Proposed by an agent.";
     case "person":
       return "Proposed by someone without their own memory here.";
