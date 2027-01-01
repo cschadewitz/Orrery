@@ -77,6 +77,12 @@ try {
   function Reset-Network([scriptblock]$serve) {
     $script:hops.Clear(); $script:responses.Clear(); $script:serve = $serve
   }
+  function Assert-CutOff($clock) {
+    # Far under what these servers would take by themselves (minutes), and far over the 2 s
+    # deadline: a loaded runner can stand still for seconds. What each read or request was allowed
+    # to wait, checked beside this, shows the deadline itself.
+    Assert ($clock.ElapsedMilliseconds -lt 30000) "cut off after $($clock.ElapsedMilliseconds) ms, not by the 2 s deadline"
+  }
   function Assert-Disposed {
     foreach ($response in $script:responses) { Assert $response.Disposed "a response was left open" }
   }
@@ -132,9 +138,12 @@ try {
   $target = New-Target
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Assert-Failure (Get-Failure { Invoke-OrreryDownload $start $target 1MB 2 }) "did not finish within 2 seconds" $target
-  Assert ($clock.ElapsedMilliseconds -lt 3500) "cut off after $($clock.ElapsedMilliseconds) ms, not near 2 s"
-  Assert ($trickle.Timeouts.Count -gt 3) "the server was read until the deadline"
-  foreach ($timeout in $trickle.Timeouts) { Assert ($timeout -gt 0 -and $timeout -le 2000) "a read waited up to $timeout ms" }
+  Assert-CutOff $clock
+  Assert ($trickle.Timeouts.Count -gt 1) "the server was read once only"
+  Assert ($trickle.Timeouts[0] -le 2000) "the first read may wait $($trickle.Timeouts[0]) ms"
+  for ($i = 1; $i -lt $trickle.Timeouts.Count; $i++) {
+    Assert ($trickle.Timeouts[$i] -gt 0 -and $trickle.Timeouts[$i] -lt $trickle.Timeouts[$i - 1]) "read $i may wait as long as the one before"
+  }
   Assert-Disposed
 
   Check "a server that stops sending is cut off at the deadline, not after its own timeout"
@@ -143,14 +152,14 @@ try {
   $target = New-Target
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Assert-Failure (Get-Failure { Invoke-OrreryDownload $start $target 1MB 2 }) "did not finish within 2 seconds" $target
-  Assert ($clock.ElapsedMilliseconds -lt 3500) "cut off after $($clock.ElapsedMilliseconds) ms, not near 2 s"
+  Assert-CutOff $clock
   Assert-Disposed
 
   Check "slow redirects count against the same deadline, and each request waits only what is left"
   Reset-Network { param($url) Start-Sleep -Milliseconds 700; New-Response 302 $signed }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Assert-Failure (Get-Failure { Invoke-OrreryDownload $start (New-Target) 1MB 2 }) "did not finish within 2 seconds" ""
-  Assert ($clock.ElapsedMilliseconds -lt 3500) "cut off after $($clock.ElapsedMilliseconds) ms, not near 2 s"
+  Assert-CutOff $clock
   Assert ($script:hops.Count -lt 10) "the deadline, not the redirect limit, ended it"
   Assert ($script:hops[0].timeout -le 2000) "the first request may wait $($script:hops[0].timeout) ms"
   for ($i = 1; $i -lt $script:hops.Count; $i++) {

@@ -10,6 +10,7 @@ import { AuthorityCapabilityScopeSchema } from "./capabilities.js";
 import { EnvSchema } from "./secrets.js";
 import { AgentDiagnosticsSchema } from "./tool-telemetry.js";
 import { AgentOwnMemoryModeSchema } from "./agent-own-memory.js";
+import { isRootPath, isWidePathPrefix, titlePatternNamesSomething } from "./wide-permission-rule.js";
 import {
   mcpToolTitle,
   neutralPart,
@@ -167,10 +168,11 @@ export const PermissionRuleSchema = z.object({
      * One exact tool call location path. A relative path is resolved against the run's
      * workspace, which is what makes a rule survive a fresh git worktree at a new absolute
      * path. This is the only path form Orrery writes itself: a request to touch one file
-     * justifies a grant for that file and for nothing beside it.
+     * justifies a grant for that file and for nothing beside it. A call that names several
+     * files is allowed only when each of them is; a deny or an ask holds when any of them matches.
      */
     path: z.string().optional(),
-    /** Glob-ish prefix tested against any tool call location path. Hand-written only. */
+    /** Glob-ish prefix of a tool call location path, each of a call's paths as for `path`. Hand-written only. */
     pathPrefix: z.string().optional(),
     /**
      * Where the tool call's locations are, relative to the run's workspace — the one match
@@ -621,7 +623,7 @@ export type PermissionExplanation = {
  * SDK and nothing else; a format is not worth a dependency edge. See ADR 0009.
  */
 export const PERMISSION_POLICY_FILENAME = "orrery.permissions.json";
-/** Its name before the rename to Orrery: read when the new one is absent, until 0.10; never written. */
+/** Its name before the rename to Orrery: moved to the new one once, at start; never read or written. */
 export const LEGACY_PERMISSION_POLICY_FILENAME = "orca.permissions.json"; // rename-keep: pre-rename sidecar name
 
 /**
@@ -953,8 +955,9 @@ export function samePermissionRule(a: PermissionRule, b: PermissionRule): boolea
  * the sidecar on the Config surface narrows a kind by a path, a prefix, the workspace or a
  * title. Neither writes an `allow` that names no kind (`{}`), or names one and nothing that
  * narrows it: `{kind: execute}`, `{kind: read, scope: outside-workspace}`, a title pattern that
- * matches any title, a path or prefix that normalises to nothing — the workspace root, which
- * `derivePermissionRules` refuses for the same reason. And an `execute` allow is a wildcard
+ * names nothing (`.*`, `.`, `\w`; `titlePatternNamesSomething`), a path or prefix that is the
+ * workspace root, which `derivePermissionRules` refuses for the same reason, or one that covers a
+ * whole file system or home directory. And an `execute` allow is a wildcard
  * whatever it names: a path or a scope is only the directory it ran in, and a title or
  * command words are display text that does not prove what runs (#702 review).
  *
@@ -972,23 +975,19 @@ export function isWildcardPermissionRule(rule: PermissionRule): boolean {
   // the command a person approved. Such a sidecar rule is ignored and the call is asked.
   if (m.command !== undefined || m.kind === "execute") return true;
   if (m.kind === undefined) return true;
-  const byTitle = m.titlePattern !== undefined && !matchesEveryTitle(m.titlePattern);
-  const byPath = [m.path, m.pathPrefix].some((p) => p !== undefined && normalizePermissionPath(p) !== "");
-  return !byTitle && !byPath && m.scope !== "workspace";
+  const byTitle = m.titlePattern !== undefined && titlePatternNamesSomething(m.titlePattern);
+  return !byTitle && !permissionMatchNarrowsByPath(m) && m.scope !== "workspace";
 }
 
 /**
- * A pattern that matches an empty title and a title of one meaningless character matches by
- * position rather than by content (`""`, `.*`, `^`, `$`), so it matches every title. An
- * invalid pattern is not a wildcard; whether it should load at all is a separate question.
+ * Whether a match's path or prefix says which files it is about. One that names a whole file
+ * system or home directory does not (`/`, `/h`, `../..`), nor does the workspace root.
  */
-function matchesEveryTitle(pattern: string): boolean {
-  try {
-    const re = new RegExp(pattern);
-    return re.test("") && re.test("\u0000");
-  } catch {
-    return false;
-  }
+export function permissionMatchNarrowsByPath(match: PermissionRule["match"]): boolean {
+  return (
+    (match.path !== undefined && !isRootPath(normalizePermissionPath(match.path))) ||
+    (match.pathPrefix !== undefined && !isWidePathPrefix(normalizePermissionPath(match.pathPrefix)))
+  );
 }
 
 /* ----------------------------- path handling ------------------------------ */
@@ -1242,14 +1241,7 @@ export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
  * list. `command`, `args`, `env` and `mcpServers` do not apply to it.
  */
 export const DAEMON_AGENT_TYPE = "orrery-daemon";
-/**
- * `orrery-daemon` as configs from before the rename to Orrery spell it: accepted and read as
- * {@link DAEMON_AGENT_TYPE} until 0.10, never written.
- */
-export const LEGACY_DAEMON_AGENT_TYPE = "orca-daemon"; // rename-keep: pre-rename agent type in user configs
-export const AgentTypeSchema = z
-  .enum(["acp", DAEMON_AGENT_TYPE, LEGACY_DAEMON_AGENT_TYPE])
-  .overwrite((type) => (type === LEGACY_DAEMON_AGENT_TYPE ? DAEMON_AGENT_TYPE : type));
+export const AgentTypeSchema = z.enum(["acp", DAEMON_AGENT_TYPE]);
 export type AgentType = z.infer<typeof AgentTypeSchema>;
 
 /**
@@ -1388,7 +1380,7 @@ export const AgentSpecSchema = z
     driver: AgentDriverSchema.optional().describe(
       "How Orrery runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
         "claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK, " +
-        "on the daemon's own computer or, with only claude on the other machine, an SSH host; not on Windows (refused there before anything starts): " +
+        "on the daemon's own computer or, with only claude on the other machine, an SSH host (not from a Windows daemon): " +
         "bring your own Claude subscription or API key, one subscription per person; Orrery never signs you in, " +
         "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path. " +
         "codex-app-server (experimental) runs your installed Codex CLI as codex app-server, on the daemon's own computer only.",

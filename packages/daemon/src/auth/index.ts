@@ -5,6 +5,7 @@
 export * from "./principal.js";
 export * from "./errors.js";
 export * from "./credentials.js";
+export * from "./devices.js";
 export * from "./link-proof.js";
 export * from "./ownership.js";
 export * from "./resources.js";
@@ -12,6 +13,7 @@ export * from "./operations.js";
 export * from "./audit.js";
 export * from "./guard.js";
 export * from "./secret-use.js";
+export * from "./hook-credential.js";
 export * from "./peer-authority.js";
 export * from "./session-tokens.js";
 export * from "./judge-disclosure.js";

@@ -22,6 +22,7 @@ import { z } from "zod";
 import {
   CredentialBindingMismatch,
   CredentialSlots,
+  CredentialUnreadable,
   profileIdFor,
   type SecretCipher,
 } from "@orrery/protocol/remote-access";
@@ -147,6 +148,11 @@ export class HttpsConnections {
     return this.revisions.get(id) ?? 0;
   }
 
+  /** Moves on every edit, credential change or removal: a watched connection reopens on it (#1811). */
+  revisionOf(id: string): number {
+    return this.revision(id);
+  }
+
   private bump(id: string, credential = true): void {
     this.revisions.set(id, this.revision(id) + 1);
     if (credential) this.generations.set(id, this.generation(id) + 1);
@@ -157,7 +163,11 @@ export class HttpsConnections {
   }
 
   private view(connection: HttpsConnection): HttpsConnectionView {
-    return { ...connection, hasCredential: this.vault.has(connection.id) };
+    return {
+      ...connection,
+      hasCredential: this.vault.has(connection.id),
+      ...(this.vault.unreadable(connection.id, connection.url) ? { credentialUnreadable: true as const } : {}),
+    };
   }
 
   private assertIdle(connection: HttpsConnection, doing: string): void {
@@ -296,6 +306,10 @@ export class HttpsConnections {
       token = await this.vault.read(id, endpoint);
     } catch (error) {
       if (error instanceof CredentialBindingMismatch) throw new ConnectionRefusal(error.message);
+      if (error instanceof CredentialUnreadable)
+        throw new ConnectionRefusal(
+          `The credential saved for ${connection.name} could not be read from this computer's keychain. Connect again to retry, or import it again.`,
+        );
       throw error;
     }
     // The keychain can take its time (a prompt on Linux): check again before anything uses it.

@@ -18,6 +18,9 @@
  * exists, so the palette navigates to `orrery://run/<id>` through the route table — the same
  * resolver every link, crumb and palette row goes through — and the sentence goes in the
  * app's one live region for anybody who did not see the screen change.
+ *
+ * **A refusal is on screen, not only announced (#2396).** The palette has closed by the time the
+ * daemon or the intent journal refuses, so the sentence goes to the chrome's notice bar.
  */
 import { useMemo, type JSX } from "react";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -28,10 +31,15 @@ import { usePaletteWrites, type PaletteWrite } from "./use-write-actions.js";
 export interface PaletteStartRunProps {
   /** Open an `orrery://` URL — `App`'s `navigate`, which is the route table. */
   onOpen: (url: string) => void;
+  /** Show why a chosen start or abandon did not happen: the chrome's notice, which is a status region itself. */
+  onRefused: (text: string) => void;
 }
 
+/** The start command's name, for a screen that points at it. */
+export const START_RUN_LABEL = "Start or recover a run";
+
 /** Nothing to render: this component *is* one registration. */
-export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element | null {
+export function PaletteStartRun({ onOpen, onRefused }: PaletteStartRunProps): JSX.Element | null {
   const announce = useAnnounce();
 
   const rows = useMemo(
@@ -39,7 +47,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
       {
         scope: "global",
         method: "runs.admit",
-        label: "Start or recover a run",
+        label: START_RUN_LABEL,
         detail: "Reuses retained intent; abandon it explicitly to start another run",
         picker: {
           label: "Which workflow?",
@@ -48,7 +56,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
           // row would read them on every ⌘K, for everybody who wanted something else.
           load: async () => {
             const result = await window.orrery.workflows.list();
-            if (!result.ok) return [];
+            if (!result.ok) throw new Error(`The workflows could not be read: ${result.error.message}`);
             return result.result.workflows.map((workflow) => ({
               id: workflow.id,
               label: workflow.name,
@@ -61,12 +69,12 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
           choose: (workflowId) => {
             const bridge = window.orrery.admissionIntents;
             if (!bridge) {
-              announce("Durable run admission is unavailable in this app.");
+              onRefused("Durable run admission is unavailable in this app.");
               return;
             }
             void bridge.start(workflowId).then((result) => {
               if (!result.ok) {
-                announce(`Run admission needs attention: ${result.error.message}`);
+                onRefused(`Run admission needs attention: ${result.error.message}`);
                 return;
               }
               announce("The admitted run is open.");
@@ -89,15 +97,12 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
           empty: "No retained intents for this target and principal.",
           load: async () => {
             const result = await window.orrery.admissionIntents?.list();
-            if (!result?.ok) {
-              announce(result?.error.message ?? "Durable run admission is unavailable.");
-              return [];
-            }
+            if (!result?.ok) throw new Error(result?.error.message ?? "Durable run admission is unavailable.");
             return result.result.map((row) => ({ id: row.id, label: row.workflowId }));
           },
           choose: (id) => {
             void window.orrery.admissionIntents?.abandon(id).then((result) => {
-              if (!result.ok) announce(result.error.message);
+              if (!result.ok) onRefused(result.error.message);
               else if (result.result.abandoned) announce("Run intent abandoned. The next start creates separate work.");
             });
           },
@@ -105,7 +110,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
         action: () => {},
       },
     ],
-    [announce, onOpen],
+    [announce, onOpen, onRefused],
   );
 
   usePaletteWrites(rows);

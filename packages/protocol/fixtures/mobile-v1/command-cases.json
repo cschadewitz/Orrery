@@ -1,0 +1,447 @@
+[
+  {
+    "id": "catalog-unknown-kind",
+    "base": "catalog",
+    "schema": "catalog",
+    "changes": [
+      {
+        "path": "/commands/1",
+        "value": {
+          "kind": "coordinator.ask"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An unknown kind is an open name: it decodes and enables nothing."
+  },
+  {
+    "id": "catalog-additive-field",
+    "base": "catalog",
+    "schema": "catalog",
+    "changes": [
+      {
+        "path": "/future",
+        "value": {
+          "x": 1
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field decodes and is dropped."
+  },
+  {
+    "id": "catalog-too-many-kinds",
+    "base": "catalog",
+    "schema": "catalog",
+    "changes": [
+      {
+        "path": "/commands",
+        "value": [
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          },
+          {
+            "kind": "answer"
+          }
+        ]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "commands",
+    "expectation": "At most sixteen kinds."
+  },
+  {
+    "id": "catalog-empty-kind",
+    "base": "catalog",
+    "schema": "catalog",
+    "changes": [
+      {
+        "path": "/commands/0/kind",
+        "value": ""
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "commands.0.kind",
+    "expectation": "A kind is a non-empty name."
+  },
+  {
+    "id": "catalog-launch-without-revision",
+    "base": "catalog",
+    "schema": "catalog",
+    "changes": [
+      {
+        "path": "/launch",
+        "value": [
+          {
+            "workflowId": "synthetic-workflow"
+          }
+        ]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "launch.0.workflowRevision",
+    "expectation": "A pinned launch names its revision."
+  },
+  {
+    "id": "presentation-target-bad-name",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/target/1bad",
+        "value": "x"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "target.1bad",
+    "expectation": "A member name is ASCII, starting with a letter."
+  },
+  {
+    "id": "presentation-target-control",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/target/runId",
+        "value": "synthetic-run-1\nkind launch"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "target.runId",
+    "expectation": "No value holds a control character, so no signed line splits."
+  },
+  {
+    "id": "presentation-target-number",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/target/runId",
+        "value": 5
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "target.runId",
+    "expectation": "A value is a string."
+  },
+  {
+    "id": "presentation-target-nine-members",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/target",
+        "value": {
+          "a": "1",
+          "b": "1",
+          "c": "1",
+          "d": "1",
+          "e": "1",
+          "f": "1",
+          "g": "1",
+          "h": "1",
+          "i": "1"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "target",
+    "expectation": "At most eight members."
+  },
+  {
+    "id": "presentation-actionable-without-nonce",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/nonce",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "nonce",
+    "expectation": "A nonce and its expiry come exactly with an actionable presentation."
+  },
+  {
+    "id": "presentation-short-nonce",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/nonce",
+        "value": "short"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "nonce",
+    "expectation": "A nonce is 32 to 64 characters."
+  },
+  {
+    "id": "presentation-actionable-and-blocked",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/blocked",
+        "value": "stale"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "blocked",
+    "expectation": "Blocked says why a presentation is not actionable, and only then."
+  },
+  {
+    "id": "presentation-blocked-unknown-reason",
+    "base": "presentation-blocked",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/blocked",
+        "value": "whatever"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "blocked",
+    "expectation": "A blocked reason is one of MOBILE_COMMAND_REFUSALS."
+  },
+  {
+    "id": "presentation-blocked-with-nonce",
+    "base": "presentation-blocked",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/nonce",
+        "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      {
+        "path": "/expiresAt",
+        "value": "2026-10-04T10:02:00Z"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "nonce",
+    "expectation": "A blocked presentation carries no nonce."
+  },
+  {
+    "id": "presentation-omitted-evidence-with-ids",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/evidence/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "evidence.artifactIds",
+    "expectation": "Omitted evidence lists no artifacts."
+  },
+  {
+    "id": "presentation-empty-kind-and-no-nonce",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/kind",
+        "value": ""
+      },
+      {
+        "path": "/nonce",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "kind",
+    "expectation": "Issues come in member order; the refinement still runs after a non-aborting issue."
+  },
+  {
+    "id": "presentation-unknown-consequence",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/consequence/key",
+        "value": "FUTURE_KEY"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An unknown consequence key decodes; a client that cannot word it offers nothing."
+  },
+  {
+    "id": "presentation-options-null",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/options",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "options",
+    "expectation": "An absent member is left out; null is refused."
+  },
+  {
+    "id": "receipt-unknown-state",
+    "base": "receipt-resolved",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/state",
+        "value": "done"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "state",
+    "expectation": "An unknown state fails the receipt at its discriminator."
+  },
+  {
+    "id": "receipt-missing-state",
+    "base": "receipt-resolved",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/state",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "state",
+    "expectation": "A receipt names its state."
+  },
+  {
+    "id": "receipt-unknown-outcome",
+    "base": "receipt-resolved",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/outcome",
+        "value": "applied"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "outcome",
+    "expectation": "An outcome is one of MOBILE_COMMAND_OUTCOMES."
+  },
+  {
+    "id": "receipt-short-command-id",
+    "base": "receipt-resolved",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/commandId",
+        "value": "short"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "commandId",
+    "expectation": "A command id is 16 to 43 URL-safe characters."
+  },
+  {
+    "id": "receipt-via-desktop",
+    "base": "receipt-resolved",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/attribution/via",
+        "value": "desktop"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "attribution.via",
+    "expectation": "A phone's command is attributed via mobile."
+  },
+  {
+    "id": "receipt-absent-bad-time",
+    "base": "receipt-absent",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T10:00:00+02:00"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "asOf",
+    "expectation": "Times are UTC."
+  },
+  {
+    "id": "receipt-additive-field",
+    "base": "receipt-in-progress",
+    "schema": "receipt",
+    "changes": [
+      {
+        "path": "/future",
+        "value": "x"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field decodes and is dropped."
+  }
+]

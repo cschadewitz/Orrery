@@ -17,17 +17,21 @@ describe("loopbackEndpoint", () => {
 });
 
 describe("peerStdioShimOptedIn (#1855)", () => {
-  const on = { ORRERY_INCUBATING: "peer-collaboration" };
+  const on = { ORRERY_EXPERIMENTAL: "peer-collaboration" };
 
   it("is off by default, and on only with the owner's opt-in and peer collaboration both", () => {
     expect(peerStdioShimOptedIn(undefined, on)).toBe(false);
     expect(peerStdioShimOptedIn({}, on)).toBe(false);
     expect(peerStdioShimOptedIn({ "peer-stdio-shim": true }, on)).toBe(true);
-    // The opt-in alone does nothing while the incubating feature is off.
+    // The opt-in alone does nothing while peer collaboration is off.
     expect(peerStdioShimOptedIn({ "peer-stdio-shim": true }, {})).toBe(false);
-    // Named in ORRERY_EXPERIMENTAL instead of the config.
-    expect(peerStdioShimOptedIn({}, { ...on, ORRERY_EXPERIMENTAL: "peer-stdio-shim" })).toBe(true);
-    // Never by the incubating catch-all, and never by another experimental flag.
+    // Both opted in by the configuration, as an owner turns them on.
+    expect(peerStdioShimOptedIn({ "peer-collaboration": true, "peer-stdio-shim": true }, {})).toBe(true);
+    // Both named in ORRERY_EXPERIMENTAL instead of the config.
+    expect(peerStdioShimOptedIn({}, { ORRERY_EXPERIMENTAL: "peer-collaboration,peer-stdio-shim" })).toBe(true);
+    // Never by the incubating switch (peer collaboration is experimental now), nor its catch-all,
+    // and never by another experimental flag.
+    expect(peerStdioShimOptedIn({ "peer-stdio-shim": true }, { ORRERY_INCUBATING: "peer-collaboration" })).toBe(false);
     expect(peerStdioShimOptedIn({}, { ORRERY_INCUBATING: "all" })).toBe(false);
     expect(peerStdioShimOptedIn({ "tailnet-hosts": true }, on)).toBe(false);
   });

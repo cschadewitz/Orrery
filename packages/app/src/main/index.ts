@@ -18,8 +18,6 @@
  * set, which is what `pnpm --filter @orrery/app dev` does to point it at the Vite dev
  * server for hot reload (scripts/dev.js).
  */
-// First, before any module that reads the environment: adopt the pre-rename variable names.
-import "./legacy-env.js";
 import { callScopedPermission } from "../client/scoped-permission-client.js";
 import type { ScopedPermissionMethod } from "@orrery/protocol";
 import { z } from "zod";
@@ -31,9 +29,11 @@ import type { OwnedDiagnosticObservation } from "./diagnostics/source-producers.
 import { FirstRunSetup } from "./first-run/setup.js";
 import { installFirstRunIPC, startFirstRunWorkspace } from "./first-run/ipc.js";
 import { FirstRunRefusal } from "./first-run/refusal.js";
+import { SavedConfiguration } from "./first-run/settle-save.js";
 import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
-import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
+import { intentTarget } from "./intent-target.js";
+import { RecoveryIntentController, RecoveryIntents } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
 import { WorkflowManage } from "./workflow-manage.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
@@ -47,9 +47,15 @@ import {
   discoveredOperations,
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
-import { uiBindingHandlers } from "./ui-binding.js";
+import { evalsBindingHandlers } from "./evals-binding.js";
+import { memoryBindingHandlers } from "./memory-binding.js";
+import { uiBindingHandlers, type UiConnectionFacts } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
+import { CredentialSetupRefusal } from "./remote-credentials.js";
+import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
+import { AppFiles } from "./files/app-files.js";
+import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
@@ -68,6 +74,8 @@ import {
   recordVerifiedDownload,
 } from "./update-provenance.js";
 import { SUPERVISOR_RESOURCE, superviseUpdate } from "./update-supervisor.js";
+import { launchNotSentBridgeError } from "./launch-not-sent.js";
+import { fencePaletteStart, NEVER_ADMITTED } from "./palette-start.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
@@ -92,6 +100,8 @@ import {
   systemPreferences,
   clipboard,
   net,
+  protocol,
+  session,
   shell,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
@@ -107,6 +117,7 @@ import type {
 } from "../bridge.js";
 import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
 import { dashboardBindingHandlers } from "./dashboard-binding.js";
+import { assertExpectedConnection } from "./expected-connection.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -120,10 +131,23 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import {
+  httpsConnectionsEnabled,
+  readTailnet,
+  setProcessOptIns,
+  tailnetEnabled,
+  tailnetHttpsEnabled,
+} from "@orrery/protocol/tailnet";
 import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
-import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
+import { remoteFilesEnabled } from "@orrery/protocol/remote-files";
+import {
+  linuxServerRoot,
+  restartInvocation,
+  windowsServerRoot,
+  windowsSshBootstrap,
+  windowsUpdateInvocation,
+} from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
@@ -136,22 +160,23 @@ import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } fr
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
-import { DeepLinkQueue, SCHEMES, protocolClientArgs, urlFromArgv } from "./deep-link.js";
+import { DeepLinkQueue, ORRERY_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
-import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
+import { DaemonRestart, readRestartWork, restartServer } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
 import { AGENT_PRESETS, type AgentCommandLookup } from "../agent-presets.js";
 import { parseLocalSignInRequest, signInLocalAgent, type LocalSignInPlan } from "./local-agent-sign-in.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
-import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { shownBindings, shownHttpsBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
+import { httpsTargets, openWatchedHttps } from "./watched-https.js";
 import { triggersBindingHandlers } from "./triggers-binding.js";
 import { hooksBindingHandlers } from "./hooks-binding.js";
 import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
-import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
+import { MAX_WATCHED_MACHINES } from "../preferences/schema.js";
 
 // One running app per settings folder. Taken first, so only the instance that holds it carries
 // settings across below; a second launch never writes there and quits (see `!primary`).
@@ -346,7 +371,7 @@ const remoteProfiles = new RemoteProfiles({
 
 /**
  * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
- * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach, or
+ * sealed like a profile's. Only with the `tailnet-https` flag, like the ingress they reach, or
  * the incubating `docker-images` flag, for a containerized daemon's proxy socket (#1863).
  */
 const httpsConnections = new HttpsConnections({
@@ -517,8 +542,8 @@ deepLinks.offer(urlFromArgv(process.argv));
  * rather than only on the first ones: the app can be re-pointed at another store while it
  * runs, so "which daemon" has a new answer each time rather than a settled one.
  */
-function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
-  ipcMain.handle(channel, async (_event, params: P, epoch: number): Promise<BridgeResult<R>> => {
+function handle<P, R>(channel: string, run: (params: P, event: Electron.IpcMainInvokeEvent) => Promise<R>): void {
+  ipcMain.handle(channel, async (event, params: P, epoch: number, expected?: unknown): Promise<BridgeResult<R>> => {
     try {
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
@@ -529,7 +554,8 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
             callInConnection(workspace, epoch, () => {
               assertDispatchAllowed(channel);
               if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
-              return run(params);
+              assertExpectedConnection(connectionFacts, expected);
+              return run(params, event);
             }),
           ),
         };
@@ -539,16 +565,22 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
       workspace.assertEpoch(epoch);
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
-      return { ok: true, result: await appWriters.run(() => run(params)) };
+      return { ok: true, result: await appWriters.run(() => run(params, event)) };
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
       if (e instanceof BindingRefusal) return { ok: false, error: e.error };
-      const storage = protectedStorageBridgeError(e);
-      if (storage) return { ok: false, error: storage };
+      const refused = protectedStorageBridgeError(e) ?? launchNotSentBridgeError(e);
+      if (refused) return { ok: false, error: refused };
       return { ok: false, error: { code: "AGENT_TRANSPORT", message: e instanceof Error ? e.message : String(e) } };
     }
   });
 }
+
+/** What a call's `expected` connection is compared with (`expected-connection.ts`). */
+const connectionFacts = (): UiConnectionFacts => {
+  const { epoch, identity } = workspace.connectionTarget;
+  return { epoch, authority: connection.authority, ...(identity ? { identity } : {}) };
+};
 
 /** The client of the moment, read at call time and never captured. */
 const client = (): DaemonClient => workspace.client;
@@ -568,6 +600,7 @@ const intents = new AdmissionIntentController(
   async () => {
     const captured = client();
     const target = workspace.connectionTarget;
+    const endpoint = workspace.profileEndpoint;
     const found = await captured.call("operator.discover", {}, intentDiscovery);
     workspace.assertEpoch(target.epoch);
     if (
@@ -581,12 +614,15 @@ const intents = new AdmissionIntentController(
       );
     return {
       scope: {
-        target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
+        target: intentTarget(target, workspace.snapshot.path, endpoint),
         principalId: found.principalId,
         workspaceId: found.target.workspaceId,
       },
       assertCurrent: () => workspace.assertEpoch(target.epoch),
       admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
+      neverAdmitted: async (record) =>
+        (await fencePaletteStart((method, params, result) => captured.call(method, params, result), record)) ===
+        NEVER_ADMITTED,
     };
   },
   launchFence,
@@ -598,6 +634,7 @@ const guided = new GuidedLaunchAdapter(
     return {
       client: client(),
       target,
+      endpoint: workspace.profileEndpoint,
       workspace: workspace.snapshot,
       assertCurrent: () => workspace.assertEpoch(target.epoch),
     };
@@ -653,7 +690,7 @@ const recoveryIntents = new RecoveryIntentController(
       throw new Error("The authenticated daemon target changed or recovery is unavailable. Refresh before retrying.");
     return {
       scope: {
-        target: recoveryTarget(target, workspace.snapshot.path, endpoint),
+        target: intentTarget(target, workspace.snapshot.path, endpoint),
         principalId: found.principalId,
         workspaceId: found.target.workspaceId,
       },
@@ -794,18 +831,37 @@ handle("orrery:inputs.replaceRevision", (params: Parameters<DaemonClient["inputs
   client().inputsReplaceRevision(params),
 );
 handle("orrery:inputs.answer", (params: Parameters<DaemonClient["inputsAnswer"]>[0]) => client().inputsAnswer(params));
-// Project memory (#1403): the digest, and a person's answers to what it learned. Each is
-// offered by the renderer only while `hello.methods` lists it; the daemon decides who may.
-handle("orrery:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0]) => client().memoryDigest(params));
-handle("orrery:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
-handle("orrery:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
-handle("orrery:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
-// A pin suggestion's answers (#1404): pin it, or decline it.
-handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
-handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
-  client().memoryDeclinePin(params),
+// Project memory (#1403, #1404, #1407): the digest and the notes a person may see, their answers
+// to what it learned, and their own changes. Each is offered by the renderer only while
+// `hello.methods` lists it; the daemon decides who may. All of them are bound to the daemon and
+// grant they were shown under (`./memory-binding.ts`): a note's words never go to another.
+const memoryBound = memoryBindingHandlers({
+  connection: () => {
+    const target = workspace.connectionTarget;
+    return {
+      epoch: target.epoch,
+      authority: connection.authority,
+      ...(target.identity ? { identity: target.identity } : {}),
+    };
+  },
+  client: () => client(),
+});
+handle("orrery:memory.digest", (params: Parameters<typeof memoryBound.digest>[0]) => memoryBound.digest(params));
+handle("orrery:memory.accept", (params: Parameters<typeof memoryBound.accept>[0]) => memoryBound.accept(params));
+handle("orrery:memory.reject", (params: Parameters<typeof memoryBound.reject>[0]) => memoryBound.reject(params));
+handle("orrery:memory.undo", (params: Parameters<typeof memoryBound.undo>[0]) => memoryBound.undo(params));
+handle("orrery:memory.pin", (params: Parameters<typeof memoryBound.pin>[0]) => memoryBound.pin(params));
+handle("orrery:memory.declinePin", (params: Parameters<typeof memoryBound.declinePin>[0]) =>
+  memoryBound.declinePin(params),
 );
-// Peer collaboration's reads (#377, incubating `peer-collaboration`): offered by the renderer
+handle("orrery:memory.list", (params: Parameters<typeof memoryBound.list>[0]) => memoryBound.list(params));
+handle("orrery:memory.add", (params: Parameters<typeof memoryBound.add>[0]) => memoryBound.add(params));
+handle("orrery:memory.supersede", (params: Parameters<typeof memoryBound.supersede>[0]) =>
+  memoryBound.supersede(params),
+);
+handle("orrery:memory.unpin", (params: Parameters<typeof memoryBound.unpin>[0]) => memoryBound.unpin(params));
+handle("orrery:memory.forget", (params: Parameters<typeof memoryBound.forget>[0]) => memoryBound.forget(params));
+// Peer collaboration's reads (#377, experimental `peer-collaboration`): offered by the renderer
 // only while `hello.methods` lists them; the daemon decides what the credential may read.
 handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>
   client().peersParticipants(params),
@@ -840,6 +896,11 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
 // daemon checks the thread is the caller's and journals it as theirs.
 handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
   client().coordinatorWatchesCancel(params),
+);
+// A person's end of one of their thread's mandates (#2348, 2.88), from the thread view: the daemon
+// checks the mandate is the caller's and journals the end as theirs.
+handle("orrery:coordinator.mandates.revoke", (params: Parameters<DaemonClient["coordinatorMandatesRevoke"]>[0]) =>
+  client().coordinatorMandatesRevoke(params),
 );
 // Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
 // takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
@@ -895,21 +956,18 @@ handle("orrery:triggers.get", (params: Parameters<typeof triggersBound.get>[0]) 
 handle("orrery:triggers.setEnabled", (params: Parameters<typeof triggersBound.setEnabled>[0]) =>
   triggersBound.setEnabled(params),
 );
+handle("orrery:triggers.intakeList", (params: Parameters<typeof triggersBound.intakeList>[0]) =>
+  triggersBound.intakeList(params),
+);
+handle("orrery:triggers.intakeGet", (params: Parameters<typeof triggersBound.intakeGet>[0]) =>
+  triggersBound.intakeGet(params),
+);
 // Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
 // for this client's principal. A read; offered only while `hello.methods` lists it. Bound to the
 // connection it ran under (`./ui-binding.ts`): an answer read across a switch to another daemon
 // or a new grant on the same one is refused, never handed to the window that is now elsewhere.
-const uiBound = uiBindingHandlers({
-  connection: () => {
-    const target = workspace.connectionTarget;
-    return {
-      epoch: target.epoch,
-      authority: connection.authority,
-      ...(target.identity ? { identity: target.identity } : {}),
-    };
-  },
-  client: () => client(),
-});
+const boundToConnection = { connection: connectionFacts, client: () => client() };
+const uiBound = uiBindingHandlers(boundToConnection);
 handle("orrery:ui.data.query", (params: Parameters<typeof uiBound.dataQuery>[0]) => uiBound.dataQuery(params));
 // The person's own views (#1971): two reads, and the five choices that are theirs alone. Each is
 // the focused daemon's to allow (`ui.read` for the reads, `ui.manage` for the choices) and
@@ -936,6 +994,32 @@ handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>
 handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
   uiBound.feedbackResolve(params),
 );
+/* Ask the coordinator to revise (#1974): the person's message to the thread a view belongs to,
+   refused before any client is touched unless the binding of the view it names is current. */
+handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
+  uiBound.coordinatorSend(params),
+);
+// Evals (#2475, incubating flag `evals`): the reads, and a person's start and cancel, each offered
+// only while the focused daemon lists it and bound to the connection it was shown under.
+const evalsBound = evalsBindingHandlers(boundToConnection);
+handle("orrery:evals.suites", (params: Parameters<typeof evalsBound.suites>[0]) => evalsBound.suites(params));
+handle("orrery:evals.experiments", (params: Parameters<typeof evalsBound.experiments>[0]) =>
+  evalsBound.experiments(params),
+);
+handle("orrery:evals.experiment", (params: Parameters<typeof evalsBound.experiment>[0]) =>
+  evalsBound.experiment(params),
+);
+handle("orrery:evals.trials", (params: Parameters<typeof evalsBound.trials>[0]) => evalsBound.trials(params));
+handle("orrery:evals.plan", (params: Parameters<typeof evalsBound.plan>[0]) => evalsBound.plan(params));
+handle("orrery:evals.start", (params: Parameters<typeof evalsBound.start>[0]) => evalsBound.start(params));
+handle("orrery:evals.cancel", (params: Parameters<typeof evalsBound.cancel>[0]) => evalsBound.cancel(params));
+handle("orrery:evals.suite", (params: Parameters<typeof evalsBound.suite>[0]) => evalsBound.suite(params));
+handle("orrery:evals.choices", (params: Parameters<typeof evalsBound.choices>[0]) => evalsBound.choices(params));
+handle("orrery:evals.check", (params: Parameters<typeof evalsBound.check>[0]) => evalsBound.check(params));
+handle("orrery:evals.caseFromRun", (params: Parameters<typeof evalsBound.caseFromRun>[0]) =>
+  evalsBound.caseFromRun(params),
+);
+handle("orrery:evals.save", (params: Parameters<typeof evalsBound.save>[0]) => evalsBound.save(params));
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
 handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));
@@ -964,14 +1048,34 @@ handle("orrery:runs.controlSession", (params: Parameters<DaemonClient["runsContr
 );
 // The fourth (#174, #266). It writes a file rather than a run, so no lease is involved, but
 // it is still absent from a `--read-only` daemon and `useWritability()` still governs it.
-handle("orrery:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) => client().configSet(params));
+handle("orrery:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) =>
+  savedConfiguration.track(params, client().configSet(params)),
+);
 // Protocol 2.12 (#701): a plain-language rule, saved to the permission sidecar.
 handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["permissionsSaveJudgedRule"]>[0]) =>
   client().permissionsSaveJudgedRule(params),
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
-// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// Protocol 2.120 (#472, flag `mobile-companion`): pair, list, rename and revoke phones. The
+// daemon checks `devices.manage` on each call; a pairing payload passes through and is not kept.
+handle("orrery:devices.list", () => client().devicesList());
+handle("orrery:devices.pairBegin", (params: Parameters<DaemonClient["devicesPairBegin"]>[0]) =>
+  client().devicesPairBegin(params),
+);
+handle("orrery:devices.pairConfirm", (params: Parameters<DaemonClient["devicesPairConfirm"]>[0]) =>
+  client().devicesPairConfirm(params),
+);
+handle("orrery:devices.rename", (params: Parameters<DaemonClient["devicesRename"]>[0]) =>
+  client().devicesRename(params),
+);
+handle("orrery:devices.revoke", (params: Parameters<DaemonClient["devicesRevoke"]>[0]) =>
+  client().devicesRevoke(params),
+);
+handle("orrery:devices.setMode", (params: Parameters<DaemonClient["devicesSetMode"]>[0]) =>
+  client().devicesSetMode(params),
+);
+// The daemon dashboard's owner methods (#2017, #2018; experimental `daemon-dashboard`), offered by
 // Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
 // connection its row was drawn for and is refused, before `client()` is read, unless that is the
 // connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).
@@ -1053,18 +1157,20 @@ function broadcast(notification: NotificationMessage): void {
 
 /**
  * Tailnet presence for the Machines view (#1230): read only while a window shows that view, only
- * for the profiles on its screen, and sent only to those windows. Only with the `tailnet-hosts`
- * flag on.
+ * for the machines on its screen, and sent only to those windows. Profiles bound to a node need
+ * the `tailnet-hosts` flag; saved HTTPS connections (#1811) need `tailnet-https`.
  */
 const presenceWindows = new Map<number, Electron.WebContents>();
 const tailnetPresence = new TailnetPresenceWatch({
-  read: () => remoteProfiles.tailnetMachines(),
-  // Only the profiles the Machines view shows: the ones on the fleet's screen now.
-  bindings: () =>
-    shownBindings(
-      remoteProfiles.list(),
-      fleet.snapshot.machines.map((machine) => machine.key),
-    ),
+  read: () => readTailnet({ https: true }),
+  // Only the machines the Machines view shows: the ones on the fleet's screen now.
+  bindings: () => {
+    const keys = fleet.snapshot.machines.map((machine) => machine.key);
+    return [
+      ...(tailnetEnabled() ? shownBindings(remoteProfiles.list(), keys) : []),
+      ...(tailnetHttpsEnabled() ? shownHttpsBindings(httpsConnections.list(), keys) : []),
+    ];
+  },
   onChange: (snapshot) => {
     for (const contents of presenceWindows.values())
       if (!contents.isDestroyed()) contents.send("orrery:fleet.tailnetPresence", snapshot);
@@ -1073,8 +1179,8 @@ const tailnetPresence = new TailnetPresenceWatch({
 /** The machines on the fleet's screen when presence last looked. */
 let presenceKeys = "";
 /**
- * Every daemon on the Machines surface that is not the focused one: saved profiles a person
- * chose to watch, and the bundled daemon the workspace parked when focus moved elsewhere.
+ * Every daemon on the Machines surface that is not the focused one: saved profiles and HTTPS
+ * connections a person chose to watch, and the bundled daemon the workspace parked when focus moved elsewhere.
  * Each has its own client, stream and credential and is only ever read (`./fleet.ts`);
  * writes go to the focused daemon alone, through the workspace. Declared before the
  * connection machine and the workspace because both tell it when focus or state changes;
@@ -1105,6 +1211,7 @@ const fleet = new Fleet({
         throw error;
       }
     }
+    if (target.kind === "https") return openWatchedHttps(httpsConnections, target, hooks);
     const url = daemonEndpoint(target.url);
     return {
       client: new DaemonClient(url, fetch, {
@@ -1140,6 +1247,9 @@ const fleet = new Fleet({
     publishAlerts();
   },
   onError: (message) => console.error(message),
+  onRefused: (target) => {
+    if (target.kind === "profile") appFiles?.forgetProfile(target.id);
+  },
 });
 
 /** The focused daemon as the Machines surface names it. Its key matches a watched member's. */
@@ -1148,16 +1258,28 @@ function focusedMachine(): FocusedMachine | undefined {
   const state = connection.current;
   if (!target.url && !target.profile) return undefined;
   const bundled = target.source === "bundled";
+  // A URL that is a saved HTTPS connection is that machine (#1811), however it was focused, so a
+  // watched one is not streamed twice.
+  const https =
+    target.profile || bundled || !httpsConnectionsEnabled() ? undefined : httpsConnections.byUrl(target.url);
   return {
-    key: target.profile ? `profile:${target.profile.id}` : bundled ? "bundled" : `url:${target.url}`,
-    name: target.profile?.name ?? (bundled ? "This computer" : target.url),
+    key: target.profile
+      ? `profile:${target.profile.id}`
+      : bundled
+        ? "bundled"
+        : https
+          ? `https:${https.id}`
+          : `url:${target.url}`,
+    name: target.profile?.name ?? https?.name ?? (bundled ? "This computer" : target.url),
     detail: target.profile
       ? `ssh ${target.profile.destination}`
       : bundled
         ? "Bundled daemon"
         : target.source === "env"
           ? "ORRERY_DAEMON_URL"
-          : "Daemon URL",
+          : https
+            ? https.url
+            : "Daemon URL",
     workspaceId: target.identity?.workspaceId,
     epoch: target.epoch,
     state: state.state,
@@ -1166,7 +1288,7 @@ function focusedMachine(): FocusedMachine | undefined {
   };
 }
 
-/** What the fleet should watch: the saved choice of profiles, plus a parked bundled daemon. */
+/** What the fleet should watch: the saved choice of machines, plus a parked bundled daemon. */
 function fleetTargets(): FleetTarget[] {
   const targets: FleetTarget[] = [];
   const parked = workspace.parkedBundled;
@@ -1181,6 +1303,10 @@ function fleetTargets(): FleetTarget[] {
         destination: profile.destination,
         revision: remoteProfiles.revisionOf(id),
       });
+  }
+  if (httpsConnectionsEnabled()) {
+    const profiles = targets.filter((target) => target.kind === "profile").length;
+    targets.push(...httpsTargets(httpsConnections, preferences.read().watchedHttps ?? [], profiles));
   }
   return targets;
 }
@@ -1244,6 +1370,8 @@ function publishAlerts(): void {
  */
 /** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
 let relayStarted = false;
+/** Files of runs (#2537), made below once everything they ask exists. */
+let appFiles: AppFiles | undefined;
 let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
@@ -1260,6 +1388,7 @@ const connection = new ConnectionMachine({
   // authority the app no longer has, and the renderer's next report after a fresh hello
   // states them again (#882).
   onAuthority: (authority) => {
+    appFiles?.connectionChanged();
     if (authority !== focusedAlertsGrant) {
       focusedAlerts = { waiting: 0, items: [] };
       focusedAlertsGrant = undefined;
@@ -1445,7 +1574,15 @@ const workspace = new Workspace({
     const id = preferences.read().daemonProfile;
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
-  openProfile: (id) => remoteProfiles.open(id),
+  openProfile: async (id, options) => {
+    try {
+      return await remoteProfiles.open(id, options);
+    } catch (error) {
+      if (error instanceof CredentialSetupRefusal && ["credential-refused", "imported-refused"].includes(error.code))
+        appFiles?.forgetProfile(id);
+      throw error;
+    }
+  },
   urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
@@ -1466,6 +1603,7 @@ const workspace = new Workspace({
       publishAlerts();
     }
     send("orrery:daemon.target", target);
+    appFiles?.connectionChanged();
     syncFocus();
     refreshRelay();
     daemonRestartRef.current?.refresh();
@@ -1530,6 +1668,9 @@ const firstRun = new FirstRunSetup({
   current: (path) => workspace.currentFirstRun(path),
   configuration: (path) => workspace.captureFirstRunConfiguration(path),
 });
+
+/** The app's last configuration save, which a quit waits for (#2604). */
+const savedConfiguration = new SavedConfiguration(firstRun);
 
 let firstRunConnectionAttempt = 0;
 async function connectFirstRun(assertCurrent: () => void) {
@@ -1757,18 +1898,25 @@ ipcMain.handle("orrery:daemon.connect", async (event, target: unknown, epoch: nu
     });
     return { ok: true };
   } catch (error) {
+    // The refused target is not the one on screen, so nothing else hears about it.
+    if (authenticationCode(error)) {
+      if (typeof url === "string") appFiles?.forgetUrl(url);
+      else if (url) appFiles?.forgetProfile(url.profile);
+    }
     return { ok: false, message: connectionFailure(error) };
   }
 });
 
-/** `orrery:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }`. */
+/** `orrery:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }` (with `signInAgain`). */
 function connectionRequest(value: unknown): DaemonConnectionRequest | undefined {
   if (value === null || typeof value === "string") return value;
   const parsed = z
-    .object({ profile: z.string().max(64) })
+    .object({ profile: z.string().max(64), signInAgain: z.literal(true).optional() })
     .strict()
     .safeParse(value);
-  return parsed.success ? { profile: parsed.data.profile } : undefined;
+  if (!parsed.success) return undefined;
+  const { profile, signInAgain } = parsed.data;
+  return { profile, ...(signInAgain ? { signInAgain } : {}) };
 }
 async function profileResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
   try {
@@ -1791,7 +1939,9 @@ const serverUpdater = new ServerUpdater({
   declared: () => connection.managedDeployment(),
   approved: (profile) => remoteProfiles.serverUpdater(profile),
   approve: (profile, approval) => remoteProfiles.approveServerUpdater(profile, approval),
-  run: (command, onLine) => workspace.runOnServer(command, onLine),
+  run: (command, onLine, input) => workspace.runOnServer(command, onLine, input),
+  windowsRoot: (profile) => windowsServerRoot(remoteProfiles.get(profile)?.serverCommand),
+  windowsUpdate: (root, version, current) => windowsUpdateInvocation(serverSetupScripts(), version, { root, current }),
   hello: async () => {
     const hello = await workspace.client.hello(`orrery-app/${app.getVersion()}`);
     return {
@@ -1831,27 +1981,37 @@ ipcMain.on("orrery:fleet.read", (event) => {
 });
 /** Watch or stop watching a saved profile. Reads only; focusing one is `daemon.connect`. */
 ipcMain.handle("orrery:fleet.watch", (_event, id: unknown, watched: unknown) =>
-  profileResult(() => {
-    // A preference write: under the same fence as every other app writer, and not while
-    // setup, an update's preparation or native recovery holds the app (#882).
-    if (!ordinaryStartupAllowed() || macUpdateWindows.active || workspace.macUpdateReserved || firstRun.isBusy)
-      throw new ConnectionRefusal("Setup or an update is in progress. Try again when it has finished.");
-    return appWriters.run(() => watch(id, watched));
-  }),
+  profileResult(() => watch("profile", id, watched)),
 );
-/** Save the choice of watched profiles. Watching reads only; focusing one is `daemon.connect`. */
-function watch(id: unknown, watched: unknown): null {
-  const valid = ProfileIdSchema.parse(id);
-  if (typeof watched !== "boolean") throw new ConnectionRefusal("Say whether to watch the machine.");
-  const current = preferences.read().watchedProfiles ?? [];
-  if (watched) {
-    if (!remoteProfiles.get(valid)) throw new ConnectionRefusal("That profile no longer exists.");
-    if (!current.includes(valid) && current.length >= MAX_WATCHED_PROFILES)
-      throw new ConnectionRefusal(`The app watches at most ${MAX_WATCHED_PROFILES} machines at once.`);
-    if (!current.includes(valid)) preferences.saveWatchedProfiles([...current, valid]);
-  } else preferences.saveWatchedProfiles(current.filter((other) => other !== valid));
-  refreshFleet();
-  return null;
+/** The same for a saved HTTPS connection (#1811), where those are offered. */
+ipcMain.handle("orrery:fleet.watchHttps", (_event, id: unknown, watched: unknown) =>
+  httpsResult(() => watch("https", id, watched)),
+);
+/** Save the choice of watched machines. Watching reads only; focusing one is `daemon.connect`. */
+function watch(kind: "profile" | "https", id: unknown, watched: unknown): Promise<null> {
+  // A preference write: under the same fence as every other app writer, and not while
+  // setup, an update's preparation or native recovery holds the app (#882).
+  if (!ordinaryStartupAllowed() || macUpdateWindows.active || workspace.macUpdateReserved || firstRun.isBusy)
+    throw new ConnectionRefusal("Setup or an update is in progress. Try again when it has finished.");
+  return appWriters.run(() => {
+    const valid = ProfileIdSchema.parse(id);
+    if (typeof watched !== "boolean") throw new ConnectionRefusal("Say whether to watch the machine.");
+    const saved = preferences.read();
+    const https = kind === "https";
+    const current = (https ? saved.watchedHttps : saved.watchedProfiles) ?? [];
+    const save = (ids: string[]) => (https ? preferences.saveWatchedHttps(ids) : preferences.saveWatchedProfiles(ids));
+    if (watched && !(https ? httpsConnections.get(valid) : remoteProfiles.get(valid)))
+      throw new ConnectionRefusal(`That ${https ? "connection" : "profile"} no longer exists.`);
+    if (!watched) save(current.filter((other) => other !== valid));
+    else if (!current.includes(valid)) {
+      // Both kinds count: the limit is on machines, and only on the ones watched now.
+      if (fleetTargets().filter((target) => target.kind !== "bundled").length >= MAX_WATCHED_MACHINES)
+        throw new ConnectionRefusal(`The app watches at most ${MAX_WATCHED_MACHINES} machines at once.`);
+      save([...current, valid]);
+    }
+    refreshFleet();
+    return null;
+  });
 }
 ipcMain.handle("orrery:profiles.save", (_event, input: unknown) =>
   profileResult(async () => {
@@ -1860,6 +2020,7 @@ ipcMain.handle("orrery:profiles.save", (_event, input: unknown) =>
       const saved = remoteProfiles.save(input);
       // A renamed or re-pointed watched profile reconnects under its new name.
       refreshFleet();
+      appFiles?.savedChanged();
       return saved;
     };
     // A watched profile lets go of its tunnel while it is edited, then reconnects.
@@ -1873,6 +2034,7 @@ ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
     // Revokes the credential on the server first, when it can be reached (#875).
     const revoke = await fleet.whileReleased(valid, async () => {
       const outcome = await remoteProfiles.remove(valid);
+      appFiles?.savedChanged();
       const watched = preferences.read().watchedProfiles ?? [];
       if (watched.includes(valid)) preferences.saveWatchedProfiles(watched.filter((other) => other !== valid));
       refreshFleet();
@@ -1888,6 +2050,8 @@ ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
     return fleet.whileReleased(valid, () => {
       remoteProfiles.forgetHostKey(valid);
+      // Another key may be another server: what the last one gave is not kept for it.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       const view = remoteProfiles.describe(valid);
       if (!view) throw new ConnectionRefusal("That profile no longer exists.");
@@ -1901,31 +2065,59 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before changing its sign-in.");
     return fleet.whileReleased(valid, () => {
       const view = remoteProfiles.useAutomaticSignIn(valid);
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
   }),
 );
-/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag, or the incubating
+/* Saved HTTPS connections (#1646): only with the `tailnet-https` flag, or the incubating
    `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
    credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
   return profileResult(() => whileHttpsConnectionsOffered(run));
 }
+/**
+ * Changes a saved connection, then lets the fleet see it (#1811): a watched one reopens under its
+ * new name, URL or credential, or closes, and drops what the old one read.
+ */
+async function changeHttps<T>(change: () => T | Promise<T>): Promise<T> {
+  try {
+    return await appWriters.run(change);
+  } finally {
+    refreshFleet();
+  }
+}
 ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
-  httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
+  httpsResult(() =>
+    changeHttps(() => {
+      const saved = httpsConnections.save(input);
+      appFiles?.savedChanged();
+      return saved;
+    }),
+  ),
 );
 ipcMain.handle("orrery:https.remove", (_event, id: unknown) =>
   httpsResult(() =>
-    appWriters.run(() => {
-      httpsConnections.remove(ProfileIdSchema.parse(id));
+    changeHttps(() => {
+      const valid = ProfileIdSchema.parse(id);
+      httpsConnections.remove(valid);
+      appFiles?.savedChanged();
+      const watched = preferences.read().watchedHttps ?? [];
+      if (watched.includes(valid)) preferences.saveWatchedHttps(watched.filter((other) => other !== valid));
       return null;
     }),
   ),
 );
 ipcMain.handle("orrery:https.forgetCredential", (_event, id: unknown) =>
-  httpsResult(() => appWriters.run(() => httpsConnections.forgetCredential(ProfileIdSchema.parse(id)))),
+  httpsResult(() =>
+    changeHttps(() => {
+      const forgotten = httpsConnections.forgetCredential(ProfileIdSchema.parse(id));
+      appFiles?.forgetUrl(forgotten.url);
+      return forgotten;
+    }),
+  ),
 );
 /** Main reads the file the person picks; the token goes from disk to the keychain slot only. */
 ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
@@ -1949,7 +2141,12 @@ ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+    return changeHttps(async () => {
+      const view = await httpsConnections.importCredential(ticket, token);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetUrl(view.url);
+      return view;
+    });
   }),
 );
 
@@ -2043,10 +2240,55 @@ ipcMain.on("orrery:https.enabled", (event) => {
 ipcMain.on("orrery:docker.enabled", (event) => {
   event.returnValue = connectionOffers().docker;
 });
+/* Files of runs (#2537, incubating flag `remote-files`): fetched and kept here, shown to the page
+   under addresses only this process can read. With the flag off nothing is fetched or shown: no
+   scheme, no folder, no handler but the flag's own. A folder left from when it was on still loses
+   the files of a connection that is removed, signed out or refused. */
+const remoteFiles = remoteFilesEnabled();
+const filesDir = join(app.getPath("userData"), "remote-files");
+const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+ipcMain.on("orrery:files.enabled", (event) => {
+  event.returnValue = remoteFiles;
+});
+if (remoteFiles || existsSync(filesDir))
+  appFiles = new AppFiles({
+    dir: filesDir,
+    write: (work) => appWriters.run(work),
+    onError: (message, cause) => console.error(message, cause),
+    target: () => workspace.connectionTarget,
+    authority: () => connection.authority,
+    client,
+    // `versions` is there once a hello was accepted; a daemon from before `methods` lists none.
+    methods: () => (connection.current.versions ? (connection.current.methods ?? []) : undefined),
+    profile: (id) => remoteProfiles.get(id),
+    saved: () => ({
+      profiles: remoteProfiles.list().flatMap(({ id }) => remoteProfiles.get(id) ?? []),
+      urls: [
+        ...httpsConnections.list().map(({ url }) => url),
+        ...[preferences.read().daemonUrl, process.env.ORRERY_DAEMON_URL].filter((url) => typeof url === "string"),
+      ],
+    }),
+  });
+if (remoteFiles && appFiles) {
+  registerFileScheme(protocol);
+  const { files } = appFiles;
+  handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
+  // Not through `handle`: an address can be given back whatever the connection does meanwhile.
+  ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
+    const parsed = FilesReleaseSchema.safeParse(params);
+    if (parsed.success) files.release(callingWindow(event), parsed.data.url);
+    return { ok: true, result: null };
+  });
+}
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
+/** Whether presence on the tailnet is read at all here (#1230, #1811), as the preload reads it once. */
+const presenceOffered = () => tailnetEnabled() || tailnetHttpsEnabled();
+ipcMain.on("orrery:fleet.tailnetPresenceEnabled", (event) => {
+  event.returnValue = presenceOffered();
+});
 ipcMain.on("orrery:fleet.watchTailnetPresence", (event, on: unknown) => {
-  if (!tailnetEnabled() || typeof on !== "boolean") return;
+  if (!presenceOffered() || typeof on !== "boolean") return;
   const contents = event.sender;
   if (contents.isDestroyed()) return;
   if (on && !presenceFollowed.has(contents.id)) {
@@ -2309,6 +2551,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     }
     return fleet.whileReleased(valid, async () => {
       const view = await remoteProfiles.importCredential(valid, token, ticket);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
@@ -2448,6 +2692,31 @@ function connectedDaemonKey(): string | undefined {
   const identity = target.identity;
   return identity?.instanceId ? `${target.epoch}:${identity.workspaceId}:${identity.instanceId}` : undefined;
 }
+/** The setup directory of the connected Linux server Orrery set up, whose daemon it can restart (#2448). */
+function connectedServerRoot(): string | undefined {
+  const profile = workspace.connectionTarget.profile;
+  return profile ? linuxServerRoot(remoteProfiles.get(profile.id)?.serverCommand) : undefined;
+}
+/** That server as it is reached, and the daemon process verified there (`DaemonRestartOptions.server`). */
+function connectedServer(): { place: string; instance: string } | undefined {
+  const { profile, identity } = workspace.connectionTarget;
+  const saved = profile && remoteProfiles.get(profile.id);
+  if (!profile || !saved || !identity?.instanceId || connectedServerRoot() === undefined) return undefined;
+  return {
+    place: JSON.stringify([
+      profile.id,
+      profile.destination,
+      saved.destination,
+      saved.sshPort,
+      saved.jump,
+      saved.tailnet?.node,
+      saved.remotePort,
+      saved.serverCommand,
+      identity.workspaceId,
+    ]),
+    instance: identity.instanceId,
+  };
+}
 const daemonRestart = new DaemonRestart({
   guards: updateGuards,
   target: () => {
@@ -2460,6 +2729,8 @@ const daemonRestart = new DaemonRestart({
       return { kind: "external", command: "Quit and reopen Orrery to restart the daemon it started." };
     if (kind !== "external") return undefined;
     const profile = workspace.connectionTarget.profile;
+    const key = connectedServerRoot() === undefined ? undefined : connectedDaemonKey();
+    if (key) return { kind: "server", key };
     return {
       kind: "external",
       command: profile
@@ -2471,6 +2742,14 @@ const daemonRestart = new DaemonRestart({
   activity: async () => {
     await workspace.ready();
     return readRestartWork(workspace.client);
+  },
+  server: connectedServer,
+  restartServer: async () => {
+    const root = connectedServerRoot();
+    if (root === undefined) return { kind: "refused", detail: "The connection changed, so nothing was restarted." };
+    return restartServer(restartInvocation(serverSetupScripts(), root), root, (command, onLine, input) =>
+      workspace.runOnServer(command, onLine, input),
+    );
   },
   changed: (state) => send("orrery:daemonRestart", state),
 });
@@ -2894,6 +3173,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles.files);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
@@ -2971,13 +3251,12 @@ if (!primary) {
     powerMonitor.on("resume", observeResume);
     powerObservationMounted = true;
     applyTheme(preferences.read().theme);
-    /* Registering the scheme (and, until v0.10.0, its pre-rename alias) is what makes these URLs reach this app at all. In development
-       the executable is Electron itself and the app is an argument to it, which is what
+    /* Registering the scheme is what makes these URLs reach this app at all. In development the
+       executable is Electron itself and the app is an argument to it, which is what
        `protocolClientArgs` supplies; a packaged app is its own executable and needs none. */
-    for (const scheme of SCHEMES)
-      app.setAsDefaultProtocolClient(scheme, process.execPath, [
-        ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
-      ]);
+    app.setAsDefaultProtocolClient(ORRERY_SCHEME, process.execPath, [
+      ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
+    ]);
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */
@@ -3009,6 +3288,8 @@ if (!primary) {
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
+    if (remoteFiles && appFiles) serveFileScheme(session.defaultSession, appFiles.files);
+    appFiles?.start();
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
     const startupEpoch = workspace.connectionTarget.epoch;
@@ -3071,6 +3352,9 @@ app.on("before-quit", () => {
  *   with its own deadline, but nothing else in this path is allowed to hold the window
  *   open either: after `SHUTDOWN_DEADLINE_MS` the app leaves anyway. An app that will not
  *   close is a worse thing to ship than a stray child process, which the OS reaps.
+ *
+ * A configuration save made just before the quit is bound for reopening first (#2604), within
+ * `SAVE_SETTLE_MS`: it needs the daemon that is about to close.
  */
 const SHUTDOWN_DEADLINE_MS = 10_000;
 let quitting = false;
@@ -3079,6 +3363,15 @@ app.on("will-quit", (event) => {
   quitting = true;
   stopDiagnosticObservations();
   event.preventDefault();
+  if (savedConfiguration.unsettled && ordinaryStartupAllowed() && !workspace.macUpdateReserved)
+    void appWriters
+      .run(() => savedConfiguration.settle())
+      .catch(() => undefined)
+      .then(closeForQuit);
+  else closeForQuit();
+});
+
+function closeForQuit(): void {
   const deadline = new Promise<void>((resolve) => setTimeout(resolve, SHUTDOWN_DEADLINE_MS).unref?.());
   // Begin owned-child shutdown immediately, including when an RPC is stuck. A reserved
   // updater drain still keeps its child. App lifetime ownership waits for both paths.
@@ -3093,6 +3386,8 @@ app.on("will-quit", (event) => {
   agentSignIns.close();
   localSignIns.close();
   tailnetPresence.close();
+  // Unfinished files are removed; once the writers are paused, the next start removes them instead.
+  if (appFiles) appWriters.run(() => appFiles.close()).catch(() => undefined);
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),
   );
@@ -3106,4 +3401,4 @@ app.on("will-quit", (event) => {
     ),
     deadline,
   ]).finally(() => setImmediate(() => app.quit()));
-});
+}

@@ -137,14 +137,19 @@ export const HOOK_ORRERY_READ_TOOLS = [
 
 /**
  * Registry reads for every audience that an `orrery` hook may still not call: the agent-designed
- * UI tools (#1973). A trusted hook reading saved view definitions is a cross-feature choice of its
- * own, not made when agent-designed UI landed; the operator path keeps the tools.
+ * UI tools (#1973, and the comments on a view, #1974), and the keyed-command lookup (#474). A trusted hook reading saved view
+ * definitions is a cross-feature choice of its own, not made when agent-designed UI landed; the
+ * operator path keeps the tools.
  */
 export const HOOK_ORRERY_WITHHELD_READ_TOOLS = [
   "get_ui_catalog",
   "validate_ui_view",
   "list_ui_views",
   "get_ui_view",
+  "get_ui_feedback",
+  // The keyed-command lookup (#474, held feature/mobile-companion): whether a hook may read
+  // command receipts is a choice for when that branch lands, not made by the main sync.
+  "get_command_status",
 ] as const;
 
 /**

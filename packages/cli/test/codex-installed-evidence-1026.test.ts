@@ -83,7 +83,7 @@ const SETTINGS = {
 } as const;
 
 /**
- * The mode the pinned adapter (codex-acp 2.9.0) opens a session in when none is set: "Auto
+ * The mode the pinned adapter (codex-acp 2.18.0) opens a session in when none is set: "Auto
  * review", Codex's workspace-write sandbox with on-request approvals. Each session has to report
  * exactly this before it is prompted; a missing, unknown or other mode stops the case.
  */

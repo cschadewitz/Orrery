@@ -181,6 +181,44 @@ until its owner resolves it; a revision that addresses it leaves it open. A view
 comments: past that the oldest resolved one is dropped, and a new one is refused while all are
 open.
 
+## Experiment and journal (`model/evals.ts`)
+
+Incubating behind the `evals` flag (#2463); the design is [ADR 0017](adr/0017-evals.md). An
+experiment (`exp_…`) is one execution of an eval suite. Its journal, `evals/<experimentId>.jsonl` on
+every backend, holds `experiment.created` (the whole suite, the pins and the trial plan),
+`trial.started`, `trial.finished`, `trial.graded`, `experiment.cancelling` and `experiment.ended`, with a gap-free `seq` from
+0. `ExperimentFold` (`evals/reduce.ts`) folds it into `ExperimentState` and refuses an event that
+does not apply with `EXPERIMENT_INVALID`:
+
+- A trial starts once. Only one that finished as `not-run` may start again, with a new run id.
+- Only a trial whose run `finished` is graded. Each grading is a new `round`; earlier ones stay in
+  the journal.
+- After `experiment.cancelling` no trial starts, also after a restart.
+- An experiment ends with no trial running, and as `completed` only when every trial has a status.
+  After that only grades follow.
+
+`packages/store/src/experiment-store.ts` checks and writes each event under the log's lock and syncs
+it before it answers. An unfinished last line was never acknowledged, so it is left out. Any other
+line that does not fit is reason `damaged`: that experiment is refused as a whole and its file is
+left as it is.
+
+## Tracker item and mapping (`model/trackers.ts`)
+
+Incubating behind the `planning-trackers` flag (#348); the design is
+[ADR 0018](adr/0018-tracker-contract.md).
+
+- A `TrackerItem` is an issue as an adapter read it. Its identity is provider, installation,
+  namespace and the provider's own id (`trackerItemKey`). `unread` lists the fields the read says
+  nothing about, and `notes` what has no counterpart here.
+- A `TrackerMapping` (`trackers/import.ts`) links one item to one plan item, by a `slug` that never
+  changes. `planTrackerImport` folds what was read into the mappings and returns the changes, as
+  `PlanItemProposal`s, without making them.
+- A `TrackerSourceRecord` (`trackers/sync.ts`) is one repository this workspace reads: its links, how
+  far it is read, whether it is on, and the id of the secret its token comes from. It is one file,
+  `<store>/trackers/<id>.json` (`FileTrackerSourceStore`), replaced whole, so links and position are
+  never apart. Only `orrery trackers` writes it. A save names the `creation` and `revision` it was
+  read at. A slug is unique across sources.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -189,16 +227,17 @@ open.
 | `name` | logical name within a run (`testReport`, `review`); defaults to kind |
 | `version` | increments each time a step produces an artifact with the same name (re‑runs, loops) |
 | `path` | where it was materialised on the host (absolute) |
-| `mediaType` | taken from the deliverable's `mediaType`, default `text/markdown` |
+| `mediaType` | taken from the deliverable's `mediaType`, else from a common binary extension (`.png`, `.pdf`, …), else `text/markdown` (`application/json` for `.json`) |
 | `contentHash` / `size` | content‑addressed blob in the ArtifactStore: sha‑256 over the body's **bytes**, and its length in bytes |
-| `data` | structured part: YAML front matter (or the JSON body for `.json`) |
+| `data` | structured part: YAML front matter (or the JSON body for `.json`); empty for a binary body |
 | `producedBy` | run, step, node, agent session, agent id, host id |
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
-returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
-the two views is meaningful — the index records nothing else about it.
+`content(id)` decodes UTF‑8 for text callers, and `bytes(id)` returns the blob untouched, so a PNG
+or a PDF round‑trips. `mediaType` is what says which of the two views is meaningful
+(`isTextMediaType` in `model/media-types.ts`); the index records nothing else about it. A step
+hands a binary deliverable in as bytes (#2535, `packages/engine/src/binary-artifact.ts`).
 
 `ArtifactSpec` (on a node's `produces:`) says what to expect: kind, name, `path` template,
 `required`, and `validate` (`requiredFields`, `fieldValues`, `minBodyLength`).
@@ -258,6 +297,33 @@ A tool call's `args` and `result` are each capped at `TOOL_BODY_MAX_CHARS` (2,00
 is written, and stored as `{ text, length }` where `length` is what the body measured before the
 cap — so a tool call that reads a large file leaves the size in the log, not the file.
 
+An agent also returns pictures and audio, encoded in its update (#2536). They are taken out before
+anything is logged, on every route: the summary has the note `[image]`, `[audio]` or `[file]` where
+the encoded bytes were. What counts is a block that says it holds encoded bytes, or a value that is
+wholly an image or audio `data:` URL; base64 that a command printed as text is text. A picture given
+by address, file id or path is never fetched or read.
+
+With the incubating flag `remote-files` on, the pictures and audio the agent returned (not those a tool was
+called with) are kept, and the `agent.update` names them:
+
+- `media: [{ id, mediaType, size, contentHash, name? }]`. The bytes are in the store's `media/`
+  folder under their SHA-256, once however often they are returned, and durable before the event is
+  appended. `mediaType` is what the agent declared if the first bytes agree (PNG, JPEG, GIF, WebP,
+  MP3, WAV, Ogg), else `application/octet-stream`. `name` is the agent's, without folders: untrusted text.
+- `mediaOmitted: [{ reason, detail }]` for each one left out: over 20 MiB (`tooLarge`), past 200 MiB
+  for the run (`runLimit`), past 32 in one update (`tooMany`), not base64 (`malformed`), holding a
+  value the run protects (`protected`), or not written by the store (`notStored`). The step goes on.
+
+The check for protected values looks for each value the run knows at that moment, of four bytes or more, as plain
+text in the bytes. It does not see text drawn in a picture, spoken in a recording, or compressed or
+encoded inside the file, and a picture cannot be redacted: treat kept media as able to show whatever
+the agent could see.
+
+`readRunMedia` (`daemon/src/run-media.ts`) reads one back by run and media id, only if that run's
+events name it. Bytes that no log names, after a crash or once run logs are removed, are harmless;
+`collectUnnamedMedia` (`store/src/media-store.ts`) removes those stored more than a day ago. Nothing
+calls it yet. A delegated run's media stays with the daemon that ran it (#2543).
+
 `human.requested.options` is a list of `{ id, label, consequence?, destructive? }`. `human.answered`
 carries the chosen option's `id`, never its label, so rewording a label cannot orphan an answer
 already in a log. A log written before v0.4.0 holds bare strings here; each reads as
@@ -288,7 +354,7 @@ the admission's execution policy checks the root records it. It is a record and 
 absent on every other run and on older logs.
 
 `run.created` may also carry `collaboration: { group, workspaceId, scopeId }` (#376, protocol 2.102,
-incubating flag `peer-collaboration`): on a daemon that took a delegated step in a peer
+experimental flag `peer-collaboration`): on a daemon that took a delegated step in a peer
 collaboration group, the group, the parent's workspace and the parent's peer scope its admission
 named. `Run.collaboration` and `RunSummary.collaboration` project it. It is part of the admission's
 sealed command (a replay of the key must carry the same record), and the bridge's methods serve a
@@ -296,6 +362,36 @@ run only from it, so a restarted daemon still serves the bridge for that run and
 workspace it names. The parent's delegation receipt (`delegation/receipts`) keeps the same field,
 so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
 replayed admission. Absent on every other run and on older logs and receipts.
+
+### Store format: turn limits
+
+A root run can be admitted with a turn limit (#2443, `engine/src/turn-limit.ts`; incubating flag
+`one-off-workflows`, which also needs `coordinator`): how many prompts it and every child run below
+it may send to agents. Only in-process callers can set one; no config key or protocol method does.
+No migration: runs without one, and older logs, have none of these records.
+
+- The limit is `turnLimit` in the run's private execution inputs, and each child run inherits it from
+  its parent's. A checkpoint attempt inherits its source's, and goes on with the source's count.
+  The root run's `run.created`, an attempt's included, also carries `turnLimit: { max }` for whoever
+  reads the run (see [one-off workflows](#store-format-one-off-workflows)). Enforcement reads only
+  the private record.
+- Each turn is a write-once record in the execution store, `run-turn:<runId>:<n>`, written just
+  before the turn is recorded and its prompt sent. First prompts, retries, follow-ups, code reviews
+  and peer inbox turns count. A command step sends no prompt and does not. A person's steering of a
+  turn that is already running does not either. A step delegated to another daemon counts its own
+  prompt here; the turns the other daemon's run takes are not counted.
+- A turn whose prompt then never left (a crash or an error between the two) stays counted, so the
+  count is never behind the prompts sent.
+- With no turn left, the step asks a `decision` before its next prompt and the run pauses. `continue`
+  adds the limit's number of turns again, once per limit reached (`run-turn-more:<runId>:<allowed>`)
+  however many branches ask. A step stopped between two of its own prompts starts over. Anything else
+  stops the run: `run-turn-stop:<runId>` is written and every run of the tree ends `cancelled`.
+- A recorded stop wins over turns that are left. No turn is taken after it, and it is read again as
+  each prompt is handed to its session, so a branch that already took a turn does not send it. A
+  prompt an agent already has is not recalled.
+- An unattended run (`humanInput: auto`) stops at the limit, whatever answer it is configured with.
+- A peer inbox turn is extra, so with no turn left it is not taken and nobody is asked; its messages
+  wait for the participant's next prompt.
 
 ### Store format: dry runs
 
@@ -333,6 +429,56 @@ text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
 
+A step's `output`, `review` or `command` records its artifact in a dry run too (#1809), in the
+shape a live step stores, from a fixture or a placeholder: see
+[dry runs of agent steps](WORKFLOWS.md#dry-runs-of-agent-steps). A review or command step sends no
+prompt, so it has no `promptHash` and no entry in `simulatedPrompts`.
+
+### Store format: eval trials
+
+An eval trial (#2465, incubating flag `evals`) is an ordinary run that an experiment started. What
+marks it is the optional `evalTrial` on its `run.created` (`{ experimentId, trialId, caseId,
+variantId, repeat }`), which every run below it carries too, taken from the parent's log. A
+checkpoint attempt of a trial carries its source's. `Run.evalTrial` and `RunSummary.evalTrial`
+project it. Only trusted in-process code sets it (`StartRunOptions.evalTrial`), on a root run bound
+to no Request or work item, and only with the flag on; the wire refuses it. `trialId` is not unique
+among runs: a trial that never ran properly may be tried again. Absent on every other run, and on
+every log written before it.
+
+A trial stays out of every store-wide list, count and search unless asked for (`evalTrials`, or
+naming the run). It is not out of what keeps a store safe: a daemon restart, a drain and a store
+upgrade see its runs like any other. It gets no project memory brief and no memory tools, and the
+memory consolidation nodes refuse to run in one, so Orrery learns nothing from it. A step whose agent
+is another daemon (`type: orrery-daemon`) fails with `NOT_SUPPORTED` before anything is sent: that
+daemon would list the run as work and give it its own memory. Two things are outside this guarantee:
+an agent's own memory, which is the agent's to switch off, and hooks, which run for a trial as for
+any other run.
+
+### Store format: one-off workflows
+
+A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for
+one task. Two optional fields on the root run's `run.created` belong to it; the runs below do not
+repeat them, and both are absent on every other run and on every log written before them:
+
+- `oneOff` (`{ task, graphRevision }`): what the graph was written for, and the digest of the graph
+  as it was checked (`oneOffRevision` in `core/src/workflow/one-off.ts`). The run's `coordinator` record names the thread and
+  the approved action.
+- `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
+
+`Run` and `RunSummary` project both.
+
+The graph is never registered: no list, configuration file or generation names it. Starting it records
+it in the workflow-version store under an id Orrery makes, `orrery-one-off-<32 hex digits>`, from the
+approved action and the graph's digest (`oneOffWorkflowId` in `core/src/workflow/unlisted.ts`), so an
+action has one run at most. The start (`daemon/src/coordinator/one-off-start.ts`) admits the run under
+the approver's own authority, after checking again, against the configuration then in use, the graph,
+its inputs and the revision of every published workflow it can reach. A difference refuses it with
+nothing started. A start that was cut short is reported as unknown, never as refused, and is not tried
+again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
+itself. A user's registered workflow whose id has the same form still starts, but only as the
+definition that is registered now: once it changes, its older recorded versions no longer start,
+because nothing shows that they were the user's.
+
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
@@ -340,7 +486,7 @@ Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):
 | key | contents |
 | --- | --- |
 | `vars` | run vars (workflow defaults ⊕ run inputs ⊕ `set` nodes ⊕ loop scope) |
-| `artifacts` | visible artifacts by **name**, each with `content` and `data` |
+| `artifacts` | visible artifacts by **name**, each with `content` and `data`; a binary one's `content` says what it is and where |
 | `artifactsByKind` | newest visible artifact per **kind** |
 | `inputs` | (agent steps) the node's resolved `inputs:` keyed by `as` alias |
 | `steps` | latest StepRun per node id in this run |

@@ -1,0 +1,7 @@
+id: opus-5-6
+note: production's prompt on the largest model, with time to answer
+provider: anthropic
+model: claude-opus-5-6
+effort: low
+maxTokens: 2048
+timeoutMs: 15000

@@ -3,7 +3,7 @@
  * dashboard, the addresses it prints, and the status file `orrery dashboard status` reads.
  *
  * Nothing is served unless the owner passes `--dashboard`, and `--dashboard` is refused unless
- * the incubating `daemon-dashboard` flag is on and the daemon authenticates by credential (never
+ * the experimental `daemon-dashboard` flag is on and the daemon authenticates by credential (never
  * with `--unauthenticated-loopback`). With it, the routes are mounted on:
  *
  * - the main listener, which must be loopback-only: bound to a loopback address with no
@@ -26,7 +26,7 @@
  */
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { featureEnabled, OrreryError, type FeatureContext } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, type FeatureContext } from "@orrery/core";
 import {
   DASHBOARD_FLAG,
   DASHBOARD_LISTENERS,
@@ -145,10 +145,7 @@ export async function serveDashboardOption(
     throw new OrreryError("CONFIG_INVALID", "--dashboard-lan serves the dashboard, so it needs --dashboard too");
   if (!flags.dashboard) return undefined;
   if (!featureEnabled(DASHBOARD_FLAG, context))
-    throw new OrreryError(
-      "CONFIG_INVALID",
-      `--dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
-    );
+    throw new OrreryError("CONFIG_INVALID", `--dashboard needs ${featureTurnOn(DASHBOARD_FLAG)}`);
   if (flags["unauthenticated-loopback"])
     throw new OrreryError(
       "CONFIG_INVALID",

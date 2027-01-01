@@ -29,7 +29,7 @@
  * waiting, and a request with `maxWrongAnswers` (3) is voided. A code is 8 characters from a
  * 31-character alphabet with no `0`, `O`, `1`, `I` or `L`: about 2^39.6 codes, of which at most
  * 3 × 5 guesses are ever tried. Each method is answered, and listed in `hello.methods`, only with
- * the incubating `daemon-dashboard` flag on, token authentication, and a daemon that writes: on
+ * the experimental `daemon-dashboard` flag on, token authentication, and a daemon that writes: on
  * `--read-only` neither the methods nor the browser's routes exist.
  *
  * Protocol 2.106 adds `dashboard.signin.changed`, a pushed notification that the waiting requests

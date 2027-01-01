@@ -111,10 +111,11 @@ class ServerBundleTests(unittest.TestCase):
         runtime.mkdir()
         (runtime / "node.exe").write_bytes(b"MZ")
         (runtime / "LICENSE").write_text("node licence\n")
+        native = self.native_files()
         manifest = bundle.assemble("0.9.0", SHA, runtime / "node.exe", self.tmp / "daemon", self.tmp / "win",
-                                   1700000000, "v24.1.0", "win-x64")
+                                   1700000000, "v24.1.0", "win-x64", native)
         again = bundle.assemble("0.9.0", SHA, runtime / "node.exe", self.tmp / "daemon", self.tmp / "win-again",
-                                1700000000, "v24.1.0", "win-x64")
+                                1700000000, "v24.1.0", "win-x64", native)
         self.assertEqual(again["archive"]["sha256"], manifest["archive"]["sha256"])
         self.assertEqual(manifest["platform"], "win-x64")
         self.assertEqual(manifest["archive"]["name"], "orrery-server-0.9.0-win-x64.zip")
@@ -134,11 +135,73 @@ class ServerBundleTests(unittest.TestCase):
         self.assertIn(stem + "runtime/", names)
         self.assertNotIn(stem + "runtime/bin/node", names)
         for name in ("orrery-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js",
+                     "native/diagnostics/win32-x64/first_run_windows.node", "native/diagnostics/win32-x64/hook_job.node",
+                     "native/diagnostics/win32-x64/owned_fs.node",
                      "workflows/ai-sdlc.yaml", "release-compatibility.json", "package.json", "LICENSE"):
             self.assertIn(stem + name, members)
         self.assertEqual(members[stem + "runtime/node.exe"].external_attr >> 16, 0o100755)
         self.assertEqual(members[stem + "orrery-daemon.mjs"].external_attr >> 16, 0o100644)
         self.assertTrue(all(m.date_time == (2023, 11, 14, 22, 13, 20) for m in members.values()))
+
+    def test_the_rust_daemon_goes_in_only_when_asked_for_and_only_for_its_platform(self):
+        node, daemon = self.tmp / "node-runtime" / "bin" / "node", self.tmp / "daemon"
+
+        def assemble(platform="linux-x64"):
+            out = self.tmp / f"rust-{platform}"
+            bundle.assemble("0.8.0", SHA, node, daemon, out, 1700000000, "v24.1.0", platform, rust_daemon=True)
+            with tarfile.open(out / f"orrery-server-0.8.0-{platform}.tar.xz") as archive:
+                return {member.name.split("/", 1)[-1]: member.mode for member in archive.getmembers()}
+
+        with self.assertRaisesRegex(RuntimeError, "build-daemon.js was given no Rust daemon"):
+            assemble()
+        # The header of an x86-64 ELF program.
+        (daemon / "orrery-daemon").write_bytes(b"\x7fELF\x02" + bytes(13) + b"\x3e\0" + bytes(44))
+        programs = ("claude-sdk-adapter.mjs", "plugin-host.mjs")
+        for name in programs:
+            with self.assertRaisesRegex(RuntimeError, f"missing bundle input .*{name}"):
+                assemble()
+            (daemon / name).write_text("// started by the Rust daemon\n")
+        members = assemble()
+        self.assertEqual(members["orrery-daemon"], 0o755)
+        self.assertEqual([members[name] for name in programs], [0o644, 0o644])
+        with self.assertRaisesRegex(RuntimeError, "is not a program for linux-arm64"):
+            assemble("linux-arm64")
+        # Without being asked, a bundle has none of them, whatever the daemon directory holds.
+        entries = bundle.collect("0.8.0", SHA, node, daemon, "v24.1.0")
+        self.assertFalse({"orrery-daemon", *programs} & {target for target, _ in entries})
+
+    def native_files(self, machine=0x8664):
+        """Stand-in addons with the headers of a PE32+ DLL for `machine`."""
+        directory = self.tmp / f"native-{machine:x}"
+        directory.mkdir(exist_ok=True)
+        data = bytearray(256)
+        data[:2], data[0x3c:0x40], data[64:68] = b"MZ", (64).to_bytes(4, "little"), b"PE\0\0"
+        data[68:70], data[86:88] = machine.to_bytes(2, "little"), (0x2022).to_bytes(2, "little")
+        data[88:90] = b"\x0b\x02"
+        for name in bundle.NATIVE_FILES:
+            (directory / name).write_bytes(data)
+        return directory
+
+    def test_the_windows_bundle_needs_its_own_architectures_native_files(self):
+        node = self.tmp / "node-win" / "node.exe"
+        node.parent.mkdir()
+        node.write_bytes(b"MZ")
+        (node.parent / "LICENSE").write_text("node licence\n")
+
+        def assemble(native, platform="win-x64"):
+            runtime = node if platform == "win-x64" else self.tmp / "node-runtime" / "bin" / "node"
+            bundle.assemble("0.9.0", SHA, runtime, self.tmp / "daemon", self.tmp / "refused", 1700000000,
+                            "v24.1.0", platform, native)
+        with self.assertRaisesRegex(RuntimeError, "required for win-x64"):
+            assemble(None)
+        with self.assertRaisesRegex(RuntimeError, "only for it"):
+            assemble(self.native_files(), "linux-x64")
+        with self.assertRaisesRegex(RuntimeError, "not a Windows x64 addon"):
+            assemble(self.native_files(0xaa64))
+        partial = self.native_files()
+        (partial / "owned_fs.node").unlink()
+        with self.assertRaisesRegex(RuntimeError, "missing native file .*owned_fs.node"):
+            assemble(partial)
 
     def test_an_unknown_platform_is_refused(self):
         with self.assertRaisesRegex(RuntimeError, "platform must be one of"):
@@ -660,13 +723,6 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(env, {"ORCA_RELEASE": "r", "ORRERY_RELEASE": "r", "ORRERY_ADMISSION_FILE": "a",
                                "ORCA_ADMISSION_FILE": "a", "HOME": "h"})
 
-    def test_bridge_reads_a_variable_set_under_either_prefix(self):
-        for name in ("ORCA_DAEMON_TOKEN", "ORRERY_DAEMON_TOKEN"):
-            other = "ORRERY_DAEMON_TOKEN" if name == "ORCA_DAEMON_TOKEN" else "ORCA_DAEMON_TOKEN"
-            self.assertEqual(release.environment_value(name, {other: "legacy"}), "legacy")
-            self.assertEqual(release.environment_value(name, {name: "new", other: "legacy"}), "new")
-            self.assertIsNone(release.environment_value(name, {"HOME": "h"}))
-
     # rename-keep-start: the admission variables and daemon entries of either product
     def test_bridge_admission_guard_is_the_key_the_running_daemon_honors(self):
         pending = "/srv/orca/.pending-activation.json"
@@ -683,7 +739,7 @@ class ServerBundleTests(unittest.TestCase):
             # (record, environment, guarded)
             (old, env(ORCA_ADMISSION_FILE=good), True),                 # old-only on an old daemon
             (new, env(ORRERY_ADMISSION_FILE=good), True),               # new-only on a new daemon
-            (new, env(ORCA_ADMISSION_FILE=good), True),                 # adopted when the new name is unset
+            (new, env(ORCA_ADMISSION_FILE=good), False),                # the old name is not read since 0.10
             (legacy_source, env(ORCA_ADMISSION_FILE=good), True),       # positively identified old source
             *((record, both, True) for record in (old, new, legacy_source, renamed_source, unknown_source)),
             (old, env(ORRERY_ADMISSION_FILE=good), False),              # only the inactive key is right

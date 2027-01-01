@@ -56,6 +56,15 @@ describe("GitHub read client", () => {
     await expect(c.user("../user")).rejects.toThrow(TypeError);
   });
 
+  it("resolves a label by name in one repository, the name escaped in the path", async () => {
+    const label = gh.label(repo.id, "no bot/please");
+    const c = client();
+    expect(await c.label(repo.id, "no bot/please")).toEqual({ id: label.id, name: "no bot/please" });
+    expect(gh.requests.at(-1)?.path).toBe(`/repositories/${repo.id}/labels/no%20bot%2Fplease`);
+    expect((await failure(c.label(repo.id, "absent"))).kind).toBe("not-found");
+    await expect(c.label(repo.id, "")).rejects.toThrow(TypeError);
+  });
+
   it("follows a renamed repository to its id, and reads it by id from then on", async () => {
     gh.renameRepository(repo.id, "octo", "gadgets");
     const c = client();

@@ -199,7 +199,7 @@ describe("dashboard.signin.changed over a real daemon", () => {
   });
 
   async function setup(options: { flag: boolean; control: boolean }) {
-    vi.stubEnv("ORRERY_INCUBATING", options.flag ? "daemon-dashboard" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag ? "daemon-dashboard" : "");
     const { orchestrator: orc } = emptyFixture();
     const credentials = new CredentialStore();
     const issue = async (principal: string, preset: "owner" | "viewer" | "dashboard") =>

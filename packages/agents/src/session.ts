@@ -8,6 +8,8 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   toolCallBody,
   type AgentOwnMemoryRecord,
+  AgentTokensSchema,
+  type AgentTokens,
   type AgentUpdateSummary,
   type ReportJson,
   type ReportOmission,
@@ -18,9 +20,15 @@ import {
 import type { HookTelemetrySource } from "./hook-telemetry.js";
 import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
+import { takeUpdateMedia, type AgentMediaItem } from "./update-media.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
+  /**
+   * The turn was over `PromptOptions.timeoutMs` when it ended (#2671). `stopReason` is then
+   * `cancelled`, whatever the agent answered: Orrery had already told it to stop.
+   */
+  timedOut?: true;
   durationMs: number;
   /**
    * For a cancelled turn on a driver that can tell (the Codex app-server driver, #1299), whether
@@ -81,7 +89,13 @@ export interface SteerOptions {
 export interface SessionUpdateEvent {
   sessionId: string;
   raw: acp.SessionUpdate;
+  /** What the log may hold: a note where `raw` holds an encoded picture or recording. */
   summary: AgentUpdateSummary;
+  /**
+   * The pictures and recordings taken out of the update (#2536), unchecked, for a listener that keeps
+   * them; `summary` does not name them. Absent when there were none.
+   */
+  media?: readonly AgentMediaItem[];
   at: number;
 }
 
@@ -256,7 +270,7 @@ export interface TurnContext {
   /** Where the step collects its outputs once the turn ends: absolute paths on the agent's host. */
   deliverables: readonly TurnDeliverable[];
   /**
-   * The collaboration group of a step whose agent runs on another daemon (#376; incubating flag
+   * The collaboration group of a step whose agent runs on another daemon (#376; experimental flag
    * `peer-collaboration`): a delegating session bridges the delegated run's participants into this
    * scope, under this step's binding. Absent for every other step, and for a step outside a group.
    */
@@ -517,8 +531,18 @@ export function startupTermination(error: unknown): Promise<void> | undefined {
   return (error as { [STARTUP_TERMINATION]?: Promise<void> })[STARTUP_TERMINATION];
 }
 
+/** An agent's update as every route hands it to its session's listeners. */
+export function sessionUpdateEvent(sessionId: string, raw: acp.SessionUpdate, at: number): SessionUpdateEvent {
+  const { update, media } = takeUpdateMedia(raw);
+  return { sessionId, raw, summary: summarize(update), ...(media.length ? { media } : {}), at };
+}
+
 /** Reduce an ACP update to the compact form stored in the event log. */
 export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
+  return summarize(takeUpdateMedia(u).update);
+}
+
+function summarize(u: acp.SessionUpdate): AgentUpdateSummary {
   switch (u.sessionUpdate) {
     case "agent_message_chunk":
     case "agent_thought_chunk":
@@ -562,6 +586,7 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
         ...(u.cost && Number.isFinite(u.cost.amount) && u.cost.amount >= 0
           ? { cost: { amount: u.cost.amount, currency: u.cost.currency } }
           : {}),
+        ...usageTokens(u),
       };
     case "notice":
       return { kind: u.sessionUpdate, text: u.description ? `${u.title}. ${u.description}` : u.title };
@@ -570,10 +595,29 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
   }
 }
 
+/**
+ * The session's token totals, from the `_meta.orrery.tokens` Orrery's own Claude and Codex routes set:
+ * there `input` is what no cache served, here it is all of it. Left out when a count makes no sense.
+ */
+function usageTokens(u: { _meta?: Record<string, unknown> | null | undefined }): { tokens?: AgentTokens } {
+  const t = (u._meta?.["orrery"] as { tokens?: Record<string, unknown> } | undefined)?.tokens;
+  if (!t) return {};
+  const cacheWrite = t["cacheCreation"];
+  const parsed = AgentTokensSchema.safeParse({
+    input: Number(t["input"]) + Number(t["cacheRead"]) + Number(cacheWrite ?? 0),
+    cachedInput: t["cacheRead"],
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    output: t["output"],
+    ...(t["partial"] === true ? { partial: true } : {}),
+  });
+  return parsed.success ? { tokens: parsed.data } : {};
+}
+
 /** `12,345 of 200,000 context tokens used · ~$0.42 so far (estimate)`. */
 function describeUsage(u: { used: number; size: number; cost?: { amount: number; currency: string } | null }): string {
   const n = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.round(v)).toLocaleString("en-US") : "?");
-  const context = `${n(u.used)} of ${n(u.size)} context tokens used`;
+  // No size: the agent did not say how large its context window is.
+  const context = `${n(u.used)}${u.size > 0 ? ` of ${n(u.size)}` : ""} context tokens used`;
   if (!u.cost || !Number.isFinite(u.cost.amount)) return context;
   const amount =
     u.cost.currency === "USD" ? `$${u.cost.amount.toFixed(2)}` : `${u.cost.amount.toFixed(2)} ${u.cost.currency}`;

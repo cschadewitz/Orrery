@@ -11,7 +11,7 @@ agents on another, and the app or a hub's web page can watch all of them.
 | [2. Remote agents over SSH](#2-local-daemon-remote-agents-over-ssh) | one, on this machine | other machines over `ssh` | this machine | sshd and the agent binary there |
 | [3. App watching several daemons](#3-the-app-watching-several-daemons) | one per machine, independent | each daemon's own machine | each machine | the app's SSH profiles |
 | [4. Parent delegating to remote daemons](#4-a-parent-daemon-delegating-to-remote-daemons) | a parent and one or more workers | each worker | the worker owns the work; the parent records the step | sshd on each worker, enrolled |
-| [5. A hub (incubating)](#5-a-hub-one-dashboard-for-several-daemons-incubating) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
+| [5. A hub (experimental)](#5-a-hub-one-dashboard-for-several-daemons-experimental) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
 
 Commands below are written as `orrery …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
@@ -94,12 +94,14 @@ more of them read-only. See [daemon connections](daemon-connection.md#watching-s
 2. Save an SSH profile for each one. The app signs in automatically
    ([#875](daemon-connection.md#automatic-sign-in-875)), and the daemon stays on the
    server's loopback.
-3. **Watch a machine…** on the Machines surface adds a profile to the watched list (at most
-   16). For a machine added from your tailnet, the surface also says whether it is online
-   there, read from this computer's Tailscale client every 30 seconds while the surface is open
+3. **Watch a machine…** on the Machines surface adds a profile, or a saved
+   [HTTPS connection](daemon-connection.md#saved-https-connections-1646), to the watched list (at
+   most 16 in all). For a machine added from your tailnet, or an HTTPS connection whose URL has a
+   tailnet machine's name, the surface also says whether it is online there, read
+   from this computer's Tailscale client every 30 seconds while the surface is open
    and never over ssh. An offline machine says "Offline on your tailnet" and when it was last
    seen, beside why the connection failed. This is a hint only: whether the app is connected
-   still comes from the ssh connection (#1230).
+   still comes from its own connection (#1230).
 
 Limits: the daemons do not talk to each other, and a run never moves between them. Choose
 the focused machine to start or answer work there.
@@ -263,7 +265,14 @@ What to expect:
   unlimited.
 - **Connection loss.** The step keeps the worker's run id and reattaches when ssh comes
   back, before the turn's deadline (`turnTimeoutMs`, 30 minutes by default). It never
-  submits the work a second time.
+  submits the work a second time. An answer you give meanwhile is sent when the connection
+  returns. If the parent's run ended meanwhile, the parent keeps trying to stop the worker's run
+  until it is seen ended, and that work does not block enrolling the worker again.
+  Enrolling again only stops that run if the new credential may control it. One that
+  `orrery remote enroll` issues may, because it keeps the same name. A `client` credential
+  you issue by hand under another name sees only its own runs, so the old run goes on. Use the
+  same name, or cancel the run on the worker. Until the run list there shows it as ended,
+  assume that it is still working and spending.
 - **History.** The work is in the worker's run list, owned by the parent's principal and
   stating the parent run as its `origin`. The parent's step shows its progress and keeps
   its artifacts.
@@ -297,18 +306,19 @@ daemon whose run they belong to:
 | a whole Orrery workflow on a machine with no daemon, for the length of one session | `orrery acp` on an SSH host (setup 2) |
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
-| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, incubating) |
+| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, experimental) |
 
-## 5. A hub: one dashboard for several daemons (incubating)
+## 5. A hub: one dashboard for several daemons (experimental)
 
-Behind the incubating `daemon-dashboard` flag, each daemon can serve a read-only web page, the
+Behind the experimental `daemon-dashboard` flag, each daemon can serve a read-only web page, the
 [daemon dashboard](daemon-dashboard.md). One daemon can be made the **hub**: it reads the other
 daemons, its members, so a browser that signs in to the hub sees how each of them stands without
 the desktop app open. The daemons still own their own runs, as in setup 3. A hub only reads; it
 starts, answers and changes nothing on a member.
 
-On each member, run the daemon with `ORRERY_INCUBATING=daemon-dashboard` (its CLI on the ssh
-login's `PATH` needs the flag too). On the hub, add the member to `remotes:` as in setup 4, and
+On each member, run the daemon with the flag on: `experimental: { daemon-dashboard: true }` in its
+`orrery.config.yaml`, which its CLI on the ssh login's `PATH` reads too (or
+`ORRERY_EXPERIMENTAL=daemon-dashboard` for both). The hub's configuration needs the same opt-in. On the hub, add the member to `remotes:` as in setup 4, and
 list it under `dashboard.members`:
 
 ```yaml
@@ -325,7 +335,6 @@ dashboard:
 Then, on the hub:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 orrery remote enroll build-box --dashboard --host-key SHA256:...
 orrery serve --dashboard          # add --tailnet-ingress or --dashboard-lan to reach it from other devices
 orrery dashboard status           # role: hub, and each member's state
@@ -333,7 +342,7 @@ orrery dashboard status           # role: hub, and each member's state
 
 Enrolling for the dashboard has the member issue the hub a separate, read-only credential that
 expires; delegation's credential is not touched (details below, in
-[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-incubating)).
+[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-experimental)).
 The hub reads each member every 5 seconds while someone watches and every 60 seconds otherwise.
 A member that stops answering keeps its last answer, marked with when it was last heard; one not
 read yet says so. Neither counts as zero work.
@@ -341,8 +350,8 @@ read yet says so. Neither counts as zero work.
 Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
 A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
 screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
-(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
-hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+(#2014) runs a hub and two members in CI; on test machines a hub on loopback has been run with one
+member over ssh (2026-12-21). The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
 has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
@@ -357,7 +366,7 @@ has the full steps.
 > - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
 >   in `orrery.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
 >   pools, tailnet-bound `remotes[]` entries, `remotes.tailnetBinding`, pool use in `agents.list`,
->   the tailnet ingress, and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
+>   and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
 >   `agent`. Outside a workspace, `ORRERY_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
 
 If you use [Tailscale](https://tailscale.com) (or a Headscale server), you can grow your pool of
@@ -472,7 +481,8 @@ already runs a daemon.
   for the first case.
 - **No internet on the host.** `--push-bundle` makes your machine fetch the signed server bundle,
   the pinned cosign and Sigstore's trusted root, and copy them over the pinned SSH connection
-  into a new directory under `~/.cache/orrery-courier/` on the host, removed afterwards. The host
+  into a new directory under `~/.cache/orrery-courier/` on the host (on Windows,
+  `%LOCALAPPDATA%\orrery-courier\`), removed afterwards. The host
   takes the carried trusted root only if this Orrery release pins its digest. When Sigstore
   publishes a new root, an offline setup refuses until you update Orrery; one with internet access
   is unaffected.
@@ -576,12 +586,13 @@ host; no key or token goes from this computer to the host. Whether your agent pl
 same account on several machines is between you and its provider. Codex (`codex login
 --device-auth`) and GitHub Copilot CLI (`copilot login --device-code`) are supported.
 
-Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified
-Claude Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it
-in yourself, with your own account, on the host: `install` and `status` print the one command to
-run there (over `tailscale ssh`, say), which runs its own `auth login` with its profile. Orrery
-never reads what it writes, so `status` reports its sign-in as unknown. The host needs `python3`
-3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe unpacking.
+Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified Claude
+Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it in
+yourself, with your own account, on the host: `install` and `status` print the one command to run
+there (over `tailscale ssh`, or your own SSH session on Windows, say), which runs its own `auth
+login` with its profile. Orrery never reads what it writes, so `status` reports its sign-in as
+unknown. A Linux host needs `python3` 3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe
+unpacking.
 
 In the app, the same is under **Agents** on the machine's profile in the connection dialog. It
 lists each agent with its pinned version, whether it is installed and signed in (or why an
@@ -661,9 +672,10 @@ part of the experimental `tailnet-hosts` feature: without it, a pool agent's ste
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
-cannot show a check-mode approval link the way the app and `remote add` do, and Orrery does not
-promise that a delegated step whose login needs approval waits for it: the step can fail with a
-refused or broken connection instead. Before you rely on a worker, approve a login yourself from
+cannot show a check-mode approval link the way the app and `remote add` do. A delegated step whose
+login needs approval does not wait for one: that member is refused at once, saying so, and the step
+fails when no other member can take it. (With a self-hosted control plane, set
+`ORRERY_TAILNET_LOGIN_ORIGIN` in the daemon's environment too, or the login only times out.) Before you rely on a worker, approve a login yourself from
 this computer, to that machine, as the account in its `remotes:` entry (connect to its profile
 in the app, or `tailscale ssh you@build-1` here), then retry any step that failed. Under a rule
 with a check period (12 hours by default), that approval also covers this computer's later
@@ -674,8 +686,9 @@ at any hour, the choice is yours to make in your policy: for example, an `accept
 your own devices to only that host's tag and account. Orrery never changes it.
 
 In the app, with `tailnet-hosts` on, Settings › Remote daemons has **Add from your tailnet**: pick a
-machine your tailnet reports, optionally choose a pool for it, and the remote (and pool
-membership) is added to the draft for you to review, save and apply. Its **Enroll** form can then
+machine your tailnet reports, optionally choose a pool for it or name a new one, and the remote (and
+pool membership) is added to the draft for you to review, save and apply. For a pool that no agent
+delegates to yet, name the workflow its machines run, and that agent is added too. Its **Enroll** form can then
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
 enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
 
@@ -732,9 +745,9 @@ coordination server; Tailnet Lock narrows what that server can do on its own.
 too. Orrery never assumes a `ts.net` name: it uses the names and node IDs your client reports.
 Set `ORRERY_TAILNET_LOGIN_ORIGIN` to your control plane's https origin so a check-mode approval
 link from it is shown. Whether Tailscale SSH works and machines advertise their host keys
-depends on your Headscale version, so check both before you rely on them; where a machine
-advertises no keys, Orrery falls back to confirming the fingerprint by hand. The advertised keys
-are then as trustworthy as your Headscale server.
+depends on your Headscale version: both, and check mode, are tested with 0.29.9 (below), so check an
+older one before you rely on them. Where a machine advertises no keys, Orrery falls back to
+confirming the fingerprint by hand. The advertised keys are then as trustworthy as your Headscale server.
 
 **Machines shared in from another tailnet.** A machine someone shares with you is listed, but
 its advertised keys come from another tailnet's coordination server, so Orrery does not pin them:
@@ -757,7 +770,8 @@ serve terminates TLS with the tailnet's certificate and proxies to it. The loopb
 profiles are unchanged, and every request still needs an Orrery credential. The rules are in
 [daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
 
-Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
+Needs the experimental `tailnet-https` flag (opting in to `tailnet-hosts` turns it on too, unless
+`tailnet-https: false` turns it off), a running `tailscaled` on the host that is a release build of
 1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
 vetted yet; `orrery serve` checks the running daemon with `tailscale version --daemon --json` and
 refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
@@ -779,7 +793,8 @@ orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
 On the client, in the desktop app's connection dialog, add an **HTTPS connection** with
 `https://<machine>.<tailnet>.ts.net`, save the printed credential to a file and import it there:
 the app keeps it in the system keychain and sends it only to that URL
-([daemon connection](daemon-connection.md#saved-https-connections-1646)). Delete the file
+([daemon connection](daemon-connection.md#saved-https-connections-1646)). **Watch a machine…** on
+the Machines surface can then watch it beside your other machines. Delete the file
 afterwards. Any other client can connect to the same URL with the credential in a file named by
 `ORRERY_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL.
 
@@ -810,7 +825,7 @@ Things to know:
 - Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
 - Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
-#### The dashboard over the ingress (incubating)
+#### The dashboard over the ingress (experimental)
 
 The daemon dashboard (#2010, flag `daemon-dashboard`) rides the same ingress: nothing new
 listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then open the printed
@@ -818,7 +833,7 @@ listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then op
 with a credential:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
+# with experimental: { daemon-dashboard: true } in orrery.config.yaml
 orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
 # prints the loopback and tailnet dashboard addresses, and the serve command as above
 orrery auth issue phone --preset viewer --expires-at 2027-06-01T00:00:00Z
@@ -841,13 +856,14 @@ the device no longer needs it.
 The daemon takes the tailnet HTTPS name from `tailscale status --json` and refuses requests whose
 forwarded name or `Origin` is anything else, requests not forwarded as https, and Funnel
 requests. It warns at start if serve shows Funnel on for that name. The rules are in
-[daemon security](daemon-security.md#dashboard-incubating).
+[daemon security](daemon-security.md#dashboard-experimental).
 
 The tests for this route use a synthetic listener harness that speaks as `tailscale serve` over
-the Unix socket; they are not a live tailnet. Qualification on a real tailnet is tracked
-separately in #2016.
+the Unix socket; they are not a live tailnet. The route was also run once through a real
+`tailscale serve` on test machines before the flag was promoted; the result is on the checklist in
+[daemon security](daemon-security.md#dashboard-experimental).
 
-#### Enrolling a member for a hub's dashboard (incubating)
+#### Enrolling a member for a hub's dashboard (experimental)
 
 One daemon can show other daemons' work on its dashboard: the hub reads its members (#2012). The
 first step is a credential for the hub on each member, separate from the one delegation uses
@@ -855,7 +871,6 @@ first step is a credential for the hub on each member, separate from the one del
 delegating agent. On the hub, with the flag on for both machines' Orrery:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 # the first time, with the member's host key fingerprint (or --tailnet); later, the pin on file is enough
 orrery remote enroll build-box --dashboard --host-key SHA256:...
 ```
@@ -875,7 +890,7 @@ The hub sends that credential only to the workspace it enrolled. Before each use
 daemon first proves, without being sent the credential, that it is that workspace; a member
 that serves another workspace now, or whose daemon runs without the flag and so cannot answer,
 is not sent the credential and is not read. Enroll it again if the change is intended. The
-details are in [daemon security](daemon-security.md#dashboard-incubating).
+details are in [daemon security](daemon-security.md#dashboard-experimental).
 
 ### Windows hosts
 
@@ -964,15 +979,45 @@ Windows account accepts over SSH. For an administrator account, Windows reads it
 `C:\ProgramData\ssh\administrators_authorized_keys`, not from the account's own
 `.ssh\authorized_keys`.
 
-The setup then runs as that account and needs no administrator rights of its own: it installs
-under `%LOCALAPPDATA%\orrery-server`, downloads and verifies the signed Windows server bundle on
-the host (`--push-bundle` is Linux only for now), and registers the scheduled task
+**Use an administrator account.** Over SSH, Windows doesn't let a standard account read scheduled
+tasks and processes, which the setup needs. It refuses such an account before it changes anything
+(#2659).
+
+The setup then runs as that account: it installs under `%LOCALAPPDATA%\orrery-server`, downloads
+and verifies the signed Windows server bundle on the host (with `--push-bundle`, or **Copy the signed bundle from this computer** in the app, your
+machine carries it there and the host only verifies it), and registers the scheduled task
 `\Orrery\orrery-server`.
 - **At boot, or at logon.** Where the account may register a task that starts at boot, the
   daemon runs whether or not anyone is logged on. Otherwise the task starts when the account
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
+- **Stop or restart it by hand** through that task, in Task Scheduler or with
+  `Stop-ScheduledTask` and `Start-ScheduledTask` (`-TaskPath "\Orrery\" -TaskName "orrery-server"`).
+  The daemon notices that its task was stopped and closes within about 20 seconds. Servers set up
+  by 0.10.0 or earlier leave it running until they are updated: end the `node.exe` under
+  `%LOCALAPPDATA%\orrery-server\releases` as well, before you start the task again.
+- **After a crash** the daemon starts again by itself after about 10 seconds. After more than five
+  crashes within the same hour it stays stopped: find out why, then start the task by hand.
+  Servers set up by 0.11.0 or earlier stay stopped after any crash until they are updated (#2727).
 - A setup directory whose path has a space is refused for now.
+- **The rest of the setup (#2415).** `remote add`'s `--join`, `--pool`, `--remote-id`, `--repo` and
+  `--workflow` work as on Linux, and so do `remote push-repo`, `remote copy-workflows` and the
+  app's **Use as workspace** and **Copy to configuration**. Repositories and copied workflows go
+  under `%LOCALAPPDATA%\orrery-server`, in the same `repos`, `checkouts` and `copied`
+  directories, and the config names them with `/` (`C:/Users/you/AppData/Local/…`). Pushing a
+  repository needs [Git for Windows](https://git-scm.com/downloads/win) on the host, on the
+  `PATH`. Each check on the host starts its own PowerShell, so a push or a copy takes longer than
+  on Linux. A directory there that is a link or junction is refused.
+- **Agents (#2414).** `--agent`, `orrery remote agent` and **Agents** in the app install and sign in
+  Codex, GitHub Copilot CLI and Claude Code as
+  [on Linux](#installing-and-signing-in-agents), at the same versions, in their Windows x64 builds
+  and against their own shipped lock (`tools/deploy/host-agents.win-x64.lock.json`). The host needs
+  neither Python nor npm: Windows' own PowerShell does the work. They go under
+  `%LOCALAPPDATA%\orrery-server\agents`. Codex and Claude Code run through adapters that need
+  Node, so their installs hold a copy of the server's own `node.exe`, which the next server update
+  does not move. A package path Windows would change, or one too long for it, is refused.
+- Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
+  never changes which release a server runs.
 
 #### Alternative: WSL 2 with Tailscale SSH
 
@@ -995,9 +1040,11 @@ itself. Orrery does not build for or test this setup, and it has costs you take 
 
 See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
-## Peer collaboration across machines (incubating)
+## Peer collaboration across machines (experimental)
 
-With `ORRERY_INCUBATING=peer-collaboration` on the CLI and every daemon involved, agents in
+With the experimental `peer-collaboration` flag on (`experimental: { peer-collaboration: true }`
+in each workspace's configuration, or `ORRERY_EXPERIMENTAL=peer-collaboration`) on the CLI and
+every daemon involved, agents in
 one request can message each other ([Peer collaboration](peer-collaboration.md)). Across
 machines:
 
@@ -1034,16 +1081,16 @@ passing test or a recorded manual run (#1902). The automated rows run real `orre
 its own store, port and credentials, and the Claude Agent SDK stand-in as the coordinator's agent.
 The stand-in uses no account and no model, and plays one scripted tool call per turn. Every linked
 daemon is reached through a throwaway loopback sshd over the route its `remotes[]` entry names, and
-enrolled by its own CLI over that ssh. All daemons run on one machine.
+enrolled by its own CLI over that ssh. All daemons run on one machine, except in the tailnet row.
 
 | Row | How it is proven | Test or manual run | Limits |
 | --- | --- | --- | --- |
 | Local coordinator, local runs | The coordinator reads its own daemon's runs, and no link is opened. | `coordinator-topology-1902`: *local coordinator, local runs*, plus the single-daemon suites of phases 1 to 3 | The bundled daemon stops with the app, so watches and waits pause until the app is opened again. A standing `orrery serve` has no such limit. |
 | Local coordinator, remote runs, over SSH | Three daemons. The first use of a linked daemon in a thread is a card that the person approves. Reads then return that daemon's rows, labelled with it, from the store its discovery named. A cancel or an answer there is refused, nothing is proposed, and the run is unchanged. A credential revoked there is reported as refused and never as an empty daemon. `orrery coordinator daemons` prints the same list. | `coordinator-topology-1902`: *lists the linked daemons…*, *…first use is approved…*, *…a change or an answer there is refused…*, *…credential revoked…* | The coordinator credential is read-only: no start, cancel, message or answer is offered or routed on a dialled daemon, so a live ask there is answered on that daemon, not through the coordinator. Approval is per thread. The coordinator list reuses a probe for up to 10 s, and its `checkedAt` says when it was made. Watches on a linked daemon poll (#1900), since the link has no push: every 30 s, ending after 6 hours unreachable. The credential expires after 90 days; `--issue` replaces it. |
-| Local coordinator, remote runs, over a tailnet | Enrollment with the keys the tailnet advertises. The coordinator list then shows the link reachable, advertising `list_runs` and no tool outside the reviewed read-only inventory (`tools/coordinator-topology/daemon-row.mjs`; a missing or empty tool list, or any other tool, stops the run). The remote is taken off the tailnet and shows as unreachable with when it was last heard. Once back, it is reachable again without a new enrollment. Optionally, one question to a real coordinator. | Manual: `tools/coordinator-topology/tailnet-manual.sh <remote-id> [--ask]`, which prints a record for #1902. No run is recorded yet. Its read-only check runs against fixtures in `tools/test/coordinator-topology-daemon-row-1902.test.js`, which also keeps the inventory equal to what the registry lets a linked daemon offer. | Needs `experimental: { tailnet-hosts: true }` and Tailscale SSH on the remote. An unattended tailnet login under check mode can be refused, as for delegation. Orrery changes neither the tailnet nor its policy. |
+| Local coordinator, remote runs, over a tailnet | Enrollment with the keys the tailnet advertises. The coordinator list then shows the link reachable, advertising `list_runs` and no tool outside the reviewed read-only inventory (`tools/coordinator-topology/daemon-row.mjs`; a missing or empty tool list, or any other tool, stops the run). The remote is taken off the tailnet and shows as unreachable with when it was last heard. Once back, it is reachable and read again without a new enrollment or approval. | `coordinator-tailnet-1902`, in the **Tailnet** workflow: two containers with the official Tailscale client on a tailnet of their own, and the stand-in as the agent. For a run on your own tailnet, with an optional question to a real coordinator: `tools/coordinator-topology/tailnet-manual.sh <remote-id> [--ask]`. No such run is recorded. The read-only check both use runs against fixtures in `tools/test/coordinator-topology-daemon-row-1902.test.js`, which also keeps the inventory equal to what the registry lets a linked daemon offer. | The test's control plane is Headscale, not Tailscale's own. Needs `experimental: { tailnet-hosts: true }` and Tailscale SSH on the remote. A login over Tailscale SSH has none of the service's environment, so the remote's `serverCommand` must set `ORRERY_INCUBATING=coordinator-remote` itself while remote use is incubating. An unattended tailnet login under check mode can be refused, as for delegation. Orrery changes neither the tailnet nor its policy. |
 | Remote coordinator, runs beside it | The person's thread on the coordinator's daemon is reached through an ssh port forward, as an SSH profile reaches it. The coordinator reads the runs beside it. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | The coordinator's agent needs its own login on that server, and one person's subscription must not serve other people's work there. The flag must be on in that daemon's environment. The saved-HTTPS ingress route is not exercised here. |
 | Remote coordinator, runs on another remote | The same forwarded daemon dials a second daemon over its own enrollment. The thread asks for that daemon's first use again (approvals are per thread) and then reads its rows. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | As the SSH row. Server-to-server SSH must be allowed by the person's own network or tailnet policy. In the test, both remotes are on one machine. |
-| Remote coordinator, runs on this computer, standing daemon | The linked daemon goes off the network while it keeps running: a read and a fan-out say it is unreachable, with when it was last heard and no rows, and the other daemons are unaffected. Back on the network, it is read again with no new enrollment or approval. After a restart, the daemon is another store instance. | `coordinator-topology-1902`: *a standing daemon off the network…*, *a standing daemon that restarted…* | Nothing wakes the machine. A restarted daemon reports a new instance, so a thread that approved it before is refused (`TARGET_CHANGED`, with nothing sent) and keeps being refused: asking again in that thread does not produce a new card yet. A new thread asks the person about the store as it is now. |
+| Remote coordinator, runs on this computer, standing daemon | The linked daemon goes off the network while it keeps running: a read and a fan-out say it is unreachable, with when it was last heard and no rows, and the other daemons are unaffected. Back on the network, it is read again with no new enrollment or approval. After a restart, the daemon is another store instance: the thread that approved it asks the person again, on a card naming the new and the old store, and then reads it. | `coordinator-topology-1902`: *a standing daemon off the network…*, *a standing daemon that restarted…* | Nothing wakes the machine. Every restart of the linked daemon needs a new approval in each thread that uses it. A turn a watch started asks for none and is refused (`TARGET_CHANGED`). |
 | Remote coordinator, runs on this computer, through the app relay | Two daemons, with the app's own main-process relay (`CoordinatorRelayClient`) between them. The remote lists this computer as a `relay` link. After the person approves the first use, it reads this computer's runs. A cancel is refused. A start is a card in the thread and then a prompt in the app, and the app admits the run with its own credential, recording the remote's thread and action. Quitting the app withdraws the relay. | `packages/app/test/coordinator-relay-topology-1902.test.ts` | Only while the app is open. The relay's credential is read-only. A start needs the person twice: in the thread, and again in the app. Once the app quits, the remote no longer lists this computer. A dropped connection is covered by the relay's own tests (`coordinator-relay-1903`). |
 | Several run-holding daemons at once | `list_runs` with `daemon: "all"` gives one group per daemon, each with its own `checkedAt` and store and only that daemon's rows. A change aimed at `"all"` is refused. Losing one daemon leaves the others answering. | `coordinator-topology-1902`: *several run-holding daemons…*, *a standing daemon off the network…* | Only `list_runs` and `list_approvals` fan out. A change names exactly one daemon. At most 16 linked daemons. |
 | A step delegated onward to a worker | Not a separate dial. The worker is reached as a linked daemon in its own right (the SSH row). | Covered by the SSH row; the parent's view of the step is single-daemon | Status always. The coordinator cannot message the worker's agent, because the link is read-only. |
@@ -1063,7 +1110,9 @@ delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from
-  `packages/cli/test/delegation-883.test.ts`.
+  `packages/cli/test/delegation-883.test.ts`. The same job runs the daemon dashboard's hub matrix
+  (`packages/cli/test/dashboard-two-daemons-2014.test.ts`) and opens its page in a browser against
+  live daemons (`pnpm run dashboard:live`).
 - **Two machines in containers:** `packages/cli/test/delegation-machines-885.test.ts`
   builds this checkout's server bundle (unsigned) and installs it in separate Ubuntu 24.04 containers
   (`packages/testing/machine/Dockerfile`) on a private network. A parent and a second parent
@@ -1080,6 +1129,23 @@ Both jobs run on pull requests that change the paths listed in that workflow:
 the daemon, CLI, protocol, engine, core, store and agent sources, the testing fixtures, the
 bundle build, and the lockfile and package manifests. A change outside those paths does not
 start them.
+
+The **Tailnet** workflow (`.github/workflows/tailnet.yml`) runs delegation over a real tailnet
+(#1225): `packages/cli/test/tailnet-hosts-1225.test.ts` joins the same containers to a tailnet of
+their own, with the official Tailscale client in each and a Headscale control plane. The workers run
+Tailscale SSH and no sshd. It checks enrollment with the advertised host keys, a pool spreading
+steps, a renamed machine, one that goes offline, one that drops off mid-step, a login held in check
+mode, and the refusal of a machine with other host keys or of another machine under the same name.
+Pull requests that touch this code run it on Tailscale 1.104.7 and 1.106.6 with Headscale 0.29.9; a
+weekly run uses Tailscale's current stable release. `packages/cli/test/tailnet-setup-2448.test.ts` sets
+a server up there: `orrery remote add --tailnet --push-bundle` on a machine with systemd and no
+Orrery, from the signed bundle of a pinned published release (0.10.0), then a pool, the repository, a workflow, a
+daemon restart and a delegated step. `packages/cli/test/coordinator-tailnet-1902.test.ts` is the coordinator's
+tailnet row above. None covers Tailscale's own coordination server, the app or
+Windows hosts. To run them locally: `pnpm run build`, then
+`ORRERY_TAILNET_MACHINES=1 pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts` (or
+another of its files) with Docker running and `/dev/net/tun` present. `ORRERY_SERVER_MACHINE_BASE` names
+a base image that has the server machine's packages.
 
 The **Hooks acceptance** workflow's `reach` job (`.github/workflows/hooks-acceptance.yml`, also on
 dispatch from any branch) runs a parent and a real remote `orrery serve` with hooks on each, a wire

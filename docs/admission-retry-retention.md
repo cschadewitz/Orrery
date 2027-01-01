@@ -137,7 +137,8 @@ runs it automatically. Windows refuses it with `NOT_SUPPORTED`, for the same rea
   ended more than `<days>` days ago (the command's rule, from the run's summary; a run the store
   cannot show is kept). Claims that are claimed, bound, prepared, a recoverable failure or a
   fence (#883) are never eligible. Revision, continuation and recovery kinds are not eligible
-  either, because their discovery reads the full record. The claim is judged outside the locks,
+  either, because their discovery reads the full record. Nor are keyed answers and cancels
+  (`input.answer`, `run.cancel`, #474): they stay retained, measured and reclaimed like any claim. The claim is judged outside the locks,
   then read again under the catalog mutex and its operation mutex, and compacted only if it is
   unchanged (otherwise it counts as `skipped`).
 - **Tombstone** (`admission-retry-tomb-<operationId>`, a protected generation): operation id,

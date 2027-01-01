@@ -41,14 +41,17 @@ import { PaletteObjectSources } from "./palette/object-sources.js";
 import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
-import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteStartRun, START_RUN_LABEL } from "./palette/start-run.js";
 import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
 import { PromptsSurface } from "./template-authoring/prompts-surface.js";
 import { WorkflowsHome } from "./workflow/workflows-home.js";
+import { SuiteDraftsGuard } from "./evals/suite-drafts.js";
+import { EvalsSurface, type EvalsHeader, type EvalsPanel, type EvalsRequest } from "./evals/evals-surface.js";
 import { PaletteViews } from "./views/palette-views.js";
 import { ViewsSurface, type ViewsPanel } from "./views/views-surface.js";
+import { MemorySurface } from "./memory/memory-surface.js";
 import {
   describeRoute,
   configUrl,
@@ -110,6 +113,23 @@ export function App(): JSX.Element {
         : undefined,
     [route],
   );
+  /* And for Evals (#2475): an experiment, or the suites with one of them chosen. */
+  const openEvalsRoute = useMemo<EvalsRequest | undefined>(
+    () =>
+      route?.kind === "eval"
+        ? { experimentId: route.experimentId }
+        : route?.kind === "evals"
+          ? "edit" in route
+            ? { edit: route.edit }
+            : { ...(route.suiteId === undefined ? {} : { suiteId: route.suiteId }) }
+          : undefined,
+    [route],
+  );
+  /* And for a note (#1407). */
+  const openNoteRoute = useMemo(
+    () => (route?.kind === "memory" && route.entryId !== undefined ? { entryId: route.entryId } : undefined),
+    [route],
+  );
   /* What a link could not do, said out loud rather than dropped — see `LinkNotice`. Held
      apart from `route`: dismissing the sentence is not leaving the place it was about, and
      on Workflows the route is what puts the viewer on screen rather than the list. */
@@ -169,6 +189,10 @@ export function App(): JSX.Element {
       setHeader({ surface: "views", crumbs: reported.crumbs, actions: reported.actions }),
     [],
   );
+  const onMemoryHeader = useCallback(
+    (reported: readonly Crumb[]) => setHeader({ surface: "memory", crumbs: reported, actions: null }),
+    [],
+  );
   /* What Views has put in the dock: the comments on the open view, while Comment is on
      (#1972). As with Plan's inspector below, only a person asking to see it opens the dock. */
   const [viewsPanel, setViewsPanel] = useState<ViewsPanel | null>(null);
@@ -176,6 +200,16 @@ export function App(): JSX.Element {
     setViewsPanel(content);
     /* Asking for the comments takes the dock back from the coordinator, as selecting a Plan row
        does (#1883). */
+    if (content !== null && options.open) {
+      setPanelOpen(true);
+      setDock("default");
+    }
+  }, []);
+  const onEvalsHeader = useCallback((reported: EvalsHeader) => setHeader({ surface: "evals", ...reported }), []);
+  /* What Evals has put in the dock: the trials of the cell that was opened (#2475). */
+  const [evalsPanel, setEvalsPanel] = useState<EvalsPanel | null>(null);
+  const showEvalsPanel = useCallback((content: EvalsPanel | null, options: { open: boolean }) => {
+    setEvalsPanel(content);
     if (content !== null && options.open) {
       setPanelOpen(true);
       setDock("default");
@@ -223,9 +257,9 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (connection.state === "live") setNotice((current) => (current?.kind === "offline" ? undefined : current));
   }, [connection.state]);
-  /* The surfaces this daemon offers (#1971). Views is in the rail, has its `⌘<n>` and is in
-     the palette only while the focused daemon lists `ui.views.list`; against any other daemon
-     the app has the seven surfaces it always had. One stable array per answer, so the
+  /* The surfaces this daemon offers (#1971). Views and Evals are each in the rail, with a `⌘<n>`
+     and a place in the palette, only while the focused daemon lists the method it exists for;
+     against any other daemon the app has the seven surfaces it always had. One stable array per answer, so the
      shortcuts are registered once and not on every connection snapshot. */
   const surfaces = useMemo(() => surfacesFor(connection.methods), [connection.methods]);
   const offered = useRef(surfaces);
@@ -271,6 +305,11 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
+    // And the Evals nav item means the suites, not the experiment or the editor a link last opened (#2475, #2476).
+    if (id === "evals")
+      setRoute((current) =>
+        current?.kind === "eval" || (current?.kind === "evals" && "edit" in current) ? undefined : current,
+      );
     // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
     setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
@@ -345,6 +384,9 @@ export function App(): JSX.Element {
   /* Plan is the one surface that reports a link's object is not there (#170): a work item
      the plan does not hold. The others do not say so yet (docs/archive/reviews/2026-10-10-design-conformance.md). */
   const onPlanMissing = useCallback((id: string) => setNotice({ kind: "missing", type: "work item", id }), []);
+
+  /* A palette write that was refused after the palette closed (#2396). */
+  const showRefusal = useCallback((text: string) => setNotice({ kind: "unavailable", text }), []);
 
   /* Held rather than written inline: Plan memoises its inspector on the callbacks it was
      handed, and a fresh arrow on every render of the chrome would be a fresh inspector on
@@ -492,7 +534,11 @@ export function App(): JSX.Element {
                palette, it stands in the list's place while open, and closing it returns to
                the surface it was opened from. */
             route?.kind === "launch" ? (
-              <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />
+              <GuidedLaunchRoute
+                onConfiguration={() => navigate(configUrl())}
+                onStartFromPalette={() => palette.openPaletteAt(START_RUN_LABEL)}
+                onClose={closeLaunch}
+              />
             ) : (
               <RunsSurface
                 connection={connection.state}
@@ -540,6 +586,7 @@ export function App(): JSX.Element {
                 workflowId={route.workflowId}
                 runId={route.runId}
                 {...(route.edit ? { edit: true } : {})}
+                select={route}
                 connection={connection.state}
                 onHeader={onWorkflowHeader}
                 onOpen={navigate}
@@ -595,6 +642,20 @@ export function App(): JSX.Element {
               onHeader={onViewsHeader}
               onPanel={showViewsPanel}
             />
+          ) : activeSurface.id === "evals" ? (
+            /* Eval suites and what their experiments found (#2475). Here only while the daemon
+               offers them; `orrery://eval/<id>` lands on that experiment. */
+            <EvalsSurface
+              connection={connection}
+              open={openEvalsRoute}
+              onOpen={navigate}
+              onHeader={onEvalsHeader}
+              onPanel={showEvalsPanel}
+            />
+          ) : activeSurface.id === "memory" ? (
+            /* Project memory (#1407), here only while the daemon offers it; `orrery://memory/<id>`
+               lands with that note open. */
+            <MemorySurface connection={connection} open={openNoteRoute} onOpen={navigate} onHeader={onMemoryHeader} />
           ) : (
             <StateView kind="empty" title={activeSurface.label} body="This surface has not been built yet." />
           )}
@@ -626,7 +687,9 @@ export function App(): JSX.Element {
                   ? planInspector
                   : active === "views" && viewsPanel !== null
                     ? viewsPanel
-                    : undefined
+                    : active === "evals" && evalsPanel !== null
+                      ? evalsPanel
+                      : undefined
             }
           />
         ) : null}
@@ -644,7 +707,7 @@ export function App(): JSX.Element {
       {/* And the one write that belongs to no surface: start a run of any registered
           workflow, from wherever a person is standing (#178). */}
       {window.orrery.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
-      <PaletteStartRun onOpen={navigate} />
+      <PaletteStartRun onOpen={navigate} onRefused={showRefusal} />
       <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
@@ -691,7 +754,10 @@ export function App(): JSX.Element {
             onOpen={navigate}
             preselect={launchLink}
           >
-            <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
+            <InlineAsksProvider feed={attention}>
+              <SuiteDraftsGuard />
+              {chrome}
+            </InlineAsksProvider>
           </GuidedLaunchProvider>
         </ConfigProvider>
       </PeerPanelProvider>
@@ -719,7 +785,7 @@ function useDeepLinks(navigate: (url: string) => void): void {
 type LinkProblem =
   /** A URL this version does not understand. */
   | { kind: "unresolved"; url: string }
-  /** A counterpart the app cannot follow yet, in words. */
+  /** A counterpart the app cannot follow yet, or a palette write that was refused, in words. */
   | { kind: "unavailable"; text: string }
   /** A URL that arrived while no daemon was answering. */
   | { kind: "offline"; type: string; id: string }

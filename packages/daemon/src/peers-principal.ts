@@ -1,6 +1,6 @@
 /**
  * A coordinator thread as a principal participant in peer collaboration (#1890, protocol 2.104;
- * incubating flags `peer-collaboration` and `coordinator`, ADR 0013 and ADR 0014): `peers.join`,
+ * experimental flags `peer-collaboration` and `coordinator`, ADR 0013 and ADR 0014): `peers.join`,
  * `peers.send`, `peers.inbox` and `peers.ack`.
  *
  * Nothing here is a second peer service. The thread's participant is registered in, and every

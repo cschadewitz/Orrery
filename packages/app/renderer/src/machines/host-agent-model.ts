@@ -5,7 +5,8 @@
  * Three rules hold here and in `machine-agents.tsx`:
  *
  * - **Only a server Orrery set up.** A profile whose host key is pinned and whose server command is
- *   the launcher a Linux setup makes, `<home>/.local/share/orrery-server/orrery`. A profile that
+ *   the launcher a setup makes, `<home>/.local/share/orrery-server/orrery`, or on Windows (#2414)
+ *   `<profile>/AppData/Local/orrery-server/orrery.cmd`, as a server command writes it. A profile that
  *   only connected once (its key trusted on first use) or names its own command is not one.
  * - **An agent reads as it does on Agents.** The card fields of the Agents surface (#1369): the
  *   name, then the kind and the id, then the command, verbatim. The kind is the product this
@@ -17,8 +18,9 @@
 import type { HostAgentState } from "@orrery/design";
 import type { HostAgentView, ProfileResult, RemoteProfileView } from "../../../src/daemon-connection.js";
 
-/** The managed launcher a Linux setup makes, in plain path characters (`launcherCommand`). */
-const MANAGED_LAUNCHER = /^(?:\/[A-Za-z0-9._-]+)+\/\.local\/share\/orrery-server\/orrery$/;
+/** The managed launcher a setup makes, in plain path characters (`launcherCommand`). */
+const MANAGED_LAUNCHER =
+  /^(?:(?:\/[A-Za-z0-9._-]+)+\/\.local\/share\/orrery-server\/orrery|[A-Za-z]:(?:\/[A-Za-z0-9._-]+)+\/AppData\/Local\/orrery-server\/orrery\.cmd)$/;
 
 /** Whether the profile names a server Orrery set up: its key pinned and its launcher the managed one. */
 export function managedServer(profile: RemoteProfileView): boolean {

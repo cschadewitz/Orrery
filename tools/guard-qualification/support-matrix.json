@@ -89,7 +89,7 @@
     },
     {
       "id": "codex-native-hook",
-      "what": "Orrery's Codex PreToolUse hook (#705), run as its process runs it (runClaudePreToolHook after --codex), with Codex 0.171.0's frames (Bash, apply_patch, view_image, mcp__server__tool)",
+      "what": "Orrery's Codex PreToolUse hook (#705), run as its process runs it (runClaudePreToolHook after --codex), with Codex 0.180.0's frames (Bash, apply_patch, view_image, mcp__server__tool)",
       "capabilities": ["raw-input", "context-file", "cwd", "mcp-grant-allows"],
       "excluded": {
         "L08": "Codex cannot pause a call for a person from a hook: an ask is answered with a block (exit 2), so there is no answerer on this route.",
@@ -393,7 +393,7 @@
     },
     {
       "id": "codex",
-      "tuple": "Codex ACP adapter 2.9.0 with Codex 0.171.0, linux-x64 (CODEX_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Codex ACP adapter 2.18.0 with Codex 0.180.0, linux-x64 (CODEX_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
       "pin": null,
       "tier": "none",
       "routes": ["acp-ask"],

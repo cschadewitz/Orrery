@@ -95,7 +95,7 @@ jobs:
         if: steps.find.outputs.id != ''
         shell: pwsh
         env:
-          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN }}
           VERSION: ${{ steps.find.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -126,7 +126,7 @@ jobs:
           echo "id=$ID" >> "$GITHUB_OUTPUT"
           echo "Next: the x64 upgrade check and arm64 acceptance run by themselves; native acceptance of the .deb, then publish (docs/RELEASING.md)." >> "$GITHUB_STEP_SUMMARY"
 
-  # The attached installer's native upgrade check from the current Latest (#566). This job
+  # The attached installer's native upgrade check from its baseline (#566). This job
   # checks nothing out and can only dispatch.
   upgrade-check:
     name: dispatch the upgrade check for the draft
@@ -171,7 +171,7 @@ jobs:
     name: re-dispatch attachments still missing
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'schedule' && (vars.ORRERY_RELEASE_AUTO_SIGN || vars.ORCA_RELEASE_AUTO_SIGN) == 'true') ||
+      ((github.event_name == 'schedule' && vars.ORRERY_RELEASE_AUTO_SIGN == 'true') ||
        (github.event_name == 'workflow_dispatch' && inputs.signed_run_id == ''))
     runs-on: ubuntu-24.04
     concurrency:
@@ -193,7 +193,7 @@ jobs:
         run: bash tools/deploy/release-attach.sh reconcile
 
       # A fully attached draft whose x64 upgrade check never recorded a pass (a canceled or
-      # failed run, or a Latest that changed since): run the check again, at most three times
+      # failed run, or a baseline that changed since): run the check again, at most three times
       # per draft and never while one is waiting or running. Publication stays fail-closed.
       - name: Dispatch the upgrade check for drafts missing its record
         env:

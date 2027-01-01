@@ -104,6 +104,10 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  IntakeGetParams,
+  IntakeGetResult,
+  IntakeListParams,
+  IntakeListResult,
   TriggersGetParams,
   TriggersGetResult,
   TriggersListParams,
@@ -123,6 +127,10 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DaemonClientError } from "../../src/client/daemon-client.js";
+import { evalsBindingHandlers } from "../../src/main/evals-binding.js";
+import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { assertExpectedConnection } from "../../src/main/expected-connection.js";
+import { memoryBindingHandlers, type MemoryClient } from "../../src/main/memory-binding.js";
 import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
 import {
@@ -135,7 +143,7 @@ import {
 import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
-import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
+import { KEPT_WORKFLOW_VIEWS, WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
 import { ARTIFACTS, ARTIFACTS_BY_ID } from "./fixtures-artifacts.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import {
@@ -204,6 +212,11 @@ export type MethodName =
   | "risks.update"
   | "claims.release"
   | "memory.digest"
+  | "memory.list"
+  | "memory.add"
+  | "memory.supersede"
+  | "memory.unpin"
+  | "memory.forget"
   | "memory.accept"
   | "memory.reject"
   | "memory.undo"
@@ -220,12 +233,15 @@ export type MethodName =
   | "coordinator.send"
   | "coordinator.cancelTurn"
   | "coordinator.watches.cancel"
+  | "coordinator.mandates.revoke"
   | "coordinator.actions.list"
   | "coordinator.actions.decide"
   | "coordinator.daemons.list"
   | "triggers.list"
   | "triggers.get"
   | "triggers.setEnabled"
+  | "intake.list"
+  | "intake.get"
   | "ui.views.list"
   | "ui.views.get"
   | "ui.views.activate"
@@ -237,6 +253,18 @@ export type MethodName =
   | "ui.feedback.add"
   | "ui.feedback.resolve"
   | "ui.data.query"
+  | "evals.suites.list"
+  | "evals.experiments.list"
+  | "evals.experiments.get"
+  | "evals.trials.list"
+  | "evals.plan"
+  | "evals.start"
+  | "evals.cancel"
+  | "evals.suites.get"
+  | "evals.suites.choices"
+  | "evals.suites.check"
+  | "evals.suites.save"
+  | "evals.cases.fromRun"
   | "hooks.list"
   | "hooks.trust"
   | "hooks.revoke"
@@ -304,6 +332,13 @@ export interface Handlers {
   "risks.update": (params: RisksUpdateParams) => Answer<RisksUpdateResult>;
   "claims.release": (params: Params<ClaimsReleaseParams> & { workItemId: string }) => Answer<ClaimsReleaseResult>;
   "memory.digest": (params: MemoryDigestParams) => Answer<MemoryDigestResult>;
+  "memory.list": (
+    params: import("@orrery/protocol").MemoryListParams,
+  ) => Answer<import("@orrery/protocol").MemoryListResult>;
+  "memory.add": (params: import("@orrery/protocol").MemoryAddParams) => Answer<MemoryEntryResult>;
+  "memory.supersede": (params: import("@orrery/protocol").MemorySupersedeParams) => Answer<MemoryEntryResult>;
+  "memory.unpin": (params: import("@orrery/protocol").MemoryUnpinParams) => Answer<MemoryEntryResult>;
+  "memory.forget": (params: import("@orrery/protocol").MemoryForgetParams) => Answer<MemoryForgetResult>;
   "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
   "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
@@ -342,6 +377,9 @@ export interface Handlers {
   "coordinator.watches.cancel": (
     params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
   ) => Answer<import("@orrery/protocol").CoordinatorWatchesCancelResult>;
+  "coordinator.mandates.revoke": (
+    params: import("@orrery/protocol").CoordinatorMandatesRevokeParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorMandatesRevokeResult>;
   "coordinator.actions.list": (
     params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
   ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
@@ -354,6 +392,8 @@ export interface Handlers {
   "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
+  "intake.list": (params: IntakeListParams) => Answer<IntakeListResult>;
+  "intake.get": (params: IntakeGetParams) => Answer<IntakeGetResult>;
   "ui.views.list": (
     params: import("@orrery/protocol").UiViewsListParams,
   ) => Answer<import("@orrery/protocol").UiViewsListResult>;
@@ -387,6 +427,42 @@ export interface Handlers {
   "ui.data.query": (
     params: import("@orrery/protocol").UiDataQueryParams,
   ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
+  "evals.suites.list": (
+    params: import("@orrery/protocol").EvalsSuitesListParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesListResult>;
+  "evals.experiments.list": (
+    params: import("@orrery/protocol").EvalsExperimentsListParams,
+  ) => Answer<import("@orrery/protocol").EvalsExperimentsListResult>;
+  "evals.experiments.get": (
+    params: import("@orrery/protocol").EvalsExperimentsGetParams,
+  ) => Answer<import("@orrery/protocol").EvalsExperimentsGetResult>;
+  "evals.trials.list": (
+    params: import("@orrery/protocol").EvalsTrialsListParams,
+  ) => Answer<import("@orrery/protocol").EvalsTrialsListResult>;
+  "evals.plan": (
+    params: import("@orrery/protocol").EvalsPlanParams,
+  ) => Answer<import("@orrery/protocol").EvalsPlanResult>;
+  "evals.start": (
+    params: import("@orrery/protocol").EvalsStartParams,
+  ) => Answer<import("@orrery/protocol").EvalsStartResult>;
+  "evals.cancel": (
+    params: import("@orrery/protocol").EvalsCancelParams,
+  ) => Answer<import("@orrery/protocol").EvalsCancelResult>;
+  "evals.suites.get": (
+    params: import("@orrery/protocol").EvalsSuitesGetParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesGetResult>;
+  "evals.suites.choices": (
+    params: import("@orrery/protocol").EvalsSuitesChoicesParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesChoicesResult>;
+  "evals.suites.check": (
+    params: import("@orrery/protocol").EvalsSuitesCheckParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesCheckResult>;
+  "evals.cases.fromRun": (
+    params: import("@orrery/protocol").EvalsCasesFromRunParams,
+  ) => Answer<import("@orrery/protocol").EvalsCasesFromRunResult>;
+  "evals.suites.save": (
+    params: import("@orrery/protocol").EvalsSuitesSaveParams,
+  ) => Answer<import("@orrery/protocol").EvalsSuitesSaveResult>;
   /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
   "hooks.list": (
     params: import("@orrery/protocol").HooksListParams,
@@ -443,8 +519,39 @@ export function authoritativeDaemonTarget(): NonNullable<OrreryBridge["daemonCon
   };
 }
 
+/** The daemon in front, which a test can change the way the desktop preload reports it. */
+export function movableDaemonTarget() {
+  const listeners = new Set<(target: DaemonTargetSnapshot) => void>();
+  const base = authoritativeDaemonTarget();
+  let now = base.read();
+  return {
+    bridge: {
+      ...base,
+      read: () => now,
+      subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
+    move(next: Partial<DaemonTargetSnapshot>) {
+      this.moveUntold(next);
+      this.tell();
+    },
+    /** `read` asks the main process, so it can name another daemon before the push arrives: `tell`. */
+    moveUntold(next: Partial<DaemonTargetSnapshot>) {
+      now = { ...now, ...next };
+    },
+    tell() {
+      for (const listener of [...listeners]) listener(now);
+    },
+  };
+}
+export type MovableDaemonTarget = ReturnType<typeof movableDaemonTarget>;
+
 export interface FakeBridge {
   readonly bridge: FakeOrreryBridge;
+  /** Run a scripted call the way main does one that names its connection: refused on any other. */
+  onExpected: <T>(expected: string | undefined, run: () => Promise<BridgeResult<T>>) => Promise<BridgeResult<T>>;
   /** Every call made through the bridge, oldest first. */
   readonly calls: readonly BridgeCall[];
   /** Put this on `window.orrery`. Returns the restore, which belongs in `afterEach`. */
@@ -532,6 +639,7 @@ const JOURNAL_LIST_LIMIT = 200;
  */
 const LIVE_CONNECTION: ConnectionSnapshot = {
   state: "live",
+  authority: 1,
   since: AS_OF,
   orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
@@ -699,10 +807,14 @@ const defaults: Handlers = {
   "workflows.get": ({ id, version }) => {
     const workflow = WORKFLOW_VIEWS[id];
     if (!workflow) return err("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`);
-    // The daemon's rule, not a convenience of this fake: Orrery keeps one definition per
-    // workflow, so a version other than the one on disk is not a graph it can produce.
-    if (version !== undefined && version !== workflow.version)
-      return err("WORKFLOW_NOT_FOUND", `workflow '${id}' is at version ${workflow.version}`);
+    // The daemon's rule, not a convenience of this fake: a version is the one on disk or one a
+    // run started on and the store kept (#179), and anything else is refused by name.
+    if (version !== undefined && version !== workflow.version) {
+      const kept = KEPT_WORKFLOW_VIEWS.find((view) => view.id === id && view.version === version);
+      return kept
+        ? ok({ workflow: kept, asOf: AS_OF })
+        : err("WORKFLOW_VERSION_NOT_FOUND", `workflow '${id}' version ${version} is neither stored nor on disk`);
+    }
     return ok({ workflow, asOf: AS_OF });
   },
 
@@ -1006,12 +1118,17 @@ const defaults: Handlers = {
   // Project memory (#1403, incubating): an empty digest and no notes to answer. Not in
   // `HELLO.methods`, so Attention shows no memory section unless a test lists the methods.
   "memory.digest": () => ok({ since: AS_OF, until: AS_OF, admitted: [], waiting: [], asOf: AS_OF }),
+  "memory.list": () => ok({ entries: [], asOf: AS_OF }),
+  "memory.add": () => err("MEMORY_INVALID", "this fake keeps no memory"),
+  "memory.supersede": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.unpin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.forget": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.accept": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.reject": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
-  // Peer collaboration (#377, incubating): nobody collaborates. Not in `HELLO.methods`, so no
+  // Peer collaboration (#377, experimental): nobody collaborates. Not in `HELLO.methods`, so no
   // Messages tab or step strip shows unless a test lists the methods.
   "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
   "peers.messages.list": () => ok({ messages: [] }),
@@ -1035,16 +1152,20 @@ const defaults: Handlers = {
   "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // A watch's cancel (#1895, 2.91): not in `HELLO.methods`, so no thread offers it.
   "coordinator.watches.cancel": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // A mandate's end (#2348, 2.88): likewise.
+  "coordinator.mandates.revoke": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
   "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
   "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
   // Linked daemons (#1901): none. Not in `HELLO.methods`, so no thread header lists them.
   "coordinator.daemons.list": () => ok({ daemons: [], asOf: AS_OF }),
-  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Feedback triggers (#1852, experimental): nothing enrolled. Not in `HELLO.methods`, so the
   // Runs surface shows no Triggers view unless a test lists the methods.
   "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
   "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
   "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "intake.list": () => ok({ events: [], asOf: AS_OF }),
+  "intake.get": ({ eventId }) => err("TRIGGER_NOT_FOUND", `no feedback event ${eventId}`),
 
   // Agent-designed views (#1971, incubating): a person with no views yet. Not in
   // `HELLO.methods`, so there is no Views surface unless a test lists the methods;
@@ -1062,6 +1183,21 @@ const defaults: Handlers = {
   "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
 
+  // Evals (#2475, incubating): no suites and no experiments. Not in `HELLO.methods`, so there is no
+  // Evals surface unless a test lists the methods; `fixtures-evals.ts` scripts a store over these.
+  "evals.suites.list": () => ok({ suites: [] }),
+  "evals.experiments.list": () => ok({ experiments: [], unreadable: [] }),
+  "evals.experiments.get": ({ experimentId }) => noExperiment(experimentId),
+  "evals.trials.list": ({ experimentId }) => noExperiment(experimentId),
+  "evals.plan": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
+  "evals.start": ({ suiteId }) => err("EVAL_INVALID", `there is no suite "${suiteId}" in evals/`),
+  "evals.cancel": ({ experimentId }) => noExperiment(experimentId),
+  "evals.suites.get": ({ file }) => err("EVAL_INVALID", `there is no suite file ${file} in evals/`),
+  "evals.suites.choices": () => ok({ workflows: [], templates: [], packs: [], agents: [], roles: [] }),
+  "evals.suites.check": () => ok({ savable: true, problems: [], warnings: [], omittedProblems: 0, workflows: [] }),
+  "evals.suites.save": ({ file }) => err("EVAL_INVALID", `${file} was not saved`),
+  "evals.cases.fromRun": () => err("RUN_NOT_FOUND", "run not found"),
+
   // Hooks (#1946, experimental flag `hooks`): none declared. Not in `HELLO.methods`, so Settings shows no
   // hooks section unless a test lists the methods.
   "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
@@ -1071,6 +1207,12 @@ const defaults: Handlers = {
 };
 
 /** What every view method answers for a view that is not the caller's, or not there at all. */
+function noExperiment(experimentId: string): BridgeResult<never> {
+  return {
+    ok: false,
+    error: { code: "EXPERIMENT_INVALID", message: `no experiment ${experimentId}`, details: { reason: "missing" } },
+  };
+}
 function noView(viewId: string): BridgeResult<never> {
   return {
     ok: false,
@@ -1087,6 +1229,10 @@ export const FAKE_UI_BINDING = uiConnectionBinding(0, 1)!;
 
 /** The connection binding the fake's `triggers.list` answers with, as the main process would. */
 export const FAKE_TRIGGERS_BINDING = "fake-connection";
+const STALE_TRIGGERS = {
+  ok: false as const,
+  error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
+};
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
@@ -1153,6 +1299,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       throw e;
     }
   };
+  /** `handle`'s check of a call that names its connection, the real module (`main/expected-connection.ts`). */
+  const onExpected = async <T>(
+    expected: string | undefined,
+    run: () => Promise<BridgeResult<T>>,
+  ): Promise<BridgeResult<T>> => {
+    try {
+      assertExpectedConnection(() => {
+        const identity = actionsBinding.identity();
+        return { epoch: actionsBinding.epoch(), authority: actionsBinding.grant(), ...(identity ? { identity } : {}) };
+      }, expected);
+    } catch (e) {
+      if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      throw e;
+    }
+    return run();
+  };
   /* The main process's half of the agent-ui fence, the real module (`main/ui-binding.ts`): a read
      names the connection its screen is drawn for and is refused, before any handler runs, unless
      main is on that one; it answers with the binding it ran under and is refused when that moved
@@ -1190,8 +1352,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     uiFeedbackList: daemonRead("ui.feedback.list"),
     uiFeedbackAdd: daemonAct("ui.feedback.add"),
     uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
+    coordinatorSend: daemonAct("coordinator.send"),
   } as unknown as UiClient;
-  const uiBound = uiBindingHandlers({
+  const memoryClient = {
+    memoryDigest: daemonRead("memory.digest"),
+    memoryList: daemonRead("memory.list"),
+    memoryAccept: daemonAct("memory.accept"),
+    memoryReject: daemonAct("memory.reject"),
+    memoryUndo: daemonAct("memory.undo"),
+    memoryPin: daemonAct("memory.pin"),
+    memoryDeclinePin: daemonAct("memory.declinePin"),
+    memoryAdd: daemonAct("memory.add"),
+    memorySupersede: daemonAct("memory.supersede"),
+    memoryUnpin: daemonAct("memory.unpin"),
+    memoryForget: daemonAct("memory.forget"),
+  } as unknown as MemoryClient;
+  const boundToConnection = {
     connection: () => {
       const target = bridge.daemonConnection?.read();
       return {
@@ -1201,8 +1377,27 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         ...uiMoved,
       };
     },
-    client: () => uiClient,
+  };
+  const uiBound = uiBindingHandlers({ ...boundToConnection, client: () => uiClient });
+  const evalsBound = evalsBindingHandlers({
+    ...boundToConnection,
+    client: () => ({
+      evalsSuitesList: daemonRead("evals.suites.list"),
+      evalsExperimentsList: daemonRead("evals.experiments.list"),
+      evalsExperimentsGet: daemonRead("evals.experiments.get"),
+      evalsTrialsList: daemonRead("evals.trials.list"),
+      evalsPlan: daemonRead("evals.plan"),
+      evalsStart: daemonAct("evals.start"),
+      evalsCancel: daemonAct("evals.cancel"),
+      evalsSuitesGet: daemonRead("evals.suites.get"),
+      evalsSuitesChoices: daemonRead("evals.suites.choices"),
+      evalsSuitesCheck: daemonRead("evals.suites.check"),
+      evalsCasesFromRun: daemonRead("evals.cases.fromRun"),
+      evalsSuitesSave: daemonAct("evals.suites.save"),
+    }),
   });
+  /* Project memory behind the same fence, the real module too (`main/memory-binding.ts`). */
+  const memoryBound = memoryBindingHandlers({ ...boundToConnection, client: () => memoryClient });
   /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
   const uiAnswer = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
     try {
@@ -1304,13 +1499,17 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     memory: {
-      digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,
-      accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
-      reject: (params) => call("memory.reject", params) as Promise<BridgeResult<MemoryForgetResult>>,
-      undo: (params) => call("memory.undo", params) as Promise<BridgeResult<MemoryForgetResult>>,
-      pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
-      declinePin: (params) =>
-        call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+      digest: (params) => uiAnswer(() => memoryBound.digest(params)),
+      accept: (params) => uiAct("memory.accept", params, memoryBound.accept),
+      reject: (params) => uiAct("memory.reject", params, memoryBound.reject),
+      undo: (params) => uiAct("memory.undo", params, memoryBound.undo),
+      pin: (params) => uiAct("memory.pin", params, memoryBound.pin),
+      declinePin: (params) => uiAct("memory.declinePin", params, memoryBound.declinePin),
+      list: (params) => uiAnswer(() => memoryBound.list(params)),
+      add: (params) => uiAct("memory.add", params, memoryBound.add),
+      supersede: (params) => uiAct("memory.supersede", params, memoryBound.supersede),
+      unpin: (params) => uiAct("memory.unpin", params, memoryBound.unpin),
+      forget: (params) => uiAct("memory.forget", params, memoryBound.forget),
     },
     peers: {
       participants: (params) =>
@@ -1355,6 +1554,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("coordinator.watches.cancel", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>
         >,
+      mandatesRevoke: (params) =>
+        call("coordinator.mandates.revoke", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorMandatesRevokeResult>
+        >,
       // The main process's half (#1886): the real binding module, so a list carries the binding it
       // was read under and a decision on a moved target or grant never reaches a handler.
       actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
@@ -1375,11 +1578,16 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: ({ binding, ...params }) =>
         binding === FAKE_TRIGGERS_BINDING
           ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
-          : Promise.resolve({
-              ok: false as const,
-              error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
-            }),
+          : Promise.resolve(STALE_TRIGGERS),
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
+      intakeList: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("intake.list", params) as Promise<BridgeResult<IntakeListResult>>)
+          : Promise.resolve(STALE_TRIGGERS),
+      intakeGet: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("intake.get", params) as Promise<BridgeResult<IntakeGetResult>>)
+          : Promise.resolve(STALE_TRIGGERS),
     },
     ui: {
       data: {
@@ -1399,6 +1607,24 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         add: (params) => uiAct("ui.feedback.add", params, uiBound.feedbackAdd),
         resolve: (params) => uiAct("ui.feedback.resolve", params, uiBound.feedbackResolve),
       },
+      /* Ask the coordinator to revise (#1974): recorded as `coordinator.send`, binding and all. */
+      coordinator: {
+        send: (params) => uiAct("coordinator.send", params, uiBound.coordinatorSend),
+      },
+    },
+    evals: {
+      suites: (params) => uiAnswer(() => evalsBound.suites(params)),
+      experiments: (params) => uiAnswer(() => evalsBound.experiments(params)),
+      experiment: (params) => uiAnswer(() => evalsBound.experiment(params)),
+      trials: (params) => uiAnswer(() => evalsBound.trials(params)),
+      plan: (params) => uiAnswer(() => evalsBound.plan(params)),
+      start: (params) => uiAct("evals.start", params, evalsBound.start),
+      cancel: (params) => uiAct("evals.cancel", params, evalsBound.cancel),
+      suite: (params) => uiAnswer(() => evalsBound.suite(params)),
+      choices: (params) => uiAnswer(() => evalsBound.choices(params)),
+      check: (params) => uiAnswer(() => evalsBound.check(params)),
+      caseFromRun: (params) => uiAnswer(() => evalsBound.caseFromRun(params)),
+      save: (params) => uiAct("evals.suites.save", params, evalsBound.save),
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
@@ -1424,7 +1650,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       get: (params) => call("artifacts.get", params) as Promise<BridgeResult<ArtifactsGetResult>>,
     },
     workflows: {
-      list: (params = {}) => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>,
+      list: (params = {}, expected) =>
+        onExpected(expected, () => call("workflows.list", params) as Promise<BridgeResult<WorkflowsListResult>>),
       get: (params) => call("workflows.get", params) as Promise<BridgeResult<WorkflowsGetResult>>,
     },
     search: { query: (params) => call("search", params) as Promise<BridgeResult<SearchResult>> },
@@ -1439,8 +1666,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         >,
     },
     config: {
-      get: (params = {}) => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>,
-      set: (params) => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>,
+      get: (params = {}, expected) =>
+        onExpected(expected, () => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>),
+      set: (params, expected) =>
+        onExpected(expected, () => call("config.set", params) as Promise<BridgeResult<ConfigSetResult>>),
     },
     notifications: {
       subscribe: (listener) => {
@@ -1509,6 +1738,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
     },
+    onExpected,
     mainActionsConnection(moved) {
       mainMoved = moved;
     },

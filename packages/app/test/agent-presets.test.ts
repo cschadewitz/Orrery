@@ -167,6 +167,12 @@ describe("agent presets", () => {
     expect(agentPreset("codex").install).toContain(`@openai/codex@${pair.runtime}`);
   });
 
+  it("quotes Windows Copilot paths for PowerShell sign-in", () => {
+    expect(agentPreset("copilot").signIn!("C:/Program Files/copilot.exe", { COPILOT_HOME: "C:/O'Brien/profile" })).toBe(
+      "$env:COPILOT_HOME = 'C:/O''Brien/profile'; & 'C:/Program Files/copilot.exe' --no-auto-update login",
+    );
+  });
+
   it("runs only the Copilot CLI builds @orrery/agents verifies before every session", () => {
     expect(agentPreset("copilot").deviceSignIn!.verifiedSha256).toEqual(
       Object.fromEntries(COPILOT_CLI_VERIFIED_BUILDS.map((build) => [build.platform, build.sha256])),

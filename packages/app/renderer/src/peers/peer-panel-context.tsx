@@ -1,6 +1,6 @@
 /**
  * Which tab the docked panel shows on Runs, and what the Messages tab is about (#377,
- * incubating flag `peer-collaboration`).
+ * experimental flag `peer-collaboration`).
  *
  * Held above every surface for the reason the artifact address is (`artifacts/panel-context.tsx`):
  * the step strip's "Open messages" is in the Runs surface's subtree and the dock is the
@@ -108,7 +108,7 @@ export function PeerPanelProvider({ children, onOpen }: PeerPanelProviderProps):
 }
 
 /**
- * The controller if there is one. Optional throughout: the Messages tab is incubating, and a
+ * The controller if there is one. Optional throughout: the Messages tab is experimental, and a
  * tree with no provider (a primitive test, `#preview`) simply has no tab.
  */
 export function useOptionalPeerPanel(): PeerPanelController | null {

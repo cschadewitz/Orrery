@@ -10,10 +10,13 @@ import { z } from "zod";
 import { AgentOwnMemoryRecordSchema } from "../model/agent-own-memory.js";
 import { HOOK_RAN_HOOKS_PER_GATE, HookRanPayloadSchema, HookStricterEntrySchema } from "./hook-ran.js";
 import { ArtifactSchema } from "../model/artifact.js";
+import { AgentMediaOmittedSchema, AgentMediaSchema } from "../model/agent-media.js";
 import { ActorViaSchema } from "../model/actor-via.js";
+import { RunOneOffSchema, RunTurnLimitSchema } from "../model/one-off.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
+  EvalTrialSchema,
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
   FileCheckpointSchema,
@@ -167,6 +170,22 @@ export function toolCallBody(value: unknown, max: number = TOOL_BODY_MAX_CHARS):
   return { text: text.length > max ? text.slice(0, max) : text, length: text.length };
 }
 
+const TokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
+/** The model tokens an agent says its session has used so far (#345): running totals, by kind. */
+export const AgentTokensSchema = z.object({
+  /** Every input token, those read from and written to a cache included. */
+  input: TokenCount,
+  /** The part of `input` read from the provider's cache. */
+  cachedInput: TokenCount,
+  /** The part of `input` written to it. Absent from an agent that does not say. */
+  cacheWrite: TokenCount.optional(),
+  output: TokenCount,
+  /** The session did work these totals leave out, so they are a lower bound. */
+  partial: z.literal(true).optional(),
+});
+export type AgentTokens = z.infer<typeof AgentTokensSchema>;
+
 /** Compact, storage-friendly form of an ACP session update. */
 export const AgentUpdateSummarySchema = z.object({
   kind: z.string(), // ACP sessionUpdate discriminator
@@ -187,6 +206,16 @@ export const AgentUpdateSummarySchema = z.object({
    * before v0.9.0.
    */
   cost: z.object({ amount: z.number().nonnegative().finite(), currency: z.string() }).optional(),
+  /** A `usage_update`'s token totals (#345). Absent as `cost` is, and on logs written before v0.12.0. */
+  tokens: AgentTokensSchema.optional(),
+  /**
+   * The pictures and recordings this update returned (#2536, protocol 2.194; incubating flag
+   * `remote-files`), each kept in the store before this event was appended. Never their bytes.
+   * Absent when there were none, with the flag off, and on logs written before it.
+   */
+  media: z.array(AgentMediaSchema).optional(),
+  /** The ones that were not kept, and why. */
+  mediaOmitted: z.array(AgentMediaOmittedSchema).optional(),
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
@@ -228,12 +257,18 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       coordinator: RunCoordinatorSchema.optional(),
       /**
        * The parent's collaboration group a delegated run joins (#376, `runs.admit` `collaboration`,
-       * incubating `peer-collaboration`): what the delegation bridge on this daemon serves the run
+       * experimental `peer-collaboration`): what the delegation bridge on this daemon serves the run
        * for. A record, never a grant.
        */
       collaboration: RunCollaborationSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
+      /** An eval trial (#2465): which one this run is. Children of a trial carry it too. */
+      evalTrial: EvalTrialSchema.optional(),
+      /** A one-off workflow's root run (#2444). Set only by the start path of its approved action. */
+      oneOff: RunOneOffSchema.optional(),
+      /** The most agent turns this run and the runs below it may take (#2443). Root runs only. */
+      turnLimit: RunTurnLimitSchema.optional(),
     }),
   ),
   base("run.started", z.object({})),
@@ -241,7 +276,20 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   base("run.resumed", z.object({})),
   base("run.completed", z.object({ outcome: RunOutcomeSchema, message: z.string().optional() })),
   base("run.failed", z.object({ error: ErrorInfoSchema })),
-  base("run.cancelled", z.object({ reason: z.string().optional(), actor: MutationActorSchema.optional() })),
+  base(
+    "run.cancelled",
+    z.object({
+      reason: z.string().optional(),
+      actor: MutationActorSchema.optional(),
+      /**
+       * The retry journal operation of the keyed `operator.cancel` whose cancellation this event
+       * records (#474), written with the event under the run's lease. A retry of that command
+       * after a lost receipt finds its own cancellation by it instead of cancelling again.
+       * Absent on every other cancellation; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
+    }),
+  ),
   base("vars.set", z.object({ vars: z.record(z.string(), z.unknown()) })),
 
   base(
@@ -457,7 +505,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; incubating flag
+   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; experimental flag
    * `project-memory`): L0, read by consolidation and never by a brief. Agent output, so
    * untrusted: bounded, and redacted like the rest of the run log.
    */
@@ -471,7 +519,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * Peer messages handed to a step's agent (#376; incubating flag `peer-collaboration`): by a
+   * Peer messages handed to a step's agent (#376; experimental flag `peer-collaboration`): by a
    * checkpoint block before a prompt, an inbox turn, or a steer into the running turn (#1854). Ids,
    * counts and the mode only, never a body: the mailbox journal holds those.
    */
@@ -756,6 +804,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * without one; a reader must not turn that into an empty string on screen.
        */
       note: z.string().optional(),
+      /**
+       * The retry journal operation of the keyed `operator.answer` that recorded this answer
+       * (#474). A retry of that command after a lost reply finds its own answer by it instead
+       * of answering again. Absent on every other answer; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
     }),
   ),
 ]);

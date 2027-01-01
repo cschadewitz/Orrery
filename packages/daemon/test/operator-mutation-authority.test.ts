@@ -29,6 +29,7 @@ const grants: Record<OperatorMutationName, readonly Permission[]> = {
   "operator.reconcileAdmission": ["runs.start"],
   "operator.cancel": ["runs.control"],
   "operator.answer": ["inputs.answer"],
+  "operator.commandStatus": ["runs.read"],
   "operator.continueRun": ["runs.control"],
   "operator.continuation": ["runs.read"],
   "operator.reconcileContinuation": ["runs.control"],

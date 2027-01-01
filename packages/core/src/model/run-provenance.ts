@@ -32,7 +32,7 @@ export const RunProvenanceSchema = z.object({
   /** Effective dispatch default; individual node pins may select another workflow. */
   itemWorkflow: ChoiceSchema.optional(),
   /**
-   * Peer collaboration (#373, incubating flag `peer-collaboration`): each collaborating node's
+   * Peer collaboration (#373, experimental flag `peer-collaboration`): each collaborating node's
    * settled groups, actions, inbox turns and steering, and the digest of the whole resolution
    * (limits and group bounds included). Absent when no node collaborates.
    */

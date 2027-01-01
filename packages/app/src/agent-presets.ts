@@ -178,7 +178,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     command: "codex-acp",
     absoluteCommand: false,
     commandHelp: "The adapter on the daemon's PATH, or its absolute path.",
-    install: "npm install -g @agentclientprotocol/codex-acp@2.9.0 @openai/codex@0.171.0",
+    install: "npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0",
     fields: [
       {
         key: "CODEX_HOME",
@@ -191,7 +191,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "CODEX_PATH",
         label: "Codex executable",
-        help: "The absolute path to the Codex 0.171.0 executable the adapter runs (in @openai/codex-linux-x64, vendor/x86_64-unknown-linux-musl/bin/codex). Leave empty for the one the adapter finds. Needed to sign in from the app.",
+        help: "The absolute path to the Codex 0.180.0 executable the adapter runs (in @openai/codex-linux-x64, vendor/x86_64-unknown-linux-musl/bin/codex). Leave empty for the one the adapter finds. Needed to sign in from the app.",
         kind: "path",
         required: false,
         placeholder: "/path/to/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
@@ -208,8 +208,8 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       emptyProfile: true,
       origins: ["https://auth.openai.com"],
       verifiedSha256: {
-        // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.
-        "linux-x64": "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+        // @openai/codex-linux-x64@0.180.0, vendor/x86_64-unknown-linux-musl/bin/codex.
+        "linux-x64": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
       },
     },
     roles: ["builder", "reviewer"],
@@ -270,7 +270,8 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     commandHelp: "The absolute path to the pinned 1.0.114 executable. Orrery checks its SHA-256 before every session.",
     install:
       'PREFIX="$HOME/.local/share/orrery-agents/copilot-cli/1.0.114" && mkdir -p "$PREFIX" && cd "$PREFIX" && npm init -y >/dev/null && npm install --ignore-scripts @github/copilot-linux-x64@1.0.114',
-    installNote: "On macOS arm64 install @github/copilot-darwin-arm64@1.0.114. Other platforms are refused.",
+    installNote:
+      "On macOS arm64 install @github/copilot-darwin-arm64@1.0.114. On Windows x64 install @github/copilot-win32-x64@1.0.114 and follow the PowerShell sign-in steps in docs/agents/copilot-cli.md.",
     fields: [
       {
         key: "COPILOT_HOME",
@@ -281,19 +282,25 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
         placeholder: "/home/you/.local/share/orrery-agents/copilot-cli/profile",
       },
     ],
-    signIn: (command, values) =>
-      `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`,
+    signIn: (command, values) => {
+      if (/^[a-z]:[\\/]/i.test(command.trim())) {
+        const quote = (value: string) => "'" + value.trim().replace(/['\u2018-\u201b]/g, "$&$&") + "'";
+        return `$env:COPILOT_HOME = ${quote(values.COPILOT_HOME || "<Copilot profile>")}; & ${quote(command)} --no-auto-update login`;
+      }
+      return `COPILOT_HOME=${word(values, "COPILOT_HOME", "<Copilot profile>")} ${commandWord(command)} login`;
+    },
     deviceSignIn: {
       args: ["login", "--device-code"],
       profile: { field: "COPILOT_HOME", variable: "COPILOT_HOME" },
       origins: ["https://github.com"],
       verifiedSha256: {
+        "win32-x64": "3a6bd0d2ec3db07d36009f732aa21afdfa0437003c59484198a794ea5a1a061d",
         "linux-x64": "990cc6cf4e171ef88b6e3c873f7b62c0dc044b223a7ace518ac284baf2578fc6",
         "darwin-arm64": "be83aa2f10d85e76063c33995382a33c5fa6893d48343a8a6c897a9e825f15c6",
       },
     },
     roles: ["builder", "reviewer"],
-    caution: "Copilot's ACP server is a public preview. Linux x64 and macOS arm64 only.",
+    caution: "Copilot's ACP server is a public preview. Linux x64, macOS arm64 and Windows x64 only.",
     launch: (command, values) => ({
       command,
       args: ["--acp", "--stdio", "--no-auto-update", "--disable-builtin-mcps", "--no-ask-user"],

@@ -12,6 +12,7 @@
  * --read-only` leaves the whole of it out.
  */
 export * from "./read-model.js";
+export * from "./run-media.js";
 export * from "./workflow-model.js";
 export * from "./plan-model.js";
 export * from "./control.js";
@@ -66,6 +67,12 @@ export * from "./execution-runtime.js";
 export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
+export * from "./devices-model.js";
+export * from "./mobile-facade.js";
+export * from "./mobile-watch.js";
+export * from "./mobile-commands.js";
+export * from "./mobile-outbox.js";
+export * from "./push/index.js";
 export * from "./peers-model.js";
 export * from "./peers-principal.js";
 export * from "./coordinator-model.js";
@@ -74,18 +81,21 @@ export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
+export * from "./evals/index.js";
 
 export * from "./revision-input.js";
 
 export * from "./operator-read-model.js";
 export * from "./operator-workspace-collections.js";
 export * from "./continuation-admission.js";
+export * from "./operator-commands.js";
 
 export * from "./host-resources/index.js";
 export * from "./host-workstreams.js";
 export * from "./operator-host-resources.js";
 export * from "./delegation/index.js";
 export * from "./judge-budget.js";
+export * from "./judge-agents.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
 export * from "./session-rpc.js";

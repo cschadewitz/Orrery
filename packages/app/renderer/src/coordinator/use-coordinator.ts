@@ -35,6 +35,7 @@ import {
   AUTH_ERROR_CODES,
   COORDINATOR_THREAD_NOT_FOUND,
   COORDINATOR_THREAD_PAGE_MAX,
+  type CoordinatorHostView,
   type CoordinatorThreadSummaryView,
   type CoordinatorThreadView,
   type ProtocolError,
@@ -60,7 +61,13 @@ export const THREADS_SHOWN = 50;
 export type ThreadsState =
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; threads: readonly CoordinatorThreadSummaryView[]; total: number };
+  | {
+      phase: "ready";
+      threads: readonly CoordinatorThreadSummaryView[];
+      total: number;
+      /** What a new thread here would be answered by (2.189); absent from an older daemon. */
+      answers?: CoordinatorHostView | undefined;
+    };
 
 export type ThreadState =
   | { phase: "none" }
@@ -94,6 +101,8 @@ export interface Coordinator {
   cancel: () => void;
   /** Cancel one of the thread on screen's watches (2.91): the person's own call, never the agent's. */
   cancelWatch: (watchId: string) => void;
+  /** End one of the thread on screen's mandates (2.88): the person's own call, never the agent's. */
+  endMandate: (mandateId: string) => void;
 }
 
 const LOADING_THREADS: ThreadsState = { phase: "loading" };
@@ -271,7 +280,12 @@ export function useCoordinator(
       setThreadsOf({
         scope: access,
         state: answer.ok
-          ? { phase: "ready", threads: answer.result.threads, total: answer.result.total }
+          ? {
+              phase: "ready",
+              threads: answer.result.threads,
+              total: answer.result.total,
+              answers: answer.result.host,
+            }
           : { phase: "error", message: say(answer.error) },
       });
     });
@@ -366,6 +380,14 @@ export function useCoordinator(
     };
   }, [access, stream]);
 
+  /**
+   * Say what a call came to beside the thread it was made in (undefined: the list). The person may
+   * have gone to another thread while it ran: its answer is not that thread's, so it is not said there.
+   */
+  const tell = useCallback((threadId: string | undefined, said: { scope: string; report: SendReport } | undefined) => {
+    if (selectedRef.current === threadId) setReportOf(said);
+  }, []);
+
   const open = useCallback(async (): Promise<string | undefined> => {
     const started = current.current;
     if (!bridge || started === undefined) return undefined;
@@ -376,13 +398,16 @@ export function useCoordinator(
     if (!admits(at)) return undefined;
     if (!answer.ok) {
       if (accessLost(answer.error)) refused(started, answer.error);
-      setReportOf({ scope: started, report: { message: `No thread opened: ${answer.error.message}.`, failed: true } });
+      tell(undefined, {
+        scope: started,
+        report: { message: `No thread opened: ${answer.error.message}.`, failed: true },
+      });
       return undefined;
     }
-    setReportOf(undefined);
+    tell(undefined, undefined);
     setListAttempt((n) => n + 1);
     return answer.result.thread.id;
-  }, [bridge, refused, ticket, admits]);
+  }, [bridge, refused, ticket, admits, tell]);
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
@@ -396,10 +421,11 @@ export function useCoordinator(
       if (!admits(at)) return false;
       if (!answer.ok) {
         if (accessLost(answer.error)) refused(started, answer.error);
-        setReportOf({ scope: started, report: { message: `Not sent: ${answer.error.message}.`, failed: true } });
+        tell(threadId, { scope: started, report: { message: `Not sent: ${answer.error.message}.`, failed: true } });
         return false;
       }
-      setReportOf(
+      tell(
+        threadId,
         answer.result.turnId === undefined
           ? {
               scope: started,
@@ -413,7 +439,7 @@ export function useCoordinator(
       setThreadAttempt((n) => n + 1);
       return true;
     },
-    [bridge, refused, ticket, admits],
+    [bridge, refused, ticket, admits, tell],
   );
 
   /* Stop names the turn it was offered for: a turn that ended meanwhile, or another that started
@@ -429,7 +455,7 @@ export function useCoordinator(
       if (!admits(at)) return;
       const lost = !answer.ok && accessLost(answer.error);
       if (lost) refused(started, answer.error);
-      setReportOf({
+      tell(threadId, {
         scope: started,
         report: answer.ok
           ? {
@@ -441,7 +467,7 @@ export function useCoordinator(
       // Refused: nothing is read again on its account; a refusal is not a reason to re-admit.
       if (!lost) setThreadAttempt((n) => n + 1);
     });
-  }, [bridge, refused, ticket, admits]);
+  }, [bridge, refused, ticket, admits, tell]);
 
   /* A watch's cancel names the watch it was offered for, in the thread it was offered in: one that
      ended meanwhile is answered as it is (protocol 2.91's `coordinator.watches.cancel`). */
@@ -455,7 +481,7 @@ export function useCoordinator(
         if (!admits(at)) return;
         const lost = !answer.ok && accessLost(answer.error);
         if (lost) refused(started, answer.error);
-        setReportOf({
+        tell(threadId, {
           scope: started,
           report: answer.ok
             ? {
@@ -469,7 +495,36 @@ export function useCoordinator(
         if (!lost) setThreadAttempt((n) => n + 1);
       });
     },
-    [bridge, refused, ticket, admits],
+    [bridge, refused, ticket, admits, tell],
+  );
+
+  /* Ending a mandate names the mandate it was offered for, in the thread it was offered in: one that
+     stopped covering meanwhile is answered as it is (protocol 2.88's `coordinator.mandates.revoke`). */
+  const endMandate = useCallback(
+    (mandateId: string) => {
+      const threadId = selectedRef.current;
+      const started = current.current;
+      if (!bridge?.mandatesRevoke || threadId === undefined || started === undefined) return;
+      const at = ticket(started);
+      void bridge.mandatesRevoke({ threadId, mandateId }).then((answer) => {
+        if (!admits(at)) return;
+        const lost = !answer.ok && accessLost(answer.error);
+        if (lost) refused(started, answer.error);
+        tell(threadId, {
+          scope: started,
+          report: answer.ok
+            ? {
+                message: answer.result.revoked
+                  ? "Mandate ended. It approves nothing more; another mandate can still cover the same actions."
+                  : "That mandate had already ended; nothing changed.",
+                failed: false,
+              }
+            : { message: `Mandate not ended: ${answer.error.message}.`, failed: true },
+        });
+        if (!lost) setThreadAttempt((n) => n + 1);
+      });
+    },
+    [bridge, refused, ticket, admits, tell],
   );
 
   // What another daemon, grant or subscription read, or what was read before access went, is never
@@ -503,5 +558,6 @@ export function useCoordinator(
     send,
     cancel,
     cancelWatch,
+    endMandate,
   };
 }

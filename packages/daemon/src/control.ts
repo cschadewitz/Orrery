@@ -23,6 +23,8 @@
  * resolution of a promise.
  */
 import type {
+  AnswerGuard,
+  CancelGuard,
   LiveAnswerAuthority,
   ExecutionResumeAuthority,
   LiveControlRefused,
@@ -70,6 +72,7 @@ import {
 } from "@orrery/protocol";
 import { agentSessionsByStep, type ReadModel } from "./read-model.js";
 import { authForbidden } from "./auth/errors.js";
+import { ExecutionAuthorityNarrowed } from "./execution-runtime.js";
 
 export interface AnswerAndResumeOptions {
   actor?: MutationActor | undefined;
@@ -101,12 +104,33 @@ export interface AnswerAndResumeOptions {
   resumeWith?: ((runId: string) => Promise<RunState>) | undefined;
   /** Runs under the answer lease after durable acceptance, before any automatic resume. */
   afterAnswer?: ((request: HumanInputRequest, state: RunState) => Promise<void>) | undefined;
+  /** Checks under the answer lease before the answer is appended, and its correlation (#474). */
+  guard?: AnswerGuard | undefined;
+}
+
+/**
+ * The exact request an operator alias answers (`operator.answer`): a durable gate or a live
+ * turn's ask, by run, step and request. `guard` runs under the run's lease (#474).
+ */
+export interface OperatorDecisionTarget {
+  runId: string;
+  requestId: string;
+  stepRunId: string;
+  kind: "decision" | "live";
+  guard?: AnswerGuard | undefined;
 }
 
 export interface AnswerAndResumeResult {
   request: HumanInputRequest;
   /** The run once it stopped again. Absent when `resume` was false. */
   state?: RunState | undefined;
+}
+
+/** Continuing was refused over who may execute the run, or see it: never over the answer itself. */
+function refusedForAuthority(error: unknown): boolean {
+  const { code, details } = (error ?? {}) as { code?: unknown; details?: Record<string, unknown> };
+  if (code === "RUN_STATE") return details?.executionResumeRequired === true;
+  return code === "RUN_NOT_FOUND" || (typeof code === "string" && code.startsWith("AUTH_"));
 }
 
 /**
@@ -156,7 +180,7 @@ export async function answerAndResume(orc: Orchestrator, opts: AnswerAndResumeOp
   await refuseIfLeasedElsewhere(orc, runId);
 
   const request = await leased(runId, () =>
-    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor),
+    orc.answer(opts.requestId, opts.answer, runId, opts.note, opts.afterAnswer, opts.actor, opts.guard),
   );
   if (opts.resume === false) return { request };
   // `resume` walks up to the topmost parked ancestor and re-attaches on the way down, so a
@@ -306,7 +330,7 @@ export class ControlModel {
     params: InputsAnswerParams,
     actor?: MutationActor,
     authority?: LiveAnswerAuthority,
-    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" },
+    expected?: OperatorDecisionTarget,
   ): Promise<InputsAnswerResult> {
     const candidate = await findInput(this.orc, params.requestId, params.runId);
     if (
@@ -342,24 +366,31 @@ export class ControlModel {
       ...(params.runId ? { runId: params.runId } : {}),
       ...(params.note ? { note: params.note } : {}),
       resume: params.resume,
+      ...(expected?.guard ? { guard: expected.guard } : {}),
       resumeWith: async (runId) => {
         try {
           return this.orc.liveInput?.withResumeAuthority
             ? await this.orc.liveInput.withResumeAuthority(runId, undefined, () => this.orc.resume(runId))
             : await this.orc.resume(runId);
         } catch (error) {
-          if (isOrreryError(error, "RUN_STATE") && error.details?.executionResumeRequired)
-            throw new OrreryError(
-              "RUN_STATE",
-              "answer recorded; resume the run explicitly with current launch authority",
-              {
-                ...error.details,
-                runId,
-                requestId: params.requestId,
-                answerRecorded: true,
-              },
-            );
-          throw error;
+          if (!refusedForAuthority(error)) throw error;
+          // The answer is durable whatever refused the attachment, so the refusal always says so
+          // and is never the bare denial, which reads as a refused answer (#409). Only the run's
+          // own principal is told that its credential was narrowed rather than gone.
+          const narrowed = error instanceof ExecutionAuthorityNarrowed && error.concerns(actor?.principalId);
+          throw new OrreryError(
+            "RUN_STATE",
+            narrowed
+              ? "answer recorded; the credential running this run no longer has the grants it needs, so resume the run explicitly with one that does"
+              : "answer recorded; resume the run explicitly with current launch authority",
+            {
+              executionResumeRequired: true,
+              ...(narrowed ? { executionDenied: "AUTH_FORBIDDEN" } : {}),
+              runId,
+              requestId: params.requestId,
+              answerRecorded: true,
+            },
+          );
         }
       },
       ...(params.always
@@ -471,9 +502,9 @@ export class ControlModel {
    * holder's pid, rather than raising the engine's `RUN_LEASED` with a message a screen
    * cannot branch on.
    */
-  async cancelRun(params: RunsCancelParams, actor?: MutationActor): Promise<RunsCancelResult> {
+  async cancelRun(params: RunsCancelParams, actor?: MutationActor, guard?: CancelGuard): Promise<RunsCancelResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor));
+    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor, guard));
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
   }
 

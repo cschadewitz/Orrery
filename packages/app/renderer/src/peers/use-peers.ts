@@ -1,23 +1,36 @@
 /**
  * The Messages tab's data: `peers.participants.list` and `peers.messages.list` for a run, and
- * `peers.messages.get` for the one message open (#377, incubating flag `peer-collaboration`).
+ * `peers.messages.get` for the one message open (#377, experimental flag `peer-collaboration`).
  *
  * Neither list polls. Both follow `peers.changed`, which carries the scope's root run rather
  * than the run on screen, so a change anywhere wakes the read and the daemon decides what this
  * run's answer is. At most one read is in flight with one dirty bit for a burst, the pattern
  * `use-artifacts.ts` uses, and what is held stays on screen while a re-read of the same selection
- * is out. A new subscription generation (a reconnect) starts over and reads again, because a
- * change during the outage was never heard.
+ * is out. Every read that completes is shown before the next one starts, so a steady stream of
+ * changes never holds back an answer (or a "Show more"). A new subscription generation (a
+ * reconnect) starts over and reads again, because a change during the outage was never heard.
+ *
+ * A frame with `reason: "presence"` (2.166, #2254) says only presence may have changed: the
+ * participants re-read, the messages and the open message do not. Any other frame, or one from a
+ * daemon before 2.166, re-reads everything.
  */
 import { useEffect, useState } from "react";
-import type { PeerMessageSummaryView, PeerMessageView, PeerParticipantView, ProtocolError } from "@orrery/protocol";
+import type {
+  PeerMessageSummaryView,
+  PeerMessageView,
+  PeerParticipantView,
+  PeersChangedParams,
+  ProtocolError,
+} from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 
 /**
- * One page: enough for a run, and the daemon's own ceiling. The tab reads only this first page:
- * with more, it says so (`more`) but has no next-page control yet; `orrery peers messages
- * --cursor` reads the rest until cursor navigation lands here.
+ * One page: the daemon's own ceiling. The tab reads the first page, and one more each time the
+ * person asks for it (`pages`), following the daemon's cursor; every re-read reads them all again
+ * from the start. From 2.166 the cursor names the last message a page handed out, not a row count,
+ * so a message written between two pages neither repeats nor skips one; a message id the chain
+ * already holds is never shown twice, whatever the daemon.
  */
 export const PEER_MESSAGES_PAGE = 200;
 
@@ -32,8 +45,10 @@ export interface PeerParticipantsState {
 export interface PeerMessagesState {
   loading: boolean;
   messages: readonly PeerMessageSummaryView[];
-  /** There are more than one page holds. */
+  /** There are more than the pages read hold. */
   more: boolean;
+  /** How many pages `messages` was read from: fewer than asked for while the next one is read. */
+  pages: number;
   error?: ProtocolError;
 }
 
@@ -48,9 +63,16 @@ export function unanswered(cause: unknown): ProtocolError {
   };
 }
 
+/** Whether a `peers.changed` frame can change messages: not a presence-only one (2.166). */
+export function changesMessages(params: Pick<PeersChangedParams, "reason">): boolean {
+  return params.reason !== "presence";
+}
+
 /**
- * Read once, then again on every `peers.changed` and every reconnect. `read` answers with the
- * next state from the current one; a `key` of `undefined` reads nothing.
+ * Read once, then again on every `peers.changed` that `follows` (default: every one) and every
+ * reconnect. `read` answers with the next state from the current one; a `key` of `undefined`
+ * reads nothing. A read that completes is shown even when a change came in meanwhile, and the
+ * next read then starts: a burst of changes delays an answer by one read, never indefinitely.
  *
  * What is held is tagged with the identity it was read for (the key and the subscription
  * generation), and only a state with the current identity is returned: in the render that
@@ -63,6 +85,7 @@ function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
   initial: S,
   read: () => Promise<(current: S) => S>,
   refresh = 0,
+  follows: (params: PeersChangedParams) => boolean = () => true,
 ): S {
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
@@ -77,11 +100,9 @@ function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
     const settle = (next: (current: S) => S): void => {
       if (!live) return;
       reading = false;
-      if (dirty) {
-        run();
-        return;
-      }
+      // Shown first, then read again if a change came in: the answer is never thrown away.
       setHeld((prior) => ({ identity, value: next(prior?.identity === identity ? prior.value : initial) }));
+      if (dirty) run();
     };
     const run = (): void => {
       reading = true;
@@ -90,7 +111,8 @@ function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
         settle((current) => ({ ...current, loading: false, error: unanswered(cause) })),
       );
     };
-    const off = stream.on("peers.changed", () => {
+    const off = stream.on("peers.changed", (params) => {
+      if (!follows(params)) return;
       dirty = true;
       if (!reading) run();
     });
@@ -121,26 +143,50 @@ export function usePeerParticipants(runId: string | undefined, enabled: boolean)
   );
 }
 
-/** The run's messages in the daemon's order, one page, narrowed to one participant if given. */
+/**
+ * The run's messages in the daemon's order, narrowed to one participant if given: the first
+ * `pages` pages, read one after another along the daemon's cursor. Asking for more pages keeps
+ * what is held on screen until they are read.
+ */
 export function usePeerMessages(
   runId: string | undefined,
   participantId: string | undefined,
   enabled: boolean,
+  pages = 1,
 ): PeerMessagesState {
   return useFollowedRead<PeerMessagesState>(
     enabled && runId !== undefined ? `${runId}\u0000${participantId ?? ""}` : undefined,
-    { loading: true, messages: NO_MESSAGES, more: false },
+    { loading: true, messages: NO_MESSAGES, more: false, pages: 0 },
     async () => {
-      const answer = await window.orrery.peers!.messages({
-        runId: runId!,
-        ...(participantId === undefined ? {} : { participantId }),
-        limit: PEER_MESSAGES_PAGE,
-      });
-      return (current) =>
-        answer.ok
-          ? { loading: false, messages: answer.result.messages, more: answer.result.nextCursor !== undefined }
-          : { ...current, loading: false, error: answer.error };
+      const messages: PeerMessageSummaryView[] = [];
+      const held = new Set<string>();
+      let cursor: string | undefined;
+      let read = 0;
+      do {
+        const answer = await window.orrery.peers!.messages({
+          runId: runId!,
+          ...(participantId === undefined ? {} : { participantId }),
+          ...(cursor === undefined ? {} : { cursor }),
+          limit: PEER_MESSAGES_PAGE,
+        });
+        if (!answer.ok) {
+          const error = answer.error;
+          return (current) => ({ ...current, loading: false, error });
+        }
+        // One row per message across the chain: a daemon before 2.166 pages by row count, so a
+        // message written ahead of its cursor between two pages could come back on the next.
+        for (const message of answer.result.messages) {
+          if (held.has(message.messageId)) continue;
+          held.add(message.messageId);
+          messages.push(message);
+        }
+        cursor = answer.result.nextCursor;
+        read++;
+      } while (cursor !== undefined && read < pages);
+      return () => ({ loading: false, messages, more: cursor !== undefined, pages: read });
     },
+    pages,
+    changesMessages,
   );
 }
 
@@ -166,5 +212,6 @@ export function usePeerMessage(runId: string, messageId: string | undefined, ref
           : { ...current, loading: false, error: answer.error };
     },
     refresh,
+    changesMessages,
   );
 }

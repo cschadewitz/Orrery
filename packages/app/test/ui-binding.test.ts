@@ -16,6 +16,7 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  CoordinatorSendResult,
   UiDataQueryResult,
   UiFeedbackListResult,
   UiFeedbackResult,
@@ -33,6 +34,7 @@ const asOf = "2026-12-10T14:02:00.000Z";
 const A = { workspaceId: "ws-a", instanceId: "in-a" };
 const B = { workspaceId: "ws-b", instanceId: "in-b" };
 const VIEW = "view_01JF2Q8ZK4M7N9P3R5T7V9XVW1";
+const THREAD = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";
 
 const answer = (from: string): UiDataQueryResult => ({
   viewId: VIEW,
@@ -83,6 +85,9 @@ function fakeDaemon(name: string) {
     uiFeedbackResolve: vi.fn((): Promise<UiFeedbackResult> =>
       Promise.resolve({ feedback: { ...comment(name), resolvedAt: asOf }, view, asOf }),
     ),
+    coordinatorSend: vi.fn((): Promise<CoordinatorSendResult> =>
+      Promise.resolve({ threadId: THREAD, seq: name === "a" ? 1 : 2, asOf }),
+    ),
   };
 }
 
@@ -96,6 +101,7 @@ const WRITES = [
   "uiViewsDelete",
   "uiFeedbackAdd",
   "uiFeedbackResolve",
+  "coordinatorSend",
 ] as const;
 /** How many writes a fake daemon has taken, of any kind. */
 const written = (daemon: ReturnType<typeof fakeDaemon>): number =>
@@ -169,6 +175,24 @@ describe("ui.data.query bound to the connection it ran under", () => {
     release(answer("a"));
     await refusedAsStale(read);
     expect(b.uiDataQuery).not.toHaveBeenCalled();
+  });
+
+  it("withholds a refusal that comes back after a new grant, and passes it on when nothing moved", async () => {
+    const { a, now, handlers, view } = fixture();
+    const words = "the view belongs to another grant";
+    const refuse = () => {
+      let reject!: (reason: unknown) => void;
+      a.uiDataQuery.mockImplementationOnce(() => new Promise((_resolve, no) => (reject = no)));
+      const read = handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
+      return { read, reject: () => reject(new DaemonClientError({ code: "UI_VIEW_NOT_FOUND", message: words })) };
+    };
+    const same = refuse();
+    same.reject();
+    await expect(same.read).rejects.toMatchObject({ error: { message: words } });
+    const moved = refuse();
+    now.authority = 2;
+    moved.reject();
+    await refusedAsStale(moved.read);
   });
 
   it("reads nothing without a grant, and tells one grant's binding from the next", async () => {
@@ -440,6 +464,34 @@ describe("a comment and a resolve bound to the connection they were shown under"
   });
 });
 
+/** Ask the coordinator to revise (#1974): the person's message, bound to the view it names. */
+describe("the coordinator message a view asks for, bound to the view's connection", () => {
+  it("goes to the daemon in front without the binding, while the view's binding is current", async () => {
+    const { a, b, handlers, view } = fixture();
+    const sent = await handlers.coordinatorSend({ threadId: THREAD, text: "Revise it.", binding: view() });
+    expect(sent.seq).toBe(1);
+    expect(a.coordinatorSend).toHaveBeenCalledWith({ threadId: THREAD, text: "Revise it." });
+    expect(written(b)).toBe(0);
+  });
+
+  it("is refused before any client is read once the daemon or the grant moved, and reaches neither daemon", async () => {
+    const { a, b, now, handlers, selected, view } = fixture();
+    const binding = view();
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    await refusedAsStale(handlers.coordinatorSend({ threadId: THREAD, text: "Revise it.", binding }));
+    Object.assign(now, { epoch: 1, identity: A, authority: 2, client: a });
+    await refusedAsStale(handlers.coordinatorSend({ threadId: THREAD, text: "Revise it.", binding }));
+    expect(selected).not.toHaveBeenCalled();
+    expect(written(a)).toBe(0);
+    expect(written(b)).toBe(0);
+  });
+
+  it("is how the main process answers the channel: no call reaches the client around it", () => {
+    const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+    expect(main).toMatch(/handle\("orrery:ui\.coordinator\.send",[^;]*uiBound\.coordinatorSend\(params\)/);
+  });
+});
+
 /** The real preload, with synthetic IPC: the binding leaves the window with the choice it belongs to. */
 describe("the preload", () => {
   function preload() {
@@ -525,6 +577,9 @@ describe("the preload", () => {
       { viewId: VIEW, feedbackId: COMMENT, binding: "opaque" },
       7,
     ]);
+    expect(
+      await sent(() => bridge.ui!.coordinator!.send({ threadId: THREAD, text: "Revise it.", binding: "opaque" })),
+    ).toEqual(["orrery:ui.coordinator.send", { threadId: THREAD, text: "Revise it.", binding: "opaque" }, 7]);
     expect(await sent(() => bridge.ui!.data.query({ viewId: VIEW, revision: 2, expected: "opaque" }))).toEqual([
       "orrery:ui.data.query",
       { viewId: VIEW, revision: 2, expected: "opaque" },

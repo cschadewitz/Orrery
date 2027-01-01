@@ -1,5 +1,5 @@
 /**
- * Checkpoint delivery of peer messages (#376, ADR 0013 "Checkpoint delivery"; incubating flag
+ * Checkpoint delivery of peer messages (#376, ADR 0013 "Checkpoint delivery"; experimental flag
  * `peer-collaboration`): how a participant receives at prompt boundaries, on every route, and the
  * only way in `checkpoint` mode.
  *
@@ -40,6 +40,8 @@ export interface StepPeerDelivery {
   readonly service: PeerService;
   /** The participant's current generation; undefined once the step let go of it. Read at every claim. */
   readonly caller: () => PeerCaller | undefined;
+  /** The node may `receive`. False: nothing is ever claimed for it, so its prompts go as they are. Default true. */
+  readonly receives?: boolean;
   /** Extra inbox turns the node allows per attempt (`collaboration.inboxTurns`; 0 is off). */
   readonly inboxTurns: number;
   readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
@@ -132,15 +134,47 @@ export function peerCheckpointBlock(messages: readonly PeerHandedMessage[], now:
   return lines.join("\n");
 }
 
-/** Claims the participant's waiting messages for a prompt; undefined when nothing waits or it has none. */
+/**
+ * Whether `caller`'s participant was closed because its owner lost `peers.use` (#1856). A refused
+ * operation closes the participant as `revoked` before it is refused, so a claim that failed
+ * because of revocation finds it so.
+ */
+async function revokedMidStep(service: PeerService, caller: PeerCaller): Promise<boolean> {
+  const snapshots = await service.participants(caller.scopeId).catch(() => []);
+  const participant = snapshots.find((s) => s.participant.participantId === caller.participantId)?.participant;
+  return participant?.state === "closed" && participant.closeReason === "revoked";
+}
+
+/**
+ * Claims the participant's waiting messages for a prompt; undefined when nothing waits, it has none,
+ * or its node may not `receive` (the service would refuse the claim, and fail the step with it).
+ *
+ * A participant revoked while its step runs (its owner lost `peers.use`; #1856) has nothing more to
+ * be delivered: the claim is refused (`PEER_CLOSED`, or `PEER_FORBIDDEN` for the call that found
+ * the grant gone), nothing is handed over, and this answers undefined, so the step goes on without
+ * peer messages as its agent's own peer tool calls already do. Any other refusal still fails the
+ * step.
+ */
 export async function claimCheckpoint(delivery: StepPeerDelivery): Promise<CheckpointClaim | undefined> {
+  if (delivery.receives === false) return undefined;
   const caller = delivery.caller();
   if (!caller) return undefined;
-  const batch = await delivery.service.claim(caller, {
-    via: "checkpoint",
-    maxMessages: delivery.limits.maxBatchMessages,
-    maxBytes: delivery.limits.maxBatchBytes,
-  });
+  let batch: Awaited<ReturnType<PeerService["claim"]>>;
+  try {
+    batch = await delivery.service.claim(caller, {
+      via: "checkpoint",
+      maxMessages: delivery.limits.maxBatchMessages,
+      maxBytes: delivery.limits.maxBatchBytes,
+    });
+  } catch (error) {
+    if (
+      error instanceof OrreryError &&
+      (error.code === "PEER_CLOSED" || error.code === "PEER_FORBIDDEN") &&
+      (await revokedMidStep(delivery.service, caller))
+    )
+      return undefined;
+    throw error;
+  }
   if (!batch.claimId) return undefined;
   const claimId = batch.claimId;
   if (batch.messages.length === 0) {

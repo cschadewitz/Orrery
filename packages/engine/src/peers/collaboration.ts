@@ -11,6 +11,7 @@
  */
 import {
   featureEnabled,
+  featureTurnOn,
   OrreryError,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -118,9 +119,13 @@ export function workflowCollaboration(
   const selections = collaborationSelections(definition);
   if (selections.length === 0) return undefined;
   if (!featureEnabled(PEER_COLLABORATION_FLAG))
-    throw new OrreryError("PEER_UNAVAILABLE", "peer collaboration is incubating and off in this build", {
-      nodeIds: selections.map((s) => s.qualifiedId),
-    });
+    throw new OrreryError(
+      "PEER_UNAVAILABLE",
+      `peer collaboration is off here: it needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
+      {
+        nodeIds: selections.map((s) => s.qualifiedId),
+      },
+    );
   const errors: ValidationIssue[] = [];
   const nodes: WorkflowCollaboration["nodes"][number][] = [];
   for (const selection of selections) {

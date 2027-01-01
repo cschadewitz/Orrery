@@ -4,14 +4,46 @@ Orrery runs [GitHub Copilot CLI](https://docs.github.com/en/copilot/reference/co
 through its own ACP server, `copilot --acp`, like any other ACP agent (#709). This page is how
 to set it up. What is and is not covered is in the [support matrix](../agent-support.md#github-copilot-cli).
 
-**Supported:** Copilot CLI **1.0.114** as npm installs it for **Linux x64** or **macOS arm64**,
+**Supported:** Copilot CLI **1.0.114** as npm installs it for **Linux x64**, **macOS arm64** or **Windows x64**,
 started by Orrery on the same computer as the Orrery daemon, from a Copilot profile Orrery has
 inspected. `copilot-cli-acceptance.yml` runs exactly those builds. Orrery checks the SHA-256 of the
-executable before every session and refuses any other build, version or platform, Windows
-included for now. Copilot's ACP server is a public preview, so its behaviour can change between
-versions.
+executable before every session and refuses any other build, version or platform. Copilot's ACP server
+is a public preview, so its behaviour can change between versions.
 
 ## 1. Install the pinned version
+
+### Windows x64
+
+Use PowerShell and npm. Install the Windows package in a versioned folder and check the
+executable before signing in. Run this in a fresh PowerShell window as the Windows account
+that runs the local daemon.
+
+```powershell
+$base = Join-Path $env:LOCALAPPDATA 'orrery-agents\copilot-cli'
+$prefix = Join-Path $base '1.0.114'
+New-Item -ItemType Directory -Force -Path $prefix | Out-Null
+npm.cmd install --prefix $prefix --ignore-scripts @github/copilot-win32-x64@1.0.114
+if ($LASTEXITCODE) { throw 'Copilot installation failed' }
+$cli = Join-Path $prefix 'node_modules\@github\copilot-win32-x64\copilot.exe'
+if ((Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash -ne '3a6bd0d2ec3db07d36009f732aa21afdfa0437003c59484198a794ea5a1a061d') {
+    throw 'Unexpected Copilot build'
+}
+$env:COPILOT_HOME = Join-Path $base 'profile'
+New-Item -ItemType Directory -Force -Path $env:COPILOT_HOME | Out-Null
+$cli
+$env:COPILOT_HOME
+& $cli --no-auto-update login
+```
+
+Use the two paths printed above for the command and Copilot profile in **Connect an agent**
+or in step 3 below. Use single quotes around Windows paths in YAML. Close this PowerShell
+window when done. Windows sign-in runs in the terminal.
+
+Choose a dedicated profile on local NTFS. Orrery uses Windows PowerShell to check the owner,
+access rules and reparse points before launch. If a folder is shared or linked, choose a
+private location under your account and sign in there.
+
+### Linux x64 and macOS arm64
 
 Install only the executable for your platform, into a directory named after the version, so a
 later global install or update cannot replace it:
@@ -24,13 +56,14 @@ npm install --ignore-scripts @github/copilot-linux-x64@1.0.114      # macOS: @gi
 ```
 
 Install it this way, from npm: Homebrew, WinGet and the install script ship other files, which
-Orrery refuses. Windows is refused until it has been through the acceptance run.
+Orrery refuses.
 
 ## 2. Give it its own Copilot profile and sign in yourself
 
 Copilot keeps saved approvals ("don't ask again in this repo"), hooks, MCP servers and settings in
 its home directory. Orrery needs one that only Orrery's Copilot uses, so nothing saved for your
-everyday use answers Orrery's tool calls:
+everyday use answers Orrery's tool calls. Windows users already did this in step 1.
+On Linux or macOS, run the following commands.
 
 ```sh
 mkdir -m 700 -p "$HOME/.local/share/orrery-agents/copilot-cli/profile"
@@ -70,7 +103,7 @@ Orrery checks the agent before starting it. A refusal names every problem at onc
 
 | Refused | Why |
 | --- | --- |
-| An executable that is not the pinned 1.0.114 build for this platform (by SHA-256), or a platform other than Linux x64 and macOS arm64 | Orrery's guarantees are what was observed on that build |
+| An executable that is not the pinned 1.0.114 build for this platform (by SHA-256), or a platform other than Linux x64, macOS arm64 and Windows x64 | Orrery's guarantees are what was observed on that build |
 | A `COPILOT_HOME` not written canonically (with `.`, `..`, `//` or a trailing `/`), with a link anywhere on its path (on macOS, write `/private/var/...` rather than `/var/...`), a directory on its path that someone other than you or root can change, or a `COPILOT_HOME` that belongs to someone else or can be written by others, or holds anything Orrery does not recognise: saved approvals, `trustedFolders`, `allowedUrls` or any non-cosmetic setting, hooks, MCP, LSP or provider files, agents, skills, plugins | Saved and trusted state would answer tool calls before Orrery is asked. Use a directory only Orrery's Copilot uses; the error names each entry |
 | A relative `command`, or `npx @github/copilot` | PATH order or a launch-time download could swap the version |
 | `--allow-all`, `--allow-all-tools`, `--allow-all-paths`, `--allow-all-urls`, `--yolo`, `--allow-tool`, `--allow-url`, `--autopilot`, `--assisted-approval`, `--add-dir`, `--trust-folder`, `--no-sandbox`, `--mode` other than `interactive` | They approve tools before Orrery is asked |

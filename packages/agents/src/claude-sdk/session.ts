@@ -5,12 +5,12 @@
  * person's own `claude` (already resolved and checked by `claudeSdkPreflight`, #1118) with
  * `--input-format stream-json`. Orrery owns that process: it is spawned here, in its own process
  * group. Closing the session ends Claude Code itself and leaves what it started (#1951); a stuck
- * or failed session, or a revoked host grant, ends the whole group.
+ * or failed session, or a revoked host grant, ends what Claude Code started too (`process.ts` says what that reaches).
  *
  * - **Turns.** `prompt` sends one user message and settles on the turn's `result` message.
  *   `cancel` (or the prompt's signal or timeout) asks the SDK to `interrupt()`; a turn that
- *   still has not ended `cancelGraceMs` later is failed and Claude Code's whole process group
- *   stopped.
+ *   still has not ended `cancelGraceMs` later is failed, and Claude Code stopped with
+ *   what it started.
  * - **Updates.** Assistant text and thinking blocks, tool uses, tool results and `TodoWrite`
  *   plans are mapped to the ACP session updates every other Orrery session reports.
  * - **Model and effort.** The models Claude Code lists at `initialize` become a `model` option
@@ -111,7 +111,7 @@ import type { FsAuthorizationRecord, FsOutcomeRecorder } from "../acp-session.js
 import type { PermissionRuleRecord, ProtectedPaths } from "../permissions.js";
 import {
   startupTermination,
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
@@ -190,7 +190,7 @@ import {
 
 export interface ClaudeSdkSessionOptions {
   /**
-   * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
+   * In-turn steering (#1854; experimental `peer-collaboration`): `steer` hands text to the running
    * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
    * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
    * takes none of it. Claude Code does not say whether a hook's added context reached the model,
@@ -199,13 +199,24 @@ export interface ClaudeSdkSessionOptions {
    */
   liveSteer?: boolean | undefined;
   /**
-   * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
+   * Orrery's peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
    * host too. A session with them never takes a prewarmed spare. Not beside role subagents, whose
    * calls Orrery cannot yet hold to their role's rules: `servedLocalMcpServers` then says it got
    * none. Each call is decided by Orrery's policy as on the ACP relay (`authorizePeerTool`).
    */
   peerTools?: LocalMcpServer | undefined;
+  /**
+   * Orrery's project memory tools (#1815), those the owner opted in to (`inProcessMemoryServer`), served
+   * on the in-process `orrery` server like the peer tools and under the same limits: such a session never
+   * takes a prewarmed spare, and one with role subagents, or a tool-only one, goes without them.
+   */
+  memoryTools?: LocalMcpServer | undefined;
+  /**
+   * Where this machine's running Claude Codes are recorded, spares included, so that a daemon starting
+   * after a crash can stop the ones left (#1953, `stopLeftClaudeCode`). Absent: none is recorded.
+   */
+  launchesDir?: string | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
   hostId: string;
   cwd: string;
@@ -331,6 +342,11 @@ export interface ClaudeSdkSessionOptions {
    */
   toolOnly?: ClaudeSdkToolOnly | undefined;
   /**
+   * A tool-only session opened to answer one question (`ask-agent/`): Claude Code runs with this
+   * system prompt in place of its own and keeps no transcript. Refused without `toolOnly`.
+   */
+  oneQuestion?: ClaudeSdkOneQuestion | undefined;
+  /**
    * Orrery reads Claude's files itself (#1142, the agent's `claudeCode.read: orrery`): Claude Code's
    * `Read` is taken away and its name points at Orrery's `read_file` (`orrery-tools.ts`), which
    * `host` performs bound to the file it decided. Refused for a session on another machine.
@@ -364,9 +380,18 @@ export interface ClaudeSdkSessionOptions {
   cancelGraceMs?: number | undefined;
   /**
    * How long `claude` has to exit after its input ends before it is stopped: SIGTERM, then
-   * SIGKILL, or its whole process group SIGKILLed when the stop takes the group.
+   * SIGKILL, or it and what it started SIGKILLed when the stop takes everything.
    */
   exitGraceMs?: number | undefined;
+}
+
+const ONE_QUESTION_TITLE = "Orrery question";
+
+/** How a session that answers one question starts (`ClaudeSdkSessionOptions.oneQuestion`). */
+export interface ClaudeSdkOneQuestion {
+  systemPrompt: string;
+  /** Told the model behind each main-loop answer, as Claude Code names it (never an alias). */
+  onModel?: ((model: string) => void) | undefined;
 }
 
 /** What a fork branches (#1140): an earlier session, at a point of its history. */
@@ -455,6 +480,8 @@ interface ActiveTurn {
   resolve: (r: TurnResult) => void;
   reject: (e: Error) => void;
   cancelReason?: string;
+  /** The cancel was for the turn's own time limit. */
+  timedOut?: true;
   grace?: ReturnType<typeof setTimeout>;
   /** A main-loop call in this turn failed on a rate limit (#1127). */
   rateLimitedCall?: boolean;
@@ -469,16 +496,16 @@ interface ActiveTurn {
 }
 
 /**
- * The refusal on Windows. A session reaches everything Claude starts, when a stop needs that,
- * through a POSIX process group; Windows has no tested equivalent yet (a job object), so nothing
- * is launched there.
+ * The refusal of an SSH host when Orrery itself runs on Windows: Claude on this computer runs there
+ * (#1803), but driving one on another machine over Windows' own ssh is not tested, so nothing is
+ * launched.
  */
-export function claudeSdkPlatformUnsupported(agentId: string): OrreryError {
+export function claudeSdkSshFromWindowsUnsupported(agentId: string, hostId: string): OrreryError {
   return new OrreryError(
     "NOT_SUPPORTED",
-    `agent ${agentId} has driver: claude-agent-sdk, which runs only on Linux and macOS for now: ` +
-      `on Windows Orrery cannot yet stop everything Claude starts. Leave driver out to run Claude over ACP.`,
-    { agentId, platform: process.platform },
+    `agent ${agentId} has driver: claude-agent-sdk and runs on ssh host ${hostId}, which Orrery does not support yet from a Windows computer. ` +
+      `Run the agent on this computer, or leave driver out to run Claude over ACP.`,
+    { agentId, host: hostId, platform: process.platform },
   );
 }
 
@@ -717,8 +744,8 @@ async function openClaudeSdkProcess(
   const cancelGraceMs = options.cancelGraceMs ?? options.agent.cancelGraceMs;
   const exitGraceMs = options.exitGraceMs ?? CLAUDE_SDK_EXIT_GRACE_MS;
 
-  if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
   const remote = options.remote;
+  if (remote && process.platform === "win32") throw claudeSdkSshFromWindowsUnsupported(options.agent.id, remote.hostId);
   if (remote && options.runtimeAttestation?.required === true)
     throw new OrreryError(
       "NOT_SUPPORTED",
@@ -748,6 +775,12 @@ async function openClaudeSdkProcess(
     });
     if (problem) throw problem;
   }
+  if (options.oneQuestion && (!toolOnly || resume !== undefined))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id}: a session for one question starts fresh and with no tools of its own`,
+      { agentId: options.agent.id },
+    );
   // Orrery's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
   // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
   if (orreryRead && (options.subagents?.length ?? 0) > 0)
@@ -821,8 +854,9 @@ async function openClaudeSdkProcess(
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
-        // The peer tools (#376) are registered at start too: a collaborating session starts cold.
-        orreryTools: orreryRead || options.peerTools !== undefined,
+        // The peer tools (#376) and the memory tools (#1815) are registered at start too: such a
+        // session starts cold.
+        orreryTools: orreryRead || options.peerTools !== undefined || options.memoryTools !== undefined,
         subagents: subagents.length > 0,
         liveSteer: options.liveSteer === true,
         mcpServers: options.mcpServers?.length ?? 0,
@@ -844,15 +878,18 @@ async function openClaudeSdkProcess(
       executable,
       cwd,
       remote,
+      launchesDir: options.launchesDir,
+      logger,
       onSdkAbort: () => void stopRemote(),
     });
   const exited = proc.exited;
-  const killGroup = (signal: NodeJS.Signals) => proc.killGroup(signal);
+  const killTree = () => proc.killTree();
   /**
-   * Whether stopping this session stops Claude Code's whole process group, not only Claude Code
-   * (#1951). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
+   * Whether stopping this session stops everything Claude Code started, not only Claude Code
+   * (#1951, `killTree`). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
    * A stuck or failed session and a revoked host grant do (`terminate({ tree: true })`). On
-   * another machine the local process is ssh, whose group always goes, as before (#1952).
+   * another machine the local process is ssh, whose group always goes, as before (#1952). On
+   * Windows every stop ends Claude Code's own process only (`process.ts`).
    */
   let stopTree = remote !== undefined;
   /**
@@ -876,10 +913,10 @@ async function openClaudeSdkProcess(
           (e: unknown) => claudeSdkRemoteCleanupUnconfirmed(options.agent.id, remote.hostId, errorName(e)),
         )
       : Promise.resolve(undefined));
-  // Once the process is gone, so is what this launch started on another machine, and its group
-  // when this stop is one that takes the group.
+  // Once the process is gone, so is what this launch started on another machine, and what it started
+  // here when this stop is one that takes everything.
   const terminated: Promise<void> = exited.then(async () => {
-    if (stopTree) killGroup("SIGKILL");
+    if (stopTree) killTree();
     const unconfirmed = proc.spawned ? await stopRemote() : undefined;
     if (unconfirmed) throw unconfirmed;
   });
@@ -1005,6 +1042,13 @@ async function openClaudeSdkProcess(
           ? "it took a prewarmed spare"
           : "it defines roles as subagents",
     });
+  // The memory tools (#1815) under the same limits: a role's own rule about one could not be held to.
+  const memoryToolsOffered = toolOnly || spare || subagents.length > 0 ? undefined : options.memoryTools;
+  if (options.memoryTools && !memoryToolsOffered)
+    logger.info("this Claude Code session is not given the project memory tools", {
+      agentId: options.agent.id,
+      why: toolOnly ? "it is a tool-only session" : "it defines roles as subagents",
+    });
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -1078,7 +1122,7 @@ async function openClaudeSdkProcess(
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
     // Orrery's own tools (#1142) decide what they do when they run.
-    ...(stepHost || orreryRead || peerToolsOffered
+    ...(stepHost || orreryRead || peerToolsOffered || memoryToolsOffered
       ? {
           orreryTools: new Set([
             ...(stepHost ? [CLAUDE_ORRERY_DELIVERABLE, CLAUDE_ORRERY_PLAN] : []),
@@ -1089,6 +1133,8 @@ async function openClaudeSdkProcess(
                   isPeerToolName(tool.name) ? [claudeSdkPeerToolName(tool.name)] : [],
                 )
               : []),
+            // The memory tools (#1815): the owner's opt-in offered them; each call is decided when it runs.
+            ...(memoryToolsOffered?.tools ?? []).map((tool) => `mcp__${ORRERY_SDK_SERVER}__${tool.name}`),
           ]),
         }
       : {}),
@@ -1142,8 +1188,21 @@ async function openClaudeSdkProcess(
     activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
   const peerTools = peerToolsOffered;
   const orreryServer =
-    stepHost || orreryRead || peerTools
+    stepHost || orreryRead || peerTools || memoryToolsOffered
       ? claudeSdkOrreryServer({
+          ...(memoryToolsOffered
+            ? {
+                memory: {
+                  server: memoryToolsOffered,
+                  liveTurn: () =>
+                    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
+                      ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+                      : undefined,
+                  authorize: bridge.authorizeMemoryTool,
+                  logger,
+                },
+              }
+            : {}),
           ...(peerTools
             ? {
                 peers: {
@@ -1284,11 +1343,20 @@ async function openClaudeSdkProcess(
           // A tool-only session (#1904): no built-in tool, settings file, plugin or other server.
           // Last, so nothing set above can add a tool back.
           ...(toolOnlyServers ? claudeSdkToolOnlyOptions(toolOnlyServers) : {}),
+          // One question (`ask-agent/`): the caller's instructions only, and no transcript on disk.
+          // The title keeps Claude Code from asking a model for one, a second call with the same text.
+          ...(options.oneQuestion
+            ? {
+                systemPrompt: options.oneQuestion.systemPrompt,
+                persistSession: false,
+                title: ONE_QUESTION_TITLE,
+              }
+            : {}),
         },
       });
 
   let terminating: Promise<void> | undefined;
-  /** Set once teardown is past its kills: a later ask for the group kills it there and then. */
+  /** Set once teardown is past its kills: a later ask for everything kills it there and then. */
   let killsDone = false;
   /** While a judged host grant exists (#1150), checked again on a timer too: a command may use it between calls. */
   let hostGrantCheck: ReturnType<typeof setInterval> | undefined;
@@ -1297,13 +1365,13 @@ async function openClaudeSdkProcess(
   /**
    * End the input and give claude `exitGraceMs` to exit; then SIGTERM it, and SIGKILL it after
    * `TERM_SETTLE_MS` more. Settles either way. With `tree` (a stuck or failed session, a revoked
-   * host grant) its whole process group is SIGKILLed instead of SIGTERM, and again once it has
+   * host grant) it and what it started are SIGKILLed instead of SIGTERM, and again once it has
    * exited; a `tree` ask that comes while a normal close runs turns it into one.
    */
   const terminate = (o: { tree?: boolean } = {}): Promise<void> => {
     if (o.tree && !stopTree) {
       stopTree = true;
-      if (killsDone && proc.spawned) killGroup("SIGKILL");
+      if (killsDone && proc.spawned) killTree();
     }
     return (terminating ??= (async () => {
       // Retired first: nothing new is admitted or started once teardown begins.
@@ -1320,15 +1388,15 @@ async function openClaudeSdkProcess(
           await within(exited, TERM_SETTLE_MS);
         }
         if (!proc.exitObserved) {
-          logger.warn("claude did not exit; killing it", { agentId: options.agent.id, group: stopTree });
-          if (stopTree) killGroup("SIGKILL");
+          logger.warn("claude did not exit; killing it", { agentId: options.agent.id, everything: stopTree });
+          if (stopTree) killTree();
           else proc.kill("SIGKILL");
           abort.abort();
           await within(exited, KILL_SETTLE_MS);
         }
       }
-      // What Claude started in its group goes too only when this stop takes the group.
-      if (proc.spawned && stopTree) killGroup("SIGKILL");
+      // What Claude started goes too only when this stop takes everything.
+      if (proc.spawned && stopTree) killTree();
       killsDone = true;
       abort.abort();
       try {
@@ -1471,7 +1539,7 @@ async function openClaudeSdkProcess(
     else {
       const error =
         e instanceof OrreryError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
-      // The child, its group and the relay (nothing admitted, nothing queued served) go first.
+      // The child, what it started and the relay (nothing admitted, nothing queued served) go first.
       await terminate({ tree: true });
       throw withStartupTermination(error, proc.spawned && !proc.exitObserved ? terminated : Promise.resolve());
     }
@@ -1633,7 +1701,7 @@ async function openClaudeSdkProcess(
   let ended: Error | undefined;
 
   const emit = (raw: acp.SessionUpdate) => {
-    const event: SessionUpdateEvent = { sessionId: id, raw, summary: summarizeUpdate(raw), at: clock.now() };
+    const event = sessionUpdateEvent(id, raw, clock.now());
     for (const l of listeners) {
       try {
         l(event);
@@ -1691,7 +1759,7 @@ async function openClaudeSdkProcess(
     });
     ended ??= error;
     if (activeTurn) settle(activeTurn, error);
-    // A breach is a failed session (#1951): its whole process group goes, as for any other.
+    // A breach is a failed session (#1951): what it started goes too, as for any other.
     void terminate({ tree: true });
   };
 
@@ -1764,6 +1832,7 @@ async function openClaudeSdkProcess(
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
+      if (activeTurn && typeof m.message.model === "string") options.oneQuestion?.onModel?.(m.message.model);
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
     }
     // A turn retried on the fallback model (#1135). Only the retry a person picked in this turn,
@@ -1844,10 +1913,11 @@ async function openClaudeSdkProcess(
     await terminate({ tree: failed });
   })();
 
-  const requestCancel = (reason: string) => {
+  const requestCancel = (reason: string, timedOut = false) => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("interrupting claude turn", { reason, graceMs: cancelGraceMs });
     void sdk.interrupt().catch(() => undefined /* the process may already be gone */);
@@ -2191,13 +2261,13 @@ async function openClaudeSdkProcess(
       { agentId: options.agent.id, hostGrantRevoked: true },
     );
     ended ??= error;
-    if (proc.spawned && !remote) killGroup("SIGKILL");
+    if (proc.spawned && !remote) killTree();
     if (activeTurn) settle(activeTurn, error);
     void terminate({ tree: true });
     // Host grants are only ever on for a local Claude Code; a remote one is never confirmed.
     const stopped =
       proc.spawned && !remote
-        ? confirmClaudeSdkStopped({ pid: proc.pid, exited, kill: () => killGroup("SIGKILL") })
+        ? confirmClaudeSdkStopped({ pid: proc.pid, exited, kill: killTree, probe: () => proc.probeTree() })
         : Promise.resolve(false);
     try {
       hooks.onHostGrantRevoked?.(stopped);
@@ -2261,7 +2331,7 @@ async function openClaudeSdkProcess(
     hostId: options.hostId,
     cwd,
     acpSessionId,
-    servedLocalMcpServers: peerTools ? [peerTools.name] : [],
+    servedLocalMcpServers: [peerTools, memoryToolsOffered].flatMap((server) => (server ? [server.name] : [])),
     ...(fork ? { forkedFrom: { sessionId: fork.sessionId, ...(fork.at !== undefined ? { at: fork.at } : {}) } } : {}),
     get forkPoint() {
       return forkPoint;
@@ -2380,7 +2450,10 @@ async function openClaudeSdkProcess(
       const onAbort = () => requestCancel(`aborted: ${String(promptOptions.signal?.reason ?? "cancelled")}`);
       promptOptions.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = promptOptions.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`), promptOptions.timeoutMs)
+        ? setTimeout(
+            () => requestCancel(`turn timed out after ${promptOptions.timeoutMs}ms`, true),
+            promptOptions.timeoutMs,
+          )
         : undefined;
       // The caller's id for this message, which Claude Code keeps its file checkpoint by (#1139).
       const checkpoint =
@@ -2630,25 +2703,42 @@ export function sessionUpdates(m: SDKMessage, tools: Map<string, string>): acp.S
     for (const block of m.message.content as unknown as Array<Record<string, unknown>>) {
       if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
       if (!tools.has(block.tool_use_id)) continue;
-      const text = toolResultText(block.content);
+      const content = toolResultContent(block.content);
       updates.push({
         sessionUpdate: "tool_call_update",
         toolCallId: block.tool_use_id,
         status: block.is_error === true ? "failed" : "completed",
-        ...(text ? { content: [{ type: "content", content: { type: "text", text } }] } : {}),
+        ...(content.length ? { content } : {}),
       });
     }
   }
   return updates;
 }
 
-function toolResultText(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return undefined;
-  const parts = content
-    .filter((c): c is { type: "text"; text: string } => c?.type === "text" && typeof c.text === "string")
-    .map((c) => c.text);
-  return parts.length ? parts.join("\n") : undefined;
+/**
+ * A tool result as ACP content: its text, joined where it is consecutive, and its pictures between
+ * (#2536). A picture given by address or file id is only a note: nothing is fetched.
+ */
+function toolResultContent(result: unknown): acp.ToolCallContent[] {
+  if (typeof result === "string") return result ? [{ type: "content", content: { type: "text", text: result } }] : [];
+  if (!Array.isArray(result)) return [];
+  const blocks: ((acp.TextContent & { type: "text" }) | (acp.ImageContent & { type: "image" }))[] = [];
+  const say = (text: string) => {
+    const last = blocks.at(-1);
+    if (last?.type === "text") last.text += `\n${text}`;
+    else blocks.push({ type: "text", text });
+  };
+  for (const part of result as ({ type?: unknown; text?: unknown; source?: Record<string, unknown> } | null)[]) {
+    if (part?.type === "text" && typeof part.text === "string") say(part.text);
+    else if (part?.type === "image") {
+      const { data, media_type: mimeType } = part.source ?? {};
+      if (typeof data === "string" && typeof mimeType === "string") blocks.push({ type: "image", data, mimeType });
+      else say("[image]");
+    }
+  }
+  return blocks
+    .filter((block) => block.type !== "text" || block.text !== "")
+    .map((content) => ({ type: "content", content }));
 }
 
 const PLAN_STATUS = new Set(["pending", "in_progress", "completed"]);
@@ -2696,7 +2786,7 @@ function turnOutcome(
   typed: boolean,
 ): TurnResult | Error {
   const durationMs = now - turn.started;
-  if (turn.cancelReason) return { stopReason: "cancelled", durationMs };
+  if (turn.cancelReason) return { stopReason: "cancelled", durationMs, ...(turn.timedOut ? { timedOut: true } : {}) };
   if (m.subtype === "success" && !m.is_error) {
     const stopReason: acp.StopReason =
       m.stop_reason === "max_tokens" ? "max_tokens" : m.stop_reason === "refusal" ? "refusal" : "end_turn";

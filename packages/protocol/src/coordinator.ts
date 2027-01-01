@@ -100,6 +100,7 @@ import {
   CoordinatorWatchConditionSchema,
   CoordinatorWatchEndReasonSchema,
 } from "@orrery/core/schemas";
+import { AUTH_ERROR_CODES } from "./errors.js";
 
 /**
  * A mandate request's schema and limits (2.88, #1894), re-exported so a renderer's mandate card
@@ -160,6 +161,36 @@ export const COORDINATOR_UPDATE = "coordinator.update";
 
 /** `details.reason` of the refusal for a thread the caller cannot see, or that does not exist. */
 export const COORDINATOR_THREAD_NOT_FOUND = "not-found";
+
+/**
+ * `details.reason` of a decision `coordinator.actions.decide` refused before recording anything, and
+ * `binding-changed`, the app's own refusal before it asks a daemon.
+ */
+const DECISION_REFUSED_REASONS: readonly unknown[] = [
+  COORDINATOR_THREAD_NOT_FOUND,
+  "not-pending",
+  "expired",
+  "args-changed",
+  "not-executable",
+  "not-narrower",
+  "binding-changed",
+];
+
+/**
+ * Whether a failed `coordinator.actions.decide` certainly recorded nothing. False for every other
+ * failure (a lost or unreadable answer, an error after the decision was journaled): the decision may
+ * stand and its call may have started, so a client never calls that one "not decided" (#2445).
+ */
+export function coordinatorDecisionRefused(error: {
+  code: string;
+  details?: Readonly<Record<string, unknown>> | undefined;
+}): boolean {
+  return (
+    (AUTH_ERROR_CODES as readonly string[]).includes(error.code) ||
+    error.code === "PROTOCOL_METHOD" ||
+    (error.code === "COORDINATOR_INVALID" && DECISION_REFUSED_REASONS.includes(error.details?.["reason"]))
+  );
+}
 
 const ThreadId = CoordinatorThreadIdSchema;
 const Title = z.string().trim().min(1).max(200);
@@ -252,6 +283,21 @@ export const CoordinatorThreadSummaryViewSchema = z.object({
   lastSeq: z.number().int().nonnegative(),
 });
 export type CoordinatorThreadSummaryView = z.infer<typeof CoordinatorThreadSummaryViewSchema>;
+
+/** The longest agent id or model name a daemon reports in a `CoordinatorHostView`. */
+export const COORDINATOR_HOST_NAME_MAX = 200;
+
+/**
+ * The agent that answers in a thread, and its model (2.189, #2255). No `agentId`: the daemon has no
+ * `coordinator.agent`, so nothing answers. No `model`: no session of the thread has reported one
+ * since the daemon started. The agent is the one the configuration names now; the model is what the
+ * thread's session last reported, never the configured one repeated.
+ */
+export const CoordinatorHostViewSchema = z.object({
+  agentId: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+  model: z.string().min(1).max(COORDINATOR_HOST_NAME_MAX).optional(),
+});
+export type CoordinatorHostView = z.infer<typeof CoordinatorHostViewSchema>;
 
 export const CoordinatorMessageViewSchema = z.object({
   seq: z.number().int().nonnegative(),
@@ -457,6 +503,11 @@ export const CoordinatorThreadViewSchema = CoordinatorThreadSummaryViewSchema.ex
    * daemon before 2.91.
    */
   notifications: z.array(CoordinatorNotificationViewSchema).optional(),
+  /**
+   * What answers in this thread now (2.189, #2255), whole on every page. Absent on a closed thread,
+   * and from a daemon before 2.189, which says nothing about it.
+   */
+  host: CoordinatorHostViewSchema.optional(),
 });
 export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 
@@ -492,6 +543,8 @@ export const CoordinatorThreadsListResultSchema = z.object({
   total: z.number().int().nonnegative(),
   /** Present when more matched after this page: pass it back as `cursor`. */
   nextCursor: CoordinatorThreadsListCursorSchema.optional(),
+  /** The agent a new thread here would have (2.189, #2255), without a model. Absent before 2.189. */
+  host: CoordinatorHostViewSchema.optional(),
   asOf: z.string(),
 });
 export type CoordinatorThreadsListResult = z.infer<typeof CoordinatorThreadsListResultSchema>;
@@ -720,6 +773,47 @@ export const CoordinatorReviewedPublishSchema = z.strictObject({
   }),
 });
 export type CoordinatorReviewedPublish = z.infer<typeof CoordinatorReviewedPublishSchema>;
+
+/** The key of a `propose_ui_view` action's arguments that holds the daemon's reading of the proposal (#1974, 2.164). */
+export const COORDINATOR_PROPOSED_VIEW_KEY = "proposed";
+
+/**
+ * What a `propose_ui_view` action proposes, as the daemon read it from the agent's arguments when
+ * the action was proposed (#1974, protocol 2.164; flags `coordinator` and `agent-ui`): the card a
+ * person decides draws this, never the spec's raw rows. Stored beside the agent's arguments under
+ * `COORDINATOR_PROPOSED_VIEW_KEY`, so the approval's `argsDigest` binds it with the spec it was
+ * read from. Data the daemon derived, never the agent's words about the view.
+ *
+ * - `kind`: `new` (a draft view) or `revision` (a new revision of `viewId`, written only at
+ *   `expectedRevision`).
+ * - `title`: the spec's title, exactly; untrusted text the agent wrote.
+ * - `sources`: every data source the spec binds, once each, in the order first bound, with the
+ *   permission its read needs. The view reads them as the person looking at it, never as the agent.
+ * - `notes`: how many `note` components carry the agent's own prose. `components`: every node.
+ * - `addresses`: how many open comments the revision says it addresses.
+ * - `specBytes`: the spec as canonical JSON, in UTF-8 bytes.
+ */
+export const CoordinatorProposedViewSchema = z
+  .strictObject({
+    kind: z.enum(["new", "revision"]),
+    viewId: z
+      .string()
+      .regex(/^view_[0-9A-HJKMNP-TV-Z]{26}$/)
+      .optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    title: z.string().max(80),
+    sources: z
+      .array(z.strictObject({ source: z.string().min(1).max(64), permission: z.string().min(1).max(64) }))
+      .max(16),
+    notes: z.number().int().nonnegative(),
+    components: z.number().int().positive(),
+    addresses: z.number().int().nonnegative(),
+    specBytes: z.number().int().nonnegative(),
+  })
+  .refine((p) => (p.kind === "revision") === (p.viewId !== undefined && p.expectedRevision !== undefined), {
+    message: "a revision names its view and expected revision; a new view names neither",
+  });
+export type CoordinatorProposedView = z.infer<typeof CoordinatorProposedViewSchema>;
 
 export const CoordinatorActionsListParamsSchema = z
   .object({

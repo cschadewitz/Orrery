@@ -106,7 +106,7 @@ async function start(
     ingress = false,
   }: { flag?: boolean; listeners?: ("main" | "tailnet-ingress")[]; ingress?: boolean } = {},
 ) {
-  vi.stubEnv("ORRERY_INCUBATING", flag ? "daemon-dashboard" : "");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", flag ? "daemon-dashboard" : "");
   daemon = await startDaemon({
     orreryVersion: "0",
     capabilities: [],

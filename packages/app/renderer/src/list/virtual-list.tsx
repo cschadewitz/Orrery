@@ -100,6 +100,12 @@ export interface VirtualListProps<T> {
   renderRow: (item: T, index: number, selected: boolean) => ReactNode;
   selectedIndex: number | undefined;
   onSelect: (index: number) => void;
+  /**
+   * The element `aria-activedescendant` names in place of the selected row: the selected cell of a
+   * `grid` whose rows are walked sideways as well (#2475). It has to be inside the selected row,
+   * and is named only while there is one.
+   */
+  activeDescendant?: string;
   /** The word the palette uses for a row: "run" gives "Next run". */
   noun?: string;
   /**
@@ -176,6 +182,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
     renderRow,
     selectedIndex,
     onSelect,
+    activeDescendant,
     noun = "row",
     variant = "single",
     ticks,
@@ -263,7 +270,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
   let activeId: string | undefined;
   if (selectedIndex !== undefined) {
     const active = items[selectedIndex];
-    if (active !== undefined) activeId = rowId(active, selectedIndex);
+    if (active !== undefined) activeId = activeDescendant ?? rowId(active, selectedIndex);
   }
   const rendered = items.slice(slice.first, slice.end);
 

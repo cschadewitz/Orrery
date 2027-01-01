@@ -16,42 +16,60 @@ Rules that hold everywhere:
 <!-- rename-keep-start: this section is about the names before the rename -->
 ## Renaming from ORCA
 
-From 0.9.0 the product is **Orrery**. The rename keeps your data and settings. For one release
-(0.9.x) Orrery also reads the old names; 0.10.0 stops reading them.
+From 0.9.0 the product is **Orrery**. 0.9.x also read the old names; **0.10.0 stops reading
+them**. Your data and settings still move by themselves, also when you update straight from 0.8 to
+0.10.
 
-| Old name | New name | In 0.9.x |
+**Change by hand, before or right after updating to 0.10:**
+
+| Old name | New name | In 0.10, if you still use the old one |
 | --- | --- | --- |
-| `ORCA_*` environment variables | `ORRERY_*` | Read when the new name is unset, with a warning on stderr. The new name wins when both are set. |
-| `.orca/` store directory | `.orrery/` | Moved once, automatically, the first time Orrery opens the store (below). |
-| `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Read when no new-name file exists, with a warning. Orrery writes only the new name. |
-| `orca.permissions.json` sidecar | `orrery.permissions.json` | Read when no new-name file exists. New grants are written to the new name. |
-| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Expanded to the same release directory, with a warning on stderr, so a 0.8 server keeps its shipped workflows and templates after it updates itself. Change the configs before 0.10.0. |
-| `type: orca-daemon` agents | `type: orrery-daemon` | Accepted and treated as the new type. |
-| `orca://` links | `orrery://` | Still open the app. |
-| `orca` command | `orrery` | **No alias.** Update scripts, wrappers, systemd units and ACP client settings (`orca acp` becomes `orrery acp`). |
+| `ORCA_*` environment variables | `ORRERY_*` | Ignored. The CLI and the daemon name the ignored ones on stderr. |
+| `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Refused, with the new name, instead of starting with an empty workspace. A path given with `--config` opens under any name. |
+| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Refused. A managed server's update checks the config first, so the server stays on its current release until you change it. Change it just before the update: 0.8 starts with the new name but finds none of its bundled workflows, so change it back if the server returns to 0.8. |
+| `type: orca-daemon` agents | `type: orrery-daemon` | Refused as an unknown type. |
+| `orca://` links | `orrery://` | Do not open. |
+| `%LOCALAPPDATA%\ORCA\feed-token.txt` | `%LOCALAPPDATA%\Orrery\feed-token.txt` | Not read, so the app finds no updates. Move the file. The same goes for `ORCA_UPDATE_URL`. |
+| `orca` command | `orrery` | No alias since 0.9. Update scripts, wrappers, systemd units and ACP client settings (`orca acp` becomes `orrery acp`). |
 
-**What migrates automatically:**
+Also update bookmarks to the old documentation site.
+
+**What moves automatically, once:**
 
 1. **The store directory.** When only `.orca/` exists beside the config, Orrery moves it to
    `.orrery/` under the store's format lock, while no writer is registered. It leaves a symlink
    at `.orca` on Linux and macOS, and a small marker file on Windows, so an older binary does
    not start an empty store. If the move fails, the old directory is left as it was and opened
    in place. A `storeDir` your config names explicitly is never moved.
-2. **Environment variables**, each time a process starts. Change them to the new names before
-   0.10.0.
-3. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
+2. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
    (`dev.orca.desktop`), so shortcuts and the update path continue. The Linux package is now
    `orrery-desktop` and replaces `orca-desktop` on upgrade. To go back to an ORCA release,
    `sudo apt remove orrery-desktop` first, then install the old `.deb`; `--allow-downgrades`
    alone does not cross the package rename.
-4. **The Windows feed token.** The app reads `%LOCALAPPDATA%\Orrery\feed-token.txt` and, for one
-   release, still reads `%LOCALAPPDATA%\ORCA\feed-token.txt`.
+3. **Desktop settings.** The first launch copies preferences, saved remote daemons and the
+   selected workspace from the old settings folder.
 
-**Saved remote-daemon credentials on macOS and Linux** may need to be entered again after the
-update, because the keychain entry is named after the app.
+**What keeps its old names, and is still used:**
 
-**What you change by hand:** config file names (optional until 0.10.0), environment variable
-names, `${ORCA_RELEASE}` in managed server configs (optional until 0.10.0), anything that runs the `orca` command, and bookmarks to the old documentation site.
+- A workspace the desktop app set up on 0.8 (its config, store and ownership files), and a server
+  directory set up on 0.8 (its launcher, unit and config). Do not rename their files.
+- **Saved permission rules.** A workspace that has only `orca.permissions.json` keeps it, and new
+  rules are saved there too; its template history works the same way. They are not moved, because a
+  server whose update fails goes back to its previous release, and 0.8 would not find your denials
+  under the new name. Once you no longer go back to 0.8, you can stop Orrery and rename
+  `orca.permissions.json` to `orrery.permissions.json`. If both files exist with different rules,
+  Orrery refuses to start until you merge them.
+- SSH host keys that `orrery remote` pinned under `~/.config/orca/known_hosts/`, for the same reason.
+
+An app and a server on either side of the rename still connect. The exception is a 0.10.0-rc.1
+server, which apps up to 0.9.1 cannot connect to (#2376); update the app or the server past it.
+
+**Saved remote-daemon credentials** may need to be entered again after the update from 0.8, on
+Windows, macOS and Linux: they were sealed for the old app, and Orrery cannot open them. Such a
+profile shows **Saved sign-in can't be read** (on macOS and Linux only after a connect has tried it):
+choose **Sign in again**, or, for a credential you imported, import it again or use automatic
+sign-in. Apps up to 0.10.0 show the profile as signed in and fail with a handshake error instead;
+there, remove the profile and add it again.
 <!-- rename-keep-end -->
 
 ## Windows desktop
@@ -906,7 +924,8 @@ A server the adapter launched can be updated from the desktop app over the same 
 ([daemon connections](daemon-connection.md#ssh-connection-profiles-874)). The adapter passes the
 daemon `ORRERY_DEPLOYMENT_ADAPTER`, `ORRERY_DEPLOYMENT_MANIFEST` and `ORRERY_DEPLOYMENT_RING`, and the
 daemon reports them in `hello.deployment` to callers with `config.read`. A daemon started any other
-way reports nothing, and the app offers no update.
+way reports nothing, and the app offers no update. A daemon in Orrery's container image reports the
+image instead: the app shows it and says to pull a newer one.
 
 What the daemon reports is a hint, never what the app runs:
 
@@ -948,6 +967,49 @@ An update from the app is a manual update: `auto-update.stop` and the feed's swi
 the timer. A leftover activation journal blocks it (`Recovery pending; run recover first`). A
 development build (not a release tag) offers no update.
 
+#### Windows servers
+
+A Windows server ([Windows hosts](MULTI-MACHINE.md#windows-hosts)) has no updater of its own, so
+there are no paths to approve. **Update now** sends the setup script this app ships
+(`orrery-server-setup.ps1`) over the profile's own ssh and runs its `-Update`. The app finds the
+server's directory from the profile's launcher, which the setup you confirmed saved. A server set
+up by an earlier Orrery (0.9.0 on) can be updated the same way. Points 4 and 5 above and the table of
+results apply unchanged.
+
+1. The new release is downloaded, its signature and digests are checked, and it is tried out in
+   scratch space while the server goes on working.
+2. The update is refused if the new release has another store epoch, an Orrery command is running
+   from the server's directory, or the daemon cannot prove it is idle (`maintenance.runtime`).
+   Nothing is cancelled: try again later.
+3. The daemon stops taking work and is stopped, `current.txt` names the new release, and the
+   daemon starts, still closed (`activation.json` in the server's directory).
+4. Once its hello reports the new release, the server takes work again.
+
+If the new release does not start or answer, the previous one is put back, checked and opened.
+Both releases stay on disk.
+
+An update that is cut off between steps 3 and 4 (the SSH session or the machine was lost) can leave the
+server stopped or not taking work until the next run of the setup or of an update, which first puts
+the previous release back, or finishes the update if the new release was already open. If only the
+session was lost, the app does this itself: once the server answers with the new version, it sends
+the same update again before it reports a result. If the app can no longer connect, or the server
+runs the new version but refuses work, run `orrery remote add` for the machine again. If that puts
+the previous release back, it says that the server runs another version, and **Update now** works again.
+
+Losing only the session often does not stop the update: Windows may let it finish by itself. So
+reconnect first, and check which version the server reports and whether it accepts work. An update
+or setup started while the first one still runs changes nothing and says that another one is
+running: wait a minute and look again. Update again only if the server still runs the previous
+version or refuses work.
+
+On the server itself, the same update is:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File orrery-server-setup.ps1 -Version X.Y.Z -Update
+```
+
+There are no automatic updates for Windows servers.
+
 ## Stores across versions
 
 ### Recovery and store compatibility
@@ -988,6 +1050,16 @@ python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live
 - If admission may have reopened, recovery first needs a successful prepare. If the service is
   offline, repair and start the selected service (it reads the persistent closed-admission file),
   then retry.
+- An update is run by the updater already on the server. Before 0.10, if the new release kept
+  crashing at startup, that updater could not start the previous one (`Start request repeated too
+  quickly`) and left the server down. `recover` starts the previous release, but it meets the same
+  limit if you run it at once. Clear the limit first with `systemctl --user reset-failed SERVICE`
+  (the `service` in your deployment manifest; no `--user` for a system unit), then run `recover`.
+  Afterwards check that the service is active and that the app shows its bundled workflows and
+  templates. If they are missing, see `${ORCA_RELEASE}` in
+  [Renaming from ORCA](#renaming-from-orca).
+- After a failed update the new release stays staged. Update to it again by version
+  (`update v0.10.0`), because staging the same bundle again is refused.
 - Never delete the journal by hand to unblock launches.
 - Keep the old checkout and its Node until recovery is no longer needed.
 - The daemon checks the durable admission file before every operation, so a supervisor restart
@@ -1012,6 +1084,9 @@ that updates first keeps its servers.
   to the final N-1.x; the next major replaces it. It is unset today.
 - **Within a major, an updated desktop works with older daemons.** Clients offer the oldest minor
   they need (`CLIENT_PROTOCOL`, 2.0 today). Only the daemon reads `fallback`.
+- That offer does not say how new the client is, so from 2.183 it also sends `reads`: the protocol
+  whose replies it can parse. A daemon uses it only to leave out what an older client would fail on,
+  never to accept or refuse one.
 - **2.x opens no window**: 1.10 peers cannot read 2.x, so 1.10 stays refused. 2.1 is the first
   daemon that understands `fallback`, which lets the first 3.0 app talk to it.
 - The window stays off until the major that opens it verifies its previous-major projection
@@ -1076,8 +1151,12 @@ and refuses, leaving the old format in charge, if any step fails:
 - **App workspaces** are refused (`APP_OWNED`): only the app's daemon may write them. The app
   carries them forward itself.
 - **The backup** covers the store directory only, not the config, permission sidecar or `auth/`.
+  It holds everything durable in the store. It leaves out Orrery's own `*.lock` locks and other
+  records of who has the store open. An agent's files under `work/` and `program/` are all kept,
+  `Cargo.lock` and the like included; Orrery 0.10 and earlier left names ending in `.lock` out there
+  too (#2429).
   Agents cannot read `format-backups/`. To go back: stop Orrery, move the store aside, copy the
-  backup into its place, start the older release (not on Windows; see below). Later work is not in
+  backup into its place, start the older release (on Windows, [restore it](#restoring-a-windows-backup) instead). Later work is not in
   the backup.
 
 #### Windows carryover (#910)
@@ -1112,21 +1191,60 @@ one ZIP written into a slot that survived a restart:
    refuses the store (`NEWER`) on every Windows open, even with carryover off. Two unfinished
    records refuse (`INTERRUPTED`).
 
-- **There is no supported restore of a Windows slot archive.** Extracting it does not restore the
-  owner-only access on the execution key and private records.
+- **Restore a slot archive only with `orrery store restore`** ([below](#restoring-a-windows-backup)).
+  Extracting it does not restore the owner-only access on the execution key and private records.
 - **Private copies.** Every backup and read-copy directory is created with an owner-only protected
   DACL, and every copied file and directory is checked owner-only and owned by the user before
   publishing (`BACKUPS_UNSAFE`). Files are created new, never copied with their source's security.
 - A Windows CI job runs the design as a standard user on NTFS with the switch on for the probe: off
   refuses, fresh slots refuse, the next `BootId` carries, the archive finishes after the marker is
-  deleted, and `Expand-Archive` reads it (a format check, not a restore). It stands in for a
-  restart; it does not cut power.
+  deleted, and `Expand-Archive` reads it (a format check, not a restore). It then restores the
+  archive and reads every restored entry's access back, and the v0.6.0 CLI, built from its tag,
+  answers from a restored 0.6.0 store as it does from the original. It stands in for a restart; it
+  does not cut power.
 - **The power-cut test** (`.github/workflows/windows-power-cut.yml`, `tools/power-cut/README.md`)
   does: a Windows Server VM under QEMU/KVM carries a store forward with every write to its data
   disk logged, through one real cold restart. The disk is replayed to every flush point, to random
   cuts between flushes and to torn writes, and Windows checks each state after replaying its NTFS
   journal: the old format still in charge, or the conversion finished or refused (`INTERRUPTED`)
   from an intact slot archive. It runs on pull requests that touch this code and weekly on `main`.
+
+#### Restoring a Windows backup
+
+`orrery store restore <backup.zip> <new folder>` (#1797) turns a slot archive back into the store it
+was taken from, for the older release to open. Work done after the backup is not in it.
+
+1. Stop every Orrery app, daemon and command on the workspace.
+2. Unless both backups are unfinished (see below), restore beside the store, not inside it:
+   `orrery store restore .orrery\format-backups\store-backup-1.zip .orrery-restored`. A message that
+   refuses the store names the archive to use; otherwise the archive the marker names
+   (`backup` in `store-format.json`) is the latest.
+3. Move the current store aside, with its `format-backups\`, and rename the restored folder to the
+   store's name. Or point `storeDir` at the restored folder.
+4. Start the older release. Keep the archive until that works.
+
+**When the message says both backups record an unfinished change**, Orrery selected neither, so steps
+2 and 3 do not apply yet, and the marker does not decide it either. Keep both archives and the
+original store as they are. Restore each archive into its own new folder, and look at each there with
+the older release. Do step 3 only once you know which one is right.
+
+The command reads the whole archive first and creates nothing if it is damaged, incomplete, in a
+format this build does not know, or names a path outside the new folder. It then extracts into a
+hidden staging folder beside the destination (`.<name>.restoring-<id>`): directories owner-only,
+files new inside them. The staged tree must hold exactly the archive's entries, byte for byte, each
+one owned by the user and owner-only (`BACKUPS_UNSAFE` otherwise). Only then is it renamed to the
+new folder, so an unverified store is never there to open. A failure removes the staging folder; a
+killed command leaves it, and it can be deleted.
+
+- The archive and its store are only read, so this works for a store refused as `NEWER` or
+  `INTERRUPTED`.
+- The destination must not exist or be inside any store, marked or not, and other accounts must not
+  be able to change the folder it goes in.
+- A store that had a format marker gets one naming the backup's format; an unmarked store stays
+  unmarked. The backup's `format-backup.json` is not restored.
+- Messages in releases before this command do not name it, and some suggest restoring the backup
+  without saying how. Do not extract the archive; use this command from a newer release.
+- Only on Windows. Elsewhere a backup is a folder: copy it into place as described above.
 
 #### Automatic carryover after a desktop update
 

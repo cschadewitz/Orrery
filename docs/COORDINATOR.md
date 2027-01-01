@@ -91,6 +91,7 @@ The `coordinator:` section ([config.ts](../packages/core/src/config.ts)):
 | `actionExpiryMinutes` | 1440 (at most 7 days) | How long an action waits for a decision before it expires. |
 | `approvals` | `read: allow`, `message: ask`, `mutate: ask`, `run: ask` | Per side-effect class: offered (`allow` or `ask`) or not offered (`deny`). |
 | `mandates` | `maxActions: 20`, `maxHours: 24` | The largest mandate you may grant. `maxActions: 0` turns mandates off. |
+| `oneOffMaxTurns` | 30 (at most 1000) | The turn limit of a [one-off workflow](#one-off-workflows) that names none. Read only with `one-off-workflows` on (incubating). |
 | `linkedDaemons` | `[]` (at most 16) | `remotes[]` ids enrolled for the coordinator. Read only with `coordinator-remote` on (incubating). |
 
 ## Which agents can host it
@@ -101,15 +102,19 @@ daemon accepts only a route that removes the agent's own tools at the agent and 
 
 | Route | Hosts the coordinator? |
 | --- | --- |
-| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Proven against a stand-in for Claude Code only, so not yet a qualified host. |
+| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Tested in CI against a stand-in for Claude Code, and once with a real model ([Prompt injection](#prompt-injection)). |
 | ACP agents (any `command`) | No. The agent runs its own tools in its own process. |
 | Codex app-server | No. Its shell and patch tools are built in; a sandbox narrows them but does not remove them. |
 | `type: orrery-daemon` | No. Its steps run on another daemon's agents. |
 | Any agent on a remote host | No. The coordinator's scratch directory is on this machine. |
 
 A refused agent fails the turn with the reason. A session that opens but does not confirm it has no
-tools of its own is closed. The stdio tool host (`orrery mcp --toolset coordinator`) the ADR names
-first is not on `main` yet (#1855): `coordinator.tools.call` refuses every caller until it is.
+tools of its own is closed. The tools are never served over stdio or the wire, so
+`coordinator.tools.call` refuses every caller (ADR 0014, "The host route").
+
+The panel's header names the agent that answers and the model its session last reported. The model
+is not known until a thread's first turn since the daemon started, and the header says so. A daemon
+before protocol 2.189 reports neither.
 
 The session runs with a deny-all permission profile, no judge, no secrets beyond the agent's own
 login, an empty scratch directory under the store, and nobody to ask. It does not count against
@@ -158,13 +163,16 @@ effect class and an approval rule:
 | mutate | `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft` | covered by the draft's approval; refused without it |
 | mutate | `respond_to_approval`, `revise_input`, `publish_workflow_draft` | ask-always |
 | mutate | `request_mandate` | always a card |
+| read (coordinator's own) | `check_one_off_workflow` | auto |
+| run (coordinator's own) | `run_one_off_workflow` | always a card |
 | (memory) | `memory_propose` | not an action: a private proposal you accept in the memory review |
 
 A tool is offered only when this daemon advertises its method, its class is not `deny` in
 `coordinator.approvals`, and your current credential allows it. A change is offered only if it needs
 nothing beyond the reads and `runs.start`, `runs.control`, `inputs.answer` and `plan.write` (and, for
 the draft tools alone, `config.read` and `config.write`). The peer tools need `peer-collaboration`
-on too, and the memory tools need `project-memory`.
+on too, the memory tools need `project-memory`, and the one-off workflow tools need
+`one-off-workflows` (incubating).
 
 Five reads need one more of your own grants, and each runs narrowed to the coordinator's reads plus
 exactly that grant, for that read alone. Each is offered only while your credential holds the grant,
@@ -217,6 +225,9 @@ What it records:
 - **Expiry.** An undecided action expires after `actionExpiryMinutes` into `expired`, never a yes.
   An approval whose call has not started by its deadline is refused at dispatch with nothing
   attempted.
+- **Restart.** An action you approved whose call had not started when the daemon stopped is not made
+  after the restart. It lapses at its deadline with nothing done, because your credential is not in
+  the journal and the daemon does not act without it (#1885). Ask again for it.
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
 ## Mandates
@@ -238,8 +249,10 @@ an ordinary card.
 
 A mandate never covers: answering or revising an input (a permission ask least of all),
 `continue_run`, publishing a workflow, any draft tool, the first use of a linked daemon, or any call
-that names a linked daemon. Revoke one with `coordinator.mandates.revoke` (the thread header in the
-app). `coordinator.stop` and closing the thread end them too.
+that names a linked daemon. End one with **End** on its row at the top of the thread in the app
+(`coordinator.mandates.revoke`). A call it is already making finishes first, and another mandate that
+names the same targets still covers them. `coordinator.stop` (`orrery coordinator stop`) and
+closing the thread end them too.
 
 ## Inputs and permission asks
 
@@ -276,6 +289,22 @@ The coordinator authors drafts on its own daemon only, as you:
 There is no workflow delete or rename tool, no configuration, template, plan or memory write, and
 no authoring on a linked daemon.
 
+## Views
+
+With the `agent-ui` flag on too, the coordinator can propose a view for you
+([Agent-designed views](AGENT-UI.md#asking-the-coordinator-for-a-view), #1974):
+
+- `propose_ui_view` asks once per view in a thread. The card shows what the daemon read from
+  the spec (new or a revision of which view, the title, each data source with the permission it
+  reads as you, and the counts and size), never the spec itself. Approving covers later
+  revisions of the same view from the same thread, which are made without a card.
+- A proposal is a draft you keep or not on the Views surface. The proposal's row in the panel
+  links to it there, and the panel stays docked beside it.
+- On the Views surface, **Ask the coordinator to revise** sends your own message to the thread
+  the view belongs to, naming the view and its open comments. `get_ui_feedback` lets the
+  coordinator read those comments itself.
+- The coordinator never keeps, pins, uses or deletes a view.
+
 ## Run tools
 
 `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`, `reconcile_admission`
@@ -283,6 +312,50 @@ and `reconcile_continuation` are actions. `start_workflow` carries the workflow 
 configuration generation the coordinator read from `list_workflows`. They reach admission unchanged,
 so a workflow or configuration that moved since is refused, never re-pinned. `resume_run` is
 coordinator-only: it resumes a parked run under its owner's execution authority.
+
+## One-off workflows
+
+With the incubating `one-off-workflows` flag on too (#2440), the coordinator can write a workflow graph
+for one task and ask you to run it without saving it as a workflow. Both tools need your credential to
+hold `config.read`, `config.write` and `runs.start`, as publishing and starting a workflow would. Both
+work on this daemon only and are never offered to an outside MCP client.
+
+- `check_one_off_workflow` lists every problem in a graph and its inputs, and where it is. It stores
+  nothing and asks nobody.
+- `run_one_off_workflow` is always a card, and one approval covers the graph and its start. A graph that
+  fails the check goes back to the agent and never reaches you. No mandate covers it, and a turn a watch
+  started cannot propose one.
+
+A graph may hold agent steps, decisions, gates, variables, loops, parallel branches and published
+workflows. It may not hold command steps, plugin steps, code review steps, hooks, secrets or session
+forks, or reach a workflow that picks the next one while it runs. Its agents still do whatever their
+own permission rules allow.
+
+What the card shows:
+
+- The whole graph: every step, prompt, condition, loop limit and input. A graph the card cannot show
+  whole goes back to the agent before it reaches you, and a client that still gets one offers only
+  Deny. Hidden characters are written out, as in `[U+202E]`.
+- What Orrery read itself, under "Checked by Orrery": each step's agent, host and model, whether that
+  agent may run shell commands without asking, a template's text, who answers each gate, and the turn
+  limit. Shell access is `unknown` when Orrery does not see every command the agent runs, for example
+  any ACP agent, with or without `nativeToolHook`.
+- A gate that can answer itself says when, and with what.
+- For each published workflow it can reach, what that one may do that a one-off may not, such as run a
+  command. It does not show that workflow's prompts.
+- Hooks set in your configuration run for a one-off too. The card says so and does not list them.
+- The turn limit counts turns, not cost. No spending cap covers every agent.
+
+`orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat printed, and
+`/deny <id> [note]` refuses it. If the answer to a decision is lost, the workflow may already be running.
+The app and the chat say the outcome is not known, never "not decided". `/check <id>` in the chat says
+where it stands.
+
+Your approval covers exactly what the card showed. Before the run starts, the daemon checks the graph and
+reads all of it again. If anything differs (the configuration, an agent's saved permissions, a published
+workflow, or a daemon restart, which begins a new configuration generation), nothing starts and the
+coordinator is told to propose it again. The graph and what the daemon adds must fit the 64 KiB an action
+holds; a larger one is refused before you see it.
 
 ## Messaging agents and peers
 
@@ -388,7 +461,10 @@ is used by nobody until it is enrolled again.
 **First use.** The first call a thread makes on a linked daemon is a card naming the daemon and the
 store its discovery named. Approving it lets that thread use that store. Every later call opens its
 own pinned connection, checks the link, route, enrollment, credential and workspace again before
-sending anything, and is refused if the daemon now serves another store. Approval is per thread.
+sending anything. If the daemon now serves another store, or restarted (a restart is a new instance),
+the approval no longer covers it: nothing is asked of that daemon, and the call becomes a new card in
+the same thread, naming the store it serves now and the one approved before. A turn a watch started
+is refused instead (`TARGET_CHANGED`), since it asks for no approval. Approval is per thread.
 
 **Changes.** A change on a linked daemon would be an action with the daemon and its store bound into
 the approval, never covered by a mandate, and recorded `unknown` if the connection drops after it
@@ -437,8 +513,8 @@ limit:
 - **Remote coordinator, runs on a second remote.** As the SSH row, and server-to-server SSH must be
   allowed by your own network or tailnet policy.
 - **Remote coordinator, runs on this computer.** A standing local daemon enrolled as a linked daemon:
-  nothing wakes the machine, and after it restarts a thread that approved it is refused
-  (`TARGET_CHANGED`); a new thread asks again. Or the app relay: only while the app is open, read-only
+  nothing wakes the machine, and after its daemon restarts, a thread that approved it asks you again.
+  Or the app relay: only while the app is open, read-only
   but for a start you approve twice.
 - **Several run-holding daemons.** Only `list_runs` and `list_approvals` fan out; a change names
   exactly one daemon. At most 16 linked daemons.

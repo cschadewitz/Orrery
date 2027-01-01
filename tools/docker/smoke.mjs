@@ -4,7 +4,7 @@
  * contributors. It needs only the docker CLI and Node:
  *
  *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name | --only name,name] [--keep]
- *     [--logs DIR] [--upgrade-from IMAGE]
+ *     [--logs DIR] [--upgrade-from IMAGE] [--rust-daemon]
  *
  * Each check is named; `--skip` leaves out the ones a local variant cannot pass (say `tini` for
  * a build without it). Later issues add their checks to CHECKS. Every container and volume it
@@ -12,6 +12,8 @@
  * writes each container's log to DIR/<container>.log first, for CI to keep as an artifact (#1864).
  * `--upgrade-from IMAGE` (#1866) runs the `upgrade` check: IMAGE (the previous minor's published
  * image) on new volumes, then this image on the same volumes; without it that check is skipped.
+ * `--rust-daemon` runs every container of the image under test with the Rust daemon that it carries
+ * (`build-image.sh --rust-daemon`; the incubating flag `rust-daemon`, #2519).
  * Exit status 0 only when every check that ran passed.
  */
 import { spawnSync } from "node:child_process";
@@ -29,11 +31,12 @@ const { values } = parseArgs({
     logs: { type: "string" },
     only: { type: "string", default: "" },
     "upgrade-from": { type: "string" },
+    "rust-daemon": { type: "boolean", default: false },
   },
 });
 if (!values.image || (values.skip && values.only)) {
   console.error(
-    "usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name | --only name,name] [--keep] [--logs DIR] [--upgrade-from IMAGE]",
+    "usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name | --only name,name] [--keep] [--logs DIR] [--upgrade-from IMAGE] [--rust-daemon]",
   );
   process.exit(2);
 }
@@ -43,9 +46,16 @@ const only = new Set(values.only.split(",").filter(Boolean));
 const prefix = `orrery-smoke-${randomBytes(4).toString("hex")}`;
 const made = { containers: [], volumes: [] };
 
+/** ARGS of docker, with what turns the Rust daemon on when they run the image under test. */
+function forDaemon(args) {
+  if (!values["rust-daemon"] || args[0] !== "run" || !args.includes(image)) return args;
+  const on = ["ORRERY_INCUBATING=docker-images,rust-daemon", "ORRERY_DAEMON_IMPL=rust"];
+  return ["run", ...on.flatMap((variable) => ["-e", variable]), ...args.slice(1)];
+}
+
 /** docker with ARGS; its stdout, trimmed. Throws with stderr on a non-zero exit. */
 function docker(...args) {
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+  const result = spawnSync("docker", forDaemon(args), { encoding: "utf8", maxBuffer: 64 << 20 });
   if (result.status !== 0)
     throw new Error(`docker ${args.join(" ")} exited ${result.status}: ${(result.stderr || result.stdout).trim()}`);
   return result.stdout.trim();
@@ -59,7 +69,7 @@ function attempt(...args) {
 /** attempt(), given up after SECONDS (0: never), with status null: for a start that should be
  *  refused at once but could block instead (say, opening a FIFO). */
 function attemptWithin(seconds, ...args) {
-  const result = spawnSync("docker", args, {
+  const result = spawnSync("docker", forDaemon(args), {
     encoding: "utf8",
     maxBuffer: 64 << 20,
     timeout: seconds ? seconds * 1000 : undefined,
@@ -71,7 +81,7 @@ function attemptWithin(seconds, ...args) {
 function attemptRun(name, seconds, ...args) {
   const id = `${prefix}-${name}`;
   made.containers.push(id);
-  const result = spawnSync("docker", ["run", "--name", id, ...args], {
+  const result = spawnSync("docker", forDaemon(["run", "--name", id, ...args]), {
     encoding: "utf8",
     maxBuffer: 64 << 20,
     timeout: seconds * 1000,
@@ -118,6 +128,17 @@ function asRoot(volumeName, script) {
 
 function container(name, ...args) {
   return containerOf(image, name, ...args);
+}
+
+/**
+ * `auth list` in container ID without the daemon's own local credentials: every start revokes the
+ * last one and issues another (packages/daemon/src/auth/bootstrap.ts), upgrade or not.
+ */
+function issuedCredentials(id) {
+  return docker("exec", id, "orrery", "auth", "list")
+    .split("\n")
+    .filter((line) => !/^\S+ local-owner .* label=local client bootstrap$/.test(line))
+    .join("\n");
 }
 
 /** A detached, named container of REF (another image than the one under test, for `upgrade`). */
@@ -254,7 +275,11 @@ const CHECKS = {
   async healthy() {
     const id = container("health");
     const seconds = await waitHealthy(id, 30);
-    return `healthy after ${seconds.toFixed(1)}s`;
+    // The Rust daemon takes the place of the Node process that starts it.
+    const programs = docker("exec", id, "sh", "-c", "readlink /proc/[0-9]*/exe || true").split("\n");
+    const daemon = values["rust-daemon"] ? "/opt/orrery/orrery-daemon" : "/opt/orrery/runtime/bin/node";
+    assert(programs.includes(daemon), `the daemon is not ${daemon}: ${programs.join(", ")}`);
+    return `healthy after ${seconds.toFixed(1)}s, served by ${daemon}`;
   },
 
   async reaping() {
@@ -279,14 +304,18 @@ const CHECKS = {
       await sleep(250);
     }
     assert(last === "", `orphan ${pid} was not reaped within 15s: ${last.replace(/\n/g, " ")}`);
-    const zombies = docker(
-      "exec",
-      id,
-      "sh",
-      "-c",
-      "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true",
-    );
-    assert(zombies === "", `zombie processes remain: ${zombies}`);
+    // Every exited process is a zombie for the moment before its parent waits for it, and the health
+    // probe exits on a timer, so one look can catch one that is about to go. A process nobody reaps
+    // is there at every look: one empty look within the deadline proves there is none.
+    const zombies = () =>
+      docker("exec", id, "sh", "-c", "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true");
+    const settled = Date.now() + 15_000;
+    let remaining = zombies();
+    while (remaining !== "" && Date.now() < settled) {
+      await sleep(250);
+      remaining = zombies();
+    }
+    assert(remaining === "", `zombie processes remain after 15s: ${remaining.replace(/\n/g, " ")}`);
     return `demo ran; orphan ${pid} adopted by tini and reaped`;
   },
 
@@ -584,13 +613,15 @@ const CHECKS = {
         " && mkdir -p ~/.codex && printf 'signed in before the upgrade\\n' > ~/.codex/auth.json",
     );
     const runs = docker("exec", old, "orrery", "runs");
-    const credentials = docker("exec", old, "orrery", "auth", "list");
+    const credentials = issuedCredentials(old);
+    assert(credentials.includes(" smoke-upgrade "), `auth list does not name the issued credential: ${credentials}`);
     docker("stop", "-t", "30", old);
 
     const id = container("upgrade-new", ...volumes);
     await waitHealthy(id, 60);
     // Compared before the credential is used, which may record when it was last used.
-    assert(docker("exec", id, "orrery", "auth", "list") === credentials, "the credentials changed");
+    const kept = issuedCredentials(id);
+    assert(kept === credentials, `the credentials changed:\n${credentials}\nafter the upgrade:\n${kept}`);
     const cli = attempt(
       "exec",
       "-w",

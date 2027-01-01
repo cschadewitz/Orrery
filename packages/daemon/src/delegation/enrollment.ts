@@ -74,7 +74,7 @@ import {
   type ConnectionProfile,
   withLegacyServerCommand,
 } from "@orrery/protocol/remote-access";
-import { tailnetHostResolver } from "@orrery/protocol/tailnet";
+import { tailnetHostResolver, tailnetLoginOrigins } from "@orrery/protocol/tailnet";
 import {
   DEFAULT_PURPOSE,
   PURPOSES,
@@ -91,7 +91,7 @@ import {
 import { askLinkProof } from "../auth/link-proof.js";
 
 export { checkCoordinatorAuthority } from "./purposes.js";
-import { DelegationReceipts } from "./receipts.js";
+import { DelegationReceipts, type ParentActive } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
 /**
@@ -134,10 +134,18 @@ export function routeOf(profile: ConnectionProfile): EnrolledRoute {
 
 /**
  * The tunnel's `resolveHost` for a remote bound to a tailnet node (#1229): the node's current
- * address, read at each connect. Nothing for an unbound remote.
+ * address, read at each connect. For every remote, bound or not, also the control planes whose
+ * login approval pages count (a remote may be named by its MagicDNS name only): the daemon has
+ * nobody to show one to, so the tunnel refuses such a login as `approval-needed`.
  */
-export function tailnetDial(profile: ConnectionProfile): { resolveHost?: () => Promise<string> } {
-  return profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet) } : {};
+export function tailnetDial(profile: ConnectionProfile): {
+  resolveHost?: () => Promise<string>;
+  approvalOrigins: readonly string[];
+} {
+  return {
+    ...(profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet) } : {}),
+    approvalOrigins: tailnetLoginOrigins(),
+  };
 }
 
 export function sameRoute(a: EnrolledRoute, b: EnrolledRoute): boolean {
@@ -301,7 +309,8 @@ export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAUL
  * flushed throws: the caller's ordering depends on it. Without, it is best effort.
  */
 function writeAtomic(file: string, text: string, durable = false): void {
-  mkdirSync(dirname(file), { recursive: true });
+  // Credential and enrollment records live under auth/: private to this user, whatever the umask.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
   try {
@@ -325,7 +334,7 @@ function ensureDir(dir: string, durable: boolean): void {
     missing.unshift(at);
     if (dirname(at) === at) break;
   }
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const created of missing) {
     syncDir(created, durable);
     syncDir(dirname(created), durable);
@@ -420,6 +429,11 @@ export interface EnrollOptions {
    * current enrollment. Read only for the delegation purpose.
    */
   receiptsDir: string;
+  /**
+   * Whether a parent run is still going on. With it, only the delegations of such runs hold back an
+   * enrollment or a revocation (#2606); without it, every receipt that is not settled does.
+   */
+  parentActive?: ParentActive;
   /** A credential the person saved; or `issue`, to have the remote issue one. */
   token?: string;
   /**
@@ -756,7 +770,7 @@ async function enrollLocked(
     // Reservations were never sent under; backed out here, a session re-reserves them under
     // whatever this enrollment leaves active (it checks this lock before promoting one).
     receipts.unreserveAll(id);
-    const busy = receipts.unsettled(id);
+    const busy = await receipts.inUse(id, options.parentActive);
     if (busy)
       throw new OrreryError(
         "DELEGATION_REFUSED",
@@ -1291,7 +1305,7 @@ const RemoteCredentialsSchema = z.array(
  */
 async function settlePending(
   tunnel: SshTunnel,
-  options: Pick<EnrollOptions, "remote" | "file" | "warn" | "purpose">,
+  options: Pick<EnrollOptions, "remote" | "file" | "warn" | "purpose" | "parentActive">,
   receipts: DelegationReceipts | undefined,
   pending: readonly PendingRevoke[],
   here: {
@@ -1345,7 +1359,8 @@ async function settlePending(
       keep(entry, "this daemon's workspace could not be confirmed");
       continue;
     }
-    const busy = entry.credentialId && receipts ? receipts.unsettled(id, entry.credentialId) : 0;
+    const busy =
+      entry.credentialId && receipts ? await receipts.inUse(id, options.parentActive, entry.credentialId) : 0;
     if (busy) {
       keep(entry, `${busy} delegation${busy === 1 ? " still uses" : "s still use"} it`);
       continue;
@@ -1545,8 +1560,8 @@ function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, ser
   if (said(/--preset must be one of/))
     return `${ran}: its Orrery release has no \`${spec.preset}\` preset. Update Orrery on that machine, then enroll again. Nothing was saved here`;
   if (spec.flag !== undefined && said(new RegExp(`'${spec.flag}' flag`)))
-    return `${ran}: its CLI runs without the incubating '${spec.flag}' flag, so it does not issue the \`${spec.preset}\` preset. Set ORRERY_INCUBATING=${spec.flag} for Orrery on that machine, then enroll again. Nothing was saved here`;
-  return `${ran}. Its Orrery may predate the \`${spec.preset}\` preset${spec.flag !== undefined ? `, or run without the incubating '${spec.flag}' flag` : ""} (or serverConfig is wrong). Nothing was saved here`;
+    return `${ran}: its CLI runs without the '${spec.flag}' flag, so it does not issue the \`${spec.preset}\` preset. Orrery on that machine needs ${featureTurnOn(spec.flag)}. Then enroll again. Nothing was saved here`;
+  return `${ran}. Its Orrery may predate the \`${spec.preset}\` preset${spec.flag !== undefined ? `, or run without the '${spec.flag}' flag` : ""} (or serverConfig is wrong). Nothing was saved here`;
 }
 
 async function revokeOver(tunnel: SshTunnel, remote: RemoteDaemonSpec, credentialId: string): Promise<void> {

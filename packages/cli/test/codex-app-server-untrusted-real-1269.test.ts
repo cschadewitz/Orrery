@@ -1,6 +1,6 @@
 /**
  * The approval policy Orrery offers a Codex app-server session (#1269), against the real pinned
- * `codex app-server` when ORRERY_CODEX_BIN names it (skipped otherwise). Codex 0.171.0 refuses
+ * `codex app-server` when ORRERY_CODEX_BIN names it (skipped otherwise). Codex 0.180.0 refuses
  * `approval_policy = "untrusted"` at startup:
  *
  * - Orrery refuses a session asked for `untrusted` itself, before it starts Codex;

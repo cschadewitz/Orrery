@@ -69,11 +69,15 @@ export default tseslint.config(
     // packages/design/src/tokens.ts is generated; its formatting is the generator's.
     ignores: [
       "**/dist/**",
+      "rust/target/**",
       "coverage/**",
       "**/*.tsbuildinfo",
       "packages/design/src/tokens.ts",
       // Generated from a pinned Codex by tools/codex-protocol.mjs and checked byte for byte (#1156).
       "packages/agents/src/codex-protocol/**",
+      // A one-off generator for the iOS package's test vectors, outside the TypeScript project; it
+      // imports the daemon's pairing sources by path and is run by hand with tsx.
+      "apps/ios/OrreryKit/Tests/Vectors/**",
     ],
   },
   js.configs.recommended,
@@ -150,6 +154,8 @@ export default tseslint.config(
       "packages/testing/src/**/*.ts",
       "examples/**/*.ts",
       "tools/**/*.js",
+      "tools/codex-protocol-rust.mjs",
+      "rust/**/*.mjs",
       "docs/preparation/**/validate-*.mjs",
       "packages/design/build-tokens.js",
       "packages/app/scripts/**/*.js",

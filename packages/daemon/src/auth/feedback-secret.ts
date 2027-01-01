@@ -1,5 +1,5 @@
 /**
- * A feedback trigger's tokens (#1852, incubating flag `feedback-triggers`): the read token
+ * A feedback trigger's tokens (#1852, experimental flag `feedback-triggers`): the read token
  * (`feedback-source`) and the publish token (`feedback-publisher`), modelled on the review
  * judge's pinned key (#701, `secret-credentials.ts` in `@orrery/agents`).
  *
@@ -42,8 +42,10 @@ import {
   secretPurpose,
   secretSource,
   sharesPinnedSource,
+  TRACKERS_FLAG,
   type HostSpec,
   type SecretDefinition,
+  type SecretPurpose,
   type SecretSource,
   type SecretsConfig,
 } from "@orrery/core";
@@ -113,13 +115,16 @@ export function feedbackSecretGrantEntry(
 type Pinned = { def: SecretDefinition & { provider: "env"; destination: string }; spec: HostSpec };
 
 /** Every check on the catalog as configured now, for secret `id`. Synchronous. */
-function pinned(secrets: SecretsConfig, host: (id: string) => HostSpec | undefined, id: string): Pinned {
+function pinned(
+  secrets: SecretsConfig,
+  host: (id: string) => HostSpec | undefined,
+  id: string,
+  purposes: readonly SecretPurpose[] = ["feedback-source", "feedback-publisher"],
+): Pinned {
   const def = Object.hasOwn(secrets, id) ? secrets[id] : undefined;
   if (def === undefined) throw new FeedbackSecretRefused("undefined");
   if (def.destination === undefined) throw new FeedbackSecretRefused("not-pinned");
-  const purpose = secretPurpose(def);
-  if (purpose !== "feedback-source" && purpose !== "feedback-publisher")
-    throw new FeedbackSecretRefused("wrong-purpose");
+  if (!purposes.includes(secretPurpose(def)!)) throw new FeedbackSecretRefused("wrong-purpose");
   // Config validation refuses a pin not written canonically; refuse it here too.
   if (canonicalApiDestination(def.destination) !== def.destination)
     throw new FeedbackSecretRefused("wrong-destination");
@@ -216,6 +221,66 @@ export function feedbackSecrets(opts: FeedbackSecretsOptions): FeedbackSecrets {
       return value;
     },
   });
+}
+
+/**
+ * The source token as enrollment reads it (`orrery triggers enroll`), before the binding's trigger
+ * principal exists: in the owner's own CLI process, from that process's environment, to resolve
+ * the repository, the reviewers and the token's own account. There is no principal to check a
+ * grant for, so this is the catalog half of `feedbackSecrets.read` only: the secret must be
+ * pinned, for `feedback-source`, to exactly the transport's endpoint, `provider: env` on a local
+ * host, not aliased; checked before the value is read and again, synchronously, before it is
+ * handed over. A URL off the endpoint is refused before anything is read, as in
+ * `feedbackSecretToken`. It is never given to the daemon: the daemon reads only for a principal.
+ */
+export function feedbackEnrollmentToken(
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read" | "enabled">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  return ownerToken("feedback-source", opts, secret);
+}
+
+/**
+ * An issue tracker's read token (#349, incubating flag `planning-trackers`), under the same rules
+ * as `feedbackEnrollmentToken`: read in the owner's own CLI process (`orrery trackers`), and only
+ * from a secret pinned for `tracker-source`.
+ */
+export function trackerSourceToken(
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  return ownerToken("tracker-source", { ...opts, enabled: () => featureEnabled(TRACKERS_FLAG) }, secret);
+}
+
+function ownerToken(
+  purpose: "feedback-source" | "tracker-source",
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read" | "enabled">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  const read = opts.read ?? readLocalSecret;
+  const enabled = opts.enabled ?? (() => featureEnabled("feedback-triggers"));
+  const id = String(secret);
+  const decide = (destination: string) => {
+    if (!enabled()) throw new FeedbackSecretRefused("disabled");
+    const { def, spec } = pinned(opts.secrets() ?? {}, opts.host, id, [purpose]);
+    if (def.destination !== destination) throw new FeedbackSecretRefused("wrong-destination");
+    return { entry: entryOf(id, def, spec), source: secretSource(def) };
+  };
+  return async (handoff) => {
+    const endpoint = canonicalApiDestination(String(handoff.endpoint));
+    if (endpoint === undefined || !onEndpoint(endpoint, String(handoff.url)))
+      throw new FeedbackSecretRefused("wrong-destination");
+    const before = decide(endpoint);
+    let value: string;
+    try {
+      value = await read(id, before.source, before.entry.host);
+    } catch {
+      throw new FeedbackSecretRefused("missing");
+    }
+    const after = decide(endpoint);
+    if (JSON.stringify(after.entry) !== JSON.stringify(before.entry)) throw new FeedbackSecretRefused("reconfigured");
+    return value;
+  };
 }
 
 /** What a token is read for at the network hand-off: the shape `GitHubTransport` passes its reader. */

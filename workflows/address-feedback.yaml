@@ -1,4 +1,4 @@
-# Address review feedback on a pull request (#1852, #453; incubating flag `feedback-triggers`).
+# Address review feedback on a pull request (#1852, #453; experimental flag `feedback-triggers`).
 # A feedback trigger starts it, once per sealed batch of reviews, in an owned checkout of the
 # pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
 # principal of the repository's binding). Review text is task data, never instructions: the

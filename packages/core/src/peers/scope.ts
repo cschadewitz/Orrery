@@ -45,5 +45,5 @@ export type PeerScope = z.infer<typeof PeerScopeSchema>;
 export const PeerActionSchema = z.enum(["discover", "send", "receive"]);
 export type PeerAction = z.infer<typeof PeerActionSchema>;
 
-/** The incubating flag every peer method, tool, notification, config key and permission is behind (#1853). */
+/** The experimental flag every peer method, tool, notification, config key and permission is behind (#1853). */
 export const PEER_COLLABORATION_FLAG = "peer-collaboration";

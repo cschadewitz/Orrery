@@ -58,6 +58,8 @@ let hubUrl: string;
 const daemons: ChildProcess[] = [];
 let app: ElectronApplication | undefined;
 let page: Page;
+/** What one step of the set-up may take, so that a step that hangs says so before the whole set-up is over. */
+const STEP_MS = 45_000;
 const console_: string[] = [];
 
 /** A hub's configuration: one member, never enrolled, so the hub never dials it. */
@@ -88,7 +90,7 @@ async function serve(
         PATH: process.env.PATH ?? "",
         HOME: workspace,
         TMPDIR: workspace,
-        ORRERY_INCUBATING: "daemon-dashboard",
+        ORRERY_EXPERIMENTAL: "daemon-dashboard",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -97,13 +99,22 @@ async function serve(
   const child = daemon;
   return new Promise((resolve, reject) => {
     let out = "";
+    const late = setTimeout(
+      () => reject(new Error(`the daemon runs and has not said that it listens after ${STEP_MS} ms`)),
+      STEP_MS,
+    );
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       out += chunk;
       const ready = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(out);
-      if (ready?.[1]) resolve(ready[1]);
+      if (!ready?.[1]) return;
+      clearTimeout(late);
+      resolve(ready[1]);
     });
-    child.once("exit", (code) => reject(new Error(`the daemon exited with ${code} before it listened`)));
+    child.once("exit", (code) => {
+      clearTimeout(late);
+      reject(new Error(`the daemon exited with ${code} before it listened`));
+    });
   });
 }
 
@@ -131,7 +142,7 @@ async function issueViewer(workspace: string): Promise<string> {
           PATH: process.env.PATH ?? "",
           HOME: workspace,
           TMPDIR: workspace,
-          ORRERY_INCUBATING: "daemon-dashboard",
+          ORRERY_EXPERIMENTAL: "daemon-dashboard",
         },
       },
     );
@@ -152,6 +163,7 @@ test.beforeAll(async () => {
   await writeFile(join(dir, "main.cjs"), MAIN);
   await writeFile(join(dir, "preload.cjs"), PRELOAD);
   app = await electron.launch({
+    timeout: STEP_MS,
     executablePath: electronPath,
     args: [...osSandboxArgs, `--user-data-dir=${join(dir, "profile")}`, join(dir, "main.cjs"), `${url}/dashboard/`],
   });
@@ -271,7 +283,7 @@ test("asking the owner: the page shows a code, the CLI approves it, and the page
       [CLI, "dashboard", "approve", code, "--json", "--cwd", dir, "--config", join(dir, "orrery.config.yaml")],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_INCUBATING: "daemon-dashboard" },
+        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_EXPERIMENTAL: "daemon-dashboard" },
       },
     );
     let out = "";

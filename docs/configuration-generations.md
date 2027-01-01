@@ -45,6 +45,13 @@ identities. Validation produces `validated` without writes. Other outcomes are
 `applied`, `unchanged`, `restart-required` and `invalid`. `CONFIG_STALE` means
 refresh and review again. Validation errors do not include source values.
 
+A change that waits for a restart is not activated, so the checks a start makes are run on it
+beforehand (#2603), with the experimental features the candidate itself turns on. A `config.set`,
+its `validateOnly` review and `config.apply` refuse a candidate that the daemon could not start
+with. The one error starts with "A daemon could not start with this configuration: " and names the
+workflow, template, remote or hook. These checks run no plugin: with `plugins` configured, a
+workflow's references are not judged, because a plugin may supply them.
+
 Activation durably publishes immutable protected material before one synchronous
 active-pointer swap. Launch capture reads that pointer before awaiting anything.
 Both returned admission callbacks remain bound to that generation and exact
@@ -90,7 +97,9 @@ to reject a noncurrent `expectedConfigGeneration`, including after restart.
 In the desktop app, a restart-required apply on the app's own workspace offers **Restart
 daemon now** in Config (#1368). It names any running runs and open asks and waits for a
 confirmation, then stops the bundled daemon through the update guards, starts it again from
-the saved setup and reconnects. A daemon the app did not start is restarted where it runs.
+the saved setup and reconnects. On a Linux server Orrery set up, connected through its SSH profile,
+the same button restarts the server's daemon there (#2448). Any other daemon the app did not start
+is restarted where it runs.
 
 A plugin can contribute runtime registrations, so refreshing plugin-backed
 assets is refused by the bootstrap loader; restart is required. Plugin and

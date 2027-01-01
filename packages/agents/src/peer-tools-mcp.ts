@@ -1,5 +1,5 @@
 /**
- * The peer tools as an MCP server Orrery answers in its own process (#376; incubating flag
+ * The peer tools as an MCP server Orrery answers in its own process (#376; experimental flag
  * `peer-collaboration`): `orrery-peers`, a `LocalMcpServer` that the ACP relay serves to an agent
  * that offers MCP over ACP (#1398's local servers), and that the `orrery peers-mcp` shim (#1855)
  * can serve over stdio.

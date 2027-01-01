@@ -22,7 +22,7 @@ import type { CommandContext } from "../src/commands/index.js";
 
 const workspace = { hostId: "local", cwd: "/work/peers", repo: "peers", branch: "main" };
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -90,7 +90,7 @@ async function daemon(options: { peers?: boolean; control?: boolean; runIds?: st
 
 describe("orrery peers", () => {
   it("says the feature is off with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(peersCommand(context(["list", "run-root"]).ctx, "http://127.0.0.1:1")).rejects.toThrow(
       /peer collaboration is off/,
     );

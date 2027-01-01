@@ -1,5 +1,5 @@
 /* What the Messages tab and the step's peer strip add on top of the design system's component
-   layer (#377, incubating), and no more.
+   layer (#377, experimental), and no more.
 
    A message row is the timeline's row (`.orrery-timeline-entry`), the empty and error states
    are `.orrery-state`, and the type is `textClass`'s. What is left is the tab's geometry: the

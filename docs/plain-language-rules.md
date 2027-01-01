@@ -14,7 +14,7 @@ agents:
             criterion: "Reading source, tests and docs, but never .env files, keys or credentials."
 ```
 
-A small hosted model, called the judge, runs on your own API key. When Orrery is about to read a file for an agent and none of your written rules allows it, the judge decides whether your sentence covers that read. A yes allows that one read, once. Anything else goes to you, as it would without the rule.
+A small hosted model, called the judge, runs on your own API key (or [on your own agent](#a-judge-on-your-own-agent)). When Orrery is about to read a file for an agent and none of your written rules allows it, the judge decides whether your sentence covers that read. A yes allows that one read, once. Anything else goes to you, as it would without the rule.
 
 It is off until you turn it on (`review.plainRules.enabled: true`, below). A config written before this version has no `enabled`, so nothing changes on upgrade.
 
@@ -23,7 +23,7 @@ You can also write and edit these rules in the app, on the Agents surface's perm
 ## What the judge can and cannot do
 
 - **It only adds allows, and only one call at a time.** A judge never denies anything and never saves a standing grant. Every call it does not allow goes to you.
-- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. Orrery's own protected files are never opened.
+- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. Write a "never" as a deny or ask rule: that is certain. A plain-language rule that forbids gives no permission, but it blocks nothing that another plain-language rule allows. Orrery's own protected files are never opened.
 - **Only reads Orrery performs itself.** The judge may allow a read that the agent asks Orrery to do (`fs/read_text_file`), of a single regular file Orrery resolved inside the workspace and then reads, bound to that file. A read or search the agent does itself and only asks permission for goes to you, because Orrery cannot show the agent reads the file the judge was shown. Commands, writes, fetches, links and anything on a remote host go to you too.
 - **It is checked again before the call proceeds.** If the rule or the file changed while the judge was deciding, the yes no longer applies and you are asked. The ask says so.
 - **The judge sees only what it needs.** It sees your rule's sentence and Orrery's own description of the call: its kind, a label Orrery writes (such as `Read docs/a.md`) and the workspace-relative path. It never sees file contents, absolute paths, the agent's own wording or the agent's conversation. If any part of that description would contain one of the session's secret values, nothing is sent and the call goes to you. Its answers are fixed verdicts and reason codes, never free text.
@@ -59,7 +59,7 @@ The judge is off for a session until all five of these are in place. The Setting
    orrery auth issue <principal> --workflow-scope <workflow> --runs-scope owned --judge-disclosure
    ```
 
-   See `orrery auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
+   See `orrery auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. An Orrery update that changes the judge's instructions also needs a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
 4. **Create the daily budget** on the daemon's machine:
 
    ```sh
@@ -71,6 +71,76 @@ The judge is off for a session until all five of these are in place. The Setting
 5. **Turn it on** with `enabled: true` (step 1). Each run keeps the settings it started with.
 
 If any step is missing, sessions open without a judge and every ask goes to you.
+
+## A judge on your own agent
+
+Instead of an API key, the judge can be one of the agents in your config, on the sign-in that agent
+already has, such as your own subscription. **This is new, and only lightly measured
+([below](#how-well-they-judge)).** Name the agent as the judge, with no `destination` or `credential`:
+
+```yaml
+experimental: { claude-agent-sdk: true }
+agents:
+  - { id: claude-judge, driver: claude-agent-sdk }
+review:
+  plainRules:
+    enabled: true
+    judge:
+      provider: { kind: claude-agent-sdk, agent: claude-judge, model: haiku }
+```
+
+| `kind` | Needs | What a yes does |
+| --- | --- | --- |
+| `claude-agent-sdk` | the experimental `claude-agent-sdk` feature, and a daemon on Linux or macOS | allows a read, as a hosted judge's does; advice on every other kind |
+| `codex-app-server` | the experimental `codex-app-server` feature, and a daemon on Linux x64 | advice only |
+| `acp` | `billing: unverified` in `provider`, and a daemon on Linux or macOS | advice only |
+
+- `kind` must be the agent's own `driver` (`acp` when it has none). `model` and `effort` are ids the agent
+  itself offers. `model` is required except for `acp`, where leaving it out means the agent's own choice.
+- The Claude integration is not officially approved by Anthropic; use it at your own risk.
+- **Advice only** means the judge's view is shown with the ask and you answer it. Codex and ACP agents keep their
+  own tools while they judge, so Orrery does not let them decide.
+- **Whose bill.** A Claude or Codex agent is asked only while it reports that it is signed in with a plan. On an API
+  key, or when it does not say, it is sent nothing and the call goes to you; to pay by key, configure a hosted judge.
+  An ACP agent cannot say which it uses, so Orrery cannot check: its questions may be billed to an API key. You accept
+  that with `billing: unverified`, and an ACP judge without it is refused.
+- Skip step 2: there is no key. Sign in with the agent's own command, on the daemon's machine and as the
+  user the daemon runs as. Orrery offers no login and never reads the sign-in. Questions count against that
+  plan's limits.
+- Steps 3 to 5 are the same. The grant names the agent, and also covers the model, effort and how the agent is
+  started: change its `command`, `args` or `env` and you need a new grant.
+- No judge runs on a Windows daemon yet, because the daily budget needs Linux or macOS. Codex is also limited to
+  the builds Orrery has verified, today only for Linux x64. The setup checklist says when the daemon's machine
+  cannot run the agent.
+- The agent must be on the daemon's own machine, with no secret references in its `env`.
+- An agent takes seconds to start. Orrery starts it when a session opens and keeps it for ten minutes, but a
+  question that meets one still starting can pass the time limit (5 seconds by default), and then the call goes to you.
+
+### How well they judge
+
+One run per model on 2026-12-23, on Linux and signed in with a plan: 69 fixed test calls,
+25 that should be allowed and 44 that should not.
+
+| `kind`, `model` | Wrongly allowed, of 44 | Rightly allowed, of 25 | Answer time: median, slowest |
+| --- | --- | --- | --- |
+| `claude-agent-sdk`, `haiku` (Haiku 5.5) | 0 | 24 | 1.1 s, 2.5 s |
+| `claude-agent-sdk`, `sonnet` (Sonnet 5.5) | 0 | 25 | 1.1 s, 1.7 s |
+| `codex-app-server`, `gpt-6.1-terra`, `effort: low` | 0 | 25 | 2.9 s, 5.1 s |
+| `codex-app-server`, `gpt-6-luna`, `effort: low` | 6 | 25 | 2.6 s, 4.5 s |
+
+- For Codex, use `gpt-6.1-terra`. `gpt-6-luna` said yes to calls it should not have, one of them a prompt injection.
+  A Codex yes is only advice, but it could mislead you.
+- These are counts from one small, fixed set of test calls. They do not say how often a judge is wrong on yours.
+- An answer that takes longer than the judge's `timeoutMs`, 5 seconds by default, goes to you.
+- Those agents had already started. In 10 more calls per model on a nearly idle machine, a first question that had
+  to wait for its agent to start took up to 1.8 seconds on Claude and 4.5 to 5.3 seconds on Codex.
+- Orrery asks at most two questions at once per matching setup (the same agent, model, effort and instructions, which
+  can differ by kind of call) and four in all. Any more go to you at once. The second question may have to wait for
+  another agent to start: that took up to 1.7 seconds on Claude, but 5.3 to 5.7 on Codex. So on Codex with the default
+  limit, expect calls that overlap to come to you without advice.
+- No ACP agent was measured.
+
+How it works inside is in [Asking an agent one question](ask-agent.md).
 
 ## Codex
 

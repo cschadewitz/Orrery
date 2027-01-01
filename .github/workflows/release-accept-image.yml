@@ -363,7 +363,8 @@ jobs:
           COMBINED: ${{ github.event_name == 'push' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main' }}
         run: |
           set -euo pipefail
-          if ! docker run --rm --entrypoint /usr/local/bin/orrery orrery-server:ci serve --help | grep -q -- --proxy-socket; then
+          # With the flag compose.yaml sets: help leaves an incubating option out without it (#2349).
+          if ! docker run --rm --env ORRERY_INCUBATING=docker-images --entrypoint /usr/local/bin/orrery orrery-server:ci serve --help | grep -q -- --proxy-socket; then
             [ "$COMBINED" != true ] || { echo "::error::the combined tree's image has no --proxy-socket"; exit 1; }
             echo "::notice::this image's orrery serve has no --proxy-socket (#1863 is not in it); accept-image.sh not run" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0

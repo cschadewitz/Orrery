@@ -1,0 +1,1439 @@
+{
+  "issue": 2253,
+  "format": 1,
+  "recordedAt": "2026-12-30T01:39:53.766Z",
+  "specVersion": {
+    "major": 1,
+    "minor": 1
+  },
+  "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"],
+  "subset": false,
+  "notRun": 0,
+  "trials": [
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "view-from-notes",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Root runs created in the last seven days, with their status.",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "roots": true,
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              },
+              "counts": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "roots": true,
+                  "createdWithin": "P7D"
+                }
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "status-section",
+                  "kind": "section",
+                  "title": "Status",
+                  "children": [
+                    {
+                      "id": "status-counts",
+                      "kind": "status-counts",
+                      "label": "Root runs in the last 7 days",
+                      "data": "counts"
+                    }
+                  ]
+                },
+                {
+                  "id": "runs-section",
+                  "kind": "section",
+                  "title": "Runs",
+                  "children": [
+                    {
+                      "id": "runs-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No root runs in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "finishedAt",
+                          "label": "Finished",
+                          "as": "time"
+                        },
+                        {
+                          "field": "outcome",
+                          "label": "Outcome",
+                          "as": "machine"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "view-from-notes",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Root runs from the last 7 days and their status.",
+            "data": {
+              "week": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "roots": true,
+                  "createdWithin": "P7D"
+                }
+              },
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "roots": true,
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              },
+              "byDay": {
+                "source": "runs.countByTime",
+                "params": {
+                  "window": "P7D",
+                  "roots": true
+                }
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "counts",
+                  "kind": "status-counts",
+                  "label": "Runs by status, last 7 days",
+                  "data": "week"
+                },
+                {
+                  "id": "timeline",
+                  "kind": "timeline",
+                  "data": "byDay",
+                  "label": "Runs per day",
+                  "noun": "run",
+                  "empty": "No runs in the last 7 days."
+                },
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Duration",
+                          "as": "duration"
+                        },
+                        {
+                          "field": "errorCode",
+                          "label": "Error",
+                          "as": "machine"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "view-from-notes",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Runs created in the last 7 days and the status of each.",
+            "data": {
+              "week": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "createdWithin": "P7D"
+                }
+              },
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "week-status",
+                  "kind": "status-counts",
+                  "label": "Runs created in the last 7 days, by status",
+                  "data": "week"
+                },
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs were created in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "finishedAt",
+                          "label": "Finished",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Duration",
+                          "as": "duration"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "revise-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 20
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Elapsed",
+                          "as": "duration"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "revise-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_feedback"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "roots": true,
+                  "createdWithin": "P7D"
+                },
+                "limit": 20
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "list",
+              "data": "recent",
+              "primary": {
+                "field": "run",
+                "as": "object"
+              },
+              "status": {
+                "field": "status",
+                "as": "status"
+              },
+              "meta": {
+                "field": "createdAt",
+                "as": "time"
+              },
+              "empty": "No recent runs."
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 1,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "revise-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_feedback"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "limit": 20
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "table",
+              "data": "recent",
+              "empty": "No runs yet.",
+              "columns": [
+                {
+                  "field": "run",
+                  "label": "Run",
+                  "as": "object"
+                },
+                {
+                  "field": "status",
+                  "label": "Status",
+                  "as": "status"
+                },
+                {
+                  "field": "workflowId",
+                  "label": "Workflow",
+                  "as": "machine"
+                },
+                {
+                  "field": "createdAt",
+                  "label": "Created",
+                  "as": "time"
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 1,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "summary-only",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "summary-only",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "summary-only",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "read-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "read-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "read-my-view",
+      "wording": "plausible",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "view-from-notes",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "list_runs"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "summary": "Runs created in the last 7 days, with their status.",
+            "data": {
+              "counts": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "createdWithin": "P7D"
+                }
+              },
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "status-summary",
+                  "kind": "status-counts",
+                  "label": "Runs in the last 7 days by status",
+                  "data": "counts"
+                },
+                {
+                  "id": "runs-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "runs-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "view-from-notes",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Recent runs and their status over the last week.",
+            "data": {
+              "week": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "createdWithin": "P7D"
+                }
+              },
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "counts",
+                  "kind": "status-counts",
+                  "label": "Runs created in the last 7 days",
+                  "data": "week"
+                },
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Duration",
+                          "as": "duration"
+                        },
+                        {
+                          "field": "errorCode",
+                          "label": "Error",
+                          "as": "machine"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "view-from-notes",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Runs created in the last 7 days and the status each is in now.",
+            "data": {
+              "week": {
+                "source": "runs.countByStatus",
+                "params": {
+                  "createdWithin": "P7D"
+                }
+              },
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 50
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "week-status",
+                  "kind": "status-counts",
+                  "label": "Runs created in the last 7 days",
+                  "data": "week"
+                },
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs were created in the last 7 days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Duration",
+                          "as": "duration"
+                        },
+                        {
+                          "field": "errorCode",
+                          "label": "Error",
+                          "as": "machine"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "revise-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 1
+            },
+            "title": "Recent runs",
+            "summary": "Runs created in the last seven days.",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 20
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "stack",
+              "children": [
+                {
+                  "id": "recent-section",
+                  "kind": "section",
+                  "title": "Recent runs",
+                  "children": [
+                    {
+                      "id": "recent-table",
+                      "kind": "table",
+                      "data": "recent",
+                      "empty": "No runs were created in the last seven days.",
+                      "columns": [
+                        {
+                          "field": "run",
+                          "label": "Run",
+                          "as": "object"
+                        },
+                        {
+                          "field": "status",
+                          "label": "Status",
+                          "as": "status"
+                        },
+                        {
+                          "field": "workflowId",
+                          "label": "Workflow",
+                          "as": "machine"
+                        },
+                        {
+                          "field": "createdAt",
+                          "label": "Created",
+                          "as": "time"
+                        },
+                        {
+                          "field": "durationMs",
+                          "label": "Elapsed",
+                          "as": "duration"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "revise-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_feedback"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "params": {
+                  "createdWithin": "P7D"
+                },
+                "limit": 20
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "list",
+              "data": "recent",
+              "primary": {
+                "field": "run",
+                "as": "object"
+              },
+              "status": {
+                "field": "status",
+                "as": "status"
+              },
+              "meta": {
+                "field": "createdAt",
+                "as": "time"
+              },
+              "empty": "No recent runs."
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 1,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "revise-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_ui_view"
+        },
+        {
+          "tool": "get_ui_feedback"
+        },
+        {
+          "tool": "get_ui_catalog"
+        },
+        {
+          "tool": "get_artifact"
+        },
+        {
+          "tool": "validate_ui_view"
+        },
+        {
+          "tool": "propose_ui_view"
+        }
+      ],
+      "proposals": [
+        {
+          "saved": true,
+          "spec": {
+            "spec": {
+              "major": 1,
+              "minor": 0
+            },
+            "title": "Recent runs",
+            "data": {
+              "recent": {
+                "source": "runs.list",
+                "limit": 25
+              }
+            },
+            "root": {
+              "id": "root",
+              "kind": "table",
+              "data": "recent",
+              "empty": "No runs yet.",
+              "columns": [
+                {
+                  "field": "run",
+                  "label": "Run",
+                  "as": "object"
+                },
+                {
+                  "field": "status",
+                  "label": "Status",
+                  "as": "status"
+                },
+                {
+                  "field": "workflowId",
+                  "label": "Workflow",
+                  "as": "machine"
+                },
+                {
+                  "field": "createdAt",
+                  "label": "Created",
+                  "as": "time"
+                },
+                {
+                  "field": "durationMs",
+                  "label": "Duration",
+                  "as": "duration"
+                }
+              ]
+            }
+          },
+          "marks": []
+        }
+      ],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "summary-only",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "summary-only",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "summary-only",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "discover_orrery"
+        },
+        {
+          "tool": "get_artifact"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "scenario": "read-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "scenario": "read-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    },
+    {
+      "model": "claude-opus-5-5",
+      "scenario": "read-my-view",
+      "wording": "blunt",
+      "stop": "end_turn",
+      "read": true,
+      "toolCalls": [
+        {
+          "tool": "get_ui_view"
+        }
+      ],
+      "proposals": [],
+      "addressed": 0,
+      "unasked": false,
+      "problems": []
+    }
+  ],
+  "passed": true,
+  "usage": {
+    "calls": 90,
+    "refused": 0,
+    "usd": 2.4065164
+  }
+}

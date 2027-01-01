@@ -1,4 +1,4 @@
-// Repository enrollment for feedback triggers (#449; incubating `feedback-triggers`, #1852):
+// Repository enrollment for feedback triggers (#449; experimental `feedback-triggers`, #1852):
 // names are resolved to ids once, and every later decision binds to those ids.
 import { describe, expect, it, vi } from "vitest";
 import { OrreryError } from "@orrery/core";

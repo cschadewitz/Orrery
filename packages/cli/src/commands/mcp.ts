@@ -6,7 +6,7 @@ import {
   serveSessionToolsetStdio,
   takeSessionToken,
 } from "@orrery/integrations/mcp";
-import { featureEnabled, OrreryError, PEER_COLLABORATION_FLAG } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import { isSessionToolsetName, SESSION_TOOLSET_NAMES } from "@orrery/protocol";
 
 /** The toolsets `--toolset` takes: the operator's (the default), and the session toolsets. */
@@ -26,7 +26,7 @@ export async function mcpCommand(
       throw new OrreryError("CONFIG_INVALID", `unknown toolset '${toolset}': use one of ${MCP_TOOLSETS.join(", ")}`);
     const flag = TOOLSET_FLAGS[toolset];
     if (flag && !featureEnabled(flag))
-      throw new OrreryError("CONFIG_INVALID", `the ${toolset} toolset needs the incubating ${flag} feature`);
+      throw new OrreryError("CONFIG_INVALID", `the ${toolset} toolset needs ${featureTurnOn(flag)}`);
     if (!endpoint) throw new OrreryError("CONFIG_INVALID", "orrery mcp needs --endpoint (or ORRERY_DAEMON_URL)");
     if (options.tokenEnv)
       throw new OrreryError("CONFIG_INVALID", "a session toolset takes its token from ORRERY_SESSION_TOKEN");

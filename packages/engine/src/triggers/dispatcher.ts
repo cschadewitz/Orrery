@@ -1,5 +1,5 @@
 /**
- * The feedback dispatcher (#452; incubating flag `feedback-triggers`, #1852): admits one run per
+ * The feedback dispatcher (#452; experimental flag `feedback-triggers`, #1852): admits one run per
  * sealed batch through the existing direct admission, as the binding's trigger principal.
  * Design: docs/feedback-triggers.md, "Dispatch through existing admission".
  *

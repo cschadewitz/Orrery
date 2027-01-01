@@ -79,6 +79,25 @@ describe("publish", () => {
     expect(result.rings).toEqual(start);
     expect(result.message).toMatch(/stored only/);
   });
+
+  it("stores a patch of an older line on both channels, and offers it only to rings still behind it (#1817)", () => {
+    const on = (version) => ({ version });
+    const start = {
+      format: 1,
+      rings: { internal: on("0.10.0"), preview: on("0.10.0"), stable: on("0.9.1") },
+      server: { internal: on("0.10.0"), preview: on("0.10.0"), stable: on("0.9.1") },
+    };
+    for (const channel of ["server", "desktop"]) {
+      const result = publish(start, "0.9.2", channel);
+      expect(result.changed).toBe(false);
+      expect(result.rings).toEqual(start);
+      expect(() => promote(start, "preview", "0.9.2", 100, channel)).toThrow(/never move backwards/);
+    }
+    const servers = promote(start, "stable", "0.9.2", 100, "server").rings;
+    const both = promote(servers, "stable", "0.9.2", 100).rings;
+    expect([both.server.stable, both.rings.stable]).toEqual([on("0.9.2"), on("0.9.2")]);
+    expect(both.rings.internal).toEqual(on("0.10.0"));
+  });
 });
 
 describe("promote", () => {

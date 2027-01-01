@@ -20,8 +20,8 @@ import {
   checkIngressTailscale,
   execRunner,
   TAILSCALE_CLI,
-  TAILNET_TURN_ON,
-  tailnetEnabled,
+  TAILNET_HTTPS_TURN_ON,
+  tailnetHttpsEnabled,
   tailscaleServeArgs,
   type ReadTailnetOptions,
 } from "@orrery/protocol/tailnet";
@@ -104,8 +104,11 @@ export async function tailnetIngressRequest(
     throw new OrreryError("CONFIG_INVALID", "--tailnet-ingress needs the path of the ingress socket");
   if (appCapability !== undefined && (typeof appCapability !== "string" || appCapability === ""))
     throw new OrreryError("CONFIG_INVALID", "--tailnet-app-capability needs a capability name");
-  if (!tailnetEnabled(options.features))
-    throw new OrreryError("CONFIG_INVALID", `--tailnet-ingress needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
+  if (!tailnetHttpsEnabled(options.features))
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `--tailnet-ingress needs the tailnet-https feature. ${TAILNET_HTTPS_TURN_ON}`,
+    );
   if (flags["unauthenticated-loopback"])
     throw new OrreryError(
       "CONFIG_INVALID",

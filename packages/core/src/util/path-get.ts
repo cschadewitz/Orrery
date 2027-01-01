@@ -14,3 +14,11 @@ export function pathGet(root: unknown, path: string): unknown {
   }
   return cur;
 }
+
+/**
+ * One field of an artifact's data, as decisions, deliverable checks and eval graders read it: an
+ * exact top-level key wins when both it and a nested path exist.
+ */
+export function artifactFieldGet(data: Record<string, unknown>, field: string): unknown {
+  return Object.hasOwn(data, field) ? data[field] : pathGet(data, field);
+}

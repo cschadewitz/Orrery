@@ -18,7 +18,8 @@
  *
  * Not here: a real tailnet or a second physical machine (the tailnet-bound link is
  * `remote-tailnet-binding-1229` with a stand-in resolver, not run between daemons yet), Windows or
- * macOS members, and the Fleet screen in a real browser.
+ * macOS members. The Fleet screen in a browser, over a member's stop and restart, is
+ * `dashboard-live/live.spec.ts` (`pnpm run dashboard:live`).
  *
  * Skipped where sshd is not installed, unless `ORRERY_REQUIRE_SSHD=1` (the two-daemons CI job
  * sets it), which makes a missing sshd fail. Needs `pnpm run build`: it runs the compiled CLI.
@@ -259,7 +260,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     startTestDaemon({
       name,
       ...(port === undefined ? {} : { port }),
-      ...(flag ? { env: { ORRERY_INCUBATING: FLAG } } : {}),
+      ...(flag ? { env: { ORRERY_EXPERIMENTAL: FLAG } } : {}),
       config: JSON.stringify({ version: 1, workflows: [], templates: [] }),
     });
 
@@ -275,7 +276,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     );
     writeFileSync(
       join(bin, "orrery"),
-      `#!/bin/sh\nORRERY_INCUBATING=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
+      `#!/bin/sh\nORRERY_EXPERIMENTAL=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
       {
         mode: 0o755,
       },
@@ -299,7 +300,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     hub = await startTestDaemon({
       name: "hub",
       args: ["--dashboard"],
-      env: { ORRERY_INCUBATING: FLAG },
+      env: { ORRERY_EXPERIMENTAL: FLAG },
       config: JSON.stringify({
         version: 1,
         workflows: [],
@@ -334,7 +335,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     spawnSync(process.execPath, [CLI_ENTRY, ...args], {
       cwd: daemon.dir,
       encoding: "utf8",
-      env: { ...process.env, ORRERY_INCUBATING: FLAG },
+      env: { ...process.env, ORRERY_EXPERIMENTAL: FLAG },
     });
   const enroll = (id: string, ...flags: string[]) => {
     const out = cli(hub, ["remote", "enroll", id, "--dashboard", "--json", ...flags]);

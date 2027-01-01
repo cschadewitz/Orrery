@@ -1,5 +1,5 @@
 /**
- * The peer tools' handlers over `PeerService` (#376, ADR 0013 "Peer tools"; incubating flag
+ * The peer tools' handlers over `PeerService` (#376, ADR 0013 "Peer tools"; experimental flag
  * `peer-collaboration`): the one implementation of `PeerToolHandlers` that every route adapts,
  * the ACP relay's `orrery-peers` server, the Claude Agent SDK's in-process `orrery` server and
  * Codex app-server's `orrery` dynamic tools alike, so their rules cannot drift.

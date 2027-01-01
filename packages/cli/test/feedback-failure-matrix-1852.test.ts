@@ -1,5 +1,5 @@
 /**
- * Feedback triggers' failure matrix (#1852, C10; incubating flag `feedback-triggers`), on the same
+ * Feedback triggers' failure matrix (#1852, C10; experimental flag `feedback-triggers`), on the same
  * composed pipeline as the end-to-end acceptance (`feedback-pipeline-fixture.ts`).
  *
  * - **Crash and restart.** A daemon process (`feedback-pipeline-child.ts`) is SIGKILLed at each
@@ -38,7 +38,7 @@ import {
 } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();
@@ -115,7 +115,7 @@ async function crashAt(w: FeedbackWorld, point: string, bound: boolean): Promise
   try {
     const { stdout } = await promisify(execFile)(process.execPath, args, {
       timeout: 120_000,
-      env: { ...process.env, ORRERY_INCUBATING: "feedback-triggers" },
+      env: { ...process.env, ORRERY_EXPERIMENTAL: "feedback-triggers" },
     });
     return stdout === "done" ? "done" : "killed";
   } catch (error) {

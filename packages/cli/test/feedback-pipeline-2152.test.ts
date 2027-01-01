@@ -1,5 +1,5 @@
 /**
- * The stages after intake as `orrery serve` composes them (#2152; #1852, incubating flag
+ * The stages after intake as `orrery serve` composes them (#2152; #1852, experimental flag
  * `feedback-triggers`): `createFeedbackPipeline` and `startFeedbackTriggers`. Nothing runs while
  * the flag is off, and nothing holds a lease while no repository is enrolled; a daemon that does
  * not poll the store stands by; each holding of the dispatch lease takes the next durable lane
@@ -21,7 +21,7 @@ import {
 } from "./feedback-pipeline-fixture.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
   vi.unstubAllEnvs();
@@ -40,7 +40,7 @@ async function daemon(w: FeedbackWorld, options: Parameters<typeof openFeedbackD
 
 describe("the feedback pipeline in the daemon (#2152)", () => {
   it("is not built while the flag is off, and serve starts nothing", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const wiring = {} as Parameters<typeof createFeedbackPipeline>[0];
     expect(createFeedbackPipeline(wiring)).toBeUndefined();
     expect(await startFeedbackTriggers({} as Parameters<typeof startFeedbackTriggers>[0])).toBeUndefined();

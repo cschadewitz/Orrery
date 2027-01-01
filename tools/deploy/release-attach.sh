@@ -32,23 +32,35 @@
 #                                       from_sha=, from_exe= (stdout holds only these) for final
 #                                       draft ID once its signed x64 installer is attached and
 #                                       recorded: that installer's digest and asset id, and the
-#                                       current Latest's id, version, commit and x64 digest
+#                                       id, version, commit and x64 digest of the release it
+#                                       upgrades from (its baseline, see publish-plan)
 #   release-attach.sh upgrade-reconcile dispatch the upgrade check for each final draft whose
-#                                       recorded x64 installer has no upgrade record from the
-#                                       current Latest; never while one runs, at most 3 per draft
+#                                       recorded x64 installer has no upgrade record from its
+#                                       baseline; never while one runs, at most 3 per draft
 #   release-attach.sh record-upgrade ID SHA VERSION RUN_ID EXE_SHA256 FROM
 #                                       record in draft ID's notes that upgrade-check run RUN_ID
 #                                       passed for that x64 installer from vFROM, replacing any
 #                                       earlier upgrade record; re-validates the draft first
+#   release-attach.sh publish-plan VERSION
+#                                       print latest= (the current Latest, empty when there is
+#                                       none), from= (the release VERSION upgrades from, its
+#                                       baseline) and make_latest= (true|false), which is what
+#                                       publish would do; fail when it would refuse VERSION.
+#                                       Reads published releases only and writes nothing. A
+#                                       version newer than Latest upgrades from it and replaces
+#                                       it. A patch of an older line (0.9.2 while 0.10.0 is
+#                                       Latest, #1817) upgrades from that line's newest
+#                                       published final, must be newer than it, and leaves
+#                                       Latest alone. Anything else is refused
 #   release-attach.sh publish ID VERSION SHA DEB_SHA256 EXE_SHA256
 #                                       publish draft ID as vVERSION only if it targets SHA and
 #                                       holds exactly the accepted .deb and x64 installer (the
 #                                       recorded one), plus either the recorded arm64 installer
 #                                       with verified native acceptance (tools/deploy/
 #                                       feed-arches.js verify) or the x64-only decision,
-#                                       VERSION is newer than Latest, (when there is a
+#                                       publish-plan accepts VERSION, (when there is a
 #                                       Latest) a successful x64 upgrade check whose receipt
-#                                       names exactly this draft and the current Latest, and,
+#                                       names exactly this draft and its baseline, and,
 #                                       from the 0.8 line, the server bundle with its receipt;
 #                                       a server image record (#1865, optional) only when
 #                                       release-image.sh check proves it and Release (accept
@@ -80,9 +92,9 @@
 #                                       print digests= (DIR's three files, record order) and
 #                                       receipt= (sha256 of the canonical receipt line committing
 #                                       to ID, VERSION, SHA and those digests)
-#   release-attach.sh server-reconcile  dispatch release-server-bundle.yml for every release on a
-#                                       version line newer than Latest (final drafts, published
-#                                       prereleases) that has no server record, or no record of
+#   release-attach.sh server-reconcile  dispatch release-server-bundle.yml for every release still
+#                                       ahead of Latest or of its own older line (final drafts,
+#                                       published prereleases) that has no server record, or no record of
 #                                       a bundle that workflow also builds (linux-arm64); once
 #
 # With SERVER_PLATFORM=win-x64 the four server commands work on the Windows x64 server bundle
@@ -234,21 +246,60 @@ receipt_name() {
   echo "upgrade check receipt: release $1 v$2 $3 $4 from release $5 v$6 $7 $8"
 }
 
-# The current Latest as the upgrade baseline: prints "ID VERSION SHA EXE_DIGEST" (status 0),
-# or nothing with status 1 when there is no Latest; stops on anything else.
-latest_baseline() {
-  local rc=0 json tag base_sha base_exe
+# newer A B: true when version A is newer than version B (finals, X.Y.Z).
+newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]; }
+
+# published_finals: the tags (vX.Y.Z) of every published final, one per line. In a command
+# substitution, so callers stop on a failure themselves (`|| exit 1`).
+published_finals() {
+  local tags
+  tags=$(gh api --paginate "repos/$REPO/releases" \
+    --jq '.[] | select((.draft | not) and (.prerelease | not)) | .tag_name') ||
+    fail "could not read the releases; nothing written"
+  records '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags"
+}
+
+# baseline_tag VERSION LATEST FINALS: the tag of the published release the final VERSION follows
+# and upgrades from. That is LATEST for a version newer than it. For a patch of an older line
+# (#1817) it is that line's newest published final, which people on the line run. Status 1, and
+# nothing printed, for a version that follows neither: it would move Latest or its line
+# backwards or sideways.
+baseline_tag() {
+  local version=$1 latest=$2 finals=$3 line=${1%.*} newest
+  if newer "$version" "${latest#v}"; then echo "$latest"; return 0; fi
+  [[ "$latest" != "v$line."* ]] || return 1
+  newest=$(grep -F "v$line." <<<"$finals" | sort -V | tail -n1) || return 1
+  [[ -n "$newest" ]] && newer "$version" "${newest#v}" || return 1
+  echo "$newest"
+}
+
+# plan_publish VERSION: decide how VERSION is published, in latest and latest_id (empty when there
+# is no Latest), from_tag (its baseline, empty for the first release) and make_latest. Stops the
+# run when VERSION may not be published. Call it directly, never in a command substitution.
+plan_publish() {
+  local version=$1 rc=0 json finals
+  latest="" latest_id="" from_tag="" make_latest=true
   json=$(lookup "repos/$REPO/releases/latest" .) || rc=$?
-  found "$rc" || return 1
-  tag=$(jq -r '.tag_name' <<<"$json")
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Latest is '$tag', not a final"
+  found "$rc" || return 0
+  latest=$(jq -r '.tag_name' <<<"$json") latest_id=$(jq -r '.id' <<<"$json")
+  [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Latest is '$latest', not a final"
+  finals=$(published_finals) || exit 1
+  from_tag=$(baseline_tag "$version" "$latest" "$finals") ||
+    fail "v$version is not newer than the current latest $latest, nor a patch newer than every published final of an older line"
+  [[ "$from_tag" == "$latest" ]] || make_latest=false
+}
+
+# baseline_facts TAG: the published release TAG as an upgrade baseline, "ID VERSION SHA EXE_DIGEST".
+baseline_facts() {
+  local tag=$1 json base_sha base_exe
+  json=$(gh api "repos/$REPO/releases/tags/$tag") || fail "could not read release $tag"
   base_sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha) || fail "could not resolve $tag to a commit"
   [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || fail "$tag resolves to '$base_sha', not a commit"
-  # A Latest from before the Orrery rename (v0.8 and older) carries its installer under the old name.
+  # A release from before the Orrery rename (v0.8 and older) carries its installer under the old name.
   local old_exe="ORCA-${tag#v}-win-x64.exe" # rename-keep: v0.8 asset name
   base_exe=$(jq -r --arg e "Orrery-${tag#v}-win-x64.exe" --arg old "$old_exe" \
     '[.assets[] | select(.name == $e or .name == $old) | .digest] | if length == 1 then .[0] else "" end' <<<"$json")
-  [[ "$base_exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Latest $tag has no Windows x64 installer to upgrade from"
+  [[ "$base_exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "$tag has no Windows x64 installer to upgrade from"
   echo "$(jq -r .id <<<"$json") ${tag#v} $base_sha $base_exe"
 }
 
@@ -521,6 +572,7 @@ case "${1:-}" in
     rc=0
     latest=$(lookup "repos/$REPO/releases/latest" .tag_name) || rc=$?
     if ! found "$rc"; then latest=v0.0.0; fi
+    finals=$(published_finals) || exit 1
     candidates=$(gh api --paginate "repos/$REPO/releases" \
       --jq '.[] | select((.draft and (.prerelease | not)) or ((.draft | not) and .prerelease)) | [.id, .target_commitish, .name] | @tsv')
     while IFS=$'\t' read -r id sha name; do
@@ -528,9 +580,9 @@ case "${1:-}" in
       [[ "$name" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
       version=${name#v} base=${name#v}
       base=${base%%-*}
-      # Only a version line newer than Latest: older releases (and the release candidates of
-      # Latest itself) predate the bundle or are done.
-      [[ "$(printf '%s\n%s\n' "${latest#v}" "$base" | sort -V | tail -n1)" == "$base" && "$base" != "${latest#v}" ]] || continue
+      # Only a version still ahead of Latest, or of its own older line (#1817): anything else
+      # (and the release candidates of a published final) predates the bundle or is done.
+      baseline_tag "$base" "$latest" "$finals" >/dev/null || continue
       body=$(gh api "repos/$REPO/releases/$id" --jq '.body // ""')
       # One dispatch builds every bundle of the workflow that is missing (server-target picks
       # them). A malformed record is left for a fix by hand; one of the workflow's first bundle
@@ -766,7 +818,9 @@ case "${1:-}" in
     asset=$(jq -r --arg e "$exe_name" '[.assets[] | select(.name == $e) | .id] | .[0] // ""' <<<"$json")
     [[ -n "$exe" && "$exe" == "$(awk '{print $4}' <<<"$records")" && "$asset" =~ ^[0-9]+$ ]] ||
       fail "release $id's installer (${exe:-none}) is not the recorded one"
-    base=$(latest_baseline) || fail "there is no Latest release to upgrade from"
+    plan_publish "$version"
+    [[ -n "$from_tag" ]] || fail "there is no Latest release to upgrade from"
+    base=$(baseline_facts "$from_tag") || exit 1
     read -r from_id from from_sha from_exe <<<"$base"
     printf 'id=%s\nversion=%s\nsha=%s\nexe=%s\nasset=%s\nfrom=%s\nfrom_id=%s\nfrom_sha=%s\nfrom_exe=%s\n' \
       "$id" "$version" "$sha" "$exe" "$asset" "$from" "$from_id" "$from_sha" "$from_exe"
@@ -795,8 +849,9 @@ case "${1:-}" in
   upgrade-reconcile)
     # Bounded, idempotent recovery for the x64 upgrade check: dispatch it for every final draft
     # whose recorded x64 installer is attached but has no upgrade record for that installer
-    # from the current Latest, unless a run for the draft is already waiting or running, or
-    # three runs for it already exist. It only dispatches; publish still checks the receipt.
+    # from its baseline (Latest, or its own older line's newest final, #1817), unless a run for
+    # the draft is already waiting or running, or three runs for it already exist. It only
+    # dispatches; publish still checks the receipt.
     [[ $# -eq 1 ]] || fail "usage: release-attach.sh upgrade-reconcile"
     rc=0
     latest=$(lookup "repos/$REPO/releases/latest" .tag_name) || rc=$?
@@ -804,6 +859,7 @@ case "${1:-}" in
     drafts=$(gh api --paginate "repos/$REPO/releases" \
       --jq '.[] | select(.draft and (.prerelease | not)) | [.id, .name] | @tsv')
     [[ -n "$drafts" ]] || { note "No final drafts."; exit 0; }
+    finals=$(published_finals) || exit 1
     runs=$(gh api "repos/$REPO/actions/workflows/release-upgrade-check.yml/runs?branch=main&event=workflow_dispatch&per_page=100" \
       --jq '.workflow_runs[] | [.display_title, .status] | @tsv')
     while IFS=$'\t' read -r id name; do
@@ -815,7 +871,11 @@ case "${1:-}" in
       exe=$(awk '{print $4}' <<<"$signed")
       attached=$(jq -r --arg n "Orrery-${name#v}-win-x64.exe" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
       [[ "$attached" == "$exe" ]] || continue
-      if grep -qF " $exe from $latest -->" <<<"$(records "$UPGRADE_RE" <<<"$body")"; then continue; fi
+      if ! from_tag=$(baseline_tag "${name#v}" "$latest" "$finals"); then
+        note "$name (release $id): neither newer than Latest $latest nor than its own older line; it cannot be published."
+        continue
+      fi
+      if grep -qF " $exe from $from_tag -->" <<<"$(records "$UPGRADE_RE" <<<"$body")"; then continue; fi
       title="Release (upgrade check) of draft $id"
       mine=$(awk -F'\t' -v t="$title" '$1 == t {print $2}' <<<"$runs")
       if [[ -n "$mine" ]] && grep -qvx completed <<<"$mine"; then
@@ -830,6 +890,11 @@ case "${1:-}" in
       note "$name (release $id): dispatched Release (upgrade check)."
     done <<<"$drafts"
     ;;
+  publish-plan)
+    [[ $# -eq 2 && "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "usage: release-attach.sh publish-plan VERSION"
+    plan_publish "$2"
+    printf 'latest=%s\nfrom=%s\nmake_latest=%s\n' "${latest#v}" "${from_tag#v}" "$make_latest"
+    ;;
   publish)
     # The operator states what native acceptance passed on: the source commit and both
     # installers' digests. Everything is compared against the draft right before publishing.
@@ -838,15 +903,8 @@ case "${1:-}" in
     id=$2 version=$3 sha=$4 deb="sha256:${5#sha256:}" exe="sha256:${6#sha256:}"
     [[ "$deb" =~ ^sha256:[0-9a-f]{64}$ && "$exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "digests must be SHA-256 hex"
     deb_name="Orrery-$version-linux-amd64.deb" exe_name="Orrery-$version-win-x64.exe"
-    # Never move Latest backwards or sideways.
-    rc=0
-    latest=$(lookup "repos/$REPO/releases/latest" .tag_name) || rc=$?
-    if found "$rc"; then
-      [[ "$latest" != "v$version" && "$(printf '%s\n%s\n' "${latest#v}" "$version" | sort -V | tail -n1)" == "$version" ]] ||
-        fail "v$version is not newer than the current latest $latest"
-    else
-      latest=""
-    fi
+    # Never move Latest, or an older line, backwards or sideways.
+    plan_publish "$version"
     rc=0
     tagged=$(lookup "repos/$REPO/git/ref/tags/v$version" .object.sha) || rc=$?
     if found "$rc"; then
@@ -858,17 +916,19 @@ case "${1:-}" in
     [[ $(grep -c . <<<"$records") -eq 1 ]] || fail "release $id has no single signing record"
     [[ "$(awk '{print $4}' <<<"$records")" == "$exe" ]] || fail "release $id's signing record is not the accepted installer $exe"
     # The native upgrade check (release-upgrade-check.yml): a pass for exactly this installer,
-    # from exactly the release it replaces as Latest. The first release has nothing to upgrade.
+    # from exactly its baseline: the Latest it replaces, or its older line's newest final. The
+    # first release has nothing to upgrade.
     if [[ -n "$latest" ]]; then
       upgrades=$(records "$UPGRADE_RE" <<<"$body")
       [[ $(grep -c . <<<"$upgrades") -eq 1 ]] || fail "release $id has no single upgrade check record; run Release (upgrade check)"
       read -r _ _ upgrade_run upgrade_exe _ upgrade_from _ <<<"$upgrades"
       [[ "$upgrade_exe" == "$exe" ]] || fail "release $id's upgrade check was for $upgrade_exe, not the accepted installer $exe"
-      [[ "$upgrade_from" == "$latest" ]] || fail "release $id's upgrade check was from $upgrade_from, not the current latest $latest"
+      [[ "$upgrade_from" == "$from_tag" ]] ||
+        fail "release $id's upgrade check was from $upgrade_from, not $from_tag, the release it upgrades from (the current latest is $latest)"
       upgrade_run_passed "$upgrade_run" || fail "release $id's upgrade check run $upgrade_run did not pass"
       # The run's receipt, not the editable notes, says what it tested: this draft's exact
-      # installer over the current Latest's exact installer.
-      base=$(latest_baseline) || fail "the Latest release disappeared"
+      # installer over the baseline's exact installer.
+      base=$(baseline_facts "$from_tag") || exit 1
       read -r from_id from from_sha from_exe <<<"$base"
       want=$(receipt_name "$id" "$version" "$sha" "$exe" "$from_id" "$from" "$from_sha" "$from_exe")
       receipts=$(gh api --paginate "repos/$REPO/actions/runs/$upgrade_run/jobs?per_page=100" \
@@ -989,7 +1049,7 @@ case "${1:-}" in
       esac
     fi
     gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$version" -f target_commitish="$sha" \
-      -F draft=false -f make_latest=true >/dev/null
+      -F draft=false -f make_latest="$make_latest" >/dev/null
     after=$(gh api "repos/$REPO/releases/$id")
     [[ "$(jq -r '.draft' <<<"$after")" == false && "$(digests <<<"$after")" == "$expected" &&
       ( -z "$server" || "$(SP=linux-x64 server_digests "$version" <<<"$after")" == "$server" ) ]] ||
@@ -999,8 +1059,15 @@ case "${1:-}" in
         fail "release $id does not read back published with the accepted assets"
     done
     [[ "$(gh api "repos/$REPO/git/ref/tags/v$version" --jq .object.sha)" == "$sha" ]] || fail "tag v$version does not point at $sha"
-    [[ "$(gh api "repos/$REPO/releases/latest" --jq .id)" == "$id" ]] || fail "release $id is not latest"
-    note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}${image:+, server image \`$image\` (accepted; tagged $version by Release (server image))}."
+    now_latest=$(gh api "repos/$REPO/releases/latest" --jq .id) || fail "could not read Latest back"
+    if [[ "$make_latest" == true ]]; then
+      [[ "$now_latest" == "$id" ]] || fail "release $id is not latest"
+      place="now Latest"
+    else
+      [[ "$now_latest" == "$latest_id" ]] || fail "Latest is release $now_latest after publishing the older line's v$version, not still $latest (release $latest_id)"
+      place="a patch of an older line; Latest stays $latest"
+    fi
+    note "Published v$version (release \`$id\`, \`$sha\`), $place: $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}${image:+, server image \`$image\` (accepted; tagged $version by Release (server image))}."
     ;;
-  *) fail "usage: release-attach.sh wait-run RUN_ID | select RUN_ID | attach ID SHA VERSION RUN_ID FILE [ARM64_FILE] | reconcile | accept-select [ID] | accept ID SHA VERSION RUN_ID DIGEST | x64-only ID SHA VERSION | upgrade-target ID | upgrade-reconcile | record-upgrade ID SHA VERSION RUN_ID EXE_SHA256 FROM | publish ID VERSION SHA DEB_SHA256 EXE_SHA256 | run-with-jobs RUN_ID | server-receipt ID SHA VERSION DIR | server-target VERSION SHA | server-attach ID SHA VERSION RUN_ID DIR | server-reconcile" ;;
+  *) fail "usage: release-attach.sh wait-run RUN_ID | select RUN_ID | attach ID SHA VERSION RUN_ID FILE [ARM64_FILE] | reconcile | accept-select [ID] | accept ID SHA VERSION RUN_ID DIGEST | x64-only ID SHA VERSION | upgrade-target ID | upgrade-reconcile | record-upgrade ID SHA VERSION RUN_ID EXE_SHA256 FROM | publish-plan VERSION | publish ID VERSION SHA DEB_SHA256 EXE_SHA256 | run-with-jobs RUN_ID | server-receipt ID SHA VERSION DIR | server-target VERSION SHA | server-attach ID SHA VERSION RUN_ID DIR | server-reconcile" ;;
 esac

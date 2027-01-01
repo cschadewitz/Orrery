@@ -1,5 +1,5 @@
 // The grant a feedback trigger's prepare and verify steps give their command steps (#449;
-// incubating `feedback-triggers`, #1852): one run, one exact argv, and the binding re-read at the
+// experimental `feedback-triggers`, #1852): one run, one exact argv, and the binding re-read at the
 // moment the command would run. Synthetic bindings only.
 import { describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, type FeedbackBinding } from "@orrery/core";

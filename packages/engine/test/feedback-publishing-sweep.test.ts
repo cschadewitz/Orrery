@@ -149,17 +149,32 @@ describe("FeedbackPublishingSweep", () => {
     expect(await t.lanes.get(busy.key)).toMatchObject({ state: "accumulating", pending: ["fev_9"] });
   });
 
-  it("frees a lane with nothing to push, and one whose run did not complete", async () => {
+  it("frees a lane with nothing to push from a completed run", async () => {
     const t = setup();
     t.state.result = results.noCandidate!;
     const { key } = await t.lane(1);
     expect(await t.sweep.sweep()).toEqual([{ key, kind: "ended" }]);
-    const other = await t.lane(2);
-    t.state.run = "failed";
-    t.state.result = results.interrupted!;
-    expect(await t.sweep.sweep()).toEqual([{ key: other.key, kind: "ended" }]);
-    expect(t.published.at(-1)?.status).toBe("failed");
-    expect(await t.lanes.get(other.key)).toMatchObject({ state: "idle" });
+    expect(await t.lanes.get(key)).toMatchObject({ state: "idle", rounds: 1 });
+  });
+
+  it("holds a lane whose run failed or was cancelled, says why, and gives the round back (#2327)", async () => {
+    for (const [prNumber, run] of [
+      [2, "failed"],
+      [3, "cancelled"],
+    ] as const) {
+      const t = setup();
+      const other = await t.lane(prNumber);
+      t.state.run = run;
+      t.state.result = results.interrupted!;
+      expect(await t.sweep.sweep()).toEqual([{ key: other.key, kind: "held", result: results.interrupted }]);
+      expect(t.published.at(-1)?.status).toBe(run);
+      const lane = await t.lanes.get(other.key);
+      // Held with a reason, so Attention lists it; the batch is dropped and the round given back,
+      // while the day's batch count stays.
+      expect(lane).toMatchObject({ state: "held", reason: "run-interrupted", rounds: 0 });
+      expect(lane?.activeBatchId).toBeUndefined();
+      expect(lane?.quota.batches).toBe(1);
+    }
   });
 
   it("keeps the lane publishing while an effect is pending or uncertain; a later sweep settles it", async () => {

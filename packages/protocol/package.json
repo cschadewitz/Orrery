@@ -26,6 +26,10 @@
       "types": "./dist/update-go-back.d.ts",
       "import": "./dist/update-go-back.js"
     },
+    "./remote-files": {
+      "types": "./dist/remote-files.d.ts",
+      "import": "./dist/remote-files.js"
+    },
     "./remote-access": {
       "types": "./dist/remote-access.d.ts",
       "import": "./dist/remote-access.js"
@@ -37,6 +41,14 @@
     "./server-courier": {
       "types": "./dist/server-courier.d.ts",
       "import": "./dist/server-courier.js"
+    },
+    "./server-host": {
+      "types": "./dist/server-host.d.ts",
+      "import": "./dist/server-host.js"
+    },
+    "./windows-remote": {
+      "types": "./dist/windows-remote.d.ts",
+      "import": "./dist/windows-remote.js"
     },
     "./server-repository": {
       "types": "./dist/server-repository.d.ts",

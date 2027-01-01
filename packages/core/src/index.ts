@@ -9,6 +9,7 @@ export * from "./schemas.js";
 export * from "./ids.js";
 export * from "./config.js";
 export * from "./features.js";
+export * from "./start-problem.js";
 export * from "./release-assets.js";
 
 // Hooks (#1933, experimental flag `hooks`): the parts that read the file system or hash, so not in
@@ -26,6 +27,8 @@ export * from "./memory/index.js";
 export * from "./peers/address.js";
 export * from "./coordinator/index.js";
 export * from "./ui-view/index.js";
+export * from "./evals/index.js";
+export * from "./trackers/index.js";
 
 export * from "./util/clock.js";
 export * from "./util/logger.js";
@@ -45,8 +48,11 @@ export * from "./model/revision-input.js";
 export * from "./model/continuation-admission.js";
 
 export * from "./events/event-payload.js";
+export * from "./events/run-usage.js";
 
 // Shared #700/#702 vocabulary only; no runtime registration or activation.
 export type * from "./model/tool-execution-guards.js";
 export type * from "./model/strict-permission.js";
 export * from "./strict-permission.js";
+
+export * from "./credential-text.js";

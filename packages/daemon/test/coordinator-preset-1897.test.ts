@@ -96,7 +96,11 @@ describe("the coordinator preset (#1897)", () => {
   });
 
   it("is exactly a coordinator's reads, and none of its action ceiling", () => {
-    expect([...PRESETS.coordinator.permissions].sort()).toEqual([...COORDINATOR_READ_PERMISSIONS].sort());
+    // But `ui.read` (#1974): views are designed only on the thread's own daemon, never routed to a
+    // linked one, so the credential a linked daemon issues for the coordinator reads none there.
+    expect([...PRESETS.coordinator.permissions].sort()).toEqual(
+      COORDINATOR_READ_PERMISSIONS.filter((p) => p !== "ui.read").sort(),
+    );
     for (const p of COORDINATOR_ACTION_PERMISSIONS)
       expect(PRESETS.coordinator.permissions as readonly string[]).not.toContain(p);
   });

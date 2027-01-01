@@ -1,0 +1,52 @@
+{
+  "connected": {
+    "kind": "connection",
+    "data": {
+      "state": "live",
+      "freshness": "fresh",
+      "lastSuccessAt": "2026-10-04T10:00:00Z",
+      "reason": "none"
+    }
+  },
+  "offline": {
+    "kind": "connection",
+    "data": {
+      "state": "disconnected",
+      "freshness": "stale",
+      "lastSuccessAt": "2026-10-04T10:00:00Z",
+      "reason": "offline"
+    }
+  },
+  "reconnecting": {
+    "kind": "connection",
+    "data": {
+      "state": "reconnecting",
+      "freshness": "stale",
+      "lastSuccessAt": "2026-10-04T10:00:00Z",
+      "reason": "recovering"
+    }
+  },
+  "offline-empty": {
+    "kind": "connection",
+    "data": {
+      "state": "disconnected",
+      "freshness": "none",
+      "lastSuccessAt": null,
+      "reason": "offline"
+    }
+  },
+  "revoked": {
+    "kind": "error",
+    "data": {
+      "code": "REVOKED",
+      "retryable": false
+    }
+  },
+  "unavailable": {
+    "kind": "error",
+    "data": {
+      "code": "UNAVAILABLE",
+      "retryable": true
+    }
+  }
+}

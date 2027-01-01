@@ -16,7 +16,7 @@
  * is private to this user, so the caller passes `writeReceipt` to write it that way; a plain
  * copy would take the new folder's inherited permissions.
  *
- * Compatibility for v0.9.0 only; v0.10.0 removes it with the other old-name reads.
+ * Kept after v0.10.0 dropped the other old names: a 0.8 app may update straight to this one.
  */
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

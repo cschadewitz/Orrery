@@ -6,8 +6,7 @@
  *
  * The experimental drivers add their own notes under the line: the Claude Agent SDK route says
  * whose sign-in and subscription it uses (#1131), and the Codex app-server route shows its pin
- * check and what it does not cover (#1066, #1167). On Windows the SDK route is unsupported, and
- * its line is only the way out.
+ * check and what it does not cover (#1066, #1167).
  */
 import type { JSX } from "react";
 import type { FirstRunAgentCheck } from "../../../src/first-run-contract.js";
@@ -24,8 +23,6 @@ export function agentCheckLine(check: FirstRunAgentCheck): string {
       return "Found, but built for another processor. Choose a build for this computer in Settings, save, then review again.";
     case "unavailable":
       return "Something is there that could not be read as a program. Check the command's path and file access, save, then review again.";
-    case "unsupported":
-      return "This agent's driver does not run on this computer: Claude through the Claude Agent SDK is not available on Windows, and Orrery refuses it before starting anything. Use the ACP route (claude-agent-acp) here instead: in Settings, remove driver: claude-agent-sdk and set the command to the adapter, save, then review again.";
   }
 }
 
@@ -75,9 +72,8 @@ export function AgentPreflightReview({ checks }: { checks: readonly FirstRunAgen
             return (
               <li key={check.agentId} data-agent-check={check.state}>
                 <Text style="mono-id">{check.agentId}</Text> <Text style="caption">{agentCheckLine(check)}</Text>
-                {/* An unsupported route has no sign-in or setup to suggest: only the way out. */}
-                {check.state !== "unsupported" && note && <Text style="caption">{note}</Text>}
-                {check.state !== "unsupported" && check.evidence.configuredRoute === "codex-app-server-candidate" && (
+                {note && <Text style="caption">{note}</Text>}
+                {check.evidence.configuredRoute === "codex-app-server-candidate" && (
                   <CodexAppServerCaveats pin={check.evidence.codexPin} />
                 )}
               </li>

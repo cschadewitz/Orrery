@@ -78,6 +78,16 @@
  * still theirs, the same draft, with the same review, about to write exactly the files shown. Anything
  * else writes nothing, and makes no folder.
  *
+ * Views (#1974, `views.ts`; with `agent-ui` on too). The coordinator reads the person's views as a
+ * proposer, narrowed (`ui.read`: the catalog, validation, their views and the comments on them), and
+ * `propose_ui_view` is an action, offered only where discovery lists those reads and the person could
+ * approve a save, never with any of the person's own decisions about a view (`UI_OWNER_ONLY_METHODS`).
+ * The spec is validated first and an invalid one refused with the validator's issues; a valid one is
+ * proposed with the daemon's reading of it under `proposed`. Its approval covers later revisions of
+ * that view in that thread, made at once as the person through `execute` with `via` naming the
+ * covering action. Every save is recorded as an agent's, from the thread and action, under the
+ * approver's principal. Never in a watch's turn, never under a mandate, never on a linked daemon.
+ *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
  *
@@ -98,6 +108,12 @@
  * make that call now (`mayUseMandate`: the approvals in force, their credential as it stands, its
  * `coordinator.use` and the method's permission) and makes it through `execute`, exactly as an
  * approved card's call, with `via.mandate` naming the mandate.
+ *
+ * One-off workflows (#2442, #2445, `one-off.ts`; with `one-off-workflows` on too).
+ * `check_one_off_workflow` and `run_one_off_workflow` are the coordinator's own tools as well, offered
+ * while the owner may write and start any workflow. The first reads. The second is always a card,
+ * whose action stores the daemon's reading of the graph under `checked`; `execute` starts it only
+ * while all of that still holds.
  *
  * Watches (#1895). `watch_run` and `notify_user` are the coordinator's own tools (never in the shared
  * registry, so never over MCP), offered while this daemon runs watches, reads are allowed and the
@@ -136,8 +152,11 @@
  * - First use. A thread reaches a linked daemon only after its owner approved that daemon in it, on a
  *   card: the first call that names it is proposed as an action with its arguments and, under
  *   `firstUse`, the store that daemon's discovery named. Approving it makes no call there: it checks
- *   the daemon still names that store, and the thread may use it from then on (the agent calls again). Every later call in the thread must find that same store there, or it is refused and the
- *   coordinator asks again. A mandate never covers it, nor any call that names a daemon.
+ *   the daemon still names that store, and the thread may use it from then on (the agent calls
+ *   again). Every later call in the thread must find that same store there. When it does not (a daemon
+ *   that restarted is another instance), the approval covers nothing: nothing is asked of that daemon,
+ *   and the call is proposed as a first use again, naming the store it serves now and, under
+ *   `replaces`, the one approved before (#2255). A mandate never covers it, nor any call that names a daemon.
  * - Reads answer `{ daemon, name, result }`: the label is this daemon's, the result the tool's own
  *   contract, parsed, and the store in it must be the one the connection discovered. It is data.
  * - Changes are actions like any other: gated here, journaled with `daemon` and the target that
@@ -167,6 +186,7 @@ import {
   COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   COORDINATOR_WATCH_TOOL,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
   CoordinatorMandateRequestSchema,
   type CoordinatorWatchEndReason,
   type CoordinatorMandateRequest,
@@ -181,6 +201,9 @@ import {
   OPERATOR_MAX_PAGE_SIZE,
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_TOOLS,
+  UI_OWNER_ONLY_METHODS,
+  UI_VIEWS_SAVE_METHOD,
+  uiProposalOffered,
   COORDINATOR_RELAY_ID,
   untargetedOperation,
   COORDINATOR_LIST_DAEMONS_DESCRIPTION,
@@ -194,6 +217,7 @@ import {
   type OperatorDiscovery,
   type OperatorTarget,
   type OperatorToolDefinition,
+  type UiProposeViewParams,
   type WorkflowDraftWrites,
 } from "@orrery/protocol";
 import { OPERATIONS } from "../auth/operations.js";
@@ -209,7 +233,26 @@ import {
 } from "./answers.js";
 import type { Permission } from "../auth/principal.js";
 import { LINKED_WATCH_PAGES_MAX, LINKED_WATCH_RESTARTS_MAX, watchToolViews, type LinkedWatchEvent } from "./watches.js";
+import {
+  agentOneOffArgs,
+  isCoordinatorOneOffTool,
+  type CoordinatorOneOff,
+  type CoordinatorOneOffPolicy,
+  type CoordinatorOneOffTool,
+} from "./one-off.js";
 import { agentPublishArgs, publishCheck, publishesDraft, publishReceipt, reviewedFor, withReview } from "./publish.js";
+import {
+  PROPOSE_UI_VIEW_TOOL,
+  agentViewArgs,
+  issuesLine,
+  proposalChanged,
+  proposesView,
+  readProposal,
+  savedViewId,
+  viewReceipt,
+  withProposal,
+  type CoordinatorViewGrant,
+} from "./views.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
 import { RemoteFault, RemoteUnreachable } from "../delegation/remote-client.js";
 import { LinkedSessionFailure, type LinkedDaemonSession } from "./linked-daemons.js";
@@ -222,8 +265,11 @@ import {
 
 /**
  * The permissions a coordinator's read runs with, at most (intersected with the person's): runs,
- * artifacts, workflows, plans and agents. No configuration, secrets, memory, telemetry or
- * maintenance, and nothing that starts, controls or answers.
+ * artifacts, workflows, plans and agents, and the person's own views as a proposer reads them
+ * (`ui.read`, #1974: the catalog, validation, their views and the comments on them, listed by
+ * discovery only with `agent-ui` on). No configuration, secrets, memory, telemetry or maintenance,
+ * no view's data (`ui.data.read`) and no decision about a view (`ui.manage`), and nothing that
+ * starts, controls or answers.
  */
 export const COORDINATOR_READ_PERMISSIONS: readonly Permission[] = [
   "runs.read",
@@ -231,6 +277,7 @@ export const COORDINATOR_READ_PERMISSIONS: readonly Permission[] = [
   "workflows.read",
   "plan.read",
   "agents.read",
+  "ui.read",
 ];
 
 /**
@@ -301,14 +348,17 @@ export function coordinatorReadGrants(method: string, collection?: unknown): rea
 const PEER_PRINCIPAL_OPERATIONS: readonly string[] = ["peersJoin", "peersSend", "peersInbox", "peersAck"];
 
 /**
- * What a coordinator action may need beyond the reads, at most: start, control and answer, and the
- * plan write a Request needs. Never configuration, standing grants, secrets, memory or maintenance.
+ * What a coordinator action may need beyond the reads, at most: start, control and answer, the
+ * plan write a Request needs, and proposing a view (`ui.propose`, #1974: `ui.views.save` alone,
+ * recorded as an agent's whatever the approver holds). Never configuration, standing grants,
+ * secrets, memory, maintenance, or a person's decision about a view (`ui.manage`).
  */
 export const COORDINATOR_ACTION_PERMISSIONS: readonly Permission[] = [
   "runs.start",
   "runs.control",
   "inputs.answer",
   "plan.write",
+  "ui.propose",
 ];
 
 /**
@@ -387,6 +437,11 @@ export interface CoordinatorCallScope {
    */
   owner?: string;
   /**
+   * The approval that covers `viewId` in this thread (#1974), as the journal has it: a later
+   * `propose_ui_view` of that view is made at once as the person. Absent: none covers any view.
+   */
+  viewGrant?: (viewId: string) => CoordinatorViewGrant | undefined;
+  /**
    * The call is made in a turn a watch started (#1895): a linked daemon is read only under a first-use
    * approval already in the thread, and nothing is proposed for one (no first-use card, no routed
    * change), so nothing is sent to a daemon the thread has not approved. Absent: a person's turn.
@@ -427,6 +482,12 @@ export type CoordinatorExecute = (
   due: () => boolean,
   /** For a covered draft call (#1891) alone: asked at the effect boundary; any other method refuses it. */
   draftInstance?: CoordinatorDraftCheck,
+  /**
+   * For a covered view revision (#1974) alone: asked under the view journal's write lock, with the
+   * event built and nothing written, the last point the save can still be refused. Throws to refuse,
+   * and then nothing is written. Any method but `ui.views.save` refuses a call that carries one.
+   */
+  writeCheck?: () => void,
 ) => Promise<unknown>;
 
 /** A workflow draft as the draft service has it at the effect boundary: which draft it is. */
@@ -547,6 +608,10 @@ export interface CoordinatorGatewayOptions {
   approvals?: () => CoordinatorApprovals | undefined;
   /** This daemon's project memory for the coordinator (#1905); absent with `project-memory` off. */
   memory?: CoordinatorMemory | undefined;
+  /** One-off workflows (#2440); absent with `one-off-workflows` off. */
+  oneOff?: CoordinatorOneOff | undefined;
+  /** `coordinator.oneOffMaxTurns`: the turn limit of a one-off run that names none. */
+  oneOffMaxTurns?: () => number | undefined;
   /** Absent: no tool that changes anything is offered. */
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
@@ -607,7 +672,8 @@ export interface CoordinatorDaemonGrant {
 
 /**
  * The key of a first-use approval's arguments (#1899): the call it was asked in place of, stored with
- * the store that daemon's discovery named, `{ target }`. The model never sends it (the tool schemas
+ * the store that daemon's discovery named, `{ target }`, and when the thread had approved another
+ * store there before, that one as `replaces`. The model never sends it (the tool schemas
  * are strict); its presence is what makes an action a first use rather than the call itself.
  */
 export const COORDINATOR_FIRST_USE_KEY = "firstUse";
@@ -647,7 +713,9 @@ export function routedDaemonOf(args: Readonly<Record<string, unknown>> | undefin
 /**
  * The call an action was proposed for, as the agent made it (the journal's `tool.called`): for a
  * first-use approval, without the store it names; for a routed change, without the target the daemon
- * stored; for an answer, without the input's snapshot; for a publish, without the review.
+ * stored; for an answer, without the input's snapshot; for a publish, without the review; for a view
+ * proposal, without the daemon's reading of it (#1974); for a one-off workflow, without what the
+ * daemon checked (#2445).
  */
 export function actionCall(action: { readonly tool: string; readonly args?: Readonly<Record<string, unknown>> }): {
   tool: string;
@@ -660,6 +728,8 @@ export function actionCall(action: { readonly tool: string; readonly args?: Read
     return { tool: action.tool, args: rest };
   }
   if (action.tool === "publish_workflow_draft") return { tool: action.tool, args: agentPublishArgs(args) };
+  if (action.tool === PROPOSE_UI_VIEW_TOOL) return { tool: action.tool, args: agentViewArgs(args) };
+  if (action.tool === RUN_ONE_OFF_WORKFLOW_TOOL) return { tool: action.tool, args: agentOneOffArgs(args) };
   const agent = agentArgs(args);
   if (routedDaemonOf(agent) !== undefined) {
     const { target: _target, ...rest } = agent;
@@ -725,7 +795,15 @@ export type LinkedWatchRead =
       grant: string;
     }
   /** The watch cannot go on as it was set. */
-  | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+  | {
+      ok: false;
+      state: "ended";
+      reason: LinkedWatchEnd;
+      code: string;
+      message: string;
+      /** The store the daemon serves now, when it ended only because that is not the one approved. */
+      changedTo?: OperatorTarget;
+    };
 
 /** Local authority found lost just before a linked watch's page would have been sent (#1900): nothing was sent. */
 class LinkedWatchWithheld extends Error {
@@ -818,7 +896,16 @@ export interface GatewayAnswer {
 const MAX_ARGS_BYTES = 64 * 1024;
 
 const REF = /^[^\s]{1,256}$/;
-const ARG_REF_KEYS = ["runId", "stepRunId", "workflowId", "requestId", "artifactId", "workItemId", "operationId"];
+const ARG_REF_KEYS = [
+  "runId",
+  "stepRunId",
+  "workflowId",
+  "requestId",
+  "artifactId",
+  "workItemId",
+  "operationId",
+  "viewId",
+];
 
 /**
  * The tool's arguments as the model gives them: the operator target is the gateway's to fill in, and
@@ -857,8 +944,15 @@ function routedInput(tool: OperatorToolDefinition): z.ZodType<object> {
   });
 }
 
+/**
+ * Whether an action's call carries the retry key derived from its action id: only where the
+ * command requires one (admission, requests, continuation). An optional key, as on
+ * `operator.answer` and `operator.cancel` (#474), is left out, so those calls stay unkeyed: a live
+ * answer refuses a key, and a daemon without the retry journal cannot take one.
+ */
 function takesRetry(tool: OperatorToolDefinition): boolean {
-  return tool.effect !== "read" && tool.input instanceof z.ZodObject && "retry" in tool.input.shape;
+  if (tool.effect === "read" || !(tool.input instanceof z.ZodObject) || !("retry" in tool.input.shape)) return false;
+  return !(tool.input.shape.retry as z.ZodType).safeParse(undefined).success;
 }
 
 /**
@@ -869,6 +963,11 @@ function takesRetry(tool: OperatorToolDefinition): boolean {
 function receiptOf(tool: OperatorToolDefinition, result: unknown, key: string, approver: string): string {
   // A publish names what it published and the generation active after it (#1892).
   if (publishesDraft(tool)) return publishReceipt(result) ?? key;
+  // A proposal names the view it saved, as the approver's own (#1974): what lets it cover the view.
+  if (proposesView(tool)) {
+    const viewId = savedViewId(result);
+    return viewId !== undefined ? viewReceipt(viewId) : key;
+  }
   if (tool.draftApproval === "grants") {
     const view = result as {
       workflowId?: unknown;
@@ -960,6 +1059,8 @@ export function resultRefs(result: unknown): string[] {
           add((item as { runId?: unknown }).runId);
         }
     for (const key of ARG_REF_KEYS) add((result as Record<string, unknown>)[key]);
+    // A view a `ui.*` answer is about (#1974): `view.id`.
+    add(savedViewId(result));
   }
   return [...out];
 }
@@ -1045,6 +1146,10 @@ export class CoordinatorGateway {
   }
 
   /** Whether the approvals in force offer `effect` as an action: only an explicit `ask`. */
+  private oneOffPolicy(): CoordinatorOneOffPolicy {
+    return { reads: this.readAllowed(), runs: this.asks("run") };
+  }
+
   private asks(effect: "message" | "mutate" | "run"): boolean {
     return this.options.approvals?.()?.[effect] === "ask";
   }
@@ -1149,6 +1254,20 @@ export class CoordinatorGateway {
     );
   }
 
+  /**
+   * Whether `propose_ui_view` may be offered to `actor` (#1974), given what they may discover,
+   * narrowed (`methods`): discovery lists the views they would revise (`ui.views.list`, so the
+   * `agent-ui` flag is on and they hold `ui.read`), they could approve a save as an action now, and
+   * the call is a proposer's: the narrowed person holds no `ui.manage`, so `uiProposalOffered` holds
+   * of what they may call. The narrowed discovery never lists `ui.views.save` itself, since
+   * `ui.propose` is an action's permission and never a read's; whether the approver may save is
+   * `mayAct`, which also asks that this daemon answers the method.
+   */
+  private viewsOffered(actor: MutationActor, methods: readonly string[]): boolean {
+    if (!methods.includes("ui.views.list") || !this.options.mayAct?.(actor, UI_VIEWS_SAVE_METHOD)) return false;
+    return uiProposalOffered([...methods, UI_VIEWS_SAVE_METHOD]);
+  }
+
   private offered(
     discovery: OperatorDiscovery | undefined,
     actor: MutationActor,
@@ -1161,6 +1280,8 @@ export class CoordinatorGateway {
     const reads = this.readAllowed();
     return OPERATOR_TOOLS.filter((tool) => {
       if (tool.audience !== "all" && tool.audience !== "coordinator") return false;
+      // A person's own decision about a view is never the coordinator's, whatever the registry holds.
+      if (UI_OWNER_ONLY_METHODS.includes(tool.method)) return false;
       if (tool.effect === "read") {
         if (!reads) return false;
         if (CoordinatorGateway.withinReads(tool))
@@ -1176,6 +1297,9 @@ export class CoordinatorGateway {
           (this.options.current?.(actor, tool.method, grants) ?? false)
         );
       }
+      // A view proposal (#1974) only where discovery lists the person's views (`agent-ui` on) and
+      // the call is a proposer's: the person, narrowed, may save and manage nothing.
+      if (proposesView(tool) && !this.viewsOffered(actor, methods)) return false;
       // A change is offered only as an action the owner could approve now.
       return (
         this.asks(tool.effect) &&
@@ -1211,6 +1335,8 @@ export class CoordinatorGateway {
     // A mandate request is decided by whoever may be offered it; its scope is checked against the
     // request itself (`mandateRefusal`) at the decision and again at the grant.
     if (toolName === COORDINATOR_REQUEST_MANDATE_TOOL) return this.mandatesOffered(actor);
+    if (toolName === RUN_ONE_OFF_WORKFLOW_TOOL)
+      return this.options.oneOff?.offers(actor, toolName, this.oneOffPolicy()) ?? false;
     // Anything on a linked daemon (#1899) is decided only by the person who enrolled its link.
     const daemon = routedDaemonOf(args);
     if (daemon !== undefined && this.linkRefusal(daemon, actor.principalId) !== undefined) return false;
@@ -1259,6 +1385,7 @@ export class CoordinatorGateway {
     grants?: readonly Permission[],
   ): boolean {
     if (isCoordinatorMemoryTool(method)) return this.options.memory?.holds(actor, method) ?? false;
+    if (isCoordinatorOneOffTool(method)) return this.options.oneOff?.holds(actor) ?? false;
     if (authority === "act") return this.options.mayAct?.(actor, method) ?? false;
     // A scoped read is delivered only under a check that asks for its grants: fail closed without one.
     if (grants?.length) return this.options.current ? this.options.current(actor, method, grants) : false;
@@ -1455,7 +1582,14 @@ export class CoordinatorGateway {
     try {
       read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
         if (!sameTarget(session.target, approved.target))
-          return ended("link-changed", "TARGET_CHANGED", `${daemon} now serves another store than the one approved`);
+          return {
+            ok: false,
+            state: "ended",
+            reason: "link-changed",
+            code: "TARGET_CHANGED",
+            message: `${daemon} now serves another store than the one approved`,
+            changedTo: session.target,
+          };
         if (!session.tools.includes(tool.name))
           return ended("authority", "AUTH_FORBIDDEN", `${daemon} no longer lets the coordinator read a run's events`);
         const events: LinkedWatchEvent[] = [];
@@ -1602,6 +1736,9 @@ export class CoordinatorGateway {
       scope.daemonGrant?.(daemon),
     );
     if (read.ok) return read;
+    // The daemon serves another store than the one approved (#2255): asked for again, as `routed` does.
+    if (read.state === "ended" && read.changedTo !== undefined && !scope.watchTurn)
+      return this.firstUseOf(actor, COORDINATOR_WATCH_TOOL, daemon, asked, read.changedTo, approved.target);
     // A watch starts from a complete read only: its cursor is the log's end, never a guess at it.
     if (read.state === "incomplete")
       return {
@@ -1655,6 +1792,7 @@ export class CoordinatorGateway {
         },
       });
     if (this.watchesOffered(actor)) tools.push(...watchToolViews(this.options.linked !== undefined));
+    tools.push(...(this.options.oneOff?.tools(actor, this.oneOffPolicy()) ?? []));
     return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 
@@ -1742,6 +1880,8 @@ export class CoordinatorGateway {
       return `${tool.name} answers only on this daemon: a linked daemon cannot yet refuse a coordinator's answer to a permission ask itself, so the person answers there`;
     if (tool.draftApproval !== undefined || publishesDraft(tool))
       return `${tool.name} works only on this daemon: workflows are not authored on a linked daemon`;
+    if (tool.method.startsWith("ui."))
+      return `${tool.name} works only on this daemon: views are designed and read here, never on a linked daemon`;
     if (PEER_PRINCIPAL_OPERATIONS.includes(tool.operation))
       return `${tool.name} works only on this daemon: a coordinator thread participates only in its own daemon's collaborations`;
     if (CoordinatorGateway.scopedGrants(tool))
@@ -1859,12 +1999,17 @@ export class CoordinatorGateway {
         );
     }
     if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked, owner!);
-    const changed = (target: OperatorTarget) =>
-      refuse(
-        "denied",
-        "TARGET_CHANGED",
-        `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread; nothing was asked of it. Call again to ask the person to approve it as it is now.`,
-      );
+    // The daemon restarted, or its store was replaced, since the person approved it here: the old
+    // approval covers nothing now, so the call is asked for again as a first use of the store it
+    // serves now (#2255). A watch's turn asks for nothing.
+    const changed = (target: OperatorTarget): GatewayAnswer | GatedCall =>
+      scope?.watchTurn
+        ? refuse(
+            "denied",
+            "TARGET_CHANGED",
+            `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread, and a turn a watch started asks for no approval; nothing was asked of it. The person can approve it as it is now when they next ask about it.`,
+          )
+        : this.firstUseOf(actor, name, daemon, asked, target, grant.target);
     try {
       return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
@@ -1990,7 +2135,31 @@ export class CoordinatorGateway {
         refs: [],
       };
     }
-    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target } };
+    return this.firstUseOf(actor, name, daemon, asked, target);
+  }
+
+  /**
+   * The card for a first use of `daemon` at `target`, the store a verified connection just named:
+   * the thread's first call there, or its first since the daemon came to serve another store than
+   * the one approved (a restart is another instance). Asked afresh whether the person may be asked.
+   */
+  private firstUseOf(
+    actor: MutationActor,
+    name: string,
+    daemon: string,
+    asked: Record<string, unknown>,
+    target: OperatorTarget,
+    /** The store this thread's earlier approval named, when this asks again because it changed. */
+    replaces?: OperatorTarget,
+  ): GatewayAnswer | GatedCall {
+    if (!this.firstUseOffered(actor))
+      return {
+        outcome: "denied",
+        code: "AUTH_FORBIDDEN",
+        message: `this thread has no approval to use ${daemon} as it is now, and the person cannot be asked for one here (coordinator.approvals)`,
+        refs: [],
+      };
+    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target, ...(replaces ? { replaces } : {}) } };
     if (Buffer.byteLength(JSON.stringify(args)) > COORDINATOR_ACTION_ARGS_MAX)
       return {
         outcome: "error",
@@ -2055,7 +2224,7 @@ export class CoordinatorGateway {
           daemon,
           status: "not-approved" as const,
           checkedAt: checkedAt(),
-          message: `this thread has no approval to use ${daemon}: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
+          message: `this thread has no approval to use ${daemon} as it is now: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
         };
       return {
         daemon,
@@ -2391,6 +2560,78 @@ export class CoordinatorGateway {
     };
   }
 
+  /** One one-off workflow tool call: the check's answer, or a proposal gated as an action. Never started here. */
+  private async oneOffCall(
+    actor: MutationActor,
+    name: CoordinatorOneOffTool,
+    args: unknown,
+    scope: CoordinatorCallScope | undefined,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
+      outcome,
+      code,
+      message: clipLine(message, 4000),
+      refs: [],
+    });
+    const oneOff = this.options.oneOff;
+    if (!oneOff?.offers(actor, name, this.oneOffPolicy()))
+      return refuse("denied", "NOT_SUPPORTED", `the coordinator offers no tool ${name}`);
+    if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
+      return refuse("error", "PROTOCOL_MESSAGE", "the arguments exceed 64 KiB");
+    try {
+      if (name === RUN_ONE_OFF_WORKFLOW_TOOL) {
+        // The service refuses it by name first (#1895); this is the gateway's own refusal of the same.
+        if (scope?.watchTurn)
+          return refuse("denied", "WATCH_TURN", "a turn a watch started never proposes a one-off workflow");
+        const proposal = await oneOff.propose(args, this.options.oneOffMaxTurns?.());
+        if (!proposal.ok) return refuse(proposal.outcome, proposal.code, proposal.message);
+        return { outcome: "gated", tool: name, effect: "run", method: name, args: proposal.args };
+      }
+      const result = oneOff.check(args);
+      if (!result) return refuse("error", "PROTOCOL_MESSAGE", "invalid arguments; consult this tool's input schema");
+      return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [], method: name };
+    } catch (error) {
+      return refuse("error", errorCode(error), "Orrery could not check the graph; nothing was proposed");
+    }
+  }
+
+  /** Start an approved one-off workflow (#2445) as `approver`. Never throws. */
+  private async executeOneOff(
+    approver: MutationActor,
+    args: Record<string, unknown>,
+    via: CoordinatorVia,
+    due: () => boolean,
+    key: string,
+  ): Promise<ExecutedAnswer> {
+    const mayRun = () => this.mayDecide(approver, RUN_ONE_OFF_WORKFLOW_TOOL);
+    const answer = (await this.options.oneOff?.start(approver, args, via, due, mayRun)) ?? {
+      state: "refused" as const,
+      code: "NOT_SUPPORTED",
+      message: "one-off workflows are turned off on this daemon",
+    };
+    const refs = "runId" in answer && answer.runId !== undefined ? [answer.runId] : [];
+    if (answer.state === "started") {
+      const { state: _state, ...result } = answer;
+      return {
+        outcome: "ok",
+        made: true,
+        result,
+        resultDigest: coordinatorDigest(result),
+        refs,
+        receipt: answer.runId,
+      };
+    }
+    const unknown = answer.state === "unknown";
+    return {
+      outcome: unknown ? "unknown" : "failed",
+      made: unknown,
+      refs,
+      receipt: key,
+      code: unknown ? "unconfirmed" : answer.code,
+      message: answer.message,
+    };
+  }
+
   /** One memory tool call (#1905), with what the journal keeps of it. */
   private async memoryCall(
     actor: MutationActor,
@@ -2428,6 +2669,7 @@ export class CoordinatorGateway {
   ): Promise<GatewayAnswer | GatedCall> {
     if (isCoordinatorMemoryTool(name)) return this.memoryCall(actor, name, args, context);
     if (name === COORDINATOR_REQUEST_MANDATE_TOOL) return this.requestMandate(actor, args);
+    if (isCoordinatorOneOffTool(name)) return this.oneOffCall(actor, name, args, scope);
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,
@@ -2472,6 +2714,14 @@ export class CoordinatorGateway {
       if (tool.effect !== "read") {
         if (!args || typeof args !== "object" || Array.isArray(args))
           return refuse("error", "PROTOCOL_MESSAGE", "an action's arguments are an object");
+        if (proposesView(tool))
+          return this.proposeView(
+            actor,
+            tool,
+            parsed.data as UiProposeViewParams,
+            asked as Record<string, unknown>,
+            scope,
+          );
         if (publishesDraft(tool))
           return this.proposePublish(
             actor,
@@ -2749,6 +2999,146 @@ export class CoordinatorGateway {
   }
 
   /**
+   * A `propose_ui_view` the agent asked for (#1974, `views.ts`): read with the validator first, and
+   * refused with its issues when it is not a view, so nothing invalid is proposed. A revision of a
+   * view an approval in this thread covers is made at once as the person (`coveredViewCall`);
+   * anything else is gated as an action whose arguments carry the daemon's reading under
+   * `proposed`, refused when the two together exceed what an action holds. Never in a watch's
+   * turn. Never throws.
+   */
+  private async proposeView(
+    actor: MutationActor,
+    tool: OperatorToolDefinition,
+    args: UiProposeViewParams,
+    /** The call as the agent made it (with `daemon: "here"`, when it named it): what the action stores. */
+    asked: Record<string, unknown>,
+    scope: CoordinatorCallScope | undefined,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const refs = args.viewId !== undefined ? [args.viewId] : [];
+    // The service refuses it by name first (#1895); this is the gateway's own refusal of the same.
+    if (scope?.watchTurn)
+      return {
+        outcome: "denied",
+        code: "WATCH_TURN",
+        message: "a turn a watch started never proposes a view",
+        refs,
+      };
+    const read = readProposal(args);
+    if (!read.ok)
+      return {
+        outcome: "error",
+        code: "UI_VIEW_INVALID",
+        message: clipLine(
+          `the spec is not a view this daemon would save, so nothing was proposed. Fix every issue (validate_ui_view shows them whole) and propose again: ${issuesLine(read.issues)}`,
+          2000,
+        ),
+        refs,
+      };
+    if (args.viewId !== undefined && scope) {
+      const grant = scope.viewGrant?.(args.viewId);
+      if (grant && grant.viewId === args.viewId) return this.coveredViewCall(actor, tool, args, grant, scope);
+    }
+    const stored = withProposal(asked, read.proposed);
+    if (new TextEncoder().encode(JSON.stringify(stored)).length > COORDINATOR_ACTION_ARGS_MAX)
+      return {
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: `this proposal, with the daemon's reading of it for the approval card, is over the ${COORDINATOR_ACTION_ARGS_MAX / 1024} KiB an action holds. Make the spec smaller (fewer components, shorter notes) and propose again. Nothing was proposed.`,
+        refs,
+      };
+    if (tool.effect === "read") return { outcome: "denied", code: "NOT_SUPPORTED", message: "not a proposal", refs };
+    return { outcome: "gated", tool: tool.name, effect: tool.effect, method: tool.method, args: stored };
+  }
+
+  /**
+   * A revision of a view covered by the view's one approval in this thread (#1974), made now as
+   * `actor`'s current credential through the same execute path, with `via` naming the covering
+   * action, so the view service records it as an agent's revision from this thread and action. Its
+   * last check is asked synchronously at the guarded dispatch, immediately before the save: the turn
+   * has not ended (nor the thread closed under it) and the person may still make the call (the
+   * approvals in force, their credential, `coordinator.use` and `ui.propose`). A refused check saves
+   * nothing. A save answers only with a new revision: it never moves the one the person sees.
+   * Never throws: a refusal is an answer, its message the daemon's own.
+   */
+  private async coveredViewCall(
+    actor: MutationActor,
+    tool: OperatorToolDefinition,
+    args: UiProposeViewParams,
+    grant: CoordinatorViewGrant,
+    scope: CoordinatorCallScope,
+  ): Promise<GatewayAnswer> {
+    const viewId = grant.viewId;
+    const covered = (answer: Omit<GatewayAnswer, "refs" | "coveredBy">): GatewayAnswer => ({
+      ...answer,
+      refs: [viewId],
+      coveredBy: grant.actionId,
+    });
+    const execute = this.options.execute;
+    if (!execute)
+      return covered({ outcome: "denied", code: "NOT_SUPPORTED", message: "this daemon makes no coordinator calls" });
+    const via: CoordinatorVia = { coordinator: scope.threadId, action: grant.actionId };
+    // Why the last check refused, if it did: then nothing was saved.
+    let refused: { kind: "ended"; why: string } | { kind: "authority" } | undefined;
+    const due = (): boolean => {
+      const why = scope.ended?.();
+      if (why !== undefined) {
+        refused = { kind: "ended", why };
+        return false;
+      }
+      if (!this.mayCover(actor, tool)) {
+        refused = { kind: "authority" };
+        return false;
+      }
+      scope.begin?.();
+      return true;
+    };
+    let raw: unknown;
+    try {
+      // The same check again at the write boundary (#1974): `UiViewService.save` may wait behind
+      // another write of the view after the dispatch, and a turn that ended or an authority withdrawn
+      // meanwhile must leave no revision. Asked under the journal's lock, before anything is written.
+      const writeCheck = (): void => {
+        const why = scope.ended?.();
+        if (why !== undefined) refused = { kind: "ended", why };
+        else if (!this.mayCover(actor, tool)) refused = { kind: "authority" };
+        if (refused) throw new CoordinatorDispatchLapsed();
+      };
+      raw = await execute(actor, tool.method, { ...args }, via, due, undefined, writeCheck);
+    } catch (error) {
+      const why = refused;
+      if (why?.kind === "ended")
+        return covered({ outcome: "denied", code: "RUN_STATE", message: `${why.why}: the revision was not saved` });
+      if (why?.kind === "authority" || error instanceof CoordinatorDispatchLapsed)
+        return covered({
+          outcome: "denied",
+          code: "AUTH_FORBIDDEN",
+          message: "the person may no longer make this call; the revision was not saved",
+        });
+      const code = errorCode(error);
+      const message = DENIALS.has(code)
+        ? "Orrery refused the call for the person"
+        : `${refusalMessage(error) ?? "Orrery refused the revision"}. Nothing was saved; read the view again (get_ui_view) before revising its latest revision.`;
+      return covered({ outcome: DENIALS.has(code) ? "denied" : "error", code, message: clipLine(message, 700) });
+    }
+    const safe = tool.output.safeParse(raw);
+    if (!safe.success || savedViewId(safe.data) !== viewId)
+      return covered({
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: "the daemon returned an invalid result",
+      });
+    return {
+      outcome: "ok",
+      result: safe.data,
+      resultDigest: coordinatorDigest(safe.data),
+      refs: [...new Set([viewId, ...resultRefs(safe.data)])].slice(0, COORDINATOR_REFS_MAX),
+      method: tool.method,
+      authority: "act",
+      coveredBy: grant.actionId,
+    };
+  }
+
+  /**
    * A publish the agent asked for (#1892): reviewed again now, as the person, through the draft's
    * approval in this thread, and proposed with that review stored under `reviewed` only when it is
    * the review the agent named (same revision, same token). Refused, with nothing proposed, when no
@@ -2943,9 +3333,12 @@ export class CoordinatorGateway {
     const stored = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
     if (isFirstUse(stored)) return this.executeUse(approver, stored, due, key);
     if (routedDaemonOf(stored) !== undefined) return this.executeRouted(approver, name, stored, due, key, via);
+    if (name === RUN_ONE_OFF_WORKFLOW_TOOL) return this.executeOneOff(approver, stored, via, due, key);
     // `daemon: "here"` is this daemon: the call as the tool takes it.
     if (Object.hasOwn(stored, "daemon")) args = splitDaemon(stored).rest;
     let made = false;
+    // Why a view proposal's write-boundary check refused (#1974), if it did: then nothing was saved.
+    let writeRefused: "lapsed" | "authority" | undefined;
     try {
       const discovery = await this.discover(approver);
       // A covered draft tool is never an action of its own, so never made as one.
@@ -2957,7 +3350,13 @@ export class CoordinatorGateway {
       const record = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
       // The agent's call: for an answer, without the daemon's snapshot of the input it answers; for a
       // publish, without the daemon's review.
-      const call = answersInput(tool) ? agentArgs(record) : publishesDraft(tool) ? agentPublishArgs(record) : record;
+      const call = answersInput(tool)
+        ? agentArgs(record)
+        : publishesDraft(tool)
+          ? agentPublishArgs(record)
+          : proposesView(tool)
+            ? agentViewArgs(record)
+            : record;
       const always = answersInput(tool) ? alwaysRefusal(call) : undefined;
       if (always) return refusedFor(always);
       const parsed = modelInput(tool).safeParse(call);
@@ -2972,6 +3371,11 @@ export class CoordinatorGateway {
           due,
           key,
         );
+      // A view proposal (#1974) is made only as the card showed it: the spec still reads the same.
+      if (proposesView(tool)) {
+        const changed = proposalChanged(record, parsed.data as UiProposeViewParams);
+        if (changed) return refused("NOT_EXECUTABLE", changed);
+      }
       if (answersInput(tool)) {
         // Every check of the proposal again, against the input as it stands now, and the input the
         // person approved must be that input: a changed, re-asked or closed one is never answered.
@@ -2993,7 +3397,18 @@ export class CoordinatorGateway {
       // more inside the guarded dispatch (`due`), immediately before the handler.
       if (!due()) return refused("lapsed", "the approval lapsed before the call was dispatched");
       made = true;
-      const raw = await execute(approver, tool.method, input, via, due);
+      // A view proposal (#1974) is checked once more under the view journal's write lock, where its
+      // save may have waited behind another write: the approval still due and the approver still
+      // able to make the call (the approvals in force, their credential, `coordinator.use` and
+      // `ui.propose`). A refusal there writes nothing.
+      const writeCheck = proposesView(tool)
+        ? (): void => {
+            if (!due()) writeRefused = "lapsed";
+            else if (!this.mayCover(approver, tool)) writeRefused = "authority";
+            if (writeRefused) throw new CoordinatorDispatchLapsed();
+          }
+        : undefined;
+      const raw = await execute(approver, tool.method, input, via, due, undefined, writeCheck);
       const safe = tool.output.safeParse(raw);
       if (!safe.success)
         // The call was made and answered, but its answer is not a receipt anyone can verify: the
@@ -3015,6 +3430,10 @@ export class CoordinatorGateway {
         receipt: receiptOf(tool, raw, key, approver.principalId),
       };
     } catch (error) {
+      // Refused under the view journal's lock (#1974): nothing was written.
+      if (writeRefused === "authority")
+        return refused("AUTH_FORBIDDEN", "the approver may no longer make this call; the view was not saved");
+      if (writeRefused === "lapsed") return refused("lapsed", "the approval lapsed before the view was saved");
       // Refused inside the guarded dispatch, before the handler: nothing was attempted.
       if (error instanceof CoordinatorDispatchLapsed)
         return refused("lapsed", "the approval lapsed before the call was dispatched");

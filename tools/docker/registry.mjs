@@ -4,7 +4,8 @@
  * registry HTTP API with Node alone: no docker/* action, no third-party tool.
  *
  *   node tools/docker/registry.mjs push-archive --image REPO FILE.tar
- *       push one image from an OCI archive (buildx `--output type=oci`) by digest, no tag;
+ *       push one image from an OCI archive (buildx `--output type=oci,dest=FILE`, or
+ *       `type=docker,dest=FILE`, whose archive is also an OCI layout) by digest, no tag;
  *       prints digest= and platform=
  *   node tools/docker/registry.mjs index --image REPO --manifest DIGEST [--manifest DIGEST ...]
  *       push the multi-architecture index of those image manifests by digest, no tag; the same

@@ -7,7 +7,7 @@
  * is that they all end at one queue, and that a link is delivered exactly once.
  */
 import { describe, expect, it } from "vitest";
-import { DeepLinkQueue, ORRERY_SCHEME, SCHEMES, protocolClientArgs, urlFromArgv } from "../src/main/deep-link.js";
+import { DeepLinkQueue, ORRERY_SCHEME, protocolClientArgs, urlFromArgv } from "../src/main/deep-link.js";
 
 describe("urlFromArgv", () => {
   it("finds the URL wherever the platform put it on the command line", () => {
@@ -24,13 +24,8 @@ describe("urlFromArgv", () => {
     expect(urlFromArgv([])).toBeUndefined();
   });
 
-  it("opens a link written before the rename as an alias, and registers the current scheme first", () => {
-    const legacy = "orca://run/run_1"; // rename-keep: a link written before the rename
-    expect(urlFromArgv(["app", legacy])).toBe(legacy);
-    const queue = new DeepLinkQueue();
-    queue.offer(legacy);
-    expect(queue.take()).toBe(legacy);
-    expect(SCHEMES[0]).toBe(ORRERY_SCHEME);
+  it("does not open a link written before the rename", () => {
+    expect(urlFromArgv(["app", "orca://run/run_1"])).toBeUndefined(); // rename-keep: a link written before the rename
   });
 
   it("is not fooled by another app's scheme", () => {

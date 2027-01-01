@@ -185,7 +185,7 @@ describe("a daemon serving the dashboard as `serve --dashboard` mounts it", () =
     const hostResourceSource: HostResourceReadSource = {
       snapshot: async () => JSON.stringify({ ...hostResourceFixture(), daemonInstanceId: identity.instanceId }),
     };
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     h = await harness({ credentials }, undefined, {
       identity,
       hostResourceSource,

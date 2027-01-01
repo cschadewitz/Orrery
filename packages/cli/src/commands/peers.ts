@@ -1,6 +1,7 @@
 /**
- * `orrery peers ...` - inspect peer collaboration in a run (#377). Incubating: behind the
- * `peer-collaboration` flag (ADR 0013).
+ * `orrery peers ...` - inspect peer collaboration in a run (#377). Experimental: behind the
+ * `peer-collaboration` flag (ADR 0013), which the workspace's configuration turns on
+ * (`experimental: { peer-collaboration: true }`), or `ORRERY_EXPERIMENTAL`.
  *
  *   peers list <runId> [--json]                         participants: presence, delivery mode, queue
  *   peers messages <runId> [--participant id] [--state s] [--limit n] [--cursor c] [--json]
@@ -17,7 +18,13 @@
  * Delivery states say what Orrery observed: `received` is receipt and `acknowledged` is the agent's
  * `inbox_ack`, neither is agreement.
  */
-import { featureEnabled, OrreryError, PEER_COLLABORATION_FLAG, PeerDeliveryStateSchema } from "@orrery/core";
+import {
+  featureEnabled,
+  OrreryError,
+  PEER_COLLABORATION_FLAG,
+  PeerDeliveryStateSchema,
+  setProcessOptIns,
+} from "@orrery/core";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -34,6 +41,7 @@ import {
   type PeerMessageView,
   type PeerParticipantView,
 } from "@orrery/protocol";
+import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
@@ -41,9 +49,10 @@ import { ORRERY_VERSION, type CommandContext } from "./index.js";
 const MAX_LIMIT = 200;
 
 export const PEERS_HELP =
-  "peers <list|messages|show|cancel> ...  Peer collaboration (incubating, flag peer-collaboration): who collaborates in a run, and where each message went. Through the running daemon.";
+  "peers <list|messages|show|cancel> ...  Peer collaboration (experimental, flag peer-collaboration): who collaborates in a run, and where each message went. Through the running daemon.";
 
-export const PEERS_USAGE = `Incubating: needs ORRERY_INCUBATING=peer-collaboration here and on the daemon.
+export const PEERS_USAGE = `Experimental: needs "experimental: { peer-collaboration: true }" in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=peer-collaboration) here and on the daemon.
 
   peers list <runId> [--json]
   peers messages <runId> [--participant <participantId>] [--state <state>] [--limit n] [--cursor c] [--json]
@@ -73,7 +82,7 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
   if (!hello.methods?.includes(PEERS_PARTICIPANTS_LIST_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} serves no peer collaboration: start it with ORRERY_INCUBATING=peer-collaboration (needs protocol 2.100), or your credential cannot read runs`,
+      `the daemon at ${url} serves no peer collaboration: turn on "experimental: { peer-collaboration: true }" in its configuration and restart it (needs protocol 2.100), or your credential cannot read runs`,
       { url },
     );
   const methods = new Set(hello.methods);
@@ -221,10 +230,13 @@ async function names(call: Call, runId: string): Promise<(id: string) => string>
 }
 
 export async function peersCommand(ctx: CommandContext, url: string): Promise<number> {
+  // The experimental `peer-collaboration` feature is on where this workspace's configuration turns
+  // it on (`experimental: { peer-collaboration: true }`), or `ORRERY_EXPERIMENTAL` names it.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled(PEER_COLLABORATION_FLAG))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "peer collaboration is off: it is incubating; set ORRERY_INCUBATING=peer-collaboration to try it",
+      "peer collaboration is off: it is experimental; opt in with `experimental: { peer-collaboration: true }` in orrery.config.yaml (or ORRERY_EXPERIMENTAL=peer-collaboration)",
     );
   const [sub, ...args] = ctx.positionals;
   const json = ctx.flags.json === true;

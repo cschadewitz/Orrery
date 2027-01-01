@@ -13,7 +13,11 @@
  *
  * - **`smoke`** (`pnpm run app:smoke`) launches the *built* app against a real daemon and
  *   audits every surface. It runs on Linux only: what it is about is the app coming up at
- *   all, and three runners would be paying three times for one answer.
+ *   all, and three runners would be paying three times for one answer. `views.spec.ts` is the
+ *   same for the surfaces only a flag turns on, against a daemon of its own with the flags set.
+ *   `remote-files.spec.ts` shows a picture and a video of a run in the same window (#2537),
+ *   from a small daemon; `remote-files-daemon.spec.ts` shows a finished run's files in the
+ *   artifact panel (#2533), from a real one.
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
  *   Orrery 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
  *   runs in `ci.yml` on pull requests, because it is small and an upgrade break is the kind
@@ -114,7 +118,10 @@ export default defineConfig({
   outputDir: here("../../../../test-results/app-smoke"),
   use: { trace: "retain-on-failure" },
   projects: [
-    { name: "smoke", testMatch: "app-shell.spec.ts" },
+    {
+      name: "smoke",
+      testMatch: ["app-shell.spec.ts", "views.spec.ts", "remote-files.spec.ts", "remote-files-daemon.spec.ts"],
+    },
     { name: "upgrade-launch", testMatch: "upgrade-launch.spec.ts" },
     {
       name: "type-proof",
@@ -171,11 +178,32 @@ export default defineConfig({
       use: { trace: "off", video: "off", screenshot: "off" },
     },
     {
+      // The daemon dashboard's page following live daemons (#2252, #2013): `pnpm run dashboard:live`.
+      // A run that changes, and a hub's member that stops and restarts behind a loopback sshd;
+      // packages/cli/test/dashboard-live has the details.
+      name: "dashboard-live",
+      testDir: here("../../../cli/test/dashboard-live"),
+      testMatch: "*.spec.ts",
+      outputDir: here("../../../../test-results/dashboard-live"),
+      // The page signs in with a credential; never record requests.
+      use: { trace: "off", video: "off", screenshot: "off" },
+    },
+    {
       name: "linux-native",
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/linux-native"),
-      // Screenshots of Orrery's own window only; never a profile, keyring or daemon store.
+      // Screenshots of Orrery's own window, and fixed start codes when it never connects; never a
+      // profile, keyring or daemon store.
+      use: { trace: "off", video: "off" },
+    },
+    {
+      // The installed Mac app on a macOS runner (#388, #1838).
+      name: "mac-native",
+      testDir: here("../native-mac"),
+      testMatch: "*.spec.ts",
+      outputDir: here("../../../../test-results/mac-native"),
+      // Screenshots of Orrery's own window only; never a profile, credential or daemon store.
       use: { trace: "off", video: "off" },
     },
   ],

@@ -245,7 +245,7 @@ export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
     authority: delegationAuthority,
   },
   /**
-   * The hub's read-only credential on a member (#2011, incubating flag `daemon-dashboard`): the
+   * The hub's read-only credential on a member (#2011, experimental flag `daemon-dashboard`): the
    * `dashboard` preset, issued by the member during enrollment and never taken from a person, so
    * the hub cannot be handed a broader one. It expires, and enrolling again renews it.
    */

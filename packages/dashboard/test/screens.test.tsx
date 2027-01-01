@@ -118,7 +118,31 @@ describe("Overview", () => {
     render(<Overview overview={overviewOf(casePacket("host-metric-unsupported"))} />);
     const host = card("Host");
     expect(host.textContent).toMatch(/CPUNot measured/);
-    expect(within(host).getByRole("list", { name: "Warnings" }).textContent).toContain("Partial data");
+    expect(within(host).getByRole("list", { name: "Warnings" }).textContent).toBe(
+      "Partial data: CPU not measured here.",
+    );
+  });
+
+  it("names the readings behind a partial-data warning, including ones the panel does not show (#2332)", () => {
+    // As on a Linux VM: every reading the panel shows is there, but the daemon's cgroup exposes no
+    // CPU limit and the swap rate has only one sample so far.
+    const packet = structuredClone(PACKETS.overview) as { data: { host: { value: Record<string, unknown> } } };
+    const value = packet.data.host.value;
+    value.cpuLimit = { status: "unsupported", source: "linux-cgroup-v2", reason: "unsupported-source" };
+    value.swapActivity = { status: "unavailable", source: "linux-proc-vmstat", reason: "warming-up" };
+    value.warnings = [
+      {
+        code: "partial-data",
+        metric: "snapshot",
+        policy: "advisory-v1",
+        basis: "missing-observation",
+        threshold: null,
+      },
+    ];
+    render(<Overview overview={overviewOf(packet)} />);
+    expect(within(card("Host")).getByRole("list", { name: "Warnings" }).textContent).toBe(
+      "Partial data: CPU limit not measured here; Swap activity unknown (warming-up).",
+    );
   });
 
   it("keeps the host readings it had when the daemon is busy, and says they are not current", () => {

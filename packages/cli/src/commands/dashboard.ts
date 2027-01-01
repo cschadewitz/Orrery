@@ -60,6 +60,18 @@ export interface DashboardStatus {
   sessions?: { open: number; max: number } | undefined;
   /** A hub's members and how each stands, from `dashboard.status` (#2017). */
   members?: DashboardStatusMember[] | undefined;
+  /**
+   * Set when the workspace's `dashboard.members` no longer matches the members the running daemon
+   * reads (#2331): the daemon reads the list once, when it starts, so a restart applies it.
+   */
+  restartNeeded?: { configured: string[]; running: string[] } | undefined;
+}
+
+/** The configured members against the running ones, when they differ (same ids, same order). */
+function pendingMembers(configured: readonly string[], running: readonly string[]) {
+  return configured.length === running.length && configured.every((id, i) => id === running[i])
+    ? undefined
+    : { configured: [...configured], running: [...running] };
 }
 
 /** The daemon's role from a `dashboard.session` packet, or `undefined`. */
@@ -73,7 +85,7 @@ export async function dashboardStatus(
   call: typeof daemonCall = daemonCall,
   alive: (pid: number) => boolean = processAlive,
 ): Promise<DashboardStatus> {
-  const { configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+  const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const record = readDashboardStatus(resolve(configDir, "auth"));
   if (!record)
     return {
@@ -109,6 +121,10 @@ export async function dashboardStatus(
       role: status.data.role,
       sessions: status.data.sessions,
       members: status.data.members,
+      restartNeeded: pendingMembers(
+        [...new Set(config.dashboard?.members ?? [])],
+        status.data.members.map((member) => member.id),
+      ),
     };
   let role: string | undefined;
   try {
@@ -363,5 +379,13 @@ export async function dashboardCommand(ctx: CommandContext): Promise<number> {
   if (status.sessions) ctx.out(`browser sessions: ${status.sessions.open} of ${status.sessions.max}`);
   for (const member of status.members ?? [])
     ctx.out(`  member ${member.id.padEnd(16)} ${member.state}${member.reason ? ` (${member.reason})` : ""}`);
+  if (status.restartNeeded) {
+    const list = (ids: string[]) => (ids.length ? ids.join(", ") : "none");
+    ctx.out(
+      `restart needed: dashboard.members lists ${list(status.restartNeeded.configured)}, ` +
+        `but this daemon reads ${list(status.restartNeeded.running)}; ` +
+        `it reads the list when it starts, so restart 'orrery serve --dashboard' to apply it`,
+    );
+  }
   return 0;
 }

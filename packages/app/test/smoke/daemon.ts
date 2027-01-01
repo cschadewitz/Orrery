@@ -114,6 +114,12 @@ export const FIXTURE = {
     agentId: "smoke-permission-agent",
     subject: "smoke-live-permission.md",
   },
+  /**
+   * The hooks smoke (#1946): one hook the daemon starts with, not trusted, and one the test adds
+   * through Settings. Both wait for `config.applied`, and neither is left trusted when a
+   * configuration is applied, so no run of this fixture starts a hook program.
+   */
+  hooks: { event: "config.applied", declared: "smoke-declared", added: "smoke-added" },
 } as const;
 
 export interface Daemon {
@@ -121,6 +127,8 @@ export interface Daemon {
   url: string;
   /** The workspace the demo wrote, `.orrery` store and all. */
   dir: string;
+  /** The program both smoke hooks name: outside the workspace, where a hook program has to be. */
+  hookProgram: string;
   /** The fixture-only credential path; the token stays in its private file. */
   tokenFile: string;
   /** Authenticated fixture calls; credentials never enter the renderer. */
@@ -279,7 +287,7 @@ edges:
  * "the workspace also holds a ready-to-use orrery.config.yaml" — stays true of a workspace a
  * person inspects after a failed smoke run.
  */
-async function writeSmokeConfig(dir: string): Promise<string> {
+async function writeSmokeConfig(dir: string, hookProgram: string): Promise<string> {
   const demo = parseYaml(await readFile(join(dir, "orrery.config.yaml"), "utf8")) as {
     hosts: unknown[];
     agents: unknown[];
@@ -297,6 +305,11 @@ async function writeSmokeConfig(dir: string): Promise<string> {
 
   const config = {
     ...demo,
+    // The version a configuration with hooks needs. The flag itself is on in the daemon's environment.
+    version: 3,
+    hooks: {
+      list: [{ id: FIXTURE.hooks.declared, event: FIXTURE.hooks.event, command: { program: hookProgram } }],
+    },
     /* An ssh host, and one that cannot resolve. Nothing in this test pings — `agents.list`
        reports the handshake health this process has *recorded*, which for an agent nobody
        has pinged is `unknown` — so an unreachable host costs nothing and buys the second
@@ -366,9 +379,9 @@ async function seedAttention(url: string, tokenFile: string): Promise<void> {
   });
 }
 
-/** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
-/** The experimental flag the smoke daemon runs with (#1883, experimental since #1908). */
+/** The experimental flags the smoke daemon runs with: the coordinator panel (#1883) and Settings › Hooks (#1946). */
 const COORDINATOR_FLAG = "coordinator";
+const HOOKS_FLAG = "hooks";
 /**
  * `ORRERY_EXPERIMENTAL` with `flag` in it, keeping whatever was already there. It takes names only:
  * `all` there turns nothing on, so the name is added beside it.
@@ -381,7 +394,14 @@ function withFlag(current: string | undefined, flag: string): string {
   return named.includes(flag) ? named.join(",") : [...named, flag].join(",");
 }
 
-export async function startDemoDaemon(): Promise<Daemon> {
+/** Flags a spec needs on beyond the ones every smoke daemon runs with, by the stage each is at. */
+export interface SmokeFlags {
+  readonly experimental?: readonly string[];
+  readonly incubating?: readonly string[];
+}
+
+/** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
+export async function startDemoDaemon(flags: SmokeFlags = {}): Promise<Daemon> {
   const dir = await mkdtemp(join(tmpdir(), "orrery-smoke-"));
   /* `--keep` because the point is the store it leaves behind; without it demo cleans up.
      (`--dir` already implies it, but saying so is what stops the next reader deleting it.)
@@ -397,7 +417,11 @@ export async function startDemoDaemon(): Promise<Daemon> {
     const { stdout = "", stderr = "" } = e as { stdout?: string; stderr?: string };
     throw new Error(`\`orrery demo\` failed, so there is no store to smoke-test\n${stdout}${stderr}`, { cause: e });
   }
-  const configPath = await writeSmokeConfig(dir);
+  // Its own directory: a hook program inside a workspace, where an agent could edit it, is refused.
+  const hookDir = await mkdtemp(join(tmpdir(), "orrery-smoke-hooks-"));
+  const hookProgram = join(hookDir, "smoke-hook.sh");
+  await writeFile(hookProgram, "#!/bin/sh\nexit 0\n", { encoding: "utf8", mode: 0o755 });
+  const configPath = await writeSmokeConfig(dir, hookProgram);
   const tokenFile = join(dir, "auth", "local-client.token");
 
   const port = await freePort();
@@ -406,8 +430,18 @@ export async function startDemoDaemon(): Promise<Daemon> {
     cwd: dir,
     stdio: ["ignore", "pipe", "pipe"],
     // The coordinator panel's smoke (#1883) needs its methods, which an experimental flag gates.
-    // Nothing else changes with it on: the panel stays closed until that test opens it.
-    env: { ...process.env, ORRERY_EXPERIMENTAL: withFlag(process.env.ORRERY_EXPERIMENTAL, COORDINATOR_FLAG) },
+    // Nothing else changes with it on: the panel stays closed until that test opens it. Settings ›
+    // Hooks (#1946) is gated the same way.
+    env: {
+      ...process.env,
+      ORRERY_EXPERIMENTAL: [COORDINATOR_FLAG, HOOKS_FLAG, ...(flags.experimental ?? [])].reduce(
+        withFlag,
+        process.env.ORRERY_EXPERIMENTAL ?? "",
+      ),
+      ...(flags.incubating === undefined
+        ? {}
+        : { ORRERY_INCUBATING: flags.incubating.reduce(withFlag, process.env.ORRERY_INCUBATING ?? "") }),
+    },
   });
   const log: string[] = [];
   serve.stdout?.on("data", (d: Buffer) => log.push(d.toString()));
@@ -424,6 +458,7 @@ export async function startDemoDaemon(): Promise<Daemon> {
   return {
     url,
     dir,
+    hookProgram,
     tokenFile,
     rpc: (method, params) => rpc(url, tokenFile, method, params),
     startLivePermission: async () => {
@@ -457,10 +492,14 @@ export async function startDemoDaemon(): Promise<Daemon> {
       };
     },
     stop: async () => {
-      const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "exit") : undefined;
+      // Not before its output ends: a daemon in a process of its own has the same output, and on Windows ends just
+      // after the `orrery serve` that was killed.
+      const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "close") : undefined;
       serve.kill("SIGTERM");
       await exited;
-      await rm(dir, { recursive: true, force: true });
+      // Windows may take a moment longer to let go of it.
+      await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      await rm(hookDir, { recursive: true, force: true });
     },
   };
 }
@@ -472,7 +511,7 @@ export async function startDemoDaemon(): Promise<Daemon> {
 export const STORE_FIXTURE_ROOT = "/tmp/ORRERY_FIXTURE_ROOT";
 
 /** What a store fixture daemon adds to the usual handle: the runs the old release wrote. */
-export interface StoreFixtureDaemon extends Omit<Daemon, "startLivePermission"> {
+export interface StoreFixtureDaemon extends Omit<Daemon, "startLivePermission" | "hookProgram"> {
   /** The daemon's own console output so far, for a failure message. */
   log: () => string;
 }
@@ -549,10 +588,10 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
   serve.stderr?.on("data", (d: Buffer) => output.push(d.toString()));
 
   const stop = async () => {
-    const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "exit") : undefined;
+    const exited = serve.exitCode === null && serve.signalCode === null ? once(serve, "close") : undefined;
     serve.kill("SIGTERM");
     await exited;
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   };
 
   try {
@@ -588,7 +627,7 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
 export async function seedCoordinatorThread(
   daemon: Daemon,
   runId: string,
-): Promise<{ openedId: string; seededId: string; title: string; reason: string }> {
+): Promise<{ openedId: string; seededId: string; title: string; reason: string; mandate: string }> {
   const opened = (await daemon.rpc("coordinator.threads.open", { title: "Smoke conversation" })) as {
     thread: { id: string; owner: string };
   };
@@ -614,6 +653,19 @@ export async function seedCoordinatorThread(
   const agent = { kind: "agent", sessionId: "ses_smoke" };
   const digest = `sha256:${"0".repeat(64)}`;
   const actionDigest = `sha256:${"1".repeat(64)}`;
+  // A mandate the person granted earlier (#2348), as the daemon records one: asked for, approved,
+  // started, granted.
+  const mandate = "Restart the nightly when it stalls";
+  const mandateDigest = `sha256:${"2".repeat(64)}`;
+  const soon = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const request = {
+    summary: mandate,
+    tools: ["cancel_run"],
+    workflows: [],
+    runs: [runId],
+    maxActions: 5,
+    expiresInMinutes: 120,
+  };
   const reason = "Stop it  before the <b>nightly</b> run";
   const events = [
     { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
@@ -661,6 +713,59 @@ export async function seedCoordinatorThread(
       },
     },
     {
+      type: "tool.called",
+      origin: agent,
+      payload: {
+        turnId: "turn_smoke",
+        callId: "call_mandate",
+        tool: "request_mandate",
+        argsDigest: mandateDigest,
+        refs: [],
+      },
+    },
+    {
+      type: "tool.result",
+      origin: { kind: "daemon" },
+      payload: { callId: "call_mandate", outcome: "waiting", refs: [] },
+    },
+    {
+      type: "action.proposed",
+      origin: { kind: "daemon" },
+      payload: {
+        actionId: "act_mandate",
+        callId: "call_mandate",
+        tool: "request_mandate",
+        effect: "run",
+        argsDigest: mandateDigest,
+        args: request,
+        expiresAt: soon,
+      },
+    },
+    {
+      type: "action.decided",
+      origin: person,
+      payload: { actionId: "act_mandate", decision: "approved", executeBy: soon, argsDigest: mandateDigest },
+    },
+    {
+      type: "action.started",
+      origin: { kind: "daemon" },
+      payload: { actionId: "act_mandate", idempotencyKey: "act_mandate" },
+    },
+    {
+      type: "mandate.granted",
+      origin: { kind: "daemon" },
+      payload: {
+        mandateId: "mnd_smoke",
+        actionId: "act_mandate",
+        approver: opened.thread.owner,
+        credentialId: "cred_smoke",
+        summary: mandate,
+        scope: { tools: request.tools, workflows: request.workflows, runs: request.runs },
+        maxActions: request.maxActions,
+        expiresAt: soon,
+      },
+    },
+    {
       type: "message.agent",
       origin: agent,
       payload: { turnId: "turn_smoke", text: "Its only step exited with status 1. The run is linked above." },
@@ -668,7 +773,7 @@ export async function seedCoordinatorThread(
     { type: "turn.finished", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", outcome: "completed" } },
   ];
   for (const event of events) await journal.append(seededId, event);
-  return { openedId: opened.thread.id, seededId, title, reason };
+  return { openedId: opened.thread.id, seededId, title, reason, mandate };
 }
 
 async function findFile(dir: string, name: string): Promise<string | undefined> {

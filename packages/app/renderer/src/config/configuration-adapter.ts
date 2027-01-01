@@ -7,6 +7,7 @@ import {
   ConfigApplyResultSchema,
   ConfigApplyParamsSchema,
   experimentalWarningsTurnedOn,
+  START_PROBLEM,
   type FeatureFlag,
   type ConfigGetResult,
   type ConfigSetParams,
@@ -40,7 +41,8 @@ export function richShape(data: ConfigGetResult): FieldShape | undefined {
     ? schema.data.root
     : undefined;
 }
-const sameValue = (a: unknown, b: unknown): boolean => {
+/** Whether two parsed values are the same, whatever order their keys are in. */
+export const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => sameValue(item, b[i]));
   if (isObject(a) && isObject(b)) {
@@ -137,7 +139,9 @@ export function safeConfigurationErrors(
   if (shape) for (const document of documents) walk(shape, document, [], true);
   return errors.map((error) => ({
     path: remaining < 0 || paths.get(error.path)?.length !== 1 ? [] : paths.get(error.path)![0]!,
-    message: "Configuration validation refused this field. Check its value and references.",
+    message: error.message.startsWith(START_PROBLEM)
+      ? error.message
+      : "Configuration validation refused this field. Check its value and references.",
   }));
 }
 

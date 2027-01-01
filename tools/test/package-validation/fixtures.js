@@ -9,12 +9,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
-import { nativePackageManifest } from "../../../packages/app/scripts/diagnostics-native-package.js";
+import {
+  nativePackageManifest,
+  WINDOWS_NATIVE_ADDONS,
+} from "../../../packages/app/scripts/diagnostics-native-package.js";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const text = (value) => Buffer.from(value, "utf8");
 
-export const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:";
+export const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:";
 export const FONTS = {
   "Synthetic-Regular.woff2": text("wOF2 synthetic regular"),
   "Synthetic-Bold.woff2": text("wOF2 synthetic bold"),
@@ -29,6 +33,7 @@ const WINDOWS_NATIVE_SOURCES = [
   "keys-windows.c",
   "windows-delay-load.c",
   "owned-fs.c",
+  "hook-job-windows.c",
 ];
 
 const html = (csp = CSP, extra = "") =>
@@ -43,8 +48,22 @@ export const HOOK_BUILD_RULE = [
   "",
 ].join("\n");
 
+/** build-daemon.js's telemetry worker and module manifest steps (#2020's fix), on top of the hook. */
+export const WORKER_BUILD_RULE = [
+  HOOK_BUILD_RULE,
+  'const helpers = [["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"]];',
+  "placeModuleManifest(dirname(outfile), manifest);",
+  "",
+].join("\n");
+
+/** The files the worker layout adds beside the daemon, under `prefix`. */
+export const workerFiles = (prefix = "", { manifest = '{"type":"module"}\n', worker = "// worker\n" } = {}) => [
+  ...(manifest === null ? [] : [{ name: `${prefix}resources/daemon/package.json`, body: manifest }]),
+  ...(worker === null ? [] : [{ name: `${prefix}resources/daemon/native-io-worker.js`, body: worker }]),
+];
+
 /** A git checkout shaped like the parts of the repository the inspector compares against. */
-export function makeSource(version, { hook = true } = {}) {
+export function makeSource(version, { hook = true, worker = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "orrery-package-validation-source-"));
   const write = (path, body) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -64,7 +83,7 @@ export function makeSource(version, { hook = true } = {}) {
   // The build rule that decides what sits beside the daemon: with the hook from #980 on.
   if (hook) {
     write("packages/agents/src/bin/claude-pre-tool-hook.ts", "// synthetic hook entry\n");
-    write("packages/app/scripts/build-daemon.js", HOOK_BUILD_RULE);
+    write("packages/app/scripts/build-daemon.js", worker ? WORKER_BUILD_RULE : HOOK_BUILD_RULE);
   } else write("packages/app/scripts/build-daemon.js", "await build({ outfile });\n");
   for (const [name, body] of Object.entries(FONTS)) write(`packages/design/fonts/${name}`, body);
   for (const name of WINDOWS_NATIVE_SOURCES)
@@ -389,7 +408,7 @@ export { html as rendererHtml };
 /** Windows native diagnostics resources exactly as the packaging hook stages them. */
 export function windowsNative(source, arch, { addonArch = arch } = {}) {
   const staging = mkdtempSync(join(tmpdir(), "orrery-package-validation-native-"));
-  const names = ["diagnostics_clock.node", "diagnostics_storage.node", "first_run_windows.node", "owned_fs.node"];
+  const names = WINDOWS_NATIVE_ADDONS;
   for (const name of names) writeFileSync(join(staging, name), makePe(addonArch, { dll: true }));
   // Manifest computed with the real hook from the fixture's own native sources.
   const manifest = nativePackageManifest(staging, addonArch, join(source.root, "packages/app"), "win32");

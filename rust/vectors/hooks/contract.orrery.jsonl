@@ -1,0 +1,7 @@
+{"case":"1","input":"list_runs","output":{"kind":"read"}}
+{"case":"2","input":"cancel_run","output":{"kind":"run"}}
+{"case":"3","input":"pause","output":{"refusal":"'pause' is not in this daemon's operator registry yet"}}
+{"case":"4","input":"get_ui_view","output":{"refusal":"an orrery hook calls only a read tool, or cancel_run or pause on the run that triggered it; 'get_ui_view' is neither"}}
+{"case":"5","input":"get_command_status","output":{"refusal":"an orrery hook calls only a read tool, or cancel_run or pause on the run that triggered it; 'get_command_status' is neither"}}
+{"case":"6","input":"start_workflow","output":{"refusal":"an orrery hook calls only a read tool, or cancel_run or pause on the run that triggered it; 'start_workflow' is neither"}}
+{"case":"7","input":"x","output":{"refusal":"an orrery hook calls only a read tool, or cancel_run or pause on the run that triggered it; 'x' is neither"}}

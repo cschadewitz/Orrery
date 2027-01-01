@@ -8,7 +8,17 @@
 import { X509Certificate, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { chmodSync, linkSync, lstatSync, readFileSync, readdirSync, symlinkSync, unlinkSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { Server, type Socket } from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
@@ -28,16 +38,21 @@ import {
   parseLanBind,
   parseLanRange,
   prefixOfNetmask,
+  rangeNetwork,
   resolveLan,
   resolveLanBinding,
 } from "../src/dashboard/lan.js";
 import {
   LAN_CERT_FILE,
   LAN_KEY_FILE,
+  LAN_WINDOWS_DIRECTORY,
   NODE_LAN_KEY_STORAGE,
   lanCertificate,
   makeLanCertificate,
+  windowsLanKeyBoundary,
   type LanKeyStorage,
+  type WindowsFirstRunFunctions,
+  type WindowsLanKeyBoundary,
 } from "../src/dashboard/lan-certificate.js";
 import { harness, type Harness } from "./security-harness.js";
 
@@ -235,14 +250,27 @@ describe("the bind address, its interface and the peer ranges", () => {
   );
 
   it.each([
-    ["10.1.2.3", { cidr: "10.1.2.3/8" }, "IPv4", "10.1.2.3/8"],
-    ["172.20.1.2", { netmask: "255.240.0.0" }, "IPv4", "172.20.1.2/12"],
-    ["192.168.1.20", { netmask: "255.255.0.0" }, "IPv4", "192.168.1.20/16"],
-    ["fd00:1::20", { cidr: "fd00:1::20/48" }, "IPv6", "fd00:1::20/48"],
-    ["fe80::1%eth0", { cidr: "fe80::1/10" }, "IPv6", "fe80::1/10"],
+    ["10.1.2.3", { cidr: "10.1.2.3/8" }, "IPv4", "10.0.0.0/8"],
+    ["172.20.1.2", { netmask: "255.240.0.0" }, "IPv4", "172.16.0.0/12"],
+    ["192.168.1.20", { netmask: "255.255.0.0" }, "IPv4", "192.168.0.0/16"],
+    ["fd00:1::20", { cidr: "fd00:1::20/48" }, "IPv6", "fd00:1::/48"],
+    ["fe80::1%eth0", { cidr: "fe80::1/10" }, "IPv6", "fe80::/10"],
   ] as const)("takes an interface subnet wholly inside one private range: %s", (address, subnet, family, peers) => {
     const platform = oneInterface(address.replace(/%.*$/, ""), subnet, family);
     expect(resolveLanBinding({ address, port: 6723, platform }).peers).toEqual([peers]);
+  });
+
+  it("names each peer range by its network, never by the address that named it", () => {
+    expect(rangeNetwork({ network: "169.254.77.2", prefix: 24, family: "ipv4" })).toBe("169.254.77.0");
+    expect(rangeNetwork({ network: "10.1.2.3", prefix: 32, family: "ipv4" })).toBe("10.1.2.3");
+    expect(rangeNetwork({ network: "fd00:1:2:3::20", prefix: 48, family: "ipv6" })).toBe("fd00:1:2::");
+    const lan = resolveLanBinding({
+      address: ADDRESS,
+      port: 1,
+      allow: ["10.1.2.3/16"],
+      platform: platformOf(MACHINES.linux),
+    });
+    expect(lan.peers).toEqual(["192.168.1.0/24", "10.1.0.0/16"]);
   });
 
   it("holds ranges to one rule, whichever way they overlap the tailnet", () => {
@@ -260,15 +288,15 @@ describe("the bind address, its interface and the peer ranges", () => {
   });
 
   it.each([
-    ["linux", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["linux", "fe80::a00:27ff:fe4e:66a1%eth0", "fe80::a00:27ff:fe4e:66a1%eth0", ["fe80::a00:27ff:fe4e:66a1/64"]],
-    ["linux", "fe80::a00:27ff:fe4e:66a1%2", "fe80::a00:27ff:fe4e:66a1%2", ["fe80::a00:27ff:fe4e:66a1/64"]],
-    ["linux", "fd00:1::20", "fd00:1::20", ["fd00:1::20/64"]],
-    ["darwin", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["darwin", "fe80::1c2b:3a4d:5e6f:7081%en0", "fe80::1c2b:3a4d:5e6f:7081%en0", ["fe80::1c2b:3a4d:5e6f:7081/64"]],
-    ["win32", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["win32", "fe80::5d3c:9a1b:2e4f:7c60%12", "fe80::5d3c:9a1b:2e4f:7c60%12", ["fe80::5d3c:9a1b:2e4f:7c60/64"]],
-    ["win32", "10.20.30.40", "10.20.30.40", ["10.20.30.40/16"]],
+    ["linux", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["linux", "fe80::a00:27ff:fe4e:66a1%eth0", "fe80::a00:27ff:fe4e:66a1%eth0", ["fe80::/64"]],
+    ["linux", "fe80::a00:27ff:fe4e:66a1%2", "fe80::a00:27ff:fe4e:66a1%2", ["fe80::/64"]],
+    ["linux", "fd00:1::20", "fd00:1::20", ["fd00:1::/64"]],
+    ["darwin", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["darwin", "fe80::1c2b:3a4d:5e6f:7081%en0", "fe80::1c2b:3a4d:5e6f:7081%en0", ["fe80::/64"]],
+    ["win32", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["win32", "fe80::5d3c:9a1b:2e4f:7c60%12", "fe80::5d3c:9a1b:2e4f:7c60%12", ["fe80::/64"]],
+    ["win32", "10.20.30.40", "10.20.30.40", ["10.20.0.0/16"]],
   ] as const)("on %s, binds %s with the interface's subnet as its peers", (os, address, bindHost, peers) => {
     const lan = resolveLanBinding({ address, port: 6723, platform: platformOf(MACHINES[os]) });
     expect(lan.bindHost).toBe(bindHost);
@@ -282,7 +310,7 @@ describe("the bind address, its interface and the peer ranges", () => {
       allow: ["10.1.0.0/16"],
       platform: platformOf(MACHINES.linux),
     });
-    expect(lan.peers).toEqual(["192.168.1.20/24", "10.1.0.0/16"]);
+    expect(lan.peers).toEqual(["192.168.1.0/24", "10.1.0.0/16"]);
     for (const peer of [NEIGHBOUR, "::ffff:192.168.1.200", "10.1.2.3"]) expect(lan.peerAllowed(peer), peer).toBe(true);
     for (const peer of ["192.168.2.5", "127.0.0.1", "203.0.113.9", "100.101.102.1", undefined])
       expect(lan.peerAllowed(peer), String(peer)).toBe(false);
@@ -309,7 +337,7 @@ describe("the mount", () => {
   it("opens nothing with the flag off, however the option reads", () => {
     const bindings = { main: { host: "127.0.0.1", trustedProxies: [] }, tailnetIngress: false };
     expect(dashboardMount({ assets, listeners: ["lan"], lan: lanOption() }, bindings, { env: {} })).toBeUndefined();
-    const on = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+    const on = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
     expect(dashboardMount({ assets, listeners: ["lan"], lan: lanOption() }, bindings, on)?.listeners).toEqual(
       new Set(["lan"]),
     );
@@ -337,7 +365,7 @@ describe("startDaemon refuses a bad local network listener before any port opens
       { tls: { cert: pair.cert, key: makeLanCertificate({ addresses: [ADDRESS], names: [] }).key } },
     ],
   ])("%s", async (_, over) => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const listen = vi.spyOn(Server.prototype, "listen");
     try {
       await expect(
@@ -350,7 +378,7 @@ describe("startDaemon refuses a bad local network listener before any port opens
   });
 
   it("with --unauthenticated-loopback", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const listen = vi.spyOn(Server.prototype, "listen");
     try {
       await expect(
@@ -367,8 +395,8 @@ describe("startDaemon refuses a bad local network listener before any port opens
   });
 
   it("opens no listener with the flag off", async () => {
-    // Off explicitly: the incubating CI job runs every test with ORRERY_INCUBATING=all.
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    // Off explicitly, whatever the environment the tests run in names.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const listened: string[] = [];
     const daemon = await startDaemon({
       ...base,
@@ -474,7 +502,7 @@ describe("the local network listener, live", () => {
     const credentials = new CredentialStore();
     viewer = (await credentials.issue({ principal: "watcher", preset: "viewer" })).token;
     owner = (await credentials.issue({ principal: "keeper", preset: "owner" })).token;
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     h = await harness({ credentials }, undefined, {
       dashboard: {
         assets,
@@ -511,7 +539,7 @@ describe("the local network listener, live", () => {
     expect(h.daemon.dashboardLan).toEqual({
       url: `https://${NAME}:${port}/dashboard/`,
       fingerprint: new X509Certificate(pair.cert).fingerprint256,
-      peers: ["192.168.1.20/24", "10.1.0.0/16"],
+      peers: ["192.168.1.0/24", "10.1.0.0/16"],
     });
   });
 
@@ -730,8 +758,8 @@ describe("the certificate the daemon makes", () => {
     expect(cert.ca).toBe(false);
     expect(cert.keyUsage).toEqual(["1.3.6.1.5.5.7.3.1"]);
     expect(made.fingerprint).toBe(cert.fingerprint256);
-    expect(made.kept).toBe(posix ? "file" : "memory");
     if (posix) {
+      expect(made.kept).toBe("file");
       expect((await stat(join(dir, LAN_KEY_FILE))).mode & 0o777).toBe(0o600);
       expect((await stat(join(dir, LAN_CERT_FILE))).mode & 0o777).toBe(0o600);
     }
@@ -829,8 +857,8 @@ describe("the daemon's own key is private, or it is not kept", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it("keeps no key on Windows, where mode bits are not an ACL: one in memory for each start", () => {
-    const windows: LanKeyStorage = { ...real, platform: "win32", uid: undefined };
+  it("keeps no key on Windows without the native layer, where mode bits are not an ACL: one in memory for each start", () => {
+    const windows: LanKeyStorage = { ...real, platform: "win32", uid: undefined, windows: () => undefined };
     const first = lanCertificate(dir, subject, undefined, windows);
     const second = lanCertificate(dir, subject, undefined, windows);
     expect(first).toMatchObject({ made: true, kept: "memory" });
@@ -841,5 +869,197 @@ describe("the daemon's own key is private, or it is not kept", () => {
       const onFile = lanCertificate(dir, subject);
       expect(lanCertificate(dir, subject, undefined, windows).fingerprint).not.toBe(onFile.fingerprint);
     }
+  });
+});
+
+describe("on Windows the key is kept through the native layer, or not at all (#2330)", () => {
+  let dir: string;
+  const subject = { addresses: [ADDRESS], names: [NAME] };
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "orrery-lan-key-win-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const home = () => join(dir, LAN_WINDOWS_DIRECTORY);
+
+  /**
+   * The native layer's steps over this file system, as the boundary is used: it creates only a new
+   * directory, and refuses each path in `refused` as one it cannot verify. The real layer's ACL and
+   * ancestry checks are the Windows workflow's (`windows-dashboard-lan-key.yml`).
+   */
+  function nativeLayer(refused: Set<string> = new Set()) {
+    const calls: string[] = [];
+    const refuse = (path: string) => {
+      if (refused.has(path)) throw new Error("refused by the verifier");
+    };
+    const boundary: WindowsLanKeyBoundary = {
+      directory: (path) => {
+        calls.push(`directory ${path}`);
+        refuse(path);
+        if (!lstatSync(path).isDirectory()) throw new Error("not a directory");
+      },
+      mkdirPrivate: (path) => {
+        calls.push(`mkdir ${path}`);
+        refuse(path);
+        mkdirSync(path);
+      },
+      read: (path, limit) => {
+        calls.push(`read ${path}`);
+        refuse(path);
+        const text = readFileSync(path, "utf8");
+        if (text.length > limit) throw new Error("too large");
+        return text;
+      },
+      replace: (path, text) => {
+        calls.push(`replace ${path}`);
+        refuse(path);
+        writeFileSync(path, text);
+      },
+    };
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => boundary,
+    };
+    return { storage, calls };
+  }
+
+  it("keeps the pair in auth\\dashboard-lan, made private by the layer, and reuses it after a restart", () => {
+    const { storage, calls } = nativeLayer();
+    const first = lanCertificate(dir, subject, undefined, storage);
+    expect(first).toMatchObject({ made: true, kept: "file" });
+    expect(readdirSync(dir)).toEqual([LAN_WINDOWS_DIRECTORY]);
+    expect(readdirSync(home()).sort()).toEqual([LAN_CERT_FILE, LAN_KEY_FILE]);
+    // Made, then checked, then the key written before its certificate.
+    expect(calls).toEqual([
+      `mkdir ${home()}`,
+      `directory ${home()}`,
+      `replace ${join(home(), LAN_KEY_FILE)}`,
+      `replace ${join(home(), LAN_CERT_FILE)}`,
+    ]);
+    calls.length = 0;
+    const again = lanCertificate(dir, subject, undefined, storage);
+    expect(again).toMatchObject({ made: false, kept: "file", fingerprint: first.fingerprint });
+    // A restart checks the directory again and only reads.
+    expect(calls).toEqual([
+      `directory ${home()}`,
+      `read ${join(home(), LAN_CERT_FILE)}`,
+      `read ${join(home(), LAN_KEY_FILE)}`,
+    ]);
+    const renamed = lanCertificate(dir, { addresses: [ADDRESS], names: ["other.lan"] }, undefined, storage);
+    expect(renamed).toMatchObject({ made: true, kept: "file" });
+    expect(renamed.fingerprint).not.toBe(first.fingerprint);
+  });
+
+  it("keeps nothing, in memory for that start, where the layer will not make the directory", () => {
+    const { storage } = nativeLayer(new Set([join(dir, LAN_WINDOWS_DIRECTORY)]));
+    const first = lanCertificate(dir, subject, undefined, storage);
+    const second = lanCertificate(dir, subject, undefined, storage);
+    expect(first).toMatchObject({ made: true, kept: "memory" });
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("refuses to start, changing nothing, when the directory or a file on it is not private", () => {
+    const made = nativeLayer();
+    lanCertificate(dir, subject, undefined, made.storage);
+    const before = [LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"));
+    for (const path of [home(), join(home(), LAN_KEY_FILE), join(home(), LAN_CERT_FILE)]) {
+      const { storage, calls } = nativeLayer(new Set([path]));
+      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(DaemonSecurityError);
+      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(
+        /is not private to you \(refused by the verifier\)/,
+      );
+      expect(
+        calls.some((call) => call.startsWith("replace") || call.startsWith("mkdir")),
+        path,
+      ).toBe(false);
+    }
+    expect([LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"))).toEqual(before);
+  });
+
+  it("with no addon, leaves a pair a packaged run kept untouched and unread, and starts with one in memory", () => {
+    // The real adapter over the first-run functions, as a source checkout without the built addon
+    // sees them: loading fails, and no other function may be reached.
+    const steps: string[] = [];
+    const missing = (name: string) => () => {
+      steps.push(name);
+      throw new Error("Windows first-run unavailable");
+    };
+    const fence: WindowsFirstRunFunctions = {
+      available: () => {
+        steps.push("available");
+        return false;
+      },
+      directory: missing("directory"),
+      privateChild: missing("privateChild"),
+      read: missing("read"),
+      write: missing("write"),
+    };
+    expect(windowsLanKeyBoundary(fence)).toBeUndefined();
+    expect(steps).toEqual(["available"]);
+
+    const packaged = nativeLayer();
+    const before = lanCertificate(dir, subject, undefined, packaged.storage);
+    const files = [LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"));
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => windowsLanKeyBoundary(fence),
+    };
+    const started = lanCertificate(dir, subject, undefined, storage);
+    expect(started).toMatchObject({ made: true, kept: "memory" });
+    expect(started.fingerprint).not.toBe(before.fingerprint);
+    expect(steps).toEqual(["available", "available"]);
+    expect(readdirSync(home()).sort()).toEqual([LAN_CERT_FILE, LAN_KEY_FILE]);
+    expect([LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"))).toEqual(files);
+    // A later packaged start reuses it.
+    expect(lanCertificate(dir, subject, undefined, packaged.storage).fingerprint).toBe(before.fingerprint);
+  });
+
+  it("with the addon loaded, sends each step to it and passes its refusal through", () => {
+    const steps: string[] = [];
+    const fence: WindowsFirstRunFunctions = {
+      available: () => true,
+      directory: (path) => {
+        steps.push(`directory ${path}`);
+        throw new Error("the folder's ACL lets Everyone change it");
+      },
+      privateChild: (path) => steps.push(`privateChild ${path}`),
+      read: (path, limit) => {
+        steps.push(`read ${path} ${limit}`);
+        return "";
+      },
+      write: (path, _text, replace) => steps.push(`write ${path} ${replace}`),
+    };
+    const boundary = windowsLanKeyBoundary(fence);
+    expect(boundary).toBeDefined();
+    mkdirSync(home());
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => boundary,
+    };
+    expect(() => lanCertificate(dir, subject, undefined, storage)).toThrow(
+      /is not private to you \(the folder's ACL lets Everyone change it\)/,
+    );
+    expect(steps).toEqual([`directory ${home()}`]);
+    boundary!.replace("k", "t");
+    boundary!.mkdirPrivate("d");
+    expect(steps.slice(1)).toEqual(["write k true", "privateChild d"]);
+  });
+
+  it("replaces a pair it cannot use, such as a lone certificate whose key was removed", () => {
+    const { storage } = nativeLayer();
+    const first = lanCertificate(dir, subject, undefined, storage);
+    unlinkSync(join(home(), LAN_KEY_FILE));
+    const next = lanCertificate(dir, subject, undefined, storage);
+    expect(next).toMatchObject({ made: true, kept: "file" });
+    expect(next.fingerprint).not.toBe(first.fingerprint);
+    expect(lanCertificate(dir, subject, undefined, storage).fingerprint).toBe(next.fingerprint);
   });
 });

@@ -65,6 +65,8 @@ class FakeBackend implements CodexExecBackend {
   onStop: "exits" | "lingers" | "fails" = "exits";
   /** Whether it says a process it was asked to end has exited, as the real executor does. */
   ends = true;
+  /** What it says of itself. */
+  info: Record<string, unknown> = { shell: { name: "fish", path: "/opt/fish" } };
   private unflushed: (() => void)[] = [];
 
   send(message: string, flushed: () => void): void {
@@ -77,8 +79,10 @@ class FakeBackend implements CodexExecBackend {
     if (parsed["id"] === undefined || parsed["method"] === undefined || this.silent) return;
     const result =
       parsed["method"] === "initialize"
-        ? { sessionId: "s", environmentInfo: { shell: { name: "fish", path: "/opt/fish" } } }
-        : { ok: parsed["method"] };
+        ? { sessionId: "s", environmentInfo: this.info }
+        : parsed["method"] === "environment/info"
+          ? this.info
+          : { ok: parsed["method"] };
     queueMicrotask(() => {
       this.emit({ id: parsed["id"], result });
       const params = parsed["params"] as { processId?: unknown } | undefined;
@@ -531,6 +535,8 @@ describe("what one request needs", () => {
       signal: "interrupt",
     });
     expect(sent("process/terminate", { processId: "p1" })).toEqual({ processId: "p1" });
+    expect(sent("process/terminate", { processId: "p1", graceful: false })).toEqual({ processId: "p1" });
+    expect(sent("process/terminate", { processId: "p1", graceful: true })).toEqual({ processId: "p1", graceful: true });
     // Codex sends these two with no parameters, and so does the gate.
     expect(sent("environment/info", {})).toBeUndefined();
     expect(sent("environment/status", {})).toBeUndefined();
@@ -541,6 +547,7 @@ describe("what one request needs", () => {
     expect(reason(planned("process/signal", { processId: "p1", signal: "kill" }, s))).toMatch(/signal/);
     expect(reason(planned("process/signal", { processId: "p1" }, s))).toMatch(/signal/);
     expect(reason(planned("process/terminate", { processId: "p1", force: true }, s))).toMatch(/does not pass/);
+    expect(reason(planned("process/terminate", { processId: "p1", graceful: "yes" }, s))).toMatch(/graceful/);
     expect(reason(planned("process/write", { processId: "p1", chunk: "", writeId: "1", tty: true }, s))).toMatch(
       /does not pass \(tty\)/,
     );
@@ -557,7 +564,7 @@ describe("what one request needs", () => {
     };
     const refused = (more: Record<string, unknown>, binder = fakeBinder()) =>
       reason(planned("process/start", start("p1", sh, more), state(), binder));
-    /** What Codex 0.171 writes for a command, name by name. */
+    /** What Codex 0.180 writes for a command, name by name. */
     const codexEnv = {
       NO_COLOR: "1",
       TERM: "dumb",
@@ -572,7 +579,7 @@ describe("what one request needs", () => {
       CODEX_SESSION_ID: "01a20c23-7fa2-77d3-b887-d084f0365f67",
       CODEX_THREAD_ID: "01a20c23-7fa2-77d3-b887-d084f0365f67",
       CODEX_TOOL_CALL_ID: "call_1",
-      CODEX_VERSION: "0.171.0",
+      CODEX_VERSION: "0.180.0",
       CODEX_SANDBOX_NETWORK_DISABLED: "1",
       CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS: "1",
     };
@@ -1075,6 +1082,7 @@ describe("what one request needs", () => {
       ["fs/walk", { path, options: {} }],
       ["fs/canonicalize", { path }],
       ["fs/watchMissing", { watchId: 1, missing: [path], present: null }],
+      ["fs/getMetadataBatch", { paths: [path], sandbox: null }],
     ])("is refused as %s, which the executor cannot be held to one file for", (method, params) => {
       expect(reason(planned(method, params))).toMatch(/cannot be held to the files Orrery decided/);
     });
@@ -1268,6 +1276,26 @@ describe("requests through the gate", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("keeps from the agent that the executor looks up many paths at once, which the gate refuses", async () => {
+    const { client, backend } = await connected(allowAll);
+    expect((await client.call("environment/info", undefined))["result"]).toEqual(backend.info);
+    const other = { shell: { name: "fish", path: "/opt/fish" }, executorVersion: "0.180.0" };
+    backend.info = { ...other, capabilities: { fsMetadataBatch: true, fsWatchMissing: true } };
+    expect((await client.call("environment/info", undefined))["result"]).toEqual({
+      ...other,
+      capabilities: { fsWatchMissing: true },
+    });
+    // The same description, in the answer to `initialize`.
+    await gate!.close();
+    const g = await open(allowAll, { backend: () => Object.assign(new FakeBackend(), { info: backend.info }) });
+    const second = await Client.open(g.url);
+    clients.push(second);
+    expect((await second.call("initialize", { clientName: "c", resumeSessionId: null }))["result"]).toEqual({
+      sessionId: "s",
+      environmentInfo: { ...other, capabilities: { fsWatchMissing: true } },
+    });
+  });
+
   it("answers a refused request itself, and the executor never sees it", async () => {
     const { client, backend } = await connected(refuseAll);
     for (const [method, params] of [
@@ -1391,6 +1419,7 @@ describe("requests through the gate", () => {
       ["fs/walk", { path: uri("/work"), options: {} }],
       ["fs/canonicalize", { path: uri("/work/a.txt") }],
       ["fs/watchMissing", { watchId: 1, missing: [uri("/work/.git")], present: null }],
+      ["fs/getMetadataBatch", { paths: [uri("/work/a.txt")], sandbox: null }],
       ["fs/remove", { path: uri("/work/tree"), recursive: true }],
     ] as const)
       expect(errorOf(await client.call(method, params))).toMatch(/^Blocked by Orrery: Orrery does not pass/);

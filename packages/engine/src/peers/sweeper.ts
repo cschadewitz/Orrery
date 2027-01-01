@@ -1,5 +1,5 @@
 /**
- * The peer sweeper and restart recovery (#375; incubating flag `peer-collaboration`).
+ * The peer sweeper and restart recovery (#375; experimental flag `peer-collaboration`).
  *
  * Time decides three things in a mailbox that nothing else writes down: a message outlives its
  * time to live, a claim passes its deadline unconfirmed, and a released delivery's backoff ends.

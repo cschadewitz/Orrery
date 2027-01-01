@@ -23,7 +23,7 @@ import { batch, binding, dispatch, fakeTriggersSource } from "./triggers-fixture
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; details?: unknown } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "feedback-triggers"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "feedback-triggers"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -324,7 +324,7 @@ describe("a run's trigger provenance", () => {
   });
 
   it("is not sent with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { call, tokens } = await setup();
     const got = RunsGetResultSchema.parse((await call(tokens.viewer, "runs.get", { runId: "run-gate" })).result);
     expect(got.run.trigger).toBeUndefined();

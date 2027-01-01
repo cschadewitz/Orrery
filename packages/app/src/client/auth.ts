@@ -32,16 +32,16 @@ export function isLoopbackDaemon(url: string): boolean {
 
 const CONFIG_NAMES = ["orrery.config.yaml", "orrery.config.yml", "orrery.config.json"];
 const LEGACY_CONFIG_NAMES = [
-  "orca.config.yaml", // rename-keep: pre-rename config name, read until 0.10
-  "orca.config.yml", // rename-keep: pre-rename config name, read until 0.10
-  "orca.config.json", // rename-keep: pre-rename config name, read until 0.10
+  "orca.config.yaml", // rename-keep: a 0.8 workspace or server keeps its config name
+  "orca.config.yml", // rename-keep: a 0.8 workspace or server keeps its config name
+  "orca.config.json", // rename-keep: a 0.8 workspace or server keeps its config name
 ];
 
 /** Config-directory discovery only: parsing configuration or reading stores is the daemon's. */
 export function localDaemonTokenFile(workspace: string): string {
   let dir = resolve(workspace);
   for (;;) {
-    // The pre-rename names too, as the CLI's discovery reads them until 0.10 (#2192).
+    // The pre-rename names too: a workspace set up on 0.8 keeps its config under one (#2192).
     for (const name of [...CONFIG_NAMES, ...LEGACY_CONFIG_NAMES]) {
       try {
         if (statSync(join(dir, name)).isFile()) return join(dir, "auth", "local-client.token");

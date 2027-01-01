@@ -1,5 +1,5 @@
 /**
- * The feedback router (#452, #449; incubating flag `feedback-triggers`, #1852): a pure function
+ * The feedback router (#452, #449; experimental flag `feedback-triggers`, #1852): a pure function
  * from one observation, the repository's binding and the pull request's current facts to
  * `accept`, `suppress(reason)` or `drop(reason)`. Design: docs/feedback-triggers.md, "Router".
  *

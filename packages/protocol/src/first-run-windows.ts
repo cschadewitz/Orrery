@@ -5,6 +5,9 @@ import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 declare const __ORRERY_FIRST_RUN_BUNDLED__: boolean | undefined;
+declare const __ORRERY_SERVER_BUNDLE__: boolean | undefined;
+/** Whether this code is the headless server bundle's (`build-daemon.js --server`). */
+const serverBundle = typeof __ORRERY_SERVER_BUNDLE__ !== "undefined" && __ORRERY_SERVER_BUNDLE__;
 const identity = z
   .object({
     path: z.string(),
@@ -16,11 +19,23 @@ const identity = z
 export type WindowsDirectory = z.infer<typeof identity>;
 type Native = { abi: 1; platform: "win32"; call(operation: string, path: string | object, argument: unknown): unknown };
 let loaded: Native | undefined;
+/**
+ * Where a bundled daemon's native addon is, from the bundle's own location. The server bundle
+ * carries `native/` inside its one release directory, where setup verifies and digests every file;
+ * beside that directory is nothing of the release's. The desktop app keeps `native/` beside `daemon/`.
+ */
+export function bundledAddonPath(name: string, bundle: string, server: boolean, arch: string = process.arch): string {
+  return fileURLToPath(new URL(`${server ? "." : ".."}/native/diagnostics/win32-${arch}/${name}.node`, bundle));
+}
+/** The Windows server bundle's own `owned_fs` addon (#1034); undefined for every other build and platform. */
+export function serverOwnedFsAddon(): string | undefined {
+  return serverBundle && process.platform === "win32" ? bundledAddonPath("owned_fs", import.meta.url, true) : undefined;
+}
 function addonPath(name: "first_run_windows" | "diagnostics_clock"): string {
   if (process.platform !== "win32" || !["x64", "arm64"].includes(process.arch))
     throw new Error("Windows first-run unavailable");
   if (typeof __ORRERY_FIRST_RUN_BUNDLED__ !== "undefined" && __ORRERY_FIRST_RUN_BUNDLED__)
-    return fileURLToPath(new URL(`../native/diagnostics/win32-${process.arch}/${name}.node`, import.meta.url));
+    return bundledAddonPath(name, import.meta.url, serverBundle);
   if (process.versions.electron) {
     const root = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
     if (!root || !isAbsolute(root) || resolve(root) !== root) throw new Error("Windows first-run unavailable");
@@ -45,6 +60,20 @@ function native(): Native {
     loaded = candidate as Native;
   }
   return loaded;
+}
+/**
+ * Whether the packaged first-run addon loads on this host: `false` off Windows, on another
+ * architecture, or where it is not present (a source checkout without the built addon). A caller
+ * that would fall back without it asks this first, so a refusal from the loaded addon is never
+ * mistaken for its absence.
+ */
+export function windowsAvailable(): boolean {
+  try {
+    native();
+    return true;
+  } catch {
+    return false;
+  }
 }
 export function windowsDirectory(
   path: string,

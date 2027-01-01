@@ -17,7 +17,7 @@ import { emptyFixture } from "./fixture.js";
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message: string } };
 const ROOT = "run-five-agents";
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();

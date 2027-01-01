@@ -96,9 +96,9 @@ snapshot's signatures, and the lock stops an older, validly signed index (replay
 HTTP) from installing older packages. When Dependabot moves the Debian digest, the build stops
 and prints the new lines; check them and commit them to `debian-packages.lock`. When Debian has fixed a gating
 finding but no base digest carries the fix yet, the Dockerfile may install exactly the fixed
-versions from one pinned debian-security snapshot (a security overlay, today shadow for
-CVE-2026-150246, #2270); those versions are in the lock too, and the step stops the build once the
-base itself has them, so the overlay is removed with that digest bump. The bundle's
+versions from one pinned debian-security snapshot (a security overlay, as shadow had for
+CVE-2026-150246 until the 20261218 base, #2270); those versions are in the lock too, and the step
+stops the build once the base itself has them, so the overlay is removed with that digest bump. The bundle's
 files carry its commit time, and `build-image.sh` exports with `rewrite-timestamp=true` at
 `SOURCE_DATE_EPOCH`. Two builds from the same inputs give the same image id (the configuration
 digest). CI enforces this: it rebuilds with `--no-cache` and fails when the id differs. A pushed
@@ -303,7 +303,7 @@ check runs the carryover, the opt-out, the refusal and the printed restore insid
 
 **What the app shows.** The image sets `ORRERY_DEPLOYMENT_KIND=container`, and `compose.yaml`
 passes `ORRERY_DEPLOYMENT_IMAGE: ${ORRERY_IMAGE}`. With the `docker-images` flag on, the daemon
-reports `deployment: { kind: "container", image, digest }` in `hello` (protocol 2.160, to a
+reports `deployment: { kind: "container", image, digest }` in `hello` (protocol 2.183, to a
 credential holding `config.read`; the digest only when `ORRERY_IMAGE` is pinned
 `name@sha256:…`). The app's connection dialog shows the image and its short digest, says to pull
 a newer image and recreate the container, and offers no SSH update. With `docker run`, pass

@@ -14,7 +14,8 @@
  *   config switch), or `ORRERY_EXPERIMENTAL` names it. `ORRERY_EXPERIMENTAL` takes names only:
  *   `all` is reserved to the incubating test switch, so no setting opts into experiments added
  *   after it was written.
- * - `stable`: on. The flag and its checks are removed in the next minor.
+ * - `stable`: on. Its checks are removed in the next minor. Its entry here stays, so a configuration
+ *   that still opts in to it (`experimental:`) keeps loading; an unknown name there is refused.
  *
  * Dependency-free on purpose: CI reads this file directly (`.github/workflows/incubating.yml`).
  */
@@ -81,10 +82,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "daemon-dashboard",
-    stage: "incubating",
+    stage: "experimental",
     issue: 2002,
     summary:
       "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+    warning:
+      "The daemon dashboard is experimental. It is a read-only web page of this daemon's work: a signed-in browser reads status and can change nothing. It is served only when you start the daemon with `orrery serve --dashboard`: on loopback by default, and on your local network or tailnet only when you also pass --dashboard-lan or --tailnet-ingress. Every browser must sign in, with a credential or with your approval. The supported listeners do not expose it to the public internet by themselves, and you must not expose it either: no port forward, no tunnel, no Tailscale Funnel. The daemon refuses requests that carry a Funnel or relay header, but it cannot detect a plain TCP forward.",
   },
   {
     name: "docker-images",
@@ -94,11 +97,20 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
   },
   {
-    name: "feedback-triggers",
+    name: "evals",
     stage: "incubating",
+    issue: 2463,
+    summary:
+      "Test a workflow or a prompt template against a suite of cases, in several versions, and compare the results.",
+  },
+  {
+    name: "feedback-triggers",
+    stage: "experimental",
     issue: 1852,
     summary:
       "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+    warning:
+      "Feedback triggers are experimental. Once you enroll a GitHub repository, a review from a reviewer you named starts an agent run with nobody watching, and Orrery can push the result to that pull request's own branch and post one comment, with the tokens you gave it. It never merges and never forces a push. Your verify commands run code the agent just edited. The agent's sandbox and the verify sandbox are not certified guards. It needs a Linux daemon and the experimental codex-app-server flag, and it pushes only with sealed verify set (feedbackTriggers.verifyIsolation).",
   },
   {
     name: "hooks",
@@ -107,14 +119,32 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary:
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
     warning:
-      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On Windows, a hook written to start a process under another program can leave it running without Orrery seeing it, and its answer still counts.",
+  },
+  {
+    name: "mobile-companion",
+    stage: "experimental",
+    issue: 472,
+    summary:
+      "Pair a phone with the daemon so it can read runs and what needs attention, get attention alerts and, only where the owner allows it, cancel runs and answer gates a workflow marks continue-or-stop. Other gates stay on the desktop.",
+    warning:
+      "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only. Once you allow commands for it, it can cancel runs and answer gates a workflow marks `phone: continue-or-stop` (Continue or Stop the run, in Orrery's own words), and each command needs Face ID or the passcode on the phone. Every other gate is answered on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
+  },
+  {
+    name: "one-off-workflows",
+    stage: "incubating",
+    issue: 2440,
+    summary:
+      "Let the coordinator run a graph it wrote for one task on a single approval, without saving it as a workflow (only with `coordinator` on).",
   },
   {
     name: "peer-collaboration",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1853,
     summary:
       "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+    warning:
+      "Peer collaboration is experimental. Agent steps that a workflow puts in the same collaboration group can message each other without a person relaying it. A peer message is another agent's words, framed as data: it reaches the recipient's model, can change what that agent does, and is kept in the run's mailbox. Only groups this configuration names and runs whose owner holds peers.use take part, every message is bounded by the collaboration limits, and an operator can read each one and cancel what is not yet received. It may change before it is stable.",
   },
   {
     name: "peer-stdio-shim",
@@ -126,6 +156,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
   },
   {
+    name: "planning-trackers",
+    stage: "incubating",
+    issue: 348,
+    summary:
+      "Read issues from a tracker, GitHub first, as plan items: one identity per issue, people keep every field, and nothing is written back.",
+  },
+  {
     name: "project-memory",
     stage: "experimental",
     issue: 1387,
@@ -134,11 +171,25 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Project memory is experimental. Orrery keeps notes across requests in its store and puts a short brief of them into each agent step's prompt, so the agent's model provider sees that brief. Private notes stay out of briefs unless memory.privateEntries is on, and a learned note waits for you unless memory.admission is auto. It may change before it is stable.",
   },
   {
+    name: "remote-files",
+    stage: "incubating",
+    issue: 2533,
+    summary:
+      "Read the files of a run in pieces (`files.stat`, `files.read`) and show them in the app, wherever the run's host is.",
+  },
+  {
     name: "role-subagents",
     stage: "incubating",
     issue: 1141,
     summary:
       "Let an agent step give its Claude Agent SDK agent Orrery roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
+  },
+  {
+    name: "rust-daemon",
+    stage: "incubating",
+    issue: 2519,
+    summary:
+      "Let `orrery serve` run the Rust daemon: with ORRERY_DAEMON_IMPL=rust it starts the program ORRERY_DAEMON_BIN names.",
   },
   {
     name: "session-fork",
@@ -153,6 +204,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     issue: 1225,
     summary:
       "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet, and group delegation workers in pools.",
+  },
+  {
+    name: "tailnet-https",
+    stage: "experimental",
+    issue: 1225,
+    summary:
+      "Reach a daemon over HTTPS through tailscale serve: the daemon's tailnet ingress, and the app's saved HTTPS connections.",
   },
   {
     name: "update-go-back",
@@ -213,14 +271,15 @@ export function featureRegistry(flags: readonly FeatureFlag[]) {
 
 /**
  * The owner's opt-ins in a configuration (`experimental:` in `orrery.config.yaml`), by flag name,
- * as `FeatureContext.optIns` takes them. Anything that is not a `true` under a name reads as off.
+ * as `FeatureContext.optIns` takes them. An explicit `false` is kept, so a flag that inherits from
+ * another (`tailnet-https`) can be turned off; anything that is not a boolean is left out.
  */
 export function experimentalOptIns(config: unknown): Record<string, boolean> {
   const section =
     config && typeof config === "object" ? (config as { experimental?: unknown }).experimental : undefined;
   if (!section || typeof section !== "object" || Array.isArray(section)) return {};
   const optIns: Record<string, boolean> = {};
-  for (const [name, value] of Object.entries(section)) if (value === true) optIns[name] = true;
+  for (const [name, value] of Object.entries(section)) if (typeof value === "boolean") optIns[name] = value;
   return optIns;
 }
 
@@ -274,11 +333,25 @@ const registry = featureRegistry(FEATURES);
  */
 let processOptIns: Readonly<Record<string, boolean>> = Object.freeze({});
 
-/** Record the opt-ins this process runs with (see `processOptIns`). Only `true` entries count. */
+/** Record the opt-ins this process runs with (see `processOptIns`). Only boolean entries count. */
 export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): void {
   const next: Record<string, boolean> = {};
-  for (const [name, value] of Object.entries(optIns)) if (value === true) next[name] = true;
+  for (const [name, value] of Object.entries(optIns)) if (typeof value === "boolean") next[name] = value;
   processOptIns = Object.freeze(next);
+}
+
+/**
+ * Run `check` as in a process started with `optIns`, to say what a start with another configuration
+ * would (#2603). `check` must be synchronous: nothing else can then see these opt-ins.
+ */
+export function withProcessOptIns<T>(optIns: Readonly<Record<string, unknown>>, check: () => T): T {
+  const running = processOptIns;
+  setProcessOptIns(optIns);
+  try {
+    return check();
+  } finally {
+    processOptIns = running;
+  }
 }
 
 /**
@@ -288,5 +361,19 @@ export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): voi
 export function featureEnabled(name: string, context: FeatureContext = {}): boolean {
   return registry.enabled(name, context.optIns === undefined ? { ...context, optIns: processOptIns } : context);
 }
+
+/**
+ * What the owner said about `name` themselves, whatever its stage: `true` when they opted in or
+ * `ORRERY_EXPERIMENTAL` names it, `false` when their settings turn it off, `undefined` when they
+ * said nothing. Unlike `featureEnabled`, a flag that is on because it became stable is not an
+ * answer here. An unknown name throws.
+ */
+export function featureChoice(name: string, context: FeatureContext = {}): boolean | undefined {
+  registry.get(name);
+  const env = context.env ?? (typeof process === "undefined" ? {} : process.env);
+  if (named(env.ORRERY_EXPERIMENTAL, name, false)) return true;
+  return (context.optIns ?? processOptIns)[name];
+}
+
 /** The product's flags at a stage. */
 export const featuresAt = registry.atStage;

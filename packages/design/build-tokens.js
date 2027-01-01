@@ -6,11 +6,14 @@
  *   pnpm run design:check            exit 1 if they are out of date (for CI)
  *
  * Inputs  (edit these):      tokens.json, semantics.json (next to this file)
- * Outputs (never edit):      css/tokens.css, src/tokens.ts
+ * Outputs (never edit):      css/tokens.css, src/tokens.ts, and the phone's
+ *                            apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift
+ *                            (build-swift-tokens.js)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSwift } from "./build-swift-tokens.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f) => JSON.parse(readFileSync(join(here, f), "utf8"));
@@ -311,6 +314,32 @@ export const AGENT_HEALTH_PRESENTATION: Record<AgentHealth, {
 ${presentation(S.agentHealth, true)}
 };
 
+/**
+ * What an eval trial or a grade came to, how a variant compares with the baseline, and where an
+ * experiment is (#2475). None is a run status: they are drawn as a glyph in \`fg\` and the word in
+ * ink, never as a tinted chip.
+ */
+export type EvalVerdictMark = ${union(Object.keys(S.evalVerdict))};
+export const EVAL_VERDICT_PRESENTATION: Record<EvalVerdictMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalVerdict, true)}
+};
+
+export type EvalComparisonMark = ${union(Object.keys(S.evalComparison))};
+export const EVAL_COMPARISON_PRESENTATION: Record<EvalComparisonMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalComparison, true)}
+};
+
+export type EvalExperimentMark = ${union(Object.keys(S.evalExperimentState))};
+export const EVAL_EXPERIMENT_PRESENTATION: Record<EvalExperimentMark, {
+  word: string; glyph: string; fg: string; fgToken: ColorToken;
+}> = {
+${presentation(S.evalExperimentState, true)}
+};
+
 export type HostAgentState = ${union(Object.keys(S.hostAgentState))};
 export const HOST_AGENT_STATES: readonly HostAgentState[] = [${Object.keys(S.hostAgentState).map(quote).join(", ")}] as const;
 /**
@@ -331,7 +360,7 @@ ${presentation(S.hostAgentState, true)}
 export type PeerDeliveryState = ${union(Object.keys(S.peerDelivery))};
 export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = [${Object.keys(S.peerDelivery).map(quote).join(", ")}] as const;
 /**
- * One peer message's delivery to one recipient (#377, incubating \`peer-collaboration\`): what
+ * One peer message's delivery to one recipient (#377, experimental \`peer-collaboration\`): what
  * Orrery observed, never what an agent understood. \`received\` is receipt and \`acknowledged\` is
  * the agent's \`inbox_ack\`; neither is agreement. Word and glyph, no \`fg\`: not a run status, so
  * drawn as a plain \`Chip\`, with glyphs reused from the states that mean the same.
@@ -422,7 +451,11 @@ ${Object.entries(S.density)
 const outputs = [
   ["css/tokens.css", buildCss()],
   ["src/tokens.ts", buildTs()],
+  ["../../apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift", buildSwift(T, S)],
 ];
+
+/** An output's path from the repository root, for the messages. */
+const shown = (name) => join("packages/design", name);
 
 let stale = false;
 for (const [name, content] of outputs) {
@@ -436,11 +469,11 @@ for (const [name, content] of outputs) {
     }
     if (current !== content) {
       stale = true;
-      console.error(`packages/design/${name} is out of date — run: pnpm run design:build`);
+      console.error(`${shown(name)} is out of date — run: pnpm run design:build`);
     }
   } else {
     writeFileSync(path, content);
-    console.log(`packages/design/${name}  ${content.length.toLocaleString()} bytes`);
+    console.log(`${shown(name)}  ${content.length.toLocaleString()} bytes`);
   }
 }
 if (check && stale) process.exit(1);

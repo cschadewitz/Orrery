@@ -107,6 +107,42 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(sum(c == ("health", self.old.name) for c in self.calls), 2)
         self.assertFalse(self.deployment.pending.exists())
 
+    def test_rollback_clears_the_start_limit_a_crashing_candidate_used_up(self):
+        # #2377: systemd refuses every start of a unit past its limit until reset-failed.
+        limited = False
+        def systemctl(*args):
+            nonlocal limited
+            self.calls.append(args)
+            if args[0] == "reset-failed":
+                limited = False
+            if args[0] == "start" and limited:
+                raise subprocess.CalledProcessError(1, "systemctl", "Start request repeated too quickly.")
+        def health(path):
+            nonlocal limited
+            if path == self.new:
+                limited = True
+                raise RuntimeError("the service keeps crashing")
+        self.deployment.systemctl = systemctl
+        self.deployment.health = health
+        with self.assertRaisesRegex(RuntimeError, "restored and healthy"):
+            self.deployment.activate(self.new)
+        self.assertEqual((self.root / "current").resolve(), self.old)
+        self.assertFalse(self.deployment.pending.exists())
+
+    def test_rollback_goes_on_when_there_is_no_start_limit_to_clear(self):
+        def systemctl(*args):
+            self.calls.append(args)
+            if args[0] == "reset-failed":
+                raise subprocess.CalledProcessError(1, "systemctl", "Unit test-orrery.service not loaded.")
+        def health(path):
+            if path == self.new:
+                raise RuntimeError("protocol mismatch")
+        self.deployment.systemctl = systemctl
+        self.deployment.health = health
+        with self.assertRaisesRegex(RuntimeError, "restored and healthy"):
+            self.deployment.activate(self.new)
+        self.assertEqual((self.root / "current").resolve(), self.old)
+
     def test_failed_recovery_keeps_admission_closed_and_journal(self):
         count = 0
         def health(path):
@@ -370,6 +406,33 @@ class DeploymentTests(unittest.TestCase):
             child.send_signal(signal.SIGCONT)
             child.terminate()
             child.communicate(timeout=5)
+
+    def test_rust_daemon_keeps_the_lifetime_lock_that_node_does_not_pass_on(self):
+        # Node keeps every descriptor but the standard streams from the program that takes its place.
+        script = self.old / "packages/cli/dist/main.js"
+        script.parent.mkdir(parents=True)
+        script.write_text("import os, signal\nos.closerange(3, 256)\nprint('serving', flush=True)\nsignal.pause()\n")
+        for daemon, kept in (("rust", True), ("node", False)):
+            with self.subTest(daemon=daemon):
+                child = subprocess.Popen([sys.executable, str(Path(__file__).with_name("orrery-release.py")),
+                                          "--deployment", str(self.manifest), "daemon"], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         env={**os.environ, "ORRERY_DAEMON_IMPL": daemon})
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(child.stdout, selectors.EVENT_READ)
+                        self.assertTrue(selector.select(timeout=5), "fake daemon did not reach wrapper exec")
+                    self.assertEqual(child.stdout.readline(), b"serving\n")
+                    if kept:
+                        with self.assertRaisesRegex(RuntimeError, "Typed lifetime busy"):
+                            with self.deployment.typed_enrollment_window():
+                                self.fail("the Rust daemon did not retain lifetime ownership")
+                    else:
+                        with self.deployment.typed_enrollment_window():
+                            pass
+                finally:
+                    child.terminate()
+                    child.communicate(timeout=5)
 
     def test_surviving_child_retains_lifetime_lock_after_supervisor_exit(self):
         adapter = str(Path(__file__).with_name("orrery-release.py"))

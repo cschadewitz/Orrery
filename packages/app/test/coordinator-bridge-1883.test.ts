@@ -17,6 +17,7 @@ import {
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_WATCHES_CANCEL_METHOD,
 } from "@orrery/protocol";
 import type { OrreryBridge } from "../src/bridge.js";
@@ -291,4 +292,44 @@ it("sends a watch's cancel on its own channel, main handles it, and DaemonClient
   const answer = await client.coordinatorWatchesCancel(params);
   expect(answer).toMatchObject({ cancelled: true, watch: { state: "cancelled" } });
   expect(seen).toEqual([{ method: COORDINATOR_WATCHES_CANCEL_METHOD, params }]);
+});
+
+it("sends a mandate's end on its own channel, main handles it, and DaemonClient parses the answer (#2348)", async () => {
+  const { bridge, invoke } = preload();
+  invoke.mockResolvedValue({ ok: true, result: {} });
+  const params = { threadId: THREAD, mandateId: "mnd_1" };
+  await bridge.coordinator!.mandatesRevoke!(params);
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:coordinator.mandates.revoke", params]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toContain(`handle("orrery:coordinator.mandates.revoke"`);
+
+  const client = new DaemonClient("ws://127.0.0.1:1");
+  const mandate = {
+    id: "mnd_1",
+    threadId: THREAD,
+    actionId: "act_1",
+    approver: "casey",
+    summary: "Restart the nightlies",
+    scope: { tools: ["cancel_run"], runs: ["run_1"] },
+    startedRuns: [],
+    maxActions: 5,
+    used: 3,
+    remaining: 0,
+    grantedAt: AT,
+    expiresAt: AT,
+    state: "revoked",
+    endedAt: AT,
+    actions: [],
+  };
+  const seen: { method: string; params: unknown }[] = [];
+  vi.spyOn(client, "call").mockImplementation(
+    (method: string, sent: unknown, schema?: { parse: (v: unknown) => unknown }) => {
+      seen.push({ method, params: sent });
+      const answer = { mandate, revoked: true, asOf: AT };
+      return Promise.resolve().then(() => (schema ? schema.parse(answer) : answer));
+    },
+  );
+  const answer = await client.coordinatorMandatesRevoke(params);
+  expect(answer).toMatchObject({ revoked: true, mandate: { state: "revoked" } });
+  expect(seen).toEqual([{ method: COORDINATOR_MANDATES_REVOKE_METHOD, params }]);
 });

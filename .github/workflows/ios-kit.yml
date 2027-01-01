@@ -1,0 +1,50 @@
+# Builds and tests the phone's Swift package, apps/ios/OrreryKit (#473), on Linux in the
+# official Swift container. Its tests read the mobile read contract's shared fixtures from
+# packages/protocol/fixtures/mobile-v1/ by relative path, so a fixture change runs them too and
+# the Swift decoder cannot drift from the TypeScript one. No secrets; no macOS runner.
+name: iOS kit
+
+on:
+  pull_request:
+    # claude/mobile-** lets stacked mobile PRs (each based on the previous claude/mobile-*
+    # branch) run before their base reaches feature/**.
+    branches: [main, "feature/**", "claude/mobile-**"]
+    paths:
+      - apps/ios/**
+      - packages/protocol/fixtures/mobile-v1/**
+      - .github/workflows/ios-kit.yml
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - apps/ios/**
+      - packages/protocol/fixtures/mobile-v1/**
+      - .github/workflows/ios-kit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift-test:
+    name: OrreryKit swift test (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      # swift:6.0 (6.0.3), pinned by digest.
+      image: swift:6.0@sha256:646507d024af87c2539365aefdcf55ec045ea8b3dc53d05d468fe1908fe7f7c3
+    defaults:
+      run:
+        working-directory: apps/ios/OrreryKit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Build, warnings as errors
+        run: swift build --build-tests -Xswiftc -warnings-as-errors
+      - name: Test against the shared fixtures
+        run: swift test --skip-build

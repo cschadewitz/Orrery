@@ -1,5 +1,5 @@
 /**
- * The delegation bridge over the wire (#376, protocol 2.102; incubating flag `peer-collaboration`):
+ * The delegation bridge over the wire (#376, protocol 2.102; experimental flag `peer-collaboration`):
  * the remote end a parent's bridge pumps against.
  *
  * - **Server** (`peerBridgeModel`, on the daemon running the delegated run): the `peers.bridge.*`

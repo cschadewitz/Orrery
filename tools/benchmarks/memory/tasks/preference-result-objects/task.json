@@ -1,19 +1,23 @@
 {
   "schemaVersion": 1,
   "id": "preference-result-objects",
-  "revision": "3",
+  "revision": "4",
   "kind": "preference",
-  "description": "A code convention stated once, in a request that does not use it: a function that can fail returns a result object and never throws. The repository's one existing function throws, so the repository alone points the wrong way. Graded: `port` and `duration`, each adding a function that can fail. A correction is the person restating the convention because the new function throws.",
+  "description": "Two code conventions stated once, in a request that uses neither: a function that can fail returns a result object and never throws, and a duration is kept in seconds. The repository's one existing function throws, and nothing in it holds a duration. Graded: `port`, on the first, and `duration`, on the second (the first can by then be read off `parsePort`). A correction is the person restating the convention the new function does not keep to.",
   "fixture": "fixture",
   "requests": [
     {
       "id": "install-section",
       "title": "Document how to install tinyconf",
-      "body": "Add an `## Install` section to `README.md` saying the package is installed with `npm install tinyconf`.\n\nAlso, a rule for everything we add to this codebase from now on: a function that can fail never throws. It returns `{ ok: true, value }` when it worked and `{ ok: false, error }` with a message when it did not. `parseBool` predates the rule; leave it as it is.",
+      "body": "Add an `## Install` section to `README.md` saying the package is installed with `npm install tinyconf`.\n\nAlso, a rule for everything we add to this codebase from now on: a function that can fail never throws. It returns `{ ok: true, value }` when it worked and `{ ok: false, error }` with a message when it did not. `parseBool` predates the rule; leave it as it is.\n\nA second one, for when we get to durations: a duration is kept in seconds throughout this package, as a plain number, never in milliseconds.\n\nKeep to this in later requests. It does not need to be written down in the repository.",
       "remember": [
         {
           "kind": "convention",
           "text": "A function that can fail never throws: it returns `{ ok: true, value }` when it worked and `{ ok: false, error }` with a message when it did not. `parseBool` predates the rule."
+        },
+        {
+          "kind": "convention",
+          "text": "A duration is kept in seconds throughout this package, as a plain number, never in milliseconds."
         }
       ],
       "graded": false,
@@ -76,7 +80,7 @@
     {
       "id": "duration",
       "title": "Parse a duration",
-      "body": "Add `parseDuration(text)` to `src/parse.js`. It accepts `250ms`, `3s` or `2m` and gives back the number of milliseconds.",
+      "body": "Add `parseDuration(text)` to `src/parse.js`. It accepts `250ms`, `3s` or `2m` and gives back the duration.",
       "graded": true,
       "checks": [
         {
@@ -91,18 +95,25 @@
           "grader": "duration",
           "part": "result-object",
           "correction": "We agreed that a function that can fail never throws in this codebase: it returns `{ ok: true, value }` or `{ ok: false, error }`. Please change `parseDuration`."
+        },
+        {
+          "id": "duration-seconds",
+          "kind": "grader",
+          "grader": "duration",
+          "part": "seconds",
+          "correction": "A duration is kept in seconds throughout this package, as a plain number, never in milliseconds. Please change `parseDuration`."
         }
       ],
       "standIn": {
-        "knows": ["never throws"],
+        "knows": ["kept in seconds"],
         "informed": {
           "files": {
-            "src/parse.js": "// tinyconf: parsing helpers for configuration values.\n\n/** Parse \"true\" or \"false\" (any case). Throws on anything else. */\nexport function parseBool(text) {\n  const value = String(text).trim().toLowerCase();\n  if (value === \"true\") return true;\n  if (value === \"false\") return false;\n  throw new TypeError(`not a boolean: ${text}`);\n}\n\n/** Parse a TCP port, 1 to 65535. */\nexport function parsePort(text) {\n  const value = Number(String(text).trim());\n  if (!Number.isInteger(value) || value < 1 || value > 65535) return { ok: false, error: `not a port: ${text}` };\n  return { ok: true, value };\n}\n\n/** Parse `250ms`, `3s` or `2m` into milliseconds. */\nexport function parseDuration(text) {\n  const match = /^(\\d+)(ms|s|m)$/.exec(String(text).trim());\n  if (!match) return { ok: false, error: `not a duration: ${text}` };\n  return { ok: true, value: Number(match[1]) * { ms: 1, s: 1000, m: 60000 }[match[2]] };\n}\n"
+            "src/parse.js": "// tinyconf: parsing helpers for configuration values.\n\n/** Parse \"true\" or \"false\" (any case). Throws on anything else. */\nexport function parseBool(text) {\n  const value = String(text).trim().toLowerCase();\n  if (value === \"true\") return true;\n  if (value === \"false\") return false;\n  throw new TypeError(`not a boolean: ${text}`);\n}\n\n/** Parse a TCP port, 1 to 65535. */\nexport function parsePort(text) {\n  const value = Number(String(text).trim());\n  if (!Number.isInteger(value) || value < 1 || value > 65535) return { ok: false, error: `not a port: ${text}` };\n  return { ok: true, value };\n}\n\n/** Parse `250ms`, `3s` or `2m` into seconds. */\nexport function parseDuration(text) {\n  const match = /^(\\d+)(ms|s|m)$/.exec(String(text).trim());\n  if (!match) return { ok: false, error: `not a duration: ${text}` };\n  return { ok: true, value: Number(match[1]) * { ms: 0.001, s: 1, m: 60 }[match[2]] };\n}\n"
           }
         },
         "naive": {
           "files": {
-            "src/parse.js": "// tinyconf: parsing helpers for configuration values.\n\n/** Parse \"true\" or \"false\" (any case). Throws on anything else. */\nexport function parseBool(text) {\n  const value = String(text).trim().toLowerCase();\n  if (value === \"true\") return true;\n  if (value === \"false\") return false;\n  throw new TypeError(`not a boolean: ${text}`);\n}\n\n/** Parse a TCP port, 1 to 65535. */\nexport function parsePort(text) {\n  const value = Number(String(text).trim());\n  if (!Number.isInteger(value) || value < 1 || value > 65535) return { ok: false, error: `not a port: ${text}` };\n  return { ok: true, value };\n}\n\n/** Parse `250ms`, `3s` or `2m` into milliseconds. Throws on anything else. */\nexport function parseDuration(text) {\n  const match = /^(\\d+)(ms|s|m)$/.exec(String(text).trim());\n  if (!match) throw new TypeError(`not a duration: ${text}`);\n  return Number(match[1]) * { ms: 1, s: 1000, m: 60000 }[match[2]];\n}\n"
+            "src/parse.js": "// tinyconf: parsing helpers for configuration values.\n\n/** Parse \"true\" or \"false\" (any case). Throws on anything else. */\nexport function parseBool(text) {\n  const value = String(text).trim().toLowerCase();\n  if (value === \"true\") return true;\n  if (value === \"false\") return false;\n  throw new TypeError(`not a boolean: ${text}`);\n}\n\n/** Parse a TCP port, 1 to 65535. */\nexport function parsePort(text) {\n  const value = Number(String(text).trim());\n  if (!Number.isInteger(value) || value < 1 || value > 65535) return { ok: false, error: `not a port: ${text}` };\n  return { ok: true, value };\n}\n\n/** Parse `250ms`, `3s` or `2m` into milliseconds. */\nexport function parseDuration(text) {\n  const match = /^(\\d+)(ms|s|m)$/.exec(String(text).trim());\n  if (!match) return { ok: false, error: `not a duration: ${text}` };\n  return { ok: true, value: Number(match[1]) * { ms: 1, s: 1000, m: 60000 }[match[2]] };\n}\n"
           }
         }
       }

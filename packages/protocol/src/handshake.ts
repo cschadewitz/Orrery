@@ -181,6 +181,13 @@ export const HelloParamsSchema = z
      * answers in this one instead, and says so in `HelloResult.protocol`.
      */
     fallback: ProtocolVersionSchema.optional(),
+    /**
+     * The protocol whose replies this client can parse: its build's own version (protocol 2.183,
+     * #2380). `protocol` is lower, the oldest daemon it works with. It decides only what the answer
+     * may carry (`deploymentForReader`), never whether the two sides are compatible. Absent from an
+     * older client, which is then read as before, by its offer.
+     */
+    reads: ProtocolVersionSchema.optional(),
   })
   .refine((p) => p.fallback === undefined || p.fallback.major === p.protocol.major - 1, {
     /* A fallback is the previous major and nothing else: a same-major or skipped-major pair
@@ -190,7 +197,14 @@ export const HelloParamsSchema = z
   });
 export type HelloParams = z.infer<typeof HelloParamsSchema>;
 
-/** What a daemon can do; a client checks these rather than the Orrery version. */
+/**
+ * What a daemon can do; a client checks these rather than the Orrery version.
+ *
+ * **Do not add a name.** Every client up to 0.9.1 parses `hello.capabilities` as a closed list, so
+ * one name it does not know fails its whole handshake (#2376). Each also offers 2.0 whatever it is
+ * (`CLIENT_PROTOCOL`) and sends no `reads`, so a daemon cannot tell them apart. Something new is
+ * found by its method in `hello.methods`, which every client reads as plain strings.
+ */
 export const DAEMON_CAPABILITIES = [
   ...OPERATOR_METHODS,
   "operator.submitRequest",
@@ -199,6 +213,7 @@ export const DAEMON_CAPABILITIES = [
   "operator.reconcileAdmission",
   "operator.cancel",
   "operator.answer",
+  "operator.commandStatus",
   "operator.continueRun",
   "operator.continuation",
   "operator.reconcileContinuation",
@@ -222,6 +237,30 @@ export const DAEMON_CAPABILITIES = [
 ] as const;
 export const DaemonCapabilitySchema = z.enum(DAEMON_CAPABILITIES);
 export type DaemonCapability = z.infer<typeof DaemonCapabilitySchema>;
+
+/**
+ * Names in `DAEMON_CAPABILITIES` that released clients do not know, so a daemon never sends them
+ * (#2376): their methods are in `hello.methods`. They stay in the list because 0.10.0-rc.1 sends
+ * them.
+ */
+const UNANNOUNCED_CAPABILITIES: readonly DaemonCapability[] = ["operator.commandStatus"];
+
+/** CAPABILITIES without the names a released client's handshake would fail on. */
+export function announcedCapabilities(capabilities: readonly DaemonCapability[]): DaemonCapability[] {
+  return capabilities.filter((name) => !UNANNOUNCED_CAPABILITIES.includes(name));
+}
+
+/**
+ * `hello.capabilities` as a client reads it: a name this build does not know is dropped, not
+ * refused, so a newer daemon's list never fails the handshake.
+ */
+const ReadCapabilitiesSchema = z.preprocess(
+  (names) =>
+    Array.isArray(names)
+      ? names.filter((name) => typeof name !== "string" || DaemonCapabilitySchema.safeParse(name).success)
+      : names,
+  z.array(DaemonCapabilitySchema),
+);
 
 /**
  * An absolute POSIX path on the daemon's machine that is safe to put, single-quoted, in a
@@ -341,13 +380,13 @@ export const HelloResultSchema = readingLegacyVersion(
     ...LEGACY_VERSION_SHAPE,
     identity: z.object({ workspaceId: z.uuid(), instanceId: z.uuid() }).optional(),
     protocol: ProtocolVersionSchema,
-    /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
+    /** The release the daemon runs. Sent under its old name too (legacy-wire.ts). */
     orreryVersion: z.string(),
     /** Local supervisors bind health/admission to the process they actually own. Protocol 1.8. */
     processId: z.number().int().positive().optional(),
     /** Absolute path of the `.orrery` store the daemon serves, for a client that also reads files. */
     storeDir: z.string().optional(),
-    capabilities: z.array(DaemonCapabilitySchema),
+    capabilities: ReadCapabilitiesSchema,
     /** Every method this daemon answers, `hello` included. Added in protocol 1.1; absent from an older daemon. */
     methods: z.array(z.string()).optional(),
     /**
@@ -369,6 +408,19 @@ export const HelloResultSchema = readingLegacyVersion(
      * lists it here, never on the strength of a protocol minor alone. Protocol 2.6: `origin`.
      */
     admitFields: z.array(z.string()).optional(),
+    /**
+     * The optional `hooks.test` and `hooks.deliveries.list` parameters this daemon takes (#2073),
+     * named for the same reason as `admitFields`: those params are strict, so a client sends one only
+     * to a daemon that lists it here. Absent with hooks off. Protocol 2.201: `assurance`.
+     */
+    hookFields: z.array(z.string()).optional(),
+    /**
+     * The methods of this daemon that take the optional `protocol` parameter naming the protocol the
+     * caller reads the host snapshot in (#1819): `operator.hostResources` and `dashboard.overview`.
+     * Named for the same reason as `admitFields`: those params are strict, so a client sends the
+     * parameter only to a method listed here, never on the strength of a protocol minor. Protocol 2.200.
+     */
+    hostReadingMethods: z.array(z.string()).optional(),
     /** The store this daemon serves and whether the app may switch it to SQLite (#339). Protocol 2.7. */
     store: StoreStatusSchema.optional(),
   }),

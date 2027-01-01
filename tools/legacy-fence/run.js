@@ -151,7 +151,17 @@ async function rpc(port, method, params, cwd) {
 }
 
 /**
- * Start `serve` and wait until it answers `/health` or exits. `stop()` ends it and returns how.
+ * What every released `serve` prints once it is ready. `/health` alone is too early: v0.7.0 answers
+ * it before it has written this start's local credential, and a request sent in between is refused
+ * for want of one (AUTH_REQUIRED). The credential file can't stand in for this line, since an
+ * earlier daemon on the same workspace leaves its own, revoked by the next start. It does not mean
+ * the store is idle: v0.7.0 can still write its retry cursor there some milliseconds later.
+ */
+const READY = / listening on http/;
+
+/**
+ * Start `serve` and wait until it is ready and answers `/health`, or exits. `stop()` ends it and
+ * returns how.
  */
 async function startDaemon(main, cwd) {
   const port = await freePort();
@@ -172,6 +182,7 @@ async function startDaemon(main, cwd) {
   let up = false;
   for (let i = 0; i < 60 && !exit && !up; i++) {
     await new Promise((r) => setTimeout(r, 250));
+    if (!READY.test(output)) continue;
     up = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then(
       (r) => r.ok,
       () => false,
@@ -227,6 +238,9 @@ const fail = (message) => {
 const DEMO_STORE = ".orca"; // rename-keep: the released demo's store directory
 const DEMO_CONFIG = "orca.config.yaml"; // rename-keep: the released demo's config file
 
+/** The current build in a demo's workspace: since 0.10 it opens a config with the old name only when named. */
+const ours = (cwd, args) => cli(current, cwd, ["--config", DEMO_CONFIG, ...args]);
+
 const runLines = (output) =>
   output
     .split("\n")
@@ -244,7 +258,7 @@ function workspaceAt(dir) {
     console.error(demo.output);
     throw new Error(`${legacy[0].tag} demo failed`);
   }
-  const opened = cli(current, dir, ["runs"]);
+  const opened = ours(dir, ["runs"]);
   if (opened.code !== 0) throw new Error(`the current build could not open the demo store:\n${opened.output}`);
   const runs = runLines(opened.output);
   if (!runs.length) throw new Error("the demo store has no runs");
@@ -277,7 +291,7 @@ for (const { tag, cli: main } of legacy) {
   running.push({ tag, daemon });
 }
 const sourceBefore = snapshot(source);
-const converted = cli(current, workspace, ["store", "sqlite", "convert"]);
+const converted = ours(workspace, ["store", "sqlite", "convert"]);
 report.convert = converted.output.trim();
 if (converted.code !== 0) throw new Error(`convert failed:\n${converted.output}`);
 const store = join(workspace, `${DEMO_STORE}-sqlite`);
@@ -410,7 +424,7 @@ const late = cli(legacy[0].cli, workspace, [
 ]);
 if (late.code !== 0)
   fail(`${legacy[0].tag} could not write to the file store after the conversion: ${firstLine(late.output)}`);
-const drift = cli(current, workspace, ["store", "format"]);
+const drift = ours(workspace, ["store", "format"]);
 report.drift = drift.output.split("\n").find((l) => l.startsWith("converted from")) ?? "";
 if (!/CHANGED since/.test(report.drift))
   fail(`store format did not report the write to the file store: ${report.drift}`);
@@ -418,7 +432,7 @@ if (!/CHANGED since/.test(report.drift))
 // 5. The shipped in-place switch still refuses, even with the opt-in an earlier draft had, and changes nothing.
 const fresh = workspaceAt(join(scratch, "refused"));
 const freshBefore = snapshot(join(fresh.dir, DEMO_STORE));
-const refused = spawnSync(process.execPath, [current, "store", "sqlite", "switch"], {
+const refused = spawnSync(process.execPath, [current, "--config", DEMO_CONFIG, "store", "sqlite", "switch"], {
   cwd: fresh.dir,
   encoding: "utf8",
   env: { ...process.env, ORRERY_IN_PLACE_SQLITE_SWITCH: "unenforced" },
@@ -429,11 +443,11 @@ if (diff(freshBefore, snapshot(join(fresh.dir, DEMO_STORE))).length)
   fail("the refused shipped switch changed the store");
 
 // 6. The current build still has everything, on SQLite.
-const after = cli(current, workspace, ["runs"]);
+const after = ours(workspace, ["runs"]);
 if (after.code !== 0) fail(`the current build cannot open the converted store:\n${after.output}`);
 else if (JSON.stringify(runLines(after.output)) !== JSON.stringify(target.runs))
   fail("the current build lists different runs after the conversion");
-const format = cli(current, workspace, ["store", "format"]);
+const format = ours(workspace, ["store", "format"]);
 if (!format.output.includes("SQLite (metadata.sqlite)")) fail("store format does not report SQLite");
 
 if (values.output) writeFileSync(resolve(values.output), JSON.stringify(report, null, 2) + "\n");

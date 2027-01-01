@@ -1,0 +1,695 @@
+{
+  "issue": 1974,
+  "format": 1,
+  "recordedAt": "2026-12-22T23:04:31.661Z",
+  "model": "claude-haiku-5-5",
+  "specVersion": {
+    "major": 1,
+    "minor": 1
+  },
+  "person": {
+    "ask": "show me a dashboard of active work",
+    "comment": {
+      "nodeId": "active-table",
+      "nodeKind": "table",
+      "text": "Remove the \"Workflow\" column from this table, and show at most 10 rows in it."
+    },
+    "revise": "Please revise my view \"Active work\" (view_01MAFZZ6XZ04XCQWE9WFRPRXAY).\nI am looking at revision 1, the one I use.\n\nIts open comment:\n- vev_01MAFZZ6YG4CWXYYKX16G7JXK4, on active-table, revision 1: \"Remove the \\\"Workflow\\\" column from this table, and show at most 10 rows in it.\""
+  },
+  "turns": [
+    {
+      "outcome": "completed"
+    },
+    {
+      "outcome": "completed"
+    }
+  ],
+  "toolCalls": [
+    {
+      "turn": 0,
+      "tool": "get_ui_catalog",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 0,
+      "tool": "list_runs",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 0,
+      "tool": "list_approvals",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 0,
+      "tool": "validate_ui_view",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 0,
+      "tool": "propose_ui_view",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 1,
+      "tool": "validate_ui_view",
+      "outcome": "ok",
+      "covered": false
+    },
+    {
+      "turn": 1,
+      "tool": "propose_ui_view",
+      "outcome": "ok",
+      "covered": true
+    }
+  ],
+  "proposals": [
+    {
+      "via": "card",
+      "revision": 1,
+      "args": {
+        "spec": {
+          "spec": {
+            "major": 1,
+            "minor": 1
+          },
+          "title": "Active work",
+          "summary": "What is running, what is waiting on a person, and how busy the agents are.",
+          "data": {
+            "waiting": {
+              "source": "inputs.list",
+              "limit": 20
+            },
+            "slots": {
+              "source": "agents.sessionSlots"
+            },
+            "week": {
+              "source": "runs.countByStatus",
+              "params": {
+                "roots": true,
+                "createdWithin": "P7D"
+              }
+            },
+            "active": {
+              "source": "runs.list",
+              "params": {
+                "status": ["running", "waiting", "blocked", "held"],
+                "roots": true
+              },
+              "limit": 50
+            },
+            "byWorkflow": {
+              "source": "runs.countByWorkflow",
+              "params": {
+                "status": ["running", "waiting"]
+              }
+            },
+            "agents": {
+              "source": "agents.list"
+            },
+            "failed": {
+              "source": "runs.list",
+              "params": {
+                "status": ["failed"],
+                "roots": true,
+                "createdWithin": "P1D"
+              },
+              "limit": 10
+            }
+          },
+          "root": {
+            "id": "root",
+            "kind": "stack",
+            "children": [
+              {
+                "id": "top",
+                "kind": "grid",
+                "columns": 3,
+                "children": [
+                  {
+                    "id": "waiting-stat",
+                    "kind": "stat",
+                    "label": "Waiting on you",
+                    "value": {
+                      "data": "waiting",
+                      "field": "$count"
+                    },
+                    "noun": "input"
+                  },
+                  {
+                    "id": "slots-stat",
+                    "kind": "stat",
+                    "label": "Agent sessions in use",
+                    "value": {
+                      "data": "slots",
+                      "field": "inUse"
+                    },
+                    "of": {
+                      "data": "slots",
+                      "field": "max"
+                    },
+                    "noun": "session"
+                  },
+                  {
+                    "id": "week-status",
+                    "kind": "status-counts",
+                    "label": "Runs started in the last 7 days",
+                    "data": "week"
+                  }
+                ]
+              },
+              {
+                "id": "in-flight",
+                "kind": "section",
+                "title": "In flight",
+                "children": [
+                  {
+                    "id": "active-table",
+                    "kind": "table",
+                    "data": "active",
+                    "empty": "Nothing is running.",
+                    "columns": [
+                      {
+                        "field": "run",
+                        "label": "Run",
+                        "as": "object"
+                      },
+                      {
+                        "field": "status",
+                        "label": "Status",
+                        "as": "status"
+                      },
+                      {
+                        "field": "workflowId",
+                        "label": "Workflow",
+                        "as": "machine"
+                      },
+                      {
+                        "field": "waitingOn",
+                        "label": "Waiting on",
+                        "as": "machine"
+                      },
+                      {
+                        "field": "startedAt",
+                        "label": "Started",
+                        "as": "time"
+                      },
+                      {
+                        "field": "durationMs",
+                        "label": "Elapsed",
+                        "as": "duration"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "waiting-section",
+                "kind": "section",
+                "title": "Waiting on a person",
+                "children": [
+                  {
+                    "id": "waiting-table",
+                    "kind": "table",
+                    "data": "waiting",
+                    "empty": "Nothing is waiting on you.",
+                    "columns": [
+                      {
+                        "field": "run",
+                        "label": "Run",
+                        "as": "object"
+                      },
+                      {
+                        "field": "kind",
+                        "label": "Kind",
+                        "as": "machine"
+                      },
+                      {
+                        "field": "question",
+                        "label": "Question",
+                        "as": "text"
+                      },
+                      {
+                        "field": "openedAt",
+                        "label": "Opened",
+                        "as": "time"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "split",
+                "kind": "grid",
+                "columns": 2,
+                "children": [
+                  {
+                    "id": "by-workflow",
+                    "kind": "section",
+                    "title": "Active runs by workflow",
+                    "children": [
+                      {
+                        "id": "workflow-bars",
+                        "kind": "bar-list",
+                        "data": "byWorkflow",
+                        "label": {
+                          "field": "workflowId",
+                          "as": "machine"
+                        },
+                        "value": {
+                          "field": "count"
+                        },
+                        "noun": "run"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "agents-section",
+                    "kind": "section",
+                    "title": "Agents",
+                    "children": [
+                      {
+                        "id": "agent-list",
+                        "kind": "list",
+                        "data": "agents",
+                        "primary": {
+                          "field": "agent",
+                          "as": "object"
+                        },
+                        "status": {
+                          "field": "health",
+                          "as": "health"
+                        },
+                        "meta": {
+                          "field": "host",
+                          "as": "machine"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "failed-section",
+                "kind": "section",
+                "title": "Failed in the last day",
+                "children": [
+                  {
+                    "id": "failed-note",
+                    "kind": "note",
+                    "text": "Root runs only. Open one to see the step that failed."
+                  },
+                  {
+                    "id": "failed-table",
+                    "kind": "table",
+                    "data": "failed",
+                    "columns": [
+                      {
+                        "field": "run",
+                        "label": "Run",
+                        "as": "object"
+                      },
+                      {
+                        "field": "workflowId",
+                        "label": "Workflow",
+                        "as": "machine"
+                      },
+                      {
+                        "field": "errorCode",
+                        "label": "Error",
+                        "as": "machine"
+                      },
+                      {
+                        "field": "finishedAt",
+                        "label": "Finished",
+                        "as": "time"
+                      }
+                    ],
+                    "empty": "No run failed in the last day."
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "note": "Active-work dashboard: open inputs, agent session slots, runs by status over 7 days, active root runs, active runs per workflow, agent health, and failed root runs from the last day."
+      },
+      "proposed": {
+        "kind": "new",
+        "title": "Active work",
+        "sources": [
+          {
+            "source": "inputs.list",
+            "permission": "runs.read"
+          },
+          {
+            "source": "agents.sessionSlots",
+            "permission": "agents.read"
+          },
+          {
+            "source": "runs.countByStatus",
+            "permission": "runs.read"
+          },
+          {
+            "source": "runs.list",
+            "permission": "runs.read"
+          },
+          {
+            "source": "runs.countByWorkflow",
+            "permission": "runs.read"
+          },
+          {
+            "source": "agents.list",
+            "permission": "agents.read"
+          }
+        ],
+        "notes": 1,
+        "components": 17,
+        "addresses": 0,
+        "specBytes": 3040
+      }
+    },
+    {
+      "via": "covered",
+      "revision": 2,
+      "args": {
+        "viewId": "view_01MAFZZ6XZ04XCQWE9WFRPRXAY",
+        "expectedRevision": 1,
+        "spec": {
+          "data": {
+            "active": {
+              "limit": 10,
+              "params": {
+                "roots": true,
+                "status": ["running", "waiting", "blocked", "held"]
+              },
+              "source": "runs.list"
+            },
+            "agents": {
+              "source": "agents.list"
+            },
+            "byWorkflow": {
+              "params": {
+                "status": ["running", "waiting"]
+              },
+              "source": "runs.countByWorkflow"
+            },
+            "failed": {
+              "limit": 10,
+              "params": {
+                "createdWithin": "P1D",
+                "roots": true,
+                "status": ["failed"]
+              },
+              "source": "runs.list"
+            },
+            "slots": {
+              "source": "agents.sessionSlots"
+            },
+            "waiting": {
+              "limit": 20,
+              "source": "inputs.list"
+            },
+            "week": {
+              "params": {
+                "createdWithin": "P7D",
+                "roots": true
+              },
+              "source": "runs.countByStatus"
+            }
+          },
+          "root": {
+            "children": [
+              {
+                "children": [
+                  {
+                    "id": "waiting-stat",
+                    "kind": "stat",
+                    "label": "Waiting on you",
+                    "noun": "input",
+                    "value": {
+                      "data": "waiting",
+                      "field": "$count"
+                    }
+                  },
+                  {
+                    "id": "slots-stat",
+                    "kind": "stat",
+                    "label": "Agent sessions in use",
+                    "noun": "session",
+                    "of": {
+                      "data": "slots",
+                      "field": "max"
+                    },
+                    "value": {
+                      "data": "slots",
+                      "field": "inUse"
+                    }
+                  },
+                  {
+                    "data": "week",
+                    "id": "week-status",
+                    "kind": "status-counts",
+                    "label": "Runs started in the last 7 days"
+                  }
+                ],
+                "columns": 3,
+                "id": "top",
+                "kind": "grid"
+              },
+              {
+                "children": [
+                  {
+                    "columns": [
+                      {
+                        "as": "object",
+                        "field": "run",
+                        "label": "Run"
+                      },
+                      {
+                        "as": "status",
+                        "field": "status",
+                        "label": "Status"
+                      },
+                      {
+                        "as": "machine",
+                        "field": "waitingOn",
+                        "label": "Waiting on"
+                      },
+                      {
+                        "as": "time",
+                        "field": "startedAt",
+                        "label": "Started"
+                      },
+                      {
+                        "as": "duration",
+                        "field": "durationMs",
+                        "label": "Elapsed"
+                      }
+                    ],
+                    "data": "active",
+                    "empty": "Nothing is running.",
+                    "id": "active-table",
+                    "kind": "table"
+                  }
+                ],
+                "id": "in-flight",
+                "kind": "section",
+                "title": "In flight"
+              },
+              {
+                "children": [
+                  {
+                    "columns": [
+                      {
+                        "as": "object",
+                        "field": "run",
+                        "label": "Run"
+                      },
+                      {
+                        "as": "machine",
+                        "field": "kind",
+                        "label": "Kind"
+                      },
+                      {
+                        "as": "text",
+                        "field": "question",
+                        "label": "Question"
+                      },
+                      {
+                        "as": "time",
+                        "field": "openedAt",
+                        "label": "Opened"
+                      }
+                    ],
+                    "data": "waiting",
+                    "empty": "Nothing is waiting on you.",
+                    "id": "waiting-table",
+                    "kind": "table"
+                  }
+                ],
+                "id": "waiting-section",
+                "kind": "section",
+                "title": "Waiting on a person"
+              },
+              {
+                "children": [
+                  {
+                    "children": [
+                      {
+                        "data": "byWorkflow",
+                        "id": "workflow-bars",
+                        "kind": "bar-list",
+                        "label": {
+                          "as": "machine",
+                          "field": "workflowId"
+                        },
+                        "noun": "run",
+                        "value": {
+                          "field": "count"
+                        }
+                      }
+                    ],
+                    "id": "by-workflow",
+                    "kind": "section",
+                    "title": "Active runs by workflow"
+                  },
+                  {
+                    "children": [
+                      {
+                        "data": "agents",
+                        "id": "agent-list",
+                        "kind": "list",
+                        "meta": {
+                          "as": "machine",
+                          "field": "host"
+                        },
+                        "primary": {
+                          "as": "object",
+                          "field": "agent"
+                        },
+                        "status": {
+                          "as": "health",
+                          "field": "health"
+                        }
+                      }
+                    ],
+                    "id": "agents-section",
+                    "kind": "section",
+                    "title": "Agents"
+                  }
+                ],
+                "columns": 2,
+                "id": "split",
+                "kind": "grid"
+              },
+              {
+                "children": [
+                  {
+                    "id": "failed-note",
+                    "kind": "note",
+                    "text": "Root runs only. Open one to see the step that failed."
+                  },
+                  {
+                    "columns": [
+                      {
+                        "as": "object",
+                        "field": "run",
+                        "label": "Run"
+                      },
+                      {
+                        "as": "machine",
+                        "field": "workflowId",
+                        "label": "Workflow"
+                      },
+                      {
+                        "as": "machine",
+                        "field": "errorCode",
+                        "label": "Error"
+                      },
+                      {
+                        "as": "time",
+                        "field": "finishedAt",
+                        "label": "Finished"
+                      }
+                    ],
+                    "data": "failed",
+                    "empty": "No run failed in the last day.",
+                    "id": "failed-table",
+                    "kind": "table"
+                  }
+                ],
+                "id": "failed-section",
+                "kind": "section",
+                "title": "Failed in the last day"
+              }
+            ],
+            "id": "root",
+            "kind": "stack"
+          },
+          "spec": {
+            "major": 1,
+            "minor": 1
+          },
+          "summary": "What is running, what is waiting on a person, and how busy the agents are.",
+          "title": "Active work"
+        },
+        "note": "Removed the Workflow column from the In flight table and capped its source at 10 rows, per the comment on active-table.",
+        "addresses": ["vev_01MAFZZ6YG4CWXYYKX16G7JXK4"]
+      },
+      "proposed": {
+        "kind": "revision",
+        "viewId": "view_01MAFZZ6XZ04XCQWE9WFRPRXAY",
+        "expectedRevision": 1,
+        "title": "Active work",
+        "sources": [
+          {
+            "source": "runs.list",
+            "permission": "runs.read"
+          },
+          {
+            "source": "agents.list",
+            "permission": "agents.read"
+          },
+          {
+            "source": "runs.countByWorkflow",
+            "permission": "runs.read"
+          },
+          {
+            "source": "agents.sessionSlots",
+            "permission": "agents.read"
+          },
+          {
+            "source": "inputs.list",
+            "permission": "runs.read"
+          },
+          {
+            "source": "runs.countByStatus",
+            "permission": "runs.read"
+          }
+        ],
+        "notes": 1,
+        "components": 17,
+        "addresses": 1,
+        "specBytes": 2983
+      }
+    }
+  ],
+  "outcome": {
+    "cards": 1,
+    "views": 1,
+    "latestRevision": 2,
+    "addressed": true,
+    "passed": true
+  },
+  "usage": {
+    "calls": 7,
+    "refused": 0,
+    "usd": 0.3783888
+  }
+}

@@ -1,5 +1,5 @@
 /**
- * The publication gates of feedback-triggered workflows (#1852, incubating flag `feedback-triggers`;
+ * The publication gates of feedback-triggered workflows (#1852, experimental flag `feedback-triggers`;
  * design 9.3): deterministic checks that must all hold before a candidate is pushed. The first
  * that fails names the reason; the caller then holds the effect (`GitPublisher.hold`), which
  * writes `held` with that reason to the outbox, where the trigger read model raises Attention.

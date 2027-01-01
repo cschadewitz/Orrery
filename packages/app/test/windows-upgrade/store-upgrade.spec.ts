@@ -1,6 +1,7 @@
 /**
  * The release candidate's native upgrade check on Windows (#566): the signed installer of
- * the current Latest release, then the signed installer of the candidate over it, on a store
+ * the release it upgrades from (the current Latest, or its own line's newest final for a patch
+ * of an older line, #1817), then the signed installer of the candidate over it, on a store
  * the previous release wrote. `release-upgrade-check.yml` runs it on a GitHub-hosted Windows
  * runner for every final draft, after its signed installer is attached, and records a pass in
  * the draft; `Release (publish final)` refuses a draft without that record.

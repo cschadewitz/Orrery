@@ -1,5 +1,5 @@
 /**
- * The GitHub write client (#1852, incubating flag `feedback-triggers`): it creates one
+ * The GitHub write client (#1852, experimental flag `feedback-triggers`): it creates one
  * conversation comment on a pull request, and nothing else. No edit, delete, review, merge, label
  * or ref call exists here, so the publisher cannot make one through it.
  *

@@ -26,9 +26,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { HookView } from "@orrery/protocol";
 import { SURFACES } from "../src/chrome/surfaces.js";
 import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
+import { installEvals } from "./fixtures-evals.js";
+import { installSuites } from "./fixtures-suites.js";
+import { installMemory } from "./fixtures-memory.js";
 import { installViews } from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
@@ -53,6 +57,10 @@ beforeEach(() => {
   /* A daemon that keeps views (#1971), so the rail has every surface in `SURFACES` and the
      Views surface has a view open: its frame's body is the region that has to scroll. */
   installViews(fake);
+  /* And one that has eval suites and experiments (#2475). */
+  installEvals(fake);
+  /* And that keeps memory (#1407), with a note open beside the list of them. */
+  installMemory(fake);
   h = harness();
   teardown.push(h.dispose);
 });
@@ -191,6 +199,44 @@ describe("every surface declares where it scrolls", () => {
     });
   }
 
+  it("an experiment, the review before one starts, and two trials compared each have a bounded one (#2475)", async () => {
+    const check = async (selector: string): Promise<void> => {
+      await waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+      for (const region of scrollers(surfaceRoot())) {
+        for (let box = region.parentElement; box !== null && box !== pane(); box = box.parentElement) {
+          expect(bounded(box), `${box.className || box.tagName} is unbounded`).toBe(true);
+        }
+      }
+      expect(scrollers(surfaceRoot()).length).toBeGreaterThan(0);
+    };
+    renderChrome(h);
+    await goTo("Evals");
+    fireEvent.click(await screen.findByRole("button", { name: "Refund answers" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start an experiment…" }));
+    await check(".orrery-evals__review .orrery-evals__limits");
+    fireEvent.click(screen.getByRole("button", { name: "Do not start" }));
+    fireEvent.click((await screen.findAllByRole("option"))[0]!.firstElementChild!);
+    await check(".orrery-evals__grid");
+    fireEvent.click((await screen.findAllByRole("gridcell"))[0]!);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Compare…" }))[0]!);
+    await check(".orrery-evals__compare");
+  });
+
+  it("the suite editor scrolls its form, and keeps the draft bar out of it (#2476)", async () => {
+    installSuites(fake);
+    renderChrome(h);
+    await goTo("Evals");
+    fireEvent.click(await screen.findByRole("button", { name: "New suite…" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Name\s*name$/ }), { target: { value: "Shipping" } });
+    const bar = await screen.findByRole("group", { name: "Unsaved changes to the suite" });
+    const form = document.querySelector<HTMLElement>(".orrery-evals__form")!;
+    expect(scrolls(form)).toBe(true);
+    expect(form.contains(bar)).toBe(false);
+    for (let box = form.parentElement; box !== null && box !== pane(); box = box.parentElement) {
+      expect(bounded(box), `${box.className || box.tagName} is unbounded`).toBe(true);
+    }
+  });
+
   it("scrolls the Attention surface at its root, because its cards are not rows", async () => {
     renderChrome(h);
     await goTo("Attention");
@@ -203,6 +249,39 @@ describe("every surface declares where it scrolls", () => {
     const root = document.querySelector<HTMLElement>(".orrery-attn-surface")!;
     expect(scrolls(root)).toBe(true);
     expect(resolved(root, "flex-grow")).toBe("1");
+  });
+});
+
+describe("Settings › Hooks", () => {
+  it("lies inside Settings' own bounded scroller, however many hooks there are (#1946)", async () => {
+    const hooks = Array.from({ length: 40 }, (_, i): HookView => ({
+      hookRef: `daemon/hook-${i}`,
+      hookId: `hook-${i}`,
+      scope: "daemon",
+      source: "daemon",
+      events: ["run.finished"],
+      handler: "command",
+      enabled: true,
+      counted: true,
+      trust: { state: "untrusted", reason: "untrusted" },
+    }));
+    fake.script({ "hooks.list": () => ({ ok: true, result: { hooks, asOf: INPUTS_AS_OF } }) });
+    const { methods = [] } = fake.connection;
+    fake.connect({
+      ...fake.connection,
+      methods: [...methods, "hooks.list", "hooks.trust", "hooks.revoke"],
+      versions: { app: "2.134", daemon: "2.134" },
+    });
+    renderChrome(h);
+    await goTo("Settings");
+    const last = await screen.findByRole("button", { name: "Review trust for hook-39" });
+
+    const around: HTMLElement[] = [];
+    for (let box = last.parentElement; box !== null && box !== pane(); box = box.parentElement) around.push(box);
+    const regions = around.filter(scrolls);
+    // One scroller, so the wheel never has two to choose from, and it is bounded up to the pane.
+    expect(regions.map((box) => box.className)).toEqual(["orrery-config__body"]);
+    for (const box of around.slice(around.indexOf(regions[0]!) + 1)) expect(bounded(box), box.className).toBe(true);
   });
 });
 

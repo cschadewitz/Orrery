@@ -1,4 +1,4 @@
-// Feedback lanes and sealed batches (#452; incubating `feedback-triggers`, #1852): compare-and-swap
+// Feedback lanes and sealed batches (#452; experimental `feedback-triggers`, #1852): compare-and-swap
 // on the generation, a fence a stale writer cannot pass, and write-once batches.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

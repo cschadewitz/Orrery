@@ -262,7 +262,7 @@ export const geminiAcpAsk = {
   },
 };
 
-/* --------------------------- Codex 0.171.0 through codex-acp (#705) --------------------------- */
+/* --------------------------- Codex 0.180.0 through codex-acp (#705) --------------------------- */
 
 /** A patch in Codex's `apply_patch` format that adds or updates one file. */
 function codexPatch(op, path, content = "") {
@@ -271,7 +271,7 @@ function codexPatch(op, path, content = "") {
   return ["*** Begin Patch", header, ...body, "*** End Patch"].join("\n");
 }
 
-/** The tool name and input Codex 0.171.0 hands a `PreToolUse` hook for an action. */
+/** The tool name and input Codex 0.180.0 hands a `PreToolUse` hook for an action. */
 function codexShape(action) {
   switch (action.tool) {
     case "shell":
@@ -294,7 +294,7 @@ function codexShape(action) {
 
 /**
  * Orrery's Codex `PreToolUse` hook (#705), run as its process runs it (`runClaudePreToolHook`
- * after `--codex`). Codex 0.171.0 blocks a call only on exit 2, so the hook answers every
+ * after `--codex`). Codex 0.180.0 blocks a call only on exit 2, so the hook answers every
  * decision but allow with exit 2 and a fixed reason whose first words say which decision it
  * was; an ask is blocked, since Codex cannot pause a call for a person. Verifies the hook
  * program's answer to a frame; not that Codex runs it, trusts it or blocks on it (Codex lets a

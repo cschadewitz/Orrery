@@ -74,7 +74,7 @@ import {
   type McpRelayCall,
   type McpRelayDispatch,
 } from "./mcp-relay.js";
-import { nativeToolHookRefused } from "./native-tool-hook-session.js";
+import { CODEX_ADAPTER_NAMES, nativeToolHookRefused, nativeToolHookRequested } from "./native-tool-hook-session.js";
 import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import { offeredOrreryPeerTools } from "./peer-tools-mcp.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
@@ -96,7 +96,7 @@ import {
 } from "./permissions.js";
 import { gateToolPre, type ToolHooks, type ToolPreGated } from "./tool-hooks.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentSession,
   type PromptOptions,
@@ -117,12 +117,25 @@ export interface OpenSessionSubagent {
   background?: boolean | undefined;
 }
 
+/** ACP's request that names a session, which Codex's adapter takes before any prompt (its `title` capability). */
+const SESSION_SET_TITLE = "session/set_title";
+
+/**
+ * The name Orrery gives a session of Codex's ACP adapter before its first prompt (#2507). The
+ * adapter generates a title for an unnamed session: it sends the first prompt to a model of its
+ * own choosing, in a second Codex thread that gets none of the session's settings. That thread
+ * reads Codex's own memories although Orrery switched them off (#1399), has tools, and from
+ * codex-acp 2.18.0 on runs with hooks off, Orrery's included (#705). A named session gets no
+ * such thread.
+ */
+export const codexSessionTitle = (agentId: string): string => `Orrery: ${agentId}`;
+
 /** How long a stdio stand-in has, once the agent took the session, to be listed as ready (#1855). */
 export const STDIO_FALLBACK_CONFIRM_MS = 5_000;
 
 export interface OpenSessionOptions {
   /**
-   * The step's node opted in to in-turn steering (#1854; incubating `peer-collaboration`). Only a
+   * The step's node opted in to in-turn steering (#1854; experimental `peer-collaboration`). Only a
    * driver that must set its steer up when the agent starts reads it (the Claude Agent SDK route,
    * whose steer is a hook); Codex app-server steers natively, and ACP has no steer.
    */
@@ -175,6 +188,13 @@ export interface OpenSessionOptions {
    * with the error this returns, before `session/new` or `session/load` configures anything.
    */
   requireEmbeddedContext?: (() => Error) | undefined;
+  /**
+   * Set when Orrery switched Codex's own memories off for this session (`ownMemory`, #1399).
+   * Codex's adapter would read them all the same in the thread it titles a session with, so the
+   * session is refused unless the adapter takes Orrery's name for it, which keeps that thread
+   * from starting (#2507). Any other agent ignores it.
+   */
+  codexOwnMemoryOff?: boolean | undefined;
   /**
    * The `_meta` for `session/new` and `session/load`, decided once the agent has said at
    * `initialize` who it is (#704). The CLI's session factory uses it to install Orrery's
@@ -509,6 +529,19 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 
 /** Longest display reference recorded for a file operation; longer ones keep their end. */
 const FS_DISPLAY_MAX = 200;
+
+/**
+ * Updates only a client that advertises `plan` or `subagents` should be sent. SDK 2.16's stable
+ * parser accepts them from any agent, and Orrery advertises neither, so they are dropped here
+ * rather than recorded as updates nothing in Orrery reads.
+ */
+const UNADVERTISED_UPDATES: ReadonlySet<acp.SessionUpdate["sessionUpdate"]> = new Set([
+  "plan_update",
+  "plan_removed",
+  "subagent_update",
+  "session_message",
+  "session_message_chunk",
+] as const);
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
 export function fsDisplay(path: string, roots: readonly string[]): string {
@@ -1494,15 +1527,11 @@ async function openPlanned(
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const p = ctx.params;
       if (p.sessionId !== acpSessionId && acpSessionId !== "") return;
+      if (UNADVERTISED_UPDATES.has(p.update.sessionUpdate)) return;
       if (p.update.sessionUpdate === "config_option_update") {
         configOptions = p.update.configOptions.map(normalizeConfigOption);
       }
-      const e: SessionUpdateEvent = {
-        sessionId: p.sessionId,
-        raw: p.update,
-        summary: summarizeUpdate(p.update),
-        at: clock.now(),
-      };
+      const e = sessionUpdateEvent(p.sessionId, p.update, clock.now());
       for (const l of listeners) l(e);
     })
     .onRequest(acp.methods.client.session.requestPermission, async (ctx) => {
@@ -1877,6 +1906,40 @@ async function openPlanned(
       acpSessionId = created.sessionId;
       configOptions = normalizeSessionConfig(created);
     }
+    // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
+    if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
+      try {
+        await withTimeout(
+          conn.agent.request<unknown>(SESSION_SET_TITLE, {
+            sessionId: acpSessionId,
+            title: codexSessionTitle(opts.agent.id),
+          }),
+          handshakeTimeout,
+          SESSION_SET_TITLE,
+        );
+      } catch (error) {
+        // The title request's thread gets none of the session's settings, so it would break what
+        // Orrery promised for this one: no Codex memories, or every call through Orrery's hook.
+        // Any other session goes on, its title request made as the user's own Codex config says.
+        const broken = opts.codexOwnMemoryOff
+          ? "Codex's own memories stay off (`ownMemory: off`)"
+          : nativeToolHookRequested(opts.agent)
+            ? "every call passes Orrery's hook (`nativeToolHook`)"
+            : undefined;
+        if (broken !== undefined)
+          throw new OrreryError(
+            "NOT_SUPPORTED",
+            `agent ${opts.agent.id}: this version of Codex's ACP adapter did not take a session title (${SESSION_SET_TITLE}), ` +
+              `so it would ask a model for one in a thread of its own, and Orrery cannot promise that ${broken}. ` +
+              `Install a version Orrery supports (docs/agent-support.md)`,
+            { agentId: opts.agent.id, reason: "codex-session-title", cause: describeError(error) },
+          );
+        logger.warn("the Codex adapter did not take a session title, so it may ask a model for one", {
+          agent: opts.agent.id,
+          error: describeError(error),
+        });
+      }
+    }
     // The agent took the session: a listing made with a stand-in's credential has come by now,
     // or comes within the wait. That is readiness (something holding the credential reached
     // Orrery), not proof the stand-in made it, nor isolation. Only a ready one is served; the
@@ -1929,6 +1992,8 @@ async function openPlanned(
     failure?: Error;
     /** Why cancellation was requested; set once, by the first requester. */
     cancelReason?: string;
+    /** The cancel was for the turn's own time limit. */
+    timedOut?: true;
     /** Armed when `session/cancel` is sent; fires if the agent never ends the turn. */
     grace?: ReturnType<typeof setTimeout>;
     /** Rejects the turn from outside the ACP request (the agent is wedged). */
@@ -1941,10 +2006,11 @@ async function openPlanned(
    * transport) never answers it, and the prompt request would otherwise hang
    * forever, taking the step, the run and `orchestrator.cancel()` with it.
    */
-  const requestCancel = (reason: string): void => {
+  const requestCancel = (reason: string, timedOut = false): void => {
     const turn = activeTurn;
     if (!turn || turn.cancelReason) return;
     turn.cancelReason = reason;
+    if (timedOut) turn.timedOut = true;
     turn.abort.abort(reason);
     logger.debug("cancelling turn", { reason, graceMs: cancelGraceMs });
     void conn.agent
@@ -1995,14 +2061,17 @@ async function openPlanned(
       const onAbort = () => requestCancel(`aborted: ${String(options.signal?.reason ?? "cancelled")}`);
       options.signal?.addEventListener("abort", onAbort, { once: true });
       const timer = options.timeoutMs
-        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`), options.timeoutMs)
+        ? setTimeout(() => requestCancel(`turn timed out after ${options.timeoutMs}ms`, true), options.timeoutMs)
         : undefined;
       try {
         const res = await Promise.race([
           conn.agent.request(acp.methods.agent.session.prompt, { sessionId: acpSessionId, prompt: blocks }),
           failed,
         ]);
-        return { stopReason: res.stopReason, durationMs: clock.now() - started };
+        const durationMs = clock.now() - started;
+        // An answer after the time limit is a stopped turn's, also one that says it ended normally.
+        if (turn.timedOut) return { stopReason: "cancelled", durationMs, timedOut: true };
+        return { stopReason: res.stopReason, durationMs };
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;

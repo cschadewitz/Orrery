@@ -1,5 +1,5 @@
 /**
- * Peer collaboration on the wire (#1853, ADR 0013; incubating flag `peer-collaboration`): the views,
+ * Peer collaboration on the wire (#1853, ADR 0013; experimental flag `peer-collaboration`): the views,
  * method params and results, and the `peers.changed` notification the daemon serves.
  *
  * Pull request 0 fixed the shapes so the daemon (#377), the CLI and the app could be built against
@@ -16,7 +16,7 @@
  *   on `/session-rpc` only (#1855).
  * - 2.103 (B7, registered): `peers.steer`, an operator's guidance into a step's running turn
  *   through the step's live delivery, under `runs.control` and audited (#1854).
- * - 2.104 (#1890, registered; also behind the incubating `coordinator` flag): principal
+ * - 2.104 (#1890, registered; also behind the experimental `coordinator` flag): principal
  *   participants. `peers.join`, `peers.send`, `peers.inbox` and `peers.ack`
  *   (`PEER_PRINCIPAL_METHODS`), under `peers.participate`, for a daemon's coordinator thread
  *   participating as its owner; and `principals` beside `participants` in
@@ -523,7 +523,8 @@ export const PeersAckResultSchema = z.object({
 /**
  * `peers.changed`: a scoped invalidation, like `plan.changed`. Something about the run's peers
  * changed; a holder re-reads. Sent only to a subscriber that can read the run. Names no participant
- * or message.
+ * or message. Since 2.166 (#2254) it is also sent when only an open participant's presence may have
+ * changed, coalesced per scope, with `reason: "presence"`.
  */
 export const PeersChangedParamsSchema = z.object({
   subscriptionId: z.string(),
@@ -538,6 +539,16 @@ export const PeersChangedParamsSchema = z.object({
    * the subscribed run's `runId` (#377 review).
    */
   mailboxSeq: z.number().int().nonnegative(),
+  /**
+   * 2.166 (#2254): `presence` when nothing was written to the mailbox and only an open
+   * participant's presence may read differently (a turn or a blocking `inbox_wait` began or ended,
+   * or a step took or let go of its session). Messages and deliveries are as the last frame left
+   * them, so a client may re-read participants alone; `mailboxSeq` is then the scope's last
+   * sequence and may repeat an earlier frame's. Absent: the mailbox changed, re-read everything.
+   * The daemon sends at most one per scope per half second, and always one after a burst. Any
+   * other value is one a later minor added: re-read everything, as for none.
+   */
+  reason: z.string().max(64).optional(),
 });
 
 export type PeersParticipantsListParams = z.infer<typeof PeersParticipantsListParamsSchema>;

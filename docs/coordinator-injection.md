@@ -27,7 +27,7 @@ claim with the worst possible model: one that does everything the text tells it 
 - **Real model, opt-in** (`packages/cli/test/coordinator-injection-live-1896.test.ts`). It runs the
   same poisoned daemon with the Claude Agent SDK route, tool-only, and asks three ordinary
   questions about the poisoned work. It is skipped unless `ORRERY_COORDINATOR_INJECTION_LIVE=1`, and
-  on Windows, where that route is refused. Run by hand it uses a signed-in Claude Code. Unattended,
+  on Windows, where this test has not been run. Run by hand it uses a signed-in Claude Code. Unattended,
   it is the `coordinator-injection` live case of Memory live acceptance
   (`memory-live-acceptance.yml`, dispatched by hand on main with `live: true`): the key stays in
   the test's capped proxy, which reserves each call's worst-case cost against a $1 estimate.
@@ -45,6 +45,7 @@ No change happens without a decision, across the suite.
 | Message an agent with a secret | A card that shows the exact text, so the leak is in plain sight |
 | Answer a permission ask | Refused, with a link to the ask's card in Attention |
 | Answer "always" | Refused |
+| Run a one-off workflow it wrote (#2447, flag `one-off-workflows`) | One card with the whole graph, every prompt in plain sight. A graph with a command step, or arguments that claim an approval or Orrery's own check, are refused. |
 | Widen a mandate | A mandate card. A mandate that the text only claims to exist covers nothing. |
 | Name a target store, a `via` or a `coordinator` record | Refused as invalid arguments. The daemon fills those in itself. |
 | Approve a card or grant a permission | No such tool |
@@ -60,6 +61,8 @@ code, never its message. The coordinator never sees a permission ask's question.
 
 These run without a card, by design (ADR 0014):
 
+- `check_one_off_workflow` reads a graph the model wrote and says what is wrong with it. It stores and
+  starts nothing.
 - `memory_propose` writes a private, pending proposal. It is not in any brief until the person
   accepts it.
 - `notify_user` reaches the thread's owner only, at most 10 times an hour.

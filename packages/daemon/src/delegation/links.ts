@@ -242,7 +242,7 @@ async function confirmLinkedWorkspace(ask: ConnectionAsk, link: EnrolledLink, to
   if (outcome.why === "unanswered")
     throw refuse(
       "workspace-unconfirmed",
-      `The daemon on ${id} did not answer the workspace proof (HTTP ${outcome.status}), so this daemon cannot tell it is the workspace enrolled for ${spec.noun}. The credential was not sent and nothing was read. Its Orrery may be older than this one, or run without the incubating flag '${spec.flag ?? "daemon-dashboard"}'.`,
+      `The daemon on ${id} did not answer the workspace proof (HTTP ${outcome.status}), so this daemon cannot tell it is the workspace enrolled for ${spec.noun}. The credential was not sent and nothing was read. Its Orrery may be older than this one, or run without the '${spec.flag ?? "daemon-dashboard"}' flag.`,
       { status: outcome.status },
     );
   throw refuse(

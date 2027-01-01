@@ -460,6 +460,8 @@ describe("coordinator service", () => {
       const threadId = await s.openThread();
       await s.turn(threadId, "one");
       expect(s.records[0]!.prompts[0]).toContain("You are the Orrery coordinator");
+      // A request for a dashboard is answered with a proposed view where one can be proposed (#1974).
+      expect(s.records[0]!.prompts[0]).toContain("your tools include propose_ui_view");
       await s.call(s.tokens.owner, "coordinator.stop");
       await s.turn(threadId, "two");
       // The thread's earlier session is asked for again.

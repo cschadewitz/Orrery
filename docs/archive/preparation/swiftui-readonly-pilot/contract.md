@@ -1,5 +1,11 @@
 # Platform-neutral read contract v1
 
+> **Superseded.** The canonical mobile read contract is now
+> [packages/protocol/fixtures/mobile-v1/](../../../../packages/protocol/fixtures/mobile-v1/README.md)
+> with its code in `packages/protocol/src/mobile.ts`. This folder is a record of the draft: its
+> fixtures moved there and were reshaped, so `validate.py` has nothing left to check. The Android
+> consumer switches to `mobile-v1` once that contract merges.
+
 This is a proposed normalized boundary, not an implemented HTTP/RPC API. JSON
 Schema draft 2020-12 in [schema-v1.json](schema-v1.json) freezes the review examples.
 Swift `Codable`, TypeScript and later Android decoders must consume the same JSON;

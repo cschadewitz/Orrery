@@ -1,5 +1,5 @@
 /**
- * `orrery triggers ...` (#449; incubating flag `feedback-triggers`, #1852): enroll a GitHub
+ * `orrery triggers ...` (#449; experimental flag `feedback-triggers`, #1852): enroll a GitHub
  * repository for feedback-triggered workflows, and list, disable, enable or unenroll it.
  *
  *   triggers enroll github <owner>/<repo> --reviewer <login>... --source-secret <id>
@@ -21,8 +21,10 @@
  */
 import {
   featureEnabled,
+  featureTurnOn,
   FeedbackArgvSchema,
   OrreryError,
+  setProcessOptIns,
   type FeedbackArgv,
   type FeedbackBinding,
   type OrreryConfig,
@@ -37,6 +39,7 @@ import {
   type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
 import {
+  feedbackEnrollmentToken,
   feedbackSecretGrantEntry,
   FeedbackSecretRefused,
   issueTriggerPrincipal,
@@ -45,18 +48,26 @@ import {
   reconcileTriggerPrincipals,
   revokeTriggerPrincipalsFor,
 } from "@orrery/daemon";
-import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
+import { GITHUB_API_URL, GitHubReadClient, GitHubRequestError } from "@orrery/integrations/github";
+import {
+  enterStoreFormat,
+  FileFeedbackBindingStore,
+  workspaceIdentity,
+  type FeedbackBindingStore,
+} from "@orrery/store";
 import { join, resolve } from "node:path";
-import { loadConfig } from "../bootstrap.js";
+import { loadConfig, workspaceOptIns } from "../bootstrap.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
+import { readOrreryVersion } from "../version.js";
 import { daemonAddress, type CommandContext } from "./index.js";
 import { triggersStatusCommand } from "./triggers-status.js";
 import type { FeedbackSealedVerifyHost } from "../feedback-sealed-verify.js";
 
 export const TRIGGERS_HELP =
-  "triggers <enroll|list|status|disable|enable|unenroll> ...  Feedback triggers (incubating, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
+  "triggers <enroll|list|status|disable|enable|unenroll> ...  Feedback triggers (experimental, flag feedback-triggers): enroll a GitHub repository so reviews on its pull requests start address-feedback runs.";
 
-export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-triggers. Not a certified execution guard.
+export const TRIGGERS_USAGE = `Experimental: needs experimental: { feedback-triggers: true } in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=feedback-triggers). Not a certified execution guard.
 
   triggers enroll github <owner>/<repo> --reviewer <login> [--reviewer <login>...]
       --source-secret <id> --publish-secret <id> --agent <id>
@@ -136,15 +147,93 @@ export function workspaceTriggerPrincipals(
   };
 }
 
-/** The GitHub read client is not wired yet (a later slice of #1852); the profile check is. */
-export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
-  directory: () =>
-    Promise.reject(
-      new OrreryError("NOT_SUPPORTED", "enrollment needs the GitHub read client, which this build does not have yet"),
+/**
+ * The provider as enrollment reads it: GitHub's read client on `https://api.github.com` (GitHub
+ * Enterprise is not served yet), with the binding's source token read in this process, from its
+ * own environment, by `feedbackEnrollmentToken` (pinned for `feedback-source` to that endpoint;
+ * checked per request). Only `GET`s: the repository and reviewers by name, the token's account,
+ * and the opt-out label. Run the command with the source secret's variable set, as `serve` has it.
+ */
+export function githubEnrollmentDirectory(
+  input: { config: Pick<OrreryConfig, "secrets" | "hosts">; sourceSecret: string },
+  options: {
+    baseUrl?: string;
+    fetch?: typeof fetch;
+    read?: Parameters<typeof feedbackEnrollmentToken>[0]["read"];
+  } = {},
+): FeedbackProviderDirectory {
+  const { config, sourceSecret } = input;
+  const client = new GitHubReadClient({
+    baseUrl: options.baseUrl ?? GITHUB_API_URL,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    token: feedbackEnrollmentToken(
+      {
+        secrets: () => config.secrets,
+        host: (id) => config.hosts.find((h) => h.id === id),
+        ...(options.read ? { read: options.read } : {}),
+      },
+      sourceSecret,
     ),
+  });
+  const ask = async <T>(what: string, call: () => Promise<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof FeedbackSecretRefused)
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          error.code === "missing"
+            ? `the source token '${sourceSecret}' is not set in this process's environment`
+            : `the source token '${sourceSecret}' cannot be read for enrollment (${error.code})`,
+        );
+      if (error instanceof GitHubRequestError) {
+        const reason =
+          error.kind === "not-found"
+            ? "not found, or the source token cannot see it"
+            : error.kind === "unauthorized"
+              ? "the source token was refused"
+              : error.kind;
+        throw new OrreryError("CONFIG_INVALID", `GitHub: ${what}: ${reason}`);
+      }
+      throw error;
+    }
+  };
+  return {
+    repository: (fullName) => {
+      const [owner = "", name = ""] = fullName.split("/");
+      return ask(`repository ${fullName}`, async () => {
+        const repository = await client.repositoryByName(owner, name);
+        return { id: repository.id, fullName: repository.fullName };
+      });
+    },
+    user: (login) =>
+      ask(`user ${login}`, async () => {
+        const user = await client.user(login);
+        return { id: user.id, login: user.login };
+      }),
+    tokenAccount: () =>
+      ask("the source token's account", async () => {
+        const user = await client.authenticatedUser();
+        return { id: user.id, login: user.login };
+      }),
+    label: (repositoryId, name) => ask(`label '${name}'`, () => client.label(repositoryId, name)),
+  };
+}
+
+/** The GitHub provider and the workspace's profile check; tests inject both. */
+export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
+  directory: async ({ config, sourceSecret }) =>
+    githubEnrollmentDirectory({ config: config as Pick<OrreryConfig, "secrets" | "hosts">, sourceSecret }),
   checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 
+const orreryVersion = (): string => {
+  try {
+    return readOrreryVersion();
+  } catch {
+    return "unknown";
+  }
+};
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String) : typeof value === "string" ? [value] : [];
 const single = (ctx: CommandContext, name: string): string | undefined => {
@@ -182,11 +271,10 @@ export async function triggersCommand(
   ctx: CommandContext,
   deps: TriggersCommandDeps = DEFAULT_TRIGGERS_DEPS,
 ): Promise<number> {
+  // On where this workspace's configuration opts in, or the environment names the flag.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("feedback-triggers"))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "feedback triggers are incubating; run with ORRERY_INCUBATING=feedback-triggers to use them",
-    );
+    throw new OrreryError("NOT_SUPPORTED", `feedback triggers are off; turn on ${featureTurnOn("feedback-triggers")}`);
   const [sub, ...args] = ctx.positionals;
   // Through the running daemon, read-only (#1852, C7): no store opened here; the config file is only read.
   if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx), deps.sealedVerifyHost);
@@ -231,9 +319,13 @@ export async function triggersCommand(
       if (agents.length !== 1) throw new OrreryError("CONFIG_INVALID", "triggers enroll needs one --agent");
       const optOutLabel = single(ctx, "opt-out-label");
       const protectedBranches = strings(ctx.flags["protected-branch"]);
+      // Enrollment may be the first thing to write the store (before any `serve`): enter its
+      // format first, as every writer does, so the store it creates carries its marker (#2326).
+      const storeDir = resolve(configDir, config.storeDir);
+      await enterStoreFormat(storeDir, { appVersion: orreryVersion(), mode: "write" });
       const binding = await enrollFeedbackRepository(
         {
-          workspaceId: await workspaceIdentity(resolve(configDir, config.storeDir)),
+          workspaceId: await workspaceIdentity(storeDir),
           repository,
           reviewers: strings(ctx.flags.reviewer),
           sourceSecret,

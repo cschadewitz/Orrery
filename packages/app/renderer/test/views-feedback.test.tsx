@@ -54,6 +54,13 @@ const NBSP = "\u00a0";
 const FEEDBACK = [UI_FEEDBACK_LIST_METHOD, UI_FEEDBACK_ADD_METHOD, UI_FEEDBACK_RESOLVE_METHOD] as const;
 const without = (...gone: readonly string[]): string[] => UI_METHODS.filter((method) => !gone.includes(method));
 
+/**
+ * The two sides of a comparison, by their own names. A side also holds groups of its own once its
+ * data arrives (a chart is one), so every group in the comparison is not the same list.
+ */
+const sidesOf = (compared: HTMLElement): HTMLElement[] =>
+  within(compared).getAllByRole("group", { name: /^Revision \d+$/ });
+
 const teardown: (() => void)[] = [];
 let fake: FakeBridge;
 let store: ViewStore;
@@ -93,9 +100,11 @@ async function openActive(): Promise<HTMLElement> {
   await waitFor(() => expect(document.querySelector(".orrery-objhead")?.textContent).toContain("Active work"));
   /* The header's controls are handed up in an effect, a commit after the heading: wait for
      Revisions, which every open view has, so a control's absence is read only once they are in. */
-  await screen.findByRole("button", { name: "Revisions" });
+  await screen.findByRole("button", { name: REVISIONS });
   return article;
 }
+/** The Revisions menu, named by the revision on screen, as its button reads. */
+const REVISIONS = /^Revision \d+, choose a revision$/;
 const action = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
 const queryAction = (name: string | RegExp): HTMLElement | null => screen.queryByRole("button", { name });
 async function choose(menu: string | RegExp, item: RegExp): Promise<void> {
@@ -136,7 +145,7 @@ describe("a daemon that does not list ui.feedback.list", () => {
     mount({ methods: without(...FEEDBACK) });
     await openActive();
     expect(queryAction("Comment")).toBeNull();
-    expect(queryAction("Revisions")).not.toBeNull();
+    expect(queryAction(REVISIONS)).not.toBeNull();
     expect(fake.calls.some((call) => call.method.startsWith("ui.feedback."))).toBe(false);
   });
 
@@ -203,7 +212,7 @@ describe("comment mode", () => {
     expect(rowsUnder("Open")[0]!.querySelector(".orrery-views__comment-state")).toBeNull();
 
     /* Looking at that revision: the comment is addressed in the revision on screen. */
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() =>
       expect(rowsUnder("Open")[1]!.querySelector(".orrery-views__comment-state")?.textContent).toBe(
         "addressed in this revision",
@@ -290,7 +299,7 @@ describe("comment mode", () => {
     mount();
     await openActive();
     await comment();
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() => expect(composer().textContent).toContain("Written on revision 3."));
     fireEvent.change(field(), { target: { value: "Better." } });
     fireEvent.submit(composer());
@@ -565,7 +574,7 @@ describe("compare", () => {
     expect(within(changes).queryByRole("heading", { name: "Data" })).toBeNull();
 
     /* The earlier revision first, then the later, each framed as Orrery frames a view. */
-    const sides = within(compared).getAllByRole("group");
+    const sides = sidesOf(compared);
     expect(sides.map((side) => side.getAttribute("aria-label"))).toEqual(["Revision 2", "Revision 3"]);
     expect(sides[0]!.querySelector(".orrery-viewframe__notice")?.textContent).toBe("Revision 2, the one you see.");
     expect(sides[1]!.querySelector(".orrery-viewframe__notice")?.textContent).toBe("Revision 3, not the one you see.");
@@ -581,10 +590,10 @@ describe("compare", () => {
       ["active-table", "changed"],
       ["failed-stat", "added"],
     ]);
-    /* Each side read its own revision's data, as the person looking. */
-    const asked = calls("ui.data.query").map((params) => (params as { revision: number }).revision);
-    expect(asked).toContain(2);
-    expect(asked).toContain(3);
+    /* Each side reads its own revision's data, as the person looking. The read starts in an
+       effect, which can run after the side is on screen. */
+    const asked = () => calls("ui.data.query").map((params) => (params as { revision: number }).revision);
+    await waitFor(() => expect(asked()).toEqual(expect.arrayContaining([2, 3])));
     expect(viewWrites()).toEqual([]);
     expect(feedbackWrites()).toEqual([]);
   });
@@ -596,7 +605,7 @@ describe("compare", () => {
     const compared = await screen.findByRole("region", { name: "Revision 1 compared with revision 2" });
     const removed = within(compared).getByRole("heading", { name: "Removed" }).parentElement!;
     expect([...removed.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["bar list  queue-chart"]);
-    const sides = within(compared).getAllByRole("group");
+    const sides = sidesOf(compared);
     expect(sides[0]!.querySelector(".orrery-views__diffmark--removed .orrery-views__diffmark-word")?.textContent).toBe(
       "removed",
     );
@@ -637,13 +646,13 @@ describe("compare", () => {
     await openActive();
     await choose("Compare", /^With revision 3 /);
     await screen.findByRole("region", { name: "Revision 2 compared with revision 3" });
-    await choose("Revisions", /^Revision 3 /);
+    await choose(REVISIONS, /^Revision 3 /);
     await waitFor(() => expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull());
     await waitFor(() => expect(queryAction("Compare")).not.toBeNull());
     /* Ended, not suspended: going back does not bring the comparison back. */
-    await choose("Revisions", /^Revision 2 /);
+    await choose(REVISIONS, /^Revision 2 /);
     await screen.findByRole("article", { name: "Active work" });
-    await waitFor(() => expect(queryAction("Revisions")).not.toBeNull());
+    await waitFor(() => expect(queryAction(REVISIONS)).not.toBeNull());
     expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull();
     expect(queryAction("Compare")).not.toBeNull();
   });

@@ -43,7 +43,9 @@ non-negotiables are here.
     person moved elsewhere stays where they put it.
 11. **Streaming output is not an `aria-live` region.** Announce step transitions and terminal
     states only. Gates and permission asks announce assertively.
-12. **Never invent data Orrery does not have.** No completion percentage, no ETA, no token cost.
+12. **Never invent data Orrery does not have.** No completion percentage, no ETA, no cost
+    an agent did not report. A cost one did report is shown as its estimate, and "not reported" is
+    never zero.
     If a screen needs a number the runtime cannot supply, say so in the PR instead of
     approximating it.
 13. **Sentence case everywhere. No emoji. No exclamation marks.** Subject first, so a truncated

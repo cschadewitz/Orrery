@@ -74,6 +74,8 @@ const PAIRS = [
   ["accent", "surface-selected", TEXT, "link on selection"],
   ["ink-primary", "accent-subtle", TEXT, "text on the accent tint"],
   ["accent", "accent-subtle", TEXT, "link on the accent tint"],
+  /* A camera, not a person, reads it; the text floor is the lowest bar it should ever meet. */
+  ["scan-module", "scan-ground", TEXT, "a scannable code's modules on its ground"],
 
   ...STATUS.flatMap((s) => [
     [`status-${s}`, "surface-base", TEXT, `${s} text on a pane`],

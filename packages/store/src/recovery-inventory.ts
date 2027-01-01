@@ -251,7 +251,7 @@ export async function inventoryRecoveryRoots(
   }
   if (!roots.length) return { ok: false, reasons: [...reasons] };
   const manifest: RecoveryManifest = {
-    version: 1,
+    version: 2,
     candidateRef: plan.candidateRef,
     roots,
     references: plan.references,

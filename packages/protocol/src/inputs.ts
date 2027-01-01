@@ -43,6 +43,7 @@ export {
   type ElicitationValue,
 } from "@orrery/core/schemas";
 import { AgentHostTypeSchema } from "./agents.js";
+import { EvalTrialsFilterSchema } from "./runs.js";
 import { ArtifactViewSchema, WorkItemViewSchema } from "./views.js";
 
 export const INPUTS_LIST_METHOD = "inputs.list";
@@ -101,6 +102,12 @@ export const OpenInputViewSchema = z.object({
   revisionActionId: z.string().min(1).optional(),
   /** Absent for durable workflow gates; expired permission asks cannot be answered. */
   live: LiveInputViewSchema.optional(),
+  /**
+   * The server-issued revision of this durable gate as shown (protocol 2.125, #474). Opaque;
+   * `operator.answer` may carry it so that an answer to a question asked again is refused.
+   * Absent on a live ask and from an older daemon.
+   */
+  presentationRevision: z.string().min(1).max(200).optional(),
   id: z.string(),
   /**
    * `permission` is tier 1 (an agent turn is held open), `decision` and `question` are
@@ -116,6 +123,22 @@ export const OpenInputViewSchema = z.object({
   runName: z.string(),
   stepRunId: z.string(),
   nodeId: z.string().optional(),
+  /**
+   * A gate a paired phone may answer (protocol 2.172, #476): its workflow marked it
+   * `phone: continue-or-stop` and the daemon verified, on the definition the run pinned, which of
+   * its two options continues the run and which stops it. Absent on every other input. The desktop
+   * shows it as "Can be answered from your phone"; nothing else changes about the card.
+   */
+  phoneGate: z
+    .object({
+      shape: z.string().min(1),
+      /** The run's root workflow id. */
+      workflowId: z.string().min(1),
+      stepName: z.string().min(1),
+      continueOptionId: z.string().min(1),
+      stopOptionId: z.string().min(1),
+    })
+    .optional(),
   /**
    * The agent held open by this ask, when there is one (protocol 1.6, #248). A `permission`
    * always has one - an `ask` reaches a person only through a live agent session - and a
@@ -163,6 +186,11 @@ export const InputsListParamsSchema = z.object({
   /** One run and its descendants. Absent: every run in the store. */
   runId: z.string().optional(),
   kind: z.array(InputKindSchema).optional(),
+  /**
+   * Protocol 2.173 (#2465): whether what eval trials ask is listed and counted. `exclude`, or
+   * `include` when the call names a run.
+   */
+  evalTrials: EvalTrialsFilterSchema.optional(),
   /** Explicit exact-run batch for current revision metadata. Defaults to [runId], never descendants/global history. */
   revisionRunIds: z
     .array(z.string().min(1).max(1024))

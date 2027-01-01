@@ -1,5 +1,5 @@
 /**
- * Feedback triggers over the daemon (#1852, protocol 2.79; incubating flag `feedback-triggers`).
+ * Feedback triggers over the daemon (#1852, protocol 2.79; experimental flag `feedback-triggers`).
  * Design: docs/feedback-triggers.md.
  *
  * - `triggers.list` (`triggers.read`): the enrolled repositories in the workspace, a page at a
@@ -318,9 +318,9 @@ export const TriggersSetEnabledResultSchema = z.object({
   revision: z.number().int().positive(),
   state: FeedbackBindingStateSchema,
   reason: Reason.optional(),
-  /** The runs a cancel asked to stop, by id; empty without `cancel`. */
+  /** The runs a cancel stopped, by id; empty without `cancel`. */
   cancelled: z.array(Id),
-  /** Runs a cancel could not stop, with why (they are still running). */
+  /** Runs a cancel is not known to have stopped, with why: refused, already ended, or still stopping. */
   notCancelled: z.array(z.object({ runId: Id, reason: z.string().min(1) }).strict()),
 });
 export type TriggersSetEnabledResult = z.infer<typeof TriggersSetEnabledResultSchema>;

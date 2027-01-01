@@ -25,6 +25,13 @@ export type OrreryErrorCode =
   | "EXPRESSION_EVAL"
   | "ARTIFACT_MISSING"
   | "ARTIFACT_INVALID"
+  /**
+   * A piece of a file was asked for by the hash of a version the daemon no longer sends (#2533,
+   * incubating flag `remote-files`). Nothing was sent. Describe the file again (`files.stat`) and
+   * read the new version from its start. `details` has `contentHash`, the version there is now,
+   * when there is one.
+   */
+  | "FILE_CHANGED"
   | "AGENT_HOST_NOT_FOUND"
   | "AGENT_NOT_FOUND"
   | "AGENT_TRANSPORT"
@@ -103,6 +110,31 @@ export type OrreryErrorCode =
    */
   | "MEMORY_INVALID"
   /**
+   * A device pairing could not go on (#472, experimental flag `mobile-companion`): `details.reason`
+   * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
+   * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
+   * voided, and the owner begins a new one.
+   */
+  | "DEVICE_PAIRING"
+  /** No enrolled device and no open pairing has that enrollment id (#472). */
+  | "DEVICE_NOT_FOUND"
+  /**
+   * A `mobile.*` read could not be answered just now (#472, protocol 2.121). It says nothing
+   * about why: the cause never leaves the daemon. `details` is `{ retryable: true }`.
+   */
+  | "MOBILE_UNAVAILABLE"
+  /**
+   * One enrollment called `mobile.*` more often than its allowance (#472, protocol 2.122).
+   * `details` is `{ retryable: true }`: wait, then ask again.
+   */
+  | "MOBILE_RATE_LIMITED"
+  /**
+   * A mobile command was refused before it had any effect (#476, protocol 2.124). `details` is
+   * `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS` in
+   * `@orrery/protocol`; the message is fixed and never says more.
+   */
+  | "MOBILE_COMMAND_REFUSED"
+  /**
    * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
    * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
    * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
@@ -123,6 +155,18 @@ export type OrreryErrorCode =
    * and for a stale revision the `latestRevision` and `currentRevision` it met.
    */
   | "UI_VIEW_INVALID"
+  /**
+   * An eval suite that cannot be read (#2464): not YAML or JSON, not in the suite format, or named
+   * unlike its file. `details.issues` lists each problem as `{ path, message }`.
+   */
+  | "EVAL_INVALID"
+  /**
+   * An experiment's journal refused (#2466): an event that does not apply to the experiment it is
+   * for, or a stored journal that is damaged. `details` has `reason` (`ExperimentRefusal`) and
+   * `experimentId`, and the `seq`, `type` and `trialId` of a refused event, or the `line` of a
+   * damaged journal and its `problem`, which never quotes the line.
+   */
+  | "EXPERIMENT_INVALID"
   /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
@@ -183,7 +227,7 @@ export type OrreryErrorCode =
   /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
   | "HOOK_BLOCKED"
   | "INTERNAL"
-  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; incubating flag `peer-collaboration`). */
+  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; experimental flag `peer-collaboration`). */
   | PeerErrorCode;
 
 export class OrreryError extends Error {

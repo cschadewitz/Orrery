@@ -3,7 +3,7 @@
  * gives `startDaemon` to have a daemon serve its dashboard, and the one place that decides
  * whether anything is mounted.
  *
- * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, the caller passed the
+ * Nothing is mounted unless the experimental `daemon-dashboard` flag is on, the caller passed the
  * option, and the option lists a listener by name. No listener is a default. A listener the
  * option lists is checked here, where the mount is resolved, against what the daemon actually
  * opens: its name proves nothing about who can reach it, so `dashboardMount` reads the bind
@@ -19,7 +19,7 @@ import { DASHBOARD_MAX_SESSIONS } from "@orrery/protocol";
 import { DaemonSecurityError, isLoopbackAddress } from "../auth/transport.js";
 import { resolveLan, type DashboardLanMount, type DashboardLanOptions } from "./lan.js";
 
-/** The incubating flag everything about the dashboard is behind (packages/core/src/features.ts). */
+/** The experimental flag everything about the dashboard is behind (packages/core/src/features.ts). */
 export const DASHBOARD_FLAG = "daemon-dashboard";
 
 /** One static file of the dashboard's web bundle. */

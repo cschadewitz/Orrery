@@ -86,6 +86,8 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
       kind: "usage_update",
       text: "32,000 of 200,000 context tokens used · ~$0.42 so far (estimate)",
       cost: { amount: 0.4249, currency: "USD" },
+      // Every input token, cached ones included (#345).
+      tokens: { input: 31_700, cachedInput: 30_000, cacheWrite: 500, output: 300 },
     });
     // A turn with no model window reported (the stand-in's other turns) adds no usage line.
     const count = events.filter((e) => e.raw.sessionUpdate === "usage_update").length;

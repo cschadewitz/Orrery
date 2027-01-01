@@ -109,7 +109,10 @@ async function setup(options: { flag?: boolean; views?: boolean; stored?: { owne
     source: f.orchestrator,
     auth: { mode: "token", credentials, ownership: f.ownership, resolver: f.authorizer.resolver, audit: f.audit },
     // The fixture has no control model; its views are still written, through `ui.views.save`.
-    ...(options.views === false ? {} : { uiViewSource: { journal, readOnly: false } }),
+    // On the fixture's clock, as its journal is: by the real one, a draft stored here expires 14 days on.
+    ...(options.views === false
+      ? {}
+      : { uiViewSource: { journal, readOnly: false, now: () => new Date(f.clock.now()) } }),
   });
   closers.push(() => daemon.close());
   const call = async (token: string, method: string, params: unknown = {}): Promise<Answer> => {

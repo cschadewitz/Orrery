@@ -11,17 +11,19 @@
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import type {
-  AgentSession,
-  CodeReviewTarget,
-  HostFileSystem,
-  OpenSessionSubagent,
-  SessionUpdateEvent,
-  TrustedCommandGrant,
-  TurnContext,
+import {
+  HostFileTooLarge,
+  type AgentSession,
+  type CodeReviewTarget,
+  type HostFileSystem,
+  type OpenSessionSubagent,
+  type SessionUpdateEvent,
+  type TrustedCommandGrant,
+  type TurnContext,
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
 import {
+  artifactFieldGet,
   checkStepOutput,
   coerceWorkflowString,
   composeAgentPrompt,
@@ -46,12 +48,19 @@ import {
 import {
   completed,
   failed,
+  type ArtifactProvenanceInput,
   type NodeExecutor,
   type ResolvedArtifact,
   type StepContext,
   type StepOutcome,
 } from "./types.js";
-import { artifactFieldGet } from "./artifact-field.js";
+import {
+  BinaryHoldsSecret,
+  binaryDeliverableType,
+  MAX_BINARY_DELIVERABLE_BYTES,
+  textRulesOnBinary,
+  tooLargeReason,
+} from "../binary-artifact.js";
 import { holdForUsage } from "./usage-hold.js";
 import {
   claimCheckpoint,
@@ -168,9 +177,32 @@ async function collect(
   // host each of these is an ssh process, and doing them serially per deliverable showed up as
   // dead time at the end of every turn.
   const present = await host.fs.existsMany(planned.map((d) => d.path));
-  // eslint-disable-next-line @typescript-eslint/await-thenable -- an absent deliverable maps to a plain `undefined`.
-  const contents = await Promise.all(planned.map((d, i) => (present[i] ? host.fs.readFile(d.path) : undefined)));
+  const binaryTypes = planned.map((d) => binaryDeliverableType(d.spec, d.path));
+  const contents = await Promise.all(
+    // eslint-disable-next-line @typescript-eslint/await-thenable -- an absent or binary deliverable maps to a plain `undefined`.
+    planned.map((d, i) => (present[i] && !binaryTypes[i] ? host.fs.readFile(d.path) : undefined)),
+  );
+  const reject = async (d: PlannedDeliverable, reason: string) => {
+    await ctx.emit({
+      type: "artifact.rejected",
+      payload: { stepRunId: ctx.step.id, kind: d.kind, path: d.path, reason },
+    });
+    if (d.required) problems.push(`${d.kind} at ${d.path}: ${reason}`);
+  };
   for (const [i, d] of planned.entries()) {
+    const provenance = {
+      path: d.path,
+      parents: inputs.map((i) => i.id),
+      agentSessionId: session.id,
+      agentId: session.agentId,
+    };
+    const mediaType = binaryTypes[i];
+    if (present[i] && mediaType) {
+      const collected = await collectBinary(ctx, host.fs, { ...d.spec, mediaType }, provenance);
+      if (typeof collected === "string") await reject(d, collected);
+      else artifacts.push(collected);
+      continue;
+    }
     const content = contents[i];
     if (content === undefined) {
       if (d.required) problems.push(`missing ${d.kind} at ${d.path}`);
@@ -187,23 +219,41 @@ async function collect(
     }
     if (parsed) reason = validateArtifact(d.spec, parsed.data, parsed.body);
     if (reason) {
-      await ctx.emit({
-        type: "artifact.rejected",
-        payload: { stepRunId: ctx.step.id, kind: d.kind, path: d.path, reason },
-      });
-      if (d.required) problems.push(`${d.kind} at ${d.path}: ${reason}`);
+      await reject(d, reason);
       continue;
     }
-    artifacts.push(
-      await ctx.recordArtifact(d.spec, content, {
-        path: d.path,
-        parents: inputs.map((i) => i.id),
-        agentSessionId: session.id,
-        agentId: session.agentId,
-      }),
-    );
+    artifacts.push(await ctx.recordArtifact(d.spec, content, provenance));
   }
   return { artifacts, problems };
+}
+
+/**
+ * Read and record one binary deliverable (#2535); a string is the reason it is refused. Called
+ * for one deliverable at a time, so a step holds one binary body in memory, not all of them. As
+ * for text, only what the agent can put right is a reason: a failed read or store still throws.
+ */
+async function collectBinary(
+  ctx: StepContext,
+  fs: HostFileSystem,
+  spec: ArtifactSpec & { mediaType: string },
+  provenance: ArtifactProvenanceInput & { path: string },
+): Promise<Artifact | string> {
+  const unmeetable = textRulesOnBinary(spec, spec.mediaType);
+  if (unmeetable) return unmeetable;
+  try {
+    const bytes = await fs.readFileBytes(provenance.path, {
+      maxBytes: MAX_BINARY_DELIVERABLE_BYTES,
+      signal: ctx.signal,
+    });
+    ctx.signal.throwIfAborted();
+    return await ctx.recordBinaryArtifact(spec, bytes, provenance);
+  } catch (error) {
+    // The turn is over, so its deadline no longer runs: a cancelled step must not wait for the host.
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+    if (error instanceof HostFileTooLarge) return tooLargeReason(error);
+    if (error instanceof BinaryHoldsSecret) return error.message;
+    throw error;
+  }
 }
 
 /**
@@ -233,6 +283,12 @@ class UpdateRecorder {
     // than per chunk, and it notifies nobody - see `AgentHealthTracker.touch`.
     this.ctx.agents.health.touch(this.agentId);
     const s = e.summary;
+    if (e.media && this.ctx.keepMedia) {
+      // An event of its own, also within a message: it names what came at this point (#2536).
+      void this.flush();
+      this.append(s, e.media);
+      return;
+    }
     if (s.kind === "agent_message_chunk" || s.kind === "agent_thought_chunk") {
       if (this.bufferKind && this.bufferKind !== s.kind) void this.flush();
       this.bufferKind = s.kind;
@@ -256,15 +312,17 @@ class UpdateRecorder {
     await this.flush();
     return this.failure;
   }
-  private append(update: AgentUpdateSummary): void {
+  private append(update: AgentUpdateSummary, media?: SessionUpdateEvent["media"]): void {
     this.tail = this.tail.then(async () => {
       // Once one append has failed the step is finished either way; queueing more writes
       // against a store that is already refusing them only multiplies the log lines.
       if (this.failure !== undefined) return;
       try {
+        // Stored first: an event never names bytes that are not there.
+        const kept = media && (await this.ctx.keepMedia?.(media));
         await this.ctx.emit({
           type: "agent.update",
-          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update },
+          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update: { ...update, ...kept } },
         });
       } catch (e) {
         this.failure = e;
@@ -379,6 +437,8 @@ async function gateTurnPrompt(
 
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
+  // A run at its turn limit asks before the step claims or renders anything (#2443).
+  await ctx.turnLimit?.hold();
   // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -524,6 +584,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       const fileCheckpoint = session.fileCheckpoints
         ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
         : undefined;
+      // Counted just before it is recorded and sent (#2443). At the limit this asks, and nothing is sent.
+      try {
+        await ctx.turnLimit?.take();
+      } catch (error) {
+        await giveBack();
+        throw error;
+      }
       await ctx
         .emit({
           type: "agent.turn.started",
@@ -579,6 +646,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let timedOut = false;
       let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
@@ -634,6 +702,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        timedOut = turn.timedOut === true;
         finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
@@ -674,6 +743,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       // (#376), before the deliverables are collected. Not for a typed result, whose session's
       // every turn must answer in its shape, and not after a stop other than the turn's own end.
       while (peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < peers.inboxTurns) {
+        // An inbox turn is extra: with no turn left (#2443) the messages wait for the next prompt.
+        if (ctx.turnLimit && !(await ctx.turnLimit.hasRoom())) break;
         const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
@@ -693,6 +764,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ctx.live?.requeue(queuedInboxGuidance);
             return { kind: "failed", error: inbox.blocked, retryable: false };
           }
+          await ctx.turnLimit?.take();
           await ctx.emit({
             type: "agent.turn.started",
             payload: {
@@ -743,8 +815,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         });
         stopReason = inboxTurn.stopReason;
+        timedOut = inboxTurn.timedOut === true;
         if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       }
+
+      // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+      // result. Any other step with required deliverables is judged by them, below: all there and
+      // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+      if (timedOut && (spec.output || !deliverables.some((d) => d.required)))
+        return {
+          kind: "failed",
+          error: {
+            code: "STEP_TIMEOUT",
+            message: `step ${ctx.nodeId}: the agent's turn went over its time limit of ${timeoutMs} ms and was stopped before it finished`,
+            details: { nodeId: ctx.nodeId, stopReason, timeoutMs },
+          },
+        };
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a
@@ -896,6 +982,7 @@ export async function runReviewTurn(
   if (ctx.revisionInput)
     return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
   const target = codeReviewTarget(spec.review);
+  await ctx.turnLimit?.hold();
   // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
   const held = await holdForUsage(ctx, spec.agent);
   if (held) return { kind: "failed", error: held, retryable: false };
@@ -914,6 +1001,7 @@ export async function runReviewTurn(
       );
     if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const described = `code review: ${JSON.stringify(target)}`;
+    await ctx.turnLimit?.take();
     await ctx.emit({
       type: "agent.turn.started",
       payload: {

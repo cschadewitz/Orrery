@@ -42,13 +42,17 @@ export default defineConfig({
       "@orrery/core": pkg("core"),
       "@orrery/store": pkg("store"),
       "@orrery/agents/review-judge": src("agents", "review-judge/index"),
+      "@orrery/agents/ask-agent": src("agents", "ask-agent/index"),
       "@orrery/agents/judge-budget": src("agents", "review-judge/judge-budget"),
       "@orrery/agents": pkg("agents"),
       "@orrery/engine": pkg("engine"),
       "@orrery/testing/child-bundle": src("testing", "child-bundle"),
       "@orrery/testing/bare-remote": src("testing", "bare-remote"),
       "@orrery/testing/fake-github": src("testing", "fake-github"),
+      "@orrery/testing/fake-tracker": src("testing", "fake-tracker"),
+      "@orrery/testing/tracker-conformance": src("testing", "tracker-conformance"),
       "@orrery/testing/two-daemons": src("testing", "two-daemons"),
+      "@orrery/testing/tailnet-machines": src("testing", "tailnet-machines"),
       "@orrery/testing/two-machines": src("testing", "two-machines"),
       "@orrery/testing": pkg("testing"),
       "@orrery/integrations/mcp": src("integrations", "mcp/index"),
@@ -59,10 +63,13 @@ export default defineConfig({
       "@orrery/protocol/update-handoff": src("protocol", "update-handoff"),
       "@orrery/protocol/update-go-back": src("protocol", "update-go-back"),
       "@orrery/protocol/remote-access": src("protocol", "remote-access"),
+      "@orrery/protocol/remote-files": src("protocol", "remote-files"),
       "@orrery/protocol/server-setup": src("protocol", "server-setup"),
       "@orrery/protocol/host-setup": src("protocol", "host-setup"),
       "@orrery/protocol/tailnet": src("protocol", "tailnet"),
       "@orrery/protocol/server-courier": src("protocol", "server-courier"),
+      "@orrery/protocol/server-host": src("protocol", "server-host"),
+      "@orrery/protocol/windows-remote": src("protocol", "windows-remote"),
       "@orrery/protocol/server-repository": src("protocol", "server-repository"),
       "@orrery/protocol/server-agents": src("protocol", "server-agents"),
       "@orrery/protocol/server-workflows": src("protocol", "server-workflows"),
@@ -86,15 +93,6 @@ export default defineConfig({
     // launch transpiling its TypeScript through tsx (packages/testing/src/child-bundle.ts).
     globalSetup: ["./vitest.global-setup.ts"],
     testTimeout: 30_000,
-    // Retries for a failing test, off unless a runner sets VITEST_RETRY. Vitest has no env var of
-    // its own and the workflow's command line is fixed, so this is how one self-hosted node can
-    // run with retries while another does not. A test that passes on a retry is still reported as
-    // flaky, so it stays visible.
-    retry: Number(process.env.VITEST_RETRY || 0),
-    // Stop the run after this many failed tests, off unless VITEST_BAIL is set (ci.yml sets it for
-    // pull requests). A test counts once its retries are used up, so a flaky test that passes on a
-    // retry never counts toward it.
-    bail: Number(process.env.VITEST_BAIL || 0),
     hookTimeout: 30_000,
     // Vitest's default is one worker per core less one, so the suite's memory footprint is a
     // property of whatever machine it lands on and nothing bounds what two concurrent runs

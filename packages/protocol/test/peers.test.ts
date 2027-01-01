@@ -104,6 +104,23 @@ describe("registration", () => {
   });
 });
 
+describe("presence-only peers.changed (2.166, #2254)", () => {
+  it("carries an optional reason; a frame without one, or with a later one, still parses", () => {
+    const base = { subscriptionId: "s", runId: "r", mailboxSeq: 3 };
+    expect(parseNotification({ method: PEERS_CHANGED, params: { ...base, reason: "presence" } })).toEqual({
+      method: PEERS_CHANGED,
+      params: { ...base, reason: "presence" },
+    });
+    // A value a later minor adds is kept, so the client can read it as "re-read everything".
+    expect(parseNotification({ method: PEERS_CHANGED, params: { ...base, reason: "later" } })?.params).toEqual({
+      ...base,
+      reason: "later",
+    });
+    expect(parseNotification({ method: PEERS_CHANGED, params: base })?.params).toEqual(base);
+    expect(parseNotification({ method: PEERS_CHANGED, params: { ...base, reason: "x".repeat(65) } })).toBe(undefined);
+  });
+});
+
 describe("peer refusals on the wire (2.101)", () => {
   it("are core's peer codes, and only those", () => {
     expect(PEER_WIRE_ERROR_CODES).toEqual(PEER_ERROR_CODES);

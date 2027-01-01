@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's operator reads (#377, protocol 2.100; incubating flag `peer-collaboration`,
+ * Peer collaboration's operator reads (#377, protocol 2.100; experimental flag `peer-collaboration`,
  * ADR 0013): `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, and the change
  * seam `peers.changed` is pushed from.
  *
@@ -68,6 +68,11 @@ export interface PeersModelOptions {
 export interface PeersChange {
   runId: string;
   seq: number;
+  /**
+   * Only an open participant's presence may have changed, with nothing written (#2254, 2.166):
+   * the frame says `reason: "presence"`, and `seq` may repeat an earlier frame's.
+   */
+  presence?: true;
 }
 
 /** What a subscription needs to push `peers.changed`. */
@@ -303,15 +308,22 @@ export function peersModel(options: PeersModelOptions): PeersModel {
         // and the next change to that scope looks again.
         const dropped = (scopeId: string, why: string) =>
           options.warn?.(`peers.changed for scope ${scopeId} not sent: ${why}`);
-        return service.onChange((change) => {
+        const push = (change: { scopeId: string; seq: number }, presence: boolean) => {
           void rootOfScope(change.scopeId).then(
             (runId) => {
-              if (runId !== undefined) listener({ runId, seq: change.seq });
+              if (runId !== undefined) listener({ runId, seq: change.seq, ...(presence ? { presence: true } : {}) });
               else dropped(change.scopeId, "no root run found yet");
             },
             (error: unknown) => dropped(change.scopeId, error instanceof Error ? error.message : String(error)),
           );
-        });
+        };
+        const offJournal = service.onChange((change) => push(change, false));
+        // Presence-only changes (#2254), already coalesced per scope by the service.
+        const offPresence = service.onPresenceChange?.((change) => push(change, true));
+        return () => {
+          offJournal();
+          offPresence?.();
+        };
       },
     },
   };

@@ -45,6 +45,7 @@ import { useAuthority, useSubscriptionGeneration } from "../chrome/use-connectio
 import { useNotifications } from "../notifications-context.js";
 import { applyRunChanged, mergeRun, orderRuns } from "../runs/run-rows.js";
 import type { AlertItem } from "../../../src/bridge.js";
+import type { AnsweredRun } from "./answered-runs.js";
 import { useRevisions, type RevisionsFeed } from "./use-revisions.js";
 import { alertItems, invalidateLiveInput, liveInputKey, mergeInput, orderWaits } from "./items.js";
 
@@ -90,6 +91,9 @@ export interface AttentionFeed {
    * The push is idempotent with this, so nothing double-counts.
    */
   answered: (requestId: string) => void;
+  /** Runs answered from this window that wait to be resumed (#2598), until each one moves. */
+  answeredWaiting?: readonly AnsweredRun[];
+  onAnsweredWaiting?: (run: AnsweredRun) => void;
 }
 
 /**
@@ -118,6 +122,33 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
       return { ...prev, waits: prev.waits.filter((i) => i.id !== requestId), waiting: Math.max(0, prev.waiting - 1) };
     });
   }, []);
+
+  /* Held here, above the surfaces, so the offer to resume survives leaving Attention. It belongs
+     to the grant it was answered under, and goes once the run does anything but wait. */
+  const [parked, setParked] = useState<{ authority: number | undefined; runs: readonly AnsweredRun[] }>({
+    authority,
+    runs: [],
+  });
+  const onAnsweredWaiting = useCallback(
+    (run: AnsweredRun) =>
+      setParked((prev) => ({
+        authority,
+        runs: [...(prev.authority === authority ? prev.runs.filter((r) => r.runId !== run.runId) : []), run],
+      })),
+    [authority],
+  );
+  useEffect(
+    () =>
+      stream.on("run.changed", (params) => {
+        if (params.status === "waiting") return;
+        setParked((prev) =>
+          prev.runs.some((run) => run.runId === params.runId)
+            ? { ...prev, runs: prev.runs.filter((run) => run.runId !== params.runId) }
+            : prev,
+        );
+      }),
+    [stream],
+  );
 
   const revisions = useRevisions(answered);
   const observeRevisions = revisions.observeInputs;
@@ -216,7 +247,7 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
       if (resolvingInputs.has(runId)) return;
       resolvingInputs.add(runId);
       const version = inputVersions.get(runId);
-      void window.orrery.inputs.list({ runId }).then((result) => {
+      void window.orrery.inputs.list({ runId, evalTrials: "exclude" }).then((result) => {
         resolvingInputs.delete(runId);
         if (!live) return;
         if (result.ok) {
@@ -233,17 +264,18 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
       inputVersions.set(runId, (inputVersions.get(runId) ?? 0) + 1);
       resolveInputs(runId);
     };
-    /* A dry run (#183) never asks for a person and is not work: one that fails or runs is read
-       once, found to be dry, and kept off this surface, like `runs.list` keeps it. */
-    const dryRuns = new Set<string>();
+    /* A dry run (#183) never asks for a person and is not work, and an eval trial (#2465) is its
+       experiment's: one that fails or runs is read once, and kept off this surface, like
+       `runs.list` keeps it. */
+    const unlisted = new Set<string>();
     const resolveRun = (runId: string) => {
-      if (resolvingRuns.has(runId) || runs.has(runId) || dryRuns.has(runId)) return;
+      if (resolvingRuns.has(runId) || runs.has(runId) || unlisted.has(runId)) return;
       resolvingRuns.add(runId);
       void window.orrery.runs.get({ runId }).then((result) => {
         resolvingRuns.delete(runId);
         if (!live || !result.ok) return;
-        if (result.result.run.dryRun) {
-          dryRuns.add(runId);
+        if (result.result.run.dryRun || result.result.run.evalTrial) {
+          unlisted.add(runId);
           return;
         }
         runs.set(runId, result.result.run);
@@ -337,9 +369,17 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
     );
   }, [state, extra]);
 
-  return { state, reload, answered, revisions };
+  return {
+    state,
+    reload,
+    answered,
+    revisions,
+    answeredWaiting: parked.authority === authority ? parked.runs : NO_RUNS,
+    onAnsweredWaiting,
+  };
 }
 
+const NO_RUNS: readonly AnsweredRun[] = [];
 const TERMINAL_RUN_EVENTS = new Set(["run.completed", "run.failed", "run.cancelled"]);
 
 /** The two lists of runs this surface holds. Neither is a tier; the failures are one. */

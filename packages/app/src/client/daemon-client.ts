@@ -27,7 +27,55 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import {
+  EVALS_CANCEL_METHOD,
+  EVALS_SUITES_GET_METHOD,
+  EvalsSuitesGetResultSchema,
+  type EvalsSuitesGetParams,
+  EVALS_SUITES_CHOICES_METHOD,
+  EvalsSuitesChoicesResultSchema,
+  type EvalsSuitesChoicesParams,
+  EVALS_SUITES_CHECK_METHOD,
+  EvalsSuitesCheckResultSchema,
+  type EvalsSuitesCheckParams,
+  EVALS_CASES_FROM_RUN_METHOD,
+  EvalsCasesFromRunResultSchema,
+  type EvalsCasesFromRunParams,
+  EVALS_SUITES_SAVE_METHOD,
+  EvalsSuitesSaveResultSchema,
+  type EvalsSuitesSaveParams,
+  EVALS_EXPERIMENTS_GET_METHOD,
+  EVALS_EXPERIMENTS_LIST_METHOD,
+  EVALS_PLAN_METHOD,
+  EVALS_START_METHOD,
+  EVALS_SUITES_LIST_METHOD,
+  EVALS_TRIALS_LIST_METHOD,
+  EvalsCancelResultSchema,
+  EvalsExperimentsGetResultSchema,
+  EvalsExperimentsListResultSchema,
+  EvalsPlanResultSchema,
+  EvalsStartResultSchema,
+  EvalsSuitesListResultSchema,
+  EvalsTrialsListResultSchema,
+  type EvalsCancelParams,
+  type EvalsExperimentsGetParams,
+  type EvalsExperimentsListParams,
+  type EvalsPlanParams,
+  type EvalsStartParams,
+  type EvalsSuitesListParams,
+  type EvalsTrialsListParams,
+} from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
+import {
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesReadResultSchema,
+  FilesStatResultSchema,
+  type FilesReadParams,
+  type FilesReadResult,
+  type FilesStatParams,
+  type FilesStatResult,
+} from "@orrery/protocol";
 import {
   UI_FEEDBACK_ADD_METHOD,
   UI_FEEDBACK_LIST_METHOD,
@@ -84,13 +132,47 @@ import {
   type PeersParticipantsListParams,
 } from "@orrery/protocol";
 import {
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DEVICES_SET_MODE_METHOD,
+  DeviceResultSchema,
+  DevicesListResultSchema,
+  DevicesPairBeginResultSchema,
+  DevicesPairConfirmResultSchema,
+  DevicesRevokeResultSchema,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
   MEMORY_PIN_METHOD,
   MEMORY_DECLINE_PIN_METHOD,
+  MEMORY_ADD_METHOD,
+  MEMORY_FORGET_METHOD,
+  MEMORY_LIST_METHOD,
+  MEMORY_SUPERSEDE_METHOD,
+  MEMORY_UNPIN_METHOD,
+  MemoryListResultSchema,
   MemoryDeclinePinResultSchema,
+  type MemoryAddParams,
+  type MemoryForgetParams,
+  type MemoryListParams,
+  type MemorySupersedeParams,
   type MemoryDeclinePinParams,
   type MemoryLevelParams,
   MemoryDigestResultSchema,
@@ -130,6 +212,7 @@ import {
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -140,6 +223,7 @@ import {
   CoordinatorActionsListResultSchema,
   CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorMandatesRevokeResultSchema,
   CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
@@ -147,12 +231,19 @@ import {
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorMandatesRevokeParams,
   type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
   type CoordinatorThreadsGetParams,
   type CoordinatorThreadsListParams,
   type CoordinatorThreadsOpenParams,
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetResultSchema,
+  IntakeListResultSchema,
+  type IntakeGetParams,
+  type IntakeListParams,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TRIGGERS_SET_ENABLED_METHOD,
@@ -166,6 +257,7 @@ import {
 import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
+  takesHostReader,
   type HostResourceSnapshot,
   type OperatorHostResourcesParams,
 } from "@orrery/protocol";
@@ -207,6 +299,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PermissionsSaveJudgedRuleResultSchema,
   JUDGE_STATUS_METHOD,
+  judgePlatformKnown,
   JudgeStatusResultSchema,
   type JudgeStatusResult,
   DECISIONS_DECIDE_METHOD,
@@ -622,6 +715,13 @@ export class DaemonClient {
     return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
   }
   /**
+   * The owner's end of one of their thread's mandates (#2348, protocol 2.88): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorMandatesRevoke(params: CoordinatorMandatesRevokeParams) {
+    return this.call(COORDINATOR_MANDATES_REVOKE_METHOD, params, CoordinatorMandatesRevokeResultSchema);
+  }
+  /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
    * their exact arguments, and a person's decision on one, bound to the digest they read.
    */
@@ -658,6 +758,22 @@ export class DaemonClient {
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
+  /** The Memory surface (#1407): the notes the caller may see, and a person's changes to them. */
+  memoryList(params: MemoryListParams = {}) {
+    return this.call(MEMORY_LIST_METHOD, params, MemoryListResultSchema);
+  }
+  memoryAdd(params: MemoryAddParams) {
+    return this.call(MEMORY_ADD_METHOD, params, MemoryEntryResultSchema);
+  }
+  memorySupersede(params: MemorySupersedeParams) {
+    return this.call(MEMORY_SUPERSEDE_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryUnpin(params: MemoryLevelParams) {
+    return this.call(MEMORY_UNPIN_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryForget(params: MemoryForgetParams) {
+    return this.call(MEMORY_FORGET_METHOD, params, MemoryForgetResultSchema);
+  }
 
   /**
    * A view's bindings, answered for this client's principal (#1970): only while
@@ -668,7 +784,7 @@ export class DaemonClient {
     return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
-  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  /** Peer collaboration's reads (#377, experimental): only while `hello.methods` lists them. */
   peersParticipants(params: PeersParticipantsListParams) {
     return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
   }
@@ -691,6 +807,13 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  /** The feedback a trigger's source saw (#454): envelopes, and one observation's untrusted text on request. */
+  intakeList(params: IntakeListParams) {
+    return this.call(INTAKE_LIST_METHOD, params, IntakeListResultSchema);
+  }
+  intakeGet(params: IntakeGetParams) {
+    return this.call(INTAKE_GET_METHOD, params, IntakeGetResultSchema);
   }
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
@@ -753,6 +876,45 @@ export class DaemonClient {
     return this.call(UI_FEEDBACK_RESOLVE_METHOD, params, UiFeedbackResultSchema);
   }
 
+  /** Evals (#2475): only while `hello.methods` lists each. A start and a cancel are a person's. */
+  evalsSuitesList(params: EvalsSuitesListParams = {}) {
+    return this.call(EVALS_SUITES_LIST_METHOD, params, EvalsSuitesListResultSchema);
+  }
+  evalsExperimentsList(params: EvalsExperimentsListParams = {}) {
+    return this.call(EVALS_EXPERIMENTS_LIST_METHOD, params, EvalsExperimentsListResultSchema);
+  }
+  evalsExperimentsGet(params: EvalsExperimentsGetParams) {
+    return this.call(EVALS_EXPERIMENTS_GET_METHOD, params, EvalsExperimentsGetResultSchema);
+  }
+  evalsTrialsList(params: EvalsTrialsListParams) {
+    return this.call(EVALS_TRIALS_LIST_METHOD, params, EvalsTrialsListResultSchema);
+  }
+  evalsPlan(params: EvalsPlanParams) {
+    return this.call(EVALS_PLAN_METHOD, params, EvalsPlanResultSchema);
+  }
+  evalsStart(params: EvalsStartParams) {
+    return this.call(EVALS_START_METHOD, params, EvalsStartResultSchema);
+  }
+  evalsCancel(params: EvalsCancelParams) {
+    return this.call(EVALS_CANCEL_METHOD, params, EvalsCancelResultSchema);
+  }
+  /** Writing suites (#2476). All but the save change nothing. */
+  evalsSuitesGet(params: EvalsSuitesGetParams) {
+    return this.call(EVALS_SUITES_GET_METHOD, params, EvalsSuitesGetResultSchema);
+  }
+  evalsSuitesChoices(params: EvalsSuitesChoicesParams = {}) {
+    return this.call(EVALS_SUITES_CHOICES_METHOD, params, EvalsSuitesChoicesResultSchema);
+  }
+  evalsSuitesCheck(params: EvalsSuitesCheckParams) {
+    return this.call(EVALS_SUITES_CHECK_METHOD, params, EvalsSuitesCheckResultSchema);
+  }
+  evalsCasesFromRun(params: EvalsCasesFromRunParams) {
+    return this.call(EVALS_CASES_FROM_RUN_METHOD, params, EvalsCasesFromRunResultSchema);
+  }
+  evalsSuitesSave(params: EvalsSuitesSaveParams) {
+    return this.call(EVALS_SUITES_SAVE_METHOD, params, EvalsSuitesSaveResultSchema);
+  }
+
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
     return this.call("inputs.revise", params, RevisionResultSchema);
   }
@@ -786,6 +948,16 @@ export class DaemonClient {
   /** One artifact's body, or the reason it is not being shown. */
   artifactsGet(params: Params<ArtifactsGetParams>): Promise<ArtifactsGetResult> {
     return this.call(ARTIFACTS_GET_METHOD, params, ArtifactsGetResultSchema);
+  }
+
+  /** What a file of a run is, or why it is not sent (#2533). Ask `hello.methods` first. */
+  filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult> {
+    return this.call(FILES_STAT_METHOD, params, FilesStatResultSchema, true, signal);
+  }
+
+  /** One piece of exactly the version `files.stat` described. */
+  filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult> {
+    return this.call(FILES_READ_METHOD, params, FilesReadResultSchema, true, signal);
   }
 
   /** Every workflow the daemon has registered, as rows for a picker or a viewer list (#174). */
@@ -1033,13 +1205,57 @@ export class DaemonClient {
     return this.call(PERMISSIONS_SAVE_JUDGED_RULE_METHOD, params, PermissionsSaveJudgedRuleResultSchema);
   }
 
-  /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
-  judgeStatus(): Promise<JudgeStatusResult> {
-    return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  /**
+   * Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. A daemon
+   * from 2.170 on is told which protocol this app reads; an earlier one refuses that parameter.
+   */
+  async judgeStatus(): Promise<JudgeStatusResult> {
+    const { protocol } = await this.hello("orrery-app/judge-status");
+    const params = judgePlatformKnown(protocol) ? { protocol: PROTOCOL_VERSION } : {};
+    return this.call(JUDGE_STATUS_METHOD, params, JudgeStatusResultSchema);
   }
 
   /**
-   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * Paired phones and the pairings still open (protocol 2.120, #472; experimental flag
+   * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
+   * preset holds; a daemon with the flag off does not list them in `hello.methods`.
+   */
+  devicesList(): Promise<DevicesListResult> {
+    return this.call(DEVICES_LIST_METHOD, {}, DevicesListResultSchema);
+  }
+
+  /** Open a pairing. The result's payload holds a bearer token: it is shown as a QR code and never logged. */
+  devicesPairBegin(params: DevicesPairBeginParams): Promise<DevicesPairBeginResult> {
+    return this.call(DEVICES_PAIR_BEGIN_METHOD, params, DevicesPairBeginResultSchema);
+  }
+
+  /** Confirm a claimed pairing with the six-digit code the owner compared on both screens. */
+  devicesPairConfirm(params: DevicesPairConfirmParams): Promise<DevicesPairConfirmResult> {
+    return this.call(DEVICES_PAIR_CONFIRM_METHOD, params, DevicesPairConfirmResultSchema);
+  }
+
+  devicesRename(params: DevicesRenameParams): Promise<DevicesRenameResult> {
+    return this.call(DEVICES_RENAME_METHOD, params, DeviceResultSchema);
+  }
+
+  /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
+  devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
+    return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
+   * it cancel runs and answer continue-or-stop gates, each confirmed on the iPhone with Face ID or
+   * passcode (other gates stay on the desktop). The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
+   * its place.
+   */
+  devicesSetMode(params: DevicesSetModeParams): Promise<DevicesSetModeResult> {
+    return this.call(DEVICES_SET_MODE_METHOD, params, DeviceResultSchema);
+  }
+
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; experimental flag `daemon-dashboard`),
    * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
    * served and where, its open browser sessions and their revocation, and the browsers waiting for
    * approve-in-app sign-in with approval and denial. No answer carries a token.
@@ -1127,9 +1343,15 @@ export class DaemonClient {
   /**
    * An advisory snapshot of the daemon's own machine (#490, #492): CPU, memory, swap and disk
    * headroom. Answered only to a credential that holds `host.telemetry.read`; a daemon refuses a
-   * second read within five seconds of the last one, which is an error here, not a reading.
+   * second read within five seconds of the last one, which is an error here, not a reading. A
+   * daemon whose `hello` lists the method in `hostReadingMethods` is told which protocol this app
+   * reads, so a Windows or macOS one sends its CPU and memory (#1819); any other refuses that parameter.
    */
-  operatorHostResources(params: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+  async operatorHostResources({ target }: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+    const hello = await this.hello("orrery-app/host-resources");
+    const params = takesHostReader(hello, OPERATOR_HOST_RESOURCES_METHOD)
+      ? { target, protocol: PROTOCOL_VERSION }
+      : { target };
     return this.call(OPERATOR_HOST_RESOURCES_METHOD, params, OperatorHostResourcesResultSchema);
   }
 

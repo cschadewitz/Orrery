@@ -61,7 +61,7 @@ See [typed workflow inputs](workflow-inputs.md).
 | `start` / `end` | Entry and exit. `end.outcome` is `success` (default), `failure` or `cancelled`. | `end.message`; `start` has none |
 | `agent` | Run an agent turn and collect artifacts | `agent`, `template`/`prompt`, `inputs`, `produces`, `completion`, `vars` |
 | `decision` | Choose a branch | `source` (`expression`, `artifact`, `agent`, `human`, `matrix`), `options`, `defaultOption` |
-| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption` |
+| `gate` | Human approval; can auto-approve | `question`, `options`, `autoApproveWhen`, `autoOption`, `phone` ([phone gates](#phone-gates-phone-continue-or-stop)) |
 | `set` | Assign run vars | `vars` |
 | `loop` | Repeat a nested graph or workflow as child runs | `mode` (`while`, `until`, `forEach`), `condition`/`items`, `itemVar`, `indexVar`, `maxIterations`, `body`, `breakOnFailure` |
 | `parallel` | Fan out child runs | `branches{}` or `forEach{items, body, key, dependsOn, workflow, workItemId}`, `concurrency`, `join` (`all`, `any`), `failFast` (default `true`) |
@@ -86,6 +86,18 @@ workflow takes `description`, `inputs` (informational) and `meta`.
 **`produces[]`** entries take `name`, `mediaType`, `required` and `validate` (`requiredFields`,
 `fieldValues`, `minBodyLength`). **`inputs[]`** entries take `kind`/`name`, `fromNode` and `as`
 (the alias under `inputs.<as>` in the prompt context).
+
+**Binary deliverables.** A deliverable whose `mediaType` is not text (`image/png`,
+`application/pdf`) is stored byte for byte. With no `mediaType`, common image, audio, video, PDF
+and archive extensions say so (`chart.png`); any other file, `.svg` included, is text.
+
+- It may be at most 256 MiB. A larger file is a problem the agent is asked to fix.
+- It has no front matter, so its `data` is empty, and a `validate` rule on it always fails:
+  `requiredFields`, `fieldValues` and `minBodyLength` are for text.
+- A secret value the run was given cannot be redacted in it, so a file that holds one is refused.
+  Only the plain value is found, not one the file holds compressed or encoded.
+- In a prompt, `inputs.<as>.content` and `artifacts.<name>.content` give its name, type, size and
+  path. The path is on the host of the step that made it.
 
 **Field paths.** A `field` in a decision source or a validation rule reads an exact top-level
 front-matter key first, then a dotted path: `answers.conflict.choice` reaches the nested value
@@ -218,6 +230,51 @@ An option is a bare word or a record. You can mix both in one list.
 
 Agent `ask` permissions cannot be parked; see [Unanswerable asks](#unanswerable-asks).
 
+### Phone gates (`phone: continue-or-stop`)
+
+Experimental, behind the `mobile-companion` flag (#476). A paired phone whose owner allowed
+commands can answer a gate only when the workflow marks it, and only when the graph shows what
+each answer does. Nothing is guessed from option ids, labels or the question.
+
+```yaml
+nodes:
+  deploy:
+    type: gate
+    phone: continue-or-stop
+    question: "Ship {{ vars.release }} to production?"
+    options:
+      - { id: ship, label: "Ship it" }
+      - { id: halt, label: "Stop the release", destructive: true }
+  publish: { type: agent, agent: deployer, prompt: "..." }
+  stopped: { type: end, outcome: cancelled }
+edges:
+  - { from: deploy, to: publish, when: "choice == 'ship'" }
+  - { from: deploy, to: stopped, when: "choice == 'halt'" }
+```
+
+Loading the workflow (and `orrery validate`) refuses a marked gate, at `nodes.<id>.phone`, unless
+all of these hold:
+
+- `phone` is `continue-or-stop`, the only shape there is.
+- The gate offers exactly two options and declares no `revision`.
+- It has exactly two outgoing edges. Each picks one option with exactly
+  `when: "choice == '<id>'"` (single or double quotes), or has no `when` and takes the option the
+  other edge does not name. Any other condition is refused, because it could send an answer
+  somewhere the check cannot see.
+- **Stop:** one option's edge goes to an `end` with `outcome: cancelled` or `outcome: failure`.
+  The run ends there without success.
+- **Continue:** the other option's edge goes anywhere else. An `end` with `outcome: success`
+  counts: the run finishes past the gate.
+- The gate's id is at most 80 characters. The phone shows it as the step name.
+
+The phone never sees the question, the labels, the consequences or any prompt. It shows Orrery's
+sentence, built from the workflow id, the gate's id and how long it has waited: "Let release
+continue past deploy?", with **Continue** and **Stop the run**. The desktop shows the gate as
+usual, with its own words, and marks it "Can be answered from your phone". An answer from the
+phone is recorded as a desktop answer is: it does not resume the run. The run takes the chosen
+edge when it is resumed on the desktop. An unmarked gate, including every gate of a release that
+does not know `phone`, is answered on the desktop only.
+
 ## Permissions
 
 Each `session/request_permission` is decided by the agent's policy in `orrery.config.yaml`: a
@@ -237,7 +294,8 @@ A `match` can name:
 - `kind`, the tool kind;
 - `titlePattern`, a regular expression over the tool call title;
 - `path` (exact) or `pathPrefix`. Paths match as written and relative to the workspace, so a
-  rule survives a new git worktree;
+  rule survives a new git worktree. A call that names several files, such as a move, is decided
+  for each of them and the strictest answer stands, so allowing one end does not allow the other;
 - `scope`: `workspace` when every location is inside the run's workspace, `outside-workspace`
   when any is not.
 
@@ -358,7 +416,7 @@ decides against the same three layers, read fresh each time:
    Nothing it is told to look at is executed. For Claude, a session-start hook records its parent
    before `session/new` returns; for Codex, Orrery finds the Codex `app-server` among the agent's
    processes. Verified pairs today: **adapter 0.109.1 with Claude Code 2.1.330 (linux-x64)** and
-   **codex-acp 2.9.0 with Codex 0.171.0 (linux-x64)**.
+   **codex-acp 2.18.0 with Codex 0.180.0 (linux-x64)**.
 3. The agent runs on the daemon's machine, on Linux x64.
 4. For Codex, Orrery also checks at startup that Codex lists Orrery's hook as trusted and enabled,
    and runs the hook once as Codex will on a call it must block. It must block with a receipt
@@ -481,7 +539,9 @@ option. The agent's own `mcpServers` are carried (#1163): Codex runs them for th
 in `thread/start` (never on the command line, since their environment can carry secrets), and
 every call, one its server marks read-only included, is asked about and decided by Orrery's
 policy as `<server>: <tool>`, one time each. An MCP server in Codex's own config, or one the
-thread runs that Orrery did not configure (a plugin's), refuses the session; a server that fails
+thread runs that Orrery did not configure (a plugin's), refuses the session. Orrery starts Codex
+with its `apps` feature off (`-c features.apps=false`), so the `codex_apps` connector server a
+ChatGPT sign-in turns on is not started; a managed config that turns it on still refuses. A server that fails
 to start is logged with Codex's reason and the session goes on, that server's calls failing. Nothing falls back to
 the ACP adapter: to run Codex through it, remove `driver` (or set `driver: acp`, the default)
 and set `command` back to the adapter (for example `codex-acp`), since `codex` itself is not an
@@ -489,14 +549,14 @@ ACP agent.
 The driver claims no support tier and is not a guard.
 
 The driver is to run only with a Codex version whose app-server protocol Orrery has pinned
-(today 0.171.0): Orrery checks in the types that Codex generates
+(today 0.180.0): Orrery checks in the types that Codex generates
 (`packages/agents/src/codex-protocol/<version>/`, written by `tools/codex-protocol.mjs`) and
 refuses a session whose Codex reports another version, or whose protocol lacks a method the
 session needs. The **Codex app-server protocol** workflow regenerates the types from the pinned
 Codex and fails on any drift.
 
 Orrery checks the Codex it starts against the builds it verified (#1162). Each verified version
-has a SHA-256 per platform for Codex's native binary (today 0.171.0 on `linux-x64`; the ACP
+has a SHA-256 per platform for Codex's native binary (today 0.180.0 on `linux-x64`; the ACP
 route's verified pairs read the same digests). Before every start, including a restart, Orrery
 resolves `command` to the file itself and hashes it through one open descriptor that must stay
 unchanged while it is read (bounded in time); a file that is not a verified build for this
@@ -518,7 +578,7 @@ that then starts the binary, and is refused (with npm, the binary is
 `node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` under the
 `@openai/codex` install).
 
-Orrery sets the thread's approval policy (`on-request`: Codex 0.171.0 refuses `untrusted` at
+Orrery sets the thread's approval policy (`on-request`: Codex 0.180.0 refuses `untrusted` at
 startup, so Orrery refuses a session asked for it before starting Codex), the reviewer `user` and
 the sandbox (`read-only` or `workspace-write`; never full access) as session flags
 (`codex -c approval_policy=… app-server`) and as thread parameters, then reads back what Codex
@@ -654,7 +714,7 @@ read before a step's first turn it names the context the step began with. `rewin
 takes the session's thread back to such a point with `thread/revert`, dropping every later turn
 from what the model sees next, and counts only when Codex then answers for this thread and its
 history, read back, ends right before the dropped turn; anything else stops the session. **It does
-not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+not restore files**: Codex 0.180.0 keeps whatever the dropped turns wrote (tested), so a rewind is
 a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
 prompt starts while it runs, and words held for the next prompt are dropped with the turns.
 
@@ -728,8 +788,8 @@ limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 Orrery checks the executable and the login, then runs the session through the SDK (#1120): one
 Claude Code process per session, with no settings files unless `claudeCode.settingSources`
-lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
-refused. Leave `driver` out to run Claude over ACP as before.
+lists some (`claudeCode.sandbox` applies here too, see above; the sandbox is not
+available on Windows). Leave `driver` out to run Claude over ACP as before.
 
 #### The agent's own memory (`ownMemory`, experimental)
 
@@ -756,7 +816,7 @@ agents:
 | `mode: artifact-present` | Poll while the turn runs and cancel it once all **required** files exist. Optional files are not watched, so all-optional deliverables behave like `turn-end` (`orrery validate` warns). One host round trip per poll, about every 1.5 s, never overlapping; a slow host is polled less often, up to 30 s apart. |
 | `maxFollowUps` | "Your deliverable is missing or invalid" follow-ups in the same session before the attempt fails. |
 | `maxAttempts` | Whole-step retries with a fresh session. Any node can set it; on an agent node the node-level value wins over `completion.maxAttempts`. A step is retried only for a retryable failure that cannot have acted outside Orrery. An agent step that already sent a prompt is not retried; it waits for a [side-effect review](recovery.md#side-effect-review). So for agent nodes, `maxAttempts` covers failures before the first prompt. |
-| `timeoutMs` | Per-turn wall clock (default: the agent's `turnTimeoutMs`). Orrery then sends `session/cancel`. An agent that does not end the turn within `cancelGraceMs` (default 10 s) is killed and the step fails with `AGENT_TRANSPORT`. |
+| `timeoutMs` | Per-turn wall clock (default: the agent's `turnTimeoutMs`). Orrery then sends `session/cancel`. An agent that does not end the turn within `cancelGraceMs` (default 10 s) is killed and the step fails with `AGENT_TRANSPORT`. If it does end the turn, what it answered then does not count as finishing. A step with a typed result (`output`), or with no required deliverable, fails with `STEP_TIMEOUT`. Any other step is judged by its required deliverables: it completes if they are all there and valid, and otherwise gets its follow-ups and then fails with `ARTIFACT_MISSING`. |
 
 An agent node can also set caps on the node, not under `completion`:
 `limits: { maxTurns: 2, maxBudgetUsd: 0.5 }` (#1138). Claude Code enforces them itself, so only
@@ -852,7 +912,7 @@ permission rules decide the command first, as they would the agent's own command
 you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
 deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
 built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
-command does not run. (The one other way, used only by the incubating `feedback-triggers` nodes
+command does not run. (The one other way, used only by the experimental `feedback-triggers` nodes
 that run a binding's own `prepare` and `verify` commands, is a grant from Orrery's own code for
 exactly that argv in that one run, re-checked against the binding just before it runs; a deny
 still wins, an ask with nobody to answer it is left to the grant, and any other decision refuses; a workflow cannot ask for one.) Orrery records
@@ -882,6 +942,38 @@ test:
   Codex's `command/exec` in the sandbox Orrery checked when the thread started. On any other agent,
   and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass Orrery's
   gate, the step fails with `NOT_SUPPORTED` before anything runs.
+
+## Dry runs of agent steps
+
+A [dry run](design/70-workflow-editing.md#validation-and-dry-run) of a draft calls no agent, runs no
+command and reviews nothing. Each agent step still records its artifacts, so the steps after it can
+read them (#1809). A caller of `workflowDrafts.dryRun` can give their text in
+`fixtures.agents.<node id>.artifacts`, by artifact name; the rest are placeholders.
+
+| Step | Name in the fixture | Fixture text | Placeholder |
+| --- | --- | --- | --- |
+| `produces` | the entry's `name`, else its `kind` | the file's content | a document that passes the entry's `validate` |
+| `output` | `output.name`, else the node id | JSON that matches `output.schema` | JSON shaped by `output.schema` |
+| `review` | `review.name`, else the node id | the findings | one sentence that says nothing was reviewed |
+| `command` | `command.name`, else the node id | JSON `{ exitCode, stdout, stderr }`, each optional | exit code 0 and one sentence that says no command ran |
+
+```yaml
+agents:
+  verdict: { artifacts: { verdict: '{ "approve": false, "reason": "No tests." }' } }
+  test: { artifacts: { test: '{ "exitCode": 1, "stderr": "2 tests failed" }' } }
+```
+
+- A fixture that breaks the step's rules fails the step with `DRY_RUN_FIXTURE_INVALID`. A command
+  fixture with an exit code other than 0 fails it with `COMMAND_FAILED` after its output is
+  recorded, as a live command does.
+- The placeholder for a typed result takes each property's `default`, `const` or first `enum`
+  value, else `true`, the number nearest zero that fits, or the text `dry-run`. When it cannot find
+  a value that matches (a string with a `pattern`, for example), or only one over 65,536 characters
+  as recorded or nested more than 64 levels deep, the step records no result and the
+  report's assumptions say so. Give a fixture, or set a `default` in the schema.
+- When a step's `output` has the same name as one of its `produces` entries, the fixture is for the
+  `produces` entry.
+- The editor's **Dry run** panel sets choices only, so there every one of these is a placeholder.
 
 ## Usage holds (`usageLimits`)
 
@@ -1014,7 +1106,8 @@ the same lock, checks and files ([#1206](https://github.com/cschadewitz/Orrery/i
 Rules around enrollment:
 
 - One enrollment per remote at a time (`auth/remotes/<id>.json.lock`; a lock from a dead process
-  is taken over). None runs while delegations to that remote are in progress.
+  is taken over). None runs while delegations to that remote are in progress; one whose run here
+  has ended does not count.
 - A delegated step that starts during an enrollment waits for it. If the record it was about to
   use was replaced, the step is refused with nothing sent and can be retried.
 - Each file is flushed with its directory, so the order survives a power loss. Windows cannot
@@ -1080,7 +1173,14 @@ the enrolled workspace and principal.
   key is fenced (`admissions.fence`) so no late admission can start a run. A cancel is done only
   once the remote run is seen ended.
 - **Dropped connections reattach** using the stored run id and log position, until the turn's
-  deadline.
+  deadline. An answer given to a remote gate while the connection is down is sent when it returns.
+- **Work an ended run left behind is stopped later.** If this daemon's run ended while the remote
+  could not be reached (cancelled, timed out, or its credential was refused), the daemon keeps
+  trying to cancel the remote run, first every few seconds and then at most every 5 minutes, also
+  after a restart. It uses the enrollment on file, so after a revoked credential it goes on once
+  you enroll again for the same workspace under the same credential name. A `client` credential
+  with another name cannot see that run: cancel it on the remote, and check there before you
+  assume that the work and its cost have stopped.
 - **Artifacts come back** when the remote run succeeds. Each `produces` entry is matched to an
   artifact of the remote run's succeeded steps by `name` (or `kind`), checked against the
   remote's size and sha256, and written where the step collects it.
@@ -1133,7 +1233,7 @@ workspace:
   `core.sshCommand` is set). Deadlines: 30 seconds to list, 2 minutes to fetch.
 - **A safe checkout.** Prepared outside any agent sandbox: no hooks, no fsmonitor, no submodule
   recursion, every filter driver off. Git LFS files arrive as pointers.
-- **Delegation never pushes.** The ref must already be on the remote. (The incubating feedback
+- **Delegation never pushes.** The ref must already be on the remote. (The experimental feedback
   triggers' publisher is a separate actor that may push a tested candidate to an enrolled pull
   request's own branch, only on input-bound verify evidence and with the binding's publish token. See [feedback triggers](feedback-triggers.md).)
 - **Refusals.** Another workspace provider, a disallowed, unknown or short ref, or a failing fetch
@@ -1512,7 +1612,7 @@ loads it.
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
 | `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; experimental flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
-| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`; a feedback trigger's dispatcher admits it, which `orrery serve` runs with the flag on). load → prepare → address → snapshot → verify → report → candidate. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. Prepare and verify run the binding's own fixed commands as command steps (Codex app-server driver), each under a per-run grant that checks the run, the binding revision and the exact argv again; a deny rule still wins. The snapshot records the agent's change as one tree on the batch's head; verify runs (after prepare again) in a fresh checkout of exactly that tree beside the run's own, never in the agent's, and each receipt records its exact argv, that tree, its exit code and the tree after it. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. When every verify command passed on that tree, the candidate node commits exactly it with a fixed identity and batch and run trailers. Where the daemon gives the source a host that binds verify inputs (Linux with bubblewrap; the acceptance tests do, `orrery serve` does not yet), verify instead writes that tree by object id into a fresh directory, proves it, runs prepare there in a namespace with no network, digests it, and runs each command read-only in a namespace of its own; those receipts and the candidate are `assurance: "input-bound"` with the inputs they ran on. Anywhere else they are `assurance: "provisional"` (candidate artifact `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an unchanged tree does not show what a check read, so the candidate is not proof and not usable for publication. The agent never commits; nothing here pushes. A separate publisher may push an input-bound candidate later, and holds a provisional one (`verify-provisional`) ([feedback triggers](feedback-triggers.md)). Incubating, not a certified guard. |
+| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; experimental flag `feedback-triggers`; a feedback trigger's dispatcher admits it, which `orrery serve` runs with the flag on). load → prepare → address → snapshot → verify → report → candidate. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. Prepare and verify run the binding's own fixed commands as command steps (Codex app-server driver), each under a per-run grant that checks the run, the binding revision and the exact argv again; a deny rule still wins. The snapshot records the agent's change as one tree on the batch's head; verify runs (after prepare again) in a fresh checkout of exactly that tree beside the run's own, never in the agent's, and each receipt records its exact argv, that tree, its exit code and the tree after it. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. When every verify command passed on that tree, the candidate node commits exactly it with a fixed identity and batch and run trailers. Where the daemon gives the source a host that binds verify inputs (Linux with bubblewrap; `orrery serve` does with sealed verify set), verify instead writes that tree by object id into a fresh directory, proves it, runs prepare there in a namespace with no network, digests it, and runs each command read-only in a namespace of its own; those receipts and the candidate are `assurance: "input-bound"` with the inputs they ran on. Anywhere else they are `assurance: "provisional"` (candidate artifact `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an unchanged tree does not show what a check read, so the candidate is not proof and not usable for publication. The agent never commits; nothing here pushes. A separate publisher may push an input-bound candidate later, and holds a provisional one (`verify-provisional`) ([feedback triggers](feedback-triggers.md)). Experimental, not a certified guard. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both
 default `vars.itemWorkflow` to `ai-sdlc`, and `orrery submit` and `orrery plan dispatch` set it from

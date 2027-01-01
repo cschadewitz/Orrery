@@ -9,8 +9,9 @@ import type { AgentSelector, CapabilityScope } from "../model/agent.js";
 import type { NodeDef, WorkflowDefinition, WorkflowGraph } from "../model/workflow.js";
 import { checkTemplate } from "../template/render.js";
 import { outgoing, reachable } from "./graph.js";
+import { phoneGateOf } from "./phone-gate.js";
 import { varExpression } from "./vars.js";
-import { featureEnabled } from "../features.js";
+import { featureEnabled, featureTurnOn } from "../features.js";
 import { PEER_COLLABORATION_FLAG } from "../peers/scope.js";
 import type { NodeCollaboration } from "../peers/collaboration.js";
 
@@ -162,6 +163,9 @@ function validateGraph(
       if (unconditional.length > 1) err(p, "decision nodes may have at most one unconditional (default) edge");
       if (outs.length > 0 && outs.every((e) => !e.when))
         warn(p, "decision node has no conditional edges; every choice goes the same way");
+      // A gate a phone may answer: what each of its two options does is proved from the graph.
+      const phone = phoneGateOf(graph, id);
+      if (phone && !phone.ok) for (const problem of phone.problems) err(`${p}.phone`, problem);
     } else if (
       n.type === "start" ||
       n.type === "agent" ||
@@ -267,7 +271,10 @@ function validateNode(
       if (n.collaboration) {
         // Peer collaboration (#373) is refused, never ignored, while its flag is off.
         if (!featureEnabled(PEER_COLLABORATION_FLAG))
-          err("peer collaboration is incubating and off in this build (flag peer-collaboration)", ".collaboration");
+          err(
+            `peer collaboration is experimental and off here: it needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
+            ".collaboration",
+          );
         else if (n.review || n.command)
           err("a code review or command step has no prompt turn, so it cannot collaborate", ".collaboration");
         else if (ctx.checkCollaboration) {

@@ -1,6 +1,7 @@
 # ADR 0015 — Daemon dashboard: a read-only web page each daemon serves, never on a public address
 
-**Status:** proposed (incubating behind the `daemon-dashboard` flag, #2002). The six decisions
+**Status:** proposed (experimental behind the `daemon-dashboard` flag, #2002; promoted from
+incubating in #2020). The six decisions
 below shape every issue of the workstream. The answers under "Scope answers" are recommended and
 pending the owner's confirmation.
 
@@ -91,8 +92,8 @@ The daemon already has most of what such a page needs, and none of what a browse
   proven by a table-driven test over the whole operation inventory. A write mode is a separate,
   later decision with its own requirements.
 
-The work lands through pull requests into `feature/daemon-dashboard`, and everything is also
-behind the incubating flag, so the branch can land on `main` dark at any point. The branch
+The work landed through pull requests into `feature/daemon-dashboard`, with everything also
+behind the then-incubating flag, so the branch could land on `main` dark at any point. The branch
 numbered its protocol minors from a block reserved for it (2.150 to 2.159); on landing (#2020)
 they were renumbered 2.92 to 2.99, above the coordinator's block 2.83 to 2.90 and its 2.91 on `main`
 (`version.ts` has the table). The HTTP routes under `/dashboard/` are not protocol methods

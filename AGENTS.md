@@ -45,6 +45,7 @@ packages/design/
   tokens.json            EDIT: every colour, type, spacing, radius, shadow, size, motion value
   semantics.json         EDIT: the words and glyphs for statuses, schedule classes, connections
   build-tokens.js        the generator
+  build-swift-tokens.js  its Swift output for the phone: apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift (GENERATED)
   css/tokens.css         GENERATED: custom properties, both themes, type-style classes
   src/tokens.ts          GENERATED: typed token names, status maps, raw values per theme
   css/components.css     the component layer: token-bound classes, no hardcoded values

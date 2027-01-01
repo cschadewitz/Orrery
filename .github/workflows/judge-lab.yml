@@ -1,0 +1,98 @@
+# The judge lab: compares ways to run the plain-language rule judge (models, prompts, settings, other providers such
+# as Jev) on the same cases. tools/judge-eval/README.md says how to use it. It measures and changes nothing: the
+# judge that ships is still held to its own set by plain-rule-judge-eval.yml.
+#
+# Only by hand and only from main, because it spends money and reads keys. The keys are secrets of the
+# `plain-rule-judge-eval` environment, whose deployment branches are limited to main, and only the run step gets
+# them. A setup typed into `custom` is data: it can choose a provider, a model and a prompt, and never an address or
+# a key (tools/judge-eval/setup.js). A setup whose key is not there is listed as not run, and the run fails when
+# production was not measured, because then it compared nothing.
+#
+# `budget_usd` is an estimate the run keeps for itself. A hard limit on spending has to be set at each provider, on
+# the account or key used here (README.md, Keys and money).
+#
+# Secrets, each needed only for its own provider:
+#   ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY    claude-* models, and `production`, which every run includes
+#   ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY     Jev
+#   ORRERY_JUDGE_EVAL_OPENAI_API_KEY       OpenAI's models
+#   ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY   any model on OpenRouter
+name: Judge lab
+
+on:
+  workflow_dispatch:
+    inputs:
+      setups:
+        description: "Saved setups, by name, separated by commas (or: all). production always runs."
+        type: string
+        default: "production,haiku-file-kinds,haiku-each-file"
+      custom:
+        description: "Setups to try without a pull request, as YAML (README.md)"
+        type: string
+        default: ""
+      set:
+        description: "Cases: tune to improve on, holdout to confirm a choice, gate for the production gate's own"
+        type: choice
+        options: [tune, holdout, gate]
+        default: tune
+      repeats:
+        description: "How many times each case is asked (1 to 10)"
+        type: string
+        default: "3"
+      budget_usd:
+        description: "Estimated budget in USD (at most 10). Stops new calls; not a hard limit on the bill (README.md)"
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge-lab
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  lab:
+    name: judge lab
+    if: github.repository == 'cschadewitz/Orrery' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: plain-rule-judge-eval
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Run the setups
+        shell: bash
+        env:
+          SETUPS: ${{ inputs.setups }}
+          JUDGE_LAB_CUSTOM: ${{ inputs.custom }}
+          CASES: ${{ inputs.set }}
+          REPEATS: ${{ inputs.repeats }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
+          OUT: ${{ runner.temp }}/judge-lab
+          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY }}
+          ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENAI_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          pnpm run judge:lab --setups="$SETUPS" --set="$CASES" --repeats="$REPEATS" --budget-usd="$BUDGET_USD" --out="$OUT"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: judge-lab
+          path: ${{ runner.temp }}/judge-lab/
+          if-no-files-found: warn
+          retention-days: 90

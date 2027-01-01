@@ -114,6 +114,7 @@ export const NOTIFICATION_METHODS = [
   "dashboard.signin.changed",
   "coordinator.relay.call",
   "ui.changed",
+  "evals.changed",
 ] as const;
 export const NotificationMethodSchema = z.enum(NOTIFICATION_METHODS);
 export type NotificationMethod = z.infer<typeof NotificationMethodSchema>;
@@ -135,6 +136,7 @@ export const MEMORY_CHANGED = "memory.changed";
 export const TRIGGERS_CHANGED = "triggers.changed";
 // `HOOKS_CHANGED` (#1938, protocol 2.130) is declared in hooks.ts with the rest of the hooks wire.
 export const UI_CHANGED = "ui.changed";
+export const EVALS_CHANGED = "evals.changed";
 
 /**
  * What every *run* notification carries: which subscription asked for it, which run it is
@@ -435,7 +437,7 @@ export const PlanChangedParamsSchema = z.object({
 export type PlanChangedParams = z.infer<typeof PlanChangedParamsSchema>;
 
 /**
- * `memory.changed` - project memory changed (#1397, protocol 2.15; incubating flag
+ * `memory.changed` - project memory changed (#1397, protocol 2.15; experimental flag
  * `project-memory`). Store-wide subscriptions only, sent only to a subscriber holding
  * `memory.read`, and only by a daemon with the flag on. It names no entry, and is sent only for
  * a change that can alter what that subscriber sees: one touching a shared entry or their own
@@ -450,7 +452,7 @@ export const MemoryChangedParamsSchema = z.object({
 export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
 
 /**
- * `triggers.changed` - a feedback trigger changed (#1852, protocol 2.79; incubating flag
+ * `triggers.changed` - a feedback trigger changed (#1852, protocol 2.79; experimental flag
  * `feedback-triggers`). Store-wide subscriptions only, sent only to a subscriber holding
  * `triggers.read`, and only by a daemon with the flag on and the trigger stores wired. `kind` says
  * what changed: the binding itself, its source's health, one pull request's lane, or one effect.
@@ -474,7 +476,7 @@ export const TriggersChangedParamsSchema = z.object({
 export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
 
 /**
- * `dashboard.invalidated` (#2007, protocol 2.94; incubating flag `daemon-dashboard`) is the one
+ * `dashboard.invalidated` (#2007, protocol 2.94; experimental flag `daemon-dashboard`) is the one
  * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
  * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
  * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
@@ -484,7 +486,7 @@ export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
  * (`coordinator.relay.offer`), and no store-wide or run subscription ever carries it (the guard
  * withholds it). coordinator-relay.ts has its params and its rules.
  *
- * `dashboard.signin.changed` (#2018, protocol 2.106; incubating flag `daemon-dashboard`) is an
+ * `dashboard.signin.changed` (#2018, protocol 2.106; experimental flag `daemon-dashboard`) is an
  * ordinary store-wide push: the waiting approve-in-app sign-ins changed, so re-read
  * `dashboard.signin.pending`. Only to a subscriber holding `config.read`, only by a daemon that
  * answers that read, and never a code. dashboard-signin.ts has its params.
@@ -511,6 +513,24 @@ export const UiChangedParamsSchema = z.object({
 });
 export type UiChangedParams = z.infer<typeof UiChangedParamsSchema>;
 
+/**
+ * `evals.changed` - an experiment changed: a trial started, finished or was graded, or the
+ * experiment started, ended, or was held or picked up again (2.176, #2474; behind the incubating
+ * `evals` flag, so only a daemon with the flag on sends it).
+ *
+ * Store-wide subscriptions only, and only to a subscriber holding `runs.read` who may see the
+ * experiment. It carries its id and nothing of what changed; a client re-reads
+ * `evals.experiments.get`. Several changes close together come as one frame. It hears this daemon's
+ * writes, not another process's. A 2.175 client drops it as a method it does not know.
+ */
+export const EvalsChangedParamsSchema = z.object({
+  subscriptionId: z.string(),
+  experimentId: z.string(),
+  /** When the change was made, by the daemon's clock. Not a cursor. */
+  at: z.string(),
+});
+export type EvalsChangedParams = z.infer<typeof EvalsChangedParamsSchema>;
+
 /** Each notification method's params schema, so a client can validate one it routed by name. */
 export const NOTIFICATION_PARAMS = {
   [RUN_CHANGED]: RunChangedParamsSchema,
@@ -534,6 +554,7 @@ export const NOTIFICATION_PARAMS = {
   [DASHBOARD_SIGNIN_CHANGED]: DashboardSignInChangedParamsSchema,
   [COORDINATOR_RELAY_CALL]: CoordinatorRelayCallParamsSchema,
   [UI_CHANGED]: UiChangedParamsSchema,
+  [EVALS_CHANGED]: EvalsChangedParamsSchema,
 } as const satisfies Record<NotificationMethod, z.ZodType>;
 
 /** Method name to params type, for a client that switches on the method. */
@@ -559,6 +580,7 @@ export interface NotificationParamsByMethod {
   "dashboard.signin.changed": DashboardSignInChangedParams;
   "coordinator.relay.call": CoordinatorRelayCallParams;
   "ui.changed": UiChangedParams;
+  "evals.changed": EvalsChangedParams;
 }
 
 /** A parsed notification: a discriminated union, so `switch (n.method)` narrows `n.params`. */

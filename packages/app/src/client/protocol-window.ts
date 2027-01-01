@@ -28,8 +28,8 @@ import {
  */
 export const APP_PROTOCOL_WINDOW: ProtocolWindow = CLIENT_PROTOCOL_WINDOW;
 
-/** What the app sends in `hello`: its protocol, and its fallback while a window is open. */
-export function appHelloOffer(): { protocol: ProtocolVersion; fallback?: ProtocolVersion } {
+/** What the app sends in `hello`: the protocol it offers, its fallback while a window is open, and the protocol it reads. */
+export function appHelloOffer(): ReturnType<typeof helloOffer> {
   return helloOffer(APP_PROTOCOL_WINDOW);
 }
 

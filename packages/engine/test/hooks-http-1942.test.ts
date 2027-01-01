@@ -291,6 +291,9 @@ async function storeText(dir = storeDir): Promise<string> {
 
 const envelopeOf = (r: Received) => JSON.parse(r.body.toString("utf8")) as { deliveryId: string; redelivery: boolean };
 
+/** How long a delivery may take to be recorded: a slow Windows runner needs more than `waitUntil`'s one second. */
+const SETTLES = { timeout: 10_000 };
+
 describe("observe deliveries through the effect outbox (#1942)", () => {
   it("records the intent before the request and one outcome after, then succeeds", async () => {
     const s = await sink(status(204));
@@ -339,7 +342,7 @@ describe("observe deliveries through the effect outbox (#1942)", () => {
     const s = await sink((res, n) => status(n === 1 ? 503 : 200)(res, n));
     const h = await harness([hook("notify", { event: "run.started", http: { url: s.url } })], { backoffMs: () => 1 });
     await h.dispatcher.accept(started(h.deliveries));
-    await vi.waitUntil(async () => (await journalDeliveries())[0]?.state === "succeeded");
+    await vi.waitUntil(async () => (await journalDeliveries())[0]?.state === "succeeded", SETTLES);
     await h.dispatcher.settled();
     expect(s.received.map((r) => [r.headers["orrery-delivery"], envelopeOf(r).redelivery])).toEqual([
       [s.received[0]!.headers["orrery-delivery"], false],
@@ -363,7 +366,7 @@ describe("observe deliveries through the effect outbox (#1942)", () => {
     };
     const a = await harness([notify], { httpRunner: crashing });
     void a.dispatcher.accept(started(a.deliveries));
-    await vi.waitUntil(() => s.received.length === 1);
+    await vi.waitUntil(() => s.received.length === 1, SETTLES);
     expect(await journalDeliveries()).toMatchObject([{ state: "running", attempts: 1 }]);
     expect(await effects()).toMatchObject([{ state: "pending", intent: { attempt: 1 } }]);
 
@@ -408,7 +411,7 @@ describe("observe deliveries through the effect outbox (#1942)", () => {
     };
     const a = await harness([notify], { journal: dying });
     void a.dispatcher.accept(started(a.deliveries));
-    await vi.waitUntil(async () => (await effects())[0]?.state === "success");
+    await vi.waitUntil(async () => (await effects())[0]?.state === "success", SETTLES);
     expect(await journalDeliveries()).toMatchObject([{ state: "running" }]);
 
     const b = await harness([notify], { bootId: "boot-2", events: a.events });
@@ -638,7 +641,7 @@ describe("trust is bound to the send at the outbound boundary (#1942)", () => {
       httpRunner: changingAfterIntent(() => g.revoke(notify)),
     });
     void a.dispatcher.accept(started(a.deliveries));
-    await vi.waitUntil(async () => (await effects())[0]?.state === "failed");
+    await vi.waitUntil(async () => (await effects())[0]?.state === "failed", SETTLES);
     expect(await journalDeliveries()).toMatchObject([{ state: "running", attempts: 1 }]);
 
     g.grant(notify);

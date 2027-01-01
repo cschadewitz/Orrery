@@ -88,13 +88,30 @@ export function codexMcpStartupProblem(params: Record<string, unknown>): string 
   return undefined;
 }
 
+/**
+ * The server Codex starts for its connectors ("apps") when the `apps` feature is on, which a
+ * ChatGPT sign-in turns on by default (#2328).
+ */
+export const CODEX_APPS_SERVER = "codex_apps";
+
+/**
+ * The session flag that turns Codex's `apps` feature off. Orrery refuses any MCP server it did not
+ * configure, `codex_apps` included, so with the feature on a ChatGPT-signed-in Codex could never
+ * hold an Orrery session; off, the server is never started (#2328). A layer above the session's
+ * flags (a managed config) can still turn it on, and the refusal below then names it.
+ */
+export const CODEX_APPS_OFF_FLAGS: readonly string[] = ["-c", "features.apps=false"];
+
 /** The refusal for an MCP server running in the thread that Orrery did not configure. */
 export function codexForeignMcpServer(agentId: string, names: readonly string[]): OrreryError {
   const shown = names.map((n) => (SERVER_NAME.test(n) ? n : "(a server whose name Orrery does not repeat)"));
   return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agentId}: Codex runs the MCP server${shown.length > 1 ? "s" : ""} ${shown.join(", ")}, which Orrery did not configure. ` +
-      `Orrery refuses the session rather than let calls go to a server outside its view; remove ${shown.length > 1 ? "them" : "it"} from Codex's config or plugins.`,
+      `Orrery refuses the session rather than let calls go to a server outside its view; remove ${shown.length > 1 ? "them" : "it"} from Codex's config or plugins.` +
+      (names.includes(CODEX_APPS_SERVER)
+        ? ` ${CODEX_APPS_SERVER} is Codex's connector server: Orrery starts Codex with the apps feature off, so a managed config turns it on; set apps = false under [features] there.`
+        : ""),
     { agentId, servers: shown, reason: "codex-mcp-unconfigured" },
   );
 }

@@ -5,7 +5,7 @@
  * approves" without any LLM.
  */
 import { ORRERY_PEERS_SERVER } from "@orrery/agents";
-import { SessionConfigOptionSchema } from "@orrery/core";
+import { PeerPresenceSchema, SessionConfigOptionSchema } from "@orrery/core";
 import { z } from "zod";
 
 /**
@@ -39,6 +39,12 @@ export const McpCallSchema = z.object({
    * The last answer is the one logged.
    */
   untilPeer: z.string().optional(),
+  /**
+   * With `untilPeer`: repeat until that peer also has this presence. A message sent before a peer's
+   * turn began goes with its prompt, by design, and its `inbox_wait` then finds nothing: a test whose
+   * peer must take the message through its tools waits for `listening` before it sends.
+   */
+  untilPresence: PeerPresenceSchema.optional(),
 });
 export type McpCall = z.infer<typeof McpCallSchema>;
 /** What a playbook writes for one call (defaults optional). */
@@ -54,6 +60,8 @@ export const PlaybookEntrySchema = z.object({
   body: z.string().optional(),
   /** Full raw content (overrides data/body). */
   content: z.string().optional(),
+  /** Hand in the bytes of this file as they are: a deliverable that is not text (#2535). Overrides `content`. */
+  file: z.string().optional(),
   /** Do not write the file (simulates a missing deliverable). */
   skip: z.boolean().default(false),
   /** Text the agent "says" before writing; the same placeholders as `body`. */

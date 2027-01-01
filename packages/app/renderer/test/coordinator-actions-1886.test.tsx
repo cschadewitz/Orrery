@@ -414,6 +414,23 @@ describe("the coordinator in Attention", () => {
     expect(within(back).getByText(/Not decided: this credential may not cancel runs/)).toBeTruthy();
   });
 
+  it("never says 'not decided' when the answer was lost: the action may have started (#2445)", async () => {
+    mount([ACT_1]);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    fake.script({
+      "coordinator.actions.decide": () => ({
+        ok: false,
+        error: { code: "PROTOCOL_MESSAGE", message: "the answer could not be read" },
+      }),
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve" }));
+    expect((await within(s).findAllByText(/^Not known whether this was decided, or started\. Check it/)).length).toBe(
+      1,
+    );
+    expect(within(s).queryByText(/Not decided/)).toBeNull();
+  });
+
   it("forgets the actions of a grant that moved, before the new grant's read answers", async () => {
     mount([ACT_1]);
     const s = await section();
@@ -657,7 +674,7 @@ describe("mandates on cards and in the thread header (#1894)", () => {
     expect(within(card).getByText("Grant a mandate for a series of actions")).toBeTruthy();
     expect(within(card).getByText(/never answers a permission ask/)).toBeTruthy();
     const left = region.querySelector("[data-mandate-id='mnd_1']")!;
-    expect(left.textContent).toMatch(/^Mandate: 2 of 5 actions left, until /);
-    expect(left.getAttribute("title")).toBe(MANDATE.summary);
+    expect(left.textContent).toContain("2 of 5 actions left, expires ");
+    expect(within(left as HTMLElement).getByText(`The coordinator's words: ${MANDATE.summary}`)).toBeTruthy();
   });
 });

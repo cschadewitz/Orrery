@@ -4,6 +4,7 @@
  * `GitWorktreeProvider`, after a first push and after a later push of another branch. The
  * "server" is a temporary home on this machine where each command runs as its words.
  */
+import { assertRemoteCommand } from "@orrery/protocol/remote-access";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -45,6 +46,8 @@ function server() {
   mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const transport: CourierTransport = {
     exec: (command) => {
+      // As the tunnel does: a word it refuses never reaches a server.
+      assertRemoteCommand(command);
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, env, encoding: "utf8" });
       return Promise.resolve({ code: result.status ?? 255, stdout: result.stdout ?? "" });
     },

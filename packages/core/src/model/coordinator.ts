@@ -20,6 +20,7 @@
  * coordinator service.
  */
 import { z } from "zod";
+import { RUN_ONE_OFF_WORKFLOW_TOOL } from "./one-off.js";
 
 /** `thr_` and a ULID: also the journal's file name, so upper-case Crockford base32 only. */
 export const CoordinatorThreadIdSchema = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/, "not a thread id");
@@ -201,6 +202,11 @@ export const COORDINATOR_MANDATE_RUN_TOOLS = [
   "message_agent",
   "set_session_control",
 ] as const;
+/**
+ * Every tool a mandate can cover. `propose_ui_view` (#1974) is left out on purpose: a view is
+ * designed only when a person asked, and its first proposal is always that person's card (later
+ * revisions of the same view are covered by that card's approval in its thread, never by a mandate).
+ */
 export const COORDINATOR_MANDATE_TOOLS = [
   ...COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   ...COORDINATOR_MANDATE_RUN_TOOLS,
@@ -212,13 +218,15 @@ export const COORDINATOR_REQUEST_MANDATE_TOOL = "request_mandate";
 
 /**
  * The one list of tools a mandate never covers (#1892, #1894): every `ask-always` tool
- * (`COORDINATOR_ASK_ALWAYS_TOOLS`, pinned to the registry) and the mandate request itself. Both
+ * (`COORDINATOR_ASK_ALWAYS_TOOLS`, pinned to the registry), the mandate request itself and the start
+ * of a one-off workflow (#2445), whose graph only its own card shows. Both
  * `coordinatorMandateCovers` and the reducer's refusal of a mandate's approval read this list; the
  * coverable allowlist above never names any of it.
  */
 export const COORDINATOR_MANDATE_NEVER_COVERS: readonly string[] = Object.freeze([
   ...COORDINATOR_ASK_ALWAYS_TOOLS,
   COORDINATOR_REQUEST_MANDATE_TOOL,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
 ]);
 
 /** The most actions one mandate may ever cover, whatever `coordinator.mandates.maxActions` says. */

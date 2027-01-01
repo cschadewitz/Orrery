@@ -31,7 +31,7 @@ import {
 import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
 import { JournalPeerService, LocalWorkspaceProvider, Orchestrator, PeerStepSeam } from "../src/index.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(() => vi.unstubAllEnvs());
 
 const config: PeerCollaborationConfig = { groups: { "build-team": { maxParticipants: 8 } } };
@@ -276,7 +276,7 @@ edges: [{ from: work, to: done }]
   });
 
   it("does nothing with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const t = fixture(true);
     const runId = await t.orchestrator.startRun({ workflowId: "team" });
     t.during.runId = runId;

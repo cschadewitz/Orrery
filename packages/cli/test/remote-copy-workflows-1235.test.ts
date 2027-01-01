@@ -11,7 +11,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RemoteResult } from "@orrery/protocol/remote-access";
+import { assertRemoteCommand, type RemoteResult } from "@orrery/protocol/remote-access";
 import type { CourierTransport } from "@orrery/protocol/server-courier";
 import { copyWorkflowFiles, serverRoot, workflowCatalog, workflowOffers } from "@orrery/protocol/server-workflows";
 import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
@@ -101,6 +101,7 @@ afterAll(async () => {
 /** Every command the change runs on the "server": the CLI in its workspace, anything else in its home. */
 const commands: string[][] = [];
 async function exec(command: readonly string[]): Promise<RemoteResult> {
+  assertRemoteCommand(command);
   commands.push([...command]);
   const cli = command[0] === "orrery";
   const out = spawnSync(

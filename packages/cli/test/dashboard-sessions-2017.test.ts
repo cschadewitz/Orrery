@@ -58,7 +58,7 @@ describe("orrery dashboard sessions", () => {
 
   /** A daemon serving the dashboard on loopback, as `serve --dashboard` leaves the workspace. */
   async function serve(localPreset: "owner" | "viewer") {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const auth = openAuthDirectory(join(dir, "auth"));
     const local = await auth.credentials.issue({ principal: "local", preset: localPreset });
     await writeFile(auth.tokenFile, `${local.token}\n`, { mode: 0o600 });
@@ -144,6 +144,34 @@ describe("orrery dashboard sessions", () => {
     });
     expect(await dashboardCommand(ctx(["status"]))).toBe(0);
     expect(lines).toContain("browser sessions: 1 of 32");
+  });
+
+  it("status says a restart is needed when dashboard.members changed since the daemon started (#2331)", async () => {
+    await serve("owner");
+    expect((await dashboardStatus(ctx([]))).restartNeeded).toBeUndefined();
+    // A member added to the configuration while the daemon runs: it read the list at start.
+    await writeFile(
+      join(dir, "orrery.config.yaml"),
+      [
+        "version: 1",
+        "workflows: []",
+        "templates: []",
+        "remotes:",
+        "  - id: build-box",
+        "    destination: ci@build-box.example",
+        "dashboard:",
+        "  members: [build-box]",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const status = await dashboardStatus(ctx([]));
+    expect(status).toMatchObject({ role: "standalone", members: [] });
+    expect(status.restartNeeded).toEqual({ configured: ["build-box"], running: [] });
+    expect(await dashboardCommand(ctx(["status"]))).toBe(0);
+    expect(lines).toContain(
+      "restart needed: dashboard.members lists build-box, but this daemon reads none; it reads the list when it starts, so restart 'orrery serve --dashboard' to apply it",
+    );
   });
 
   it("a local credential without config.read cannot list, and status falls back to the role", async () => {

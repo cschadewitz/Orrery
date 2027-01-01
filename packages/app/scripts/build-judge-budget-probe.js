@@ -1,4 +1,8 @@
-/** Bundle packages/daemon/native-probe/judge-budget-probe.ts beside a copy of the packaged x64 first-run boundary, as the daemon bundle is laid out. */
+/**
+ * Bundle a native probe under packages/daemon/native-probe/ (by default judge-budget-probe.ts; the second argument
+ * names another, such as lan-key-probe.ts for #2330) beside a copy of the packaged x64 first-run boundary, as the
+ * daemon bundle is laid out.
+ */
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,9 +11,11 @@ import { build } from "esbuild";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = join(here, "../../..");
 const out = process.argv[2];
-if (!out) throw new Error("usage: node build-judge-budget-probe.js <output directory>");
+if (!out) throw new Error("usage: node build-judge-budget-probe.js <output directory> [probe file]");
+const probe = process.argv[3] ?? "judge-budget-probe.ts";
+if (!/^[a-z][a-z-]*-probe\.ts$/.test(probe)) throw new Error(`not a native probe: ${probe}`);
 await build({
-  entryPoints: [join(repo, "packages/daemon/native-probe/judge-budget-probe.ts")],
+  entryPoints: [join(repo, "packages/daemon/native-probe", probe)],
   outfile: join(out, "bin", "probe.mjs"),
   bundle: true,
   platform: "node",

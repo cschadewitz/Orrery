@@ -23,7 +23,8 @@
  * A remote that was never enrolled is refused before any connection. Each session opens its own
  * tunnel, trusting only the enrolled keys, and closes it with the session, so a session's slot
  * (#873) is held exactly while its ssh processes live. What each session asked the remote to run
- * is recorded under the store's `delegations/` (`receipts.ts`).
+ * is recorded under the store's `delegations/` (`receipts.ts`); what a parent run left there when
+ * it ended is settled by the daemon itself (`cleanup.ts`).
  */
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -70,6 +71,13 @@ export {
 } from "./daemon-session.js";
 export { RemoteDaemonClient, RemoteFault, RemoteUnreachable } from "./remote-client.js";
 export { RemoteCapacity } from "./capacity.js";
+export {
+  DelegationActivity,
+  startDelegationCleanup,
+  type DelegationCleanup,
+  type DelegationCleanupOptions,
+} from "./cleanup.js";
+import type { DelegationActivity } from "./cleanup.js";
 import type { RemoteCapacity } from "./capacity.js";
 export {
   delegationKey,
@@ -78,6 +86,7 @@ export {
   ReceiptConflict,
   type DelegationBinding,
   type DelegationReceipt,
+  type ParentActive,
 } from "./receipts.js";
 export {
   credentialIdOf,
@@ -342,10 +351,12 @@ export interface DelegationOptions {
    */
   onRemoteChanged?: ((change: RemoteChange) => void) | undefined;
   /**
-   * This daemon's peer service (#376; incubating `peer-collaboration`), read at each open: a
+   * This daemon's peer service (#376; experimental `peer-collaboration`), read at each open: a
    * delegated step in a collaboration group bridges its remote run's participants into it.
    */
   peers?: (() => PeerService | undefined) | undefined;
+  /** Told of each session opened (#2606): the clean-up leaves its parent run's work alone until it ends. */
+  activity?: DelegationActivity | undefined;
 }
 
 /**
@@ -441,6 +452,67 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
   };
 }
 
+/**
+ * Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned
+ * keys. Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a
+ * tunnel that is still being opened.
+ */
+export async function connectEnrolled(
+  remote: RemoteDaemonSpec,
+  profile: ConnectionProfile,
+  files: RemoteFiles,
+  dial: DelegationOptions["tunnel"],
+  stop?: AbortSignal,
+): Promise<{ enrollment: Enrollment; token: string; transport: DelegationTransport }> {
+  const id = remote.id;
+  // The record first: it names the credential generation (an issued one's own file), so a
+  // re-enrollment that has not committed yet never changes what this session sends.
+  const enrollment = enrolled(remote, files);
+  const token = readRemoteCredential(remote, enrolledCredentialFile(files, enrollment));
+  // The bearer goes only where enrollment proved it belongs: this route, these keys, this
+  // credential. Each is checked before ssh starts.
+  if (!sameRoute(routeOf(profile), enrollment.route))
+    throw delegationRefusal(
+      id,
+      "not-enrolled",
+      `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orrery remote enroll ${id}\` to enroll the new route.`,
+    );
+  if (credentialIdOf(token) !== enrollment.credentialId)
+    throw delegationRefusal(
+      id,
+      "not-enrolled",
+      `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
+    );
+  const tunnel =
+    dial?.(profile, files, enrollment) ??
+    new SshTunnel({
+      profile,
+      knownHostsFile: files.knownHostsFile,
+      pinnedOnly: true,
+      expectKeys: enrollment.keys,
+      ...tailnetDial(profile),
+    });
+  const giveUp = () => void tunnel.close().catch(() => undefined);
+  stop?.addEventListener("abort", giveUp, { once: true });
+  try {
+    await tunnel.open();
+  } catch (error) {
+    await tunnel.close().catch(() => undefined);
+    const code = error instanceof TunnelRefusal ? error.code : "ssh-failed";
+    if (PERMANENT_TUNNEL.has(code))
+      throw delegationRefusal(id, "tunnel", `SSH to remote ${id} was refused: ${(error as Error).message}`, {
+        tunnel: code,
+      });
+    throw new OrreryError("AGENT_TRANSPORT", `SSH to remote ${id} failed: ${(error as Error).message}`, {
+      profile: id,
+      tunnel: code,
+    });
+  } finally {
+    stop?.removeEventListener("abort", giveUp);
+  }
+  return { enrollment, token, transport: tunnelTransport(tunnel) };
+}
+
 /** Open one delegated session: the remote's profile, enrollment, credential, tunnel and session. */
 function openRemote(receipts: DelegationReceipts, options: DelegationOptions): SessionFactoryLike {
   return async (open) => {
@@ -476,51 +548,11 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
         );
       await new Promise((r) => setTimeout(r, 250));
     }
-    // The record first: it names the credential generation (an issued one's own file), so a
-    // re-enrollment that has not committed yet never changes what this session sends.
-    const enrollment = enrolled(remote, files);
-    const token = readRemoteCredential(remote, enrolledCredentialFile(files, enrollment));
-    // The bearer goes only where enrollment proved it belongs: this route, these keys, this
-    // credential. Each is checked before ssh starts.
-    if (!sameRoute(routeOf(profile), enrollment.route))
-      throw delegationRefusal(
-        id,
-        "not-enrolled",
-        `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orrery remote enroll ${id}\` to enroll the new route.`,
-      );
-    if (credentialIdOf(token) !== enrollment.credentialId)
-      throw delegationRefusal(
-        id,
-        "not-enrolled",
-        `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
-      );
-    const tunnel =
-      options.tunnel?.(profile, files, enrollment) ??
-      new SshTunnel({
-        profile,
-        knownHostsFile: files.knownHostsFile,
-        pinnedOnly: true,
-        expectKeys: enrollment.keys,
-        ...tailnetDial(profile),
-      });
-    try {
-      await tunnel.open();
-    } catch (error) {
-      await tunnel.close().catch(() => undefined);
-      const code = error instanceof TunnelRefusal ? error.code : "ssh-failed";
-      if (PERMANENT_TUNNEL.has(code))
-        throw delegationRefusal(id, "tunnel", `SSH to remote ${id} was refused: ${(error as Error).message}`, {
-          tunnel: code,
-        });
-      throw new OrreryError("AGENT_TRANSPORT", `SSH to remote ${id} failed: ${(error as Error).message}`, {
-        profile: id,
-        tunnel: code,
-      });
-    }
+    const { enrollment, token, transport } = await connectEnrolled(remote, profile, files, options.tunnel);
     // A workspace id that cannot be read leaves the origin out; the run is still delegated.
     const originWorkspaceId = await options.workspaceId?.().catch(() => undefined);
     const binding = delegationBinding(enrollment, profile, open.agent, open.origin?.generationId ?? "unversioned");
-    return openDaemonSession({
+    const session = await openDaemonSession({
       agent: open.agent,
       host: open.host,
       cwd: open.cwd,
@@ -528,7 +560,7 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
       remoteName: profile.name,
       ...(open.origin?.pool !== undefined ? { requireWorkflow: true } : {}),
       ...(open.origin?.pool !== undefined && open.origin.checkPick ? { beforeAdmit: open.origin.checkPick } : {}),
-      transport: tunnelTransport(tunnel),
+      transport,
       token,
       binding,
       receipts,
@@ -556,5 +588,7 @@ function openRemote(receipts: DelegationReceipts, options: DelegationOptions): S
         return peers ? { peers } : {};
       })(),
     });
+    options.activity?.opened(id, open.origin?.runId, session.terminated ?? session.closed);
+    return session;
   };
 }

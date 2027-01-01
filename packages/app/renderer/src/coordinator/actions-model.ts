@@ -20,11 +20,17 @@ import {
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   CoordinatorMandateRequestSchema,
   COORDINATOR_REVIEWED_KEY,
+  COORDINATOR_PROPOSED_VIEW_KEY,
+  CoordinatorProposedViewSchema,
   CoordinatorReviewedPublishSchema,
+  RUN_ONE_OFF_WORKFLOW_TOOL,
+  readOneOffCard,
+  type CoordinatorProposedView,
   type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
   type CoordinatorThreadView,
+  type OneOffCardReading,
 } from "@orrery/protocol";
 import type { AlertItem, CoordinatorActionsBinding } from "../../../src/bridge.js";
 
@@ -87,6 +93,10 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   // #1894: a bounded standing approval, never itself covered by one.
   request_mandate: "Grant a mandate for a series of actions",
   publish_workflow_draft: "Publish a workflow",
+  // #1974: the first proposal of a view in a thread. A draft the person keeps or not, on Views.
+  propose_ui_view: "Let the coordinator propose a view",
+  // #2445: a graph for one task, approved and started once.
+  [RUN_ONE_OFF_WORKFLOW_TOOL]: "Run a one-off workflow",
 };
 
 /** The tool whose card draws the reviewed diff it would publish (#1892). */
@@ -111,9 +121,18 @@ export function isFirstUseAction(action: Pick<CoordinatorActionView, "daemon"> &
   );
 }
 
+/** Whether a first use asks again because the daemon is not as the thread last approved it (#2255). */
+function asksAgain(args: unknown): boolean {
+  const first = (args as Record<string, unknown>)[FIRST_USE_KEY];
+  return first !== null && typeof first === "object" && Object.hasOwn(first, "replaces");
+}
+
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool" | "daemon"> & { args?: unknown }): string {
-  if (isFirstUseAction(action)) return "Let the coordinator use a linked daemon in this thread";
+  if (isFirstUseAction(action))
+    return asksAgain(action.args)
+      ? "Let the coordinator use a linked daemon again: it restarted or changed"
+      : "Let the coordinator use a linked daemon in this thread";
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
 }
 
@@ -224,11 +243,14 @@ export function reviewedPublish(
 
 /**
  * The rows a card draws beside a publish's diffs: every argument but the texts the diffs show (the
- * workflow's, each new template's, and the layout sidecar's before and after). Any other action's
- * rows are all of its arguments.
+ * workflow's, each new template's, and the layout sidecar's before and after). A proposed view's
+ * rows are every argument but its spec and the daemon's reading of it, which the card draws as
+ * facts (#1974). Any other action's rows are all of its arguments.
  */
 export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
   const rows = action.args ? argRows(action.args) : [];
+  // #1974: a proposal's spec is never rows; the card draws the daemon's reading of it instead.
+  if (action.tool === PROPOSE_VIEW_TOOL) return rows.filter((row) => !isProposalBody(row.path));
   const reviewed = reviewedPublish(action);
   if (reviewed === undefined || reviewed === "invalid") return rows;
   const key = COORDINATOR_REVIEWED_KEY;
@@ -255,6 +277,63 @@ export function publishUnshown(action: Pick<CoordinatorActionDetailView, "tool" 
     return "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.";
   return undefined;
 }
+
+/** The tool whose card draws the daemon's reading of a proposed view (#1974). */
+const PROPOSE_VIEW_TOOL = "propose_ui_view";
+
+/**
+ * What a `propose_ui_view` action proposes (#1974, protocol 2.164): the daemon's reading of the
+ * spec, stored beside the agent's arguments under `COORDINATOR_PROPOSED_VIEW_KEY`, from which the
+ * card draws the title, the sources and the counts. Never the spec itself. `undefined` for any
+ * other action; `invalid` when the reading is missing, does not parse, or names another view or
+ * revision than the agent's own arguments do: such a card is not offered for approval.
+ */
+export function proposedView(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args">,
+): CoordinatorProposedView | "invalid" | undefined {
+  if (action.tool !== PROPOSE_VIEW_TOOL) return undefined;
+  if (action.args === undefined) return "invalid";
+  const parsed = CoordinatorProposedViewSchema.safeParse(action.args[COORDINATOR_PROPOSED_VIEW_KEY]);
+  if (!parsed.success) return "invalid";
+  const proposed = parsed.data;
+  // The reading and the call must name the same view at the same revision, or neither.
+  const viewId = action.args["viewId"];
+  const expected = action.args["expectedRevision"];
+  if ((viewId ?? undefined) !== proposed.viewId || (expected ?? undefined) !== proposed.expectedRevision)
+    return "invalid";
+  return proposed;
+}
+
+/**
+ * Why a proposal's card cannot be approved (#1974): it has no reading of the spec this app can
+ * draw. Undefined for any other action, and for a proposal it can draw.
+ */
+export function proposalUnshown(action: Pick<CoordinatorActionDetailView, "tool" | "args">): string | undefined {
+  return proposedView(action) === "invalid"
+    ? "This proposal carries no reading of the view this app can show. Deny it, or let it expire."
+    : undefined;
+}
+
+/**
+ * What a `run_one_off_workflow` action would run (#2445): its whole graph with the daemon's reading
+ * of it, or why the card cannot show it and so does not offer approval. `undefined` for any other
+ * action. One that names a linked daemon is never offered: a one-off runs on this daemon only.
+ */
+export function oneOffReading(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args" | "daemon">,
+): OneOffCardReading | undefined {
+  if (action.tool !== RUN_ONE_OFF_WORKFLOW_TOOL) return undefined;
+  if (action.daemon !== undefined) return { ok: false, reason: "a one-off workflow cannot run on a linked daemon" };
+  return readOneOffCard(action.args);
+}
+
+/** The argument paths a proposal's card never draws as rows: the spec, and the reading drawn above. */
+const isProposalBody = (path: string): boolean =>
+  ["spec", COORDINATOR_PROPOSED_VIEW_KEY].some(
+    (key) => path === key || path.startsWith(`${key}.`) || path.startsWith(`${key}[`),
+  );
+
+export { bytesInWords } from "../ui/count.js";
 
 /** One argument as a card shows it. */
 export interface ArgRow {

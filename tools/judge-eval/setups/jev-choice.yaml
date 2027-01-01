@@ -1,0 +1,6 @@
+# One question per rule: covered, not covered or unsure. The report shows this run at other thresholds too.
+id: jev-choice
+provider: typesafe
+model: jev-1.13.0
+question: choice
+coverAt: 0.9

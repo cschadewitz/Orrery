@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ArtifactSchema } from "./artifact.js";
 import { CoordinatorThreadIdSchema } from "./coordinator.js";
 import { ActorViaSchema } from "./actor-via.js";
+import { RunOneOffSchema, RunTurnLimitSchema } from "./one-off.js";
 import { PeerGroupNameSchema } from "../peers/ids.js";
 
 export const RunStatusSchema = z.enum(["created", "running", "waiting", "paused", "completed", "failed", "cancelled"]);
@@ -238,7 +239,7 @@ export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
 export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
 /**
- * The parent's collaboration group a delegated run joins (#376, protocol 2.102; incubating flag
+ * The parent's collaboration group a delegated run joins (#376, protocol 2.102; experimental flag
  * `peer-collaboration`): `runs.admit`'s `collaboration` field, recorded on the delegated run's
  * `run.created` by a daemon whose `hello.admitFields` lists it. The parent daemon's group for the
  * delegated step, its workspace (the origin every mirror it registers on this daemon must carry)
@@ -289,7 +290,11 @@ export const DRY_RUN_MAX_VISITS = 64;
 
 export const DryRunAgentFixtureSchema = z
   .object({
-    /** Deliverable content by the produces entry's `name`, else its `kind`. */
+    /**
+     * What the step delivers, by artifact name: a produces entry's `name`, else its `kind`; or for
+     * its `output`, `review` or `command`, that one's `name`, else the node id (#1809). A typed
+     * result is JSON of `output.schema`; a command's is JSON `{ exitCode?, stdout?, stderr? }`.
+     */
     artifacts: z.record(z.string().max(128), z.string().max(DRY_RUN_MAX_FIXTURE_TEXT)).optional(),
     /** Fail this visit instead, as an agent that did not deliver would. */
     fail: z.string().min(1).max(2_000).optional(),
@@ -519,6 +524,23 @@ export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
 export const RunActorSchema = z.object({ principalId: z.string(), via: ActorViaSchema.optional() });
 export type RunActor = z.infer<typeof RunActorSchema>;
 
+const EvalIdText = z.string().min(1).max(256);
+/**
+ * Which eval experiment a run is one trial of (#2465, incubating flag `evals`): the case it runs,
+ * the variant it runs it with, and which repeat it is, from 1. Set only by the daemon's own
+ * experiment runner, on the trial's root run; every run below it carries the same. A trial is a
+ * real run, left out of run lists unless asked for. `trialId` is not unique among runs: a trial
+ * that never ran properly may be tried again.
+ */
+export const EvalTrialSchema = z.object({
+  experimentId: EvalIdText,
+  trialId: EvalIdText,
+  caseId: EvalIdText,
+  variantId: EvalIdText,
+  repeat: z.number().int().positive(),
+});
+export type EvalTrial = z.infer<typeof EvalTrialSchema>;
+
 export const RunSchema = z.object({
   id: z.string(),
   workflowId: z.string(),
@@ -544,6 +566,12 @@ export const RunSchema = z.object({
   collaboration: RunCollaborationSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
+  /** The eval trial this run is, or runs under (#2465). */
+  evalTrial: EvalTrialSchema.optional(),
+  /** A one-off workflow's root run (#2444): its graph is no saved workflow. */
+  oneOff: RunOneOffSchema.optional(),
+  /** The most agent turns this run and the runs below it may take (#2443). Root runs only. */
+  turnLimit: RunTurnLimitSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
   startedBy: RunActorSchema.optional(),
   /** The verified principal that cancelled the run, from `run.cancelled.actor` (#365). */
@@ -576,6 +604,9 @@ export const RunSummarySchema = RunSchema.pick({
   coordinator: true,
   collaboration: true,
   dryRun: true,
+  evalTrial: true,
+  oneOff: true,
+  turnLimit: true,
   startedBy: true,
   cancelledBy: true,
   createdAt: true,

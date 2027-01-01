@@ -124,11 +124,12 @@ describe("reconcileRepository", () => {
     // Records carry no prose.
     expect(JSON.stringify(events)).not.toContain("please fix");
 
+    // Nothing moved since: complete, on the checkpoint it already has.
     const again = await scan();
     expect(again).toMatchObject({
       status: "complete",
       counts: { observed: 0, unchanged: 2 },
-      checkpoint: { generation: 2 },
+      checkpoint: { generation: 1 },
     });
   });
 

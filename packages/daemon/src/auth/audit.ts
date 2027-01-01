@@ -98,6 +98,8 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "enrollmentId",
+  "pairingId",
   "bindingId",
   // Coordinator thread, turn, tool-call and action ids: opaque ids, never text (#1880, #1885).
   "threadId",
@@ -111,6 +113,11 @@ const TARGET_KEYS = [
   // Hooks (#1944): which hook, which delivery. Ids only.
   "hookRef",
   "deliveryId",
+  // Evals (#2474): which experiment, of which suite.
+  "experimentId",
+  "suiteId",
+  // The suite file a save writes (#2476): a name in `evals/`, never a path.
+  "file",
 ] as const;
 
 export function targetOf(
@@ -119,10 +126,13 @@ export function targetOf(
 ): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   if (params && typeof params === "object") {
-    for (const key of TARGET_KEYS) {
-      const value = (params as Record<string, unknown>)[key];
-      if (typeof value === "string" || typeof value === "number") out[key] = String(value).slice(0, 200);
-    }
+    // A file (#2534) is named by a ref, so the same ids in it count too.
+    const { ref } = params as { ref?: unknown };
+    for (const named of [params, ref && typeof ref === "object" ? ref : {}])
+      for (const key of TARGET_KEYS) {
+        const value = (named as Record<string, unknown>)[key];
+        if (typeof value === "string" || typeof value === "number") out[key] = String(value).slice(0, 200);
+      }
     // A standing-permission answer is recorded as such: which decision, never the answer text.
     const always = (params as { always?: { decision?: unknown } }).always;
     if (always && typeof always.decision === "string") out.always = always.decision;

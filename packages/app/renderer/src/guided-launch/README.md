@@ -39,8 +39,16 @@ rechecked in main before admission. They are not an
 immutable filesystem snapshot; untracked file contents are not inspected. It creates no
 checkout, branch, worktree or directory and performs no per-launch configuration change.
 Remote/read-only/other workspace profiles remain unavailable for new launch until their
-verified adapter exists. Configuration/catalog read failures do not disable independent
+verified adapter exists. On a connection to any daemon but this app's own one the page says so
+first, names where the connection goes, and opens the palette on its own start command, which
+works there (#2425). An empty workflow list says why it is empty, and the reason Preview or
+Launch is off is text above the buttons as well as each button's title. Configuration/catalog read failures do not disable independent
 protected-intent restoration/recovery under current authenticated scope and recovery grants.
+
+A launch main refused before sending it (`LAUNCH_NOT_SENT`, #2595) shows main's reason and leaves
+the draft editable: there is nothing to recover. When an earlier start of the workflow is what
+holds it back, the review stays ready and **Abandon earlier start** (or launch) asks main to
+abandon that one, with main's own confirmation.
 
 After acknowledgement loss, `resolveIntent` matches the **complete frozen review** inside
 main's journal. It never infers a command from workflow/target-only metadata and never mints

@@ -258,24 +258,9 @@ def typed_operation(action):
     return decorate
 
 
-def environment_value(name, env=None):
-    """`name` from the environment, or the same variable under the other prefix of the rename:
-    what core's adoptLegacyEnv does for the CLI and the app, so a server whose operator set the
-    variable before the rename keeps working through 0.9. The name as written wins."""
-    env = os.environ if env is None else env
-    if name in env:
-        return env[name]
-    for prefix in ENV_PREFIXES:
-        if name.startswith(prefix):
-            for other in ENV_PREFIXES:
-                if other + name[len(prefix):] in env:
-                    return env[other + name[len(prefix):]]
-    return None
-
-
 def rpc(url, method, params, token_file=None, use_environment=True):
-    explicit = environment_value("ORRERY_DAEMON_TOKEN") if use_environment else None
-    token_file = (environment_value("ORRERY_DAEMON_TOKEN_FILE") if use_environment else None) or token_file
+    explicit = os.environ.get("ORRERY_DAEMON_TOKEN") if use_environment else None
+    token_file = (os.environ.get("ORRERY_DAEMON_TOKEN_FILE") if use_environment else None) or token_file
     opener = urllib.request.build_opener(NoRedirect())
     for attempt in range(2):
         token = explicit
@@ -434,8 +419,9 @@ def admission_keys(record):
     """Which admission variables fence the daemon a release RECORD (metadata()) runs, and how.
 
     - An `orca-daemon.mjs` bundle reads only ORCA_ADMISSION_FILE: ("any", (ORCA,)).
-    - An `orrery-daemon.mjs` bundle reads ORRERY_ADMISSION_FILE, adopting ORCA_ADMISSION_FILE
-      only when the new name is unset (core's adoptLegacyEnv): ("first", (ORRERY, ORCA)).
+    - An `orrery-daemon.mjs` bundle reads ORRERY_ADMISSION_FILE: ("any", (ORRERY,)). 0.9 also
+      took ORCA_ADMISSION_FILE when that was unset, 0.10 does not, and every launcher of either
+      sets both, so the old name alone is no proof.
     - A source stage runs packages/cli/dist/main.js on both sides of the rename, so its entry
       proves nothing. One whose recorded version is below 0.9.0 is positively the old
       generation and reads only ORCA_ADMISSION_FILE. Any other (0.9.0 on, or no readable
@@ -443,7 +429,7 @@ def admission_keys(record):
     Launchers write the same value under both names, so a correct launch passes every case."""
     if record.get("source") == "bundle":
         if Path(record["entry"]).name == "orrery-daemon.mjs":
-            return "first", ("ORRERY_ADMISSION_FILE", "ORCA_ADMISSION_FILE")
+            return "any", ("ORRERY_ADMISSION_FILE",)
         return "any", ("ORCA_ADMISSION_FILE",)
     match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?", str(record.get("version") or ""))
     if match and (int(match[1]), int(match[2])) < (0, 9):
@@ -730,7 +716,7 @@ class BundleSource:
         path = tools / f"cosign-{COSIGN_VERSION}-{machine}"
         if not path.exists():
             partial = Path(self.typed_dispatch(tempfile.mkdtemp, prefix="cosign-", dir=tools)) / name
-            pushed_dir = getattr(self, "pushed", None)
+            pushed_dir = self.pushed
             pushed = pushed_dir / name if pushed_dir is not None else None
             try:
                 if pushed is not None:
@@ -808,7 +794,7 @@ class BundleSource:
         tuf = self.root / "tools" / "sigstore"
         tuf.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Only an offline stage carries a root, and it was checked against the pin when copied.
-        trust = pushed_trusted_root(directory) if getattr(self, "pushed", None) is not None else None
+        trust = pushed_trusted_root(directory) if self.pushed is not None else None
         # Each accepted repository is tried with its own exact identity; none is a pattern.
         for repository in BUNDLE_REPOSITORIES:
             result = self.typed_process(subprocess.run, [
@@ -854,7 +840,7 @@ class Deployment(BundleSource):
         self._typed_lifetimes = []
         self.manifest = Path(manifest).resolve()
         self.config = json.loads(Path(manifest).read_text())
-        self.root = Path(self.config["root"]).resolve()
+        super().__init__(self.config["root"])
         self.pending = self.root / "activation.json"
         if self.config.get("launchAudit") != "all-cli-acp-and-daemon-launches-migrated":
             raise RuntimeError("Launch inventory is unverified. Inspect wrappers, globs and service manager before bootstrap.")
@@ -1267,6 +1253,13 @@ class Deployment(BundleSource):
         # Otherwise every candidate/previous service started closed under this journal.
         self.systemctl("stop", self.config["service"])
         self.typed_dispatch(select, self.root, previous)
+        # A candidate that kept crashing has used up the unit's start limit, and systemd would
+        # refuse the previous release's start too ("Start request repeated too quickly", #2377).
+        # Best effort: systemd refuses it for a unit it has unloaded, which has no limit to clear.
+        try:
+            self.systemctl("reset-failed", self.config["service"])
+        except subprocess.CalledProcessError:
+            pass
         self.systemctl("start", self.config["service"])
         self.health(previous)
         record["opened"] = True
@@ -1324,6 +1317,11 @@ class Deployment(BundleSource):
         if assertion() is not None:
             raise RuntimeError("Typed workspace inspection ownership unavailable")
         lifetime()
+        if kind == "daemon" and env.get("ORRERY_DAEMON_IMPL") == "rust":
+            # The Rust daemon (incubating flag `rust-daemon`) takes the place of the Node process started
+            # here, and Node passes on no descriptor but the standard streams. The daemon reads nothing
+            # from its standard input, so the lifetime lock goes there.
+            os.dup2(lifetime.descriptor, 0)
         os.execve(meta["node"], command, env)
 
     def offered_release(self, auto, token, channel):
@@ -1512,9 +1510,26 @@ def fetch_only(argv):
     print(json.dumps(source.verify_bundle(options.out, options.version, target=target), sort_keys=True))
 
 
+def adopt_runtime_dir(base="/run/user"):
+    """Point `systemctl --user` at this account's user manager where the login did not. Tailscale
+    SSH opens the logind session itself and then runs `su -l`, so pam_systemd sees a session that
+    is already there and leaves XDG_RUNTIME_DIR unset. Only logind's own directory for this
+    account is taken; anything else is left for the caller's checks to refuse."""
+    if os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    path = os.path.join(base, str(os.getuid()))
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return
+    if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and not found.st_mode & 0o077:
+        os.environ["XDG_RUNTIME_DIR"] = path
+
+
 def main():
     if sys.argv[1:2] == ["fetch-bundle"]:
-        return fetch_only(sys.argv[2:])
+        fetch_only(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment", required=True)
     parser.add_argument("action", choices=["stage", "update", "recover", "cli", "acp", "daemon",
@@ -1524,6 +1539,7 @@ def main():
     deploy = Deployment(options.deployment)
     if options.action in ("cli", "acp", "daemon"):
         return deploy.launch(options.action, options.args)
+    adopt_runtime_dir()
     if options.action in ("auto-update", "install-timer") and options.args:
         raise RuntimeError(f"{options.action} takes no arguments; it reads autoUpdate in deployment.json")
     if options.action == "install-timer":

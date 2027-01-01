@@ -67,6 +67,7 @@ export type { PermissionPolicyFile, RecordedPermissionRule } from "@orrery/core/
  * saving. Re-exported so a renderer reads the same list the daemon enforces.
  */
 export { experimentalWarningsTurnedOn, featureWarning } from "@orrery/core/schemas";
+export { isWildcardPermissionRule } from "@orrery/core/schemas";
 export type { FeatureFlag } from "@orrery/core/schemas";
 
 /**
@@ -497,6 +498,9 @@ export const ConfigSetParamsSchema = z
     "structured operations apply only to the config document",
   );
 export type ConfigSetParams = z.infer<typeof ConfigSetParamsSchema>;
+
+/** The start of a message that says a daemon could not start with the candidate (#2603); safe to show whole. */
+export { START_PROBLEM } from "@orrery/core/schemas";
 
 /** A schema failure, keyed by the dotted path a form places it at (`hosts[1].transport`). */
 export const ConfigValidationErrorSchema = z.object({

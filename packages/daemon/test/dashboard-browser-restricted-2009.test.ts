@@ -239,7 +239,7 @@ const gates = {} as Record<"alice" | "bob" | "narrow" | "secret" | "legacy", str
 const append = async (input: OrreryEventInput) => (await stores.events.append(input)).seq;
 
 beforeAll(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
   dir = await mkdtemp(join(tmpdir(), "orrery-dash-2009-"));
   registry = new AgentRegistry(clock)
     .addHost(new LocalHost({ id: CANARY.hostId, type: "local" }))

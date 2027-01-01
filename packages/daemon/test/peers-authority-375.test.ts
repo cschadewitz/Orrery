@@ -21,7 +21,7 @@ import {
   type ResourceResolver,
 } from "../src/auth/index.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(() => vi.unstubAllEnvs());
 
 const check = (overrides: object = {}) => ({

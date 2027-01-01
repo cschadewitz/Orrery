@@ -270,4 +270,15 @@ export interface PeerService {
 
   /** Changes to any scope, after they are durable. Returns the unsubscribe. */
   onChange(listener: (change: PeerChange) => void): () => void;
+
+  /**
+   * Presence-only changes (#2254): an open participant's presence may have changed (a turn began or
+   * ended, a blocking `inbox_wait` began or ended, its step took or let go of its session) with
+   * nothing written to the journal. Coalesced per scope, so a busy agent does not flood: at most one
+   * per scope per interval, and always one after the last change of a burst. `seq` is the scope's
+   * last journal sequence as the service knows it, so it can repeat an `onChange`'s. Never told to
+   * `onChange` listeners, whose callers act on journal writes. Optional: a service with no live
+   * presence has none to tell. Returns the unsubscribe.
+   */
+  onPresenceChange?(listener: (change: PeerChange) => void): () => void;
 }

@@ -78,8 +78,8 @@ The [notification contract](../packages/protocol/src/subscriptions.ts) has twent
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
 | Run, scoped invalidation | `peers.changed` (only with peer collaboration on) | `runId` and `mailboxSeq`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner), `triggers.changed` (only with feedback triggers on), `hooks.changed` (only with hooks on), `ui.changed` (only with agent-designed UI on) | No `runId` |
-| Dashboard (only with `daemon-dashboard` on) | `dashboard.signin.changed` (store-wide, to `config.read`), `dashboard.invalidated` (sent only by `dashboard.watch`, never by `subscribe`) | See [the dashboard](#the-dashboard-incubating) |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner), `triggers.changed` (only with feedback triggers on), `hooks.changed` (only with hooks on), `evals.changed` (only with evals on, to a subscriber who may see the experiment), `ui.changed` (only with agent-designed UI on) | No `runId` |
+| Dashboard (only with `daemon-dashboard` on) | `dashboard.signin.changed` (store-wide, to `config.read`), `dashboard.invalidated` (sent only by `dashboard.watch`, never by `subscribe`) | See [the dashboard](#the-dashboard-experimental) |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
 run just recorded. `plan.changed` says only which kinds of thing moved.
@@ -107,9 +107,9 @@ same text `orrery plan explain` prints. A plan write takes no lease and journals
 `PlanService`'s per-plan lock with `PlanOrigin { kind: "human", actor }`. Plan documents and
 their journal are not one atomic transaction.
 
-### The dashboard (incubating)
+### The dashboard (experimental)
 
-Behind the incubating `daemon-dashboard` flag, a daemon can serve a read-only web page under
+Behind the experimental `daemon-dashboard` flag, a daemon can serve a read-only web page under
 `/dashboard/` ([ADR 0015](adr/0015-daemon-dashboard.md), [guide](daemon-dashboard.md)). It is a
 second route table in the same HTTP server, not a second process:
 
@@ -348,7 +348,7 @@ An agent's `driver` picks how Orrery talks to it. ACP is the default. Two driver
 agent's own interface instead, each behind an experimental flag that is off by default:
 
 - `driver: claude-agent-sdk` runs Claude Code through the Claude Agent SDK
-  (`packages/agents/src/claude-sdk/`), on a local or SSH host, Linux and macOS only. Turning the
+  (`packages/agents/src/claude-sdk/`), on a local or SSH host (local only on Windows). Turning the
   flag on shows a warning that Anthropic has not officially approved the integration.
   [Claude Agent SDK](agents/claude-agent-sdk.md).
 - `driver: codex-app-server` runs Codex through its app-server
@@ -367,6 +367,8 @@ Both add what ACP does not carry, such as live session controls (`runs.liveSessi
   loopback port, with enrolled host keys and credential). The parent forwards gates and cancels,
   reattaches from a durable receipt after a dropped connection, and copies artifacts back after
   checking them.
+- `startDelegationCleanup` (`cleanup.ts`, #2606) runs beside the steps in `orrery serve`. It cancels
+  or fences what an ended parent run left open in a receipt, over the current enrollment.
 - `SessionSlots` limits delegated sessions to each remote's `limits.maxAgentSessions`.
 - With the experimental `tailnet-hosts` flag, an agent can target a `pool:` of remotes instead of
   one profile. Each step goes to the least-used member with a free slot, a retry returns to the
@@ -411,7 +413,7 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (experimental, `project-memory`) |
-| 0013 | Peer mailboxes: participants, a per-scope journal and one service (incubating, `peer-collaboration`) |
+| 0013 | Peer mailboxes: participants, a per-scope journal and one service (experimental, `peer-collaboration`) |
 | 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (experimental, `coordinator`; remote use incubating, `coordinator-remote`) |
-| 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |
+| 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; experimental, `daemon-dashboard`) |
 | 0016 | Agent-designed UI: a view is a declarative spec over two closed catalogs, filled in by the daemon as the viewer (experimental, `agent-ui`) |

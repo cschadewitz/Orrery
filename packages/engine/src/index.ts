@@ -7,6 +7,7 @@ export * from "./peers/service.js";
 export * from "./peers/lifecycle.js";
 export * from "./peers/sweeper.js";
 export * from "./peers/runtime.js";
+export * from "./peers/presence.js";
 export { directRunPeerRefusal, peerSelectionKey, peerSessionRefusal, type PeerSelection } from "./peers/refusals.js";
 export {
   peerDeliveryMode,
@@ -25,7 +26,9 @@ export {
 } from "./peers/live-delivery.js";
 export * from "./peers/write-fence.js";
 export * from "./run-context.js";
+export * from "./binary-artifact.js";
 export * from "./human-input.js";
+export { TURN_LIMIT_CONTINUE, TURN_LIMIT_STOP, type TurnLimitState } from "./turn-limit.js";
 export * from "./plugin.js";
 export * from "./executors/index.js";
 export * from "./workspace/provider.js";
@@ -48,6 +51,7 @@ export * from "./triggers/recovery.js";
 export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
+export * from "./configuration-start.js";
 export * from "./configuration-provenance.js";
 
 export {
@@ -106,6 +110,18 @@ export * from "./hooks/tools.js";
 export * from "./hooks/dispatcher.js";
 export * from "./hooks/ran.js";
 export * from "./hooks/tool-gate.js";
+export * from "./hooks/direct-run.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";
+export {
+  cancelEvalExperiment,
+  createExperiment,
+  prepareExperiment,
+  regradeEvalTrial,
+  runEvalExperiment,
+  type EvalEngine,
+  type PreparedExperiment,
+  type PreparedJudge,
+  type RunEvalOptions,
+} from "./evals/experiment.js";

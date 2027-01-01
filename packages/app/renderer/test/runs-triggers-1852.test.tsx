@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`): absent unless the
+ * The Runs surface's Triggers view (#1852, experimental flag `feedback-triggers`): absent unless the
  * daemon lists the reads, every enrolled repository with its source, intake and lanes, a binding's
  * lanes, batches and effects on demand, a batch's run opened in the tree, pause and resume with
  * the daemon's answer said beside the control, and a re-read when the daemon says a trigger moved.
@@ -93,7 +93,7 @@ describe("the Triggers view", () => {
     mount();
     await openTriggers();
     const widgets = await card("acme/widgets");
-    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show details" }));
     const lanes = await within(widgets).findByRole("region", { name: "Pull requests" });
     expect(fake.calls.filter((c) => c.method === "triggers.get").map((c) => c.params)).toEqual([
       { bindingId: "fbd_widgets" },
@@ -116,7 +116,7 @@ describe("the Triggers view", () => {
     fake.script({ "triggers.get": () => Promise.reject(new Error("socket closed")) });
     await openTriggers();
     const widgets = await card("acme/widgets");
-    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show details" }));
     expect(
       await within(widgets).findByText(
         "Could not read this trigger: The app got no answer from the daemon: socket closed",

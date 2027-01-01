@@ -1,8 +1,9 @@
 /**
- * Peer collaboration's runtime for one daemon (#373, #375; incubating flag `peer-collaboration`):
+ * Peer collaboration's runtime for one daemon (#373, #375; experimental flag `peer-collaboration`):
  * the one `JournalPeerService` over the store's mailbox journal, the orchestrator's step seam and
- * the sweeper, wired together. `orrery serve` builds it only with the flag on and a store that
- * keeps a mailbox durably; the daemon's operator methods and the peer tools take `service`.
+ * the sweeper, wired together, with live presence (`livePeerPresence`, #2254) unless a test passes
+ * its own. `orrery serve` builds it only with the flag on and a store that keeps a mailbox durably;
+ * the daemon's operator methods and the peer tools take `service`.
  */
 import { featureEnabled, PEER_COLLABORATION_FLAG, type PeerCollaborationConfig } from "@orrery/core";
 import { requireDurableMailbox, type Stores } from "@orrery/store";
@@ -10,6 +11,7 @@ import type { Orchestrator } from "../orchestrator.js";
 import { JournalPeerService, type JournalPeerServiceOptions } from "./service.js";
 import { PeerStepSeam, type PeerStepSeamOptions } from "./lifecycle.js";
 import { PeerSweeper, type PeerRecoveryReport } from "./sweeper.js";
+import { livePeerPresence } from "./presence.js";
 
 export interface PeerRuntimeOptions
   extends
@@ -49,14 +51,24 @@ export function createPeerRuntime(options: PeerRuntimeOptions): PeerRuntime | un
     onError,
     ...rest
   } = options;
+  // Live presence (#2254) from the run's lease and what this daemon's steps hold; a test may pass its own.
+  const presence =
+    rest.presence ??
+    livePeerPresence({
+      holder: (runId) => orchestrator.peerRunHolder(runId),
+      held: (participant) => seam.heldPresence(participant),
+    });
   const service = new JournalPeerService({
     ...rest,
     journal,
     limits: collaboration()?.limits ?? {},
     guard: (runId) => orchestrator.peerWriteFence(runId),
+    presence,
   });
-  const seam = new PeerStepSeam({
+  const seam: PeerStepSeam = new PeerStepSeam({
     service,
+    // A turn or session of a step moved its participant's presence: the service tells it, coalesced.
+    presenceChanged: (scopeId) => service.presenceChanged(scopeId),
     collaboration,
     ...(servers ? { servers } : {}),
     ...(deliveryMode ? { deliveryMode } : {}),

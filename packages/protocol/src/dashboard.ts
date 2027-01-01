@@ -1,5 +1,5 @@
 /**
- * The daemon dashboard's read contract, v1 (#2004 and #2005, tracking #2002; incubating flag
+ * The daemon dashboard's read contract, v1 (#2004 and #2005, tracking #2002; experimental flag
  * `daemon-dashboard`; protocol 2.92 and 2.93).
  *
  * A daemon says what it is doing through `dashboard.*` methods that answer one packet each. The
@@ -106,6 +106,7 @@ import {
   type ProjectionRejectReason,
 } from "./read-projections.js";
 import { DISPLAY_STATUSES, DisplayStatusSchema, type DisplayStatus } from "./status.js";
+import { ProtocolVersionSchema } from "./version.js";
 
 /** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */
 export const DASHBOARD_SCHEMA_MAJOR = 1;
@@ -590,7 +591,7 @@ export const DASHBOARD_FLEET_MAX_MEMBERS = 16;
  * | `never` | The hub has not read it since the hub started. "Not read yet", never zero work. | none | none |
  * | `refused` | Its credential was refused, has expired, is not enrolled, or now holds more than reads. The held overview is dropped at once. | none | none |
  * | `identity-changed` | The daemon behind the link is not the one enrolled (another workspace or principal). Nothing was sent to it and the held overview is dropped. | none | none |
- * | `unsupported` | It serves no dashboard: an earlier release, or the incubating flag is off there. | none | none |
+ * | `unsupported` | It serves no dashboard: an earlier release, or the flag is off there. | none | none |
  * | `forbidden` | The caller may not see members through this hub: its credential's scope is restricted. | none | none |
  *
  * Only a `current` member's numbers count toward a total, and the daemon adds up no totals: a
@@ -870,7 +871,15 @@ const limit = z.number().int().min(1).max(PROJECTION_MAX_PAGE_SIZE).default(PROJ
 
 export const DashboardSessionParamsSchema = z.strictObject({});
 export type DashboardSessionParams = z.infer<typeof DashboardSessionParamsSchema>;
-export const DashboardOverviewParamsSchema = z.strictObject({ since });
+export const DashboardOverviewParamsSchema = z.strictObject({
+  since,
+  /**
+   * Protocol 2.200: the protocol a caller with a credential (a hub) reads the host part in, as
+   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon without
+   * the parameter refuses it: it goes only to one that lists this method in `hello.hostReadingMethods`.
+   */
+  protocol: ProtocolVersionSchema.optional(),
+});
 export type DashboardOverviewParams = z.infer<typeof DashboardOverviewParamsSchema>;
 export const DashboardRunsParamsSchema = z.strictObject({
   /** Keep only these display statuses, applied by the daemon to the whole store. Absent: all of them. */

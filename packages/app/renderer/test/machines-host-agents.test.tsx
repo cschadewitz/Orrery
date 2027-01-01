@@ -33,7 +33,7 @@ const codexEntry = {
   id: "codex",
   name: "Codex",
   command: `${ROOT}/current/runtime/bin/node`,
-  args: [`${ROOT}/agents/codex/0.171.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
+  args: [`${ROOT}/agents/codex/0.180.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
   env: { CODEX_HOME: `${ROOT}/agents/codex/home` },
 };
 const AGENTS: HostAgentView[] = [
@@ -54,7 +54,7 @@ const AGENTS: HostAgentView[] = [
   {
     agent: "codex",
     name: "Codex",
-    version: "0.171.0",
+    version: "0.180.0",
     installed: true,
     signedIn: "yes",
     signIn: "device-code",
@@ -187,7 +187,7 @@ describe("agents on a managed server, in Machines", () => {
     const rows = within(group("Alpha")).getAllByRole("listitem");
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
       "sign-in unknown, Claude Code (claude), Claude Code · claude · version 0.2.0",
-      "signed in, Codex (codex), Codex · codex · version 0.171.0",
+      "signed in, Codex (codex), Codex · codex · version 0.180.0",
       "not installed, GitHub Copilot CLI (copilot), GitHub Copilot CLI · copilot",
     ]);
     // The word and the glyph, never colour alone.
@@ -374,7 +374,7 @@ describe("agents on a managed server, in Machines", () => {
       within(group("Alpha"))
         .getAllByRole("listitem")
         .map((row) => row.getAttribute("aria-label")),
-    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.180.0"]);
     // The older one answers last, with the profile as it was then: neither its profiles nor its
     // report may replace the newer ones.
     await act(async () => {
@@ -385,7 +385,7 @@ describe("agents on a managed server, in Machines", () => {
       within(group("Alpha"))
         .getAllByRole("listitem")
         .map((row) => row.getAttribute("aria-label")),
-    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.180.0"]);
     expect(hostAgents).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/Checking its agents/)).toBeNull();
   });
@@ -450,6 +450,16 @@ describe("host agent words", () => {
       false,
     );
     expect(managedServer(profile("a", { serverCommand: "/home/a/.local/share/orrery-server/orrery --x" }))).toBe(false);
+    // A Windows server's, as its server command is written (#2414).
+    const windows = "C:/Users/casey/AppData/Local/orrery-server/orrery.cmd";
+    expect(managedServer(profile("a", { serverCommand: windows }))).toBe(true);
+    for (const other of [
+      windows.replace("casey", ".."),
+      windows.replace(".cmd", ""),
+      windows.slice(2),
+      `${windows} --x`,
+    ])
+      expect(managedServer(profile("a", { serverCommand: other })), other).toBe(false);
   });
 
   it("binds a report to its epoch and every part of the profile's binding", () => {

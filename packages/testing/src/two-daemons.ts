@@ -81,6 +81,8 @@ export interface TestDaemon {
   readonly token: string;
   /** Everything the current (or last) `orrery serve` process wrote to stdout and stderr so far. */
   readonly output: string;
+  /** The running `orrery serve` process's id; undefined while it is stopped. */
+  readonly pid: number | undefined;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
   /**
@@ -88,8 +90,12 @@ export interface TestDaemon {
    * that stopped is, until `start`. Safe to call when it is already stopped.
    */
   stop(): Promise<void>;
-  /** Start it again from the same store and home, on the same port. Throws if it is running. */
-  start(): Promise<void>;
+  /**
+   * Start it again from the same store and home, on the same port. Throws if it is running.
+   * `env` is added to the environment for this start and every later one, as an owner changing
+   * the daemon's environment before a restart would (an `ORRERY_EXPERIMENTAL` opt-in, #1856).
+   */
+  start(options?: { env?: Readonly<Record<string, string>> }): Promise<void>;
   /** Stop the process and remove its directories. Safe to call twice. */
   close(): Promise<void>;
 }
@@ -117,6 +123,8 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     throw error;
   }
 
+  /** The daemon's extra environment; a restart may add to it (`start({ env })`). */
+  let extraEnv: Readonly<Record<string, string>> = { ...options.env };
   /** One `orrery serve` of this store, on `port` (0: a free one), ready. */
   const launch = async (port: number) => {
     const child = spawn(
@@ -124,7 +132,7 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
       [entry, "serve", "--port", String(port), "--cwd", dir, ...(options.args ?? [])],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
+        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...extraEnv },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
@@ -179,16 +187,20 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     get output() {
       return output.join("");
     },
+    get pid() {
+      return running?.pid;
+    },
     call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
     stop: halt,
-    start: async () => {
+    start: async (again?: { env?: Readonly<Record<string, string>> }) => {
       if (closing) throw new Error(`daemon ${options.name} is closed`);
       if (running) throw new Error(`daemon ${options.name} is already running`);
-      const again = await launch(port);
-      running = again.child;
-      output = again.output;
-      if (again.url !== url) throw new Error(`daemon ${options.name} came back at ${again.url}, not ${url}`);
-      token = (await readFile(again.tokenFile, "utf8")).trim();
+      if (again?.env) extraEnv = { ...extraEnv, ...again.env };
+      const next = await launch(port);
+      running = next.child;
+      output = next.output;
+      if (next.url !== url) throw new Error(`daemon ${options.name} came back at ${next.url}, not ${url}`);
+      token = (await readFile(next.tokenFile, "utf8")).trim();
     },
     close,
   };
@@ -327,6 +339,8 @@ export interface LoopbackSshdOptions {
    * default: the daemon fixtures only forward ports, and their key can do nothing else.
    */
   commands?: boolean;
+  /** Serve the SFTP subsystem (sshd's own `internal-sftp`). Off by default: a client is refused it. */
+  sftp?: boolean;
   /**
    * The command every session of the generated key runs instead of what the client asked for
    * (`authorized_keys` `command=`); the client's request is in `SSH_ORIGINAL_COMMAND`. Defaults
@@ -400,6 +414,7 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
         "PermitTunnel no",
         "PermitTTY no",
         "PermitUserEnvironment no",
+        ...(options.sftp ? ["Subsystem sftp internal-sftp"] : []),
         "",
       ].join("\n"),
     );
@@ -632,6 +647,22 @@ export interface StandInCoordinator {
   close(): Promise<void>;
 }
 
+/** The `claude` wrapper `standInCoordinator` describes, for the machine these paths are on. */
+export function standInClaude(paths: { node: string; standIn: string; script: string }): string {
+  return [
+    "#!/bin/sh",
+    'if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi',
+    `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
+    `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${paths.script}' exec '${paths.node}' '${paths.standIn}' "$@"`,
+    "",
+  ].join("\n");
+}
+
+/** The script file's text for a turn that calls `tool` on the coordinator's own server. */
+export function standInTurn(tool: string, args: Record<string, unknown> = {}): string {
+  return `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`;
+}
+
 /**
  * A coordinator agent played by the SDK stand-in. `claude` is a wrapper that answers the launch checks
  * (`--version`, `auth status`) as a signed-in Claude Code does and otherwise runs the stand-in, which
@@ -643,22 +674,13 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
   const script = join(root, "script");
   const claude = join(root, "claude");
   await writeFile(script, "hello");
-  await writeFile(
-    claude,
-    [
-      "#!/bin/sh",
-      'if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi',
-      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
-      `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
-      "",
-    ].join("\n"),
-    { mode: 0o755 },
-  );
+  await writeFile(claude, standInClaude({ node: process.execPath, standIn: CLAUDE_SDK_STAND_IN, script }), {
+    mode: 0o755,
+  });
   return {
     agent: { id, driver: "claude-agent-sdk", command: claude },
     env: { ORRERY_INCUBATING: "coordinator-remote", ORRERY_EXPERIMENTAL: "claude-agent-sdk,coordinator" },
-    next: (tool, args = {}) =>
-      writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
+    next: (tool, args = {}) => writeFile(script, standInTurn(tool, args)),
     close: () => rm(root, { recursive: true, force: true }),
   };
 }

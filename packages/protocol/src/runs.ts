@@ -13,7 +13,15 @@ import { RunProvenanceSchema } from "@orrery/core/schemas";
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { ActorViaSchema, RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
+import {
+  ActorViaSchema,
+  EvalTrialSchema,
+  RunOneOffSchema,
+  RunOutcomeSchema,
+  RunTurnLimitSchema,
+  WorkspaceSchema,
+  OrreryEventSchema,
+} from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -53,6 +61,47 @@ export const RunProgressViewSchema = z.object({
 export type RunProgressView = z.infer<typeof RunProgressViewSchema>;
 
 /**
+ * The tokens a run's agents reported using (2.185, #345), summed over its own sessions. Models do not
+ * count or price tokens alike, so a sum over different agents compares with nothing.
+ */
+export const RunTokensViewSchema = z.object({
+  /** Every input token, cached ones included. */
+  input: z.number().int().nonnegative(),
+  /** The part of `input` read from a provider's cache. */
+  cachedInput: z.number().int().nonnegative(),
+  /** The part of `input` written to one, over the sessions whose agent says. Absent when none did. */
+  cacheWrite: z.number().int().nonnegative().optional(),
+  output: z.number().int().nonnegative(),
+  /** How many of the run's `sessions` are in these sums, at least one. The rest did not report. */
+  counted: z.number().int().positive(),
+  /** How many of those said their own totals leave work out (a Codex session's subagents). */
+  partial: z.number().int().nonnegative(),
+});
+export type RunTokensView = z.infer<typeof RunTokensViewSchema>;
+
+/**
+ * What a run's agents reported spending (2.165, #1820). Every figure is an agent's own estimate
+ * for its session, never a bill, and only the run's own sessions are in it.
+ */
+export const RunUsageViewSchema = z.object({
+  /** The reported costs summed per currency. Empty: none is known, which is not zero. */
+  costs: z.array(z.object({ currency: z.string(), amount: z.number().nonnegative() })),
+  /** Agent sessions of this run that took a turn. */
+  sessions: z.number().int().nonnegative(),
+  /**
+   * How many of them are in `costs`. Fewer than `sessions`: `costs` is not the whole spend. A
+   * session is left out when it reported nothing, or when it is a fork and how much of its total
+   * its source had already spent is not known.
+   */
+  counted: z.number().int().nonnegative(),
+  /** Child runs this run started. Their sessions are in their own logs, not in `costs`. */
+  childRuns: z.number().int().nonnegative(),
+  /** Absent when no session's tokens are known, and from a daemon before 2.185: not zero. */
+  tokens: RunTokensViewSchema.optional(),
+});
+export type RunUsageView = z.infer<typeof RunUsageViewSchema>;
+
+/**
  * What an operations view needs on top of a row (protocol 2.3, #340). Sent only when the
  * caller asks with `operations: true`, so a plain list costs what it always has.
  */
@@ -72,7 +121,17 @@ export const RunOperationsViewSchema = z.object({
       lapsed: z.boolean(),
     })
     .optional(),
-  /** Per-run host load and token or cost usage: not measured per run, so never a zero. */
+  /**
+   * `runs.get` only: what the run's agents reported spending, current as of `lastSeq` (2.165,
+   * #1820). A row of `runs.list` leaves it out, because it is read from the agent output a list
+   * never reads. Absent from an older daemon, and for a run with more reports than the daemon
+   * reads: never a partial figure.
+   */
+  usage: RunUsageViewSchema.optional(),
+  /**
+   * Per-run host load and usage the daemon measures itself: none, so never a zero. `usage` here
+   * keeps its one 2.3 value, which an older client parses closed; what agents report is `usage` above.
+   */
   facets: z.object({ host: UnavailableFacetSchema, usage: UnavailableFacetSchema }),
 });
 export type RunOperationsView = z.infer<typeof RunOperationsViewSchema>;
@@ -142,6 +201,19 @@ export const RunSummaryViewSchema = z.object({
    */
   dryRun: z.object({ definitionRevision: z.string(), draftRevision: z.number().int().optional() }).optional(),
   /**
+   * Protocol 2.173 (#2465, incubating flag `evals`): the eval trial this run is, or runs under. A
+   * real run, listed only when asked for (`runs.list` `evalTrials`).
+   */
+  evalTrial: EvalTrialSchema.optional(),
+  /**
+   * Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+   * with the task it was written for and its graph's digest. Its `workflowId` names no saved
+   * workflow, and nothing but a new approval starts it again.
+   */
+  oneOff: RunOneOffSchema.optional(),
+  /** Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take. */
+  turnLimit: RunTurnLimitSchema.optional(),
+  /**
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
    * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
@@ -170,6 +242,10 @@ export const RunSummaryViewSchema = z.object({
     .optional(),
 });
 export type RunSummaryView = z.infer<typeof RunSummaryViewSchema>;
+
+/** Whether a list shows the runs of eval trials (protocol 2.173, #2465). `only` shows nothing else. */
+export const EvalTrialsFilterSchema = z.enum(["exclude", "include", "only"]);
+export type EvalTrialsFilter = z.infer<typeof EvalTrialsFilterSchema>;
 
 export const RunsListParamsSchema = z.object({
   /** Keep only these display statuses. Empty or absent means all of them. */
@@ -213,6 +289,11 @@ export const RunsListParamsSchema = z.object({
    * (`runIds`) or a parent (`parentRunId`), where it is `include`; `only` lists nothing else.
    */
   dryRuns: z.enum(["exclude", "include", "only"]).optional(),
+  /**
+   * Protocol 2.173 (#2465): whether the runs of eval trials are listed, with the same defaults as
+   * `dryRuns`: `exclude`, or `include` when the call names its runs or a parent.
+   */
+  evalTrials: EvalTrialsFilterSchema.optional(),
   /** Newest first, from `offset`. */
   limit: z.number().int().positive().max(500).default(100),
   offset: z.number().int().nonnegative().default(0),

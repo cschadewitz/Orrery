@@ -1,0 +1,43 @@
+[package]
+name = "orrery-admission"
+description = "Configuration generations, admissions, retries, revisions, checkpoints, dry runs and the run controls over them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+orrery-engine.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
+orrery-testkit.workspace = true
+orrery-vectors.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+futures-util.workspace = true
+indexmap.workspace = true
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-core.workspace = true
+orrery-hooks.workspace = true
+orrery-hosts.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
+orrery-peers.workspace = true
+orrery-plan.workspace = true
+orrery-protocol.workspace = true
+orrery-run.workspace = true
+orrery-schema.workspace = true
+orrery-store.workspace = true
+orrery-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true

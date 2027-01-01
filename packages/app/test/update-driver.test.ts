@@ -32,7 +32,7 @@ import {
   acceptsVersion,
   BEFORE_LAUNCH_MS,
   UPDATE_LAUNCH_ID_ENV,
-  feedTokenFiles,
+  feedTokenFile,
   installerEntry,
   readFeedToken,
   updateDriver,
@@ -181,7 +181,7 @@ it("offers release candidates only to installs that opt in", async () => {
   }
 });
 
-it("reads the feed credential from the env file, else the app folder, else the pre-rename folder", async () => {
+it("reads the feed credential from the env file, else the app folder", async () => {
   const local = mkdtempSync(join(tmpdir(), "orrery-feed-localappdata-"));
   try {
     const legacyDir = join(local, "ORCA"); // rename-keep: the folder before the rename
@@ -189,18 +189,16 @@ it("reads the feed credential from the env file, else the app folder, else the p
     mkdirSync(legacyDir, { recursive: true });
     mkdirSync(currentDir, { recursive: true });
     writeFileSync(join(legacyDir, "feed-token.txt"), "legacy-token\n");
-    expect(feedTokenFiles({ LOCALAPPDATA: local }).at(-1)).toBe(join(legacyDir, "feed-token.txt"));
-    expect(feedTokenFiles({ LOCALAPPDATA: local })[0]).toBe(join(currentDir, "feed-token.txt"));
-    // Only the old folder has one: it is read.
-    expect(readFeedToken(feedTokenFiles({ LOCALAPPDATA: local }))).toBe("legacy-token");
-    // The app's own folder wins once it has one.
+    expect(feedTokenFile({ LOCALAPPDATA: local })).toBe(join(currentDir, "feed-token.txt"));
+    // The folder from before the rename is not read since 0.10.
+    expect(readFeedToken(feedTokenFile({ LOCALAPPDATA: local }))).toBe("");
     writeFileSync(join(currentDir, "feed-token.txt"), "current-token\n");
-    expect(readFeedToken(feedTokenFiles({ LOCALAPPDATA: local }))).toBe("current-token");
+    expect(readFeedToken(feedTokenFile({ LOCALAPPDATA: local }))).toBe("current-token");
     // The environment's file, when named, is the only one read.
     const named = join(local, "named-token");
-    expect(feedTokenFiles({ LOCALAPPDATA: local, ORRERY_UPDATE_TOKEN_FILE: named })).toEqual([named]);
-    expect(readFeedToken([named])).toBe("");
-    expect(feedTokenFiles({})).toEqual([]);
+    expect(feedTokenFile({ LOCALAPPDATA: local, ORRERY_UPDATE_TOKEN_FILE: named })).toBe(named);
+    expect(readFeedToken(named)).toBe("");
+    expect(feedTokenFile({})).toBeUndefined();
 
     vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
     vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", "");
@@ -210,7 +208,6 @@ it("reads the feed credential from the env file, else the app folder, else the p
       expect.objectContaining({ requestHeaders: { Authorization: "Bearer current-token" } }),
     );
     rmSync(join(currentDir, "feed-token.txt"), { force: true });
-    rmSync(join(legacyDir, "feed-token.txt"), { force: true });
     await expect(updateDriver(true, "win32", "x64")!.check()).rejects.toThrow("Missing feed credential");
   } finally {
     rmSync(local, { recursive: true, force: true });

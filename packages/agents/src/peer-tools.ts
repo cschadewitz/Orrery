@@ -1,5 +1,5 @@
 /**
- * The peer tools' transport-neutral surface (#376, ADR 0013 "Peer tools"; incubating flag
+ * The peer tools' transport-neutral surface (#376, ADR 0013 "Peer tools"; experimental flag
  * `peer-collaboration`): the names each route offers them under, their descriptions, the
  * `PeerToolHandlers` every route adapts, and the fixed texts an agent is told when a call is
  * refused.

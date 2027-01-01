@@ -13,7 +13,7 @@
  * The registrations themselves are `ArtifactPanel`'s — they are about an artifact, and
  * there is nothing to step when none is open.
  *
- * On Runs, with a daemon serving the peer reads (#377, incubating), it has a second tab:
+ * On Runs, with a daemon serving the peer reads (#377, experimental), it has a second tab:
  * Messages, the peer messages of the run on screen (`peers/messages-panel.tsx`). The tab and
  * the run it is about are held above every surface (`peers/peer-panel-context.tsx`) so a
  * step's "Open messages" can pick them; with no run on screen, or no such reads, the dock is
@@ -83,7 +83,7 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
         )}
         <span className="orrery-spacer" />
         {/* The platform's own key names: ⌘\ on macOS, Ctrl+\ elsewhere (#1109). */}
-        <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel (${closeKey})`}>
+        <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel, ${closeKey}`}>
           <span className={`orrery-kbd ${textClass("mono-id")}`} aria-hidden="true">
             {closeKey}
           </span>

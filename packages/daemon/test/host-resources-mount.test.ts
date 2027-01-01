@@ -116,4 +116,47 @@ describe("daemon host-resource mount", () => {
     // The first CPU sample has no interval yet: never a fabricated zero.
     expect(snapshot.cpu.status).not.toBe("available");
   });
+
+  // Run on both by .github/workflows/host-resources-native.yml (#1819).
+  it.runIf(process.platform === "win32" || process.platform === "darwin")(
+    "reads this Windows or macOS machine's CPU and memory through the compiled worker",
+    { timeout: 30_000 },
+    async () => {
+      const { stdout } = await promisify(execFile)(process.execPath, [
+        "--input-type=module",
+        "-e",
+        `
+        import { HostResourceCollector } from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+        import { cpus, tmpdir, totalmem } from "node:os";
+        const collector = new HostResourceCollector({
+          daemonInstanceId: "30000000-0000-4000-8000-000000000003",
+          storagePaths: { store: tmpdir(), workspace: tmpdir(), temp: tmpdir() },
+        });
+        const first = await collector.snapshot();
+        // One core kept busy across the interval, so the machine cannot read as idle.
+        const until = performance.now() + 5_100;
+        while (performance.now() < until);
+        const second = await collector.snapshot();
+        collector.close();
+        process.stdout.write(JSON.stringify({ first, second, cores: cpus().length, total: totalmem() }));
+      `,
+      ]);
+      const read = JSON.parse(stdout) as { first: unknown; second: unknown; cores: number; total: number };
+      const first = HostResourceSnapshotSchema.parse(read.first),
+        second = HostResourceSnapshotSchema.parse(read.second);
+      expect(first.capabilities).toEqual(["cpu", "memory", "storage"]);
+      // The first CPU sample has no interval yet: never a fabricated zero.
+      expect(first.cpu).toMatchObject({ status: "unavailable", reason: "warming-up" });
+      if (second.cpu.status !== "available" || second.memory.status !== "available")
+        throw new Error(JSON.stringify([second.cpu, second.memory]));
+      expect(second.cpu.value.logicalCores).toBe(read.cores);
+      expect(second.cpu.value.utilizationRatio).toBeGreaterThan(0.5 / read.cores);
+      expect(second.memory.value.totalBytes).toBe(read.total);
+      expect(second.memory.value.availableBytes).toBeGreaterThan(0);
+      if (process.platform === "win32") expect(second.memory.value.freeBytes).toBeNull();
+      // More than the free pages: what macOS can reclaim counts as available.
+      else expect(second.memory.value.availableBytes).toBeGreaterThan(second.memory.value.freeBytes!);
+      expect(second.swap).toMatchObject({ status: "unsupported", reason: "unsupported-platform" });
+    },
+  );
 });

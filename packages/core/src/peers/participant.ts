@@ -61,13 +61,18 @@ export type PeerDeliveryMode = z.infer<typeof PeerDeliveryModeSchema>;
 export const PEER_SUPPORTED_DELIVERY_MODES: readonly PeerDeliveryMode[] = ["tools", "checkpoint", "none", "pull"];
 
 /**
- * Presence, computed when read from the live process and never stored or guessed from history:
+ * Presence, computed when read from the live process and never stored or guessed from history
+ * (`livePeerPresence` in the engine, #2254):
  * - `listening`: its turn is inside a blocking `inbox_wait`.
  * - `busy`: a turn is running.
  * - `idle`: the session is held and no turn runs (between follow-ups).
- * - `disconnected`: registered, but no live process holds the run's lease.
+ * - `disconnected`: registered, but no live process holds the run's lease, or this daemon holds
+ *   it and no session answers for the participant here yet (before its session opens, between
+ *   attempts).
  * - `terminal`: the participant is closed.
- * - `unknown`: another process drives the run and this daemon cannot tell.
+ * - `unknown`: this daemon cannot tell: another process drives the run, or the participant is not
+ *   one of this daemon's steps (a bridged participant, whose remote daemon drives it, or a
+ *   principal participant, which reads by pull).
  */
 export const PeerPresenceSchema = z.enum(["listening", "busy", "idle", "disconnected", "terminal", "unknown"]);
 export type PeerPresence = z.infer<typeof PeerPresenceSchema>;

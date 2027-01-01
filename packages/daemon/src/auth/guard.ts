@@ -37,6 +37,7 @@ import {
   COORDINATOR_CHANGED,
   COORDINATOR_UPDATE,
   TRIGGERS_CHANGED,
+  EVALS_CHANGED,
   UI_CHANGED,
   HOOKS_CHANGED,
   DASHBOARD_SIGNIN_CHANGED,
@@ -47,6 +48,7 @@ import {
   runsListCursor,
   type ArtifactView,
   type ClaimView,
+  type FileRef,
   type AgentsListResult,
   type HelloResult,
   type PeersMessagesGetResult,
@@ -76,6 +78,7 @@ import {
 import { actorOf, targetOf, type AuditRecord, type AuditSink } from "./audit.js";
 import {
   artifactNotFound,
+  mediaNotFound,
   authForbidden,
   authRequired,
   claimNotFound,
@@ -84,12 +87,13 @@ import {
   runNotFound,
   workflowNotFound,
 } from "./errors.js";
-import { CAPABILITY_PERMISSIONS, OPERATIONS, type OperationSpec } from "./operations.js";
+import { CAPABILITY_PERMISSIONS, MOBILE_OPERATIONS, OPERATIONS, type OperationSpec } from "./operations.js";
 import type { OwnershipStore } from "./ownership.js";
 import {
   PERMISSIONS,
   PLAN_PERMISSIONS,
   holds,
+  holdsMobile,
   holdsPlan,
   planAllowed,
   plansRestricted,
@@ -119,9 +123,11 @@ export interface RequestMeta {
    * For `coordinator` only: the thread whose hosted session made the call, as the coordinator's
    * own service knows it (#1973). Set by the daemon's gateway from its session binding and by
    * nothing a request carries, so a method may treat it as verified: an HTTP or socket call
-   * never has one.
+   * never has one. For an approved action's call (and a call an approval covers, #1974) the daemon's
+   * execution path sets it from `via` as well, with the action whose approval the call is made
+   * under (`actionId`), which a view's revision records in `author.via`.
    */
-  coordinator?: { threadId: string } | undefined;
+  coordinator?: { threadId: string; actionId?: string } | undefined;
   /**
    * Set only by the daemon's hook execution path (`hookOperatorExecute`, #1943), never from a
    * request: a synchronous check the guard calls as the very last step before the operation's
@@ -270,6 +276,22 @@ export class Authorizer {
    * refused, because that is the bypass deny-by-default exists to stop.
    */
   checkOperation(principal: Principal, method: string, exists: boolean, meta: RequestMeta): void {
+    // The audience fence (#472), ahead of everything else. A device may call the mobile
+    // operations and nothing more, whether or not anything answers the method it named: an
+    // unknown method is refused like a known one, so a device learns nothing from the difference.
+    const mobile = Object.hasOwn(MOBILE_OPERATIONS, method) ? MOBILE_OPERATIONS[method] : undefined;
+    if (principal.device) {
+      if (!mobile || !holdsMobile(principal, mobile)) {
+        const reason = mobile ? `missing-permission:${mobile}` : "device-audience";
+        this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", reason);
+        throw authForbidden();
+      }
+      return;
+    }
+    if (mobile) {
+      this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-device");
+      throw authForbidden();
+    }
     if (method.startsWith("requests.") && (!holds(principal, "runs.start") || !holds(principal, "plan.write"))) {
       this.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "request-submission-not-permitted");
       throw authForbidden();
@@ -304,8 +326,11 @@ export class Authorizer {
   permittedMethods(principal: Principal, names: readonly string[]): string[] {
     return names.filter((name) => {
       const spec = OPERATIONS[name];
+      const mobile = Object.hasOwn(MOBILE_OPERATIONS, name) ? MOBILE_OPERATIONS[name] : undefined;
+      if (principal.device) return spec !== undefined && mobile !== undefined && holdsMobile(principal, mobile);
       return (
         spec !== undefined &&
+        mobile === undefined &&
         (!spec.permission || grants(principal, spec, spec.permission)) &&
         (spec.additionalPermissions ?? []).every((permission) => grants(principal, spec, permission)) &&
         (name !== "operator.artifact" || holds(principal, "runs.read")) &&
@@ -490,6 +515,13 @@ export class Authorizer {
                 )
                   throw authForbidden();
                 if (!workflowAllowed(current.scope, workflowId)) throw workflowNotFound(workflowId);
+              },
+              runReadAuthority: async (runId) => {
+                if (!this.currentPrincipal) throw authRequired();
+                const current = this.currentPrincipal(principal);
+                if (current.id !== principal.id || current.credentialId !== principal.credentialId)
+                  throw authForbidden();
+                if (!(await this.seesRun(current, runId))) throw runNotFound(runId);
               },
               attributeStartedRun: async (runId) => {
                 this.attributeRun(runId, principal);
@@ -710,6 +742,14 @@ export class Authorizer {
         return rethrowAs(original(params), "ARTIFACT_MISSING", () => artifactNotFound(params));
       }
 
+      case "file": {
+        if (!restricted) return original(params);
+        const { runId, missing } = await this.fileOwner(params.ref as FileRef);
+        if (!runId || !(await this.runs.allows(principal, runId, "read")))
+          throw new Denied(missing(), "file-not-visible");
+        return original(params);
+      }
+
       case "workflow": {
         // Linked documents are workspace resources, not made visible by owning a new run.
         // Work-item execution may settle the plan, so reading it alone is insufficient.
@@ -772,6 +812,9 @@ export class Authorizer {
         return needs ? needs.some((p) => holds(principal, p)) : everything;
       }),
       ...(result.methods ? { methods: this.permittedMethods(principal, result.methods) } : {}),
+      ...(result.hostReadingMethods
+        ? { hostReadingMethods: this.permittedMethods(principal, result.hostReadingMethods) }
+        : {}),
     };
   }
 
@@ -944,6 +987,23 @@ export class Authorizer {
   }
 
   /**
+   * The run a file ref (#2534) belongs to, and what a ref of its kind that names nothing answers:
+   * a caller who may not see the run gets exactly that. A new kind does not compile without a case.
+   */
+  private async fileOwner(ref: FileRef): Promise<{ runId: string | undefined; missing: () => OrreryError }> {
+    switch (ref.kind) {
+      case "artifact":
+        return {
+          runId: await this.resolver.artifactRun(ref.artifactId),
+          missing: () => artifactNotFound({ artifactId: ref.artifactId }),
+        };
+      case "media":
+        // The caller named the run. Whether that run names the media is the resolver's to check.
+        return { runId: ref.runId, missing: () => mediaNotFound(ref) };
+    }
+  }
+
+  /**
    * `artifacts.list` for a restricted principal. `ArtifactView` does not carry its run, so a
    * store-wide listing is rebuilt from the runs the principal can see, one run at a time, in
    * the read model's own order (name, version, id).
@@ -1047,6 +1107,8 @@ export class Authorizer {
    * this gate does not know is withheld - a newer push is not a bypass either.
    */
   async allowsNotification(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean> {
+    // A device is sent none of these: its own feed comes with the mobile read facade (#472).
+    if (principal.device) return false;
     if (method === EVENT_APPENDED && !holds(principal, "artifacts.read")) {
       const event = params.event as { type?: string } | undefined;
       if (!event?.type || artifactEvent(event.type)) return false;
@@ -1074,6 +1136,10 @@ export class Authorizer {
       // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
       case TRIGGERS_CHANGED:
         return holds(principal, "triggers.read");
+      // Names an experiment and nothing in it. Which ones reach this subscriber is decided before
+      // this, by what they run and who started them (`EvalsService.changesFor`, #2474).
+      case EVALS_CHANGED:
+        return holds(principal, "runs.read");
       // Names a view and carries no content. Whose views reach this subscriber is decided
       // before this, by who owns them (`UiViewService.changesFor`, #1967).
       case UI_CHANGED:
@@ -1087,6 +1153,23 @@ export class Authorizer {
       default:
         return false;
     }
+  }
+
+  /**
+   * Whether a run notification may become a `mobile.invalidated` for this device (#472). The
+   * same per-notification rule as above, for the one audience it refuses outright: the device
+   * must hold `mobile.read`, the notification must be about a run, and that run must be one the
+   * device's own scope reads. Nothing of the notification is sent; the feed derives a collection,
+   * a run id and a position from it (mobile-watch.ts).
+   */
+  async allowsMobileInvalidation(
+    principal: Principal,
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!principal.device || !holdsMobile(principal, "mobile.read")) return false;
+    if (!RUN_NOTIFICATIONS.has(method) || typeof params.runId !== "string") return false;
+    return this.runs.allows(principal, params.runId, "read");
   }
 
   /** Authorize and project for this recipient, without changing a shared frame or stored event. */
@@ -1110,6 +1193,10 @@ export class Authorizer {
     runId: string | undefined,
     meta: RequestMeta,
   ): Promise<"replay" | "silent"> {
+    if (principal.device) {
+      this.deny(principal, meta, "subscribe", undefined, "AUTH_FORBIDDEN", "device-audience");
+      throw authForbidden();
+    }
     if (runId === undefined) return "replay";
     if (!holds(principal, "runs.read")) {
       this.deny(principal, meta, "subscribe", { runId }, "AUTH_FORBIDDEN", "missing-permission:runs.read");
@@ -1281,6 +1368,7 @@ function operationTarget(
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",

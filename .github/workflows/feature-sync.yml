@@ -8,8 +8,8 @@
 # contain main, it merges main into a
 # `feature-sync/<name>` branch and opens (or refreshes) one pull request into the feature branch.
 # On a later run, a sync pull request whose head is exactly the bot's clean merge of the current
-# feature head and main, and on which CI's `check (node 24)` job passed, is merged with a merge
-# commit, so the feature branch keeps its own history. A head that is current but not that merge
+# feature head and main, or a main commit since passed, and on which CI's `check (node 24)` job
+# passed, is merged with a merge commit, so the feature branch keeps its own history. A head that is current but not that merge
 # is reported on the pull request and never merged. Unattended merging stays off until the
 # repository variable FEATURE_SYNC_AUTO_MERGE is `true`, which is set only once the `feature/*`
 # ruleset (pull request and an up-to-date `check (node 24)` required, which the script also
@@ -17,10 +17,11 @@
 # conflicts opens nothing: one issue per branch, labelled `sync-conflict`, lists the files for
 # the workstream's owner, and is closed by the next clean sync.
 #
-# Runs nightly and on dispatch, not on every push to main: each push re-pushed the sync branches and
-# cancelled their in-flight CI runs (orca-release-bot was 48% of canceled runner minutes, 2026-12-10 to
-# 12-14). The merge only moves main's reviewed commits; the workflow never runs a feature branch's
-# code. Branches, pull requests and merges use the release App's token (the main-only `release-bot` environment), so CI runs on them.
+# Runs nightly and on dispatch, not on every push to main: that re-pushed the sync branches and
+# cancelled their in-flight CI runs (48% of canceled runner minutes, 2026-12-10 to 12-14). The
+# merge only moves main's reviewed commits; the workflow never runs a feature branch's code.
+# Branches, pull requests and merges use the release App's token (the main-only `release-bot`
+# environment), so CI runs on them.
 name: Feature sync
 
 on:

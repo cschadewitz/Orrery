@@ -24,6 +24,9 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { runNotFound } from "./auth/errors.js";
+import { presentationRevision } from "./operator-commands.js";
+import { EvalTrials, passesTrialFilter } from "./eval-trials.js";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -51,6 +54,8 @@ import {
   isCoordinatorVia,
   isHookVia,
   OrreryError,
+  phoneGateOf,
+  unlistedWorkflowKind,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -127,10 +132,56 @@ import {
   type RunsDryRunReportParams,
   type RunsDryRunReportResult,
 } from "@orrery/protocol";
+import { artifactFiles } from "./files/artifact.js";
+import { mediaFiles } from "./files/media.js";
+import { FilesModel } from "./files/model.js";
+import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
+import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
+
+/**
+ * A phone gate's marker (#476, protocol 2.172) for `nodeId` of a pinned definition: only for a gate
+ * marked `phone: continue-or-stop` that verifies (`phoneGateOf`), whose recorded and listed options
+ * are exactly the ones it declares, in order. The workflow id is the run's root id.
+ */
+function phoneGateMarker(
+  definition: WorkflowGraph,
+  nodeId: string,
+  workflowId: string,
+  recorded: readonly { id: string }[],
+  listed: readonly { id: string }[],
+): OpenInputView["phoneGate"] {
+  const checked = phoneGateOf(definition, nodeId);
+  if (!checked?.ok) return undefined;
+  const node = definition.nodes[nodeId];
+  if (node?.type !== "gate") return undefined;
+  const declared = node.options.map((option) => option.id);
+  if (
+    !isDeepStrictEqual(
+      recorded.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  if (
+    !isDeepStrictEqual(
+      listed.map((option) => option.id),
+      declared,
+    )
+  )
+    return undefined;
+  const { gate } = checked;
+  return {
+    shape: gate.shape,
+    workflowId: workflowId.split(INLINE_WORKFLOW_SEPARATOR)[0]!,
+    stepName: gate.stepName,
+    continueOptionId: gate.continueOptionId,
+    stopOptionId: gate.stopOptionId,
+  };
+}
 
 /** Resolve an inline graph only within the stored root, without any live-definition fallback. */
 function storedInputDefinition(root: WorkflowDefinition, workflowId: string): WorkflowDefinition | undefined {
@@ -213,7 +264,7 @@ function stillMatches(view: RunSummaryView, params: RunsListParams): boolean {
   return true;
 }
 
-/** Host load and usage are not measured per run: said, never zeroed (#340). */
+/** The daemon measures neither host load nor usage per run: said, never zeroed (#340). */
 const UNAVAILABLE_FACETS: RunOperationsView["facets"] = {
   host: { state: "unavailable", reason: "not-collected" },
   usage: { state: "unavailable", reason: "not-collected" },
@@ -433,6 +484,7 @@ class Pass {
   constructor(
     private readonly orc: Orchestrator,
     readonly asOf: string,
+    private readonly usage: RunUsageReader,
   ) {}
 
   get now(): number {
@@ -513,15 +565,20 @@ class Pass {
 
   /**
    * The operations facts of a projection that already knows its watermark (`runs.get`'s
-   * `RunState.lastSeq`): the event at exactly that sequence, never a newer one.
+   * `RunState.lastSeq`): the event at exactly that sequence, never a newer one. With what the
+   * run's agents reported spending up to it (#1820), which a list row leaves out: it is read
+   * from the agent output a listing never touches.
    */
   async operationsOf(
     runId: string,
     lastSeq: number,
     progress: RunProgressView,
+    childRuns: number,
   ): Promise<RunOperationsView | undefined> {
     const [last] = await this.orc.stores.events.readRange(runId, { before: lastSeq + 1, limit: 1 });
-    return last && last.seq === lastSeq ? this.operationsAt(runId, last, progress) : undefined;
+    if (last?.seq !== lastSeq) return undefined;
+    const spent = await this.usage.read(runId, lastSeq, childRuns);
+    return { ...(await this.operationsAt(runId, last, progress)), ...(spent ? { usage: spent } : {}) };
   }
 
   private async operationsAt(runId: string, last: OrreryEvent, progress: RunProgressView): Promise<RunOperationsView> {
@@ -542,7 +599,14 @@ class Pass {
     const item = await this.workItem(summary.workItemId);
     if (item) return { name: item.title, workItem: workItemView(item) };
     const request = await this.request(summary.requestId);
-    return { name: request?.title ?? summary.workflowId };
+    // A one-off workflow's id is one Orrery made (#2446): its run is called what it was asked to do,
+    // and a graph inside it by its place there.
+    const [root, ...inner] = summary.workflowId.split(INLINE_WORKFLOW_SEPARATOR);
+    const named =
+      inner.length > 0 && unlistedWorkflowKind(root!) === "one-off"
+        ? inner.join(INLINE_WORKFLOW_SEPARATOR)
+        : (summary.oneOff?.task ?? summary.workflowId);
+    return { name: request?.title ?? named };
   }
 
   async runView(facts: RunFacts): Promise<RunSummaryView> {
@@ -579,6 +643,9 @@ class Pass {
             },
           }
         : {}),
+      ...(summary.evalTrial ? { evalTrial: { ...summary.evalTrial } } : {}),
+      ...(summary.oneOff ? { oneOff: { ...summary.oneOff } } : {}),
+      ...(summary.turnLimit ? { turnLimit: { ...summary.turnLimit } } : {}),
       // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
       ...(summary.startedBy ? { startedBy: actorView(summary.startedBy) } : {}),
       ...(summary.cancelledBy ? { cancelledBy: actorView(summary.cancelledBy) } : {}),
@@ -623,11 +690,21 @@ export interface ReadModelOptions {
 export class ReadModel {
   private readonly orc: Orchestrator;
   private readonly clock: Clock;
+  /** Outlives a call: it holds what each run's log said up to a sequence number, which never changes. */
+  private readonly usage: RunUsageReader;
+  /** Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too. */
+  private readonly trials: EvalTrials;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
+  /** The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on. */
+  readonly files: FilesModel;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
+    // Reached through the orchestrator on each read, like every other read here: a projection of
+    // events alone needs no stores.
+    this.usage = new RunUsageReader({ readRange: (runId, range) => this.orc.stores.events.readRange(runId, range) });
+    this.trials = new EvalTrials((runId) => this.orc.eventsRange(runId, { limit: 1 }));
     this.clock = opts.clock ?? opts.orchestrator.clock;
     this.plans = opts.plan
       ? new PlanModel({
@@ -636,10 +713,24 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
+    // One for both kinds, so the memory it may hold is one amount.
+    const prepared = new PreparedBodies();
+    this.files = new FilesModel({
+      artifact: artifactFiles({
+        stores: () => this.orc.stores,
+        requireReadable: (artifact) => this.requireArtifactReadable(artifact),
+        prepared,
+      }),
+      media: mediaFiles({
+        stores: () => this.orc.stores,
+        requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
+        prepared,
+      }),
+    });
   }
 
   private pass(): Pass {
-    return new Pass(this.orc, this.clock.isoNow());
+    return new Pass(this.orc, this.clock.isoNow(), this.usage);
   }
 
   /** Newest first, filtered, paged. A run whose log has gone missing is skipped, not faked. */
@@ -655,10 +746,15 @@ export class ReadModel {
     const rows: RunSummaryView[] = [];
     // A dry run is never work (#183): listed only when asked, or when the call names its runs.
     const dryRuns = params.dryRuns ?? (only || params.parentRunId ? "include" : "exclude");
+    // Nor is an eval trial (#2465): the same defaults.
+    const evalTrials = params.evalTrials ?? (only || params.parentRunId ? "include" : "exclude");
     for (const id of ids) {
       const facts = await pass.runFacts(id);
       if (!facts) continue;
       const s = facts.summary;
+      const trial = s.evalTrial !== undefined;
+      this.trials.learned(id, trial);
+      if (!passesTrialFilter(evalTrials, trial)) continue;
       if (dryRuns === "exclude" ? s.dryRun : dryRuns === "only" && !s.dryRun) continue;
       if (params.requestId && s.requestId !== params.requestId) continue;
       if (params.workItemId && s.workItemId !== params.workItemId) continue;
@@ -705,7 +801,12 @@ export class ReadModel {
     const facts = factsFromState(state, agentByStep);
     const view = await pass.runView(facts);
     const operations = params.operations
-      ? await pass.operationsOf(params.runId, state.lastSeq, facts.progress)
+      ? await pass.operationsOf(
+          params.runId,
+          state.lastSeq,
+          facts.progress,
+          new Set(Object.values(state.steps).flatMap((step) => step.childRunIds)).size,
+        )
       : undefined;
     const run = operations ? { ...view, operations } : view;
     const steps: StepView[] = [];
@@ -825,11 +926,15 @@ export class ReadModel {
     // Store-wide, a hidden run's state is never replayed; under a named visible run, its
     // subtree is what is read, and each gate is still checked on its own run.
     // A named run the scope hides is not read at all: its descendants share its root.
+    // Store-wide, what an eval trial asks (#2465) is not somebody's work either, unless asked for.
+    const evalTrials = params.evalTrials ?? (params.runId ? "include" : "exclude");
+    const listed = async (id: string) =>
+      (!scope || (await scope.visible(id))) && passesTrialFilter(evalTrials, await this.trials.has(id));
     const pending = params.runId
-      ? !scope || (await scope.visible(params.runId))
+      ? (await listed(params.runId))
         ? await this.orc.pendingInputs(params.runId)
         : []
-      : await this.orc.pendingInputs(undefined, scope ? (id) => scope.visible(id) : undefined);
+      : await this.orc.pendingInputs(undefined, listed);
     if (scope) scope.applied = true;
     const kinds = params.kind;
     const states = new Map<string, RunState>();
@@ -855,6 +960,7 @@ export class ReadModel {
    */
   async inputRevisionActionId(
     input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+    found?: { phoneGate?: OpenInputView["phoneGate"] },
   ): Promise<string | undefined> {
     if (input.kind !== "decision" || input.live) return undefined;
     const unavailable = () => new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
@@ -913,6 +1019,14 @@ export class ReadModel {
       )
         throw unavailable();
     }
+    // A phone gate (#476, protocol 2.172), from the same pinned lookup: never a second one.
+    const phoneGate = phoneGateMarker(
+      definition,
+      before.step.nodeId,
+      workflowId,
+      before.request.options,
+      input.options,
+    );
     const after = await current();
     if (
       !isDeepStrictEqual(after.created, before.created) ||
@@ -920,7 +1034,30 @@ export class ReadModel {
       !isDeepStrictEqual(after.request.options, before.request.options)
     )
       throw unavailable();
+    if (found && phoneGate) found.phoneGate = phoneGate;
     return actionId;
+  }
+
+  /**
+   * Whether this pending input is a phone gate (#476, protocol 2.172): a durable workflow gate whose
+   * node, in the definition the run pinned, is marked `phone: continue-or-stop` and verifies
+   * (`phoneGateOf`), offered with exactly the two options that definition declares. Read by
+   * {@link inputRevisionActionId}'s one pinned lookup, with the run's provenance revision checked:
+   * a run that pinned no definition (it predates versioning) has no phone gate. Like that
+   * projection, the caller authorizes and filters the input first. Every doubt is `undefined`,
+   * which keeps the gate on the desktop.
+   */
+  async inputPhoneGate(
+    input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
+  ): Promise<OpenInputView["phoneGate"]> {
+    if (input.kind !== "decision" || input.live) return undefined;
+    const found: { phoneGate?: OpenInputView["phoneGate"] } = {};
+    try {
+      await this.inputRevisionActionId(input, found);
+    } catch {
+      return undefined;
+    }
+    return found.phoneGate;
   }
 
   /** Who owns which work item, and whether the run that took it is still alive. */
@@ -952,17 +1089,19 @@ export class ReadModel {
     });
     // One named run is the guard's to authorize whole; a store-wide listing is filtered here,
     // by producing run, before it is counted or paged. The index has the metadata already, so
-    // no run's log is read for it.
+    // no run's log is read for it but its first event, once, to tell an eval trial.
+    // An eval trial's artifacts (#2465) are listed only by naming its run, for every caller.
     let scoped = found;
-    if (scope && !params.runId) {
+    if (!params.runId) {
       const shown = new Map<string, boolean>();
       scoped = [];
       for (const a of found) {
         const runId = a.producedBy.runId;
-        if (!shown.has(runId)) shown.set(runId, await scope.artifactsVisible(runId));
+        if (!shown.has(runId))
+          shown.set(runId, (!scope || (await scope.artifactsVisible(runId))) && !(await this.trials.has(runId)));
         if (shown.get(runId)) scoped.push(a);
       }
-      scope.applied = true;
+      if (scope) scope.applied = true;
     }
     const rows = scoped
       .filter((a) => !params.producedByStepRunId || a.producedBy.stepRunId === params.producedByStepRunId)
@@ -1181,6 +1320,21 @@ export class ReadModel {
   }
 
   /**
+   * The graph a one-off run recorded when it started (#2446), for saving it as a workflow. Only from
+   * the workflow-version store: no file ever held it. A run of a published workflow is refused, since
+   * that workflow can be copied itself, and so is a run below the one-off, whose graph is part of it.
+   */
+  async oneOffRunDefinition(runId: string): Promise<WorkflowDefinition> {
+    const [first] = await this.orc.eventsRange(runId, { limit: 1 });
+    if (first?.type !== "run.created") throw runNotFound(runId);
+    const { oneOff, workflowId, workflowVersion } = first.payload;
+    if (!oneOff) throw new OrreryError("CONFIG_INVALID", "Only a one-off run's graph can be saved as a workflow.");
+    const recorded = await this.orc.stores.workflows.get(workflowId, workflowVersion);
+    if (!recorded) throw new OrreryError("CONFIG_INVALID", "This store no longer has the graph that run started on.");
+    return recorded;
+  }
+
+  /**
    * The run's definition at the version it recorded, or nothing when neither the file nor the
    * store has it. A run with no stored copy falls back to the file on disk, as a run that
    * predates versioning does in the engine.
@@ -1323,6 +1477,8 @@ export class ReadModel {
     return {
       id: request.id,
       ...(live ? { live } : {}),
+      // A durable gate's revision as shown (#474); a live ask binds its own exact identity.
+      ...(live ? {} : { presentationRevision: presentationRevision(request) }),
       kind: request.kind,
       question: request.question,
       // The whole `GateOption` travels as of protocol 1.4 (#161): the id is what

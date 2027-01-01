@@ -3,7 +3,7 @@
  * Run after build and build:daemon: node tools/probe-bundled-daemon.js [bundle.mjs]
  *
  * It also checks that the bundle file alone serves the daemon dashboard (#2008): the child runs
- * with the incubating `daemon-dashboard` flag and the dashboard on its loopback listener, and the
+ * with the experimental `daemon-dashboard` flag and the dashboard on its loopback listener, and the
  * probe loads `/dashboard/` and the script it names, and checks the policy and cache headers, the
  * asset's hash and that an encoded traversal path is not found.
  * This is not signed/packaged Mac acceptance. Child output and credentials are never logged.
@@ -56,9 +56,9 @@ function childEnvironment(workspace) {
     TMPDIR: workspace,
     TMP: workspace,
     TEMP: workspace,
-    // Set here, never inherited: the dashboard's incubating flag; `--dashboard` mounts it on the
+    // Set here, never inherited: the dashboard's experimental flag; `--dashboard` mounts it on the
     // loopback listener (#2010).
-    ORRERY_INCUBATING: "daemon-dashboard",
+    ORRERY_EXPERIMENTAL: "daemon-dashboard",
   };
 }
 

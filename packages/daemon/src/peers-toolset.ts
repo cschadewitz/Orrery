@@ -1,5 +1,5 @@
 /**
- * The `peers` session toolset (#1855; incubating flag `peer-collaboration`): the five peer tools
+ * The `peers` session toolset (#1855; experimental flag `peer-collaboration`): the five peer tools
  * for `orrery mcp --toolset peers`, the stdio server an ACP agent without MCP over ACP is given.
  *
  * The token names the participant and its generation; nothing in a call's arguments does. Each
@@ -191,7 +191,7 @@ export interface PeerShimLauncherOptions {
   /** How to start the CLI: the node binary and the CLI entry, as this daemon was started. */
   readonly command: string;
   readonly args: readonly string[];
-  /** Variables the shim needs besides its own (the incubating flags). Never a credential. */
+  /** Variables the shim needs besides its own (the experimental flag it serves). Never a credential. */
   readonly env?: Readonly<Record<string, string>>;
 }
 

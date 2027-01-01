@@ -19,7 +19,8 @@
  * - `credential`: over HTTP or a socket, on a credential that may not manage.
  * - `coordinator`: through the daemon's own coordinator gateway, with the thread whose hosted
  *   session made the call (`RequestMeta.coordinator`, which only the gateway sets). This is the
- *   one way a view comes to belong to a thread.
+ *   one way a view comes to belong to a thread. A save made for an approved coordinator action, or
+ *   one its approval covers (#1974), also names that action (`actionId`).
  */
 import type { MutationActor } from "@orrery/core";
 import type { UiViewRoute } from "@orrery/protocol";
@@ -39,7 +40,7 @@ export interface UiCaller {
    * For a proposer: the route the daemon verified, and for the coordinator's gateway the thread.
    * An owner's call has none. Recorded with the revision as `author.via`.
    */
-  readonly via?: { readonly route: UiViewRoute; readonly threadId?: string };
+  readonly via?: { readonly route: UiViewRoute; readonly threadId?: string; readonly actionId?: string };
 }
 
 /** The caller behind an invocation. Throws `AUTH_REQUIRED` when the guard bound no principal. */
@@ -60,7 +61,11 @@ export function uiCaller(invocation: MethodContext): UiCaller {
       : {
           via:
             meta.transport === "coordinator"
-              ? { route: "coordinator", ...(meta.coordinator ? { threadId: meta.coordinator.threadId } : {}) }
+              ? {
+                  route: "coordinator",
+                  ...(meta.coordinator ? { threadId: meta.coordinator.threadId } : {}),
+                  ...(meta.coordinator?.actionId !== undefined ? { actionId: meta.coordinator.actionId } : {}),
+                }
               : { route: "credential" },
         }),
   };

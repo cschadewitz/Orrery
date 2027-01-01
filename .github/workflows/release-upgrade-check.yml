@@ -1,31 +1,36 @@
-# The native upgrade check for a final, unattended (#566): the signed installer of the current
-# Latest release, then the staged final's signed installer over it, on a store the Latest
+# The native upgrade check for a final, unattended (#566): the signed installer of the release
+# it upgrades from, then the staged final's signed installer over it, on a store that earlier
 # release wrote, on a clean GitHub-hosted Windows runner.
+#
+# The release it upgrades from, its baseline, is the current Latest. For a patch of an older line
+# (0.9.2 while 0.10.0 is Latest, #1817) it is that line's newest published final instead, which
+# people on the line run (tools/deploy/release-attach.sh publish-plan). "The previous release"
+# below is that baseline.
 #
 # Release (attach signed installer) dispatches this for the draft as soon as the signed x64
 # installer is attached; a dispatch with the draft's release id runs it by hand. Three jobs:
 #
 #   target  this workflow's own revision only (main): reads the draft, takes the attached
-#           installer's digest and the Latest version from it, downloads both installers and
+#           installer's digest from it, picks the previous release, downloads both installers and
 #           hands them on as one artifact. It runs no installer and none of the draft's code.
 #   check   GitHub-hosted Windows, read-only token. Verifies both installers' Authenticode
-#           signatures and publisher, builds the Latest release's CLI from its tag and runs
+#           signatures and publisher, builds the previous release's CLI from its tag and runs
 #           its `orrery demo` into a workspace (runs, a plan and protected run records under a
 #           private execution key), then `pnpm run app:windows-store-upgrade`
-#           (packages/app/test/windows-upgrade/store-upgrade.spec.ts): the Latest installs and
+#           (packages/app/test/windows-upgrade/store-upgrade.spec.ts): that release installs and
 #           opens the workspace, the candidate installs over it and opens the same store in
-#           place (stamped, no backup, every run still there), the Latest's daemon still reads
+#           place (stamped, no backup, every run still there), its daemon still reads
 #           it, and the candidate refuses a newer-format store without changing it.
 #   record  this workflow's own revision only: re-reads the draft and, when it still holds
 #           exactly the checked installer, records `<!-- orrery-upgrade-check: RUN sha256:… from
 #           vX.Y.Z -->` in its notes (the newest pass replaces an older one). Its job name is
 #           the run's receipt: the candidate's release id, version, source commit and installer
-#           digest, and the same four for the Latest it was installed over.
+#           digest, and the same four for the release it was installed over.
 #
 # Both installers' bytes are checked against those digests before either is installed, and the
-# Latest's CLI is built from the commit its tag resolved to. Release (publish final) refuses a
+# previous release's CLI is built from the commit its tag resolved to. Release (publish final) refuses a
 # draft unless its notes point at a successful run here whose receipt names exactly that draft
-# and installer and exactly the current Latest and its installer. Nothing here
+# and installer and exactly its baseline and that release's installer. Nothing here
 # publishes, tags or touches the feed, and there is no secret: the publisher name is a variable.
 name: Release (upgrade check)
 
@@ -85,7 +90,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: The draft, its installer and the Latest release
+      - name: The draft, its installer and the release it upgrades from
         id: target
         env:
           ID: ${{ inputs.release_id }}
@@ -108,7 +113,7 @@ jobs:
             > "installers/to/Orrery-$VERSION-win-x64.exe"
           [[ "sha256:$(sha256sum "installers/to/Orrery-$VERSION-win-x64.exe" | cut -d' ' -f1)" == "$EXE" ]] ||
             { echo "::error::the downloaded installer is not the draft's $EXE"; exit 1; }
-          # The Latest may predate the Orrery rename and name its installer the old way. Take the
+          # That release may predate the Orrery rename and name its installer the old way. Take the
           # one x64 installer it has under either name, hold it to the digest, then stage it under
           # this workflow's own name, which the Windows check opens.
           old_name="ORCA-$FROM-win-x64.exe" # rename-keep: v0.8 installer name
@@ -120,11 +125,11 @@ jobs:
           done
           [[ ${#from_files[@]} -eq 1 ]] || { echo "::error::v$FROM has no single x64 installer"; exit 1; }
           [[ "sha256:$(sha256sum "${from_files[0]}" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
-            { echo "::error::the downloaded v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
+            { echo "::error::the downloaded v$FROM installer is not that release's $FROM_EXE"; exit 1; }
           staged="installers/from/Orrery-$FROM-win-x64.exe"
           [[ "${from_files[0]}" == "$staged" ]] || mv "${from_files[0]}" "$staged"
           [[ "sha256:$(sha256sum "$staged" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
-            { echo "::error::the staged v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
+            { echo "::error::the staged v$FROM installer is not that release's $FROM_EXE"; exit 1; }
           ls -l installers/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -135,7 +140,7 @@ jobs:
           if-no-files-found: error
 
   check:
-    name: upgrade from the Latest release on Windows
+    name: upgrade from the previous release on Windows
     needs: target
     runs-on: windows-latest
     timeout-minutes: 75
@@ -167,7 +172,7 @@ jobs:
       - name: Both installers are the expected bytes, validly signed by the publisher
         shell: pwsh
         env:
-          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN }}
           EXE: ${{ needs.target.outputs.exe }}
           FROM_EXE: ${{ needs.target.outputs.from_exe }}
         run: |
@@ -258,7 +263,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
@@ -393,7 +398,7 @@ jobs:
   record:
     # The name is the check's receipt (release-attach.sh receipt_name): Release (publish final)
     # requires a successful job of exactly this name, naming the draft's release, version,
-    # source commit and installer digest and the Latest's, before it publishes. Keep the two in
+    # source commit and installer digest and its baseline's, before it publishes. Keep the two in
     # step.
     name: "upgrade check receipt: release ${{ needs.target.outputs.id }} v${{ needs.target.outputs.version }} ${{ needs.target.outputs.sha }} ${{ needs.target.outputs.exe }} from release ${{ needs.target.outputs.from_id }} v${{ needs.target.outputs.from }} ${{ needs.target.outputs.from_sha }} ${{ needs.target.outputs.from_exe }}"
     needs: [target, check]

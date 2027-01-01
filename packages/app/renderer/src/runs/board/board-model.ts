@@ -3,8 +3,9 @@
  *
  * Every line is a fact the daemon sent or the absence of one said plainly: step counts and
  * never a percentage (a workflow branches and loops, so how much is left is not known), a
- * wait named by what it waits on, and the per-run host load and usage the daemon does not
- * measure said to be unavailable rather than drawn as zero (rule 12).
+ * wait named by what it waits on, a cost only where an agent reported one and always as its
+ * estimate, and the per-run host load the daemon does not measure said to be unavailable
+ * rather than drawn as zero (rule 12).
  */
 import {
   RECOVERY_BLOCKER_TEXT,
@@ -15,6 +16,7 @@ import {
   type RecoveryStep,
   type RunOperationsView,
   type RunSummaryView,
+  type RunTokensView,
 } from "@orrery/protocol";
 
 /**
@@ -80,6 +82,44 @@ export function ownerText(run: ConsoleRun): string | undefined {
   if (!ops) return undefined;
   if (!ops.owner) return run.outcome ? undefined : "No process holds it";
   return ops.owner.lapsed ? `Lease lapsed on ${ops.owner.host}` : `Held on ${ops.owner.host}`;
+}
+
+/** `~$0.42`, or `~0.42 EUR`; an amount that would round to nothing is `<$0.01`, and zero is zero. */
+export function costText({ amount, currency }: { amount: number; currency: string }): string {
+  const small = amount > 0 && amount < 0.005;
+  const value = small ? "0.01" : amount.toFixed(2);
+  return `${small ? "<" : "~"}${currency === "USD" ? `$${value}` : `${value} ${currency}`}`;
+}
+
+const tokenCount = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** `1.2M tokens in, 34K out`; `at least` when a session's own totals leave work out. */
+function tokensText({ input, output, partial }: RunTokensView): string {
+  return `${partial > 0 ? "at least " : ""}${tokenCount.format(input)} tokens in, ${tokenCount.format(output)} out`;
+}
+
+/**
+ * What the run's agents reported spending (#1820), always as their estimate, and the tokens they
+ * reported using (#345). "Not reported" is not zero, and what a sum leaves out (sessions, child runs)
+ * is said beside it. "Unavailable": the daemon is older than 2.165, or the run has more reports than
+ * it reads.
+ */
+export function usageText(run: RunSummaryView): string {
+  const usage = run.operations?.usage;
+  if (!usage) return "unavailable";
+  const { tokens } = usage;
+  const left = (counted: number) =>
+    counted < usage.sessions ? [`${usage.sessions - counted} of ${usage.sessions} sessions not counted`] : [];
+  const cost = usage.costs.length ? `${usage.costs.map(costText).join(" + ")} (agent estimate)` : undefined;
+  // Said once when it holds for both figures, else beside the one it is about.
+  const same = tokens?.counted === usage.counted;
+  const parts = [
+    ...(cost ? [cost, ...(same ? [] : left(usage.counted))] : []),
+    ...(tokens ? [tokensText(tokens), ...left(tokens.counted)] : []),
+    ...(cost ? [] : [tokens ? "cost not reported" : "not reported"]),
+    ...(usage.childRuns > 0 ? ["child runs not included"] : []),
+  ];
+  return parts.join(" · ");
 }
 
 /**

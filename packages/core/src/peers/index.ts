@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's contract (#1853, incubating flag `peer-collaboration`, ADR 0013): ids,
+ * Peer collaboration's contract (#1853, experimental flag `peer-collaboration`, ADR 0013): ids,
  * scope, participant, envelope, delivery states, limits, error codes, journal events, the
  * reducer's signature, the participant capability token, the peer tools' arguments and the
  * `PeerService` interface. Node-free, so `@orrery/core/schemas` re-exports it; the id and digest

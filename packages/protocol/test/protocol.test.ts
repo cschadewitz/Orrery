@@ -84,10 +84,11 @@ describe("hello", () => {
       HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["runs.read"] })
         .success,
     ).toBe(true);
+    // A name this build does not know is dropped, not refused (#2376).
     expect(
-      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["nope"] })
-        .success,
-    ).toBe(false);
+      HelloResultSchema.parse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["nope"] })
+        .capabilities,
+    ).toEqual([]);
   });
 
   it("lists the artifact reads among the read methods", () => {
@@ -113,6 +114,7 @@ describe("hello", () => {
       "operator.reconcileAdmission",
       "operator.cancel",
       "operator.answer",
+      "operator.commandStatus",
       "operator.continueRun",
       "operator.continuation",
       "operator.reconcileContinuation",

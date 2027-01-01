@@ -27,15 +27,16 @@
  *   phase-2 write action needs to be discoverable, which keeps the chrome of the screens
  *   empty" (docs/design/10-information-architecture.md). Neither row exists where the
  *   daemon has no run control.
- * - **No progress bar, no ETA, no cost.** A running run draws an indeterminate meter and
- *   that is all Orrery can honestly say (rule 12).
+ * - **No progress bar, no ETA.** A running run draws an indeterminate meter and that is all
+ *   Orrery can honestly say (rule 12).
  * - **The board is a second view of the same filter (#340).** **Tree** and **Board** swap
  *   the left column; the filters, the selection and the step detail stay. The board follows
  *   the active runs the filter shows, live, and choosing a card opens that run in the tree,
  *   which is where its steps, attempts, events and artifacts are. Its step counts are counts,
- *   and the host load and usage it cannot measure per run say "unavailable".
+ *   its usage is what the run's agents reported, as their estimate (#1820), and the host load it
+ *   cannot measure per run says "unavailable".
  * - **Triggers sit beside the board (#1852).** Against a daemon that offers `triggers.list` and
- *   `triggers.get` (incubating flag `feedback-triggers`), **Triggers** takes the left column
+ *   `triggers.get` (experimental flag `feedback-triggers`), **Triggers** takes the left column
  *   too: each enrolled repository, its lanes and batches, and pause and resume. A batch's run
  *   opens in the tree. Where the daemon does not offer them the button is not there.
  * - **History is paged (#340).** The tree holds the pages read so far, newest first; the count
@@ -56,7 +57,7 @@ import { RunSearch } from "./search/run-search.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { StepDetail } from "../step/index.js";
 import { useOptionalPeerPanel } from "../peers/peer-panel-context.js";
-import { matchesText } from "./run-rows.js";
+import { matchesText, ONE_OFF } from "./run-rows.js";
 import { RunTree } from "./tree/run-tree.js";
 import { useRunTree } from "./tree/use-run-tree.js";
 import type { TreeRow } from "./tree/tree-rows.js";
@@ -297,7 +298,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
             id: selectedRun.id,
             label: selectedRun.name,
             counterpartIds: { workflow: selectedRun.workflowId },
-            version: `${selectedRun.workflowId} v${selectedRun.workflowVersion}`,
+            // A one-off run's workflow has an id Orrery made and no other version (#2446).
+            version: selectedRun.oneOff ? ONE_OFF : `${selectedRun.workflowId} v${selectedRun.workflowVersion}`,
           },
     );
     if (selectedStepRunId !== undefined && currentStep !== undefined) {
@@ -348,7 +350,10 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
     };
   }, []);
   const workflowItems = useMemo((): readonly MenuItem[] => {
-    const ids = new Set([...registered, ...runs.map((run) => run.workflowId)]);
+    // A one-off run's graph, and the graphs inside it, are not workflows to choose (#2446).
+    const oneOffs = new Set(runs.filter((run) => run.oneOff).map((run) => run.workflowId));
+    const held = runs.map((run) => run.workflowId).filter((id) => !oneOffs.has(id.split("::")[0]!));
+    const ids = new Set([...registered, ...held]);
     if (workflowId !== undefined) ids.add(workflowId);
     return [{ id: ALL_WORKFLOWS, label: "All workflows" }, ...[...ids].sort().map((id) => ({ id, label: id }))];
   }, [registered, runs, workflowId]);
@@ -622,7 +627,13 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           {detail === undefined ? (
             <StateView kind="empty" title="Step detail" body="Select a run in the tree to see what it produced." />
           ) : (
-            <StepDetail detail={detail} stepRunId={selectedStepRunId} connection={connection} onOpenRun={openInTree} />
+            <StepDetail
+              detail={detail}
+              stepRunId={selectedStepRunId}
+              connection={connection}
+              onOpenRun={openInTree}
+              onOpen={onOpen}
+            />
           )}
         </aside>
       </div>

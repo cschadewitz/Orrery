@@ -31,7 +31,7 @@ remove `codex-app-server` from `ORRERY_EXPERIMENTAL` if it is there, then restar
 
 ## What it needs
 
-- **Codex 0.171.0, the native binary, on Linux x64.** Orrery compares the executable's SHA-256
+- **Codex 0.180.0, the native binary, on Linux x64.** Orrery compares the executable's SHA-256
   with the build it pinned before every start, and starts nothing else. An npm install's
   `codex` command is a Node script that starts the native binary, so point `command` at the
   binary itself, for example
@@ -60,7 +60,7 @@ remove `codex-app-server` from `ORRERY_EXPERIMENTAL` if it is there, then restar
 ```yaml
 agents:
   - id: codex
-    command: /home/you/.local/share/orrery-agents/codex/0.171.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    command: /home/you/.local/share/orrery-agents/codex/0.180.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
     driver: codex-app-server
     hostId: local
 ```
@@ -101,7 +101,7 @@ signed in.
   (`review/start`, inline) of the uncommitted changes, the changes against a branch, or one
   commit, in a session of its own whose sandbox is read-only for the workspace, with none of the
   agent's MCP servers started. No prompt is sent, and Orrery records the findings as a `review`
-  artifact the next step reads. Codex 0.171.0 runs its review without approvals, so an
+  artifact the next step reads. Codex 0.180.0 runs its review without approvals, so an
   escalation is rejected before any ask. An ask that does reach Orrery during a review is declined
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
@@ -136,7 +136,11 @@ signed in.
   recorded on the step before and after, and at most 4 MiB. A refused read does no I/O, and
   Codex gets an error with the reason (a person's note beside a decline included).
 
-  These are app-server dynamic tools, which Codex 0.171.0 offers only through its experimental
+  With project memory on and the owner's opt-in (`memory.search`, `memory.marks`), `memory_search`,
+  `memory_mark` and `memory_propose` join them (#1815), each call decided as `orrery-memory: <tool>`; see
+  [Project memory](../PROJECT-MEMORY.md#searching-mid-turn).
+
+  These are app-server dynamic tools, which Codex 0.180.0 offers only through its experimental
   API, so Orrery asks for that API in the handshake of such a session. Codex keeps a thread's
   tools with the thread: a resumed thread has the ones its first session declared, and Orrery
   refuses a call its own session did not admit. Codex's own shell reads still run in its
@@ -151,10 +155,17 @@ signed in.
   the session is pooled, Orrery puts the model and effort back before the next step is handed it,
   and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
   take the current effort puts the effort back to that model's default. No control changes the
-  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
-  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
-  which Orrery cannot hold to what it admitted), and listing or stopping background terminals,
-  which needs Codex's experimental API (#1652).
+  approval policy, the approvals reviewer or the sandbox. Reloading MCP servers is not offered:
+  Codex's reload reads its config at that moment and starts any server added there, which Orrery
+  cannot hold to what it admitted.
+- **Background terminals in the Live session section** (#1652, protocol 2.181). A command Codex
+  left running in a terminal is listed under Background tasks, with its command line (cut short,
+  the session's secrets taken out) and never its output. A command the running turn still waits
+  for is listed too. **Stop task** ends one, and a second click confirms it. Only terminals of the
+  session's own thread are listed, not a subagent's. If Codex does not answer, the section says so
+  instead of showing an empty list. This uses Codex's experimental API, so it is offered only in a
+  session that already asks for it: a step session with Orrery's own tools, or one behind the exec
+  gate. Orrery does not ask for it for this alone, so a code review step has no such list.
 
 ## On an SSH host
 
@@ -232,7 +243,7 @@ hosts:
     user: you
 agents:
   - id: codex
-    command: /home/you/.local/share/orrery-agents/codex/0.171.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    command: /home/you/.local/share/orrery-agents/codex/0.180.0/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
     driver: codex-app-server
     hostId: build-box
 ```

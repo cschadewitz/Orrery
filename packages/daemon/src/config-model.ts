@@ -38,10 +38,11 @@
  * dropped without anybody being told.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
-import { permissionOverlayFor, replacePermissionPolicyFile, saveJudgedRule } from "@orrery/agents";
+import { isDeepStrictEqual } from "node:util";
+import { isMap, isSeq, parse as parseYaml, parseDocument, stringify as stringifyYaml, type Document } from "yaml";
+import { permissionOverlayFor, replacePermissionPolicyFile, saveJudgedRule, writeBeside } from "@orrery/agents";
 import {
   effectivePermissionPolicy,
   isJudgedPermissionRule,
@@ -52,7 +53,7 @@ import {
   OrreryError,
   OrreryConfigSchema,
   LEGACY_PERMISSION_POLICY_FILENAME,
-  legacyFallbackPath,
+  pathInPlace,
   PERMISSION_POLICY_FILENAME,
   PermissionPolicyFileSchema,
   systemClock,
@@ -80,7 +81,7 @@ import {
   type PermissionsSaveJudgedRuleResult,
 } from "@orrery/protocol";
 import { CONFIG_FILE_LOCK, withFileLock } from "@orrery/store";
-import { describeConfigSchema, validationErrors } from "./config-schema.js";
+import { describeConfigSchema, dottedPath, validationErrors } from "./config-schema.js";
 import { describeConfigFormSchema } from "./config-form-schema.js";
 import { effectiveCapabilities } from "./config-capabilities.js";
 import { lowerConfigEdits } from "./config-collection-edits.js";
@@ -105,6 +106,8 @@ export interface ConfigGenerationProvider {
   onChange(
     listener: (status: ConfigGenerationStatus, workflows: { id: string; version: string; removed?: boolean }[]) => void,
   ): () => void;
+  /** Why a daemon could not start with this candidate, when it waits for a restart (#2603). */
+  restartProblem?(raw: unknown): Promise<ConfigValidationError | undefined>;
   /** The active generation's references, for validating a workflow draft (#180). */
   validationContext?(): ValidationContext;
   /** The `custom:*` node types the active generation has an executor for (#1376). */
@@ -122,9 +125,8 @@ export interface ConfigModelOptions {
    */
   configFile?: string | undefined;
   /**
-   * The sidecar. Defaults to `orrery.permissions.json` in `configDir`, which is where it is; until
-   * 0.10, a workspace that has only the sidecar's name from before the rename is read and edited
-   * under that name, and one that has neither gets the current name.
+   * The sidecar. Defaults to `orrery.permissions.json` in `configDir`, or the one from before the
+   * rename when that is the only one there (`permissionPolicyPath` in @orrery/agents says why).
    */
   permissionsFile?: string | undefined;
   /** Injectable so a test can pin `asOf` and the notification's `at`. */
@@ -163,26 +165,20 @@ export class ConfigModel {
     this.configFile = opts.configFile ?? join(opts.configDir, DEFAULT_CONFIG_FILENAME);
     this.permissionsFile =
       opts.permissionsFile ??
-      legacyFallbackPath(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+      pathInPlace(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
     this.clock = opts.clock ?? systemClock;
     this.generations = opts.generations;
     this.templates = new TemplateAuthoringService({
       baseDir: opts.configDir,
       readConfig: () => this.get(),
-      exclusive: async (command) => {
-        await mkdir(dirname(this.configFile), { recursive: true });
-        return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
-      },
+      exclusive: (command) => this.exclusive(command),
       applyLocked: (params, recheck) => this.applyLocked(params, recheck),
       changed: () => this.announce("config"),
     });
     this.workflowDrafts = new WorkflowDraftService({
       baseDir: opts.configDir,
       readConfig: () => this.get(),
-      exclusive: async (command) => {
-        await mkdir(dirname(this.configFile), { recursive: true });
-        return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
-      },
+      exclusive: (command) => this.exclusive(command),
       applyLocked: (params, recheck) => this.applyLocked(params, recheck),
       validationContext: () => {
         try {
@@ -218,6 +214,12 @@ export class ConfigModel {
         }
       }
     });
+  }
+
+  /** Run `command` as the only writer of the workspace's configuration: these documents, templates, workflows, suites. */
+  async exclusive<T>(command: () => Promise<T>): Promise<T> {
+    await mkdir(dirname(this.configFile), { recursive: true });
+    return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
   }
 
   /** Where each document is. Public so `orrery serve` can say what it is serving. */
@@ -319,13 +321,15 @@ export class ConfigModel {
       await authorize?.();
       refuseIfStale(params, current);
       const text = this.nextText(current, params);
+      const errors = await this.problems(params.document, text);
+      await authorize?.();
       const parsed = safeParse(params.document, text);
       const capabilities =
         params.document === "config" && parsed !== undefined ? effectiveCapabilities(parsed ?? {}) : undefined;
       return {
         document: { ...current, exists: true, revision: hash(text), text, ...(parsed === undefined ? {} : { parsed }) },
         written: false,
-        validation: { errors: this.validate(params.document, text) },
+        validation: { errors },
         ...(capabilities === undefined ? {} : { capabilities }),
         asOf: this.clock.isoNow(),
       };
@@ -451,7 +455,7 @@ export class ConfigModel {
         await authorize?.();
         refuseIfStale(params, current);
         const text = this.nextConfigText(current, params);
-        const errors = this.validate("config", text);
+        const errors = await this.problems("config", text);
         if (errors.length)
           throw new OrreryError("CONFIG_INVALID", `${path}: ${errors[0]?.message ?? "invalid"}`, { errors });
         // The commit fence (#701 review), run now and again just before the rename: this writer
@@ -574,7 +578,10 @@ export class ConfigModel {
     for (const entry of patch) {
       const path = splitPath(entry.path);
       if (entry.value === undefined) doc.deleteIn(path);
-      else doc.setIn(path, entry.value);
+      else {
+        refuseListGap(doc, path);
+        doc.setIn(path, entry.value);
+      }
     }
     return doc.toString();
   }
@@ -590,6 +597,17 @@ export class ConfigModel {
     const out = typeof base === "object" && base !== null ? structuredClone(base as Record<string, unknown>) : {};
     for (const entry of params.patch ?? []) setInPlain(out, splitPath(entry.path), entry.value);
     return `${JSON.stringify(out, null, 2)}\n`;
+  }
+
+  /**
+   * `validate`, then for a configuration that waits for a restart whether a daemon could start with it (#2603). A
+   * saved one that cannot leaves no daemon to correct it in Settings with.
+   */
+  private async problems(document: ConfigDocument, text: string): Promise<ConfigValidationError[]> {
+    const errors = this.validate(document, text);
+    if (document !== "config" || errors.length || !this.generations?.restartProblem) return errors;
+    const problem = await this.generations.restartProblem(parseYaml(text) ?? {});
+    return problem ? [problem] : [];
   }
 
   /** Schema-check the prospective text, as `{ path, message }` a form can place per field. */
@@ -725,24 +743,24 @@ function hash(text: string): string {
 
 /** `parsed` is best-effort: a file that does not parse still has `text`, which is what an editor shows. */
 /**
- * The judged (plain-language) rules a document gives Orrery, as one comparable string (#701 review):
+ * The judged (plain-language) rules a document gives Orrery, for comparison (#701 review):
  * the rules the authoritative reader accepts, each agent's in order, as that reader parses them -
  * `PermissionPolicyFileSchema` for the sidecar, `OrreryConfigSchema` for the config. A document the
  * reader refuses gives no judged rules at all, whatever rows its text holds, so repairing one
  * into a readable document that has judged rules is a change to them.
  */
-function judgedRulesKey(document: ConfigDocument, text: string | undefined): string {
-  if (text === undefined || text.trim() === "") return "[]";
+function judgedRules(document: ConfigDocument, text: string | undefined): unknown {
+  if (text === undefined || text.trim() === "") return [];
   const raw = safeParse(document, text);
-  if (raw === undefined) return "[]";
+  if (raw === undefined) return [];
   let entries: [string, readonly unknown[]][];
   if (document === "permissions") {
     const parsed = PermissionPolicyFileSchema.safeParse(raw ?? {});
-    if (!parsed.success) return "[]";
+    if (!parsed.success) return [];
     entries = Object.entries(parsed.data.agents).map(([id, agent]) => [id, agent.rules.filter(isSidecarJudgedRule)]);
   } else {
     const parsed = OrreryConfigSchema.safeParse(raw ?? {});
-    if (!parsed.success) return "[]";
+    if (!parsed.success) return [];
     entries = parsed.data.agents.map((agent) => [
       agent.id,
       (agent.permissions?.rules ?? []).filter(isJudgedPermissionRule),
@@ -751,20 +769,24 @@ function judgedRulesKey(document: ConfigDocument, text: string | undefined): str
     // decide whether these rules decide anything, so changing them takes the same authority.
     const settings = parsed.data.review?.plainRules;
     if (settings !== undefined)
-      return JSON.stringify({
+      return {
         settings,
         rules: entries.filter(([, rules]) => rules.length > 0).map(([id, rules]) => ({ id, rules })),
-      });
+      };
   }
-  return JSON.stringify(entries.filter(([, rules]) => rules.length > 0).map(([id, rules]) => ({ id, rules })));
+  return entries.filter(([, rules]) => rules.length > 0).map(([id, rules]) => ({ id, rules }));
 }
 
 /**
  * Whether writing `next` over `current` changes the judged rules Orrery reads (an add, edit, removal or move) or, in the
- * config, the judge's settings under `review.plainRules` (#701).
+ * config, the judge's settings under `review.plainRules` (#701). Compared as values as well as text: JSON
+ * writes YAML's `.inf` and `.nan` as `null`, and a judge reads a `null` limit as its default. The text also
+ * notices a change in the order of keys.
  */
 function changesJudgedRules(document: ConfigDocument, current: ConfigDocumentView, next: string): boolean {
-  return judgedRulesKey(document, current.exists ? current.text : undefined) !== judgedRulesKey(document, next);
+  const before = judgedRules(document, current.exists ? current.text : undefined);
+  const after = judgedRules(document, next);
+  return JSON.stringify(before) !== JSON.stringify(after) || !isDeepStrictEqual(before, after);
 }
 
 function safeParse(document: ConfigDocument, text: string): unknown {
@@ -778,7 +800,8 @@ function safeParse(document: ConfigDocument, text: string): unknown {
 /**
  * `hosts[1].transport` or `hosts.1.transport` into `["hosts", 1, "transport"]`. Both
  * spellings are accepted because the schema description writes `hosts[]` and a form that
- * substitutes an index will produce either.
+ * substitutes an index will produce either. A segment that names an object's prototype is
+ * refused: following one would write into every object in the process.
  */
 export function splitPath(path: string): (string | number)[] {
   const out: (string | number)[] = [];
@@ -786,29 +809,62 @@ export function splitPath(path: string): (string | number)[] {
     if (segment === "") continue;
     out.push(/^\d+$/.test(segment) ? Number(segment) : segment);
   }
-  if (out.length === 0) throw new OrreryError("CONFIG_INVALID", `'${path}' is not a field path`, { path });
+  if (out.length === 0 || out.some((segment) => UNSAFE_KEYS.has(String(segment)))) throw notAFieldPath(path);
   return out;
+}
+
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "constructor"]);
+
+function notAFieldPath(path: string): OrreryError {
+  return new OrreryError("CONFIG_INVALID", `'${path}' is not a field path`, { path });
+}
+
+/**
+ * A list takes an index it has, or the next one. Anything further would have to be filled in
+ * between, so one short path could ask for a list of any size.
+ */
+function assertListKey(path: (string | number)[], at: number, length: number): void {
+  const key = path[at];
+  if (typeof key !== "number") throw notAFieldPath(dottedPath(path));
+  if (key > length)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `'${dottedPath(path)}' skips list entries: the next free index there is ${length}`,
+      { path: dottedPath(path) },
+    );
+}
+
+/** `assertListKey` for every list `path` goes through in a YAML document, or would make there. */
+function refuseListGap(doc: Document, path: (string | number)[]): void {
+  path.forEach((key, at) => {
+    const parent = at === 0 ? doc.contents : doc.getIn(path.slice(0, at), true);
+    if (isSeq(parent)) assertListKey(path, at, parent.items.length);
+    else if (typeof key === "number" && !isMap(parent)) assertListKey(path, at, 0);
+  });
 }
 
 /** `setIn`/`deleteIn` for a plain object, for the two cases with no YAML document to edit. */
 function setInPlain(target: Record<string, unknown>, path: (string | number)[], value: unknown): void {
   let node: Record<string, unknown> = target;
-  for (let i = 0; i < path.length - 1; i += 1) {
+  for (let i = 0; i < path.length; i += 1) {
     const key = String(path[i]);
-    const next = node[key];
+    if (Array.isArray(node)) assertListKey(path, i, node.length);
+    if (i === path.length - 1) {
+      if (value === undefined) delete node[key];
+      else node[key] = value;
+      return;
+    }
+    // Own members only: a name every object inherits is not a field of this one.
+    const next = Object.hasOwn(node, key) ? node[key] : undefined;
     if (typeof next !== "object" || next === null) node[key] = typeof path[i + 1] === "number" ? [] : {};
     node = node[key] as Record<string, unknown>;
   }
-  const last = String(path[path.length - 1]);
-  if (value === undefined) delete node[last];
-  else node[last] = value;
 }
 
 /** tmp + rename, so a reader never sees half a config file. */
 async function writeAtomically(file: string, text: string, authorize?: () => Promise<void>): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = await writeBeside(file, text);
   try {
-    await writeFile(tmp, text, "utf8");
     await authorize?.();
     await rename(tmp, file);
   } finally {

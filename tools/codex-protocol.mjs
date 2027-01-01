@@ -86,9 +86,14 @@ export const EXPERIMENTAL_TYPE_FILES = [
   "v2/ThreadStartParams.ts",
   "v2/ThreadResumeParams.ts",
   "v2/Thread.ts",
+  "v2/ThreadBackgroundTerminal.ts",
+  "v2/ThreadBackgroundTerminalsListParams.ts",
+  "v2/ThreadBackgroundTerminalsListResponse.ts",
+  "v2/ThreadBackgroundTerminalsTerminateParams.ts",
+  "v2/ThreadBackgroundTerminalsTerminateResponse.ts",
 ];
 
-/** The Codex version a binary reports (`codex-cli 0.171.0`). */
+/** The Codex version a binary reports (`codex-cli 0.180.0`). */
 export function codexVersion(codex) {
   const r = spawnSync(codex, ["--version"], { encoding: "utf8" });
   const m = /^codex-cli (\d+\.\d+\.\d+)\s*$/.exec(r.stdout ?? "");

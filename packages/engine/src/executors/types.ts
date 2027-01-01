@@ -27,7 +27,16 @@ import type { PlanService } from "../plan/service.js";
 import type { RunContext } from "../run-context.js";
 
 export interface ResolvedArtifact extends Artifact {
+  /** The body as text; for a binary artifact, what it is and where instead (`binary-artifact.ts`). */
   content: string;
+}
+
+/** Where a produced artifact came from, for its record. */
+export interface ArtifactProvenanceInput {
+  path?: string;
+  parents?: string[];
+  agentSessionId?: string;
+  agentId?: string;
 }
 
 export type StepOutcome =
@@ -77,6 +86,8 @@ export interface StepContext {
   readonly templates: TemplateRegistry;
   readonly workflows: WorkflowRegistry;
   readonly humanInput: HumanInputPort;
+  /** The run's turn limit (#2443, incubating `one-off-workflows`); absent on a run without one. */
+  readonly turnLimit?: import("../turn-limit.js").StepTurnLimit | undefined;
   /** Long-term plan: dependencies, risks, decisions, schedule. */
   readonly plan: PlanService;
   /**
@@ -102,20 +113,20 @@ export interface StepContext {
       >)
     | undefined;
   /**
-   * This step's peer participant for checkpoint delivery (#376; incubating `peer-collaboration`):
+   * This step's peer participant for checkpoint delivery (#376; experimental `peer-collaboration`):
    * absent unless the step joined a collaboration group. Set by the orchestrator's `peers` seam
    * once the participant is registered; only `runAgentTurn` reads it.
    */
   readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
   /**
-   * The collaboration group a delegated step's session bridges (#376; incubating
+   * The collaboration group a delegated step's session bridges (#376; experimental
    * `peer-collaboration`): set by the orchestrator only for an agent step whose agent runs on
    * another daemon (`type: orrery-daemon`) and selects `collaboration`; it then has no `peers`.
    * `runAgentTurn` hands it to the session on each turn (`TurnContext.collaboration`).
    */
   readonly peerBridge?: import("@orrery/agents").TurnCollaboration | undefined;
   /**
-   * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
+   * Live delivery into this step's running turns (#1854; experimental `peer-collaboration`): peer
    * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
    * by the orchestrator, which also hands it to the daemon's operator method; only `runAgentTurn`
    * opens turns on it.
@@ -128,6 +139,15 @@ export interface StepContext {
    */
   readonly admittedMemory?:
     (() => { readonly memory?: import("@orrery/core").OrreryConfig["memory"] } | undefined) | undefined;
+
+  /**
+   * Keeps the pictures and audio an agent returned (#2536) and answers what the update that held
+   * them says of them; it never rejects. Set only while the incubating flag `remote-files` is on;
+   * unset, the log has a note where each was.
+   */
+  readonly keepMedia?:
+    | ((items: readonly import("@orrery/agents").AgentMediaItem[]) => Promise<import("../run-media.js").KeptMedia>)
+    | undefined;
 
   /** Append an event for this run (id/seq/at assigned by the store). */
   emit<E extends OrreryEventInput>(event: Omit<E, "runId">): Promise<void>;
@@ -148,11 +168,7 @@ export interface StepContext {
   recordArtifact(
     spec: ArtifactSpec,
     content: string,
-    extra?: {
-      path?: string;
-      parents?: string[];
-      agentSessionId?: string;
-      agentId?: string;
+    extra?: ArtifactProvenanceInput & {
       /**
        * Checks the exact content that will be stored, after the run's redaction and before
        * anything is published or planned from it: a reason refuses the artifact, and the call
@@ -167,6 +183,16 @@ export interface StepContext {
        */
       json?: unknown;
     },
+  ): Promise<Artifact>;
+  /**
+   * Record a produced artifact whose body is not text (#2535): stored byte for byte, with no
+   * structured data. Throws `BinaryHoldsSecret`, with nothing stored, when the bytes hold a
+   * secret value of this run. `spec.mediaType` is a binary one.
+   */
+  recordBinaryArtifact(
+    spec: ArtifactSpec & { mediaType: string },
+    bytes: Uint8Array,
+    extra?: ArtifactProvenanceInput,
   ): Promise<Artifact>;
   /**
    * Spawn a child run for a nested graph or registered workflow and wait for it. `branch` is

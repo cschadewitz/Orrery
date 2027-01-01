@@ -67,6 +67,7 @@ import {
 import {
   AgentUpdateParamsSchema,
   ArtifactsListResultSchema,
+  HooksListResultSchema,
   InputInvalidatedParamsSchema,
   RunsEventsResultSchema,
   RunsGetResultSchema,
@@ -175,9 +176,9 @@ const AUDITED = [
 /**
  * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
  * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
- * focused daemon lists `ui.views.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ * focused daemon lists `ui.views.list`, Evals (#2475) `evals.suites.list` and Memory (#1407) `memory.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
  */
-const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views"];
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views", "evals", "memory"];
 /** What the rail holds against this smoke's daemon. */
 const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
 
@@ -274,23 +275,32 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #1883's coordinator panel (experimental): the focused daemon's threads, a person's message and
     // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
     // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
-    // watches, taking only the thread and watch ids; no new top-level key.
+    // watches, taking only the thread and watch ids; no new top-level key. #2348 (2.88) adds
+    // `coordinator.mandatesRevoke`, the same for one of the thread's mandates.
     "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
     "daemonRestart",
-    // #2018's Settings › Dashboard (incubating `daemon-dashboard`): the daemon dashboard's status,
+    // #2018's Settings › Dashboard (experimental `daemon-dashboard`): the daemon dashboard's status,
     // browser sessions and waiting sign-ins, with approve, deny and sign-out. Offered only while the
     // daemon lists each method; no answer carries a token.
     "dashboard",
     "deepLink",
+    // #472's paired phones (experimental `mobile-companion`, #2323): pair, list, rename and revoke,
+    // offered only while the daemon lists `devices.list`; each call needs `devices.manage`.
+    "devices",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
     // added to `src/bridge.ts` after v0.6.0 (local diagnostics; #542's operator preflight;
     // #607's first-run setup, guided launch, mac updates and templates; #610's workflow
     // drafts) without being written down here, and were recorded late, as they ship.
     "diagnostics",
+    // #2475's Evals surface (incubating `evals`): read suites, experiments and their trials, start an
+    // experiment and cancel one. The daemon lists the methods only with the flag on, and each call
+    // carries the connection binding (epoch, grant, daemon id), so an answer or an act for another
+    // connection is refused; no secret or token crosses it.
+    "evals",
     "firstRun",
     "guidedLaunch",
     "hello",
@@ -317,7 +327,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "memory",
     "notifications",
     "operator",
-    // #377's peer collaboration (incubating `peer-collaboration`): an operator's reads of a run's
+    // #377's peer collaboration (experimental `peer-collaboration`): an operator's reads of a run's
     // participants and messages and a cancel, each offered only while the daemon lists the
     // method. Ids and the daemon's read parameters only; no session token crosses it. Added with
     // the feature branch's landing (#2207) and recorded here after it.
@@ -345,7 +355,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
-    // `triggers` is the feedback-trigger view (#1852, incubating `feedback-triggers`): the
+    // `triggers` is the feedback-trigger view (#1852, experimental `feedback-triggers`): the
     // trigger reads and pause/resume only.
     "triggers",
     // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
@@ -691,9 +701,11 @@ test("no surface is passed off as unbuilt", async () => {
      new one cannot join the rail unaudited the way Workflows did, and none of them still
      shows the placeholder. */
   expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...RAIL].sort());
-  /* A surface the daemon does not offer is not in the rail and has no key (#1971). */
+  /* A surface the daemon does not offer is not in the rail and has no key (#1971). The tenth has
+     no key with any daemon: there are nine digits, and 0 resets the zoom. */
   for (const id of OFFERED_BY_THE_DAEMON) {
-    await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
+    const digit = SURFACE_IDS.indexOf(id) + 1;
+    if (digit <= 9) await page.keyboard.press(`ControlOrMeta+Digit${digit}`);
     await expect(page.locator(`main.orrery-main[data-surface="${id}"]`)).toHaveCount(0);
     await expect(page.locator(".orrery-sidebar button.orrery-nav")).toHaveCount(RAIL.length);
   }
@@ -1289,6 +1301,77 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   await expect(page.getByText("smoke-created v2")).toBeVisible();
 });
 
+/** What the daemon says about a hook's trust, over the wire rather than off the screen. */
+async function hookTrust(hookId: string): Promise<string | undefined> {
+  const { hooks } = HooksListResultSchema.parse(await daemon.rpc("hooks.list"));
+  return hooks.find((hook) => hook.hookId === hookId)?.trust.state;
+}
+
+/* Settings › Hooks (#1946, experimental flag `hooks`, which the smoke daemon runs with): trust the
+   hook the daemon started with and revoke it, then add one through Save and apply. */
+test("a hook is trusted and revoked in Settings, and saving a new one trusts nothing (#1946)", async () => {
+  const { declared, added, event } = FIXTURE.hooks;
+  const pane = await gotoSurface("config");
+  const section = pane.getByRole("region", { name: "Hooks", exact: true });
+  const row = section.locator(`[data-hook-ref="daemon/${declared}"]`);
+  await expect(row).toHaveAttribute("data-trust", "untrusted");
+
+  await row.getByRole("button", { name: `Review trust for ${declared}` }).click();
+  const review = row.getByRole("group", { name: `Review trust for ${declared}` });
+  await expect(review).toContainText(daemon.hookProgram);
+  await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
+  expect(await hookTrust(declared)).toBe("untrusted");
+  await review.getByRole("button", { name: `Trust exactly this for ${declared}` }).click();
+  await expect(row).toHaveAttribute("data-trust", "trusted");
+  expect(await hookTrust(declared)).toBe("trusted");
+
+  await row.getByRole("button", { name: `Revoke ${declared}` }).click();
+  await expect(row.getByRole("button", { name: "Keep" })).toBeFocused();
+  await row.getByRole("button", { name: `Confirm revoke of ${declared}` }).click();
+  await expect(row).toHaveAttribute("data-trust", "untrusted");
+  expect(await hookTrust(declared)).toBe("untrusted");
+
+  // The person's own edit: the same file with one more hook in it.
+  await pane.getByRole("button", { name: "Edit YAML", exact: true }).click();
+  const source = pane.getByRole("textbox", { name: "orrery.config.yaml" });
+  const config = JSON.parse(await source.inputValue()) as { hooks: { list: unknown[] } };
+  config.hooks.list.push({ id: added, event, command: { program: daemon.hookProgram } });
+  await source.fill(JSON.stringify(config, null, 2));
+  await pane.getByRole("button", { name: "Validate and review" }).click();
+  await expect(pane.getByRole("group", { name: "Hooks this change adds or changes" })).toContainText(added);
+  await pane.getByRole("button", { name: "Save and apply" }).click();
+
+  const saved = pane.getByRole("region", { name: "Hooks you saved" });
+  const fresh = saved.locator(`[data-hook-ref="daemon/${added}"]`);
+  await expect(fresh).toHaveAttribute("data-trust", "untrusted");
+  expect(await hookTrust(added)).toBe("untrusted");
+  await expect(saved.locator("[data-hook-row]")).toHaveCount(1);
+  await fresh.getByRole("button", { name: `Review trust for ${added}` }).click();
+  await expect(fresh.getByRole("group", { name: `Review trust for ${added}` })).toContainText(daemon.hookProgram);
+
+  for (const theme of THEMES) {
+    await setTheme(theme);
+    await saved.scrollIntoViewIfNeeded();
+    await test.info().attach(`hooks-saved-${theme}.png`, { body: await page.screenshot(), contentType: "image/png" });
+    const audit = await new AxeBuilder({ page })
+      .setLegacyMode(true)
+      .include('main.orrery-main[data-surface="config"]')
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  }
+
+  await fresh.getByRole("button", { name: `Trust exactly this for ${added}` }).click();
+  await expect(fresh).toHaveAttribute("data-trust", "trusted");
+  expect(await hookTrust(added)).toBe("trusted");
+  // The tests after this one get the configuration's hooks as they were: none trusted.
+  await fresh.getByRole("button", { name: `Revoke ${added}` }).click();
+  await fresh.getByRole("button", { name: `Confirm revoke of ${added}` }).click();
+  await expect(fresh).toHaveAttribute("data-trust", "untrusted");
+  await saved.getByRole("button", { name: "Dismiss" }).click();
+  await expect(saved).toHaveCount(0);
+});
+
 /* The coordinator panel (#1883, experimental flag `coordinator`, which the smoke daemon runs with):
    open the panel from the palette, send a message in a thread (whose `coordinator.changed` also
    reads the seeded action again for its card, #1886),
@@ -1344,6 +1427,14 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   const attention = page.getByRole("region", { name: "Coordinator actions" });
   await expect(attention.getByRole("alert")).toContainText("Cancel a run");
 
+  // #2348: the mandate the thread holds, in the coordinator's words, asking before it is ended. The
+  // audits below cover the question; Keep withdraws it, and the daemon ends the mandate after them.
+  const mandates = panel.getByRole("region", { name: "Mandates" });
+  await expect(mandates).toContainText(`The coordinator's words: ${seeded.mandate}`);
+  await expect(mandates).toContainText("5 of 5 actions left");
+  await mandates.getByRole("button", { name: "End", exact: true }).click();
+  await expect(mandates.getByRole("button", { name: "Keep" })).toBeFocused();
+
   const shots = process.env.ORRERY_SMOKE_COORDINATOR_SHOTS;
   for (const theme of ["light", "dark"] as const) {
     await setTheme(theme);
@@ -1359,6 +1450,15 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
       .analyze();
     expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   }
+
+  await mandates.getByRole("button", { name: /End mandate/ }).click();
+  await expect(panel.getByText(/^Mandate ended\./)).toBeVisible();
+  await expect(mandates).toHaveCount(0);
+  await expect(conversation).toBeFocused();
+  const left = (await daemon.rpc("coordinator.mandates.list", { threadId: seeded.seededId })) as {
+    mandates: { id: string; state: string }[];
+  };
+  expect(left.mandates.map(({ id, state }) => ({ id, state }))).toEqual([{ id: "mnd_smoke", state: "revoked" }]);
 
   const tool = conversation.locator(".orrery-coord__tool", { hasText: "get_run" });
   await tool.getByRole("button", { name: /^run / }).click();

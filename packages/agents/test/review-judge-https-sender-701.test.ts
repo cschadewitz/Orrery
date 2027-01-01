@@ -12,7 +12,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApprovedJudgePayloadV1, HostSpec, JudgeRequestV1 } from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "../src/review-judge/adapter.js";
 import {
@@ -248,12 +248,11 @@ describe("#701 HTTPS judge sender: cancellation", () => {
       signal: controller.signal,
       maxResponseBytes: 1024,
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(seen).toHaveLength(1);
+    // A busy machine can take longer than any fixed pause to pass the request on.
+    await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 10_000, interval: 5 });
     controller.abort();
     expect(await failure(pending)).toBe("cancelled");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(closed).toBe(1);
+    await vi.waitFor(() => expect(closed).toBe(1), { timeout: 10_000, interval: 5 });
   });
 
   it("sends nothing when already cancelled", async () => {

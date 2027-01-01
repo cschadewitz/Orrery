@@ -1,5 +1,5 @@
 /**
- * The arithmetic behind the Messages tab and the step strip (#377, incubating flag
+ * The arithmetic behind the Messages tab and the step strip (#377, experimental flag
  * `peer-collaboration`): plain functions over the wire's peer views, tested on their own.
  *
  * Three rules from the design that live here rather than in markup:
@@ -80,6 +80,7 @@ export function kindText(message: PeerMessageSummaryView): string {
 /** Why a delivery is where it is, in words, or nothing when its state says it all. */
 export function deliveryReason(delivery: PeerMessageSummaryView["deliveries"][number]): string | undefined {
   const parts = [
+    delivery.state === "expired" ? "expired before delivery was confirmed" : undefined,
     delivery.undeliverableReason === "recipient-closed"
       ? "the recipient's step ended first"
       : delivery.undeliverableReason === "revoked"

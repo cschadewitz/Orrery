@@ -474,7 +474,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rename (legacy-wire.ts); readers take either, so a 2.75 peer still finds the field it requires.
  * The daemon also selects the socket subprotocol and reads the bearer prefix under their names
  * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
- * 0.10 drops the old names, which is a major.
+ * Dropping the old names is a major, so they stay until the next one.
  */
 /**
  * 2.77 adds the error code `RETRY_EXPIRED` (#399): an idempotency key whose claim an operator
@@ -494,7 +494,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.79 (#1852, the second of the 2.78-2.82 block reserved for feedback triggers, landing after
- * 2.83 was numbered) adds the feedback-trigger reads, behind the incubating flag
+ * 2.83 was numbered) adds the feedback-trigger reads, behind the experimental flag
  * `feedback-triggers`: `triggers.list` and `triggers.get` under the new permission
  * `triggers.read`, and the `triggers.changed` notification. A second new permission,
  * `triggers.manage`, is minted for the trigger mutations that follow; nothing answers under it
@@ -672,7 +672,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * (state `withheld`). A cancel ends such a watch as it ends a local one, and its polls stop.
  */
 /**
- * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
+ * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the experimental `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
  * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
  * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved) and
@@ -687,7 +687,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
  * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
- * `hello.methods`, only with the incubating `daemon-dashboard` flag on; with it off nothing on the
+ * `hello.methods`, only with the experimental `daemon-dashboard` flag on; with it off nothing on the
  * wire changes. Additions by this file's rule: a client that does not know the methods never calls
  * them, and a client gates on `hello.methods`, not on the minor.
  *
@@ -750,6 +750,105 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `POST /dashboard/api/signin` and `POST /dashboard/api/signin/wait` routes. All of it only on a
  * daemon that writes (none on `--read-only`), and none of it a browser session's. Additions, dark
  * behind the `daemon-dashboard` flag; a client gates on `hello.methods`, never on the minor.
+ */
+/**
+ * Numbering on the held mobile companion branch (`feature/mobile-companion`, #472 to #478): its
+ * additions take 2.120 to 2.129, a block reserved so they never collide with main's or another
+ * held branch's. Main has since passed the block, so the branch carries main's version and the
+ * block's numbers below it, like the hooks and agent-UI blocks: a daemon at main's minor without
+ * the branch has none of 2.120-2.125, and a client finds them by `hello.methods`, never the minor.
+ */
+/**
+ * 2.120 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds device pairing,
+ * inventory and revocation: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`,
+ * `devices.rename`, `devices.revoke` and `devices.setPolicy` under the new workspace permission
+ * `devices.manage`, and `devices.pairClaim` and `devices.pairStatus` for a phone's single-use
+ * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
+ * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
+ * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
+ * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
+ * `hello.methods` lists them. A device credential is refused every other method, `hello`
+ * included, with `AUTH_FORBIDDEN`.
+ */
+/**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the experimental flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
+ */
+/**
+ * 2.122 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the device's feed,
+ * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
+ * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
+ * now sent, at most once per collection and run per second, and `mobile.session` lists the
+ * `watch` capability. More changes at once than a feed holds for checking are dropped without
+ * any frame, because none of them has passed the device's check yet; the only coarse signal is
+ * one whole-collection invalidation past 256 admitted runs, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
+ * enrolled device key's signature over it, a new credential good for 30 more days; the old one
+ * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
+ * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
+ * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
+ * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
+ * closes with `4403`. All behind the experimental flag `mobile-companion`: with it off a daemon
+ * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
+ * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
+ * which its contract reads as a retryable failure only once it knows the code.
+ */
+/**
+ * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129) adds mobile attention
+ * alerts:
+ * `mobile.pushRegister { token, environment, topic }` and `mobile.pushUnregister {}`, which a
+ * device credential holding `mobile.read` calls to store or remove its push address and which
+ * write nothing but that address; and `push` on each `devices.list` device: whether an address
+ * is registered, when the push provider last accepted an alert, and the class of its last error.
+ * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
+ * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
+ * behind the experimental flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
+ */
+/**
+ * 2.124 (#476, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile command
+ * surface: `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
+ * `mobile.commandGet`, for a device credential holding `mobile.read` whose enrollment the owner
+ * set to the new `commands` policy (`devices.setPolicy`, which may now store `commands`; a device
+ * can never call it). Kinds `answer` (durable gates) and `cancel`, authorized by the device's own
+ * credential and its scope alone; `launch` keeps its name and shape (and the policy its reserved
+ * `launch` list, refused if non-empty) but is not served and is refused `not-available`;
+ * `coordinator.ask` is reserved and refused. A submission is signed by the new optional
+ * `confirmKey`, registered in `devices.pairClaim` and covered by its proof, over
+ * `mobileCommandSigningMessage` and a server nonce, and routes through 2.125's keyed answer and
+ * cancel, so a resubmission returns the original receipt.
+ * It adds the error code `MOBILE_COMMAND_REFUSED` (`details` `{ retryable: false, reason }`),
+ * `devices.list`'s `confirmKeyFingerprint`, and mobile packet schema minor 1: the session's
+ * optional `policy` and the `commands` capability, while `mode` stays `read-only` so a minor 0
+ * reader is unchanged. All behind the experimental flag `mobile-companion`, and registered only
+ * where the shared keyed services run: otherwise none of the methods exist. Its number sits below
+ * 2.125 because the two were built in parallel; this build is 2.125 and has both, and a 2.124
+ * daemon (the command branch alone) never existed as a release, so a client offers commands only
+ * to a daemon whose session lists the `commands` capability, never by minor alone.
+ */
+/**
+ * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
+ * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
+ * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same
+ * key and body answers the original receipt, a different body under it is `RETRY_CONFLICT`, and
+ * the receipt gains optional `operationId`, `replayed`, `outcome` and `status`. A durable decision
+ * may carry `presentationRevision`, which `inputs.list` (`OpenInputView`) and `operator.page`
+ * input rows now send, and is refused with the new control code `INPUT_STALE` when the request
+ * changed. `operator.commandStatus` (a read) looks a keyed command up by its key without
+ * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
+ * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
+ * and `presentationRevision` (strict params), so a client offers them only to a daemon that
+ * lists `operator.commandStatus` in `hello.methods` (never in `capabilities`, #2376).
  */
 /**
  * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
@@ -997,7 +1096,233 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * beside `context.hook` (2.131), so a client that does not know it ignores it. 2.161 is assigned
  * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 163 };
+/**
+ * 2.164 (#1974, the agent-designed UI workstream #1963; flags `coordinator` and `agent-ui`) lets the
+ * coordinator design and revise a view. A `propose_ui_view` action's arguments carry, beside the
+ * agent's, the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`):
+ * new or revision, the title, every data source bound with the permission its read needs, and how
+ * many notes, components and addressed comments it has. The approval card draws that, never the
+ * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. A revision the
+ * coordinator's gateway saves for an approved action, or one that action's approval covers, names
+ * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
+ * thread. An addition: a client that does not know the key draws the arguments as before.
+ */
+/**
+ * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
+ * have it. An addition.
+ */
+/**
+ * 2.166 (#2254, the peer collaboration 0.10 work; incubating flag `peer-collaboration`) makes
+ * presence live and keeps the Messages tab's pages one list:
+ *
+ * - `peers.participants.list` reports presence from the daemon's own state (the run's lease, the
+ *   session the step holds, a blocking `inbox_wait`) where every open participant read `unknown`.
+ *   The values are the ones the schema always had.
+ * - `peers.changed` is also sent when nothing was written and only an open participant's presence
+ *   may read differently (a turn or a blocking wait began or ended, a step took or let go of its
+ *   session), with the new optional `reason: "presence"`. The daemon coalesces them per scope (at
+ *   most one each half second, always one after a burst). Its `mailboxSeq` is the scope's last
+ *   sequence and may repeat an earlier frame's. Gated exactly like every `peers.changed`. A client
+ *   that does not know `reason` re-reads everything, as it did; one that does may re-read only the
+ *   participants. Any other `reason` value is a later minor's: re-read everything.
+ * - `peers.messages.list`'s `nextCursor` names the last message the page handed out, by its place
+ *   in the order (`createdAt`, then `messageId`), not a count of rows: a message written or
+ *   changed ahead of it between two pages neither repeats one across them nor moves one past the
+ *   reader. The cursor stays opaque; one from an older daemon is refused as `PEER_INVALID`.
+ *
+ * Additions: one optional field and a cursor a client never parsed. It lands after 2.168, so a
+ * daemon at 2.168 or above does not by that alone have it: a client reads `reason` and treats the
+ * cursor as opaque, never gating on the minor.
+ */
+/**
+ * 2.168 (#1848, mobile companion; experimental flag `mobile-companion`) adds Firebase Cloud
+ * Messaging as a second push provider: `mobile.pushRegister` also takes
+ * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
+ * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
+ * optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured` or
+ * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
+ * does not by that alone have them. An addition.
+ */
+/**
+ * 2.169 (#701) adds a third shape to `judge.status`'s `config`: `state: "agent"`, for a plain-language
+ * rule judge that is one of the configuration's own agents on its own sign-in, with its `route`,
+ * `agent`, optional `model`, `routeOn` and `mayAllowReads`. It is sent only when the owner configures
+ * such a judge; every other answer is unchanged. A client that does not know a `state` shows that it
+ * could not read the judge's setup. An addition.
+ */
+/**
+ * 2.170 (#701) adds an optional `platformUnsupported: true` to that `state: "agent"`: Orrery does not
+ * start such an agent on the daemon's machine, whatever `routeOn` says. It is absent otherwise.
+ * The answer's schema is strict, so the field is sent only to a client that asks with the new
+ * optional `judge.status` parameter `protocol` at 2.170 or later; anyone else gets the 2.169 answer.
+ * An older daemon refuses the parameter, so a client sends it only to a daemon at 2.170 or later.
+ * An addition.
+ */
+/**
+ * 2.171 (#476, mobile companion; experimental flag `mobile-companion`) adds `devices.setMode`
+ * (`devices.manage`, owner only, never a device credential): it sets an enrollment's mode
+ * (`read-only` or `commands`) alone and keeps the artifact-body grant the daemon holds, read in the
+ * same registry transaction, so a client switching modes from a stale list neither restores a
+ * grant the owner withdrew nor widens one. `devices.setPolicy` keeps its full-replacement
+ * contract: a policy that does not name `artifactBodies` withdraws it. A client asks
+ * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
+ * rather than read the policy and write it back. An addition.
+ */
+/**
+ * 2.172 (#476, mobile companion; experimental flag `mobile-companion`) adds phone gates: a workflow
+ * `gate` marked `phone: continue-or-stop`, whose two options the daemon verifies from the graph (one
+ * routes past the gate, the other to an `end` with outcome `cancelled` or `failure`), may be
+ * answered from a paired phone. `OpenInputView` gains an optional `phoneGate` (`shape`,
+ * `workflowId`, `stepName`, `continueOptionId`, `stopOptionId`) on such a gate; the mobile attention
+ * item and `mobile.commandPrepare`'s presentation gain the same optional `phoneGate`
+ * (`MobilePhoneGateSchema`), sent only to a device that may answer it; and the consequence keys
+ * `ANSWER_CONTINUE` and `ANSWER_STOP` join `MOBILE_CONSEQUENCES`. A phone detects the feature by the
+ * member alone, never by this minor: an item without `phoneGate` is answered on the desktop. Numbered
+ * after 2.179 had landed, as 2.161 and 2.164 were: a daemon at 2.173 or later does not by that alone
+ * have it. Additions: optional members on objects that are not strict, and two keys in a map a
+ * client reads by key (an unknown key reads as no wording).
+ *
+ * 2.173 (#2465, evals; incubating flag `evals`) marks the runs of an eval trial: an optional
+ * `evalTrial` on `RunSummaryView` (experiment, trial, case, variant and repeat), and an optional
+ * `evalTrials` (`exclude`, `include` or `only`) on `runs.list` and `inputs.list`. Both leave trials
+ * out unless asked, or unless the call names a run or a parent; a store-wide `search`,
+ * `artifacts.list`, `operator.read` or phone read always leaves them out. `runs.start` and
+ * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
+ * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. Landed
+ * after 2.179. An addition.
+ *
+ * 2.174 (#2474, evals; incubating flag `evals`) adds the reads `evals.suites.list`,
+ * `evals.experiments.list`, `evals.experiments.get` and `evals.trials.list`, under `runs.read`.
+ * Listed in `hello.methods` only with the flag on. An addition: ask `hello.methods`.
+ *
+ * 2.175 (#2474, evals; the same flag) adds `evals.plan`, `evals.start` and `evals.regrade` under
+ * `runs.start`, and `evals.cancel` under `runs.control`. Absent on a `--read-only` daemon.
+ *
+ * 2.176 (#2474, evals; the same flag) adds the `evals.changed` notification, for a holder of
+ * `runs.read` who may see the experiment. A client from before it drops it as a method it does not
+ * know. 2.174 to 2.176 landed after 2.200, so a daemon below that may have none of them.
+ *
+ * 2.177 (#2476, evals; the same flag) adds `evals.suites.get`, `evals.suites.choices`,
+ * `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under
+ * `runs.read` and `artifacts.read`, for a person who writes a suite in a client. Absent on a
+ * `--read-only` daemon. An addition: ask `hello.methods`, since it landed after 2.200.
+ */
+/**
+ * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
+ * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
+ * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
+ * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * them. An addition.
+ */
+/**
+ * 2.181 (#1652) adds an optional `tasksUnavailable: true` to a live session's diagnostics: the agent
+ * did not list its background tasks, so an empty `tasks` says nothing. It is a field of its own
+ * because a client from before refuses a value `unavailable` did not have. A Codex app-server
+ * session now lists its background terminals in `tasks` and takes `stop-task`. Landed after 2.200, so a daemon at
+ * 2.181 or above does not by that alone have it. An addition.
+ */
+/**
+ * 2.192 removes one method and adds one refusal detail.
+ *
+ * - `templates.assign` is gone (#1810). It rewrote a workflow file directly, outside workflow drafts;
+ *   a step's template is chosen in the workflow's draft. Within a major because its absence is an
+ *   answer every client already handles: `hello.methods` never listed it on a read-only daemon or for
+ *   a principal without `config.write`, and the only client that called it (the app, up to 0.8) offers
+ *   its form only while the method is listed. Calling it is `PROTOCOL_METHOD`.
+ * - An `inputs.answer` that recorded its answer but could not continue the run carries
+ *   `details.executionDenied: "AUTH_FORBIDDEN"` beside `answerRecorded` and `executionResumeRequired`
+ *   when the credential running the run is current but was narrowed (#409). Sent only to the run's own
+ *   principal. The code stays `RUN_STATE`.
+ *
+ * 2.180-2.191 are assigned to other changes, so a daemon at 2.192 does not by that alone have them.
+ */
+/**
+ * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+ * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+ * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+ * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+ * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+ */
+/**
+ * 2.189 (#2255; flag `coordinator`) says what answers in a coordinator thread: an optional `host`
+ * (`CoordinatorHostViewSchema`: `agentId`, `model`) on an open thread's view, and on
+ * `coordinator.threads.list` with the agent alone. A `host` without `agentId` means the daemon has no
+ * coordinator agent; no `host` means an older daemon, which a client shows as not reported.
+ * Numbered while 2.172-2.178, 2.180-2.182 and 2.184-2.188 were assigned to other changes, so a
+ * daemon at 2.189 does not by that alone have them.
+ * An addition.
+ */
+/**
+ * 2.185 (#345) adds an optional `tokens` to the `usage` of a `runs.get`'s `operations`
+ * (`RunTokensViewSchema`): the input, cached input and output tokens the run's agents reported, with
+ * how many sessions that counts and how many of those are a lower bound. An `agent.update` carries the
+ * same totals as they are reported (`tokens`, beside `cost`). 2.172-2.178, 2.180-2.182 and 2.184 are
+ * assigned to other changes, so a daemon at 2.185 does not by that alone have them. An addition.
+ */
+/**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. Landed after 2.200, so a daemon at 2.200 may not have it either.
+ * An addition.
+ */
+/**
+ * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
+ * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
+ * what a file is (its name, media type, size and the hash of the version it would be sent as), or
+ * why it is not sent. `files.read` answers one piece of at most 1 MiB, base64, of exactly the
+ * version named by that hash; any other is refused with the new code `FILE_CHANGED`. A file is
+ * named by a `FileRef`, a union by `kind`, and the one kind here is `artifact`; a daemon refuses a
+ * kind it does not know as invalid params. A client learns that a daemon has the two from
+ * `hello.methods`, never from the minor. 2.180-2.192 belong to other changes, so a daemon at 2.193
+ * does not by that alone have them. An addition.
+ */
+/**
+ * 2.194 (#2536, remote files; incubating flag `remote-files`) adds the pictures and audio an agent
+ * returned: optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and
+ * `mediaOmitted` (`reason`, `detail`) on the update of an `agent.update` event, and the `media`
+ * file ref (`runId`, `mediaId`) for `files.stat` and `files.read`, which are 2.193 (#2534). A
+ * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
+ * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
+ */
+/**
+ * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
+ * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
+ * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
+ * closed shape, so they are sent only to a client that asks with the new optional
+ * `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
+ * that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
+ * of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
+ * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
+ * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
+ * a daemon at 2.200 does not by that alone have them. An addition.
+ */
+/**
+ * 2.182 (#2446) lets `workflowDrafts.create` start from a one-off run: `from: { kind: "run", runId }`
+ * makes a draft of the graph that run recorded, for a caller who may read the run. The optional
+ * `sources` of `workflowDrafts.listNew` names the kinds of `from` the daemon takes, so a client asks
+ * that and not the version: 2.183, 2.193 and 2.200 landed before this and do not have it. The
+ * coordinator's `create_workflow_draft` does not take a run. An addition.
+ */
+/**
+ * 2.201 (#2073; experimental flag `hooks`) says how a command hook on Windows ended. `hooks.test` may
+ * answer `containment: "job-object"`, and its answer, a delivery in `hooks.deliveries.list` and the
+ * `hook.ran` event may carry `assurance: "job"` beside `completion: "observed"`: the hook's Job Object
+ * was shown empty, which is not the `verified` of a pid namespace but which Orrery accepts. The two
+ * answers' schemas are strict, so both values are sent only to a client that asks with the new
+ * optional parameter `assurance: true`; anyone else, and `hooks.deliveries.retry`, gets the bare
+ * `observed`. An older reader of `hook.ran` drops the field and sees the same. A daemon without the
+ * parameter refuses it, so the daemon names it in the new optional `hello.hookFields` and a client
+ * sends it only then, never on the strength of a minor. 2.172-2.178, 2.180-2.182 and 2.184-2.199 are
+ * assigned to other work, so a daemon at 2.201 does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 201 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
@@ -1100,12 +1425,20 @@ export function daemonRelation(
   return undefined;
 }
 
-/** What a client puts in `hello`: its own version, and its fallback while a window is open. */
+/**
+ * What a client puts in `hello`: the version it offers, its fallback while a window is open, and
+ * the version whose replies this build can parse (`reads`, #2380).
+ */
 export function helloOffer(window: ProtocolWindow = CLIENT_PROTOCOL_WINDOW): {
   protocol: ProtocolVersion;
   fallback?: ProtocolVersion;
+  reads: ProtocolVersion;
 } {
-  return window.previous ? { protocol: window.current, fallback: window.previous } : { protocol: window.current };
+  return {
+    protocol: window.current,
+    ...(window.previous ? { fallback: window.previous } : {}),
+    reads: PROTOCOL_VERSION,
+  };
 }
 
 /** The daemon's refusal sentence: what the client spoke and what this daemon accepts. */

@@ -1,6 +1,6 @@
 /**
  * #2003: the daemon dashboard's option seam. `startDaemon` accepts `dashboard`, and mounts
- * nothing unless the incubating `daemon-dashboard` flag is on, the option was given and it lists
+ * nothing unless the experimental `daemon-dashboard` flag is on, the option was given and it lists
  * a listener. No listener is a default, and `main` is refused unless it is loopback-only.
  *
  * These tests hold the seam itself, so they stand an empty route table in for the real one
@@ -68,7 +68,7 @@ const tokenAuth = (extra: Partial<TokenAuthOptions> = {}): TokenAuthOptions => (
   resolver,
   ...extra,
 });
-const on = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+const on = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
 const off = { env: {} };
 /** The tailnet HTTPS name a dashboard on the ingress is configured with (#2006). */
 const INGRESS_ORIGIN = "https://daemon.example.ts.net";
@@ -302,7 +302,7 @@ describe("startDaemon with a dashboard option", () => {
     auth?: Partial<TokenAuthOptions>;
   }
   async function start({ flag, dashboard, ingress = false, host, auth }: Started) {
-    vi.stubEnv("ORRERY_INCUBATING", flag === "on" ? "daemon-dashboard" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag === "on" ? "daemon-dashboard" : "");
     daemon = await startDaemon({
       orreryVersion: "0",
       capabilities: [],
@@ -537,7 +537,7 @@ describe("startDaemon with a dashboard option", () => {
     it("still applies the ingress gate: https, no Funnel, the app capability, no credential in a URL", async () => {
       const audit = new MemoryAuditSink();
       const capability = "example.com/cap/orrery";
-      vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
       daemon = await startDaemon({
         orreryVersion: "0",
         capabilities: [],

@@ -1,0 +1,135 @@
+# A workflow that uses every field and node type, for workflow.rec.mjs to change one thing at a time.
+id: every
+name: Every node
+version: "7"
+description: All of it
+vars: { count: 3, 2: two, 1: one, slug: "=not evaluated here" }
+inputs: { title: What to build }
+inputSchema:
+  unknown: warn
+  fields:
+    title: { type: string, required: true, minLength: 3, pattern: "^[A-Z]", description: The title }
+    count: { type: integer, default: 2, minimum: 1, maximum: 5 }
+    key: { type: secret, required: true }
+    tags: { type: array, items: { type: string, enum: [a, b] }, minItems: 1 }
+    repo: { type: object, additionalProperties: false, properties: { url: { type: string, required: true } } }
+capabilities: { mcpServers: { disable: [github] }, skills: { enable: [review] } }
+usageLimits: { holdBelowPercentLeft: 12.5 }
+meta: { owner: docs, position: { x: 1.5, y: -2 } }
+start: start
+nodes:
+  start: { type: start, name: Begin, meta: { x: 1 } }
+  plan:
+    type: agent
+    name: 'Plan: "it"'
+    description: Writes the plan
+    agent: { role: planner }
+    maxAttempts: 2
+    capabilities: { skills: { replace: [style] } }
+    secretEnv: { API_KEY: key }
+    limits: { maxTurns: 10, maxBudgetUsd: 1.5 }
+    prompt: "Plan {{vars.title}} {{#each artifacts as a}}{{a.name}}{{/each}}"
+    inputs: [{ kind: intent }, { name: spec, fromNode: start, required: false }]
+    produces: [{ kind: plan, path: "plans/{{run.id}}.md" }, { kind: notes, path: notes.md, required: false }]
+    completion: { mode: artifact-present, maxFollowUps: 0, maxAttempts: 3, timeoutMs: 60000 }
+    vars: { slug: "=lower(vars.title)", literal: plain, "10": x, "9": y }
+  typed:
+    type: agent
+    agent: claude
+    template: sdlc/plan
+    fork: { from: plan }
+    subagents: [{ role: tester, description: Tests, prompt: Test it, tools: [Bash], model: m, background: true }]
+  check: { type: agent, agent: { id: codex }, review: { target: uncommitted-changes } }
+  command: { type: agent, agent: codex, command: { run: [npm, test] } }
+  pick:
+    type: decision
+    source: { kind: expression, expr: "count(artifacts) > 0 ? 'yes' : 'no'" }
+    options: ["yes", { id: "no", label: No thanks, consequence: Stops, destructive: true }]
+    defaultOption: "no"
+  field: { type: decision, source: { kind: artifact, artifact: review }, options: [approve, reject] }
+  asked:
+    type: decision
+    source:
+      {
+        kind: agent,
+        agent: claude,
+        prompt: "Which?",
+        inputs: [{ name: plan }],
+        produces: { kind: decision, path: d.json },
+      }
+    options: [a, b]
+  human: { type: decision, source: { kind: human, question: "Go?" }, options: [go, stop] }
+  matrix: { type: decision, source: { kind: matrix }, options: [x, y], defaultOption: x }
+  gate:
+    type: gate
+    question: Ship it?
+    autoApproveWhen: "vars.count > 2"
+    autoOption: approve
+  assign: { type: set, vars: { n: "=vars.count + 1", keep: { a: [1, null] } } }
+  loop:
+    type: loop
+    mode: until
+    condition: "last.outcome == 'success'"
+    maxIterations: 4
+    body:
+      graph:
+        start: in
+        nodes:
+          in: { type: start }
+          work: { type: agent, agent: claude, prompt: "Again {{iteration}}" }
+          each:
+            type: parallel
+            forEach: { items: vars.items, body: { workflow: child } }
+          out: { type: end, outcome: failure, message: Gave up }
+        edges: [{ from: in, to: work }, { from: work, to: each }, { from: each, to: out }]
+  every:
+    { type: loop, mode: forEach, items: vars.items, itemVar: thing, body: { workflow: child }, breakOnFailure: false }
+  fan:
+    type: parallel
+    concurrency: 2
+    join: any
+    failFast: false
+    branches:
+      one: { workflow: child }
+      two:
+        graph:
+          start: s
+          nodes: { s: { type: start }, c: { type: "custom:hello", greeting: hi } }
+          edges: [{ from: s, to: c }]
+  items:
+    type: parallel
+    forEach:
+      items: plan.items
+      key: item.key
+      dependsOn: item.needs
+      workflow: item.workflow
+      workItemId: item.id
+      body: { workflow: child }
+  child: { type: subworkflow, workflow: child, vars: { n: "=1 + 1" } }
+  plugin: { type: "custom:jev-eval", model: jev-latest, rubric: { b: 1, a: [true] }, 5: five }
+  end: { type: end }
+edges:
+  - { from: start, to: plan }
+  - { from: plan, to: typed }
+  - { from: typed, to: check }
+  - { from: check, to: command }
+  - { from: command, to: pick }
+  - { from: pick, to: field, when: "choice == 'yes'", label: "Yes" }
+  - { from: pick, to: end }
+  - { from: field, to: asked, when: "choice == 'approve'" }
+  - { from: field, to: end }
+  - { from: asked, to: human, when: "choice == 'a'" }
+  - { from: asked, to: end }
+  - { from: human, to: matrix, when: "choice == 'go'" }
+  - { from: human, to: end }
+  - { from: matrix, to: gate, when: "choice == 'x'" }
+  - { from: matrix, to: end }
+  - { from: gate, to: assign, when: "choice == 'approve'" }
+  - { from: gate, to: end, when: "choice == 'reject'" }
+  - { from: assign, to: loop }
+  - { from: loop, to: every }
+  - { from: every, to: fan }
+  - { from: fan, to: items }
+  - { from: items, to: child }
+  - { from: child, to: plugin }
+  - { from: plugin, to: end }

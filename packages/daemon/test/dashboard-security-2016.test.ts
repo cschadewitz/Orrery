@@ -18,7 +18,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { Server, type AddressInfo, type Socket } from "node:net";
@@ -380,7 +380,7 @@ beforeAll(async () => {
     vi.spyOn(console, method).mockImplementation(
       (...args: unknown[]) => void logLines.push(args.map(String).join(" ")),
     );
-  vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
   h = await harness({ credentials, revalidateMs: 50 }, undefined, {
     // An identity, so the read facade mounts and the allowlisted reads answer.
     identity: createDaemonIdentity("20162016-2016-4016-8016-201620162016"),
@@ -596,7 +596,9 @@ describe("sessions: missing, forged, cross-listener, expired and revoked", () =>
       credentials: { id: string; scope: unknown }[];
     };
     stored.credentials.find((c) => c.id === issued.credential.id)!.scope = { workflows: ["gated"], runs: "owned" };
-    await writeFile(file, JSON.stringify(stored));
+    // Replaced whole, as the store does it: a stream re-reads this file, and an empty one ends it with no event.
+    await writeFile(`${file}.tmp`, JSON.stringify(stored));
+    await rename(`${file}.tmp`, file);
     for (const { target, cookie, events } of open) {
       await events.ended;
       expect(sessionEvents(events.text()), target.listener).toEqual([
@@ -1254,7 +1256,7 @@ describe("streams, sessions and sign-in floods", () => {
     const saved = { lanPort: 0 };
 
     beforeAll(async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
       f = await harness({}, undefined, {
         identity: createDaemonIdentity("20162016-2016-4016-8016-201620162017"),
         dashboard: {

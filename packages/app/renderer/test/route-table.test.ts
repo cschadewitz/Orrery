@@ -13,21 +13,24 @@ import {
   configUrl,
   counterpartUrl,
   describeRoute,
+  evalUrl,
+  evalsEditUrl,
+  evalsUrl,
   resolveRoute,
   runUrl,
   stepUrl,
   urlForCrumb,
   viewUrl,
+  memoryUrl,
   workflowEditUrl,
+  workflowNodeUrl,
   workflowUrl,
 } from "../src/route-table.js";
 import type { Crumb } from "../src/ui/index.js";
 
 describe("resolveRoute", () => {
-  it("resolves a link written before the rename the same as the current one", () => {
-    const legacy = "orca://run/7f3a2c/step/build.2"; // rename-keep: a link written before the rename
-    expect(resolveRoute(legacy)).toEqual(resolveRoute(stepUrl("7f3a2c", "build", 2)));
-    expect(resolveRoute(legacy)).toBeDefined();
+  it("does not resolve a link written before the rename", () => {
+    expect(resolveRoute("orca://run/7f3a2c/step/build.2")).toBeUndefined(); // rename-keep: a link written before the rename
   });
 
   it("resolves the table the information architecture lists", () => {
@@ -65,6 +68,13 @@ describe("resolveRoute", () => {
       edit: true,
     });
     expect(resolveRoute("orrery://workflow/ai-sdlc")).not.toHaveProperty("edit");
+    expect(resolveRoute(workflowNodeUrl("ai-sdlc", "build & test"))).toEqual({
+      kind: "workflow",
+      surface: "workflows",
+      workflowId: "ai-sdlc",
+      nodeId: "build & test",
+    });
+    expect(resolveRoute("orrery://workflow/ai-sdlc?node=")).not.toHaveProperty("nodeId");
   });
 
   it("carries the run an artifact belongs to, because a version alone names nothing", () => {
@@ -233,6 +243,24 @@ describe("describeRoute", () => {
   });
 });
 
+describe("a note's route (#1407)", () => {
+  const id = "mem_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
+
+  it("resolves the surface, and the note a link names", () => {
+    expect(resolveRoute("orrery://memory")).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl())).toEqual({ kind: "memory", surface: "memory" });
+    expect(resolveRoute(memoryUrl(id))).toEqual({ kind: "memory", surface: "memory", entryId: id });
+    expect(resolveRoute(`orrery://memory/${id}/history`)).toBeUndefined();
+  });
+
+  it("is what a note's crumb copies, and names the note when it cannot be followed", () => {
+    const crumb: Crumb = { type: "memory", id, label: "Run lint before pushing." };
+    expect(urlForCrumb([crumb], crumb)).toBe(memoryUrl(id));
+    expect(describeRoute({ kind: "memory", surface: "memory", entryId: id })).toEqual({ type: "note", id });
+    expect(describeRoute({ kind: "memory", surface: "memory" })).toEqual({ type: "note", id: "memory" });
+  });
+});
+
 describe("a view's route (#1971)", () => {
   const id = "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B";
 
@@ -264,5 +292,48 @@ describe("a view's route (#1971)", () => {
 
   it("names the view when a link to it cannot be followed", () => {
     expect(describeRoute({ kind: "view", surface: "views", viewId: id, revision: 2 })).toEqual({ type: "view", id });
+  });
+});
+
+describe("the Evals routes (#2475)", () => {
+  const id = "exp_01M4M9P6D2S8YB3K7VQ1ZN5TCE";
+
+  it("resolves the suites, one suite, and one experiment", () => {
+    expect(resolveRoute(evalsUrl())).toEqual({ kind: "evals", surface: "evals" });
+    expect(resolveRoute(evalsUrl("refund-answers"))).toEqual({
+      kind: "evals",
+      surface: "evals",
+      suiteId: "refund-answers",
+    });
+    expect(resolveRoute(evalUrl(id))).toEqual({ kind: "eval", surface: "evals", experimentId: id });
+  });
+
+  it("opens the editor for a new suite, a file and a run, and leaves a suite called new alone (#2476)", () => {
+    for (const edit of [{ create: true }, { file: "a b&c.yaml" }, { fromRun: "run_1" }] as const) {
+      expect(resolveRoute(evalsEditUrl(edit))).toEqual({ kind: "evals", surface: "evals", edit });
+    }
+    expect(resolveRoute(evalsUrl("new"))).toEqual({ kind: "evals", surface: "evals", suiteId: "new" });
+    expect(resolveRoute("orrery://evals?edit=")).toEqual({ kind: "evals", surface: "evals" });
+    expect(describeRoute(resolveRoute(evalsEditUrl({ file: "a.yaml" }))!)).toEqual({
+      type: "eval suite",
+      id: "a.yaml",
+    });
+  });
+
+  it("opens nothing for an experiment with no id, or for a path under either", () => {
+    for (const url of ["orrery://eval", `${evalUrl(id)}/trial`, "orrery://evals/a/b"]) {
+      expect(resolveRoute(url)).toBeUndefined();
+    }
+  });
+
+  it("gives an experiment's crumbs the links they stand for, and names what cannot be opened", () => {
+    const suite: Crumb = { type: "suite", id: "refund-answers", label: "Refund answers" };
+    const experiment: Crumb = { type: "experiment", id, label: id };
+    expect([suite, experiment].map((crumb) => urlForCrumb([suite, experiment], crumb))).toEqual([
+      evalsUrl("refund-answers"),
+      evalUrl(id),
+    ]);
+    expect(describeRoute(resolveRoute(evalUrl(id))!)).toEqual({ type: "experiment", id });
+    expect(describeRoute(resolveRoute(evalsUrl())!)).toEqual({ type: "eval suite", id: "list" });
   });
 });

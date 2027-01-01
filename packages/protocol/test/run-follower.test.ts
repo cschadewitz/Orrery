@@ -336,6 +336,25 @@ describe("RunFollower", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("re-reads when agent output reports a cost, and not for any other output (#1820)", async () => {
+    const { follower, calls, timers } = setup();
+    follower.follow("run-a");
+    calls[0]!.resolve({ run: row("running"), lastSeq: 0 });
+    await flush();
+    follower.notify(batch(1, 2, 2));
+    await timers.advance(100);
+    expect(calls).toHaveLength(1);
+    const usage = batch(3, 3, 1);
+    if (usage.method === "agent.update")
+      usage.params.updates = [{ kind: "usage_update", cost: { amount: 0.42, currency: "USD" } }];
+    follower.notify(usage);
+    // The same frame again is a duplicate, and asks for nothing more.
+    follower.notify(usage);
+    await timers.advance(100);
+    expect(calls).toHaveLength(2);
+    expect(follower.get("run-a")!.phase).toBe("live");
+  });
+
   it("shows reconnecting while the stream is down, ignores answers from before, and re-reads after", async () => {
     const { follower, calls } = setup();
     follower.follow("run-a");

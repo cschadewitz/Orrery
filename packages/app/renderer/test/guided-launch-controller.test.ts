@@ -23,6 +23,60 @@ describe("guided launch exact review and admission", () => {
       expect(ports.recover).toHaveBeenCalledWith({ id: "protected-intent-1" });
     },
   );
+  describe("a launch main refused before sending it (#2595)", () => {
+    const launching = async (held?: { id: string; kind: "start" | "launch" }) => {
+      const { retain: _retain, submit: _submit, ...rest } = launchPorts();
+      const launch = vi
+        .fn<NonNullable<LaunchPorts["launch"]>>()
+        .mockRejectedValueOnce(
+          new LaunchPortFailure("not-sent", undefined, { message: "It is held.", ...(held ? { held } : {}) }),
+        )
+        .mockResolvedValue({
+          intent: { id: "protected-intent-1" },
+          response: { state: "accepted", operationId: "op", admissionId: "ad", runId: "run" },
+        });
+      const abandonHeld = vi.fn<NonNullable<LaunchPorts["abandonHeld"]>>().mockResolvedValue(true);
+      const controller = new GuidedLaunchController(launchContext(), launchDraft(), { ...rest, launch, abandonHeld });
+      await controller.preview();
+      await controller.submit();
+      return { controller, launch, abandonHeld };
+    };
+    it("says why and leaves the draft editable", async () => {
+      const { controller } = await launching();
+      expect(controller.read()).toMatchObject({ phase: "blocked", message: "It is held. Your draft is retained." });
+      expect(controller.read().unresolvedReview).toBeUndefined();
+      expect(controller.edit({ ...launchDraft(), vars: { task: "Another change" } })).toBe(true);
+    });
+    it("offers to abandon the earlier start, then sends the same review", async () => {
+      const held = { id: "start-1", kind: "start" as const };
+      const { controller, launch, abandonHeld } = await launching(held);
+      expect(controller.read()).toMatchObject({ phase: "review", held });
+      abandonHeld.mockResolvedValueOnce(false);
+      await controller.abandonHeld();
+      expect(controller.read().held).toEqual(held);
+      await controller.abandonHeld();
+      expect(abandonHeld).toHaveBeenCalledWith(held);
+      expect(controller.read().held).toBeUndefined();
+      await controller.submit();
+      expect(controller.read().phase).toBe("admitted");
+      expect(launch.mock.calls[1]).toEqual(launch.mock.calls[0]);
+    });
+    it("does not lock the draft when the context moved while main refused", async () => {
+      const { retain: _retain, submit: _submit, ...rest } = launchPorts();
+      const answer = deferred<never>();
+      const controller = new GuidedLaunchController(launchContext(), launchDraft(), {
+        ...rest,
+        launch: () => answer.promise,
+      });
+      await controller.preview();
+      const submitting = controller.submit();
+      controller.contextChanged(launchContext());
+      answer.reject(new LaunchPortFailure("not-sent", undefined, { message: "It is held." }));
+      await submitting;
+      expect(controller.read().unresolvedReview).toBeUndefined();
+      expect(controller.edit(launchDraft())).toBe(true);
+    });
+  });
   it("keeps an accepted receipt admitted when navigation fails", async () => {
     const ports = launchPorts();
     ports.navigate.mockImplementation(() => {

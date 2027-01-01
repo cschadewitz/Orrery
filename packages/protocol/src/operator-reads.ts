@@ -29,7 +29,7 @@ export const OperatorDiscoverySchema = readingLegacyVersion(
     ...LEGACY_VERSION_SHAPE,
     target: OperatorTargetSchema,
     protocol: z.object({ major: z.number().int(), minor: z.number().int() }),
-    /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
+    /** The release the daemon runs. Sent under its old name too (legacy-wire.ts). */
     orreryVersion: z.string().max(100),
     principalId: OperatorIdSchema,
     authentication: z.literal("credential"),
@@ -45,6 +45,12 @@ export const OperatorDiscoverySchema = readingLegacyVersion(
      * reads it through `discoveredOperations`, which falls back to `operations`.
      */
     allOperations: z.array(z.string().max(80)).max(256).optional(),
+    /**
+     * Those of them that take the optional `protocol` parameter naming the protocol the caller reads
+     * the host snapshot in, as `hello.hostReadingMethods` lists them (2.200, #1819). Absent from a
+     * daemon without the parameter, which refuses it.
+     */
+    hostReadingMethods: z.array(z.string().max(80)).max(20).optional(),
     collections: z.array(z.string().max(80)).max(20),
     asOf: z.iso.datetime(),
   }),
@@ -54,7 +60,9 @@ export type OperatorDiscovery = z.infer<typeof OperatorDiscoverySchema>;
 /**
  * Methods added after protocol 2.36, which `operations` leaves out so a client from before 2.37
  * can still parse discovery for a full grant (its schema caps the list at 100). Every new method
- * goes here; a test fails when the legacy list for a full grant would pass 100.
+ * goes here, behind a flag or not: one that is missing makes discovery fail for an owner, and the
+ * app cannot connect without it. `packages/cli/test/discovery-every-flag.test.ts` starts a daemon
+ * with every flag on and fails when the legacy list differs from the one with every flag off.
  */
 export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "templates.delete",
@@ -86,6 +94,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
   // daemon that does not mount it; current clients read it from `allOperations`.
   "operator.hostResources",
+  // Keyed command lookup (2.125, #474).
+  "operator.commandStatus",
   // The coordinator's thread methods (2.83, #1880; incubating flag `coordinator`).
   "coordinator.threads.list",
   "coordinator.threads.get",
@@ -114,7 +124,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "coordinator.relay.result",
   "coordinator.relay.credential",
   // A coordinator thread as a principal participant in peer collaboration (2.104, #1890;
-  // incubating flags `peer-collaboration` and `coordinator`).
+  // experimental flags `peer-collaboration` and `coordinator`).
   "peers.join",
   "peers.send",
   "peers.inbox",
@@ -156,6 +166,60 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "ui.feedback.list",
   "ui.feedback.add",
   "ui.feedback.resolve",
+  // Peer collaboration (#373, experimental flag `peer-collaboration`): an operator's reads and
+  // steering, and the delegation bridge's calls.
+  "peers.participants.list",
+  "peers.messages.list",
+  "peers.messages.get",
+  "peers.messages.cancel",
+  "peers.steer",
+  "peers.bridge.participants",
+  "peers.bridge.mirror",
+  "peers.bridge.closeMirror",
+  "peers.bridge.claim",
+  "peers.bridge.confirm",
+  "peers.bridge.release",
+  "peers.bridge.send",
+  "peers.bridge.counterparts",
+  // Hooks (experimental flag `hooks`).
+  "hooks.list",
+  "hooks.get",
+  "hooks.trust",
+  "hooks.revoke",
+  "hooks.test",
+  "hooks.deliveries.list",
+  "hooks.deliveries.retry",
+  // Paired devices, the owner's side (incubating flag `mobile-companion`).
+  "devices.pairBegin",
+  "devices.pairConfirm",
+  "devices.list",
+  "devices.rename",
+  "devices.revoke",
+  "devices.setPolicy",
+  "devices.setMode",
+  // Feedback triggers and their intake (experimental flag `feedback-triggers`).
+  "triggers.list",
+  "triggers.get",
+  "triggers.setEnabled",
+  "intake.list",
+  "intake.get",
+  // Evals (2.174, 2.175, #2474), behind the incubating flag `evals`.
+  "evals.suites.list",
+  "evals.experiments.list",
+  "evals.experiments.get",
+  "evals.trials.list",
+  "evals.plan",
+  "evals.start",
+  "evals.cancel",
+  "evals.regrade",
+  "evals.suites.get",
+  "evals.suites.choices",
+  "evals.suites.check",
+  "evals.suites.save",
+  "evals.cases.fromRun",
+  // A run's files in pieces (#2534, incubating flag `remote-files`).
+  "files.stat",
+  "files.read",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
@@ -248,6 +312,8 @@ export const OperatorRowSchema = z.object({
     .array(z.object({ id: OperatorIdSchema, label: z.string(), destructive: z.boolean().optional() }))
     .optional(),
   live: LiveInputViewSchema.optional(),
+  /** A durable gate's presentation revision (2.125, #474), as `OpenInputView.presentationRevision`. */
+  presentationRevision: OperatorIdSchema.optional(),
   /**
    * An agent's question (#1133): the form its live answer must fit, as the run recorded it.
    * The answer is `encodeElicitationAnswer`'s JSON, sent as `operator.answer`'s `optionId`.

@@ -31,15 +31,15 @@
     "default": "allow"
   },
   "model": "gpt-5.5",
-  "packages": ["@agentclientprotocol/codex-acp@2.9.0", "@openai/codex@0.171.0"],
+  "packages": ["@agentclientprotocol/codex-acp@2.18.0", "@openai/codex@0.180.0"],
   "versions": {
     "agent": {
       "packageJson": "{agents}/node_modules/@openai/codex/package.json",
-      "expect": "0.171.0"
+      "expect": "0.180.0"
     },
     "adapter": {
       "packageJson": "{agents}/node_modules/@agentclientprotocol/codex-acp/package.json",
-      "expect": "2.9.0"
+      "expect": "2.18.0"
     }
   },
   "memory": {

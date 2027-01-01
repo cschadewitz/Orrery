@@ -1,5 +1,5 @@
 /** Guided launch workspace composed from shared primitives and injected protected admission ports. */
-import { useEffect, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
 import type { WorkflowInputDeclarationView } from "@orrery/protocol";
 import { Button, Card, ConfigField, KeyValueList, Menu, ObjectId, StateView, Text } from "../ui/index.js";
 import type { GuidedLaunchController } from "./controller.js";
@@ -142,6 +142,14 @@ export function GuidedLaunch({
   const { draft, context, review } = state;
   const [permissionConfirmed, confirmPermission] = useState(false);
   useEffect(() => confirmPermission(false), [review]);
+  // Abandoning the earlier start takes its button away (#2595): focus goes on to Launch, the next step.
+  const launchButton = useRef<HTMLButtonElement>(null);
+  const wasHeld = useRef(false);
+  useLayoutEffect(() => {
+    if (wasHeld.current && state.held === undefined && document.activeElement === document.body)
+      launchButton.current?.focus();
+    wasHeld.current = state.held !== undefined;
+  }, [state.held]);
   const workflow = context.workflows.find((w) => w.id === draft.workflowId);
   const selectedRoot = context.roots.find((root) => root.id === draft.rootId);
   const locked =
@@ -151,6 +159,31 @@ export function GuidedLaunch({
     ["checking", "submitting", "recovering"].includes(state.phase);
   const reason = controller.disabledReason();
   const invalid = Object.values(draft.vars).some((value) => value === undefined);
+  const choosable = context.workflows.filter((w) => w.modes.includes(draft.mode) && w.rootIds.includes(draft.rootId));
+  const noWorkflows =
+    choosable.length > 0
+      ? undefined
+      : context.workflows.length === 0
+        ? (context.workflowsReason ?? "No workflow could be read from this daemon.")
+        : ((draft.mode === "direct" ? context.directReason : context.requestReason) ??
+          "No workflow here supports this launch mode.");
+  /* Why each button is off, in words on the page (#2425): a `title` alone is a reason nobody sees. */
+  const previewDisabled = locked || reason !== undefined || invalid;
+  const previewReason = !previewDisabled
+    ? undefined
+    : state.busy
+      ? "A launch operation or protected read is pending."
+      : locked
+        ? "The launch intent is retained."
+        : (reason ?? "Correct the invalid typed value before preview.");
+  const launchDisabled =
+    state.busy || state.phase !== "review" || invalid || (requirePermissionReview && !permissionConfirmed);
+  const launchReason = !launchDisabled
+    ? undefined
+    : (previewReason ??
+      (state.phase === "review"
+        ? "Confirm the permission review before launching."
+        : "Preview the exact command and review its permission policy before launching."));
   const receipt = state.result === undefined ? undefined : launchReceipt(state.result);
   const editableFields = Object.fromEntries(
     Object.entries(workflow?.inputSchema?.fields ?? {}).filter(
@@ -213,15 +246,15 @@ export function GuidedLaunch({
             label="Workflow"
             triggerProps={control}
             triggerClassName="orrery-input orrery-text-label"
-            items={context.workflows
-              .filter((w) => w.modes.includes(draft.mode) && w.rootIds.includes(draft.rootId))
-              .map((w) => ({ id: w.id, label: `${w.name} (${w.version})`, disabled: locked }))}
+            items={choosable.map((w) => ({ id: w.id, label: `${w.name} (${w.version})`, disabled: locked }))}
+            {...(noWorkflows === undefined ? {} : { note: noWorkflows })}
             onChoose={(item) => edit({ ...draft, workflowId: item.id })}
           >
             {workflow === undefined ? "Choose a workflow" : `${workflow.name} (${workflow.version})`}
           </Menu>
         )}
       </ConfigField>
+      {noWorkflows !== undefined && <Text style="caption">{noWorkflows}</Text>}
       {draft.mode === "request" && (
         <>
           <ConfigField label="Request title" path="title">
@@ -430,30 +463,45 @@ export function GuidedLaunch({
           ) : null}
         </Text>
       )}
+      {launchReason !== undefined && (
+        <Text style="caption">
+          {previewReason === undefined
+            ? `Launch is not available yet. ${launchReason}`
+            : `Preview and Launch are not available. ${launchReason}`}
+        </Text>
+      )}
       <div className="orrery-guided-launch__actions">
         <Button
           onClick={() => {
             void controller.preview();
           }}
-          disabled={locked || reason !== undefined || invalid}
-          disabledReason={
-            reason ?? (invalid ? "Correct the invalid typed value before preview." : "The launch intent is retained.")
-          }
+          disabled={previewDisabled}
+          {...(previewReason === undefined ? {} : { disabledReason: previewReason })}
         >
           Preview launch
         </Button>
         <Button
           tone="primary"
+          ref={launchButton}
           onClick={() => {
             void controller.submit();
           }}
-          disabled={
-            state.busy || state.phase !== "review" || invalid || (requirePermissionReview && !permissionConfirmed)
-          }
-          disabledReason="Validate the exact command and review its permission policy before launching."
+          disabled={launchDisabled}
+          {...(launchReason === undefined ? {} : { disabledReason: launchReason })}
         >
           Launch
         </Button>
+        {state.held !== undefined && (
+          <Button
+            onClick={() => {
+              void controller.abandonHeld();
+            }}
+            disabled={state.busy}
+            disabledReason="A launch operation or protected read is pending."
+          >
+            {state.held.kind === "start" ? "Abandon earlier start" : "Abandon earlier launch"}
+          </Button>
+        )}
         {(state.intent !== undefined || state.unresolvedReview !== undefined) && (
           <Button
             onClick={() => {

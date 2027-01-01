@@ -125,6 +125,32 @@ describe("FeedbackIntakePoller", () => {
     });
   });
 
+  it("does not grow a quiet source's journal, however long it is polled (#2256)", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    review(repo, pr.number, "before");
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const p = poller();
+    await p.tick();
+    gh.advanceClock(MINUTE);
+    await p.tick();
+    const { observations, generation } = await journal.state(repo.id);
+    expect(generation).toBe(1);
+    for (let i = 0; i < 20; i++) {
+      gh.advanceClock(MINUTE);
+      expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    }
+    // Every scan was complete and says so in the health; none wrote a checkpoint.
+    expect(healthOf(p, "b1")).toMatchObject({ state: "ok", lastCompleteAt: new Date(gh.now()).toISOString() });
+    // (The test's clock outruns the lease's heartbeat, so a new tenure's fence may be there.)
+    expect(await journal.state(repo.id)).toMatchObject({ observations, generation });
+    // A review after them is still journaled.
+    review(repo, pr.number, "after");
+    gh.advanceClock(MINUTE);
+    await p.tick();
+    expect(await states(repo)).toEqual(["baseline", "accepted"]);
+  });
+
   it("lets one poller per store run; one that lost the lease is refused at the journal and stands by", async () => {
     const [repo] = repos as [FakeRepository];
     const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });

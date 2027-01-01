@@ -6,11 +6,11 @@
   "description": "Subsets the upstream IBM Plex and Noto symbol releases into the woff2 files bundled in packages/design/fonts. Run by hand (pnpm run design:fonts) when a face, a weight or a glyph changes; the outputs are committed.",
   "main": "./build-fonts.js",
   "dependencies": {
-    "@fontsource/noto-sans-math": "^5.3.1",
-    "@fontsource/noto-sans-symbols-2": "^5.3.1",
+    "@fontsource/noto-sans-math": "^6.0.0",
+    "@fontsource/noto-sans-symbols-2": "^6.0.0",
     "@ibm/plex-mono": "^2.5.0",
     "@ibm/plex-sans": "^2.0.0",
-    "fontkit": "^3.0.0",
+    "fontkit": "^3.1.1",
     "subset-font": "^2.10.0"
   }
 }

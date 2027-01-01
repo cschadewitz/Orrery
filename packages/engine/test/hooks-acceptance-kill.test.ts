@@ -13,9 +13,9 @@
  *   `Orrery-Delivery`. Every request's `Orrery-Signature` is the HMAC-SHA256 of its exact body under
  *   the signing secret, verified here independently; a changed body does not verify.
  * - **HTTP, killed while a retry waits out its backoff**: the pending delivery is sent once more.
- * - **Command, killed while the hook runs** (Linux with a containment): the hook's processes end with
- *   the daemon, and the recovering daemon runs it again with `redelivery: true`. Only the pid
- *   namespace's `verified` end lets it succeed; a cgroup leaf's `observed` end is `failed:
+ * - **Command, killed while the hook runs** (any host with a containment): the hook's processes end with
+ *   the daemon, and the recovering daemon runs it again with `redelivery: true`. Only
+ *   an end that counts (a pid namespace's or a Job Object's) lets it succeed; a cgroup leaf's `observed` end is `failed:
  *   completion-unverified`. Where command hooks are refused, the hook never starts and the
  *   delivery fails closed.
  */
@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hookContainment, hookProgramDigest } from "@orrery/agents";
+import { hookCompletionAccepted, hookContainment, hookProgramDigest } from "@orrery/agents";
 import { hookCommandVariables, HookDefinitionSchema, hookRef, hookSourceId, type DeclaredHook } from "@orrery/core";
 import {
   EffectOutbox,
@@ -162,6 +162,25 @@ async function effects() {
   return (await Promise.all((await box.outboxes()).map((id) => box.list(id)))).flat();
 }
 
+/**
+ * Lock directories under the store (`<file>.lock`, packages/store/src/file-lock.ts). A writer's
+ * lock is released after its record is committed, so a reader can see the record while the lock
+ * is still there. A kill between the token's unlink and the directory's rmdir leaves an empty
+ * lock directory, which no contender removes by design (no evidence of a dead owner), so the
+ * next daemon would wait out the 60-second lock timeout. A kill that is meant to land while the
+ * daemon waits, not while it writes, first waits for every lock to be released.
+ */
+async function heldLocks(dir = storeDir): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const held = entries.filter((entry) => entry.name.endsWith(".lock")).map((entry) => join(dir, entry.name));
+  const below = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory() && !entry.name.endsWith(".lock"))
+      .map((entry) => heldLocks(join(dir, entry.name))),
+  );
+  return [...held, ...below.flat()];
+}
+
 /** Every byte under the store directory. */
 async function storeText(dir = storeDir): Promise<string> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -229,11 +248,12 @@ describe("H6 + H11: an http delivery survives a killed daemon, signed every time
     await vi.waitUntil(
       async () => {
         const [d] = await deliveries();
-        return d?.state === "pending" && d.attempts === 1;
+        return d?.state === "pending" && d.attempts === 1 && (await heldLocks()).length === 0;
       },
       { timeout: 20_000, interval: 20 },
     );
     await a.kill();
+    expect(await heldLocks()).toEqual([]);
     expect(sink.received).toHaveLength(1);
     expect(await deliveries()).toMatchObject([{ state: "pending", attempts: 1, reason: "http-status" }]);
 
@@ -255,6 +275,7 @@ function stillRunning({ pid, ns }: { pid: number; ns?: string }): boolean {
   const own = LINUX ? readlinkSync("/proc/self/ns/pid") : undefined;
   const alive = (p: number) => {
     try {
+      if (!LINUX) return process.kill(p, 0);
       const stat = readFileSync(`/proc/${p}/stat`, "utf8");
       const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
       return state !== "Z" && state !== "X";
@@ -262,7 +283,6 @@ function stillRunning({ pid, ns }: { pid: number; ns?: string }): boolean {
       return false;
     }
   };
-  if (!LINUX) return false;
   if (ns === undefined || ns === own) return alive(pid);
   return readdirSync("/proc").some((name) => {
     if (!/^\d+$/.test(name)) return false;
@@ -310,8 +330,12 @@ describe("H6: a command delivery survives a killed daemon", () => {
     const a = daemon({ mode: "deliver", hook: definition, ...trust });
     if (!HOST.containment) {
       // Nothing to kill mid-run: the runner refuses before anything starts.
-      await vi.waitUntil(async () => (await deliveries())[0]?.state === "failed", { timeout: 20_000, interval: 20 });
+      await vi.waitUntil(async () => (await deliveries())[0]?.state === "failed" && (await heldLocks()).length === 0, {
+        timeout: 20_000,
+        interval: 20,
+      });
       await a.kill();
+      expect(await heldLocks()).toEqual([]);
       expect(existsSync(record)).toBe(false);
       expect(await deliveries()).toMatchObject([{ state: "failed", reason: "refused", attempts: 1 }]);
       const summary = await daemon({ mode: "recover", hook: definition, ...trust }).summary();
@@ -352,20 +376,21 @@ describe("H6: a command delivery survives a killed daemon", () => {
       [started!.deliveryId, false],
       [started!.deliveryId, true],
     ]);
-    const verified = HOST.containment.best === "verified";
+    const { best: completion, assurance } = HOST.containment;
+    const counts = hookCompletionAccepted({ completion, assurance });
     expect(await deliveries()).toMatchObject([
-      verified
+      counts
         ? {
             deliveryId: started!.deliveryId,
             state: "succeeded",
             attempts: 2,
             redeliveries: 1,
-            outcome: { completion: "verified" },
+            outcome: { completion, ...(assurance ? { assurance } : {}) },
           }
         : { deliveryId: started!.deliveryId, state: "failed", reason: "completion-unverified", attempts: 2 },
     ]);
     expect(summary.ran).toEqual([
-      { deliveryId: started!.deliveryId, state: verified ? "succeeded" : "failed", handler: "command" },
+      { deliveryId: started!.deliveryId, state: counts ? "succeeded" : "failed", handler: "command" },
     ]);
 
     // Another restart runs nothing more.
