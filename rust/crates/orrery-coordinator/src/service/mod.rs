@@ -177,9 +177,9 @@
 //! grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
 //! daemon and its store), and synchronously at dispatch (`linked_watch_refusal`).
 //!
-//! The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
-//! token does not exist yet, so the method refuses every caller (`session-credential-required`):
-//! no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
+//! The wire `coordinator.tools.call` refuses every caller (`session-credential-required`): the
+//! coordinator's session reaches the gateway in process, no other host serves its tools (ADR 0014),
+//! and no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
 //! thread's owner with what the gateway offers them.
 //!
 //! From packages/daemon/src/coordinator/service.ts.
@@ -413,6 +413,10 @@ struct Live {
     session_key: RefCell<String>,
     /// The agent's own id for the thread's last session, asked for again on the next open.
     resume_id: RefCell<Option<String>>,
+    /// The model the thread's last session reported when it ended.
+    model: RefCell<Option<String>>,
+    /// The agent of the thread's last session.
+    model_of: RefCell<Option<String>>,
     idle: RefCell<Option<Timeout>>,
     last_used: Cell<i64>,
     turn: RefCell<Option<Rc<RunningTurn>>>,
@@ -882,7 +886,15 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadsListResult> {
         self.ready().await;
-        self.0.threads.list(params, actor).await
+        let host = CoordinatorHostView {
+            agent_id: self.config().and_then(|config| config.host.agent),
+            model: None,
+        };
+        let listed = self.0.threads.list(params, actor).await?;
+        Ok(CoordinatorThreadsListResult {
+            host: Some(host),
+            ..listed
+        })
     }
 
     async fn get(
@@ -891,7 +903,7 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadResult> {
         self.ready().await;
-        self.0.threads.get(params, actor).await
+        Ok(self.with_host(self.0.threads.get(params, actor).await?))
     }
 
     async fn open(
@@ -900,7 +912,7 @@ impl CoordinatorModel for CoordinatorService {
         actor: Option<&MutationActor>,
     ) -> Result<CoordinatorThreadResult> {
         self.ready().await;
-        self.0.threads.open(params, actor).await
+        Ok(self.with_host(self.0.threads.open(params, actor).await?))
     }
 
     async fn close(
@@ -960,10 +972,11 @@ impl CoordinatorModel for CoordinatorService {
     ) -> Result<CoordinatorToolsCallResult> {
         self.ready().await;
         self.owned(&params.thread_id, required(actor)?).await?;
-        // TODO(#1855): answer the stdio host's per-session token here, for its own thread only.
+        // No route serves the coordinator's tools over the wire (ADR 0014, "The host route"), so no
+        // credential that could make this call exists.
         Err(OrreryError::new(
             orrery_base::ErrorCode::NotSupported,
-            "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue yet; its session reaches the gateway in process",
+            "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue; its session reaches the gateway in process",
         )
         .with_details(json!({ "threadId": params.thread_id, "reason": "session-credential-required" })))
     }

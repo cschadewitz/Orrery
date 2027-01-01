@@ -99,10 +99,10 @@ describe("the surfaces", () => {
   };
 
   /* The order is the sidebar's and the ⌘<n> shortcuts are read off it, so it is part of the
-     declaration rather than an accident of JSON key order. Views (#1971) and Evals (#2475) are
+     declaration rather than an accident of JSON key order. Views (#1971), Evals (#2475) and Memory (#1407) are
      last because the app lists each only for a daemon that offers it: the seven before them
      keep their place and their shortcut either way. */
-  test("semantics.json declares all nine, in sidebar order, each with a word and a glyph", () => {
+  test("semantics.json declares all ten, in sidebar order, each with a word and a glyph", () => {
     const surface = semantics.surface;
     assert.ok(surface, "semantics.json has no `surface` map: the collapsed rail has nothing to draw");
     assert.deepEqual(Object.keys(surface), [
@@ -115,6 +115,7 @@ describe("the surfaces", () => {
       "machines",
       "views",
       "evals",
+      "memory",
     ]);
     for (const [id, presentation] of Object.entries(surface)) {
       assert.ok(presentation.word, `surface ${id} has no word — it is the button's accessible name`);
@@ -198,6 +199,7 @@ describe("object kind glyphs", () => {
     workItem: "plan",
     view: "views",
     experiment: "evals",
+    memory: "memory",
   };
 
   /** Every glyph in semantics.json outside `objectKind`, by the domain that gives it a word. */

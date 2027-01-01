@@ -21,6 +21,7 @@ files.
 | Plan journal | SQLite `plan_events` | Same shape as the event log. |
 | Artifact index | SQLite `artifacts` | The commit point of an artifact `put`. |
 | Artifact bytes | files, `<dir>/artifacts/blobs/<sha256>` | Unchanged: content-addressed, synced before the index row commits, verified on read. |
+| Pictures and audio agents returned | files, `<dir>/media/<sha256>` | As for artifact bytes; the event that names one is the commit point. |
 | Private execution records, pinned workflow versions | files, encrypted per record | Unchanged protection (`protected-file.ts`). |
 | Claims, leases | files | Their ownership callbacks write other stores while the fence is held; an asynchronous callback cannot run inside a synchronous SQLite transaction without holding the database's write lock across it. |
 

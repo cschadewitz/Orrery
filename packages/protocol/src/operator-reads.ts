@@ -212,6 +212,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "evals.start",
   "evals.cancel",
   "evals.regrade",
+  "evals.suites.get",
+  "evals.suites.choices",
+  "evals.suites.check",
+  "evals.suites.save",
+  "evals.cases.fromRun",
   // A run's files in pieces (#2534, incubating flag `remote-files`).
   "files.stat",
   "files.read",

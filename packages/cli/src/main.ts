@@ -95,6 +95,9 @@ export const OPTIONS = {
   name: { type: "string" },
   ref: { type: "string", multiple: true },
   json: { type: "boolean" },
+  /** `trackers preview|sync --all` and `trackers sync --full` (#349, incubating). */
+  all: { type: "boolean" },
+  full: { type: "boolean" },
   kind: { type: "string" },
   why: { type: "string" },
   topic: { type: "string" },

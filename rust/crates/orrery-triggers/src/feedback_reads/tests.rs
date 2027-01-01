@@ -2,19 +2,22 @@
 //! writes, read without writing, with the poller's health. Its first case runs the whole pipeline
 //! under a daemon; here the same answers are checked over stores written by hand.
 
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use orrery_base::ErrorCode;
 use orrery_model::{
-    FeedbackDispatchIntentReceipt, FeedbackEffectIntentPush, FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush,
-    FeedbackEvent, FeedbackEventKind, FeedbackLaneState, FeedbackReasonCode,
+    FeedbackBindingPrincipal, FeedbackDispatchIntentReceipt, FeedbackEffectIntentPush, FeedbackEffectOutcomeKind,
+    FeedbackEffectOutcomePush, FeedbackEvent, FeedbackEventKind, FeedbackLaneState, FeedbackReasonCode,
 };
 use orrery_protocol::generated::subscriptions::TriggersChangedParamsKind;
 use orrery_protocol::generated::triggers::{TriggersGetParams, TriggersListParams};
 use orrery_store::{
-    FeedbackBatchContent, InboxWriteOptions, IntakeObservation, IntakeTombstone, JsonlDurableInboxOptions,
+    FeedbackBatchContent, InboxFence, InboxGuard, InboxWriteOptions, IntakeAdoption, IntakeBaseline,
+    IntakeBaselineView, IntakeBaselined, IntakeCheckpoint, IntakeEntry, IntakeObservation, IntakeObserved, IntakeScan,
+    IntakeState, IntakeTombstone, IntakeWriteOptions, JsonlDurableInboxOptions, ProtectedIntakePayloadStore,
     feedback_batch_id, jsonl_intake_journal,
 };
 use pretty_assertions::assert_eq;
@@ -34,6 +37,7 @@ fn reads(root: &Path, workspace_id: &str) -> FeedbackReads {
         workspace_id: workspace_id.to_owned(),
         bindings: Rc::new(FileFeedbackBindingStore::for_config_dir(root)),
         journal: Rc::new(journal),
+        payloads: Rc::new(ProtectedIntakePayloadStore::new(&format!("{root}/store"))),
     })
 }
 
@@ -355,4 +359,125 @@ fn tells_its_listeners_of_a_change_until_they_leave() {
     listening.end();
     reads.changed(&change);
     assert_eq!(*heard.borrow(), [change]);
+}
+
+/// A journal with nothing in it, during whose next reads the binding is written.
+struct Meanwhile {
+    bindings: Rc<FileFeedbackBindingStore>,
+    writes: Cell<usize>,
+    reads: Cell<usize>,
+}
+
+#[async_trait(?Send)]
+impl IntakeJournal for Meanwhile {
+    async fn events(&self, _: i64, _: IntakeQuery) -> Result<Vec<IntakeEntry>> {
+        self.reads.set(self.reads.get() + 1);
+        if self.writes.get() > 0 {
+            self.writes.set(self.writes.get() - 1);
+            let now = self.bindings.get("fb-1").await?.unwrap();
+            self.bindings.update("fb-1", now.revision, |same| same).await?;
+        }
+        Ok(vec![])
+    }
+
+    // Nothing else is called.
+    async fn observe(&self, _: IntakeObservation, _: IntakeWriteOptions) -> Result<IntakeObserved> {
+        unreachable!()
+    }
+    async fn tombstone(&self, _: IntakeTombstone, _: IntakeWriteOptions) -> Result<Option<IntakeObserved>> {
+        unreachable!()
+    }
+    async fn pending(&self, _: i64, _: &str, _: Option<i64>) -> Result<Vec<IntakeEntry>> {
+        unreachable!()
+    }
+    async fn advance(&self, _: i64, _: &str, _: i64, _: IntakeWriteOptions) -> Result<()> {
+        unreachable!()
+    }
+    async fn history(&self, _: i64, _: FeedbackEventKind, _: i64, _: Option<&str>) -> Result<Vec<FeedbackEvent>> {
+        unreachable!()
+    }
+    async fn checkpoint(&self, _: i64) -> Result<Option<IntakeCheckpoint>> {
+        unreachable!()
+    }
+    async fn write_checkpoint(&self, _: IntakeScan, _: i64, _: IntakeWriteOptions) -> Result<IntakeCheckpoint> {
+        unreachable!()
+    }
+    async fn baseline(&self, _: i64, _: &str) -> Result<Option<IntakeBaselineView>> {
+        unreachable!()
+    }
+    async fn write_baseline(&self, _: IntakeBaseline, _: IntakeWriteOptions) -> Result<IntakeBaselined> {
+        unreachable!()
+    }
+    async fn adopt(&self, _: IntakeAdoption, _: IntakeWriteOptions) -> Result<bool> {
+        unreachable!()
+    }
+    async fn acquire_fence(&self, _: i64, _: &str, _: Option<InboxGuard>) -> Result<InboxFence> {
+        unreachable!()
+    }
+    async fn state(&self, _: i64) -> Result<IntakeState> {
+        unreachable!()
+    }
+    async fn sources(&self) -> Result<Vec<i64>> {
+        unreachable!()
+    }
+}
+
+/// packages/cli/test/feedback-control-454.test.ts, "answers a snapshot only of a binding that did not
+/// change while its journal was read".
+#[tokio::test(flavor = "local")]
+async fn answers_a_snapshot_only_of_a_binding_that_did_not_change_while_its_journal_was_read() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().to_str().unwrap();
+    let bindings = Rc::new(FileFeedbackBindingStore::for_config_dir(dir));
+    let enrolled = FeedbackBinding {
+        binding_id: "fb-1".to_owned(),
+        workspace_id: "ws_1".to_owned(),
+        revision: 1,
+        ..binding()
+    };
+    bindings.create(enrolled.clone()).await.unwrap();
+    let journal = Rc::new(Meanwhile {
+        bindings: bindings.clone(),
+        writes: Cell::new(0),
+        reads: Cell::new(0),
+    });
+    let store_dir = format!("{dir}/store");
+    let intake = FeedbackReads::new(FeedbackReadsWiring {
+        workspace_id: "ws_1".to_owned(),
+        bindings: bindings.clone(),
+        payloads: Rc::new(ProtectedIntakePayloadStore::new(&store_dir)),
+        journal: journal.clone(),
+        store_dir,
+    })
+    .intake();
+    let held = async || intake.binding("fb-1").await.unwrap();
+    let first = held().await.unwrap();
+    // Written once during the read: read again, and the later generation is the answer.
+    journal.writes.set(1);
+    let snapshot = intake.current("fb-1", "iev_none").await.unwrap();
+    assert_eq!(journal.reads.get(), 2);
+    assert_eq!((snapshot.binding, snapshot.event), (held().await, None));
+    assert_ne!(held().await.unwrap().generation, first.generation);
+    // Written on every read: refused, never answered from two states.
+    journal.writes.set(100);
+    let refused = intake.current("fb-1", "iev_none").await.unwrap_err();
+    assert!(refused.is(ErrorCode::RevisionStale), "{refused}");
+    // Removed and enrolled again under the same id, at a revision seen before: another generation.
+    let later = held().await.unwrap();
+    let FeedbackBinding { revision, .. } = bindings.get("fb-1").await.unwrap().unwrap();
+    bindings.remove("fb-1", revision).await.unwrap();
+    let gone = intake.current("fb-1", "iev_none").await.unwrap();
+    assert_eq!((gone.binding, gone.event), (None, None));
+    let principal = FeedbackBindingPrincipal {
+        id: "feedback-trigger.fb-1".to_owned(),
+        credential_id: "cred_other".to_owned(),
+    };
+    let again = FeedbackBinding {
+        principal: Some(principal),
+        ..enrolled
+    };
+    bindings.create(again).await.unwrap();
+    let again = held().await.unwrap();
+    let generations = HashSet::from([first.generation, later.generation, again.generation]);
+    assert_eq!(generations.len(), 3);
 }

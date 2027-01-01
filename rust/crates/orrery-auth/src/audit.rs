@@ -199,6 +199,8 @@ const TARGET_KEYS: &[&str] = &[
     // Evals (#2474): which experiment, of which suite.
     "experimentId",
     "suiteId",
+    // The suite file a save writes (#2476): a name in `evals/`, never a path.
+    "file",
 ];
 
 /// The first `length` UTF-16 units of an id.

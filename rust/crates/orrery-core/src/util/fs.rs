@@ -8,8 +8,14 @@ pub fn read_text(path: &str) -> Result<String, OrreryError> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(orrery_js::buffer::to_utf8(&bytes)),
         // Node opens a directory without trouble and fails on the read, which names no path.
-        Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => {
-            Err(OrreryError::foreign(NodeError::new(&error, "read")))
+        // Windows refuses Rust the opening itself, where Node asks for backup semantics.
+        Err(error)
+            if error.kind() == std::io::ErrorKind::IsADirectory
+                || cfg!(windows)
+                    && error.kind() == std::io::ErrorKind::PermissionDenied
+                    && std::path::Path::new(path).is_dir() =>
+        {
+            Err(OrreryError::foreign(NodeError::of("EISDIR", "read")))
         }
         Err(error) => Err(error).node("open", path),
     }

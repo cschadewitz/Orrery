@@ -18,6 +18,7 @@ pub mod evals;
 pub mod first_run_recovery;
 pub mod hook_daemon_records;
 pub mod hook_dispatch_serve;
+pub mod hook_mcp_serve;
 pub mod hook_trust_serve;
 pub mod hooks;
 pub mod judge;

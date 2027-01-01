@@ -7,7 +7,7 @@ import PackageDescription
 
 let package = Package(
     name: "OrreryKit",
-    platforms: [.iOS(.v18), .macOS(.v15)],
+    platforms: [.iOS(.v18), .macOS(.v15), .watchOS(.v10)],
     products: [
         .library(name: "OrreryWire", targets: ["OrreryWire"]),
         .library(name: "OrrerySession", targets: ["OrrerySession"]),
@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "OrreryPairing", targets: ["OrreryPairing"]),
         .library(name: "OrreryPush", targets: ["OrreryPush"]),
         .library(name: "OrreryUI", targets: ["OrreryUI"]),
+        .library(name: "OrreryWatch", targets: ["OrreryWatch"]),
     ],
     targets: [
         .target(name: "OrreryWire"),
@@ -35,9 +36,15 @@ let package = Package(
         // The UserNotifications bridge is behind `#if canImport(UserNotifications)`; the rest is
         // tested on Linux.
         .target(name: "OrreryPush", dependencies: ["OrreryWire", "OrreryTransport", "OrreryVault"]),
+        // The Watch app (#2480): what the phone sends it and what it shows. Its views are behind
+        // `#if os(watchOS)`. It depends on nothing that reads a daemon or holds a credential.
+        .target(name: "OrreryWatch", dependencies: ["OrreryDesign"]),
         .target(
             name: "OrreryUI",
-            dependencies: ["OrreryWire", "OrrerySession", "OrreryDesign", "OrreryTransport", "OrreryPairing", "OrreryVault", "OrreryPush"]),
+            dependencies: [
+                "OrreryWire", "OrrerySession", "OrreryDesign", "OrreryTransport", "OrreryPairing", "OrreryVault", "OrreryPush",
+                "OrreryWatch",
+            ]),
         // Test support only: reads packages/protocol/fixtures/mobile-v1/ by relative path.
         .target(name: "OrreryFixtures", dependencies: ["OrreryWire"], path: "Tests/Fixtures"),
         .testTarget(name: "OrreryWireTests", dependencies: ["OrreryWire", "OrreryFixtures"]),
@@ -51,11 +58,12 @@ let package = Package(
             name: "OrreryPairingTests", dependencies: ["OrreryPairing", "OrreryTransport", "OrreryVault", "OrreryWire", "OrreryFixtures"]),
         .testTarget(
             name: "OrreryPushTests", dependencies: ["OrreryPush", "OrreryTransport", "OrreryVault", "OrreryWire"]),
+        .testTarget(name: "OrreryWatchTests", dependencies: ["OrreryWatch", "OrreryDesign"]),
         .testTarget(
             name: "OrreryUIModelTests",
             dependencies: [
                 "OrreryUI", "OrreryDesign", "OrrerySession", "OrreryWire", "OrreryFixtures", "OrreryTransport", "OrreryPairing",
-                "OrreryVault", "OrreryPush",
+                "OrreryVault", "OrreryPush", "OrreryWatch",
             ]),
     ]
 )

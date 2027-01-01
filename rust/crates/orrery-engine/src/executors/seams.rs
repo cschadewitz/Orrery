@@ -14,6 +14,7 @@ use orrery_peers::checkpoint::StepPeerDelivery;
 use orrery_run::live_delivery::LiveDelivery;
 use orrery_run::step::{StepContext, StepError};
 
+use crate::run_media::RunMediaKeeper;
 use crate::turn_limit::StepTurns;
 
 /// What the `prompt.pre` gate said of a prompt.
@@ -58,6 +59,10 @@ pub struct StepSeams {
     /// Live delivery into this step's running turns (#1854): peer steer requests and an operator's
     /// guidance. Absent unless the node opted in to steering.
     pub live: Option<Rc<dyn LiveDelivery>>,
+    /// Keeps the pictures and audio an agent returned (#2536) and answers what the update that held them says
+    /// of them. Set only while the incubating flag `remote-files` is on; unset, the log has a note where each
+    /// was.
+    pub keep_media: Option<Rc<RunMediaKeeper>>,
     /// The run's turn limit (#2443, incubating flag `one-off-workflows`); absent on a run without one.
     pub turn_limit: Option<Rc<StepTurns>>,
 }

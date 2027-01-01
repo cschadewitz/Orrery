@@ -6,9 +6,15 @@ use async_trait::async_trait;
 use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Promise, Result, Timeout, finish};
 use orrery_contracts::agents::SessionContinuityMode;
 use orrery_core::ids::IdPrefix;
+use orrery_engine::session_model::current_model;
+use orrery_js::string;
 use orrery_model::MutationActor;
 use orrery_model::coordinator::CoordinatorThread;
-use orrery_protocol::{CoordinatorToolView, CoordinatorToolsCallResult};
+use orrery_protocol::generated::coordinator::CoordinatorThreadSummaryViewStatus;
+use orrery_protocol::{
+    COORDINATOR_HOST_NAME_MAX, CoordinatorHostView, CoordinatorThreadResult, CoordinatorToolView,
+    CoordinatorToolsCallResult,
+};
 
 use super::turns::is_no_slot;
 use super::{CoordinatorService, CoordinatorServiceConfig, Live, SessionBinding};
@@ -20,6 +26,12 @@ impl Live {
     pub(super) fn runs(&self, hosted: &HostedSession) -> bool {
         self.hosted.borrow().as_ref().is_some_and(|live| live.same_as(hosted))
     }
+}
+
+/// The model a session says it runs, from its own `model` option; `None` when it names none.
+fn reported_model(hosted: &HostedSession) -> Option<String> {
+    let model = current_model(&**hosted.session()).filter(|model| !model.is_empty())?;
+    Some(string::slice(&model, 0, Some(COORDINATOR_HOST_NAME_MAX as isize)))
 }
 
 /// The gateway pair for one session of one thread.
@@ -74,6 +86,24 @@ impl GatewaySessionBinding for SessionTools {
 }
 
 impl CoordinatorService {
+    /// `answer` with what answers in its thread now (#2255); a closed thread has nothing that does.
+    pub(super) fn with_host(&self, mut answer: CoordinatorThreadResult) -> CoordinatorThreadResult {
+        if answer.thread.status != CoordinatorThreadSummaryViewStatus::Open {
+            return answer;
+        }
+        let agent_id = self.config().and_then(|config| config.host.agent);
+        let live = self.0.live.borrow().get(&answer.thread.id).cloned();
+        // A model is the agent's that reported it: a configuration that names another agent has none yet.
+        let model = live
+            .filter(|live| agent_id.is_some() && *live.model_of.borrow() == agent_id)
+            .and_then(|live| {
+                let now = live.hosted().and_then(|hosted| reported_model(&hosted));
+                now.or_else(|| live.model.borrow().clone())
+            });
+        answer.thread.host = Some(CoordinatorHostView { agent_id, model });
+        answer
+    }
+
     pub(super) fn live_for(&self, thread: &CoordinatorThread) -> Rc<Live> {
         let mut threads = self.0.live.borrow_mut();
         let live = threads.entry(thread.id.clone()).or_insert_with(|| {
@@ -85,6 +115,8 @@ impl CoordinatorService {
                 binding: Default::default(),
                 session_key: self.new_id(IdPrefix::AgentSession).into(),
                 resume_id: Default::default(),
+                model: Default::default(),
+                model_of: Default::default(),
                 idle: Default::default(),
                 last_used: self.now().into(),
                 turn: Default::default(),
@@ -149,6 +181,8 @@ impl CoordinatorService {
         };
         *live.binding.borrow_mut() = Some(binding.clone());
         *live.hosted.borrow_mut() = Some(hosted.clone());
+        live.model.take();
+        live.model_of.borrow_mut().clone_from(&config.host.agent);
         *live.resume_id.borrow_mut() = Some(hosted.session().acp_session_id().to_owned());
         // An agent that goes away on its own leaves the thread without a session, not with a dead one.
         let (me, live, session) = (self.clone(), live.clone(), hosted.clone());
@@ -205,7 +239,11 @@ impl CoordinatorService {
         if let Some(binding) = live.binding.take() {
             binding.revoked.set(true);
         }
-        live.hosted.take();
+        if let Some(hosted) = live.hosted.take()
+            && let Some(model) = reported_model(&hosted)
+        {
+            *live.model.borrow_mut() = Some(model);
+        }
         *live.session_key.borrow_mut() = self.new_id(IdPrefix::AgentSession);
     }
 

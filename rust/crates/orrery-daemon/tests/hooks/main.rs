@@ -5,6 +5,7 @@ mod admitted_roots;
 #[cfg(unix)]
 mod daemon;
 mod daemon_records;
+mod mcp_serve;
 #[cfg(unix)]
 mod program;
 #[cfg(unix)]

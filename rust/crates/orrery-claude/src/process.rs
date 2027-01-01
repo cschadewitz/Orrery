@@ -3,12 +3,13 @@
 //! over the one a prewarmed spare started (#1143, `prewarm`); either way exactly one process is
 //! started, and only the executable Orrery's preflight checked.
 //!
-//! Its own group is so that a stop that needs it can reach everything Claude started: a revoked
-//! host grant, a stuck or failed session, a spare no session took. A normal close stops Claude
-//! Code itself and leaves what it started (#1951), so `kill` signals that one process and
-//! `kill_group` the whole group.
+//! A normal close stops Claude Code itself and leaves what it started (#1951): `kill` signals that one
+//! process. A stop that takes everything (a revoked host grant, a stuck or failed session, a spare no
+//! session took) uses `kill_tree`: Claude Code's process group and, on Linux, every process carrying the
+//! launch's marker (`launches`), because Claude Code starts each command in a group of its own (#1954).
+//! On macOS only the group is reached, so a command can outlive that stop there.
 //!
-//! Windows has no process groups and no signals (#1803). Every stop, `kill_group` included, ends
+//! Windows has no process groups and no signals (#1803). Every stop, `kill_tree` included, ends
 //! Claude Code's own process at once; what it started can keep running. A feature that needs all of
 //! it gone is refused on Windows (`host_grants`).
 //!
@@ -25,11 +26,18 @@ use std::rc::Rc;
 use orrery_base::child_process::{
     ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
-use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
+use orrery_base::{ErrorCode, Logger, OrreryError, Promise, Resolver, json, silent_logger};
 use orrery_contracts::agents::{KillAtExit, end_with_this_process};
 use orrery_js::string;
 use orrery_sys::process;
 use orrery_sys::spawn::{self, ChildExit, ChildStream};
+
+use crate::launches::{
+    ClaudeLaunch, RecordedClaudeLaunch, StartedClaudeLaunch, claude_launch_processes, claude_launch_start,
+    claude_launch_token, kill_claude_launch, record_claude_launch,
+};
+use crate::process_group::{ProcessGroupFound, probe_process_group};
+use crate::remote::CLAUDE_SDK_LAUNCH_VARIABLE;
 
 /// What the SDK asks to be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,7 +56,12 @@ pub struct OwnedClaudeProcess {
     executable: String,
     cwd: Option<String>,
     remote: Option<Launch>,
+    launches_dir: Option<String>,
+    logger: Rc<dyn Logger>,
     on_sdk_abort: Option<Box<dyn Fn()>>,
+    /// This launch's marker, and when it started: what is older cannot be its. `None` on another machine,
+    /// where the launch has a marker of its own (`remote`), and where nothing could read it back.
+    launch: RefCell<Option<ClaudeLaunch>>,
     child: RefCell<Option<ChildProcess>>,
     spawned: Cell<bool>,
     exited: Resolver<()>,
@@ -69,17 +82,44 @@ pub struct OwnedClaudeProcessOptions {
     pub cwd: Option<String>,
     /// Claude Code on another machine (#1130): started there instead of as Orrery's own child.
     pub remote: Option<Launch>,
+    /// Where a local launch is recorded while it runs, so that the next daemon can stop it after a crash
+    /// (`launches`).
+    pub launches_dir: Option<String>,
+    pub logger: Rc<dyn Logger>,
     /// Called when the SDK's own signal fires (after its stdin-EOF grace), beside the kill.
     pub on_sdk_abort: Option<Box<dyn Fn()>>,
 }
 
+impl OwnedClaudeProcessOptions {
+    /// `executable` for `agent_id` on this machine, recorded nowhere.
+    pub fn new(agent_id: impl Into<String>, executable: impl Into<String>) -> Self {
+        Self {
+            agent_id: agent_id.into(),
+            executable: executable.into(),
+            cwd: None,
+            remote: None,
+            launches_dir: None,
+            logger: silent_logger(),
+            on_sdk_abort: None,
+        }
+    }
+}
+
 impl OwnedClaudeProcess {
     pub fn new(o: OwnedClaudeProcessOptions) -> Rc<Self> {
+        let token = if o.remote.is_some() {
+            None
+        } else {
+            claude_launch_token()
+        };
         Rc::new(Self {
+            launch: RefCell::new(token.map(|token| ClaudeLaunch { token, start: None })),
             agent_id: o.agent_id,
             executable: o.executable,
             cwd: o.cwd,
             remote: o.remote,
+            launches_dir: o.launches_dir,
+            logger: o.logger,
             on_sdk_abort: o.on_sdk_abort,
             child: RefCell::new(None),
             spawned: Cell::new(false),
@@ -105,10 +145,16 @@ impl OwnedClaudeProcess {
             ));
         }
         self.spawned.set(true);
-        let s = SpawnOptions {
+        let mut s = SpawnOptions {
             cwd: s.cwd.or_else(|| self.cwd.clone()),
             ..s
         };
+        // A launch's own, never one inherited from a Claude Code that Orrery itself runs under.
+        s.env.retain(|(name, _)| name != CLAUDE_SDK_LAUNCH_VARIABLE);
+        if let Some(launch) = &*self.launch.borrow() {
+            s.env
+                .push((CLAUDE_SDK_LAUNCH_VARIABLE.to_owned(), launch.token.clone()));
+        }
         let started = match &self.remote {
             Some(launch) => launch(s),
             None => spawn_local_claude(s).map_err(SpawnRefused::NotStarted),
@@ -131,16 +177,37 @@ impl OwnedClaudeProcess {
             None => KillAtExit::Process,
         };
         end_with_this_process(&child, at_exit);
+        let recorded = child.pid().and_then(|pid| self.record(pid));
         let exit = child.exited();
         orrery_base::spawn({
             let (exit, exited) = (exit.clone(), self.exited.clone());
             async move {
                 exit.await;
+                if let Some(recorded) = recorded {
+                    recorded.forget();
+                }
                 exited.resolve(());
             }
         });
         *self.child.borrow_mut() = Some(child);
         Ok(ClaudePipes { stdin, stdout, exit })
+    }
+
+    /// Note when a local launch started, and record it where the next daemon looks.
+    fn record(&self, pid: u32) -> Option<RecordedClaudeLaunch> {
+        let mut launch = self.launch.borrow_mut();
+        let launch = launch.as_mut()?;
+        launch.start = claude_launch_start(pid);
+        let started = StartedClaudeLaunch {
+            token: &launch.token,
+            pid,
+            agent_id: &self.agent_id,
+        };
+        Some(record_claude_launch(
+            self.launches_dir.as_deref()?,
+            &started,
+            &*self.logger,
+        ))
     }
 
     /// Settles once the process has exited (or a start that failed left none).
@@ -171,12 +238,41 @@ impl OwnedClaudeProcess {
         }
     }
 
-    /// Signal its whole process group (on Windows, its own process); nothing when it never started
-    /// or is gone.
-    pub fn kill_group(&self, signal: Signal) {
-        if let Some(child) = &*self.child.borrow() {
-            kill_group(child, signal);
+    /// SIGKILL its process group and, on Linux, everything that carries this launch's marker (on Windows,
+    /// its own process only); nothing when it never started or is gone.
+    pub fn kill_tree(&self) {
+        let child = self.child.borrow();
+        let Some(child) = &*child else { return };
+        kill_group(child, Signal::KILL);
+        if let Some(launch) = &*self.launch.borrow() {
+            kill_claude_launch(launch);
         }
+    }
+
+    /// What is left of what `kill_tree` reaches: `Unknown` when Orrery cannot tell.
+    pub fn probe_tree(&self) -> ProcessGroupFound {
+        let Some(pid) = self.pid() else {
+            return ProcessGroupFound::Unknown;
+        };
+        let group = probe_process_group(pid);
+        if group != ProcessGroupFound::Gone {
+            return group;
+        }
+        let Some(launch) = &*self.launch.borrow() else {
+            return ProcessGroupFound::Gone;
+        };
+        let left = claude_launch_processes(launch);
+        match (left.pids.is_empty(), left.complete) {
+            (false, _) => ProcessGroupFound::Alive,
+            (true, true) => ProcessGroupFound::Gone,
+            // One that could not be read may be the launch's.
+            (true, false) => ProcessGroupFound::Unknown,
+        }
+    }
+
+    /// This launch's marker, and when it started. `None` before it has.
+    pub(crate) fn launch(&self) -> Option<ClaudeLaunch> {
+        self.launch.borrow().clone().filter(|_| self.spawned.get())
     }
 
     /// The SDK's forwarded signal fires only after its own stdin-EOF grace, on a normal close too:
@@ -184,7 +280,7 @@ impl OwnedClaudeProcess {
     /// group is killed as before (#1952).
     pub fn sdk_aborted(&self) {
         if self.remote.is_some() {
-            self.kill_group(Signal::KILL);
+            self.kill_tree();
         } else {
             self.kill(Signal::KILL);
         }

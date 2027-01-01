@@ -96,26 +96,34 @@ fn simulated_options(node: &NodeDef) -> Option<Vec<&str>> {
     Some(options.iter().map(|option| option.id.as_str()).collect())
 }
 
-fn produces(node: &AgentNode, name: &str) -> bool {
+/// Whether a fixture may give the agent step `id` an artifact of this name: one of its deliverables, or
+/// what the engine records for it.
+fn records(id: &str, node: &AgentNode, name: &str) -> bool {
     let mut specs = node.produces.iter();
-    specs.any(|spec| spec.name.as_ref().unwrap_or(&spec.kind) == name)
+    let output = node.output.as_ref().map(|output| output.name.as_deref());
+    let review = node.review.as_ref().map(|review| review.name());
+    let command = node.command.as_ref().map(|command| command.name.as_deref());
+    let mut own = [output, review, command].into_iter().flatten();
+    specs.any(|spec| spec.name.as_ref().unwrap_or(&spec.kind) == name) || own.any(|own| own.unwrap_or(id) == name)
 }
 
 fn check_fixtures(def: &WorkflowDefinition, fixtures: &DryRunFixtures) -> Result<()> {
     let mut nodes = Nodes::new();
     qualified_nodes(&def.nodes, "", &mut nodes);
     let id = &def.id;
-    let named = |key: &str| -> Vec<&NodeDef> {
+    // Each with its own id, without the inline path it is qualified by.
+    let named = |key: &str| -> Vec<(&str, &NodeDef)> {
         let nested = format!("{INLINE_SEP}{key}");
         let matches = nodes.iter().filter(|(id, _)| id == key || id.ends_with(&nested));
-        matches.map(|(_, node)| *node).collect()
+        let local = |id: &'_ str| id.rfind(INLINE_SEP).map_or(0, |at| at + INLINE_SEP.len());
+        matches.map(|(id, node)| (&id[local(id)..], *node)).collect()
     };
 
     for (key, given) in fixtures.agents.iter().flatten() {
-        let agents: Option<Vec<&AgentNode>> = named(key)
+        let agents: Option<Vec<(&str, &AgentNode)>> = named(key)
             .into_iter()
-            .map(|node| match node {
-                NodeDef::Agent(agent) => Some(agent),
+            .map(|(id, node)| match node {
+                NodeDef::Agent(agent) => Some((id, agent)),
                 _ => None,
             })
             .collect();
@@ -132,7 +140,7 @@ fn check_fixtures(def: &WorkflowDefinition, fixtures: &DryRunFixtures) -> Result
             .flat_map(|visit| visit.artifacts.iter().flatten())
             .map(|(name, _)| name)
         {
-            if !agents.iter().any(|agent| produces(agent, name)) {
+            if !agents.iter().any(|(id, agent)| records(id, agent, name)) {
                 return Err(invalid(format!(
                     "agent fixture '{key}' gives '{name}', which that step does not produce"
                 ))
@@ -142,7 +150,10 @@ fn check_fixtures(def: &WorkflowDefinition, fixtures: &DryRunFixtures) -> Result
     }
 
     for (key, given) in fixtures.choices.iter().flatten() {
-        let options: Option<Vec<Vec<&str>>> = named(key).into_iter().map(simulated_options).collect();
+        let options: Option<Vec<Vec<&str>>> = named(key)
+            .into_iter()
+            .map(|(_, node)| simulated_options(node))
+            .collect();
         let options = options.unwrap_or_default();
         let Some(first) = options.first() else {
             return Err(invalid(format!(

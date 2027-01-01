@@ -81,6 +81,7 @@ const TEMPLATES = [
   ["templates.variant", { ...known, ...source, pack: "claude" }],
   ["templates.create", { ...known, id: "review", name: "Review" }],
   ["templates.save", { candidate, candidateRevision: digest }],
+  // No method since #1810: a workflow's file is written through its draft alone.
   ["templates.assign", { ...known, ...source, templateId: "spec", version: "1" }],
   ["templates.delete", { ...known, ...source }],
   ["templates.rename", { ...known, ...source, newId: "review", validateOnly: true }],

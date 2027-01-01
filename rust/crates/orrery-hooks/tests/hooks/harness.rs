@@ -425,6 +425,7 @@ impl HookTrustReader for Grants {
                     program: None,
                     program_digest: None,
                     interpreter: None,
+                    server_definition: None,
                 }));
             }
         };

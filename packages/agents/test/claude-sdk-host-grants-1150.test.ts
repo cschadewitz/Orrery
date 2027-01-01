@@ -37,7 +37,6 @@ import {
   claudeSdkHostGrantsOn,
   claudeSdkRestartState,
   confirmClaudeSdkStopped,
-  type ProcessGroupProbe,
 } from "../src/claude-sdk/host-grants.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
@@ -685,20 +684,20 @@ describe("file checkpoints across a restart (#1139, #1150)", () => {
 
 describe("confirming a stopped Claude Code (#1150)", () => {
   const exited = Promise.resolve();
-  it("confirms only an observed exit and an empty process group", async () => {
+  it("confirms only an observed exit and nothing left of what it started", async () => {
     const kill = vi.fn();
-    const probe = vi.fn<ProcessGroupProbe>().mockReturnValueOnce("alive").mockReturnValue("gone");
+    const probe = vi.fn<() => "alive" | "gone" | "unknown">().mockReturnValueOnce("alive").mockReturnValue("gone");
     expect(await confirmClaudeSdkStopped({ pid: 42, exited, kill, probe, pollMs: 1 })).toBe(true);
-    // Something left in the group was killed again before it was found gone.
+    // Something left was killed again before it was found gone.
     expect(kill).toHaveBeenCalledTimes(1);
   });
 
-  it("does not confirm a group that stays, one it may not probe, an exit never seen, or no pid", async () => {
+  it("does not confirm something that stays, one it may not probe, an exit never seen, or no pid", async () => {
     const kill = vi.fn();
     const base = { pid: 42, exited, kill, timeoutMs: 50, pollMs: 1 };
     expect(await confirmClaudeSdkStopped({ ...base, probe: () => "alive" })).toBe(false);
     expect(await confirmClaudeSdkStopped({ ...base, probe: () => "unknown" })).toBe(false);
-    const gone = vi.fn<ProcessGroupProbe>(() => "gone");
+    const gone = vi.fn<() => "alive" | "gone" | "unknown">(() => "gone");
     expect(await confirmClaudeSdkStopped({ ...base, exited: new Promise(() => undefined), probe: gone })).toBe(false);
     expect(await confirmClaudeSdkStopped({ ...base, exited: Promise.reject(new Error("x")), probe: gone })).toBe(false);
     expect(gone).not.toHaveBeenCalled();

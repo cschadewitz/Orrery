@@ -24,6 +24,7 @@ pub mod devices;
 pub mod dry_run;
 pub mod envelope;
 pub mod errors;
+pub mod eval_suites;
 pub mod evals;
 pub mod event_support;
 pub mod files;
@@ -62,6 +63,7 @@ pub mod plan_control;
 pub mod read_projections;
 pub mod recovery;
 pub mod remote_access;
+pub mod remote_files;
 pub mod remotes;
 pub mod request_submission;
 pub mod revision_input;
@@ -245,9 +247,10 @@ pub use coordinator::{
     COORDINATOR_ACTIONS_LIST_METHOD, COORDINATOR_ACTIONS_LIST_PARAMS_SCHEMA, COORDINATOR_ACTIONS_LIST_RESULT_SCHEMA,
     COORDINATOR_CANCEL_REFUSAL_SCHEMA, COORDINATOR_CANCEL_TURN_METHOD, COORDINATOR_CANCEL_TURN_PARAMS_SCHEMA,
     COORDINATOR_CANCEL_TURN_RESULT_SCHEMA, COORDINATOR_CHANGED, COORDINATOR_CHANGED_PARAMS_SCHEMA,
-    COORDINATOR_DECIDE_REFUSAL_SCHEMA, COORDINATOR_FIRE_STATE_SCHEMA, COORDINATOR_MANDATE_DETAIL_VIEW_SCHEMA,
-    COORDINATOR_MANDATE_STATE_SCHEMA, COORDINATOR_MANDATE_VIEW_SCHEMA, COORDINATOR_MANDATES_LIST_MAX,
-    COORDINATOR_MANDATES_LIST_METHOD, COORDINATOR_MANDATES_LIST_PARAMS_SCHEMA, COORDINATOR_MANDATES_LIST_RESULT_SCHEMA,
+    COORDINATOR_DECIDE_REFUSAL_SCHEMA, COORDINATOR_FIRE_STATE_SCHEMA, COORDINATOR_HOST_NAME_MAX,
+    COORDINATOR_HOST_VIEW_SCHEMA, COORDINATOR_MANDATE_DETAIL_VIEW_SCHEMA, COORDINATOR_MANDATE_STATE_SCHEMA,
+    COORDINATOR_MANDATE_VIEW_SCHEMA, COORDINATOR_MANDATES_LIST_MAX, COORDINATOR_MANDATES_LIST_METHOD,
+    COORDINATOR_MANDATES_LIST_PARAMS_SCHEMA, COORDINATOR_MANDATES_LIST_RESULT_SCHEMA,
     COORDINATOR_MANDATES_REVOKE_METHOD, COORDINATOR_MANDATES_REVOKE_PARAMS_SCHEMA,
     COORDINATOR_MANDATES_REVOKE_RESULT_SCHEMA, COORDINATOR_MESSAGE_VIEW_SCHEMA, COORDINATOR_METHODS,
     COORDINATOR_NOTIFICATION_VIEW_SCHEMA, COORDINATOR_PROPOSED_VIEW_KEY, COORDINATOR_PROPOSED_VIEW_SCHEMA,
@@ -274,10 +277,10 @@ pub use coordinator::{
     CoordinatorActionsDecideParamsDeny, CoordinatorActionsDecideResult, CoordinatorActionsListParams,
     CoordinatorActionsListResult, CoordinatorCancelRefusal, CoordinatorCancelTurnParams, CoordinatorCancelTurnResult,
     CoordinatorChangedParams, CoordinatorChangedParamsStatus, CoordinatorDecideRefusal, CoordinatorFireState,
-    CoordinatorMandateDetailView, CoordinatorMandateState, CoordinatorMandateView, CoordinatorMandatesListParams,
-    CoordinatorMandatesListResult, CoordinatorMandatesRevokeParams, CoordinatorMandatesRevokeResult,
-    CoordinatorMessageView, CoordinatorMessageViewRole, CoordinatorNotificationView, CoordinatorProposedView,
-    CoordinatorProposedViewKind, CoordinatorProposedViewSources, CoordinatorReviewedPublish,
+    CoordinatorHostView, CoordinatorMandateDetailView, CoordinatorMandateState, CoordinatorMandateView,
+    CoordinatorMandatesListParams, CoordinatorMandatesListResult, CoordinatorMandatesRevokeParams,
+    CoordinatorMandatesRevokeResult, CoordinatorMessageView, CoordinatorMessageViewRole, CoordinatorNotificationView,
+    CoordinatorProposedView, CoordinatorProposedViewKind, CoordinatorProposedViewSources, CoordinatorReviewedPublish,
     CoordinatorReviewedPublishWrites, CoordinatorReviewedPublishWritesLayout,
     CoordinatorReviewedPublishWritesTemplates, CoordinatorSendParams, CoordinatorSendResult, CoordinatorStopParams,
     CoordinatorStopResult, CoordinatorThreadCursor, CoordinatorThreadResult, CoordinatorThreadSummaryView,
@@ -451,6 +454,19 @@ pub use errors::{
     AUTH_ERROR_CODES, CONTROL_ERROR_CODES, DASHBOARD_ERROR_CODES, PROTOCOL_ERROR_CODES, PROTOCOL_ERROR_SCHEMA,
     ProtocolError,
 };
+pub use eval_suites::{
+    EVAL_SUITE_DOCUMENT_SCHEMA, EVAL_SUITE_FILE_NAME_SCHEMA, EVAL_WORKFLOW_OFFER_SCHEMA, EVALS_CASES_FROM_RUN_METHOD,
+    EVALS_CASES_FROM_RUN_PARAMS_SCHEMA, EVALS_CASES_FROM_RUN_RESULT_SCHEMA, EVALS_DOCUMENT_MAX_BYTES,
+    EVALS_EDIT_METHODS, EVALS_SUITES_CHECK_METHOD, EVALS_SUITES_CHECK_PARAMS_SCHEMA, EVALS_SUITES_CHECK_RESULT_SCHEMA,
+    EVALS_SUITES_CHOICES_METHOD, EVALS_SUITES_CHOICES_PARAMS_SCHEMA, EVALS_SUITES_CHOICES_RESULT_SCHEMA,
+    EVALS_SUITES_GET_METHOD, EVALS_SUITES_GET_PARAMS_SCHEMA, EVALS_SUITES_GET_RESULT_SCHEMA, EVALS_SUITES_SAVE_METHOD,
+    EVALS_SUITES_SAVE_PARAMS_SCHEMA, EVALS_SUITES_SAVE_RESULT_SCHEMA, EvalSuiteDocument, EvalSuiteFileName,
+    EvalWorkflowOffer, EvalWorkflowOfferQuestions, EvalsCasesFromRunParams, EvalsCasesFromRunResult,
+    EvalsCasesFromRunResultCase, EvalsCasesFromRunResultMissing, EvalsCasesFromRunResultWorkflow,
+    EvalsSuitesCheckParams, EvalsSuitesCheckResult, EvalsSuitesChoicesParams, EvalsSuitesChoicesResult,
+    EvalsSuitesChoicesResultAgents, EvalsSuitesChoicesResultWorkflows, EvalsSuitesGetParams, EvalsSuitesGetResult,
+    EvalsSuitesSaveParams, EvalsSuitesSaveResult,
+};
 pub use evals::{
     EVAL_COUNTS_VIEW_SCHEMA, EVAL_EXPERIMENT_SUMMARY_VIEW_SCHEMA, EVAL_HELD_REASON_SCHEMA, EVAL_JUDGE_VIEW_SCHEMA,
     EVAL_PROBLEM_VIEW_SCHEMA, EVAL_REPORT_VIEW_SCHEMA, EVAL_SUITE_VIEW_SCHEMA, EVAL_TRIAL_VERDICT_VIEW_SCHEMA,
@@ -482,7 +498,7 @@ pub use files::{
     FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
     FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
-    FilesReadResult, FilesStatParams, FilesStatResult, OPAQUE_MEDIA_TYPE,
+    FilesReadResult, FilesStatParams, FilesStatResult, MEDIA_FILE_REF_SCHEMA, MediaFileRef, OPAQUE_MEDIA_TYPE,
 };
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,
@@ -500,12 +516,12 @@ pub use handshake::{
 };
 pub use hooks::{
     HOOK_ACT_METHODS, HOOK_ASK_NOTE_SCHEMA, HOOK_ASK_NOTES_SCHEMA, HOOK_DELIVERIES_LIMIT, HOOK_DELIVERY_VIEW_SCHEMA,
-    HOOK_ERROR_CODES, HOOK_LAST_OUTCOME_SCHEMA, HOOK_MATCH_VIEW_SCHEMA, HOOK_READ_METHODS, HOOK_REFUSAL_REASONS,
-    HOOK_TEST_FIXTURE_SCHEMA, HOOK_TEST_RECORDED_SCHEMA, HOOK_TRUST_REVIEW_VIEW_SCHEMA, HOOK_TRUST_VIEW_SCHEMA,
-    HOOK_UNTRUSTED_REASONS, HOOK_VIEW_SCHEMA, HOOKS_CHANGED, HOOKS_CHANGED_PARAMS_SCHEMA, HOOKS_DELIVERIES_LIST_METHOD,
-    HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA, HOOKS_DELIVERIES_LIST_RESULT_SCHEMA, HOOKS_DELIVERIES_RETRY_METHOD,
-    HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA, HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA, HOOKS_GET_METHOD,
-    HOOKS_GET_PARAMS_SCHEMA, HOOKS_GET_RESULT_SCHEMA, HOOKS_LIST_METHOD, HOOKS_LIST_PARAMS_SCHEMA,
+    HOOK_ERROR_CODES, HOOK_FIELDS, HOOK_LAST_OUTCOME_SCHEMA, HOOK_MATCH_VIEW_SCHEMA, HOOK_READ_METHODS,
+    HOOK_REFUSAL_REASONS, HOOK_TEST_FIXTURE_SCHEMA, HOOK_TEST_RECORDED_SCHEMA, HOOK_TRUST_REVIEW_VIEW_SCHEMA,
+    HOOK_TRUST_VIEW_SCHEMA, HOOK_UNTRUSTED_REASONS, HOOK_VIEW_SCHEMA, HOOKS_CHANGED, HOOKS_CHANGED_PARAMS_SCHEMA,
+    HOOKS_DELIVERIES_LIST_METHOD, HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA, HOOKS_DELIVERIES_LIST_RESULT_SCHEMA,
+    HOOKS_DELIVERIES_RETRY_METHOD, HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA, HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA,
+    HOOKS_GET_METHOD, HOOKS_GET_PARAMS_SCHEMA, HOOKS_GET_RESULT_SCHEMA, HOOKS_LIST_METHOD, HOOKS_LIST_PARAMS_SCHEMA,
     HOOKS_LIST_RESULT_SCHEMA, HOOKS_REVOKE_METHOD, HOOKS_REVOKE_PARAMS_SCHEMA, HOOKS_REVOKE_RESULT_SCHEMA,
     HOOKS_TEST_METHOD, HOOKS_TEST_PARAMS_SCHEMA, HOOKS_TEST_RESULT_SCHEMA, HOOKS_TRUST_METHOD,
     HOOKS_TRUST_PARAMS_SCHEMA, HOOKS_TRUST_RESULT_SCHEMA, HookAskNote, HookAskNoteHooks, HookAskNotes,
@@ -556,9 +572,9 @@ pub use host_setup::{
 pub use inputs::{
     INPUT_AGENT_SCHEMA, INPUT_KIND_SCHEMA, INPUTS_LIST_METHOD, INPUTS_LIST_PARAMS_SCHEMA, INPUTS_LIST_RESULT_SCHEMA,
     INPUTS_REVISION_ITEM_LIMIT, INPUTS_REVISION_RUN_LIMIT, InputAgent, InputKind, InputsListParams, InputsListResult,
-    OPEN_INPUT_VIEW_SCHEMA, OpenInputView, OpenInputViewStanding, PENDING_REVISION_SUMMARY_SCHEMA,
-    PENDING_REVISIONS_DISCOVERY_SCHEMA, PendingRevisionSummary, PendingRevisionsDiscovery,
-    PendingRevisionsDiscoveryIncomplete, PendingRevisionsDiscoveryIncompleteReason,
+    OPEN_INPUT_VIEW_SCHEMA, OpenInputView, OpenInputViewPhoneGate, OpenInputViewStanding,
+    PENDING_REVISION_SUMMARY_SCHEMA, PENDING_REVISIONS_DISCOVERY_SCHEMA, PendingRevisionSummary,
+    PendingRevisionsDiscovery, PendingRevisionsDiscoveryIncomplete, PendingRevisionsDiscoveryIncompleteReason,
     PendingRevisionsDiscoveryNotIncomplete, STANDING_RULE_PREVIEW_SCHEMA, StandingRulePreview,
     StandingRulePreviewRefused, StandingRulePreviewRefusedRefused, StandingRulePreviewRules,
     StandingRulePreviewRulesBroader,
@@ -648,7 +664,8 @@ pub use mobile::{
     MOBILE_COMPLETENESS, MOBILE_COMPLETENESS_SCHEMA, MOBILE_CONTEXT_SCHEMA, MOBILE_CURSOR_LENGTH,
     MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA, MOBILE_ID_LENGTH, MOBILE_INVALIDATED, MOBILE_INVALIDATED_PARAMS_SCHEMA,
     MOBILE_INVALIDATION_INTERVAL_MS, MOBILE_MAX_CAPABILITIES, MOBILE_MAX_DEPTH, MOBILE_MAX_PAGE_SIZE, MOBILE_METHODS,
-    MOBILE_NAME_LENGTH, MOBILE_PACKET_BYTES, MOBILE_PACKET_KINDS, MOBILE_PAGE_SIZE, MOBILE_PROTOCOL_MAJOR,
+    MOBILE_NAME_LENGTH, MOBILE_PACKET_BYTES, MOBILE_PACKET_KINDS, MOBILE_PAGE_SIZE, MOBILE_PHONE_GATE_SCHEMA,
+    MOBILE_PHONE_GATE_SHAPES, MOBILE_PHONE_GATE_STEP_NAME_LENGTH, MOBILE_PHONE_GATE_WORDS, MOBILE_PROTOCOL_MAJOR,
     MOBILE_READ_METHODS, MOBILE_READS_PER_MINUTE, MOBILE_REJECT_REASONS, MOBILE_RENEW_METHOD,
     MOBILE_RENEW_NONCE_TTL_SECONDS, MOBILE_RENEW_PARAMS_SCHEMA, MOBILE_RENEW_RESULT_SCHEMA, MOBILE_RENEWALS_PER_MINUTE,
     MOBILE_RESERVED_COMMAND_KINDS, MOBILE_RUN_METHOD, MOBILE_RUN_PARAMS_SCHEMA, MOBILE_RUN_SCHEMA, MOBILE_RUN_STATUSES,
@@ -667,13 +684,14 @@ pub use mobile::{
     MobileCommandReceiptResolvedOutcome, MobileCommandShapesAnswerPayload, MobileCommandShapesAnswerTarget,
     MobileCommandShapesCancelPayload, MobileCommandShapesCancelTarget, MobileCommandShapesLaunchPayload,
     MobileCommandShapesLaunchTarget, MobileCommandSubmitParams, MobileCompleteness, MobileContext,
-    MobileGenericAttentionItem, MobileInvalidatedParams, MobileInvalidatedParamsCollection, MobileRenewParams,
-    MobileRenewResult, MobileRenewResultChallenge, MobileRenewResultChallengeChallenge, MobileRenewResultRenewed,
-    MobileRenewResultRenewedCredential, MobileRun, MobileRunArtifacts, MobileRunDetailCompleteness, MobileRunParams,
-    MobileRunSteps, MobileRunsData, MobileRunsPacket, MobileRunsPacketSchema, MobileRunsParams, MobileSessionData,
-    MobileSessionDataLimits, MobileSessionDataPolicy, MobileSessionDataProtocol, MobileSessionDataVisibility,
-    MobileSessionDataVisibilityRuns, MobileSessionDataVisibilityWorkflows, MobileSessionPacket,
-    MobileSessionPacketSchema, MobileSessionParams, MobileWatchParams, MobileWatchResult,
+    MobileGenericAttentionItem, MobileInvalidatedParams, MobileInvalidatedParamsCollection, MobilePhoneGate,
+    MobilePhoneGateWords, MobileRenewParams, MobileRenewResult, MobileRenewResultChallenge,
+    MobileRenewResultChallengeChallenge, MobileRenewResultRenewed, MobileRenewResultRenewedCredential, MobileRun,
+    MobileRunArtifacts, MobileRunDetailCompleteness, MobileRunParams, MobileRunSteps, MobileRunsData, MobileRunsPacket,
+    MobileRunsPacketSchema, MobileRunsParams, MobileSessionData, MobileSessionDataLimits, MobileSessionDataPolicy,
+    MobileSessionDataProtocol, MobileSessionDataVisibility, MobileSessionDataVisibilityRuns,
+    MobileSessionDataVisibilityWorkflows, MobileSessionPacket, MobileSessionPacketSchema, MobileSessionParams,
+    MobileWatchParams, MobileWatchResult,
 };
 pub use mobile_push::{
     APNS_DEVICE_TOKEN, DEVICE_PUSH_HEALTH_SCHEMA, DevicePushHealth, FCM_REGISTRATION_TOKEN,
@@ -851,6 +869,7 @@ pub use remote_access::{
     DEFAULT_SERVER_COMMAND, LEGACY_SERVER_COMMAND, RENAMED_SERVER_COMMAND, TAILNET_BINDING_SCHEMA,
     TAILSCALE_LOGIN_ORIGINS, TailnetBinding,
 };
+pub use remote_files::REMOTE_FILES_FLAG;
 pub use remotes::{
     LINK_PROOF_CONTEXT, LINK_PROOF_CREDENTIAL_HEADER, LINK_PROOF_CREDENTIAL_ID_SCHEMA, LINK_PROOF_NONCE_HEADER,
     LINK_PROOF_PATH, LINK_PROOF_RESULT_SCHEMA, LINK_PROOF_VALUE_SCHEMA, LinkProofCredentialId, LinkProofResult,
@@ -886,17 +905,17 @@ pub use run_follower::{FOLLOW_MAX_HELD, FOLLOW_MAX_RESYNCS, FOLLOW_REFRESH_DELAY
 pub use runs::{
     ADMISSION_EXECUTION_VIEW_SCHEMA, AdmissionExecutionView, AdmissionExecutionViewReason, AdmissionExecutionViewState,
     CHILD_RUN_VIEW_SCHEMA, ChildRunView, EVAL_TRIALS_FILTER_SCHEMA, EvalTrialsFilter, RUN_OPERATIONS_VIEW_SCHEMA,
-    RUN_PROGRESS_VIEW_SCHEMA, RUN_SUMMARY_VIEW_SCHEMA, RUN_TRAVERSAL_VIEW_SCHEMA, RUN_USAGE_VIEW_SCHEMA,
-    RUNS_EVENTS_METHOD, RUNS_EVENTS_PARAMS_SCHEMA, RUNS_EVENTS_RESULT_SCHEMA, RUNS_GET_METHOD, RUNS_GET_PARAMS_SCHEMA,
-    RUNS_GET_RESULT_SCHEMA, RUNS_LIST_METHOD, RUNS_LIST_PARAMS_SCHEMA, RUNS_LIST_RESULT_SCHEMA, RunOperationsView,
-    RunOperationsViewFacets, RunOperationsViewOwner, RunProgressView, RunSummaryView, RunSummaryViewCancelledBy,
-    RunSummaryViewCheckpoint, RunSummaryViewCoordinator, RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun,
-    RunSummaryViewOrigin, RunSummaryViewStartedBy, RunSummaryViewTrigger, RunTraversalView, RunTraversalViewViaEdge,
-    RunUsageView, RunUsageViewCosts, RunsEventsParams, RunsEventsResult, RunsGetParams, RunsGetResult,
-    RunsGetResultContinuation, RunsListParams, RunsListParamsDryRuns, RunsListResult, SKIPPED_BRANCH_VIEW_SCHEMA,
-    STEP_VIEW_SCHEMA, SkippedBranchView, SkippedBranchViewReason, StepView, StepViewEffectReview,
-    StepViewEffectReviewDecision, StepViewForkedFrom, StepViewForkedFromPoint, StepViewReusedFrom,
-    UNAVAILABLE_FACET_SCHEMA, UnavailableFacet, UnavailableFacetReason,
+    RUN_PROGRESS_VIEW_SCHEMA, RUN_SUMMARY_VIEW_SCHEMA, RUN_TOKENS_VIEW_SCHEMA, RUN_TRAVERSAL_VIEW_SCHEMA,
+    RUN_USAGE_VIEW_SCHEMA, RUNS_EVENTS_METHOD, RUNS_EVENTS_PARAMS_SCHEMA, RUNS_EVENTS_RESULT_SCHEMA, RUNS_GET_METHOD,
+    RUNS_GET_PARAMS_SCHEMA, RUNS_GET_RESULT_SCHEMA, RUNS_LIST_METHOD, RUNS_LIST_PARAMS_SCHEMA, RUNS_LIST_RESULT_SCHEMA,
+    RunOperationsView, RunOperationsViewFacets, RunOperationsViewOwner, RunProgressView, RunSummaryView,
+    RunSummaryViewCancelledBy, RunSummaryViewCheckpoint, RunSummaryViewCoordinator,
+    RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun, RunSummaryViewOrigin, RunSummaryViewStartedBy,
+    RunSummaryViewTrigger, RunTokensView, RunTraversalView, RunTraversalViewViaEdge, RunUsageView, RunUsageViewCosts,
+    RunsEventsParams, RunsEventsResult, RunsGetParams, RunsGetResult, RunsGetResultContinuation, RunsListParams,
+    RunsListParamsDryRuns, RunsListResult, SKIPPED_BRANCH_VIEW_SCHEMA, STEP_VIEW_SCHEMA, SkippedBranchView,
+    SkippedBranchViewReason, StepView, StepViewEffectReview, StepViewEffectReviewDecision, StepViewForkedFrom,
+    StepViewForkedFromPoint, StepViewReusedFrom, UNAVAILABLE_FACET_SCHEMA, UnavailableFacet, UnavailableFacetReason,
 };
 pub use scoped_permissions::{
     GUARD_DECISION_VIEW_SCHEMA, GuardDecisionView, GuardDecisionViewAuthority, GuardDecisionViewAuthorityKind,
@@ -969,22 +988,21 @@ pub use tailnet::{
     TailscaleCli,
 };
 pub use templates::{
-    TEMPLATE_ASSIGNMENT_PARAMS_SCHEMA, TEMPLATE_ASSIGNMENT_RESULT_SCHEMA, TEMPLATE_CANDIDATE_SCHEMA,
-    TEMPLATE_CATALOG_SCHEMA, TEMPLATE_CREATE_ID, TEMPLATE_CREATE_PARAMS_SCHEMA, TEMPLATE_CREATE_RESULT_SCHEMA,
-    TEMPLATE_DELETE_PARAMS_SCHEMA, TEMPLATE_DELETE_RESULT_SCHEMA, TEMPLATE_DIAGNOSTIC_SCHEMA,
-    TEMPLATE_HISTORY_PARAMS_SCHEMA, TEMPLATE_HISTORY_RESULT_SCHEMA, TEMPLATE_METHOD_CONTRACTS,
-    TEMPLATE_PREVIEW_PARAMS_SCHEMA, TEMPLATE_PREVIEW_SCHEMA, TEMPLATE_PUBLICATION_PARAMS_SCHEMA,
-    TEMPLATE_READ_PARAMS_SCHEMA, TEMPLATE_RENAME_PARAMS_SCHEMA, TEMPLATE_RENAME_RESULT_SCHEMA, TEMPLATE_REVIEW_SCHEMA,
-    TEMPLATE_SAVE_PARAMS_SCHEMA, TEMPLATE_SAVE_RESULT_SCHEMA, TEMPLATE_VARIANT_PARAMS_SCHEMA,
-    TEMPLATE_VARIANT_RESULT_SCHEMA, TemplateAssignmentParams, TemplateAssignmentResult, TemplateCatalog,
-    TemplateCatalogAssets, TemplateCatalogAssetsSource, TemplateCatalogAssetsSourceAvailable,
-    TemplateCatalogAssetsSourceWithheld, TemplateCatalogAssignments, TemplateCatalogCreateTarget,
-    TemplateCatalogWorkflows, TemplateCreateParams, TemplateCreateParamsFrom, TemplateCreateResult,
-    TemplateDeleteParams, TemplateDeleteResult, TemplateDiagnostic, TemplateDiagnosticCode, TemplateHistoryParams,
-    TemplateHistoryResult, TemplateHistoryResultEntries, TemplatePreview, TemplatePreviewParams,
-    TemplatePreviewParamsFixtures, TemplatePublicationParams, TemplateReadParams, TemplateRenameParams,
-    TemplateRenameResult, TemplateSaveParams, TemplateSaveResult, TemplateSourceCandidate, TemplateSourceReview,
-    TemplateSourceReviewCompatibility, TemplateVariantParams, TemplateVariantResult,
+    TEMPLATE_CANDIDATE_SCHEMA, TEMPLATE_CATALOG_SCHEMA, TEMPLATE_CREATE_ID, TEMPLATE_CREATE_PARAMS_SCHEMA,
+    TEMPLATE_CREATE_RESULT_SCHEMA, TEMPLATE_DELETE_PARAMS_SCHEMA, TEMPLATE_DELETE_RESULT_SCHEMA,
+    TEMPLATE_DIAGNOSTIC_SCHEMA, TEMPLATE_HISTORY_PARAMS_SCHEMA, TEMPLATE_HISTORY_RESULT_SCHEMA,
+    TEMPLATE_METHOD_CONTRACTS, TEMPLATE_PREVIEW_PARAMS_SCHEMA, TEMPLATE_PREVIEW_SCHEMA,
+    TEMPLATE_PUBLICATION_PARAMS_SCHEMA, TEMPLATE_READ_PARAMS_SCHEMA, TEMPLATE_RENAME_PARAMS_SCHEMA,
+    TEMPLATE_RENAME_RESULT_SCHEMA, TEMPLATE_REVIEW_SCHEMA, TEMPLATE_SAVE_PARAMS_SCHEMA, TEMPLATE_SAVE_RESULT_SCHEMA,
+    TEMPLATE_VARIANT_PARAMS_SCHEMA, TEMPLATE_VARIANT_RESULT_SCHEMA, TemplateCatalog, TemplateCatalogAssets,
+    TemplateCatalogAssetsSource, TemplateCatalogAssetsSourceAvailable, TemplateCatalogAssetsSourceWithheld,
+    TemplateCatalogAssignments, TemplateCatalogCreateTarget, TemplateCatalogWorkflows, TemplateCreateParams,
+    TemplateCreateParamsFrom, TemplateCreateResult, TemplateDeleteParams, TemplateDeleteResult, TemplateDiagnostic,
+    TemplateDiagnosticCode, TemplateHistoryParams, TemplateHistoryResult, TemplateHistoryResultEntries,
+    TemplatePreview, TemplatePreviewParams, TemplatePreviewParamsFixtures, TemplatePublicationParams,
+    TemplateReadParams, TemplateRenameParams, TemplateRenameResult, TemplateSaveParams, TemplateSaveResult,
+    TemplateSourceCandidate, TemplateSourceReview, TemplateSourceReviewCompatibility, TemplateVariantParams,
+    TemplateVariantResult,
 };
 pub use triggers::{
     TRIGGER_BATCH_EFFECTS_MAX, TRIGGER_BATCH_EVENTS_MAX, TRIGGER_BATCH_VIEW_SCHEMA, TRIGGER_DETAIL_VIEW_SCHEMA,

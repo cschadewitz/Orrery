@@ -392,3 +392,19 @@ fn does_not_create_state_or_locks_for_a_prompt_without_deliverables() {
         session.close().await.unwrap();
     });
 }
+
+/// As remote-files.spec.ts of the app has an agent hand in a picture.
+#[test]
+fn hands_in_a_file_that_is_not_text_as_it_is() {
+    local(async {
+        let t = Fixture::new();
+        let picture = [0x89, b'P', b'N', b'G', 0xff, 0x00, b'\r', b'\n'];
+        std::fs::write(t.root.join("picture.png"), picture).unwrap();
+        let entry = json!({ "file": "picture.png", "content": "not this" });
+        let session = t.open(json!({ "kinds": { "screenshot": [entry] } })).await;
+        let said = hears(&session, "agent_message_chunk", "Wrote screenshot (8 bytes) to ");
+        t.ask(&session, &[("screenshot", "made")]).await.unwrap();
+        assert_eq!(std::fs::read(t.output("made")).unwrap(), picture);
+        assert!(said.get());
+    });
+}

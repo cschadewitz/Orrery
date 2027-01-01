@@ -10,9 +10,10 @@
 //! 1. is launched only after `hook_launch` passes it now: trusted (afresh, its pinned copy and digest
 //!    only), its program and interpreter outside every directory agents can write;
 //! 2. is given only `build_hook_envelope`'s bytes (redacted by the run's redaction, bounded);
-//! 3. counts only through `require_verified_completion` (an `http` hook, #1942: only a whole answer
-//!    its event takes, `judge_hook_http_gate_result`): a result whose end was not verified, a hook
-//!    that could not run, an untrusted hook, a timeout or an error all count as the event's fixed
+//! 3. counts only through `require_accepted_completion` (an `http` hook, #1942: only a whole answer
+//!    its event takes, `judge_hook_http_gate_result`): a result whose end was not accepted
+//!    (neither `verified` nor a Windows Job Object's `observed` with `assurance: job`), a hook that
+//!    could not run, an untrusted hook, a timeout or an error all count as the event's fixed
 //!    failure decision: `deny` at `tool.pre`, `continue` at
 //!    `permission.request` (the ask reaches the person unchanged; it is never answered);
 //! 4. is recorded as `hook.ran` in the run log, awaited, before its answer is applied. A record that
@@ -23,7 +24,7 @@
 //! (#2251, protocol 2.163) the `note` a `permission.request` hook answered with `continue`, for the
 //! card of the ask that then reaches the person (`context.hookNotes`): redacted by the run's
 //! redaction after the runner's own, cut to `HOOK_LIMITS.note_chars`, at most 8, and only from a
-//! hook whose answer was taken (a verified end, a whole `http` answer). A deny carries none.
+//! hook whose answer was taken (an accepted end, a whole `http` answer). A deny carries none.
 //!
 //! Paths in a remote call's title are replaced as they are. The TypeScript daemon's `replaceAll` gives a `$`
 //! in the path that is put in a meaning of its own, which is not what the title should show.
@@ -55,8 +56,8 @@ use orrery_js::json::to_value;
 use orrery_js::string;
 use orrery_model::permission::workspace_relative_path;
 use orrery_model::{
-    HOOK_OUTSIDE_PATH, HookDefinitionCoverage, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision,
-    HookRanPayloadHandler, HookRanPayloadOutcome,
+    HOOK_OUTSIDE_PATH, HookAssurance, HookDefinitionCoverage, HookRanPayload, HookRanPayloadCompletion,
+    HookRanPayloadDecision, HookRanPayloadHandler, HookRanPayloadOutcome,
 };
 use orrery_protocol::{HookAskNoteHooks, HookAskNotesNotes};
 use orrery_store::{HookFailureReason, HookJournalCursor, HookJournalCursorSource};
@@ -74,6 +75,7 @@ use super::setup::{HookCommandLaunch, HookSetup, command_args, hook_seconds};
 use super::tools::ask_hook_tool;
 use crate::hook_runner::{
     HookCommandOutcome, HookCommandResult, HookCompletion, HookHttpOptions, HookHttpSent, HookRunnerOptions,
+    hook_completion_accepted,
 };
 use crate::lifecycle::{
     Gate, GateFailureReason, LifecycleEventIds, RawLifecycleEvent, RunGatesOptions, gate_event, hook_text, run_gates,
@@ -157,8 +159,8 @@ struct Ran {
     decision: HookDecisionValue,
     reason_code: Option<&'static str>,
     attempts: i64,
-    /// The runner's completion and the program's exit code, for a command.
-    ended: Option<(HookCompletion, Option<i32>)>,
+    /// For a command: the runner's completion, what that still assures, and the program's exit code.
+    ended: Option<(HookCompletion, Option<HookAssurance>, Option<i32>)>,
     duration_ms: Option<i64>,
 }
 
@@ -547,8 +549,9 @@ impl Inner {
         payload.handler = HookRanPayloadHandler::parse(hook_handler_kind(&hook.definition).as_str());
         payload.decision = HookRanPayloadDecision::parse(ran.decision.as_str());
         payload.reason_code = ran.reason_code.map(str::to_owned);
-        payload.completion = ran.ended.and_then(|(ended, _)| completion(ended));
-        payload.exit_code = ran.ended.map(|(_, code)| code.map(i64::from));
+        payload.completion = ran.ended.and_then(|(ended, ..)| completion(ended));
+        payload.assurance = ran.ended.and_then(|(_, assurance, _)| assurance);
+        payload.exit_code = ran.ended.map(|(.., code)| code.map(i64::from));
         payload.duration_ms = ran.duration_ms.map(|ms| ms.max(0));
         (self.options.ran)(context.run.id.clone(), payload).await
     }
@@ -711,7 +714,7 @@ impl AskedToolHook {
             let reason = HookFailureReason::HandlerError;
             return self.refused(name, delivery_id, reason.as_str()).await;
         };
-        // The one place the answer is read: only a verified end counts.
+        // The one place the answer is read: only an accepted end counts.
         let mut ran = Ran::of(delivery_id, &result);
         match judge_command_gate_result(result) {
             Err(reason) => {
@@ -807,20 +810,20 @@ impl AskedToolHook {
 impl Ran {
     /// What the runner's result says of a command's run.
     fn of(delivery_id: String, result: &HookCommandResult) -> Self {
-        let verified = result.completion == HookCompletion::Verified;
+        let accepted = hook_completion_accepted(result.completion, result.assurance);
         Ran {
             delivery_id,
             outcome: match result.outcome {
-                HookCommandOutcome::Ok if verified => HookRanPayloadOutcome::Ok,
-                HookCommandOutcome::Blocked if verified => HookRanPayloadOutcome::Blocked,
-                HookCommandOutcome::Timeout if verified => HookRanPayloadOutcome::Timeout,
-                // An end that was not verified is a failure, whatever the program answered.
+                HookCommandOutcome::Ok if accepted => HookRanPayloadOutcome::Ok,
+                HookCommandOutcome::Blocked if accepted => HookRanPayloadOutcome::Blocked,
+                HookCommandOutcome::Timeout if accepted => HookRanPayloadOutcome::Timeout,
+                // An end that was not accepted is a failure, whatever the program answered.
                 _ => HookRanPayloadOutcome::Failed,
             },
             decision: result.decision,
             reason_code: None,
             attempts: i64::from(result.completion != HookCompletion::NotStarted),
-            ended: Some((result.completion, result.exit_code)),
+            ended: Some((result.completion, result.assurance, result.exit_code)),
             duration_ms: Some(result.duration_ms),
         }
     }

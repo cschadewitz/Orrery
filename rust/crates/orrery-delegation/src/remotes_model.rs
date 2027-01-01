@@ -41,6 +41,7 @@ use crate::enrollment::{
     enrollment_file, pin_fingerprints, read_enrollment, read_issued_token, route_of,
 };
 use crate::purposes::{DEFAULT_PURPOSE, EnrollmentPurpose, assert_purpose_enabled, purpose_flag_off, purpose_spec};
+use crate::receipts::ParentActive;
 use crate::remote::{
     RemoteFiles, parse_remote_credential, read_remote_credential, remote_files, remote_profile, tailnet_of,
 };
@@ -63,6 +64,8 @@ pub struct RemotesSource {
     pub config: Rc<dyn Fn() -> Rc<OrreryConfig>>,
     /// This daemon's delegation receipts (the store's `delegations/`).
     pub receipts_dir: String,
+    /// Whether a parent run is still going on: only its delegations hold back an enrollment (#2606).
+    pub parent_active: Option<ParentActive>,
     /// [`issuing_principal`](crate::purposes::issuing_principal): `delegate-<workspace id>` for delegation,
     /// which is also what a call without a purpose means.
     pub principal: IssuingPrincipal,
@@ -562,6 +565,7 @@ impl RemotesModel {
             file: enrollment_file(&source.config_dir, &remote.id, purpose),
             workflows,
             receipts_dir: source.receipts_dir.clone(),
+            parent_active: source.parent_active.clone(),
             credential,
             warn: {
                 let warnings = warnings.clone();

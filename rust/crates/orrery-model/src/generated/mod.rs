@@ -11,6 +11,7 @@ pub mod evals_pattern;
 pub mod evals_plan;
 pub mod evals_prompt;
 pub mod evals_reduce;
+pub mod evals_validate;
 pub mod events_events;
 pub mod events_hook_ran;
 pub mod events_reduce;
@@ -41,6 +42,7 @@ pub mod memory_reduce;
 pub mod memory_search;
 pub mod model_actor_via;
 pub mod model_agent;
+pub mod model_agent_media;
 pub mod model_agent_own_memory;
 pub mod model_artifact;
 pub mod model_capabilities;
@@ -86,6 +88,7 @@ pub mod template_deliverables;
 pub mod template_registry;
 pub mod template_render;
 pub mod trackers_import;
+pub mod trackers_sync;
 #[cfg(test)]
 mod typed;
 pub mod ui_view_reduce;
@@ -95,6 +98,7 @@ pub mod util_jsonl;
 pub mod util_legacy_names;
 pub mod util_logger;
 pub mod workflow_one_off;
+pub mod workflow_phone_gate;
 pub mod workflow_unlisted;
 
 pub use config::{
@@ -118,32 +122,33 @@ pub use evals_pattern::{EVAL_PATTERN_LIMITS, EvalPatternLimits};
 pub use evals_prompt::{EVAL_GIVEN_NODE, EVAL_GIVEN_VAR, EVAL_PROMPT_RESULT};
 pub use evals_reduce::EXPERIMENT_REFUSALS;
 pub use events_events::{
-    AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized, AgentFsAuthorizedAccess,
-    AgentFsAuthorizedIo, AgentFsAuthorizedRule, AgentFsAuthorizedRuleBasis, AgentFsAuthorizedRuleJudge,
-    AgentFsAuthorizedRuleLayer, AgentFsCompleted, AgentFsCompletedOutcome, AgentMemoryMarked, AgentPeerDelivered,
-    AgentPeerDeliveredMode, AgentPermission, AgentPermissionRule, AgentPermissionRuleBasis, AgentPermissionRuleJudge,
-    AgentPermissionRuleJudgeKind, AgentPermissionRuleLayer, AgentSessionClosed, AgentSessionControlled,
-    AgentSessionControlledControl, AgentSessionControlledGuidance, AgentSessionControlledRoute, AgentSessionOpened,
-    AgentSessionOpenedContinuity, AgentSessionOpenedContinuityMode, AgentSessionOpenedContinuityReason,
-    AgentSessionOpenedFork, AgentSessionOpenedForkPoint, AgentTurnCompleted, AgentTurnStarted,
-    AgentTurnStartedHookContext, AgentTurnStartedMemory, AgentTurnStartedMemoryEntries, AgentUpdate,
-    AgentUpdateSummary, AgentUpdateSummaryCost, AgentUpdateSummaryPlanEntries, ArtifactRecorded, ArtifactRejected,
-    BranchSkipped, ChildFinished, ChildSpawned, ContinuationRecorded, ContinuationRecordedDecision,
-    ContinuationRecordedState, DecisionResolved, EVENT_JOURNAL_CORRELATION_SCHEMA, EventJournalCorrelation,
-    EventJournalCorrelationKind, HumanAnswered, HumanRequested, HumanRequestedAgent, HumanRequestedKind, LoopIteration,
-    MEMORY_MARK_LABEL_CHARS, MEMORY_MARK_LINE_CHARS, MUTATION_ACTOR_SCHEMA, MutationActor, ORRERY_EVENT_SCHEMA,
-    OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, PlanSignalsRejected, RevisionRecorded,
-    RevisionRecordedDecision, RevisionRecordedState, RunCancelled, RunCompleted, RunCreated, RunFailed, RunPaused,
-    RunResumed, RunStarted, StepCancelled, StepCompleted, StepEffectReviewed, StepFailed, StepFailedEffect,
-    StepFilesRestoreStarted, StepFilesRestored, StepFilesRestoredOutcome, StepInputs, StepScheduled,
-    StepScheduledViaEdge, StepSkipped, StepStarted, StepWaiting, TOOL_BODY_MAX_CHARS, TOOL_CALL_BODY_SCHEMA,
-    ToolCallBody, VarsSet,
+    AGENT_TOKENS_SCHEMA, AGENT_UPDATE_SUMMARY_SCHEMA, AgentFileObserved, AgentFileObservedPhase, AgentFsAuthorized,
+    AgentFsAuthorizedAccess, AgentFsAuthorizedIo, AgentFsAuthorizedRule, AgentFsAuthorizedRuleBasis,
+    AgentFsAuthorizedRuleJudge, AgentFsAuthorizedRuleLayer, AgentFsCompleted, AgentFsCompletedOutcome,
+    AgentMemoryMarked, AgentPeerDelivered, AgentPeerDeliveredMode, AgentPermission, AgentPermissionRule,
+    AgentPermissionRuleBasis, AgentPermissionRuleJudge, AgentPermissionRuleJudgeKind, AgentPermissionRuleLayer,
+    AgentSessionClosed, AgentSessionControlled, AgentSessionControlledControl, AgentSessionControlledGuidance,
+    AgentSessionControlledRoute, AgentSessionOpened, AgentSessionOpenedContinuity, AgentSessionOpenedContinuityMode,
+    AgentSessionOpenedContinuityReason, AgentSessionOpenedFork, AgentSessionOpenedForkPoint, AgentTokens,
+    AgentTurnCompleted, AgentTurnStarted, AgentTurnStartedHookContext, AgentTurnStartedMemory,
+    AgentTurnStartedMemoryEntries, AgentUpdate, AgentUpdateSummary, AgentUpdateSummaryCost,
+    AgentUpdateSummaryPlanEntries, ArtifactRecorded, ArtifactRejected, BranchSkipped, ChildFinished, ChildSpawned,
+    ContinuationRecorded, ContinuationRecordedDecision, ContinuationRecordedState, DecisionResolved,
+    EVENT_JOURNAL_CORRELATION_SCHEMA, EventJournalCorrelation, EventJournalCorrelationKind, HumanAnswered,
+    HumanRequested, HumanRequestedAgent, HumanRequestedKind, LoopIteration, MEMORY_MARK_LABEL_CHARS,
+    MEMORY_MARK_LINE_CHARS, MUTATION_ACTOR_SCHEMA, MutationActor, ORRERY_EVENT_SCHEMA, OrreryEvent, OrreryEventInput,
+    OrreryEventPayload, OrreryEventType, PlanSignalsRejected, RevisionRecorded, RevisionRecordedDecision,
+    RevisionRecordedState, RunCancelled, RunCompleted, RunCreated, RunFailed, RunPaused, RunResumed, RunStarted,
+    StepCancelled, StepCompleted, StepEffectReviewed, StepFailed, StepFailedEffect, StepFilesRestoreStarted,
+    StepFilesRestored, StepFilesRestoredOutcome, StepInputs, StepScheduled, StepScheduledViaEdge, StepSkipped,
+    StepStarted, StepWaiting, TOOL_BODY_MAX_CHARS, TOOL_CALL_BODY_SCHEMA, ToolCallBody, VarsSet,
 };
 pub use events_hook_ran::{
-    HOOK_RAN_DECISIONS, HOOK_RAN_EVENT_NAME_SCHEMA, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_ID_SCHEMA, HOOK_RAN_OUTCOMES,
-    HOOK_RAN_PAYLOAD_SCHEMA, HOOK_REASON_CODE_SCHEMA, HOOK_REF_SCHEMA, HOOK_STRICTER_ENTRY_SCHEMA, HookRanEventName,
-    HookRanId, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision, HookRanPayloadHandler,
-    HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry, HookStricterEntryDecision,
+    HOOK_ASSURANCE_SCHEMA, HOOK_RAN_DECISIONS, HOOK_RAN_EVENT_NAME_SCHEMA, HOOK_RAN_HOOKS_PER_GATE, HOOK_RAN_ID_SCHEMA,
+    HOOK_RAN_OUTCOMES, HOOK_RAN_PAYLOAD_SCHEMA, HOOK_REASON_CODE_SCHEMA, HOOK_REF_SCHEMA, HOOK_STRICTER_ENTRY_SCHEMA,
+    HookAssurance, HookRanEventName, HookRanId, HookRanPayload, HookRanPayloadCompletion, HookRanPayloadDecision,
+    HookRanPayloadHandler, HookRanPayloadOutcome, HookReasonCode, HookRef, HookStricterEntry,
+    HookStricterEntryDecision,
 };
 pub use events_reduce::RUN_SUMMARY_EVENT_TYPES;
 pub use events_run_usage::USAGE_EVENT_TYPES;
@@ -357,6 +362,10 @@ pub use model_agent::{
     SessionConfigOptionSelectOptions, SessionConfigSelectGroup, SessionConfigSelectOption, SidecarJudgedPermissionRule,
     SidecarPermissionRule, SidecarPermissionRuleGrantedFor, SshHost, TOOL_KIND_SCHEMA, ToolKind,
     WRITABLE_PERMISSION_POLICY_FILE_SCHEMA, WritablePermissionPolicyFile,
+};
+pub use model_agent_media::{
+    AGENT_MEDIA_ID, AGENT_MEDIA_ITEM_MAX_BYTES, AGENT_MEDIA_OMITTED_REASONS, AGENT_MEDIA_OMITTED_SCHEMA,
+    AGENT_MEDIA_PER_UPDATE, AGENT_MEDIA_RUN_MAX_BYTES, AGENT_MEDIA_SCHEMA, AgentMedia, AgentMediaOmitted,
 };
 pub use model_agent_own_memory::{
     AGENT_OWN_MEMORY_MODE_SCHEMA, AGENT_OWN_MEMORY_RECORD_SCHEMA, AGENT_OWN_MEMORY_SWITCH_SCHEMA, AgentOwnMemoryMode,
@@ -576,13 +585,13 @@ pub use model_trackers::{
     TRACKER_FIELD_CAPABILITY_SCHEMA, TRACKER_FIELD_OWNER_SCHEMA, TRACKER_FIELD_SCHEMA, TRACKER_FIELDS,
     TRACKER_ITEM_REF_SCHEMA, TRACKER_ITEM_SCHEMA, TRACKER_NOTE_SCHEMA, TRACKER_RELATION_SCHEMA, TRACKER_SOURCE_SCHEMA,
     TRACKER_STATE_SCHEMA, TRACKER_WRITE_INTENT_SCHEMA, TRACKER_WRITE_OUTCOME_SCHEMA, TRACKER_WRITE_REASON_SCHEMA,
-    TrackerCapabilities, TrackerCapabilitiesIncremental, TrackerCapabilitiesPrecondition, TrackerCheckpoint,
-    TrackerDraft, TrackerField, TrackerFieldCapability, TrackerFieldCapabilityRead, TrackerFieldOwner, TrackerItem,
-    TrackerItemAssignees, TrackerItemRef, TrackerNote, TrackerNoteCode, TrackerRelation, TrackerRelationItem,
-    TrackerRelationUnresolved, TrackerRelationUnresolvedReason, TrackerSource, TrackerState, TrackerStateReason,
-    TrackerStateStatus, TrackerWriteIntent, TrackerWriteIntentTrackerCreate, TrackerWriteIntentTrackerCreateFields,
-    TrackerWriteIntentTrackerUpdate, TrackerWriteOutcome, TrackerWriteOutcomeKind, TrackerWriteOutcomeOutcome,
-    TrackerWriteReason,
+    TRACKERS_FLAG, TrackerCapabilities, TrackerCapabilitiesIncremental, TrackerCapabilitiesPrecondition,
+    TrackerCheckpoint, TrackerDraft, TrackerField, TrackerFieldCapability, TrackerFieldCapabilityRead,
+    TrackerFieldOwner, TrackerItem, TrackerItemAssignees, TrackerItemRef, TrackerNote, TrackerNoteCode,
+    TrackerRelation, TrackerRelationItem, TrackerRelationUnresolved, TrackerRelationUnresolvedReason, TrackerSource,
+    TrackerState, TrackerStateReason, TrackerStateStatus, TrackerWriteIntent, TrackerWriteIntentTrackerCreate,
+    TrackerWriteIntentTrackerCreateFields, TrackerWriteIntentTrackerUpdate, TrackerWriteOutcome,
+    TrackerWriteOutcomeKind, TrackerWriteOutcomeOutcome, TrackerWriteReason,
 };
 pub use model_ui_view::{
     UI_SPEC_DIGEST_SCHEMA, UI_SPEC_TEXT_SCHEMA, UI_VIEW_AUTHOR_SCHEMA, UI_VIEW_EVENT_SCHEMA, UI_VIEW_FEEDBACK_SCHEMA,
@@ -674,8 +683,12 @@ pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
 pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
 pub use template_render::{TEMPLATE_AUTHORING_BOUNDS, TemplateAuthoringBounds};
 pub use trackers_import::{TRACKER_MAPPING_SCHEMA, TrackerMapping, TrackerMappingPresence};
+pub use trackers_sync::{
+    TRACKER_SOURCE_RECORD_SCHEMA, TrackerSourceRecord, TrackerSourceRecordScan, TrackerSourceRecordState,
+};
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
+pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};
 
 /// Every schema of this crate's TypeScript.
 pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(

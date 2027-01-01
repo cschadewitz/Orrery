@@ -36,6 +36,7 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::to_value;
 use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use orrery_store_format::store_format_carryover::HOOK_SESSION_DIR;
 use tokio::sync::OnceCell;
 
 use self::claude_sdk::ClaudeSdkRoute;
@@ -68,6 +69,19 @@ impl SessionLayout {
             config_file: loaded.config_file.clone(),
             config: to_value(&loaded.config),
         }
+    }
+
+    /// Left out of every store copy (backups, carryover, conversion): see [`HOOK_SESSION_DIR`].
+    fn hook_session_dir(&self) -> String {
+        let store = path::resolve(&[&self.config_dir, &self.store_dir]);
+        path::join(&[&store, HOOK_SESSION_DIR])
+    }
+
+    /// Where a running Claude Code is recorded on the Claude Agent SDK route (#1953), for the next daemon to
+    /// stop if this one crashes. With the hooks' own session files, which no agent may read and no copy of the
+    /// store holds: a record means nothing on another machine or after a restore.
+    pub fn claude_launches_dir(&self) -> String {
+        path::join(&[&self.hook_session_dir(), "claude-launches"])
     }
 }
 
@@ -113,7 +127,7 @@ impl OrrerySessions {
             guarded: with_provider_guards(open),
             hook: HookInstall::default(),
             swept: OnceCell::new(),
-            claude: claude.map(ClaudeSdkRoute::new),
+            claude: claude.map(|adapter| ClaudeSdkRoute::new(adapter, layout.claude_launches_dir())),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
                 &layout.config_dir,

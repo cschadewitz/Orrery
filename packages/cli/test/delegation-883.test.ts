@@ -841,7 +841,7 @@ edges:
         (r) => r.workflowId === "remote-auto",
       ).length;
       expect(now).toBe(before);
-      expect(new DelegationReceipts(join(parent.dir, ".orrery", "delegations")).unsettled("auto-box")).toBe(0);
+      expect(await new DelegationReceipts(join(parent.dir, ".orrery", "delegations")).inUse("auto-box")).toBe(0);
     } finally {
       rmSync(lock, { force: true });
     }
@@ -1574,7 +1574,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       key: delegationKey("run_res_b", "run_res_b_step1", 1),
       previous: { generation: 0, key: delegationKey("run_res_b", "run_res_b_step1", 0), outcome: "failed" },
     });
-    expect(receipts.unsettled("direct")).toBe(2);
+    expect(await receipts.inUse("direct")).toBe(2);
     receipts.unreserveAll("direct");
     expect(receipts.read("run_res_a", "run_res_a_step1")).toBeUndefined();
     expect(receipts.read("run_res_b", "run_res_b_step1")).toMatchObject({
@@ -1582,7 +1582,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       generation: 0,
       outcome: "failed",
     });
-    expect(receipts.unsettled("direct")).toBe(0);
+    expect(await receipts.inUse("direct")).toBe(0);
 
     // A reservation removed and made again at the same path is another receipt: whoever still
     // holds the first can neither promote nor remove the second, even at the same revision.
@@ -1628,7 +1628,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const admitted = legacy("run_old_a", "admitted", { remoteRunId: "run_remote_old" });
     legacy("run_old_d", "settled", { remoteRunId: "run_remote_done", outcome: "succeeded" });
     expect(submitting.instance).toBeUndefined();
-    expect(receipts.unsettled("direct")).toBe(2);
+    expect(await receipts.inUse("direct")).toBe(2);
     const moved = receipts.write({ ...admitted, state: "settled", outcome: "succeeded" });
     expect(moved).toMatchObject({ revision: 4, state: "settled" });
     expect(moved.instance).toEqual(expect.any(String));

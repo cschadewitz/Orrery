@@ -11,7 +11,12 @@ use serde::ser::SerializeMap;
 use serde_json::Value;
 
 /// The uses a pinned secret (one with a `destination`) can be for.
-pub const SECRET_PURPOSES: &[&str] = &["review-judge", "feedback-source", "feedback-publisher"];
+pub const SECRET_PURPOSES: &[&str] = &[
+    "review-judge",
+    "feedback-source",
+    "feedback-publisher",
+    "tracker-source",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SecretRef {
@@ -242,6 +247,7 @@ orrery_schema::string_enum! {
         ReviewJudge = "review-judge",
         FeedbackSource = "feedback-source",
         FeedbackPublisher = "feedback-publisher",
+        TrackerSource = "tracker-source",
     }
 }
 

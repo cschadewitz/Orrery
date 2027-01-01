@@ -275,8 +275,9 @@ The record of every observe hook delivery (`packages/store/src/hook-journal.ts`;
   final state, and nothing follows it but an explicit reopen. A malformed change (an unknown reason, a
   gate event, a bad id) is `INTERNAL`, refused before any I/O.
 - **What a record holds:** ids, the hook's reference and id, the event's name and cursor, the run
-  and step ids, attempt numbers, fixed reason codes, and an attempt's completion, exit code and
-  duration. Never an envelope, a hook's output, a reason it wrote or an error's message. Only a
+  and step ids, attempt numbers, fixed reason codes, and an attempt's completion, its
+  assurance (`job`, from a Windows Job Object, #2073), exit code and duration. A reader from before
+  `assurance` refuses a record that has one as `STORE_FORMAT`. Never an envelope, a hook's output, a reason it wrote or an error's message. Only a
   daemon-level delivery keeps its lifecycle event (`daemon.started`, `daemon.stopping`,
   `config.applied`, `remote.changed`), whose payload is Orrery's own ids and codes, because the
   daemon's records have no log to read it back from.

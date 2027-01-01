@@ -15,6 +15,7 @@ mod operator_workspace_collections;
 mod plan_model;
 mod read_methods;
 mod read_model;
+mod run_media;
 mod run_usage;
 mod search;
 mod support;

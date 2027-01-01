@@ -48,7 +48,7 @@ rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
-blob = "d682bbb83c72a3f6c99a538bead78090c5db1288"
+blob = "20e3057e37b6fff5fadc6b7ae1620bd666b060a6"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
 
 [[source]]
@@ -72,7 +72,7 @@ rust = ["rust/crates/orrery-engine/src/executors/mod.rs"]
 [[source]]
 ts = "packages/engine/src/executors/types.ts"
 state = "ported"
-blob = "e879e37640f9dc2fa1b60a215b8d51187168d24e"
+blob = "72c06fe34eb14b645875a6d6a75d597b9e81caff"
 rust = ["rust/crates/orrery-run/src/step.rs"]
 
 [[source]]
@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "68317fc448a4a9fd3446eee0f339994098778074"
+blob = "507340f00c2d0d8dec909c43bf6baa443efbc1ce"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/halt.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-engine/src/orchestrator/turn_limits.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 note = "assertMayContinue is not ported: only the command line asks it."
 
@@ -127,8 +127,14 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "8aa70809726ba25f4e29a459739699cc39f52f55"
+blob = "888b9f34cf9744f939bc2d1f55684f0855f6023d"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
+
+[[source]]
+ts = "packages/engine/src/run-media.ts"
+state = "ported"
+blob = "133038bd9d8bb699ed3cc79216180996eabc8f43"
+rust = ["rust/crates/orrery-engine/src/run_media.rs"]
 
 [[source]]
 ts = "packages/engine/src/session-model.ts"
@@ -141,6 +147,12 @@ ts = "packages/engine/src/session-slots.ts"
 state = "ported"
 blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
 rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
+
+[[source]]
+ts = "packages/engine/src/step-output-placeholder.ts"
+state = "ported"
+blob = "2348f81a3a0429d04c6eeef00972f6fa1515cf62"
+rust = ["rust/crates/orrery-engine/src/dry_run/step_output_placeholder.rs"]
 
 [[source]]
 ts = "packages/engine/src/turn-limit.ts"
@@ -268,7 +280,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
 state = "ported"
-blob = "892cc5a7b05245d6bf0426fb2785d7eb23a82ae8"
+blob = "6436958f8f2980ff18a8860a394d161c09fb2750"
 rust = ["rust/crates/orrery-engine/tests/engine/cancel_guard_474.rs"]
 
 [[test]]
@@ -396,10 +408,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/evals_experiment.rs"]
 
 [[test]]
 ts = "packages/engine/test/evals-from-run-2470.test.ts"
-state = "covered"
+state = "ported"
 blob = "0fe6a4f908ce0865080c382d03e7011e9aa10afb"
 rust = ["rust/crates/orrery-engine/tests/engine/evals_from_run.rs"]
-note = "what an eval case reads of a run's log; making the case is the CLI's, in TypeScript"
 
 [[test]]
 ts = "packages/engine/test/evals-prompt-2472.test.ts"
@@ -749,6 +760,12 @@ blob = "096a17ba6bedbb90925fa026a0e2542ca96c91b8"
 rust = ["rust/crates/orrery-engine/tests/engine/run_lease.rs"]
 
 [[test]]
+ts = "packages/engine/test/run-media-2536.test.ts"
+state = "ported"
+blob = "bc66bfa191ad819c0609879200495a3caa673dd6"
+rust = ["rust/crates/orrery-engine/tests/engine/run_media.rs"]
+
+[[test]]
 ts = "packages/engine/test/run-overrides.e2e.test.ts"
 state = "ported"
 blob = "51f02c050432390580beff5b0dacda3613ceb24d"
@@ -821,9 +838,15 @@ blob = "59832936e6469893971414d3cf82e1ebcc72d82b"
 rust = ["rust/crates/orrery-engine/tests/engine/step_caps.rs"]
 
 [[test]]
+ts = "packages/engine/test/step-output-placeholder.test.ts"
+state = "ported"
+blob = "9cea48398cf557a56e3c0bcda572d5d8fcb08132"
+rust = ["rust/crates/orrery-engine/tests/engine/step_output_placeholder.rs"]
+
+[[test]]
 ts = "packages/engine/test/stopped-writes-2597.test.ts"
 state = "ported"
-blob = "82c98532cf2597d88a4ff325583ce2da6203585b"
+blob = "0b533276f6855769acae1c09105637fe2bd78714"
 rust = ["rust/crates/orrery-engine/tests/engine/stopped_writes_2597.rs"]
 
 [[test]]

@@ -429,6 +429,8 @@ pub enum LinkedWatchRead {
         reason: LinkedWatchEnd,
         code: String,
         message: String,
+        /// The store the daemon serves now, when it ended only because that is not the one approved.
+        changed_to: Option<OperatorTarget>,
     },
 }
 
@@ -642,6 +644,16 @@ pub enum LinkedWatchStart {
     Gated(GatedCall),
     /// The run as it was read there, for the watch's cursor.
     Read(LinkedEvents),
+}
+
+impl From<GatewayCall> for LinkedWatchStart {
+    /// A first use as it was proposed, or why it was not.
+    fn from(proposed: GatewayCall) -> Self {
+        match proposed {
+            GatewayCall::Answered(answer) => LinkedWatchStart::Refused(answer),
+            GatewayCall::Gated(call) => LinkedWatchStart::Gated(call),
+        }
+    }
 }
 
 /// The tool a person is asked for a mandate with, as the coordinator's tool list describes it.

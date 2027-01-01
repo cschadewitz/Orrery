@@ -799,8 +799,9 @@ jobs:
           export ORRERY_NATIVE_NEXT_DEB=$(readlink -f packages/app/dist/release-next/Orrery-99.0.0-linux-amd64.deb)
           pnpm run app:linux-native
 
-      # Screenshots of Orrery's own window and per-cycle timings only. The session's keyring,
-      # profile and workspace live in a temp dir the specs delete.
+      # Screenshots of Orrery's own window, per-cycle timings and, when a connection never comes, fixed
+      # codes for how the start went with the names and times of the first-run ownership files. The
+      # session's keyring, profile and workspace live in a temp dir the specs delete.
       - name: Upload native Linux acceptance evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

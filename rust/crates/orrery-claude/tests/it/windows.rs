@@ -157,8 +157,8 @@ mod stops {
     use std::rc::Rc;
 
     use orrery_base::child_process::Signal;
-    use orrery_claude::host_grants::{ProcessGroupFound, probe_process_group};
     use orrery_claude::process::{ClaudePipes, OwnedClaudeProcess, OwnedClaudeProcessOptions, SpawnOptions};
+    use orrery_claude::process_group::ProcessGroupFound;
     use orrery_sys::process::{alive, kill};
     use orrery_testkit::until;
     use tokio::io::{AsyncBufReadExt, BufReader};
@@ -198,11 +198,8 @@ mod stops {
     /// Starts one owned process the way a session does.
     async fn start(cwd: &str) -> (Rc<OwnedClaudeProcess>, ClaudePipes, Started) {
         let process = OwnedClaudeProcess::new(OwnedClaudeProcessOptions {
-            agent_id: "claude".into(),
-            executable: "node".into(),
             cwd: Some(cwd.to_owned()),
-            remote: None,
-            on_sdk_abort: None,
+            ..OwnedClaudeProcessOptions::new("claude", "node")
         });
         let options = SpawnOptions {
             command: "node".into(),
@@ -229,7 +226,7 @@ mod stops {
             process.exited().await;
             assert_eq!(started.alive(), (false, true));
             // Which is why nothing here may be taken for proof that all of it is gone.
-            assert_eq!(probe_process_group(started.claude), ProcessGroupFound::Unknown);
+            assert_eq!(process.probe_tree(), ProcessGroupFound::Unknown);
         });
     }
 
@@ -239,8 +236,8 @@ mod stops {
     }
 
     #[test]
-    fn kill_group_ends_claude_codes_own_process_and_what_it_started_can_keep_running() {
-        a_stop_ends_only_claudes_own_process(|process| process.kill_group(Signal::KILL));
+    fn kill_tree_ends_claude_codes_own_process_and_what_it_started_can_keep_running() {
+        a_stop_ends_only_claudes_own_process(|process| process.kill_tree());
     }
 
     /// The daemon of the next test, in a process of its own; nothing in a normal run of the tests.

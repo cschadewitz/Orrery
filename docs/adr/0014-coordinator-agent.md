@@ -43,10 +43,10 @@ remote daemons, and a store journal added without a format change (the memory jo
   A configured permission, a prompt, or an empty scratch working directory under the store does not
   prove isolation and is never treated as the boundary; the scratch directory only keeps stray
   output out of the workspace. No judge, no secrets beyond the agent's own login. One reserved
-  session slot outside `limits.maxAgentSessions`. Which first-phase route qualifies is not yet
-  known: the hosting spike (#1876) must name one. If none does, the transport order below changes
-  by amending this ADR, and until then the coordinator starts no session.
-- **Transport: a stable ACP agent with a stdio tool server first.** The session's MCP servers name
+  session slot outside `limits.maxAgentSessions`. Which route qualifies was left to the hosting
+  spike (#1876); "The host route" below records what it came to.
+- **Transport: a stable ACP agent with a stdio tool server first.** (Superseded: see "The host
+  route" below.) The session's MCP servers name
   `orrery mcp --toolset coordinator`, holding a per-session capability token that may call only
   `coordinator.tools.list` and `coordinator.tools.call` for its own thread, lives in memory only
   and ends with the session. The stdio host and the token are one shared component, built by the
@@ -180,6 +180,30 @@ remote daemons, and a store journal added without a format change (the memory jo
   once approvals, authoring, runs and mandates land; linked daemons stay incubating until their
   acceptance matrix passes.
 
+## The host route (amended 2026-12-25)
+The transport order above put a stdio tool server for an ACP agent first. That is dropped, because
+no ACP agent qualifies as the host, whatever carries the coordinator's tools:
+
+- **Claude Agent SDK, in process: the one route that hosts.** Claude Code starts with no built-in
+  tools, settings files, plugins or subagents, and says so when the session opens; a session that
+  does not is closed. The coordinator's tools are served in the daemon's process, so the agent holds
+  no credential. An opt-in run with a real model passed (#1896, recorded in docs/COORDINATOR.md), and
+  it is experimental like the rest of the coordinator.
+- **ACP agents, the Claude ACP relay among them: refused by design.** The agent runs its own tools in
+  its own process. A permission policy sees only the calls it chooses to ask about, and nothing in
+  the protocol lets the daemon take the tools away or have their absence confirmed. Serving the
+  coordinator's tools to such a session, over ACP or a stdio server, does not change that.
+- **Codex app-server: refused for now.** Its shell and patch tools are built in, and a sandbox narrows
+  them without removing them. It qualifies when a Codex release can start with none and confirm it
+  (#1904).
+- **The stdio host and its token are not built for the coordinator.** They would serve only routes
+  that do not qualify, and hand the agent's process a token the in-process route does without. The
+  shared stdio host (`orrery mcp --toolset`, #1855) exists for peer sessions. The wire method
+  `coordinator.tools.call` stays, and refuses every caller.
+
+A route qualifies by the same test as before: it removes the agent's own tools itself, before the
+session starts, and the session confirms it (`toolOnlyRefusal` in `packages/agents/src/tool-only.ts`).
+
 ## Acceptance requirements for later slices
 The slices that build the runtime are accepted only with tests for these boundaries:
 1. Hosting refuses to start a coordinator session on a route that cannot enforce the tool-only
@@ -216,8 +240,7 @@ The slices that build the runtime are accepted only with tests for these boundar
 − A fourth persistence shape beside run events, plan documents and memory: a thread's state is
   derived from its journal. Backups copy the whole store, so they hold it; the recovery inventory
   names it (#2429).
-− The stdio transport hands the agent process a token it can read; it is worthless outside the
-  gateway, and the in-process transports remove it later.
+− One vendor's agent can host the coordinator today. Another needs a route that qualifies.
 − Linked daemons are polled (`RemoteDaemonClient` has no push), so a watch on one lags and costs
   requests.
 + Watches keep their own cursor on the run-log feed. The lifecycle bus that hooks use (`LifecycleBus`,

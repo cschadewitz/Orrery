@@ -102,7 +102,8 @@ function serve(dir) {
 
   /** Answer the question that ends with a request for a verdict. */
   async function judge(turn, text) {
-    note({ question: text, at: Date.now() });
+    // Whatever is started for the next question has a later name than `from`. It may be up before this is read.
+    note({ question: text, at: Date.now(), from: nameOf(process.hrtime.bigint() - 1_000_000_000n) });
     const frame = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
     const play = /play-([\w-]+)/.exec(JSON.stringify(frame.action))?.[1] ?? "covered";
     const made = (VERDICTS[play] ?? VERDICTS.covered)(frame);
@@ -299,7 +300,7 @@ export function asClaudeCode({ send, request, waiting, note, judge, like, next }
 export function run(dir) {
   const [word, what] = process.argv.slice(2);
   if (word === "--version" || word === "auth") writeFileSync(join(dir, `probed/${process.pid}-${word}`), "");
-  if (word === "--version") console.log("2.1.357 (Claude Code)");
+  if (word === "--version") console.log("2.1.358 (Claude Code)");
   else if (word === "auth" && what === "status") {
     const said = readFileSync(join(dir, "signed-in"), "utf8");
     process.stdout.write(said);

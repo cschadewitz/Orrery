@@ -3,7 +3,7 @@
 
 Usage: archive-check.py --mode MODE --app APP --entitlements PLIST --bundle-id ID
                         --version X.Y.Z --build N.N --report DIR
-                        [--archive-info PLIST] [--source-entitlements PLIST]
+                        [--archive-info PLIST] [--watch-entitlements PLIST]
 
   --mode unsigned       the unsigned Release archive of the validate job. APP has no signature,
                         so PLIST is the entitlements file the target names (CODE_SIGN_ENTITLEMENTS).
@@ -12,13 +12,16 @@ Usage: archive-check.py --mode MODE --app APP --entitlements PLIST --bundle-id I
   --mode distribution   the App Store export (the .app inside the .ipa) the upload job sends.
                         PLIST is what codesign reads from it.
 
+  --watch-entitlements is what codesign reads from the embedded Watch app (#2480), required when a
+  mode is signed. The Watch app names no entitlements file, so an unsigned archive has none.
+
   The team id, when a mode is signed, comes from the EXPECTED_TEAM_ID environment variable and
   is never written to the report: the report is an artifact, and artifacts are not masked.
 
 Checks the bundle id, the version and build number (in the app's Info.plist and, with
---archive-info, in the archive's), the Info.plist keys the app must and must not have, that no
-app extension or watch app rides along, and that the entitlements hold the expected
-capabilities and nothing else. Writes report.md and report.json to DIR and exits 1 on any
+--archive-info, in the archive's), the Info.plist keys the app must and must not have, that the
+one Watch app and no app extension rides along, the same of that Watch app, and that the
+entitlements hold the expected capabilities and nothing else. Writes report.md and report.json to DIR and exits 1 on any
 mismatch.
 """
 
@@ -56,13 +59,25 @@ INFO_REQUIRED = {
     "MinimumOSVersion": "18.0",
     "UIDeviceFamily": [1],
 }
+# The embedded Watch app: its folder, its id after the iPhone app's, and its Info.plist. It asks for
+# no capability and shows no privacy prompt.
+WATCH_APP = "Orrery Watch.app"
+WATCH_ID_SUFFIX = ".watchkitapp"
+WATCH_INFO_REQUIRED = {
+    "CFBundlePackageType": "APPL",
+    "CFBundleDisplayName": "Orrery",
+    "ITSAppUsesNonExemptEncryption": False,
+    "WKApplication": True,
+    "MinimumOSVersion": "10.0",
+    "UIDeviceFamily": [4],
+}
 # Privacy prompts the app may show. A new NS*UsageDescription key fails until it is added here.
 # NSFaceIDUsageDescription (#476): the confirmation key asks for Face ID or the passcode before each command.
 USAGE_DESCRIPTIONS = {"NSCameraUsageDescription", "NSFaceIDUsageDescription"}
 # Keys that would widen what the app does without a review of this list.
-INFO_FORBIDDEN = {"UIBackgroundModes", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"}
+INFO_FORBIDDEN = {"UIBackgroundModes", "WKBackgroundModes", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"}
 # Bundles that would bring their own entitlements and capabilities.
-NESTED_BUNDLE_DIRS = ("PlugIns", "Extensions", "Watch", "AppClips", "SystemExtensions")
+NESTED_BUNDLE_DIRS = ("PlugIns", "Extensions", "AppClips", "SystemExtensions")
 
 UNRESOLVED = re.compile(r"\$\([A-Za-z0-9_:]+\)|\$\{[A-Za-z0-9_:]+\}")
 
@@ -95,19 +110,19 @@ def walk_strings(value, path=""):
             yield from walk_strings(item, f"{path}[{index}]")
 
 
-def check_info(report, info, args):
-    report.check("CFBundleIdentifier", info.get("CFBundleIdentifier") == args.bundle_id,
-                 f"{info.get('CFBundleIdentifier')!r}, expected {args.bundle_id!r}")
+def check_info(report, info, args, bundle_id, required, usage_allowed):
+    report.check("CFBundleIdentifier", info.get("CFBundleIdentifier") == bundle_id,
+                 f"{info.get('CFBundleIdentifier')!r}, expected {bundle_id!r}")
     report.check("CFBundleShortVersionString", info.get("CFBundleShortVersionString") == args.version,
                  f"{info.get('CFBundleShortVersionString')!r}, expected {args.version!r}")
     report.check("CFBundleVersion", info.get("CFBundleVersion") == args.build,
                  f"{info.get('CFBundleVersion')!r}, expected {args.build!r}")
-    for key, expected in INFO_REQUIRED.items():
+    for key, expected in required.items():
         actual = info.get(key)
         report.check(f"Info.plist {key}", actual == expected and type(actual) is type(expected),
                      f"{actual!r}, expected {expected!r}")
     usage = sorted(k for k in info if k.startswith("NS") and k.endswith("UsageDescription"))
-    unexpected = [k for k in usage if k not in USAGE_DESCRIPTIONS]
+    unexpected = [k for k in usage if k not in usage_allowed]
     report.check("Info.plist privacy prompts are the expected ones", not unexpected,
                  f"present {usage}; not allowed {unexpected}" if unexpected else f"present {usage}")
     for key in usage:
@@ -131,9 +146,16 @@ def check_archive_info(report, archive_info, args):
                  repr(props.get("CFBundleVersion")))
 
 
-def check_bundle(report, app, mode):
-    nested = sorted(d for d in NESTED_BUNDLE_DIRS if os.path.isdir(os.path.join(app, d)) and os.listdir(os.path.join(app, d)))
-    report.check("no app extension, watch app or app clip in the bundle", not nested, ", ".join(nested))
+def contents(app, directory):
+    path = os.path.join(app, directory)
+    return sorted(os.listdir(path)) if os.path.isdir(path) else []
+
+
+def check_bundle(report, app, mode, watch):
+    nested = [d for d in NESTED_BUNDLE_DIRS if contents(app, d)]
+    report.check("no app extension or app clip in the bundle", not nested, ", ".join(nested))
+    report.check("the Watch folder holds exactly the expected app", contents(app, "Watch") == watch,
+                 f"{contents(app, 'Watch')}, expected {watch}")
     profile = os.path.isfile(os.path.join(app, "embedded.mobileprovision"))
     if mode == "unsigned":
         report.check("no provisioning profile in the unsigned archive", not profile)
@@ -141,20 +163,20 @@ def check_bundle(report, app, mode):
         report.check("a provisioning profile is embedded", profile)
 
 
-def check_entitlements(report, ents, mode, args, team):
+def check_entitlements(report, ents, mode, bundle_id, capability_values, team):
     capabilities = sorted(k for k in ents if k not in SIGNING_KEYS)
-    expected = sorted(CAPABILITIES)
+    expected = sorted(capability_values)
     report.check("capabilities are exactly the expected ones", capabilities == expected,
                  f"present {capabilities}, expected {expected}")
-    for key, values in CAPABILITIES.items():
+    for key, values in capability_values.items():
         report.check(f"entitlement {key}", ents.get(key) == values[mode],
                      f"{ents.get(key)!r}, expected {values[mode]!r}")
     signing = sorted(k for k in ents if k in SIGNING_KEYS)
     if mode == "unsigned":
         report.check("the source entitlements hold no signing key", not signing, ", ".join(signing))
         return
-    app_id = f"{team}.{args.bundle_id}"
-    report.check("application-identifier is <team>." + args.bundle_id, ents.get("application-identifier") == app_id)
+    app_id = f"{team}.{bundle_id}"
+    report.check("application-identifier is <team>." + bundle_id, ents.get("application-identifier") == app_id)
     report.check("com.apple.developer.team-identifier is the team", ents.get("com.apple.developer.team-identifier") == team)
     want_debug = mode == "signed"
     report.check(f"get-task-allow is {str(want_debug).lower()}", ents.get("get-task-allow", False) is want_debug)
@@ -164,6 +186,37 @@ def check_entitlements(report, ents, mode, args, team):
     if "beta-reports-active" in ents:
         report.check("beta-reports-active only on the App Store export",
                      mode == "distribution" and ents["beta-reports-active"] is True)
+
+
+class Prefixed:
+    """The same report, with every check named as the Watch app's."""
+
+    def __init__(self, report, prefix):
+        self.report, self.prefix = report, prefix
+
+    def check(self, name, ok, detail=""):
+        self.report.check(self.prefix + name, ok, detail)
+
+
+def check_watch(report, args, team):
+    report = Prefixed(report, "Watch app: ")
+    app = os.path.join(args.app, "Watch", WATCH_APP)
+    info_path = os.path.join(app, "Info.plist")
+    if not os.path.isfile(info_path):
+        report.check("is embedded", False, WATCH_APP)
+        return
+    bundle_id = args.bundle_id + WATCH_ID_SUFFIX
+    info = load_plist(info_path)
+    check_info(report, info, args, bundle_id, WATCH_INFO_REQUIRED, set())
+    report.check("WKCompanionAppBundleIdentifier", info.get("WKCompanionAppBundleIdentifier") == args.bundle_id,
+                 f"{info.get('WKCompanionAppBundleIdentifier')!r}, expected {args.bundle_id!r}")
+    check_bundle(report, app, args.mode, [])
+    if args.mode == "unsigned":
+        return
+    if not args.watch_entitlements:
+        report.check("--watch-entitlements is given", False)
+        return
+    check_entitlements(report, load_plist(args.watch_entitlements), args.mode, bundle_id, {}, team)
 
 
 def redact(text, team):
@@ -207,6 +260,7 @@ def main(argv):
     parser.add_argument("--app", required=True)
     parser.add_argument("--entitlements", required=True)
     parser.add_argument("--archive-info")
+    parser.add_argument("--watch-entitlements")
     parser.add_argument("--bundle-id", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)
@@ -217,11 +271,13 @@ def main(argv):
     report = Report()
     if args.mode != "unsigned":
         report.check("EXPECTED_TEAM_ID is set", re.fullmatch(r"[A-Z0-9]{10}", team) is not None)
-    check_info(report, load_plist(os.path.join(args.app, "Info.plist")), args)
+    check_info(report, load_plist(os.path.join(args.app, "Info.plist")), args, args.bundle_id, INFO_REQUIRED,
+               USAGE_DESCRIPTIONS)
     if args.archive_info:
         check_archive_info(report, load_plist(args.archive_info), args)
-    check_bundle(report, args.app, args.mode)
-    check_entitlements(report, load_plist(args.entitlements), args.mode, args, team)
+    check_bundle(report, args.app, args.mode, [WATCH_APP])
+    check_entitlements(report, load_plist(args.entitlements), args.mode, args.bundle_id, CAPABILITIES, team)
+    check_watch(report, args, team)
 
     print(write_report(report, args, team, args.report))
     if not report.ok:

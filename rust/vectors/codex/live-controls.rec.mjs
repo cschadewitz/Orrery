@@ -5,6 +5,7 @@ import {
   codexLiveHooks,
   codexLiveMcpServers,
   codexLiveModelChoices,
+  codexLiveTerminals,
   codexVisibleModels,
 } from "../../../packages/agents/src/codex-app-server-live-controls.js";
 
@@ -24,6 +25,7 @@ const model = (id, more = {}) => ({
   defaultReasoningEffort: "low",
   ...more,
 });
+const terminal = (processId, command = "sleep 9") => ({ itemId: "call_1", processId, command, cwd: "/w", osPid: null });
 const hook = (more = {}) => ({ eventName: "preToolUse", source: "sessionFlags", enabled: true, ...more });
 
 export default {
@@ -165,6 +167,34 @@ export default {
           ],
         },
       },
+    ],
+  },
+  terminals: {
+    run: (answer) => codexLiveTerminals(answer, (text) => text.replaceAll("s3cret", "\u0000[hidden]")),
+    cases: [
+      ...malformed,
+      { name: "none", input: { data: [], nextCursor: null } },
+      {
+        name: "labels",
+        input: {
+          data: [
+            terminal("0"),
+            terminal("4294967295", "npm\u001b run dev\n"),
+            terminal("0000000007", `curl -H 'k: s3cret' ${"x".repeat(300)}`),
+            // Hidden before it is cut, or half a secret would be left.
+            terminal("1000", `${"x".repeat(195)}s3cret`),
+            terminal("1001", `${"x".repeat(198)}\u{1F600}y`),
+            terminal("1001", "\u200b "),
+            terminal("1002", 7),
+            { processId: "1003" },
+          ],
+        },
+      },
+      ...["", "12345678901", "-1", "1 ", "1\n", "../x", "\u0661", 7, null, undefined].map((id, i) => ({
+        name: `an id that is none ${i}`,
+        input: { data: [terminal("1"), terminal(id)] },
+      })),
+      { name: "a row that is a list", input: { data: [["1"]] } },
     ],
   },
 };

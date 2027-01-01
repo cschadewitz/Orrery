@@ -277,7 +277,7 @@ pub struct OrreryConfig {
     /// Project memory (#1395, #1396; experimental flag `project-memory`): read only with the flag on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<OrreryConfigMemory>,
-    /// The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on.
+    /// The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mobile: Option<OrreryConfigMobile>,
     /// The coordinator agent (#1881; incubating flag `coordinator`, ADR 0014): read only with the
@@ -933,7 +933,7 @@ orrery_schema::string_enum! {
     }
 }
 
-/// The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on.
+/// The mobile companion (#475; experimental flag `mobile-companion`): read only with the flag on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrreryConfigMobile {
     /// How attention alerts leave the daemon. Read when `orrery serve` starts. Absent or `none`:
@@ -1090,15 +1090,15 @@ impl Default for OrreryConfigCoordinatorMandates {
 }
 
 /// `ExperimentalOptInsSchema`
-pub static EXPERIMENTAL_OPT_INS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1401);
+pub static EXPERIMENTAL_OPT_INS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1413);
 /// `WorkspaceProviderConfigSchema`
-pub static WORKSPACE_PROVIDER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1412);
+pub static WORKSPACE_PROVIDER_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1424);
 /// `MobilePushConfigSchema`
-pub static MOBILE_PUSH_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1422);
+pub static MOBILE_PUSH_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1434);
 /// `HumanInputConfigSchema`
-pub static HUMAN_INPUT_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1429);
+pub static HUMAN_INPUT_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1441);
 /// `OrreryConfigSchema`
-pub static ORRERY_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
+pub static ORRERY_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1551);
 orrery_schema::parsed!(WorkspaceProviderConfig, WORKSPACE_PROVIDER_CONFIG_SCHEMA);
 orrery_schema::parsed!(MobilePushConfig, MOBILE_PUSH_CONFIG_SCHEMA);
 orrery_schema::parsed!(HumanInputConfig, HUMAN_INPUT_CONFIG_SCHEMA);

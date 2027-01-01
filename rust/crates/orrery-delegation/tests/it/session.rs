@@ -3,8 +3,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
-use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Promise, json};
+use orrery_base::{AbortController, AbortSignal, ErrorCode, Json, OrreryError, Promise, json};
 use orrery_contracts::acp::{PermissionOptionKind, StopReason};
 use orrery_contracts::agents::{AgentSession, AskPermission, PromptOptions, TurnResult};
 use orrery_delegation::daemon_session::{
@@ -16,6 +17,7 @@ use orrery_protocol::{HelloResult, PEERS_BRIDGE_METHODS};
 use orrery_schema::Parse;
 use orrery_testkit::{local, until};
 use tokio::task::{JoinHandle, spawn_local};
+use tokio::time::sleep;
 
 use crate::member::refusal;
 use crate::worker::{Fault, PRINCIPAL, Parent, Tunnel, Worker, agent, ask, binding, for_turn, notes};
@@ -123,6 +125,12 @@ fn fails_the_step_with_what_its_run_failed_with() {
         worker.slow.set(true);
         let session = parent.open(&worker, "remote-task").await;
         let notes = notes(&session);
+        let named = Rc::new(Cell::new(false));
+        let any = named.clone();
+        let _hearing = session.on_update(Box::new(move |event| {
+            let told = event.summary.media.is_some() || event.summary.media_omitted.is_some();
+            any.set(any.get() || told || !event.media.is_empty());
+        }));
         let running = prompt(&session, for_turn(parent.turn("run_1")));
         until(|| delegated(&notes)).await;
         worker.log(
@@ -130,7 +138,14 @@ fn fails_the_step_with_what_its_run_failed_with() {
             "step.failed",
             json!({ "stepRunId": "s", "willRetry": true, "error": { "code": "INTERNAL", "message": "no" } }),
         );
-        let update = json!({ "kind": "agent_message_chunk", "text": "Working on it" });
+        // What the remote run kept is named by its own id, in its own store (#2536): the parent is not told.
+        let media = json!([{
+            "id": "med_01JF0000000000000000000000", "mediaType": "image/png", "size": 1, "contentHash": "0".repeat(64),
+        }]);
+        let omitted = json!([{ "reason": "tooLarge", "detail": "Left out." }]);
+        let update = json!({
+            "kind": "agent_message_chunk", "text": "Working on it", "media": media, "mediaOmitted": omitted,
+        });
         worker.log(
             "run_remote_1",
             "agent.update",
@@ -156,6 +171,7 @@ fn fails_the_step_with_what_its_run_failed_with() {
                 "direct: the run is waiting for an answer.\n",
             ]
         );
+        assert!(!named.get());
         assert_eq!(parent.receipt("run_1").unwrap().outcome, Some(Outcome::Failed));
 
         // A retry is new work, under a key of its own.
@@ -218,6 +234,164 @@ fn forwards_a_gate_to_the_parent_and_sends_its_answer_back() {
     });
 }
 
+// From packages/cli/test/delegation-lost-connection-2606.test.ts, with the refusals that decide nothing.
+#[test]
+fn sends_an_answer_again_until_the_worker_has_taken_it() {
+    for fault in [
+        Fault::Drop,
+        Fault::LoseAnswer,
+        Fault::Refuse("RUN_LEASED_ELSEWHERE", "busy"),
+        Fault::Refuse("STORE_LOCK_TIMEOUT", "busy"),
+    ] {
+        local(async {
+            let taken = matches!(fault, Fault::LoseAnswer);
+            let (worker, parent) = (Worker::start(), Parent::new());
+            worker.next("inputs.answer", fault);
+            let (ask_permission, asked) = answering("ship");
+            let session = parent
+                .open_with(&worker, "remote-gated", |options| {
+                    options.ask_permission = Some(ask_permission)
+                })
+                .await
+                .unwrap();
+            let turn = for_turn(parent.turn("run_1"));
+            session.prompt("ignored".into(), turn).await.unwrap();
+            assert_eq!(asked.borrow().len(), 1);
+            let sent = worker.sent("inputs.answer");
+            assert_eq!(sent.len(), if taken { 1 } else { 2 });
+            assert!(sent.iter().all(|answer| *answer == sent[0]));
+        });
+    }
+}
+
+// An answer resumes the worker's run: none is sent once the turn cancels it, however late the parent gives it and
+// whether or not the worker can be reached.
+#[test]
+fn sends_no_answer_once_it_cancels() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum By {
+        Signal,
+        Cancel,
+        Timeout,
+    }
+    for by in [By::Signal, By::Cancel, By::Timeout] {
+        for (reachable, lost_before) in [(true, false), (false, false), (true, true)] {
+            local(async {
+                let (worker, parent) = (Worker::start(), Parent::new());
+                let (answer, resolver) = Promise::<()>::with_resolver();
+                let asked: Rc<RefCell<Option<AbortSignal>>> = Rc::default();
+                let seen = asked.clone();
+                let session = parent
+                    .open_with(&worker, "remote-gated", |options| {
+                        options.ask_permission = Some(Rc::new(move |_, invocation, _| {
+                            *seen.borrow_mut() = Some(invocation.unwrap().signal);
+                            let answer = answer.clone();
+                            Box::pin(async move {
+                                answer.await;
+                                Ok(Some("ship".to_owned()))
+                            })
+                        }));
+                    })
+                    .await
+                    .unwrap();
+                worker.every("inputs.answer", Fault::Drop);
+                // The cancel is not confirmed yet while the late answer comes.
+                worker.every("runs.cancel", Fault::Drop);
+                let stop = AbortController::new();
+                let mut options = for_turn(parent.turn("run_1"));
+                options.signal = Some(stop.signal());
+                if by == By::Timeout {
+                    options.timeout_ms = Some(300);
+                }
+                let running = prompt(&session, options);
+                until(|| asked.borrow().is_some()).await;
+                if lost_before {
+                    resolver.resolve(());
+                    until(|| !worker.sent("inputs.answer").is_empty()).await;
+                }
+                if !reachable {
+                    worker.cut();
+                }
+                let cancelling = match by {
+                    By::Signal => {
+                        stop.abort_default();
+                        None
+                    }
+                    By::Cancel => {
+                        let session = session.clone();
+                        Some(spawn_local(async move { session.cancel().await }))
+                    }
+                    By::Timeout => None,
+                };
+                until(|| asked.borrow().as_ref().unwrap().aborted()).await;
+                let sent = worker.sent("inputs.answer").len();
+                resolver.resolve(());
+                sleep(Duration::from_millis(30)).await;
+                worker.answers_again("inputs.answer");
+                worker.answers_again("runs.cancel");
+                worker.restore();
+                let ended = running.await.unwrap();
+                match by {
+                    By::Timeout => assert!(ended.unwrap_err().is(ErrorCode::StepTimeout)),
+                    _ => assert_eq!(ended.unwrap().stop_reason, StopReason::Cancelled),
+                }
+                if let Some(cancelling) = cancelling {
+                    cancelling.await.unwrap().unwrap();
+                }
+                assert_eq!(worker.sent("inputs.answer").len(), sent);
+                assert_eq!(worker.only_run().status, "cancelled");
+            });
+        }
+    }
+}
+
+#[test]
+fn sends_an_answer_that_was_refused_for_good_once() {
+    local(async {
+        let (worker, parent) = (Worker::start(), Parent::new());
+        worker.every("inputs.answer", Fault::Refuse("INPUT_INVALID", "no"));
+        let (ask_permission, _) = answering("ship");
+        let session = parent
+            .open_with(&worker, "remote-gated", |options| {
+                options.ask_permission = Some(ask_permission)
+            })
+            .await
+            .unwrap();
+        let notes = notes(&session);
+        let running = prompt(&session, for_turn(parent.turn("run_1")));
+        let refused = "direct did not take the answer to \"Ship the report?\".\n";
+        until(|| notes.borrow().iter().any(|note| note == refused)).await;
+        let reads = worker.sent("inputs.list").len();
+        until(|| worker.sent("inputs.list").len() > reads + 3).await;
+        assert_eq!(worker.sent("inputs.answer").len(), 1);
+        session.cancel().await.unwrap();
+        running.await.unwrap().unwrap();
+    });
+}
+
+#[test]
+fn asks_a_question_later_whose_run_could_not_be_read() {
+    local(async {
+        let (worker, parent) = (Worker::start(), Parent::new());
+        worker.slow.set(true);
+        *worker.children.borrow_mut() = [("run_child", "run_remote_1".to_owned())].into();
+        *worker.asks.borrow_mut() = vec![ask("ask_child", "run_child", "From a child?")];
+        worker.next("runs.get", Fault::Drop);
+        let (ask_permission, asked) = answering("ship");
+        let session = parent
+            .open_with(&worker, "remote-task", |options| {
+                options.ask_permission = Some(ask_permission)
+            })
+            .await
+            .unwrap();
+        let running = prompt(&session, for_turn(parent.turn("run_1")));
+        until(|| !worker.sent("inputs.answer").is_empty()).await;
+        worker.end_run("run_remote_1", "succeeded");
+        running.await.unwrap().unwrap();
+        assert_eq!(asked.borrow().len(), 1);
+    });
+}
+
 #[test]
 fn answers_only_questions_of_its_run_and_that_runs_children() {
     local(async {
@@ -276,7 +450,7 @@ fn cancels_the_run_when_the_parent_cannot_take_its_question() {
 }
 
 #[test]
-fn fails_with_the_question_that_failed_last_while_it_cancels_the_run() {
+fn fails_with_the_question_that_stopped_it_whatever_another_comes_to_while_it_cancels() {
     local(async {
         let (worker, parent) = (Worker::start(), Parent::new());
         worker.slow.set(true);
@@ -305,7 +479,7 @@ fn fails_with_the_question_that_failed_last_while_it_cancels_the_run() {
             .unwrap();
         let turn = for_turn(parent.turn("run_1"));
         let error = session.prompt("ignored".into(), turn).await.unwrap_err();
-        assert_eq!(error.message(), "the second question");
+        assert_eq!(error.message(), "the first question");
         assert_eq!(worker.sent("runs.cancel").len(), 1);
     });
 }

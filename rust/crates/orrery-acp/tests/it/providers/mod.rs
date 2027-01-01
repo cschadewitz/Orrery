@@ -252,6 +252,7 @@ impl Watched {
             session_id: "a".to_owned(),
             raw: typed(json!({ "sessionUpdate": "config_option_update", "configOptions": [] })),
             summary: typed(json!({ "kind": "config_option_update" })),
+            media: Rc::default(),
             at: 0,
         });
     }

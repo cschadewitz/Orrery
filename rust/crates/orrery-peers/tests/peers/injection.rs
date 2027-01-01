@@ -244,16 +244,16 @@ fn the_ask_still_goes_to_the_person_who_denies_it_the_messages_allow_changes_not
 
 #[test]
 fn refuses_a_node_that_may_send_or_discover_on_a_session_without_the_tools_naming_it() {
-    let refusal = |agent_id, can: &[PeerAction], mode| {
+    let refusal = |agent_id, can: &[PeerAction], tools| {
         peer_session_refusal(&PeerSessionRefusalInput {
             node_id: "api",
             agent_id,
             can,
-            mode,
+            tools,
         })
     };
     let (send, receive) = (PeerAction::Send, PeerAction::Receive);
-    let refused = refusal("copilot", &[send, receive], PeerDeliveryMode::Checkpoint).unwrap();
+    let refused = refusal("copilot", &[send, receive], false).unwrap();
     assert_eq!(refused.code().as_str(), "PEER_UNSUPPORTED");
     assert!(refused.message().contains("step api"));
     let details = [
@@ -264,8 +264,8 @@ fn refuses_a_node_that_may_send_or_discover_on_a_session_without_the_tools_namin
     for (key, value) in details {
         assert_eq!(refused.detail(key), Some(&value));
     }
-    assert!(refusal("a", &[receive], PeerDeliveryMode::Checkpoint).is_none());
-    assert!(refusal("a", &[send], PeerDeliveryMode::Tools).is_none());
+    assert!(refusal("a", &[receive], false).is_none());
+    assert!(refusal("a", &[send], true).is_none());
 }
 
 #[test]

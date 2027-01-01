@@ -412,6 +412,40 @@ fn issues_a_short_lived_credential_the_relays_checks_accept_and_revokes_only_its
 }
 
 #[test]
+fn grants_exactly_the_presets_reads_with_peer_collaboration_on_which_the_remote_requires() {
+    local(async {
+        let _on = only_features(&["coordinator", "coordinator-remote", "peer-collaboration"]);
+        let b = bundled().await;
+        let permissions = async |token: &str| {
+            let discovered = b.daemon.rpc(token, "operator.discover", json!({})).await.unwrap();
+            let named = discovered["scope"]["permissions"].as_array().unwrap().clone();
+            let mut named: Vec<_> = named.iter().map(|name| name.as_str().unwrap().to_owned()).collect();
+            named.sort();
+            named
+        };
+        // The preset as this daemon issues it carries the flag's grant; the relay's credential must not.
+        assert!(
+            permissions(&b.coordinator)
+                .await
+                .contains(&"peers.participate".to_owned())
+        );
+        let params = json!({ "coordinator": WORKSPACE });
+        let answer = b
+            .daemon
+            .rpc(&b.owner, COORDINATOR_RELAY_CREDENTIAL_METHOD, params)
+            .await;
+        let issued = issued(CoordinatorRelayCredentialResult::parse(&answer.unwrap()).unwrap());
+        let mut reads: Vec<_> = PresetName::Coordinator
+            .permissions()
+            .into_iter()
+            .map(|permission| permission.as_str().to_owned())
+            .collect();
+        reads.sort();
+        assert_eq!(permissions(&issued.token).await, reads);
+    });
+}
+
+#[test]
 fn refuses_this_daemons_own_workspace_and_an_issuer_that_may_not_grant() {
     local(async {
         let _on = remote_on();

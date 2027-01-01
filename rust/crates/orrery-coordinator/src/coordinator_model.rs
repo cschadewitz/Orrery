@@ -578,6 +578,7 @@ fn empty_view(thread: &CoordinatorThread, next_seq: i64, now: &str) -> Coordinat
         actions: Vec::new(),
         watches: some_of(watch_views(thread, now)),
         notifications: some_of(notifications.map(notification_view).collect()),
+        host: None,
     }
 }
 
@@ -1281,6 +1282,7 @@ impl CoordinatorModel for StubCoordinatorModel {
             threads: placed.into_iter().map(|(_, view)| view).collect(),
             total,
             next_cursor,
+            host: None,
             as_of: self.now(),
         })
     }

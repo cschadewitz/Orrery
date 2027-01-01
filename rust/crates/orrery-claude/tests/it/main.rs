@@ -24,6 +24,8 @@ mod judged_read;
 mod judging;
 #[cfg(unix)]
 mod launch;
+#[cfg(target_os = "linux")]
+mod launches;
 mod live_controls;
 #[cfg(unix)]
 mod live_steer;

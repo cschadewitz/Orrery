@@ -134,15 +134,17 @@ pub const FEATURES: &[FeatureFlag] = &[
         issue: 1950,
         summary: "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
         warning: Some(
-            "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+            "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on Windows or on a Linux host with bubblewrap; on macOS command hooks do not run. On Windows, a hook written to start a process under another program can leave it running without Orrery seeing it, and its answer still counts.",
         ),
     },
     FeatureFlag {
         name: "mobile-companion",
-        stage: FeatureStage::Incubating,
+        stage: FeatureStage::Experimental,
         issue: 472,
-        summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
-        warning: None,
+        summary: "Pair a phone with the daemon so it can read runs and what needs attention, get attention alerts and, only where the owner allows it, cancel runs and answer gates a workflow marks continue-or-stop. Other gates stay on the desktop.",
+        warning: Some(
+            "The mobile companion is experimental. A phone you pair gets a credential of its own, renewed every thirty days, and reads this daemon's runs and what needs attention within the scope you gave it. Its API does not expose the secret store, prompts or configuration directly. If you grant a phone artifact bodies, it also reads the text of short text artifacts as they were written: that text is not scrubbed and can contain sensitive content. It reaches the daemon over HTTPS through the tailnet ingress, which needs the experimental tailnet-https flag; do not expose that address to the public internet. Once you configure a push provider, attention alerts pass through Apple or Google and hold no run details. A phone starts read-only. Once you allow commands for it, it can cancel runs and answer gates a workflow marks `phone: continue-or-stop` (Continue or Stop the run, in Orrery's own words), and each command needs Face ID or the passcode on the phone. Every other gate is answered on your desktop. Revoke a lost phone with `orrery devices revoke`, which works with the flag off and the daemon stopped.",
+        ),
     },
     FeatureFlag {
         name: "one-off-workflows",

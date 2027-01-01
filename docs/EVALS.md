@@ -249,7 +249,7 @@ For maintainers: the evidence the promotion pull request needs (#2463).
 | The same path in CI, without a model | `evals-acceptance.yml`, `stand-in` |
 | Someone new to evals reaches a finished experiment with this page alone | **not yet done** |
 | A stop in the middle, a cancel, and the cost limit each end as this page says | tests of the runner (#2471) and the commands (#2473) |
-| A suite can be written, run and read in the app | #2475, #2476; **not on `main` yet**, and this page needs a section on it |
+| A suite can be written, run and read in the app | built (#2475, #2476); this page still needs a section on it |
 | No open bug in the main path | issues labelled `ship-group:evals` |
 
 The flag needs this `warning` when it is promoted, since turning it on is what makes the risk real:

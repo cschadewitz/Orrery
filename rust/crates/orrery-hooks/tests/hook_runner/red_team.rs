@@ -12,8 +12,8 @@
 //!   never the hook's own answer. A stderr flood on exit 2 is cut to 2,000 characters.
 //! - **RT-7 fork and exit.** A program that starts a child in a new session with its pipes closed,
 //!   answers `continue` and exits: a failure (`left-running`); in a pid namespace the child is ended
-//!   and the end is `verified`; in a cgroup leaf it is only `observed`, which
-//!   `require_verified_completion` refuses, so the answer is never counted.
+//!   and the end is `verified`, in a Job Object `observed` with `assurance: job`; in a cgroup leaf it is
+//!   only `observed`, which `require_accepted_completion` refuses, so the answer is never counted.
 //! - **RT-8 secret canary (runner).** A secret the hook was given, written back in its reason or on
 //!   stderr, comes back `[REDACTED]`.
 //!
@@ -26,20 +26,20 @@ use std::rc::Rc;
 use orrery_base::{Json, json};
 use orrery_hooks::hook_runner::{
     HookCommandFailure as Failure, HookCommandOutcome as Outcome, HookCommandRequest, HookCommandResult,
-    HookCompletion, HookRunnerOptions, HookSecrets, require_verified_completion, run_hook_command,
+    HookCompletion, HookRunnerOptions, HookSecrets, require_accepted_completion, run_hook_command,
 };
 use orrery_model::HookEventName as Event;
 use orrery_model::hooks::{EnvValue, HOOK_LIMITS, HookDecisionValue as Decision, hook_failure_decision};
 use orrery_testkit::local;
 use serde::Deserialize;
 
-use crate::support::{Bench, Where, envelope_bytes, node_hook, pinned, repository};
+use crate::support::{Bench, Where, envelope_bytes, node_hook, pinned, real, repository};
 
 /// A delivery of the red-team program, which does what its first argument says.
 async fn red_team(event: Event, args: &[&str]) -> HookCommandRequest {
     let program = repository("packages/agents/test/fixtures/hooks-acceptance/redteam.mjs");
     HookCommandRequest {
-        program: pinned(program.canonicalize().unwrap().to_str().unwrap()).await,
+        program: pinned(&real(program)).await,
         ..node_hook(event, args).await
     }
 }
@@ -375,9 +375,9 @@ mod a_hook_that_forks_and_exits {
             assert_eq!(result.exit_code, Some(0));
             assert_eq!(result.completion, bench.ended());
             assert!(!child.still_running());
-            match require_verified_completion(result) {
-                Ok(verified) => assert_eq!(verified.decision, Decision::Deny),
-                Err(_) => assert_ne!(bench.ended(), HookCompletion::Verified),
+            match require_accepted_completion(result) {
+                Ok(accepted) => assert_eq!(accepted.decision, Decision::Deny),
+                Err(_) => assert!(!bench.counts()),
             }
         });
     }
@@ -391,11 +391,13 @@ mod a_hook_that_forks_and_exits {
             };
             assert_eq!((result.outcome, result.decision), (Outcome::Ok, Decision::Continue));
             assert_eq!(result.completion, bench.ended());
+            // A Job Object's end carries an assurance; a cgroup leaf's has none.
             let observed = HookCommandResult {
                 completion: HookCompletion::Observed,
+                assurance: None,
                 ..result
             };
-            assert!(require_verified_completion(observed).is_err());
+            assert!(require_accepted_completion(observed).is_err());
         });
     }
 }

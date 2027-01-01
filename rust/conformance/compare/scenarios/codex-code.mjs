@@ -17,6 +17,7 @@ import {
   QUESTION,
   ROUTES,
   escalated,
+  leaving,
   letGo,
   patch,
   script,
@@ -264,6 +265,23 @@ export async function session({ start: serve, home, record, transcript }) {
     steered.give();
     await story(steered.runId);
     told(`${route}: a steered turn`);
+    // A command that Codex left running in a terminal, which a person sees there and stops.
+    const left = await slow([leaving("while :; do sleep 1; done")]);
+    const there = await at(left.runId);
+    const { session: leaves } = await daemon.must("runs.liveSession", there);
+    if (leaves) {
+      const { taskId = "none" } = leaves.diagnostics.tasks[0] ?? {};
+      for (const task of ["1", taskId, taskId])
+        await daemon.call("runs.controlSession", {
+          ...there,
+          sessionId: leaves.sessionId,
+          control: { kind: "stop-task", taskId: task },
+        });
+      await daemon.call("runs.liveSession", there);
+    }
+    left.give();
+    await story(left.runId);
+    told(`${route}: a command left running`);
     const cancelled = await slow();
     await daemon.call("runs.cancel", { runId: cancelled.runId, reason: "Enough." });
     await story(cancelled.runId);

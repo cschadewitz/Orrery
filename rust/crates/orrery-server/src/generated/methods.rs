@@ -3,160 +3,160 @@
 use orrery_schema::SchemaTable;
 
 /// `hello`
-pub static HELLO: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1960)]);
+pub static HELLO: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1998)]);
 /// `runsList`
-pub static RUNS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 73)]);
+pub static RUNS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 75)]);
 /// `runsGet`
-pub static RUNS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 97)]);
+pub static RUNS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 99)]);
 /// `runsEvents`
-pub static RUNS_EVENTS: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 118)]);
+pub static RUNS_EVENTS: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 120)]);
 /// `inputsList`
-pub static INPUTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 314)]);
+pub static INPUTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 318)]);
 /// `claimsList`
-pub static CLAIMS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 195)]);
+pub static CLAIMS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 197)]);
 /// `artifactsList`
-pub static ARTIFACTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1547)]);
+pub static ARTIFACTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1554)]);
 /// `artifactsGet`
-pub static ARTIFACTS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1551)]);
+pub static ARTIFACTS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1558)]);
 /// `search`
-pub static SEARCH: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1948)]);
+pub static SEARCH: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1986)]);
 /// `workflowsList`
-pub static WORKFLOWS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1320)]);
+pub static WORKFLOWS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1327)]);
 /// `workflowsGet`
-pub static WORKFLOWS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1323)]);
+pub static WORKFLOWS_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1330)]);
 /// `configGet`
-pub static CONFIG_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 443)]);
+pub static CONFIG_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 447)]);
 /// `plansList`
-pub static PLANS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 330)]);
+pub static PLANS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 334)]);
 /// `planGet`
-pub static PLAN_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 333)]);
+pub static PLAN_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 337)]);
 /// `itemsList`
-pub static ITEMS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 343)]);
+pub static ITEMS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 347)]);
 /// `scheduleGet`
-pub static SCHEDULE_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 362)]);
+pub static SCHEDULE_GET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 366)]);
 /// `scheduleExplain`
-pub static SCHEDULE_EXPLAIN: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 364)]);
+pub static SCHEDULE_EXPLAIN: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 368)]);
 /// `dependenciesList`
-pub static DEPENDENCIES_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 378)]);
+pub static DEPENDENCIES_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 382)]);
 /// `risksList`
-pub static RISKS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 385)]);
+pub static RISKS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 389)]);
 /// `decisionsList`
-pub static DECISIONS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 396)]);
+pub static DECISIONS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 400)]);
 /// `journalList`
-pub static JOURNAL_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 400)]);
+pub static JOURNAL_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 404)]);
 /// `workflowsValidateInputs`
 pub static WORKFLOWS_VALIDATE_INPUTS: SchemaTable =
-    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 631)]);
+    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 637)]);
 /// `inputsAnswer`
-pub static INPUTS_ANSWER: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 128)]);
+pub static INPUTS_ANSWER: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 130)]);
 /// `runsResume`
-pub static RUNS_RESUME: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 136)]);
+pub static RUNS_RESUME: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 138)]);
 /// `runsCancel`
-pub static RUNS_CANCEL: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 138)]);
+pub static RUNS_CANCEL: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 140)]);
 /// `runsLiveSession`
-pub static RUNS_LIVE_SESSION: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1901)]);
+pub static RUNS_LIVE_SESSION: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1939)]);
 /// `runsControlSession`
 pub static RUNS_CONTROL_SESSION: SchemaTable =
-    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1904)]);
+    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1942)]);
 /// `runsDryRunReport`
-pub static RUNS_DRY_RUN_REPORT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1680)]);
+pub static RUNS_DRY_RUN_REPORT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1687)]);
 /// `runsRecovery`
-pub static RUNS_RECOVERY: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1919)]);
+pub static RUNS_RECOVERY: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1957)]);
 /// `runsReviewEffect`
-pub static RUNS_REVIEW_EFFECT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1921)]);
+pub static RUNS_REVIEW_EFFECT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1959)]);
 /// `runsRestoreFiles`
-pub static RUNS_RESTORE_FILES: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1923)]);
+pub static RUNS_RESTORE_FILES: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1961)]);
 /// `runsStart`
-pub static RUNS_START: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 145)]);
+pub static RUNS_START: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 147)]);
 /// `configApply`
-pub static CONFIG_APPLY: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 446)]);
+pub static CONFIG_APPLY: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 450)]);
 /// `configSet`
-pub static CONFIG_SET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 473)]);
+pub static CONFIG_SET: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 477)]);
 /// `permissionsSaveJudgedRule`
 pub static PERMISSIONS_SAVE_JUDGED_RULE: SchemaTable =
-    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 484)]);
+    SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 488)]);
 /// `dependenciesWaive`
-pub static DEPENDENCIES_WAIVE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1932)]);
+pub static DEPENDENCIES_WAIVE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1970)]);
 /// `decisionsDecide`
-pub static DECISIONS_DECIDE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1934)]);
+pub static DECISIONS_DECIDE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1972)]);
 /// `decisionsReopen`
-pub static DECISIONS_REOPEN: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1936)]);
+pub static DECISIONS_REOPEN: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1974)]);
 /// `risksUpdate`
-pub static RISKS_UPDATE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1938)]);
+pub static RISKS_UPDATE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1976)]);
 /// `claimsRelease`
-pub static CLAIMS_RELEASE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 199)]);
+pub static CLAIMS_RELEASE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 201)]);
 /// `agentsList`
-pub static AGENTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 223)]);
+pub static AGENTS_LIST: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 225)]);
 /// `agentsPing`
-pub static AGENTS_PING: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 229)]);
+pub static AGENTS_PING: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 231)]);
 /// `subscribe`
-pub static SUBSCRIBE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1312)]);
+pub static SUBSCRIBE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1319)]);
 /// `unsubscribe`
-pub static UNSUBSCRIBE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1314)]);
+pub static UNSUBSCRIBE: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 1321)]);
 /// `methods`
 pub static METHODS: SchemaTable = SchemaTable::new(&[
-    ("hello/params", &orrery_protocol::generated::GRAPH, 1960),
-    ("runs.list/params", &orrery_protocol::generated::GRAPH, 73),
-    ("runs.get/params", &orrery_protocol::generated::GRAPH, 97),
-    ("runs.events/params", &orrery_protocol::generated::GRAPH, 118),
-    ("inputs.list/params", &orrery_protocol::generated::GRAPH, 314),
-    ("claims.list/params", &orrery_protocol::generated::GRAPH, 195),
-    ("artifacts.list/params", &orrery_protocol::generated::GRAPH, 1547),
-    ("artifacts.get/params", &orrery_protocol::generated::GRAPH, 1551),
-    ("workflows.list/params", &orrery_protocol::generated::GRAPH, 1320),
-    ("workflows.get/params", &orrery_protocol::generated::GRAPH, 1323),
-    ("search/params", &orrery_protocol::generated::GRAPH, 1948),
-    ("runs.recovery/params", &orrery_protocol::generated::GRAPH, 1919),
-    ("runs.dryRunReport/params", &orrery_protocol::generated::GRAPH, 1680),
+    ("hello/params", &orrery_protocol::generated::GRAPH, 1998),
+    ("runs.list/params", &orrery_protocol::generated::GRAPH, 75),
+    ("runs.get/params", &orrery_protocol::generated::GRAPH, 99),
+    ("runs.events/params", &orrery_protocol::generated::GRAPH, 120),
+    ("inputs.list/params", &orrery_protocol::generated::GRAPH, 318),
+    ("claims.list/params", &orrery_protocol::generated::GRAPH, 197),
+    ("artifacts.list/params", &orrery_protocol::generated::GRAPH, 1554),
+    ("artifacts.get/params", &orrery_protocol::generated::GRAPH, 1558),
+    ("workflows.list/params", &orrery_protocol::generated::GRAPH, 1327),
+    ("workflows.get/params", &orrery_protocol::generated::GRAPH, 1330),
+    ("search/params", &orrery_protocol::generated::GRAPH, 1986),
+    ("runs.recovery/params", &orrery_protocol::generated::GRAPH, 1957),
+    ("runs.dryRunReport/params", &orrery_protocol::generated::GRAPH, 1687),
 ]);
 /// `configMethods`
 pub static CONFIG_METHODS: SchemaTable =
-    SchemaTable::new(&[("config.get/params", &orrery_protocol::generated::GRAPH, 443)]);
+    SchemaTable::new(&[("config.get/params", &orrery_protocol::generated::GRAPH, 447)]);
 /// `configControlMethods`
 pub static CONFIG_CONTROL_METHODS: SchemaTable = SchemaTable::new(&[
-    ("config.set/params", &orrery_protocol::generated::GRAPH, 473),
+    ("config.set/params", &orrery_protocol::generated::GRAPH, 477),
     (
         "permissions.saveJudgedRule/params",
         &orrery_protocol::generated::GRAPH,
-        484,
+        488,
     ),
 ]);
 /// `planMethods`
 pub static PLAN_METHODS: SchemaTable = SchemaTable::new(&[
-    ("plans.list/params", &orrery_protocol::generated::GRAPH, 330),
-    ("plan.get/params", &orrery_protocol::generated::GRAPH, 333),
-    ("items.list/params", &orrery_protocol::generated::GRAPH, 343),
-    ("schedule.get/params", &orrery_protocol::generated::GRAPH, 362),
-    ("schedule.explain/params", &orrery_protocol::generated::GRAPH, 364),
-    ("dependencies.list/params", &orrery_protocol::generated::GRAPH, 378),
-    ("risks.list/params", &orrery_protocol::generated::GRAPH, 385),
-    ("decisions.list/params", &orrery_protocol::generated::GRAPH, 396),
-    ("journal.list/params", &orrery_protocol::generated::GRAPH, 400),
+    ("plans.list/params", &orrery_protocol::generated::GRAPH, 334),
+    ("plan.get/params", &orrery_protocol::generated::GRAPH, 337),
+    ("items.list/params", &orrery_protocol::generated::GRAPH, 347),
+    ("schedule.get/params", &orrery_protocol::generated::GRAPH, 366),
+    ("schedule.explain/params", &orrery_protocol::generated::GRAPH, 368),
+    ("dependencies.list/params", &orrery_protocol::generated::GRAPH, 382),
+    ("risks.list/params", &orrery_protocol::generated::GRAPH, 389),
+    ("decisions.list/params", &orrery_protocol::generated::GRAPH, 400),
+    ("journal.list/params", &orrery_protocol::generated::GRAPH, 404),
 ]);
 /// `controlMethods`
 pub static CONTROL_METHODS: SchemaTable = SchemaTable::new(&[
-    ("inputs.answer/params", &orrery_protocol::generated::GRAPH, 128),
-    ("runs.resume/params", &orrery_protocol::generated::GRAPH, 136),
-    ("runs.cancel/params", &orrery_protocol::generated::GRAPH, 138),
-    ("runs.liveSession/params", &orrery_protocol::generated::GRAPH, 1901),
-    ("runs.controlSession/params", &orrery_protocol::generated::GRAPH, 1904),
-    ("runs.start/params", &orrery_protocol::generated::GRAPH, 145),
-    ("runs.reviewEffect/params", &orrery_protocol::generated::GRAPH, 1921),
-    ("runs.restoreFiles/params", &orrery_protocol::generated::GRAPH, 1923),
-    ("claims.release/params", &orrery_protocol::generated::GRAPH, 199),
+    ("inputs.answer/params", &orrery_protocol::generated::GRAPH, 130),
+    ("runs.resume/params", &orrery_protocol::generated::GRAPH, 138),
+    ("runs.cancel/params", &orrery_protocol::generated::GRAPH, 140),
+    ("runs.liveSession/params", &orrery_protocol::generated::GRAPH, 1939),
+    ("runs.controlSession/params", &orrery_protocol::generated::GRAPH, 1942),
+    ("runs.start/params", &orrery_protocol::generated::GRAPH, 147),
+    ("runs.reviewEffect/params", &orrery_protocol::generated::GRAPH, 1959),
+    ("runs.restoreFiles/params", &orrery_protocol::generated::GRAPH, 1961),
+    ("claims.release/params", &orrery_protocol::generated::GRAPH, 201),
 ]);
 /// `planControlMethods`
 pub static PLAN_CONTROL_METHODS: SchemaTable = SchemaTable::new(&[
-    ("dependencies.waive/params", &orrery_protocol::generated::GRAPH, 1932),
-    ("decisions.decide/params", &orrery_protocol::generated::GRAPH, 1934),
-    ("decisions.reopen/params", &orrery_protocol::generated::GRAPH, 1936),
-    ("risks.update/params", &orrery_protocol::generated::GRAPH, 1938),
+    ("dependencies.waive/params", &orrery_protocol::generated::GRAPH, 1970),
+    ("decisions.decide/params", &orrery_protocol::generated::GRAPH, 1972),
+    ("decisions.reopen/params", &orrery_protocol::generated::GRAPH, 1974),
+    ("risks.update/params", &orrery_protocol::generated::GRAPH, 1976),
 ]);
 /// `agentsDetect`
-pub static AGENTS_DETECT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 240)]);
+pub static AGENTS_DETECT: SchemaTable = SchemaTable::new(&[("params", &orrery_protocol::generated::GRAPH, 242)]);
 /// `agentMethods`
 pub static AGENT_METHODS: SchemaTable = SchemaTable::new(&[
-    ("agents.list/params", &orrery_protocol::generated::GRAPH, 223),
-    ("agents.ping/params", &orrery_protocol::generated::GRAPH, 229),
-    ("agents.detect/params", &orrery_protocol::generated::GRAPH, 240),
+    ("agents.list/params", &orrery_protocol::generated::GRAPH, 225),
+    ("agents.ping/params", &orrery_protocol::generated::GRAPH, 231),
+    ("agents.detect/params", &orrery_protocol::generated::GRAPH, 242),
 ]);

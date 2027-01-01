@@ -76,7 +76,12 @@ impl Trust {
     fn new() -> Self {
         let place = Place::new();
         place.program("audit.sh", "#!/bin/sh\necho audit\n");
-        let store = open_hook_trust_store(&place.path("store"), HookTrustStoreOptions::default()).unwrap();
+        let options = HookTrustStoreOptions {
+            // The capability catalog has one server.
+            server_definition: Some(Rc::new(|server| (server == "pager").then(|| "m1:pager".to_owned()))),
+            ..HookTrustStoreOptions::default()
+        };
+        let store = open_hook_trust_store(&place.path("store"), options).unwrap();
         let audit = Rc::new(MemoryAuditSink::default());
         let acts = HookTrustActs {
             store: Rc::new(store),

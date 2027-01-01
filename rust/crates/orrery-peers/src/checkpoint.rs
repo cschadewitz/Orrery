@@ -46,6 +46,8 @@ pub struct StepPeerDelivery {
     pub service: Rc<dyn PeerService>,
     /// The participant's current generation; `None` once the step let go of it. Read at every claim.
     pub caller: Rc<dyn Fn() -> Option<PeerCaller>>,
+    /// The node may `receive`. False: nothing is ever claimed for it, so its prompts go as they are.
+    pub receives: bool,
     /// Extra inbox turns the node allows per attempt (`collaboration.inboxTurns`; 0 is off).
     pub inbox_turns: i64,
     pub max_batch_messages: i64,
@@ -238,7 +240,8 @@ async fn revoked_mid_step(service: &dyn PeerService, caller: &PeerCaller) -> boo
     })
 }
 
-/// Claims the participant's waiting messages for a prompt; `None` when nothing waits or it has none.
+/// Claims the participant's waiting messages for a prompt; `None` when nothing waits, it has none, or
+/// its node may not `receive` (the service would refuse the claim, and fail the step with it).
 ///
 /// A participant revoked while its step runs (its owner lost `peers.use`; #1856) has nothing more to
 /// be delivered: the claim is refused (`PEER_CLOSED`, or `PEER_FORBIDDEN` for the call that found
@@ -246,6 +249,9 @@ async fn revoked_mid_step(service: &dyn PeerService, caller: &PeerCaller) -> boo
 /// peer messages as its agent's own peer tool calls already do. Any other refusal still fails the
 /// step.
 pub async fn claim_checkpoint(delivery: &StepPeerDelivery) -> Result<Option<CheckpointClaim>> {
+    if !delivery.receives {
+        return Ok(None);
+    }
     let Some(caller) = (delivery.caller)() else {
         return Ok(None);
     };

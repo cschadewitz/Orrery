@@ -354,7 +354,7 @@ rust = ["rust/crates/orrery-memory/src/service.rs", "rust/crates/orrery-memory/s
 [[source]]
 ts = "packages/engine/src/peers/checkpoint.ts"
 state = "ported"
-blob = "eb083307c993149645aaae3c93653608410735a5"
+blob = "3c26e3560c05fb6a4a5a9747ea562b33160521a8"
 rust = ["rust/crates/orrery-peers/src/checkpoint.rs"]
 
 [[source]]
@@ -366,7 +366,7 @@ rust = ["rust/crates/orrery-peers/src/collaboration.rs"]
 [[source]]
 ts = "packages/engine/src/peers/lifecycle.ts"
 state = "ported"
-blob = "cee6699ca41911fc4a3e2eba4b39cb1ff6717496"
+blob = "5d89eb069ad417b6bf0df417e262376ed78f9709"
 rust = ["rust/crates/orrery-peers/src/lifecycle.rs"]
 
 [[source]]
@@ -384,7 +384,7 @@ rust = ["rust/crates/orrery-peers/src/presence.rs"]
 [[source]]
 ts = "packages/engine/src/peers/refusals.ts"
 state = "ported"
-blob = "eea851b1a28fc8c9cadda528b33fbbee5ab718dc"
+blob = "08a23296485702ae28bd2f4dd931d86718ebe282"
 rust = ["rust/crates/orrery-peers/src/refusals.rs"]
 
 [[source]]
@@ -408,7 +408,7 @@ rust = ["rust/crates/orrery-peers/src/sweeper.rs"]
 [[source]]
 ts = "packages/engine/src/peers/tool-server.ts"
 state = "ported"
-blob = "e7884c6811ee5eaa1ab8a967e2e10df3dd121b59"
+blob = "3fe4db772f86f8eab4638669d7020885c81e39ff"
 rust = ["rust/crates/orrery-peers/src/tool_server.rs"]
 
 [[source]]
@@ -549,7 +549,7 @@ rust = ["rust/crates/orrery-ui/tests/models/memory_people.rs"]
 [[test]]
 ts = "packages/daemon/test/peer-bridge.test.ts"
 state = "ported"
-blob = "1ce0c5c657b1a9b6a5c2a63f7795b428e43477d2"
+blob = "f1a9de9aa88762c335f37855ffbcf506bd4e5195"
 rust = ["rust/crates/orrery-delegation/tests/it/peer_bridge.rs"]
 note = "'is listed in hello.admitFields' tests the server's method list"
 
@@ -594,6 +594,13 @@ ts = "packages/daemon/test/peers-steer-1854.test.ts"
 state = "ported"
 blob = "23908cd0357dd1dee34818ea48824d5da83b3143"
 rust = ["rust/crates/orrery-ui/tests/models/peers_steer_1854.rs"]
+
+[[test]]
+ts = "packages/daemon/test/peers-two-clients-2368.test.ts"
+state = "ported"
+blob = "99430dc7f9cf3c6a6bd3ae5b6a5ba3f2a7b30d1e"
+rust = ["rust/crates/orrery-server/tests/it/peers_two_clients_2368.rs"]
+note = "without the evidence file, which the TypeScript test writes"
 
 [[test]]
 ts = "packages/daemon/test/peers-wiring-integration.test.ts"
@@ -748,7 +755,7 @@ rust = ["rust/crates/orrery-peers/tests/peers/checkpoint.rs"]
 [[test]]
 ts = "packages/engine/test/peer-injection.test.ts"
 state = "ported"
-blob = "10a9fec8a06f867f76f2d96fef518b8ebb3c03e4"
+blob = "886fbf8600e8f0ff1a85160338ff8d868fb0ac35"
 rust = ["rust/crates/orrery-peers/tests/peers/injection.rs"]
 note = "one case tests directRunPeerRefusal, which nothing calls"
 
@@ -781,6 +788,13 @@ ts = "packages/engine/test/peers-integration.test.ts"
 state = "ported"
 blob = "6cfcf25a14992eb5eb84081b23f3b9d2b223d3ad"
 rust = ["rust/crates/orrery-engine/tests/engine/peers_integration.rs", "rust/crates/orrery-peers/tests/peers/default_server.rs"]
+
+[[test]]
+ts = "packages/engine/test/peers-load-2368.test.ts"
+state = "ported"
+blob = "f158a8514504f6c0737c5bd99fc552a40cdc55f7"
+rust = ["rust/crates/orrery-peers/tests/peers/load_2368.rs"]
+note = "without the evidence file, which the TypeScript test writes"
 
 [[test]]
 ts = "packages/engine/test/peers-paging-2254.test.ts"

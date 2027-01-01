@@ -10,7 +10,7 @@ import {
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
 const CODEX = { name: "@agentclientprotocol/codex-acp", version: "2.18.0" };
-const SDK = { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.357" };
+const SDK = { name: "@anthropic-ai/claude-agent-sdk", version: "0.3.358" };
 const infos = [
   undefined,
   CLAUDE,

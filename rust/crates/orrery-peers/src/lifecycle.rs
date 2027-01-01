@@ -40,7 +40,7 @@ use crate::peer_tools_handlers::PeerToolHandlersWithReceipts;
 use crate::presence::HeldPresence;
 use crate::refusals::{PeerSessionRefusalInput, peer_session_refusal};
 use crate::tool_server::{
-    PeerSessionTools, PeerSessionToolsOptions, PeerStepSeat, peer_delivery_mode, peer_session_tools,
+    PeerSessionTools, PeerSessionToolsOptions, PeerStepSeat, peer_delivery_mode, peer_session_tools, peer_tools_served,
 };
 
 /// The one server the peer tools are served under, on every route.
@@ -120,7 +120,7 @@ pub struct PeerStepSeamOptions {
     /// serving `orrery-peers`, `checkpoint` otherwise, `none` without `receive`.
     pub delivery_mode: Option<Rc<dyn Fn(&dyn AgentSession, &[PeerAction]) -> PeerDeliveryMode>>,
     /// Refuse a session that cannot do what the node asks. Default: [`peer_session_refusal`] (a node
-    /// that may `send` or `discover` needs `tools`).
+    /// that may `send` or `discover` needs the peer tools, whether or not it may `receive`).
     pub refusal: Option<Rc<dyn Fn(&PeerSessionRefusalInput<'_>) -> Option<OrreryError>>>,
     pub now: Option<Rc<dyn Fn() -> i64>>,
     /// The stdio shim for an agent that cannot take the peer tools over ACP (#1855): `orrery mcp
@@ -498,13 +498,14 @@ impl PeerStepParticipant {
         let collaboration = &input.collaboration;
         let mode = match &options.delivery_mode {
             Some(mode) => mode(&**session, &collaboration.can),
-            None => peer_delivery_mode(&**session, &collaboration.can, false),
+            None => peer_delivery_mode(&**session, &collaboration.can),
         };
         let asked = PeerSessionRefusalInput {
             node_id: &input.node_id,
             agent_id,
             can: &collaboration.can,
-            mode,
+            // Not the mode alone: a node that may not `receive` has mode `none` with the tools served.
+            tools: peer_tools_served(&**session),
         };
         let refusal = match &options.refusal {
             Some(refusal) => refusal(&asked),
@@ -570,6 +571,7 @@ impl PeerStepParticipant {
         StepPeerDelivery {
             service: self.options.service.clone(),
             caller: Rc::new(move || caller.caller()),
+            receives: self.input.collaboration.can.contains(&PeerAction::Receive),
             inbox_turns: self.input.collaboration.inbox_turns,
             max_batch_messages: limits.max_batch_messages,
             max_batch_bytes: limits.max_batch_bytes,

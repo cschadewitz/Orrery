@@ -1,13 +1,15 @@
 //! What a running Codex app-server session reports about itself, for its live controls (#1181,
 //! `orrery_contracts::agents::live_controls`): Codex's answers to `model/list`,
-//! `mcpServerStatus/list` and `hooks/list`, cleaned into Orrery's shapes.
+//! `mcpServerStatus/list`, `hooks/list` and, from its experimental API,
+//! `thread/backgroundTerminals/list` (#1652), cleaned into Orrery's shapes.
 //!
 //! Codex's text is untrusted. Names and descriptions are cleaned and cut (`codex_label`), counts
 //! are bounded, a row without a usable id is left out, and error text Codex or a server gave is
 //! never kept. Only Orrery's own MCP servers are reported: a server Orrery did not configure is the
 //! session's fence (`codex_app_server_mcp`), never a row here.
 
-use orrery_contracts::agents::{LiveHook, LiveMcpServer, LiveMcpServerState, LiveModelChoice};
+use orrery_base::{OrreryError, Result};
+use orrery_contracts::agents::{LiveHook, LiveMcpServer, LiveMcpServerState, LiveModelChoice, LiveTask};
 use orrery_js::string;
 use serde_json::Value;
 
@@ -32,6 +34,11 @@ fn is_effort(effort: &str) -> bool {
         && effort
             .bytes()
             .all(|b| b.is_ascii_lowercase() || matches!(b, b'_' | b'-'))
+}
+
+/// A terminal's id, which Orrery sends back to stop it: Codex parses it as a 32-bit number.
+fn is_terminal_id(id: &str) -> bool {
+    (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn is_hook_word(word: &str) -> bool {
@@ -196,6 +203,32 @@ pub fn codex_live_hooks(answer: &Value) -> Vec<LiveHook> {
         .collect()
 }
 
+/// One page of `thread/backgroundTerminals/list` (#1652): each command still running in a terminal of
+/// the thread, by the id that stops it. The command is a label, cleaned, cut, and with the session's
+/// secrets taken out by `hide`; its output is never asked for. A row without a usable id fails the
+/// whole list: leaving it out would say that a command that may be running is not.
+pub fn codex_live_terminals(answer: &Value, hide: impl Fn(&str) -> String) -> Result<Vec<LiveTask>> {
+    let Some(rows) = answer.get("data").and_then(Value::as_array) else {
+        return Err(OrreryError::plain("Codex's list of background terminals is not one"));
+    };
+    rows.iter()
+        .map(|row| {
+            let id = row.get("processId").and_then(Value::as_str);
+            let Some(id) = id.filter(|id| is_terminal_id(id)) else {
+                return Err(OrreryError::plain(
+                    "Codex's list of background terminals has a row without a usable id",
+                ));
+            };
+            let command = row.get("command").and_then(Value::as_str);
+            Ok(LiveTask {
+                task_id: id.to_owned(),
+                r#type: "terminal".to_owned(),
+                description: command.and_then(|command| codex_label(Some(&hide(command).into()), MAX_DESCRIPTION)),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use orrery_base::json;
@@ -255,5 +288,16 @@ mod tests {
         });
         orrery_vectors::load("codex/live-controls.hooks")
             .check(|case| Answer::json(&codex_live_hooks(&case.input::<Value>())));
+    }
+
+    #[test]
+    fn lists_terminals_as_the_typescript_does() {
+        orrery_vectors::load("codex/live-controls.terminals").check(|case| {
+            let hide = |text: &str| text.replace("s3cret", "\u{0}[hidden]");
+            match codex_live_terminals(&case.input::<Value>(), hide) {
+                Ok(tasks) => Answer::Output(orrery_js::json::stringify(&tasks)),
+                Err(error) => Answer::error(None, error.message(), None),
+            }
+        });
     }
 }
