@@ -24,6 +24,9 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   name counts like any other. The TypeScript finds the object's own function there: it refuses each answer
   without such an optional property (`received function`), and takes a `$ref` to such a definition that is
   missing for one that allows everything, where the Rust daemon refuses the workflow.
+- A typed step's `output.schema` with a definition that is only itself (`part: { $ref: "#/$defs/part" }`) is refused
+  when the workflow is read. The TypeScript takes it, and fails with `Maximum call stack size exceeded` at the first
+  answer that has such a part.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
 - An interval or a rate in an eval report can differ in its last digits, for a cosine and a logarithm are the
   system's own.

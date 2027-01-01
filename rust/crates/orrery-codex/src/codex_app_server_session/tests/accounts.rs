@@ -378,7 +378,7 @@ fn ends_a_turn_held_on_an_account_re_read_when_it_is_cancelled_or_its_deadline_p
             ..PromptOptions::default()
         };
         let late = prompt_with(&session, "late", soon).await.unwrap();
-        assert_eq!(late.stop_reason, StopReason::Cancelled);
+        assert_eq!((late.stop_reason, late.timed_out), (StopReason::Cancelled, true));
         // past the cancel grace: the session was not stopped, and the held re-read still decides
         pause(60).await;
         assert!(!s.peer().was_sent("turn/start"));

@@ -736,7 +736,7 @@ rust = ["rust/crates/orrery-memory/tests/memory/service.rs"]
 [[test]]
 ts = "packages/engine/test/peer-checkpoint-step.test.ts"
 state = "ported"
-blob = "572d72b74707b0b2940e36b3da58751091cc2fff"
+blob = "679333a72a24c51fb58f299950cdfdb6856a6db4"
 rust = ["rust/crates/orrery-engine/tests/engine/peer_checkpoint_step.rs", "rust/crates/orrery-peers/tests/peers/checkpoint.rs"]
 
 [[test]]

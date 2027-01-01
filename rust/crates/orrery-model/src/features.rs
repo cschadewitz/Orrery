@@ -399,6 +399,8 @@ pub fn feature_warning(name: &str) -> &'static str {
 static PROCESS_OPT_INS: LazyLock<RwLock<Arc<OptIns>>> = LazyLock::new(RwLock::default);
 
 thread_local! {
+    /// The opt-ins [`with_process_opt_ins`] answers with meanwhile.
+    static CANDIDATE: RefCell<Option<Arc<OptIns>>> = const { RefCell::new(None) };
     /// The flags [`only_features`] turned on for this thread.
     static SCOPED: RefCell<Option<Arc<OptIns>>> = const { RefCell::new(None) };
 }
@@ -408,7 +410,23 @@ pub fn set_process_opt_ins(opt_ins: OptIns) {
     *PROCESS_OPT_INS.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(opt_ins);
 }
 
+/// Run `check` as in a process started with `opt_ins`, to say what a start with another configuration
+/// would (#2603). `check` is synchronous: nothing else can then see these opt-ins.
+pub fn with_process_opt_ins<T>(opt_ins: &OptIns, check: impl FnOnce() -> T) -> T {
+    struct Running(Option<Arc<OptIns>>);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            CANDIDATE.set(self.0.take());
+        }
+    }
+    let _running = Running(CANDIDATE.replace(Some(Arc::new(opt_ins.clone()))));
+    check()
+}
+
 fn process_opt_ins() -> Arc<OptIns> {
+    if let Some(candidate) = CANDIDATE.with_borrow(Clone::clone) {
+        return candidate;
+    }
     SCOPED
         .with_borrow(Clone::clone)
         .unwrap_or_else(|| PROCESS_OPT_INS.read().unwrap_or_else(PoisonError::into_inner).clone())

@@ -465,7 +465,10 @@ describe("account and usage limits (#1164)", () => {
     await settle();
     abort.abort("stop");
     await expect(cancelled).resolves.toMatchObject({ stopReason: "cancelled" });
-    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({ stopReason: "cancelled" });
+    await expect(session.prompt("late", { timeoutMs: 30 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
     // past the cancel grace: the session was not stopped, and the held re-read still decides
     await new Promise((r) => setTimeout(r, 60));
     expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
@@ -1559,6 +1562,61 @@ describe("a turn", () => {
       threadId: "thr_1",
       turnId: "turn_1",
     });
+    await session.close();
+  });
+
+  it("says that its time limit ended a running turn (#2671)", async () => {
+    const s = scriptedHost(turnPlaying(() => undefined, "none"));
+    const session = await open(s.host);
+    await expect(session.prompt("go", { timeoutMs: 50 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
+    await session.close();
+  });
+
+  it("counts a turn that completes after its time limit as cut off (#2671)", async () => {
+    const s = scriptedHost({
+      ...turnPlaying(() => undefined, "none"),
+      // Codex finished the turn before it saw the interrupt.
+      "turn/interrupt": (msg, peer) => {
+        peer.notify("turn/completed", {
+          threadId: "thr_1",
+          turn: { id: msg.params!["turnId"], status: "completed", error: null },
+        });
+        return {};
+      },
+    });
+    const session = await open(s.host);
+    await expect(session.prompt("go", { timeoutMs: 50 })).resolves.toMatchObject({
+      stopReason: "cancelled",
+      timedOut: true,
+    });
+    // The same answer to a cancel that is not the time limit's stays what Codex says.
+    const turn = session.prompt("again");
+    await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(2));
+    await new Promise((r) => setImmediate(r));
+    await session.cancel();
+    const ended = await turn;
+    expect(ended.stopReason).toBe("end_turn");
+    expect(ended.timedOut).toBeUndefined();
+    await session.close();
+  });
+
+  it("does not count a turn that completed before its time limit, though it passed before the turn returned (#2671)", async () => {
+    const s = scriptedHost({
+      ...BASE,
+      // The turn is over at once; its turn/start is answered only after the limit.
+      "turn/start": (msg, peer) => {
+        peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "early", status: "completed", error: null } });
+        setTimeout(() => peer.say({ id: msg.id, result: { turn: { id: "early", status: "completed" } } }), 150);
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    const ended = await session.prompt("go", { timeoutMs: 50 });
+    expect(ended.stopReason).toBe("end_turn");
+    expect(ended.timedOut).toBeUndefined();
     await session.close();
   });
 

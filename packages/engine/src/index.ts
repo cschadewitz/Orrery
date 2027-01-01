@@ -51,6 +51,7 @@ export * from "./triggers/recovery.js";
 export * from "./triggers/trusted-command.js";
 
 export * from "./configuration-generation.js";
+export * from "./configuration-start.js";
 export * from "./configuration-provenance.js";
 
 export {

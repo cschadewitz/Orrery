@@ -638,6 +638,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let timedOut = false;
       let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
@@ -693,6 +694,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        timedOut = turn.timedOut === true;
         finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
@@ -805,8 +807,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         });
         stopReason = inboxTurn.stopReason;
+        timedOut = inboxTurn.timedOut === true;
         if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       }
+
+      // A turn cut off at its time limit did not finish its work (#2671), and its answer is no typed
+      // result. Any other step with required deliverables is judged by them, below: all there and
+      // valid, it completes; else it gets its follow-ups, then fails ARTIFACT_MISSING.
+      if (timedOut && (spec.output || !deliverables.some((d) => d.required)))
+        return {
+          kind: "failed",
+          error: {
+            code: "STEP_TIMEOUT",
+            message: `step ${ctx.nodeId}: the agent's turn went over its time limit of ${timeoutMs} ms and was stopped before it finished`,
+            details: { nodeId: ctx.nodeId, stopReason, timeoutMs },
+          },
+        };
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a

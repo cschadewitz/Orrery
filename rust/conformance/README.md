@@ -192,6 +192,11 @@ daemon go on from there: play it after a change to what runs experiments or keep
 `dry-runs-random` makes up workflows and what their agents, commands and people would answer, and plays each as a dry
 run. `ORRERY_COMPARE_SEED` works there too, and `DRY_RUNS=200` plays that many instead of 40.
 
+`permissions-random` and `judge-random` make up the rules of agents, the file of standing grants, what the agents ask and
+what people or a judge answer. `PERMISSIONS_SEED` and `JUDGE_SEED` make up others, `PERMISSIONS=50` and `JUDGE_RUNS=50`
+play that many runs. `claude-made-up` has `MADE_UP_SEED` and `MADE_UP_RUNS` for what its Claude Code does, and
+`MADE_UP_RULES=2` gives its agents rules that are made up as well. Play some after a change to permissions.
+
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
 

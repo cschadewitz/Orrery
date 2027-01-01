@@ -81,6 +81,7 @@ pub mod peers_tools;
 pub mod plan_schedule;
 pub mod plan_signals;
 pub mod release_assets;
+pub mod start_problem;
 pub mod template_deliverables;
 pub mod template_registry;
 pub mod template_render;
@@ -668,6 +669,7 @@ pub use peers_tools::{
 };
 pub use plan_schedule::{IN_PROGRESS_REMAINING, LATER_PHASE_LEAD, STAGE_EDGE_LAG};
 pub use release_assets::RELEASE_PLACEHOLDER;
+pub use start_problem::START_PROBLEM;
 pub use template_deliverables::{DELIVERABLE_SCHEMA, Deliverable};
 pub use template_registry::{PROMPT_TEMPLATE_SCHEMA, PromptTemplate};
 pub use template_render::{TEMPLATE_AUTHORING_BOUNDS, TemplateAuthoringBounds};

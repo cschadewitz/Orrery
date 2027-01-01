@@ -48,7 +48,7 @@ rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
-blob = "91b3657c1898a0471a6d578f889c7c8a77acdea8"
+blob = "d682bbb83c72a3f6c99a538bead78090c5db1288"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
 
 [[source]]
@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "55242518c23756d09eacb896f781453d3e9d0a2f"
+blob = "f6e20e04889966a36453a30f43d352bb7e1c6be1"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -851,9 +851,15 @@ blob = "0c156decccc04f284c7ce787261880226f9dec62"
 rust = ["rust/crates/orrery-engine/tests/engine/turn_limit_2443.rs"]
 
 [[test]]
+ts = "packages/engine/test/turn-time-limit-2671.e2e.test.ts"
+state = "ported"
+blob = "7afd3bdf6b2eef19e3c89cbbe2de5b2afe685619"
+rust = ["rust/crates/orrery-engine/tests/engine/turn_time_limit_2671.rs"]
+
+[[test]]
 ts = "packages/engine/test/typed-output-1172.test.ts"
 state = "ported"
-blob = "1a7248f0532a0616f664d298eff8b61baeb1bf32"
+blob = "50adf8ce2cb66587d8001e9fe63eb8fe3741dfb1"
 rust = ["rust/crates/orrery-engine/tests/engine/typed_output.rs"]
 
 [[test]]

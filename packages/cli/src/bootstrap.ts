@@ -44,6 +44,7 @@ import { readOrreryVersion } from "./version.js";
 import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
+  configurationStartProblem,
   RegisteredRetryClaims,
   DirectAdmissionService,
   RetrySafeAdmissionService,
@@ -1365,6 +1366,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     const bus = lifecycleBus;
     remoteChanges.publish = (change) => bus.publishDaemon(remoteChangedRecord(change));
   }
+  // What a start with another configuration would run a workflow with: no plugin's executor.
+  const startExecutors = builtinExecutors();
   const generations = new ConfigurationGenerations({
     store: stores.execution,
     workflows: stores.workflows,
@@ -1381,6 +1384,20 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
     validateCustomNode: (node) => executors.validateNode(node),
     nodeTypes: () => executors.types(),
+    startProblem: (candidate) =>
+      configurationStartProblem(candidate, {
+        configDir: resolve(configDir),
+        ...(candidate.workspace.provider === "kepler"
+          ? {
+              keplerTaskDir: resolve(
+                configDir,
+                candidate.workspace.taskDir ?? process.env.KEPLER_TASK_DIR ?? configDir,
+              ),
+            }
+          : {}),
+        validateRemotes,
+        validateCustomNode: (node) => startExecutors.validateNode(node),
+      }),
     restorePluginExecutors: (snapshot) => plugins.restoreExecutors(snapshot.pluginRestoration),
   });
   // Verify bytes still represent the config bootstrap loaded before labelling them active.

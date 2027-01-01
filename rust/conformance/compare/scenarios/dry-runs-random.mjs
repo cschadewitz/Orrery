@@ -50,6 +50,9 @@ const typeOf = {
 };
 const schemaOf = (deep) =>
   typeOf[pick(deep > 0 ? Object.keys(typeOf) : ["string", "number", "boolean", "words", "one"])](deep);
+/** Whether a definition of `part` is only itself, which the Rust daemon refuses (DIFFERENCES.md). */
+const isItself = ({ $ref, anyOf = [], oneOf = [] }) =>
+  $ref === "#/$defs/part" || [...anyOf, ...oneOf].some((either) => isItself(either));
 
 function record(deep) {
   const names = some(["choice", "why", "score", "parts", "10", "2"], 0.5);
@@ -101,7 +104,8 @@ const makes = {
   written: () =>
     agent({ prompt: pick(PROMPTS), inputs: inputs(), produces: Array.from({ length: 1 + upTo(1) }, deliverable) }),
   typed: () => {
-    const schema = { ...record(2), $defs: { part: schemaOf(1) } };
+    const part = schemaOf(1);
+    const schema = { ...record(2), $defs: { part: isItself(part) ? {} : part } };
     return agent({
       prompt: pick(PROMPTS),
       inputs: inputs(),

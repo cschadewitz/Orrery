@@ -499,6 +499,9 @@ export const ConfigSetParamsSchema = z
   );
 export type ConfigSetParams = z.infer<typeof ConfigSetParamsSchema>;
 
+/** The start of a message that says a daemon could not start with the candidate (#2603); safe to show whole. */
+export { START_PROBLEM } from "@orrery/core/schemas";
+
 /** A schema failure, keyed by the dotted path a form places it at (`hosts[1].transport`). */
 export const ConfigValidationErrorSchema = z.object({
   path: z.string(),

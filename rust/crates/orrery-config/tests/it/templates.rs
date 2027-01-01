@@ -613,14 +613,17 @@ fn a_change_is_finished_when_its_caller_is_gone_at_any_check() {
                     assert!(caller.await.unwrap_err().is_cancelled());
                     go_on.send(()).unwrap();
                 }
-                let is_done = || is_made(&desk) && !desk.at("orrery.config.yaml.lock").exists();
+                // The files are read once the change has given its lock back, and not before: Windows
+                // refuses to replace a file that somebody reads at that moment.
+                let lock = desk.at("orrery.config.yaml.lock");
                 for _ in 0..500 {
-                    if is_done() {
+                    if !lock.exists() {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                assert!(is_done(), "change {which} stopped at check {stop}");
+                assert!(!lock.exists(), "change {which} kept its lock from check {stop}");
+                assert!(is_made(&desk), "change {which} stopped at check {stop}");
                 reached
             });
             if !reached {

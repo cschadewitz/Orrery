@@ -27,4 +27,5 @@ mod session;
 mod stable_boundary;
 mod stdio_fallback;
 mod tool_only;
+mod turn_limit_2671;
 mod unchecked_answers;

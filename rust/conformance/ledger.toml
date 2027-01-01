@@ -253,7 +253,7 @@ file = "packages/app/test/remote-profiles-live.test.ts"
 how = "inside"
 needs = "ORRERY_SSH_TUNNEL_TEST and an SSH server"
 node = 0
-node_skipped = 2
+node_skipped = 3
 stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
 
 [[suite]]
