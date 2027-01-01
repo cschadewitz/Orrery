@@ -839,7 +839,7 @@ node = 18
 [[suite]]
 file = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
 how = "inside"
-node = 12
+node = 18
 
 [[suite]]
 file = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
@@ -850,6 +850,11 @@ node = 8
 file = "packages/daemon/test/dashboard-events-2007.test.ts"
 how = "inside"
 node = 13
+
+[[suite]]
+file = "packages/daemon/test/dashboard-files-2547.test.ts"
+how = "inside"
+node = 33
 
 [[suite]]
 file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
@@ -894,7 +899,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/dashboard-sessions-2006.test.ts"
 how = "inside"
-node = 25
+node = 26
 note = "One of its 26 got a closed connection on the counting machine."
 
 [[suite]]
@@ -1251,6 +1256,14 @@ node = 5
 file = "packages/daemon/test/ui-views-1967.test.ts"
 how = "inside"
 node = 25
+
+[[suite]]
+file = "packages/dashboard/test/browser/files.spec.ts"
+how = "browser"
+project = "dashboard-policy"
+node = 5
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/dashboard/test/browser/policy.spec.ts"

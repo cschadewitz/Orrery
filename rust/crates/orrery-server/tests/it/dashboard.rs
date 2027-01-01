@@ -4,6 +4,7 @@
 mod ask;
 mod canaries;
 mod deployed;
+mod files;
 mod fleet;
 mod fleet_browser;
 mod fleet_fixture;

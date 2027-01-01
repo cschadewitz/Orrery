@@ -18,10 +18,10 @@ use orrery_dashboard::dashboard::options::DashboardListener::Main;
 use orrery_js::json::stringify;
 use orrery_model::features::only_features;
 use orrery_protocol::{
-    DASHBOARD_EVENTS_PATH, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS, DASHBOARD_RUN_METHOD,
-    DASHBOARD_SESSIONS_LIST_METHOD, DASHBOARD_SESSIONS_REVOKE_METHOD, DASHBOARD_SIGNIN_APPROVE_METHOD,
-    DASHBOARD_SIGNIN_DENY_METHOD, DASHBOARD_SIGNIN_PATH, DASHBOARD_SIGNIN_PENDING_METHOD, DASHBOARD_SIGNIN_WAIT_PATH,
-    DASHBOARD_STATUS_METHOD, PROTOCOL_VERSION,
+    DASHBOARD_EVENTS_PATH, DASHBOARD_METHODS, DASHBOARD_RUN_METHOD, DASHBOARD_SESSIONS_LIST_METHOD,
+    DASHBOARD_SESSIONS_REVOKE_METHOD, DASHBOARD_SIGNIN_APPROVE_METHOD, DASHBOARD_SIGNIN_DENY_METHOD,
+    DASHBOARD_SIGNIN_PATH, DASHBOARD_SIGNIN_PENDING_METHOD, DASHBOARD_SIGNIN_WAIT_PATH, DASHBOARD_STATUS_METHOD,
+    PROTOCOL_VERSION,
 };
 use orrery_run::orchestrator::OrchestratorControl as _;
 use orrery_server::{DaemonHandle, DaemonOptions, start_daemon};
@@ -30,6 +30,7 @@ use orrery_testkit::TempWorkspace;
 use pretty_assertions::assert_eq;
 
 use super::fleet_fixture::daemon_for;
+use super::reads::is_offered;
 use crate::dashboard::{Browser, RPC, SESSION, WORKSPACE, dashboard_on, flag_on, with_dashboard};
 use crate::harness::{harness_over, harness_with, rpc};
 use crate::support::{TokenAuth, run, sources};
@@ -167,8 +168,7 @@ fn a_session_reads_everything_on_the_browsers_list_as_its_principal() {
         let _flag = flag_on();
         let h = with_dashboard().await;
         let browser = Browser::signed_in(&h.daemon, &h.tokens.viewer).await;
-        // Only a hub answers the fleet, and this daemon reads no members.
-        for method in DASHBOARD_METHODS.iter().filter(|name| **name != DASHBOARD_FLEET_METHOD) {
+        for method in DASHBOARD_METHODS.iter().filter(|name| is_offered(name)) {
             let params = if *method == DASHBOARD_RUN_METHOD {
                 json!({ "runId": h.runs.alice })
             } else {

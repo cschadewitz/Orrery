@@ -42,7 +42,7 @@ use super::support::{Answered, Client, fetch, request};
 
 const GATED: [&str; 3] = ["gated", "other", "secret"];
 
-fn gated(id: &str) -> WorkflowDefinition {
+pub fn gated(id: &str) -> WorkflowDefinition {
     let text = format!(
         r#"
 id: {id}
@@ -204,6 +204,8 @@ pub struct Harness {
     pub clock: FakeClock,
     pub stores: Stores,
     pub orchestrator: Rc<dyn OrchestratorControl>,
+    /// The same, for what only an engine does.
+    pub engine: Rc<Engine>,
     pub credentials: Rc<CredentialStore>,
     pub ownership: OwnershipStore,
     pub audit: Rc<MemoryAuditSink>,
@@ -283,7 +285,8 @@ pub async fn harness_with(extra: Extra) -> Harness {
     options.lease.ttl_ms = Some(120_000);
     options.human_input = Some(Rc::new(PausingHumanInput));
     options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/tmp")));
-    let orchestrator: Rc<dyn OrchestratorControl> = Engine::new(options);
+    let own_engine = Engine::new(options);
+    let orchestrator: Rc<dyn OrchestratorControl> = own_engine.clone();
 
     let directory = TempDir::new().unwrap();
     let config = ConfigModel::new(ConfigModelOptions {
@@ -376,6 +379,7 @@ pub async fn harness_with(extra: Extra) -> Harness {
         clock,
         stores,
         orchestrator,
+        engine: own_engine,
         credentials,
         ownership,
         audit,

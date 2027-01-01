@@ -197,29 +197,29 @@ pub struct DashboardStatusResultSessions {
 }
 
 /// `DashboardListenerNameSchema`
-pub static DASHBOARD_LISTENER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1080);
+pub static DASHBOARD_LISTENER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1100);
 /// `DashboardSessionIdSchema`
-pub static DASHBOARD_SESSION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1081);
+pub static DASHBOARD_SESSION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1101);
 /// `DashboardFingerprintSchema`
-pub static DASHBOARD_FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1082);
+pub static DASHBOARD_FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1102);
 /// `DashboardStatusParamsSchema`
-pub static DASHBOARD_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1083);
+pub static DASHBOARD_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1103);
 /// `DashboardStatusListenerSchema`
-pub static DASHBOARD_STATUS_LISTENER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1086);
+pub static DASHBOARD_STATUS_LISTENER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1106);
 /// `DashboardStatusMemberSchema`
-pub static DASHBOARD_STATUS_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1088);
+pub static DASHBOARD_STATUS_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1108);
 /// `DashboardStatusResultSchema`
-pub static DASHBOARD_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1094);
+pub static DASHBOARD_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1114);
 /// `DashboardSessionsListParamsSchema`
-pub static DASHBOARD_SESSIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1095);
+pub static DASHBOARD_SESSIONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1115);
 /// `DashboardSessionRowSchema`
-pub static DASHBOARD_SESSION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1097);
+pub static DASHBOARD_SESSION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1117);
 /// `DashboardSessionsListResultSchema`
-pub static DASHBOARD_SESSIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1099);
+pub static DASHBOARD_SESSIONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1119);
 /// `DashboardSessionsRevokeParamsSchema`
-pub static DASHBOARD_SESSIONS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1100);
+pub static DASHBOARD_SESSIONS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1120);
 /// `DashboardSessionsRevokeResultSchema`
-pub static DASHBOARD_SESSIONS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1101);
+pub static DASHBOARD_SESSIONS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1121);
 orrery_schema::parsed!(DashboardStatusParams, DASHBOARD_STATUS_PARAMS_SCHEMA);
 orrery_schema::parsed!(DashboardStatusListener, DASHBOARD_STATUS_LISTENER_SCHEMA);
 orrery_schema::parsed!(DashboardStatusMember, DASHBOARD_STATUS_MEMBER_SCHEMA);

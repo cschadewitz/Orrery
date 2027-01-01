@@ -108,7 +108,7 @@ rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 [[source]]
 ts = "packages/daemon/src/run-media.ts"
 state = "ported"
-blob = "003d1a7eaf6e6f4bf0077839314116c4aae11171"
+blob = "eefec939c75298f7f11e1059cf35ecd5268d12ec"
 rust = ["rust/crates/orrery-reads/src/run_media.rs"]
 
 [[source]]
@@ -174,7 +174,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "2a4edc83aba0881d205a05c59dafa9f91d07dbd7"
+blob = "acb5f3d114ded5701d0ce1152f5602453d6cd490"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
@@ -204,7 +204,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "bfcae4bb2b206fefd20ef7f6e7680238def40851"
+blob = "84df0c0514304ee9114fcee0beef34c8c1550512"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]

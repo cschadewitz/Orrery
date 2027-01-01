@@ -59,6 +59,7 @@ impl Page {
             listener,
             request: &head,
             path: &path,
+            files: false,
         };
         let reply = Reply::read(guard_static(request).unwrap_or_else(|| serve_static(request))).await;
         for (name, value) in DASHBOARD_HEADERS {

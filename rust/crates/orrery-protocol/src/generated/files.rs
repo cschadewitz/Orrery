@@ -197,25 +197,25 @@ orrery_schema::string_enum! {
 }
 
 /// `ArtifactFileRefSchema`
-pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1815);
+pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1834);
 /// `MediaFileRefSchema`
-pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
+pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1836);
 /// `FileRefSchema`
-pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1818);
+pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1837);
 /// `FileContentHashSchema`
-pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1819);
+pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1838);
 /// `FileOmittedSchema`
-pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1821);
+pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1840);
 /// `FileViewSchema`
-pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1822);
+pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1841);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1823);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1842);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1826);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1828);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1847);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1830);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1849);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
 orrery_schema::parsed!(MediaFileRef, MEDIA_FILE_REF_SCHEMA);
 orrery_schema::parsed!(FileRef, FILE_REF_SCHEMA);

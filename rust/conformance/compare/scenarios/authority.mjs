@@ -618,6 +618,7 @@ export async function session(session) {
     "dashboard.attention": [{}],
     "dashboard.agents": [{}],
     "dashboard.fleet": [{}],
+    "dashboard.files": eachRun(),
     "dashboard.status": [{}],
     "dashboard.sessions.list": [{}],
     "dashboard.signin.pending": [{}],

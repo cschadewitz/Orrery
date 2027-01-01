@@ -445,27 +445,27 @@ orrery_schema::string_enum! {
 }
 
 /// `ref`
-pub static REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2633);
+pub static REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 2652);
 /// `observation`
-pub static OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2636);
+pub static OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2655);
 /// `GuardDecisionViewSchema`
-pub static GUARD_DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2656);
+pub static GUARD_DECISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2675);
 /// `ScopedPermissionScopeSchema`
-pub static SCOPED_PERMISSION_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2657);
+pub static SCOPED_PERMISSION_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2676);
 /// `handle`
-pub static HANDLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2658);
+pub static HANDLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2677);
 /// `outcome`
-pub static OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2659);
+pub static OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2678);
 /// `SCOPED_PERMISSION_CONTRACTS`
 pub static SCOPED_PERMISSION_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("scopedPermissions.review/params", &super::GRAPH, 2660),
-    ("scopedPermissions.review/result", &super::GRAPH, 2666),
-    ("scopedPermissions.choose/params", &super::GRAPH, 2668),
-    ("scopedPermissions.choose/result", &super::GRAPH, 2669),
-    ("scopedPermissions.inspect/params", &super::GRAPH, 2658),
-    ("scopedPermissions.inspect/result", &super::GRAPH, 2670),
-    ("scopedPermissions.cancel/params", &super::GRAPH, 2658),
-    ("scopedPermissions.cancel/result", &super::GRAPH, 2672),
+    ("scopedPermissions.review/params", &super::GRAPH, 2679),
+    ("scopedPermissions.review/result", &super::GRAPH, 2685),
+    ("scopedPermissions.choose/params", &super::GRAPH, 2687),
+    ("scopedPermissions.choose/result", &super::GRAPH, 2688),
+    ("scopedPermissions.inspect/params", &super::GRAPH, 2677),
+    ("scopedPermissions.inspect/result", &super::GRAPH, 2689),
+    ("scopedPermissions.cancel/params", &super::GRAPH, 2677),
+    ("scopedPermissions.cancel/result", &super::GRAPH, 2691),
 ]);
 orrery_schema::parsed!(Ref, REF_SCHEMA);
 orrery_schema::parsed!(Observation, OBSERVATION_SCHEMA);

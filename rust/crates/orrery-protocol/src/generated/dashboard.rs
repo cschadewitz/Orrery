@@ -10,6 +10,7 @@ use serde::ser::SerializeMap;
 use serde_json::Value;
 
 use super::agents::AgentHealthState;
+use super::dashboard_files::DashboardFileList;
 use super::host_resources::HostResourceSnapshot;
 use super::read_projections::{
     ProjectionAttentionItemEvidence, ProjectionAttentionItemLifetime, ProjectionAttentionItemOwner,
@@ -24,8 +25,10 @@ pub const DASHBOARD_SCHEMA_MAJOR: i64 = 1;
 
 /// The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
 /// `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012); 3 added `member`
-/// to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97).
-pub const DASHBOARD_SCHEMA_MINOR: i64 = 3;
+/// to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97); 5 added the
+/// `files` packet, and `files` to the session (#2547, protocol 2.197).
+/// 4 is assigned to the fleet (#2331).
+pub const DASHBOARD_SCHEMA_MINOR: i64 = 5;
 
 /// The daemon protocol major a packet must report.
 pub const DASHBOARD_PROTOCOL_MAJOR: i64 = 2;
@@ -56,6 +59,7 @@ pub const DASHBOARD_METHODS: &[&str] = &[
     "dashboard.attention",
     "dashboard.agents",
     "dashboard.fleet",
+    "dashboard.files",
 ];
 
 /// How one part of a packet stands.
@@ -120,7 +124,8 @@ pub const DASHBOARD_MEMBER_STATES: &[&str] = &[
 /// - `principal-changed`: it answers for another principal than the enrolled one.
 /// - `no-dashboard`: it does not serve the dashboard's reads.
 /// - `protocol`: it speaks a protocol major this hub cannot read.
-/// - `scope-restricted`: the caller's own scope is restricted (`forbidden`).
+/// - `scope-restricted`: the caller's own scope is restricted, or for a member's files (#2547) it lacks
+/// `runs.read` or `artifacts.read` here (`forbidden`).
 pub const DASHBOARD_MEMBER_REASONS: &[&str] = &[
     "not-read-yet",
     "unreachable",
@@ -153,10 +158,19 @@ pub const DASHBOARD_MEMBER_LINKS: &[&str] = &["ssh", "tailnet"];
 /// | --- | --- | --- |
 /// | `current` | The member answered this read; `asOf` is its own. | as the member answered, each under its grant on the hub |
 /// | `unavailable` | It did not: `reason` is the fleet's fixed word for why (`unreachable`, `credential-refused`, `no-dashboard`, ...). | every part `unavailable` |
-/// | `forbidden` | The caller's scope on the hub is restricted, so it sees no member (`scope-restricted`). Nothing was asked of the member. | every part `forbidden` |
+/// | `forbidden` | The caller's scope on the hub is restricted, so it sees no member, or it asked for files without the grants for them (both `scope-restricted`). Nothing was asked of the member. | every part `forbidden` |
 pub const DASHBOARD_RELAY_STATES: &[&str] = &["current", "unavailable", "forbidden"];
 
-pub const DASHBOARD_PACKET_KINDS: &[&str] = &["session", "overview", "runs", "run", "attention", "agents", "fleet"];
+pub const DASHBOARD_PACKET_KINDS: &[&str] = &[
+    "session",
+    "overview",
+    "runs",
+    "run",
+    "attention",
+    "agents",
+    "fleet",
+    "files",
+];
 
 /// `dashboard.watch {}`: start hearing `dashboard.invalidated` on this connection. Like
 /// `subscribe` it exists only where the daemon can push, so over the WebSocket endpoint with a
@@ -287,6 +301,9 @@ pub struct DashboardSessionData {
     /// How each part of the overview stands for this caller, before it reads one.
     pub sections: DashboardSessionDataSections,
     pub limits: ProjectionLimits,
+    /// This daemon answers `dashboard.files` (2.197). Absent: it does not, so it is not asked.
+    #[serde(default)]
+    pub files: bool,
     /// When the credential behind this caller expires. Absent when it does not.
     pub credential_expires_at: Option<String>,
     /// When the browser session ends. Absent for a caller that holds no session, such as a bearer credential.
@@ -302,6 +319,9 @@ impl Serialize for DashboardSessionData {
         map.serialize_entry("scope", &self.scope)?;
         map.serialize_entry("sections", &self.sections)?;
         map.serialize_entry("limits", &self.limits)?;
+        if self.files {
+            map.serialize_entry("files", &true)?;
+        }
         if let Some(value) = &self.credential_expires_at {
             map.serialize_entry("credentialExpiresAt", value)?;
         }
@@ -331,6 +351,7 @@ impl DashboardSessionData {
             scope,
             sections,
             limits,
+            files: false,
             credential_expires_at: None,
             session_expires_at: None,
         }
@@ -793,6 +814,12 @@ pub struct DashboardAttentionList {
 pub struct DashboardRunData {
     pub run: DashboardRunDataRun,
     pub attention: DashboardRunDataAttention,
+}
+
+/// The files of one run (#2547). A run that `dashboard.run` does not find is not found here either.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DashboardFilesData {
+    pub files: DashboardFilesDataFiles,
 }
 
 /// One configured agent: what it is, where it runs, how its last handshake went.
@@ -1515,6 +1542,110 @@ impl DashboardAgentsUnchangedPacket {
     /// The fields without a default. The others have theirs.
     pub fn new(
         schema: DashboardAgentsUnchangedPacketSchema,
+        context: DashboardContext,
+        as_of: String,
+        revision: String,
+        data: DashboardUnchangedData,
+    ) -> Self {
+        Self {
+            schema,
+            context,
+            as_of,
+            revision,
+            data,
+            member: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardFilesFullPacket {
+    pub schema: DashboardFilesFullPacketSchema,
+    pub context: DashboardContext,
+    pub as_of: String,
+    /// Opaque: compared for equality only.
+    pub revision: String,
+    pub data: DashboardFilesData,
+    pub member: Option<DashboardRelayedMember>,
+}
+
+impl Serialize for DashboardFilesFullPacket {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("schema", &self.schema)?;
+        map.serialize_entry("kind", "files")?;
+        map.serialize_entry("context", &self.context)?;
+        map.serialize_entry("asOf", &self.as_of)?;
+        map.serialize_entry("revision", &self.revision)?;
+        map.serialize_entry("data", &self.data)?;
+        if let Some(value) = &self.member {
+            map.serialize_entry("member", value)?;
+        }
+        map.end()
+    }
+}
+
+impl DashboardFilesFullPacket {
+    pub const KIND: &'static str = "files";
+}
+
+impl DashboardFilesFullPacket {
+    /// The fields without a default. The others have theirs.
+    pub fn new(
+        schema: DashboardFilesFullPacketSchema,
+        context: DashboardContext,
+        as_of: String,
+        revision: String,
+        data: DashboardFilesData,
+    ) -> Self {
+        Self {
+            schema,
+            context,
+            as_of,
+            revision,
+            data,
+            member: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardFilesUnchangedPacket {
+    pub schema: DashboardFilesUnchangedPacketSchema,
+    pub context: DashboardContext,
+    pub as_of: String,
+    /// Opaque: compared for equality only.
+    pub revision: String,
+    pub data: DashboardUnchangedData,
+    pub member: Option<DashboardRelayedMember>,
+}
+
+impl Serialize for DashboardFilesUnchangedPacket {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("schema", &self.schema)?;
+        map.serialize_entry("kind", "files")?;
+        map.serialize_entry("context", &self.context)?;
+        map.serialize_entry("asOf", &self.as_of)?;
+        map.serialize_entry("revision", &self.revision)?;
+        map.serialize_entry("data", &self.data)?;
+        if let Some(value) = &self.member {
+            map.serialize_entry("member", value)?;
+        }
+        map.end()
+    }
+}
+
+impl DashboardFilesUnchangedPacket {
+    pub const KIND: &'static str = "files";
+}
+
+impl DashboardFilesUnchangedPacket {
+    /// The fields without a default. The others have theirs.
+    pub fn new(
+        schema: DashboardFilesUnchangedPacketSchema,
         context: DashboardContext,
         as_of: String,
         revision: String,
@@ -3021,6 +3152,129 @@ impl DashboardRunDataAttentionNotMeasured {
     pub const STATE: &'static str = "not-measured";
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum DashboardFilesDataFiles {
+    Ok(DashboardFilesDataFilesOk),
+    Forbidden(DashboardFilesDataFilesForbidden),
+    Unavailable(DashboardFilesDataFilesUnavailable),
+    NotMeasured(DashboardFilesDataFilesNotMeasured),
+}
+
+impl<'de> Deserialize<'de> for DashboardFilesDataFiles {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        match value.get("state").and_then(Value::as_str) {
+            Some("ok") => types::read(value).map(Self::Ok),
+            Some("forbidden") => types::read(value).map(Self::Forbidden),
+            Some("unavailable") => types::read(value).map(Self::Unavailable),
+            Some("not-measured") => types::read(value).map(Self::NotMeasured),
+            _ => Err(types::unknown_tag("DashboardFilesDataFiles", "state", &value)),
+        }
+    }
+}
+
+impl DashboardFilesDataFiles {
+    pub fn state(&self) -> &'static str {
+        match self {
+            Self::Ok(_) => "ok",
+            Self::Forbidden(_) => "forbidden",
+            Self::Unavailable(_) => "unavailable",
+            Self::NotMeasured(_) => "not-measured",
+        }
+    }
+}
+
+impl From<DashboardFilesDataFilesOk> for DashboardFilesDataFiles {
+    fn from(value: DashboardFilesDataFilesOk) -> Self {
+        Self::Ok(value)
+    }
+}
+
+impl From<DashboardFilesDataFilesForbidden> for DashboardFilesDataFiles {
+    fn from(value: DashboardFilesDataFilesForbidden) -> Self {
+        Self::Forbidden(value)
+    }
+}
+
+impl From<DashboardFilesDataFilesUnavailable> for DashboardFilesDataFiles {
+    fn from(value: DashboardFilesDataFilesUnavailable) -> Self {
+        Self::Unavailable(value)
+    }
+}
+
+impl From<DashboardFilesDataFilesNotMeasured> for DashboardFilesDataFiles {
+    fn from(value: DashboardFilesDataFilesNotMeasured) -> Self {
+        Self::NotMeasured(value)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesDataFilesOk {
+    pub value: DashboardFileList,
+}
+
+impl Serialize for DashboardFilesDataFilesOk {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("state", "ok")?;
+        map.serialize_entry("value", &self.value)?;
+        map.end()
+    }
+}
+
+impl DashboardFilesDataFilesOk {
+    pub const STATE: &'static str = "ok";
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesDataFilesForbidden {}
+
+impl Serialize for DashboardFilesDataFilesForbidden {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("state", "forbidden")?;
+        map.end()
+    }
+}
+
+impl DashboardFilesDataFilesForbidden {
+    pub const STATE: &'static str = "forbidden";
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesDataFilesUnavailable {
+    pub reason: DashboardUnavailableReason,
+}
+
+impl Serialize for DashboardFilesDataFilesUnavailable {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("state", "unavailable")?;
+        map.serialize_entry("reason", &self.reason)?;
+        map.end()
+    }
+}
+
+impl DashboardFilesDataFilesUnavailable {
+    pub const STATE: &'static str = "unavailable";
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesDataFilesNotMeasured {}
+
+impl Serialize for DashboardFilesDataFilesNotMeasured {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("state", "not-measured")?;
+        map.end()
+    }
+}
+
+impl DashboardFilesDataFilesNotMeasured {
+    pub const STATE: &'static str = "not-measured";
+}
+
 /// Sessions open on this agent, and its own cap when one is configured.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -3617,6 +3871,42 @@ impl DashboardAgentsUnchangedPacketSchema {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesFullPacketSchema {
+    pub minor: i64,
+}
+
+impl Serialize for DashboardFilesFullPacketSchema {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("major", &1)?;
+        map.serialize_entry("minor", &self.minor)?;
+        map.end()
+    }
+}
+
+impl DashboardFilesFullPacketSchema {
+    pub const MAJOR: i64 = 1;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DashboardFilesUnchangedPacketSchema {
+    pub minor: i64,
+}
+
+impl Serialize for DashboardFilesUnchangedPacketSchema {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("major", &1)?;
+        map.serialize_entry("minor", &self.minor)?;
+        map.end()
+    }
+}
+
+impl DashboardFilesUnchangedPacketSchema {
+    pub const MAJOR: i64 = 1;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct DashboardFleetPacketSchema {
     pub minor: i64,
 }
@@ -3633,6 +3923,8 @@ impl Serialize for DashboardFleetPacketSchema {
 impl DashboardFleetPacketSchema {
     pub const MAJOR: i64 = 1;
 }
+
+pub type DashboardFilesParams = DashboardRunParams;
 
 orrery_schema::string_enum! {
     pub enum DashboardInvalidatedParamsCollection {
@@ -3662,133 +3954,141 @@ orrery_schema::string_enum! {
 }
 
 /// `DashboardContextSchema`
-pub static DASHBOARD_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 938);
+pub static DASHBOARD_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 954);
 /// `DashboardSectionStateSchema`
-pub static DASHBOARD_SECTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 939);
+pub static DASHBOARD_SECTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 955);
 /// `DashboardUnavailableReasonSchema`
-pub static DASHBOARD_UNAVAILABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 940);
+pub static DASHBOARD_UNAVAILABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 956);
 /// `protocol`
-pub static PROTOCOL_SCHEMA: Schema = Schema::at(&super::GRAPH, 942);
+pub static PROTOCOL_SCHEMA: Schema = Schema::at(&super::GRAPH, 958);
 /// `DashboardSessionDataSchema`
-pub static DASHBOARD_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 950);
+pub static DASHBOARD_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 965);
 /// `DashboardRunCountsSchema`
-pub static DASHBOARD_RUN_COUNTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 952);
+pub static DASHBOARD_RUN_COUNTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 967);
 /// `DashboardAttentionSummarySchema`
-pub static DASHBOARD_ATTENTION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 953);
+pub static DASHBOARD_ATTENTION_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 968);
 /// `DashboardSessionSlotsSchema`
-pub static DASHBOARD_SESSION_SLOTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 956);
+pub static DASHBOARD_SESSION_SLOTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 969);
 /// `DashboardAgentHealthSchema`
-pub static DASHBOARD_AGENT_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 958);
+pub static DASHBOARD_AGENT_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 971);
 /// `DashboardHostSchema`
-pub static DASHBOARD_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 959);
+pub static DASHBOARD_HOST_SCHEMA: Schema = Schema::at(&super::GRAPH, 972);
 /// `DashboardDaemonSchema`
-pub static DASHBOARD_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 962);
+pub static DASHBOARD_DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 975);
 /// `DashboardOverviewDataSchema`
-pub static DASHBOARD_OVERVIEW_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 978);
+pub static DASHBOARD_OVERVIEW_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 991);
 /// `DashboardAgentRefSchema`
-pub static DASHBOARD_AGENT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 979);
+pub static DASHBOARD_AGENT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 992);
 /// `listCompleteness`
-pub static LIST_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 980);
+pub static LIST_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 993);
 /// `DashboardRunStepSchema`
-pub static DASHBOARD_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 985);
+pub static DASHBOARD_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 998);
 /// `DashboardRunSchema`
-pub static DASHBOARD_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 991);
+pub static DASHBOARD_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1004);
 /// `DashboardRunsPageSchema`
-pub static DASHBOARD_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 993);
+pub static DASHBOARD_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1006);
 /// `DashboardRunsDataSchema`
-pub static DASHBOARD_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 996);
+pub static DASHBOARD_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1009);
 /// `DashboardAttentionItemSchema`
-pub static DASHBOARD_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 997);
+pub static DASHBOARD_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1010);
 /// `DashboardAttentionRowSchema`
-pub static DASHBOARD_ATTENTION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 998);
+pub static DASHBOARD_ATTENTION_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1011);
 /// `DashboardAttentionPageSchema`
-pub static DASHBOARD_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1000);
+pub static DASHBOARD_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1013);
 /// `DashboardAttentionDataSchema`
-pub static DASHBOARD_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1003);
+pub static DASHBOARD_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1016);
 /// `DashboardAttentionListSchema`
-pub static DASHBOARD_ATTENTION_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1004);
+pub static DASHBOARD_ATTENTION_LIST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1017);
 /// `DashboardRunDataSchema`
-pub static DASHBOARD_RUN_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1009);
+pub static DASHBOARD_RUN_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1022);
+/// `DashboardFilesDataSchema`
+pub static DASHBOARD_FILES_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1025);
 /// `DashboardAgentSchema`
-pub static DASHBOARD_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1012);
+pub static DASHBOARD_AGENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1028);
 /// `DashboardLiveSessionSchema`
-pub static DASHBOARD_LIVE_SESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1013);
+pub static DASHBOARD_LIVE_SESSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1029);
 /// `DashboardAgentsDataSchema`
-pub static DASHBOARD_AGENTS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1022);
+pub static DASHBOARD_AGENTS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1038);
 /// `DashboardMemberStateSchema`
-pub static DASHBOARD_MEMBER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1023);
+pub static DASHBOARD_MEMBER_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1039);
 /// `DashboardMemberReasonSchema`
-pub static DASHBOARD_MEMBER_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1024);
+pub static DASHBOARD_MEMBER_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1040);
 /// `DashboardMemberLinkSchema`
-pub static DASHBOARD_MEMBER_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 1025);
+pub static DASHBOARD_MEMBER_LINK_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
 /// `DashboardMemberOverviewSchema`
-pub static DASHBOARD_MEMBER_OVERVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1026);
+pub static DASHBOARD_MEMBER_OVERVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
 /// `memberName`
-pub static MEMBER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1027);
+pub static MEMBER_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1043);
 /// `DashboardFleetMemberSchema`
-pub static DASHBOARD_FLEET_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1031);
+pub static DASHBOARD_FLEET_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1047);
 /// `DashboardFleetDataSchema`
-pub static DASHBOARD_FLEET_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1033);
+pub static DASHBOARD_FLEET_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1049);
 /// `DashboardUnchangedDataSchema`
-pub static DASHBOARD_UNCHANGED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1034);
+pub static DASHBOARD_UNCHANGED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1050);
 /// `DashboardRelayStateSchema`
-pub static DASHBOARD_RELAY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1035);
+pub static DASHBOARD_RELAY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1051);
 /// `DashboardRelayedMemberSchema`
-pub static DASHBOARD_RELAYED_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1036);
+pub static DASHBOARD_RELAYED_MEMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1052);
 /// `DashboardSessionPacketSchema`
-pub static DASHBOARD_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1039);
+pub static DASHBOARD_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1055);
 /// `DashboardOverviewFullPacketSchema`
-pub static DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1041);
+pub static DASHBOARD_OVERVIEW_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1057);
 /// `DashboardOverviewUnchangedPacketSchema`
-pub static DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1042);
+pub static DASHBOARD_OVERVIEW_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1058);
 /// `DashboardRunsFullPacketSchema`
-pub static DASHBOARD_RUNS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1045);
+pub static DASHBOARD_RUNS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1061);
 /// `DashboardRunsUnchangedPacketSchema`
-pub static DASHBOARD_RUNS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1046);
+pub static DASHBOARD_RUNS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1062);
 /// `DashboardRunFullPacketSchema`
-pub static DASHBOARD_RUN_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1048);
+pub static DASHBOARD_RUN_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1064);
 /// `DashboardRunUnchangedPacketSchema`
-pub static DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1049);
+pub static DASHBOARD_RUN_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1065);
 /// `DashboardAttentionFullPacketSchema`
-pub static DASHBOARD_ATTENTION_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1051);
+pub static DASHBOARD_ATTENTION_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1067);
 /// `DashboardAttentionUnchangedPacketSchema`
-pub static DASHBOARD_ATTENTION_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1052);
+pub static DASHBOARD_ATTENTION_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1068);
 /// `DashboardAgentsFullPacketSchema`
-pub static DASHBOARD_AGENTS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1054);
+pub static DASHBOARD_AGENTS_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1070);
 /// `DashboardAgentsUnchangedPacketSchema`
-pub static DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1055);
+pub static DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1071);
+/// `DashboardFilesFullPacketSchema`
+pub static DASHBOARD_FILES_FULL_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1073);
+/// `DashboardFilesUnchangedPacketSchema`
+pub static DASHBOARD_FILES_UNCHANGED_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1074);
 /// `DashboardFleetPacketSchema`
-pub static DASHBOARD_FLEET_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1057);
+pub static DASHBOARD_FLEET_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1076);
 /// `since`
-pub static SINCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1058);
+pub static SINCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1077);
 /// `daemon`
-pub static DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1059);
+pub static DAEMON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1078);
 /// `limit`
-pub static LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1060);
+pub static LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1079);
 /// `DashboardSessionParamsSchema`
-pub static DASHBOARD_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1061);
+pub static DASHBOARD_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1080);
 /// `DashboardOverviewParamsSchema`
-pub static DASHBOARD_OVERVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1062);
+pub static DASHBOARD_OVERVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1081);
 /// `DashboardRunsParamsSchema`
-pub static DASHBOARD_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1064);
+pub static DASHBOARD_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1083);
 /// `DashboardRunParamsSchema`
-pub static DASHBOARD_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1065);
+pub static DASHBOARD_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1084);
 /// `DashboardAttentionParamsSchema`
-pub static DASHBOARD_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1066);
+pub static DASHBOARD_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1085);
 /// `DashboardAgentsParamsSchema`
-pub static DASHBOARD_AGENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1067);
+pub static DASHBOARD_AGENTS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1086);
 /// `DashboardFleetParamsSchema`
-pub static DASHBOARD_FLEET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1068);
+pub static DASHBOARD_FLEET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1087);
+/// `DashboardFilesParamsSchema`
+pub static DASHBOARD_FILES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1088);
 /// `DashboardInvalidatedParamsSchema`
-pub static DASHBOARD_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1071);
+pub static DASHBOARD_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1091);
 /// `DashboardWatchParamsSchema`
-pub static DASHBOARD_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1072);
+pub static DASHBOARD_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1092);
 /// `DashboardWatchResultSchema`
-pub static DASHBOARD_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1074);
+pub static DASHBOARD_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1094);
 /// `DashboardWatchLimitDetailsSchema`
-pub static DASHBOARD_WATCH_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1076);
+pub static DASHBOARD_WATCH_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1096);
 /// `DashboardRateLimitDetailsSchema`
-pub static DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1079);
+pub static DASHBOARD_RATE_LIMIT_DETAILS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1099);
 orrery_schema::parsed!(DashboardContext, DASHBOARD_CONTEXT_SCHEMA);
 orrery_schema::parsed!(Protocol, PROTOCOL_SCHEMA);
 orrery_schema::parsed!(DashboardSessionData, DASHBOARD_SESSION_DATA_SCHEMA);
@@ -3809,6 +4109,7 @@ orrery_schema::parsed!(DashboardAttentionPage, DASHBOARD_ATTENTION_PAGE_SCHEMA);
 orrery_schema::parsed!(DashboardAttentionData, DASHBOARD_ATTENTION_DATA_SCHEMA);
 orrery_schema::parsed!(DashboardAttentionList, DASHBOARD_ATTENTION_LIST_SCHEMA);
 orrery_schema::parsed!(DashboardRunData, DASHBOARD_RUN_DATA_SCHEMA);
+orrery_schema::parsed!(DashboardFilesData, DASHBOARD_FILES_DATA_SCHEMA);
 orrery_schema::parsed!(DashboardAgent, DASHBOARD_AGENT_SCHEMA);
 orrery_schema::parsed!(DashboardLiveSession, DASHBOARD_LIVE_SESSION_SCHEMA);
 orrery_schema::parsed!(DashboardAgentsData, DASHBOARD_AGENTS_DATA_SCHEMA);
@@ -3834,6 +4135,8 @@ orrery_schema::parsed!(
 );
 orrery_schema::parsed!(DashboardAgentsFullPacket, DASHBOARD_AGENTS_FULL_PACKET_SCHEMA);
 orrery_schema::parsed!(DashboardAgentsUnchangedPacket, DASHBOARD_AGENTS_UNCHANGED_PACKET_SCHEMA);
+orrery_schema::parsed!(DashboardFilesFullPacket, DASHBOARD_FILES_FULL_PACKET_SCHEMA);
+orrery_schema::parsed!(DashboardFilesUnchangedPacket, DASHBOARD_FILES_UNCHANGED_PACKET_SCHEMA);
 orrery_schema::parsed!(DashboardFleetPacket, DASHBOARD_FLEET_PACKET_SCHEMA);
 orrery_schema::parsed!(DashboardSessionParams, DASHBOARD_SESSION_PARAMS_SCHEMA);
 orrery_schema::parsed!(DashboardOverviewParams, DASHBOARD_OVERVIEW_PARAMS_SCHEMA);

@@ -32,12 +32,12 @@ use crate::security_harness::{Extra, Harness, empty_engine, harness_with};
 use crate::support::{Answered, Client, run};
 use crate::watched_stores::{Watch, Watched, watch};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const SECRET: &str = "sëcret-hunter2-value";
 const PIECE: usize = FILE_PIECE_MAX_BYTES as usize;
 
 /// `length` bytes that look like nothing.
-fn noise(length: usize) -> Vec<u8> {
+pub fn noise(length: usize) -> Vec<u8> {
     let mut seed = 2534_u32;
     let mut next = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -46,21 +46,26 @@ fn noise(length: usize) -> Vec<u8> {
     (0..length).map(|_| next()).collect()
 }
 
-fn picture(length: usize) -> Vec<u8> {
+pub fn picture(length: usize) -> Vec<u8> {
     [PNG, &noise(length)].concat()
 }
 
-/// What a test does where the bodies of artifacts are read.
+/// What a test does where the records and the bodies of artifacts are read.
 #[derive(Clone, Default)]
-struct Bodies {
-    read: Rc<Cell<usize>>,
-    before: Watch,
-    after: Watch,
+pub struct Bodies {
+    /// How many records were looked up, and what goes before and after that.
+    pub looked: Rc<Cell<usize>>,
+    pub asked: Watch,
+    pub found: Watch,
+    /// The same of the bodies.
+    pub read: Rc<Cell<usize>>,
+    pub before: Watch,
+    pub after: Watch,
 }
 
-struct Artifacts {
-    own: Rc<dyn ArtifactStore>,
-    bodies: Bodies,
+pub struct Artifacts {
+    pub own: Rc<dyn ArtifactStore>,
+    pub bodies: Bodies,
 }
 
 #[async_trait(?Send)]
@@ -69,7 +74,11 @@ impl ArtifactStore for Artifacts {
         self.own.put(artifact, content).await
     }
     async fn get(&self, id: &str) -> Result<Option<Artifact>> {
-        self.own.get(id).await
+        self.bodies.looked.set(self.bodies.looked.get() + 1);
+        self.bodies.asked.called().await?;
+        let artifact = self.own.get(id).await?;
+        self.bodies.found.called().await?;
+        Ok(artifact)
     }
     async fn content(&self, id: &str) -> Result<String> {
         self.own.content(id).await
@@ -97,7 +106,7 @@ struct Files {
 }
 
 /// What `execution` protects for `run_id`, and these too.
-async fn protect(execution: &dyn ExecutionStore, run_id: &str, secret: &str) -> Result<()> {
+pub async fn protect(execution: &dyn ExecutionStore, run_id: &str, secret: &str) -> Result<()> {
     let secrets = vec![json!(secret)];
     if execution.get_inputs(run_id).await?.is_some() {
         let sensitive_names = Vec::new();
