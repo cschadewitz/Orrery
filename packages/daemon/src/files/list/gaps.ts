@@ -2,6 +2,7 @@
 const SENTENCES = {
   "no-start": "No commit was recorded for where the run began, so files that a command made or changed are not listed.",
   "own-folder": "Files that a command made or changed in a folder that a step had to itself are not listed.",
+  elsewhere: "Files of a step that another daemon ran are not listed, but for those it delivered.",
   changed: "Git could not compare the folder with the commit the run began at, so changed files may be missing.",
   untracked: "Git could not say which files in the folder are new, so some may be missing.",
   nested: "Files in submodules and in repositories inside the folder are not listed.",

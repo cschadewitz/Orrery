@@ -25,6 +25,7 @@ import { sha256, type RemoteDaemonSpec } from "@orrery/core";
 import { LocalHost } from "@orrery/agents";
 import {
   FILE_PIECE_MAX_BYTES,
+  FilesListResultSchema,
   FilesReadResultSchema,
   FilesStatResultSchema,
   PROTOCOL_VERSION,
@@ -309,6 +310,47 @@ describe("a file of a step another daemon ran", () => {
     expect(await statOf("a.txt", undefined, { stepRunId: undefined })).toMatchObject(here);
     const local = state.stepOrder.find((id) => id !== stepRunId)!;
     expect(await statOf("a.txt", undefined, { stepRunId: local })).toMatchObject(here);
+  });
+
+  it("is told to be the version a caller has, with the remote in the audit log as for one that is sent", async () => {
+    await writeFile(p("worker", "ws", "a.txt"), "there");
+    const { contentHash, ref } = await fileOf("a.txt");
+    const again = await parent.rpc(parent.tokens.alice, "files.stat", { ref, knownHash: contentHash });
+    expect(again.body.result).toEqual({ unchanged: true, contentHash });
+    expect(audited(parent).at(-1)).toMatchObject({ outcome: "succeeded", reason: "read on remote Build box" });
+  });
+
+  it("is not on a list, which says so and takes no path of that daemon for one of this", async () => {
+    const { stepOrder } = await parent.orchestrator.getState(parent.runs.alice);
+    const local = stepOrder.find((id) => id !== stepRunId)!;
+    // Both daemons work in a folder with the same files, and one of them names a folder this one has too.
+    for (const name of ["by-there.txt", "by-here.txt"]) await writeFile(p("parent", "ws", name), name);
+    const append = (type: string, payload: object) =>
+      parent.append({ type, runId: parent.runs.alice, payload } as never);
+    await mkdir(p("parent", "other"));
+    await writeFile(p("parent", "other", "secret.txt"), "s");
+    for (const [step, cwd, paths] of [
+      [stepRunId, p("parent", "other"), ["by-there.txt", p("parent", "ws", "by-there.txt"), "secret.txt"]],
+      [local, p("parent", "ws"), ["by-here.txt"]],
+    ] as const) {
+      const session = { stepRunId: step, sessionId: `s-${step}` };
+      await append("agent.session.opened", { ...session, agentId: "a", hostId: "local", cwd });
+      const update = { kind: "tool_call", toolCallId: "c", toolKind: "edit", status: "completed", locations: paths };
+      await append("agent.update", { ...session, update });
+    }
+    const list = async (params: object) => {
+      const { body } = await parent.rpc(parent.tokens.alice, "files.list", { runId: parent.runs.alice, ...params });
+      return FilesListResultSchema.parse(body.result);
+    };
+    const why = expect.stringContaining("Files of a step that another daemon ran are not listed") as string;
+    const all = await list({});
+    expect(all.entries.map(({ name, stepRunId: by }) => [name, by])).toEqual([["by-here.txt", local]]);
+    expect(all.incomplete).toEqual(why);
+    expect(await list({ stepRunId })).toEqual({ entries: [], incomplete: why });
+    const own = await list({ stepRunId: local });
+    expect(own.entries).toHaveLength(1);
+    expect(own.incomplete).not.toEqual(why);
+    expect(dialled).toEqual([]);
   });
 
   it("tells a caller who may not see the run nothing, and asks the other daemon nothing", async () => {

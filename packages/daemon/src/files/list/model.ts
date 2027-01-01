@@ -11,6 +11,9 @@
  * returned and wrote, and of what git calls changed in a folder it shared, all but the files another
  * step's tool wrote: such an entry has no `stepRunId`, because nothing says which step did it.
  *
+ * **A step that another daemon ran** has what it delivered and returned here. The paths its tools named
+ * are in that daemon's workspace, and may be the same as paths of this one, so they are left out.
+ *
  * **Pages.** The order does not depend on when a page is asked for, and the cursor says after which
  * file to go on, so a file that does not change is on exactly one page. What the log recorded after
  * the first page is left for the next listing.
@@ -91,7 +94,8 @@ export function fileList(source: FileListSource): FileList {
   return {
     async list({ runId, stepRunId, cursor, limit = FILES_LIST_DEFAULT_LIMIT }, caller) {
       if (!RUN_ID.test(runId)) throw runNotFound(runId);
-      const { run, steps } = await source.state(runId);
+      const state = await source.state(runId);
+      const { run, steps } = state;
       // The check before any read of what a run left: the state may be a kept one.
       await source.stores().events.readRange(runId, { limit: 1 });
       const withheld = caller.folders ? {} : { withheld: true as const };
@@ -143,10 +147,17 @@ export function fileList(source: FileListSource): FileList {
       }
       if (!caller.folders) return answer(false);
 
+      const isElsewhere = (step: string): boolean =>
+        Object.hasOwn(steps, step) && source.options?.delegated?.has(state, step) === true;
+      const named = new Set([...log.folders.keys(), ...[...log.written.values()].map((file) => file.stepRunId)]);
+      const elsewhere = new Set([...named].filter(isElsewhere));
+      if (stepRunId === undefined ? elsewhere.size > 0 : elsewhere.has(stepRunId)) gaps.add("elsewhere");
+      if (stepRunId !== undefined && elsewhere.has(stepRunId)) return answer(false);
+
       const { folder: from, path: last } = after;
       const base = run.workspace.rootProvisioning?.baseCommit;
       const others = known.filter(({ file }) => !isAsked(file.stepRunId));
-      const folders = foldersOf({ log, own, folderOf, recorded: asked, others, stepRunId, base });
+      const folders = foldersOf({ log, elsewhere, own, folderOf, recorded: asked, others, stepRunId, base });
       for (const files of folders.filter(({ key }) => key >= from)) {
         for (const gap of files.gaps) gaps.add(gap);
         const page = await pageOf(files, {
@@ -249,6 +260,8 @@ function relativeTo(folder: Folder, path: string | undefined): string | undefine
 /** The folders to list, the run's own first and then by step, with the names the log has for each. */
 function foldersOf(run: {
   log: RunLog;
+  /** The steps that another daemon ran. */
+  elsewhere: ReadonlySet<string>;
   own: Folder;
   folderOf: (step: string) => Folder;
   /** What the steps asked about recorded, and what the other ones did. */
@@ -257,12 +270,13 @@ function foldersOf(run: {
   stepRunId: string | undefined;
   base: string | undefined;
 }): Named[] {
-  const { log, own, folderOf, recorded, others, stepRunId, base } = run;
+  const { log, elsewhere, own, folderOf, recorded, others, stepRunId, base } = run;
   const isOwn = (folder: Folder): boolean => folder.hostId === own.hostId && folder.cwd === own.cwd;
   const keyOf = (folder: Folder): string => JSON.stringify([folder.hostId, folder.cwd]);
   /** The first step of each folder that is not the run's own. */
   const owners = new Map<string, string>();
   for (const step of [...log.folders.keys()].sort()) {
+    if (elsewhere.has(step)) continue;
     const folder = folderOf(step);
     if (!isOwn(folder) && !owners.has(keyOf(folder))) owners.set(keyOf(folder), step);
   }
@@ -284,6 +298,7 @@ function foldersOf(run: {
     return { key: "", name: relativeTo(own, path) ?? path };
   };
   for (const { stepRunId: step, path } of [...log.written.values()].sort((a, b) => a.seq - b.seq)) {
+    if (elsewhere.has(step)) continue;
     const { key, name } = placed(step, path);
     if (stepRunId === undefined || step === stepRunId) put(written, key, () => new Map()).set(name, step);
     else put(byOthers, key, () => new Set()).add(name);
