@@ -59,6 +59,9 @@ async function launch(env: NodeJS.ProcessEnv = {}) {
   return { proc, started };
 }
 
+/** Other test files start and end processes too, and while they do one look can answer `unknown`. */
+const OFTEN = { timeout: 15_000, interval: 10 };
+
 const records = () => readdirSync(dir).filter((name) => name.endsWith(".json"));
 
 describe.runIf(process.platform === "linux")("what a stop of a local Claude Code reaches (#1954)", () => {
@@ -74,14 +77,14 @@ describe.runIf(process.platform === "linux")("what a stop of a local Claude Code
     expect(forced.proc.probeTree()).toBe("alive");
     forced.proc.killTree();
     await forced.proc.exited;
-    await vi.waitFor(() => expect(forced.proc.probeTree()).toBe("gone"));
+    await vi.waitFor(() => expect(forced.proc.probeTree()).toBe("gone"), OFTEN);
     expect(runs(forced.started)).toBe(false);
     // Another launch's processes are not touched.
     expect(runs(gentle.started)).toBe(true);
 
     // Asked for after Claude Code has gone, it still finds what was left.
     gentle.proc.killTree();
-    await vi.waitFor(() => expect(gentle.proc.probeTree()).toBe("gone"));
+    await vi.waitFor(() => expect(gentle.proc.probeTree()).toBe("gone"), OFTEN);
   });
 
   it("marks a launch as its own, whatever marker Orrery itself was started with", async () => {
@@ -160,8 +163,9 @@ describe.runIf(process.platform === "linux")("Claude Code left by a daemon that 
     expect(records()).toHaveLength(1);
     // The pid was reused by a process that started at another time; or the machine restarted.
     for (const edit of [{ claude: { pid: claude, start: "1" } }, { boot: "another-boot" }]) {
+      // All of them, by name: a launch's own token can begin with any letter.
+      for (const name of records()) rmSync(join(dir, name));
       writeFileSync(join(dir, `${"a".repeat(32)}.json`), kept);
-      for (const name of records()) if (!name.startsWith("a")) rmSync(join(dir, name));
       change((r) => Object.assign(r, edit));
       expect(await stopLeftClaudeCode(dir, silentLogger)).toEqual({ stopped: 0, left: 0 });
       expect(records()).toEqual([]);

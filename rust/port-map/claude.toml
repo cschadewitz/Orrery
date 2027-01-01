@@ -339,7 +339,7 @@ rust = ["rust/crates/orrery-claude/tests/it/launch.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-launches-1954.test.ts"
 state = "ported"
-blob = "af6f3408d078a73daf298135d3ab10292532aa65"
+blob = "d38612183746dbff639bcf68f3d782eb49167818"
 rust = ["rust/crates/orrery-claude/tests/it/launches/mod.rs"]
 
 [[test]]
