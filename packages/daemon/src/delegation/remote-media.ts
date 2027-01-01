@@ -37,7 +37,8 @@ const NamedMediaSchema = AgentMediaSchema.refine(
 export type RelayedMedia = Pick<SessionUpdateEvent, "media" | "mediaOmitted">;
 
 export interface RemoteMediaOptions {
-  call: ConnectionCall;
+  /** Runs `use` with calls that reach only the enrolled daemon (`RemoteDaemonClient.onProvenConnections`). */
+  proven: <T>(use: (call: ConnectionCall) => Promise<T>) => Promise<T>;
   sendsFiles: boolean;
   runId: string;
   remoteName: string;
@@ -91,7 +92,7 @@ export class RemoteMedia {
     mediaType: string,
     contentHash: string,
   ): Promise<Uint8Array | AgentMediaOmitted> {
-    const { call, sendsFiles, runId, remoteName, profile } = this.o;
+    const { proven, sendsFiles, runId, remoteName, profile } = this.o;
     const leftOut = (why: string, more = ""): AgentMediaOmitted => ({
       reason: "notCopied",
       detail: `${mediaType.startsWith("audio/") ? "A recording" : "A picture"} was left out: ${why}.${more && ` ${more}`}`,
@@ -100,14 +101,16 @@ export class RemoteMedia {
     const itemMs = this.o.itemMs ?? ITEM_MS;
     const limits = { ...this.o.limits, signal: this.signal, stallMs: itemMs, deadline: Date.now() + itemMs };
     try {
-      const { file } = await describeRemoteFile(call, { kind: "media", runId, mediaId }, limits);
-      if (!file) return leftOut(`${remoteName} does not send it`);
-      if (file.contentHash !== contentHash) throw new RemoteFileInvalid("digest");
-      if (file.size > AGENT_MEDIA_ITEM_MAX_BYTES)
-        return leftOut(`it is larger than ${AGENT_MEDIA_ITEM_MAX_BYTES / (1024 * 1024)} MiB`);
-      const pieces: Buffer[] = [];
-      for await (const piece of remoteFilePieces(call, file, limits)) pieces.push(piece);
-      return Buffer.concat(pieces);
+      return await proven(async (call) => {
+        const { file } = await describeRemoteFile(call, { kind: "media", runId, mediaId }, limits);
+        if (!file) return leftOut(`${remoteName} does not send it`);
+        if (file.contentHash !== contentHash) throw new RemoteFileInvalid("digest");
+        if (file.size > AGENT_MEDIA_ITEM_MAX_BYTES)
+          return leftOut(`it is larger than ${AGENT_MEDIA_ITEM_MAX_BYTES / (1024 * 1024)} MiB`);
+        const pieces: Buffer[] = [];
+        for await (const piece of remoteFilePieces(call, file, limits)) pieces.push(piece);
+        return Buffer.concat(pieces);
+      });
     } catch (error) {
       if (this.o.signal.aborted) return leftOut("the step ended before it was copied");
       const refused = filesRefused(error, remoteName, profile);

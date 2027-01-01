@@ -157,6 +157,8 @@ type Fate =
   /** Never answer. */
   | "hold"
   | { error: { code: string; message: string } }
+  /** Answer it in the worker's place. */
+  | { result: unknown }
   | undefined;
 
 interface Proxy {
@@ -197,7 +199,7 @@ async function proxyTo(port: number): Promise<Proxy> {
       if (fate === "hold") return;
       if (fate === "cut-reply") cutReply = true;
       else if (fate) {
-        const body = JSON.stringify({ kind: "response", id: request!.id, ok: false, error: fate.error });
+        const body = JSON.stringify({ kind: "response", id: request!.id, ok: "result" in fate, ...fate });
         client.write(
           `HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
         );
@@ -386,6 +388,40 @@ describe("through a proxy the test controls", () => {
     expect(proxy.calls.filter((c) => c.method === "files.stat")).toHaveLength(1);
   }, 60_000);
 
+  /** Loses the connection at `lose`, once; from then on a daemon of another workspace is in the worker's place. */
+  async function replacedAt(lose: (method: string, params: Record<string, unknown>) => boolean) {
+    const discovery = await worker.daemon.call("operator.discover", {}, tokens.get(worker)!);
+    const { result } = discovery as { result: { target: object } };
+    const workspaceId = "11111111-1111-4111-8111-111111111111";
+    const other = { ...result, target: { ...result.target, workspaceId } };
+    let from = Number.POSITIVE_INFINITY;
+    proxy.fate = (method, params) => {
+      if (from === Number.POSITIVE_INFINITY && lose(method, params)) {
+        from = proxy.calls.length + 1;
+        return "cut";
+      }
+      return method === "operator.discover" && from <= proxy.calls.length ? { result: other } : undefined;
+    };
+    return () => proxy.calls.slice(from).map((c) => c.method);
+  }
+
+  it.each(["files.stat", "files.read"])(
+    "brings nothing from a daemon in the worker's place after %s lost its connection",
+    async (at) => {
+      worker.script({ deliver: { picture: picture(3 * MIB) } });
+      const s = await step(worker);
+      const after = await replacedAt((method, { offset }) => method === at && (at === "files.stat" || offset === MIB));
+      await expect(s.prompt()).rejects.toMatchObject({
+        code: "DELEGATION_REFUSED",
+        details: { reason: "scope-changed" },
+      });
+      expect(after()).toContain("operator.discover");
+      expect(after().filter((method) => method.startsWith("files."))).toEqual([]);
+      expect(s.folder()).toEqual([]);
+    },
+    60_000,
+  );
+
   it("takes text from an older worker as today, with today's note for the binary file and what to do", async () => {
     older.script({ deliver: { picture: picture(1_000), report: "# As text\n" } });
     const s = await step(older);
@@ -539,6 +575,18 @@ edges: [{ from: s, to: hand }, { from: hand, to: e }]
     expect(theirs.map((m) => m.contentHash)).toEqual([sha(one), sha(two)]);
     // The parent's log names nothing of the worker's.
     for (const { id } of theirs) expect(log).not.toContain(id);
+  }, 60_000);
+
+  it("takes no picture from a daemon in the worker's place after a lost connection", async () => {
+    worker.script({ images: [picture(MIB + 5, 7)] });
+    proxy = await proxyTo(worker.daemon.port);
+    const after = await replacedAt((method, { offset }) => method === "files.read" && offset === MIB);
+    const { stores, media, omitted } = await parentRun(worker);
+    expect(media).toEqual([]);
+    expect(omitted.map((o) => o.reason)).toEqual(["notCopied"]);
+    expect(after()).toContain("operator.discover");
+    expect(after().filter((method) => method.startsWith("files."))).toEqual([]);
+    expect(await stores.media!.list()).toEqual([]);
   }, 60_000);
 
   it("leaves out a picture that holds a value the parent run protects", async () => {

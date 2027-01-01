@@ -113,6 +113,7 @@ beforeEach(async () => {
   remotes = [{ id: "build-box", name: "Build box" }];
   port = Number(new URL(worker.daemon.url).port);
   [dialled, down, servers] = [[], false, []];
+  onCall = () => {};
   enrolledAs = { workspaceId: THERE, principalId: "alice" };
   stepRunId = await stepOf(parent, parent.runs.alice);
   remoteRunId = worker.runs.alice;
@@ -169,6 +170,9 @@ const protect = async (h: Harness) => {
 };
 const audited = (h: Harness) => h.audit.records.filter((r) => r.operation?.startsWith("files."));
 
+/** Called with each request an impostor gets, before it is answered. */
+let onCall: (method: string, params: { offset?: number }) => void = () => {};
+
 /** A daemon that is not Orrery's own: what it answers each method with, or that it never does. */
 async function impostor(
   answers: Record<string, unknown>,
@@ -190,6 +194,7 @@ async function impostor(
     req.on("end", () => {
       const { id, method, params } = JSON.parse(body) as { id: unknown; method: string; params: never };
       calls.push({ method, params });
+      onCall(method, params);
       const answer = known[method];
       if (answer === "never") return;
       void (async () => {
@@ -395,6 +400,48 @@ describe("a file of a step another daemon ran", () => {
     expect((await fileOf("big.bin")).contentHash).toBe(sha256(body));
     const offsets = calls.filter((c) => c.method === "files.read").map((c) => c.params.offset);
     expect(offsets).toEqual([0, MIB, 2 * MIB, 2 * MIB, 2 * MIB + MIB / 2]);
+    // The second connection was proven to be to the same daemon before it carried a piece.
+    expect(calls.filter((c) => c.method !== "files.read").map((c) => c.method)).toEqual([
+      ...["hello", "operator.discover", "files.stat"],
+      ...["hello", "operator.discover"],
+    ]);
+  });
+
+  it.each([
+    ["the description", "files.stat", "workspace"],
+    ["the description", "files.stat", "principal"],
+    ["a piece", "files.read", "workspace"],
+    ["a piece", "files.read", "principal"],
+  ])("takes nothing of a daemon in its place, when %s is lost (%s) and the %s is another", async (_what, at, other) => {
+    await writeFile(p("worker", "ws", "big.bin"), randomBytes(3 * MIB));
+    const before = await between();
+    const theirs = port;
+    // The same route and a daemon that takes the same credential: only what it proves itself to be differs.
+    const { calls: after } = await impostor({
+      "operator.discover": async () => {
+        const { result } = (await worker.rpc(token, "operator.discover")).body as {
+          result: { target: object; principalId: string };
+        };
+        return other === "principal"
+          ? { ...result, principalId: "someone-else" }
+          : { ...result, target: { ...result.target, workspaceId: "11111111-1111-4111-8111-111111111111" } };
+      },
+    });
+    const replacement = port;
+    port = theirs;
+    onCall = (method, params) => {
+      if (method !== at || (at === "files.read" && params.offset !== MIB)) return;
+      port = replacement;
+      for (const socket of dialled) socket.destroy();
+    };
+    const { error, result } = await statOf("big.bin");
+    expect([error?.code, result]).toEqual(["NOT_SUPPORTED", undefined]);
+    expect(error!.message).toContain("another workspace or principal on Build box");
+    expect(before.map((c) => c.method).filter((m) => m.startsWith("files."))).toEqual(
+      at === "files.stat" ? ["files.stat"] : ["files.stat", "files.read", "files.read"],
+    );
+    expect(after.map((c) => c.method)).toEqual(["hello", "operator.discover"]);
+    expect(readdirSync(p("parent", "copies"))).toEqual([]);
   });
 });
 
@@ -448,6 +495,15 @@ describe("what the parent says when it cannot get the file", () => {
       "files.read": { contentHash: sha256("right"), offset: 0, size: 5, data: Buffer.from("wrong").toString("base64") },
     });
     await told("AGENT_PROTOCOL", "Build box sent something else than the file it described");
+  });
+
+  it("shows nothing when another file is described than the one asked for", async () => {
+    const view = { ref: { kind: "workspace", runId: remoteRunId, path: "b.txt" }, name: "b.txt" };
+    const { calls } = await impostor({
+      "files.stat": { file: { ...view, mediaType: "text/plain", size: 5, contentHash: sha256("right") } },
+    });
+    await told("AGENT_PROTOCOL", "Build box sent something else than the file it described");
+    expect(calls.map((c) => c.method)).toEqual(["hello", "operator.discover", "files.stat"]);
   });
 
   it("asks nothing of a daemon that is not the one that ran the step", async () => {

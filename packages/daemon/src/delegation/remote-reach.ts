@@ -4,7 +4,8 @@
  *
  * It goes where a session goes and nowhere else: over the enrolled route, to the enrolled host keys,
  * with the enrolled credential (`enrolledRemote`). The daemon that answers must name the workspace
- * and the principal the run was admitted under before anything about the run is asked of it.
+ * and the principal the run was admitted under before anything about the run is asked of it, on the
+ * very connection that then carries the question, and again on each connection made after a lost one.
  *
  * Each use has a tunnel of its own, closed with it. What goes wrong is told as one of a few sentences
  * for the person who asked for a file. They name the remote as this daemon's configuration does, and
@@ -111,17 +112,15 @@ export async function reachRemote<T>(
     await tunnel.open().catch((error: unknown) => {
       throw transport.failed() ? enrollAgain(name, profile) : new RemoteUnreachable("ssh", error);
     });
-    const hello = HelloResultSchema.parse(
-      await client.call("hello", { client: "orrery-daemon/files", ...helloOffer() }),
+    const isTheirs = async (call: ConnectionCall) => {
+      const hello = HelloResultSchema.parse(await call("hello", { client: "orrery-daemon/files", ...helloOffer() }));
+      if (!daemonRelation(hello.protocol) || !sendsFiles(hello)) throw refused(cannotSendFiles(name));
+      const { target: there, principalId } = OperatorDiscoverySchema.parse(await call("operator.discover", {}));
+      mustBeTheirs(there.workspaceId, principalId);
+    };
+    return await client.onProvenConnections(isTheirs, (call) =>
+      use({ name, call, lost: () => transport.failed() !== undefined }),
     );
-    if (!daemonRelation(hello.protocol) || !sendsFiles(hello)) throw refused(cannotSendFiles(name));
-    const { target: there, principalId } = OperatorDiscoverySchema.parse(await client.call("operator.discover", {}));
-    mustBeTheirs(there.workspaceId, principalId);
-    return await use({
-      name,
-      call: (method, params, callOptions) => client.call(method, params, callOptions),
-      lost: () => transport.failed() !== undefined,
-    });
   } catch (error) {
     throw toldOfRemote(error, name, profile);
   } finally {

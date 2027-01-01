@@ -6,14 +6,16 @@
  *   are hashed as they come, and the last piece is given out only when size and hash are the ones
  *   described: whoever publishes at the last piece never publishes anything else. A file that
  *   changes meanwhile ends in `RemoteFileChanged`; it is for the caller to describe it again.
- * - **Resumed, not started again.** A call that got no answer is repeated for the same bytes, on
- *   whatever connection there is by then. Pieces that came are not asked for twice. After a lost
+ * - **Resumed, not started again.** A call that got no answer is repeated for the same bytes. The
+ *   `call` it is given proves each new connection to be to the same daemon before it carries one
+ *   (`RemoteDaemonClient.onProvenConnections`). Pieces that came are not asked for twice. After a lost
  *   piece the next ones are smaller, so a slow link still gets one through within a call's limit.
  * - **Bounded.** One piece is held in memory. It ends when `signal` aborts, at `deadline`, and when
  *   the other daemon has sent nothing new for `stallMs`.
  */
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import {
   FILE_MAX_BYTES,
   FILE_PIECE_MAX_BYTES,
@@ -90,6 +92,9 @@ export async function describeRemoteFile(
 ): Promise<FilesStatResult> {
   const answer = FilesStatResultSchema.safeParse(await answered(call, "files.stat", () => ({ ref }), limits));
   if (!answer.success) throw new RemoteFileInvalid("the file was not described");
+  // Every piece is asked for by this ref, so it is the one that was named here and no other.
+  if (answer.data.file && !isDeepStrictEqual(answer.data.file.ref, ref))
+    throw new RemoteFileInvalid("another file was described than the one asked for");
   if (answer.data.file && answer.data.file.size > FILE_MAX_BYTES)
     throw new RemoteFileInvalid("the file is larger than any daemon sends");
   return answer.data;

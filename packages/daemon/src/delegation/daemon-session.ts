@@ -2005,16 +2005,18 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
   ): Promise<string | undefined> {
     const { profile, remoteName, transport, host } = this.options;
     try {
-      return await bringBinary({
-        call: (method, params, options) => this.client.call(method, params, options),
-        sendsFiles: this.sendsFiles,
-        artifact,
-        deliverable,
-        fs: host.fs,
-        remoteName,
-        profile,
-        limits: this.fileLimits(this.options.fileStallMs ?? FILE_STALL_MS, deadline, signal),
-      });
+      return await this.proven((call) =>
+        bringBinary({
+          call,
+          sendsFiles: this.sendsFiles,
+          artifact,
+          deliverable,
+          fs: host.fs,
+          remoteName,
+          profile,
+          limits: this.fileLimits(this.options.fileStallMs ?? FILE_STALL_MS, deadline, signal),
+        }),
+      );
     } catch (error) {
       if (signal?.aborted) throw new OrreryError("CANCELLED", "cancelled");
       const details = { profile, artifactId: artifact.id };
@@ -2048,7 +2050,7 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
     const { profile, remoteName, mediaMs } = this.options;
     const { signal: ends, callMs, retryMs, lost } = this.fileLimits(0, 0, signal);
     return new RemoteMedia({
-      call: (method, params, options) => this.client.call(method, params, options),
+      proven: (use) => this.proven(use),
       sendsFiles: this.sendsFiles,
       runId,
       remoteName,
@@ -2058,6 +2060,29 @@ class DaemonSession extends DelegationSettler<OpenDaemonSessionOptions> implemen
       itemMs: mediaMs?.item,
       afterEndMs: mediaMs?.afterEnd,
     });
+  }
+
+  /**
+   * Runs `use`, which reads files of the remote, with calls that reach only the daemon this session was
+   * opened with: each connection is proven to be to it before it carries one. A file's bytes go into this
+   * run, so they never come from a daemon that took its place after a lost connection.
+   */
+  private proven<T>(use: (call: ConnectionCall) => Promise<T>): Promise<T> {
+    return this.client.onProvenConnections(async (send) => {
+      // A connection lost while it is proven is a lost connection, and the read tries another one.
+      let lost: RemoteUnreachable | undefined;
+      const call: ConnectionCall = (method, params, options) =>
+        send(method, params, options).catch((error: unknown) => {
+          if (error instanceof RemoteUnreachable) lost = error;
+          throw error;
+        });
+      try {
+        await greet(this.options, { call });
+        await discover(this.options, { call });
+      } catch (error) {
+        throw lost ?? classify(this.options.profile, this.options.transport, error);
+      }
+    }, use);
   }
 
   /** What ends a file read from the remote: `signal`, this session's end, `deadline`, and a remote gone quiet. */
