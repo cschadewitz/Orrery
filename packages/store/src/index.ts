@@ -25,6 +25,7 @@ export * from "./coordinator-store.js";
 export * from "./ui-view-store.js";
 export * from "./experiment-store.js";
 export * from "./tracker-source-store.js";
+export * from "./usage-ledger-store.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
 export * from "./protected-event-store.js";

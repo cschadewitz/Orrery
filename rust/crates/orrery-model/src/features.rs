@@ -239,6 +239,13 @@ pub const FEATURES: &[FeatureFlag] = &[
         summary: "On Windows, reinstall the exact previous version by itself when a desktop update cannot start, only when that provably loses nothing.",
         warning: None,
     },
+    FeatureFlag {
+        name: "usage-ledger",
+        stage: FeatureStage::Incubating,
+        issue: 345,
+        summary: "Keep what each agent turn used in the store, with where each figure came from, and sum it by agent, model, project, step or time.",
+        warning: None,
+    },
 ];
 
 /// The owner's opt-ins for `experimental` flags, by name. An explicit `false` is kept.

@@ -220,6 +220,34 @@ Incubating behind the `planning-trackers` flag (#348); the design is
   read at. A slug is unique across sources.
   `orrery trackers pick` makes a plan item from a link, under a Request with source `issue`.
 
+## Usage ledger (`model/usage-ledger.ts`)
+
+Incubating behind the `usage-ledger` flag (#345). One entry for each agent turn, with the id
+`<runId>#<seq>` of its `agent.turn.started`, so reading a run again or an event delivered twice names
+the same entry. `runUsageEntries` (`usage/run-entries.ts`) makes them from a run's log by the rule the
+run board's figure uses, so the entries of a run add up to it. Each of `tokens` and `cost` has a state:
+
+| state | meaning |
+| --- | --- |
+| `reported` (tokens) | the agent's own count; `partial` when it says it did work these leave out |
+| `estimated` (cost) | worked out by the agent, or by Orrery from a named price list |
+| `actual` (cost) | what the provider says it charged. Nothing collects this yet |
+| `carried` | the turn ended without a report, and a later turn's figure includes it (`to`) |
+| `unknown` | no figure, and why: `not-reported`, or `fork-unsettled`. It is never counted as zero |
+
+A corrected entry is written again with the next `revision`; the old one stays as the trace, and sums
+use the last. An older reading of a log never replaces a newer one, also when the newer one changed no
+figure: it is then written again at the same revision with its later `throughSeq`. An estimate never
+replaces an actual charge. What turn an entry is of never changes (its `at`, run, workflow, step, session,
+agent, host and project), and an entry that says otherwise is refused, in whichever month. `summarizeUsage` sums a window (`from` included, `to` not) by the time each turn
+started, for each agent, model, project, account, workflow or step, and keeps currencies, estimates
+and actual charges apart. Turns whose figure is in a later turn's are counted as `carried`, because that
+turn can be in another window or group: a sum with some is not all its turns used. An entry holds no prompt, output, credential or provider payload.
+
+`packages/store/src/usage-ledger-store.ts` keeps `usage/<YYYY-MM>.jsonl`, a file for each UTC month
+turns started in, on every backend. A damaged file is refused with `USAGE_INVALID`; the run logs still
+hold what it did, so moving it away and recording the runs again writes it anew.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

@@ -121,7 +121,7 @@ rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
 [[source]]
 ts = "packages/core/src/events/run-usage.ts"
 state = "ported"
-blob = "62bd54b300e5082a27344f39c241a37f67b20610"
+blob = "db936aedd226b24f563c32e9400ea6c86c520e41"
 rust = ["rust/crates/orrery-core/src/events/run_usage.rs"]
 
 [[source]]
@@ -163,7 +163,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "5eeb1c3533418efb0c100e7fb524f5f62ed96a57"
+blob = "39ae8b88e9da66ed38c17352343805fb25e7b3c0"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
@@ -187,7 +187,7 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "4baeeda559e7e9576459fb8c50c7defdc3e89cad"
+blob = "9bd194c62f5c2f5f01d4872a6ff02f5503a5fe78"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
@@ -249,6 +249,12 @@ ts = "packages/core/src/model/trackers.ts"
 state = "not-needed"
 blob = "92a537db3e4db9180d7bda8e2fbd49a5a8a5ea53"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/model/usage-ledger.ts"
+state = "ported"
+blob = "88483ce49696442dcfe419a4da56b6340041963d"
+rust = ["rust/crates/orrery-model/src/generated/model_usage_ledger.rs", "rust/crates/orrery-model/src/refinements/model.rs"]
 
 [[source]]
 ts = "packages/core/src/model/workflow-inputs.ts"
@@ -381,6 +387,18 @@ ts = "packages/core/src/trackers/write.ts"
 state = "not-needed"
 blob = "d5ed57ae6291f29ddee00b678c53060ab6842ae2"
 note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/usage/ledger.ts"
+state = "not-needed"
+blob = "447c3846875b9bb28c0e46e02ef21865bfd08892"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
+
+[[source]]
+ts = "packages/core/src/usage/run-entries.ts"
+state = "not-needed"
+blob = "2de483fc419be902af575a07d2f109857acc679a"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
