@@ -168,6 +168,17 @@ export const CredentialRecordSchema = z.object({
   revokedAt: z.string().optional(),
   /** Issued by the daemon for local clients at startup, and revoked at the next startup. */
   bootstrap: z.literal(true).optional(),
+  /**
+   * The bootstrap credential that took this one's place when the daemon started again (#2675). Written
+   * with `revokedAt`, by `bootstrap` alone and only on a record nobody had revoked: a credential a
+   * person revoked or rotated names none. It gives this record no authority back; what was granted
+   * under it may carry on as its successor (`carriedOn`). A reader from before it drops the key, and
+   * nothing carries on.
+   */
+  succeededBy: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{12}$/)
+    .optional(),
 });
 export type CredentialRecord = z.infer<typeof CredentialRecordSchema>;
 /** A record as it may be shown: everything but the hash. */
@@ -559,8 +570,15 @@ export class CredentialStore {
   async bootstrap(opts: IssueOptions, tokenFile: string): Promise<{ credentialId: string }> {
     return this.mutate(
       () => {
-        for (const record of this.records) if (record.bootstrap) this.markRevoked(record.id);
-        return this.create({ ...opts, bootstrap: true });
+        const replaced = new Set(this.records.filter((r) => r.bootstrap && !r.revokedAt).map((r) => r.id));
+        for (const id of replaced) this.markRevoked(id);
+        const issued = this.create({ ...opts, bootstrap: true });
+        this.records = this.records.map((r) =>
+          replaced.has(r.id) && r.principal === issued.credential.principal
+            ? { ...r, succeededBy: issued.credential.id }
+            : r,
+        );
+        return issued;
       },
       (issued) => writePrivateFile(tokenFile, `${issued.token}\n`),
     ).then((issued) => ({ credentialId: issued.credential.id }));
@@ -637,6 +655,24 @@ export class CredentialStore {
     const record = this.records.find((r) => r.id === credentialId);
     if (!record) return { ok: false, reason: "unknown", credentialId };
     return this.check(record);
+  }
+
+  /**
+   * The credential that stands for `credentialId` now (#2675): itself, or the last of the bootstrap
+   * credentials that took its place, one at each start of the daemon, for the same principal. A
+   * credential a person revoked ends the line, so the answer is then a revoked one. Only an id: what it
+   * may do is `current`'s to say, and an old token is refused as before.
+   */
+  carriedOn(credentialId: string): string {
+    this.reload();
+    const byId = new Map(this.records.map((r) => [r.id, r]));
+    let record = byId.get(credentialId);
+    for (let steps = this.records.length; record?.succeededBy !== undefined && steps > 0; steps--) {
+      const next = byId.get(record.succeededBy);
+      if (!record.bootstrap || !next?.bootstrap || next.principal !== record.principal) break;
+      record = next;
+    }
+    return record?.id ?? credentialId;
   }
 
   /** `current` over the records as last read, without reading the file again: for a transaction's guard. */

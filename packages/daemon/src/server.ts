@@ -1438,6 +1438,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
             coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
+          carriedOn: (credentialId) =>
+            auth.mode === "token" ? auth.credentials.carriedOn(credentialId) : credentialId,
           grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
           ...(linked

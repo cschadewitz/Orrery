@@ -2051,7 +2051,7 @@ export class CoordinatorService implements CoordinatorModel {
     for (const mandate of mandates) {
       if (coordinatorMandateCovers(mandate, action, now) !== undefined) continue;
       if (mandate.approver !== thread.owner) continue;
-      const approver = mandateApprover(mandate);
+      const approver = this.mandateApprover(mandate);
       // The approver's credential as it stands now, and the approvals in force: else a card.
       if (!this.options.gateway.mayUseMandate(approver, action.tool)) continue;
       const within = this.clock.now() + (this.options.executeWithinMs ?? DEFAULT_EXECUTE_WITHIN_MS);
@@ -2224,7 +2224,7 @@ export class CoordinatorService implements CoordinatorModel {
           !mandate ||
           mandate.status !== "active" ||
           mandate.approver !== approver.principalId ||
-          mandate.credentialId !== approver.credentialId ||
+          this.mandateApprover(mandate).credentialId !== approver.credentialId ||
           coordinatorDeadlinePassed(mandate.expiresAt, this.clock.isoNow()) ||
           !this.options.gateway.mayUseMandate(approver, action.tool)
         )
@@ -2951,7 +2951,7 @@ export class CoordinatorService implements CoordinatorModel {
             { tool: gated.tool, args: record, ...(gated.daemon !== undefined ? { daemon: gated.daemon } : {}) },
             now,
           ) === undefined &&
-          this.options.gateway.mayUseMandate(mandateApprover(m), gated.tool),
+          this.options.gateway.mayUseMandate(this.mandateApprover(m), gated.tool),
       );
       if (!covering) return "uncovered" as const;
       const actionId = newId("act", this.clock.now());
@@ -3018,6 +3018,19 @@ export class CoordinatorService implements CoordinatorModel {
     if (outcome === "uncovered") return refusal("WATCH_TURN", message, false);
     if (outcome === "withdrawn") return refusal("WATCH_TURN", message, true);
     return this.deliverCovered(live, turn, binding, callId, outcome.actionId, gated, outcome.covered);
+  }
+
+  /**
+   * A mandate's approver, as the credential that stands for the one they granted it with (#2675): what
+   * it may do is asked as it stands now, each time.
+   */
+  private mandateApprover(mandate: CoordinatorMandate): MutationActor {
+    return { principalId: mandate.approver, credentialId: this.options.gateway.carriedOn(mandate.credentialId) };
+  }
+
+  /** The owner of `watch`, as the credential that stands for the one it was set under (#2675). */
+  private watchOwner(watch: Pick<CoordinatorWatch, "owner" | "credentialId">): MutationActor {
+    return { principalId: watch.owner, credentialId: this.options.gateway.carriedOn(watch.credentialId) };
   }
 
   /** Whether this daemon runs watches: it has a feed, and is not `--read-only`. */
@@ -3112,7 +3125,7 @@ export class CoordinatorService implements CoordinatorModel {
       // A watch on a linked daemon (#1900) is never fired by this daemon's run of the same id.
       if (initial.status !== "active" || initial.runId !== runId || initial.daemon !== undefined) continue;
       let watch: CoordinatorWatch = initial;
-      const actor: MutationActor = { principalId: watch.owner, credentialId: watch.credentialId };
+      const actor: MutationActor = this.watchOwner(watch);
       let seen = Math.max(watch.cursor, this.watchSeen.get(watch.id) ?? -1);
       reading: for (;;) {
         if (coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow())) {
@@ -3255,7 +3268,7 @@ export class CoordinatorService implements CoordinatorModel {
       });
       return this.dropLinked(watchId);
     }
-    const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
+    const actor: MutationActor = this.watchOwner(set);
     const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
     const approved = daemonGrant(first, set.daemon);
     // Set once the watch's deadline passes while it is read: the read stops and the watch ends
@@ -3482,8 +3495,9 @@ export class CoordinatorService implements CoordinatorModel {
         return;
       }
       // One credential per turn: the fires of watches set under the first one's.
-      const credentialId = pending[0]!.watch.credentialId;
-      const batch = pending.filter((p) => p.watch.credentialId === credentialId);
+      const under = (watch: CoordinatorWatch) => this.options.gateway.carriedOn(watch.credentialId);
+      const credentialId = under(pending[0]!.watch);
+      const batch = pending.filter((p) => under(p.watch) === credentialId);
       const actor: MutationActor = { principalId: thread.owner, credentialId };
       if (batch.some((p) => p.watch.owner !== thread.owner) || !this.options.gateway.ownerInForce(actor)) {
         // The credential no longer holds: none of its fires reaches a prompt, and its watches end.
@@ -3492,11 +3506,11 @@ export class CoordinatorService implements CoordinatorModel {
           const now = (await this.options.journal.state(threadId)).thread;
           if (!now || now.status !== "open") return;
           for (const watch of Object.values(now.watches))
-            if (watch.status === "active" && watch.credentialId === credentialId)
+            if (watch.status === "active" && under(watch) === credentialId)
               await this.endWatch(now, watch, "authority");
         });
         // Other credentials' fires get their own turn.
-        again = pending.some((p) => p.watch.credentialId !== credentialId);
+        again = pending.some((p) => under(p.watch) !== credentialId);
         return;
       }
       // Each fire's run, read again as the credential stands now: a fire was checked when it was
@@ -3876,10 +3890,6 @@ function heldTarget(action: CoordinatorAction): { runId: string; stepRunId: stri
   const runId = action.args?.runId;
   const stepRunId = action.args?.stepRunId;
   return typeof runId === "string" && typeof stepRunId === "string" ? { runId, stepRunId } : undefined;
-}
-
-function mandateApprover(mandate: CoordinatorMandate): MutationActor {
-  return { principalId: mandate.approver, credentialId: mandate.credentialId };
 }
 
 /**

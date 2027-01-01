@@ -30,7 +30,14 @@ import {
 } from "@orrery/testing";
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CoordinatorGateway } from "../src/coordinator/gateway.js";
-import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import {
+  bootstrapLocalOwner,
+  CredentialStore,
+  MemoryAuditSink,
+  OwnershipStore,
+  orchestratorResolver,
+  readLocalToken,
+} from "../src/auth/index.js";
 import { fixture, type Fixture } from "./fixture.js";
 
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string } };
@@ -767,6 +774,77 @@ describe("a watch's news is kept until a turn can tell it (#2676)", () => {
     await second.woken(2);
     expect((await second.watchTurns()).map((t) => t.status)).toEqual(["cancelled", "completed"]);
     expect((await second.thread()).watches![0]!.fires[0]!.state).toBe("told");
+  });
+});
+
+/**
+ * The local owner's credential is a new one at each start of the daemon, and the last one is revoked
+ * (bootstrap.ts). What the owner set or granted under it carries on as the new one; what they set under
+ * a credential they revoked themselves does not.
+ */
+describe("a local owner's watches and mandates outlive a restart (#2675)", () => {
+  /** A daemon's start: the local owner's credential replaced, as `orrery serve` does it. */
+  const starts = async (s: Shared, tokenFile: string) => {
+    const { credentialId } = await bootstrapLocalOwner({ credentials: s.credentials, tokenFile });
+    s.owner = { ...s.owner, token: readLocalToken(tokenFile)! };
+    return credentialId;
+  };
+  const local = async () => {
+    const base = await shared();
+    const dir = await mkdtemp(join(tmpdir(), "orrery-local-owner-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const tokenFile = join(dir, "local-client.token");
+    return { base, tokenFile, first: await starts(base, tokenFile) };
+  };
+
+  it("tells the watched run's news, and makes the mandate's call as the owner's credential now", async () => {
+    const { base, tokenFile, first } = await local();
+    const before = await setup(base);
+    await before.turn([{ call: "watch_run", arguments: { runId: "run-gate", until: ["step-change"] } }]);
+    await before.grantCancel();
+    await before.close();
+    const second = await starts(base, tokenFile);
+    const after = await setup(base);
+    after.script([{ call: "cancel_run", arguments: { runId: "run-gate", reason: "It started over." } }]);
+    await after.stepStarts();
+    await vi.waitFor(async () => expect(await after.cancelled()).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(async () => expect((await after.watchTurns())[0]!.status).toBe("completed"), { timeout: 5000 });
+    const journal = await after.journaled();
+    expect(Object.values(journal.watches)[0]!.credentialId).toBe(first);
+    expect(Object.values(journal.watches)[0]!.fires[0]!.withheld).toBeUndefined();
+    expect(Object.values(journal.mandates)[0]!.actions).toHaveLength(1);
+    // The old credential itself has no authority back.
+    expect(base.credentials.current(first)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(base.credentials.current(second).ok).toBe(true);
+  });
+
+  it("ends them when the person revoked the credential, before the restart or after it", async () => {
+    for (const when of ["before", "after"] as const) {
+      const { base, tokenFile, first } = await local();
+      const before = await setup(base);
+      await before.turn([{ call: "watch_run", arguments: WATCH }]);
+      await before.grantCancel();
+      await before.close();
+      if (when === "before") expect(await base.credentials.revoke(first)).toBe(true);
+      const second = await starts(base, tokenFile);
+      if (when === "after") expect(await base.credentials.revoke(second)).toBe(true);
+      const other = await base.credentials.issue({ principal: "local-owner", preset: "owner" });
+      const after = await setup(base);
+      after.useToken(other.token);
+      const [asked] = await after.turn([{ call: "cancel_run", arguments: { runId: "run-gate" } }]);
+      expect(asked, when).toMatchObject({ waiting: true });
+      await after.append({ type: "run.completed", runId: "run-gate", payload: { outcome: "success" } });
+      await vi.waitFor(
+        async () =>
+          expect(Object.values((await after.journaled()).watches)[0]).toMatchObject({
+            status: "ended",
+            endReason: "authority",
+          }),
+        { timeout: 5000 },
+      );
+      expect(await after.watchTurns()).toEqual([]);
+      await after.close();
+    }
   });
 });
 

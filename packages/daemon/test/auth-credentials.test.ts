@@ -276,6 +276,32 @@ describe("the local bootstrap", () => {
     expect(second.credentials.list().filter((c) => c.bootstrap && !c.revokedAt)).toHaveLength(1);
   });
 
+  it("names the credential that took a replaced one's place, never one somebody revoked (#2675)", async () => {
+    const opened = openAuthDirectory(join(dir, "auth"));
+    const { credentialId: first } = await bootstrapLocalOwner(opened);
+    const other = await opened.credentials.issue({ principal: "ci", preset: "viewer" });
+    const { credentialId: second } = await bootstrapLocalOwner(opened);
+    const { credentialId: third } = await bootstrapLocalOwner(openAuthDirectory(join(dir, "auth")));
+    // Any number of starts later, and only an id: the old credential stays revoked.
+    expect(opened.credentials.carriedOn(first)).toBe(third);
+    expect(opened.credentials.carriedOn(second)).toBe(third);
+    expect(opened.credentials.carriedOn(third)).toBe(third);
+    expect(opened.credentials.current(first)).toMatchObject({ ok: false, reason: "revoked" });
+    // Another credential stands for itself, rotated or not, and so does an id it does not hold.
+    const rotated = await opened.credentials.rotate(other.credential.id);
+    expect(opened.credentials.carriedOn(other.credential.id)).toBe(other.credential.id);
+    expect(opened.credentials.carriedOn(rotated.credential.id)).toBe(rotated.credential.id);
+    expect(opened.credentials.carriedOn("unknown-id-0")).toBe("unknown-id-0");
+    // Revoked on purpose, or rotated by hand, it ends the line: the next start takes no one's place.
+    expect(await opened.credentials.revoke(third)).toBe(true);
+    const { credentialId: fourth } = await bootstrapLocalOwner(opened);
+    expect(opened.credentials.carriedOn(first)).toBe(third);
+    expect(opened.credentials.current(opened.credentials.carriedOn(first)).ok).toBe(false);
+    await opened.credentials.rotate(fourth);
+    await bootstrapLocalOwner(opened);
+    expect(opened.credentials.carriedOn(fourth)).toBe(fourth);
+  });
+
   it("reads nothing from a file that does not hold a token", async () => {
     const file = join(dir, "token");
     expect(readLocalToken(file)).toBeUndefined();

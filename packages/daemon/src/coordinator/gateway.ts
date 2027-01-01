@@ -629,6 +629,12 @@ export interface CoordinatorGatewayOptions {
    * asked when a watch is set, at each fire and before a watch's turn. Absent: never (no watches).
    */
   ownerInForce?: (actor: MutationActor) => boolean;
+  /**
+   * The credential that stands for `credentialId` now (#2675): the local owner's is a new one at each
+   * start of the daemon, and a watch or a mandate set under the last one carries on as it. Checked as
+   * it stands like any other. Absent: each credential stands for itself.
+   */
+  carriedOn?: (credentialId: string) => string;
   /** Whether this daemon runs watches (#1895): false on a `--read-only` daemon. Absent: no. */
   watches?: () => boolean;
   /**
@@ -1393,6 +1399,11 @@ export class CoordinatorGateway {
   }
 
   // ------------------------------------------------------------------------------- watches
+
+  /** The credential that stands for `credentialId`, one a watch or a mandate was set under, now (#2675). */
+  carriedOn(credentialId: string): string {
+    return this.options.carriedOn?.(credentialId) ?? credentialId;
+  }
 
   /** Whether `actor`'s credential is in force, still theirs, with `coordinator.use` (#1895). */
   ownerInForce(actor: MutationActor): boolean {

@@ -92,6 +92,12 @@ reads that file with `readLocalToken()` and sends the token. A process running a
 different user cannot read the file. That user boundary is what loopback alone never
 enforced.
 
+The replaced credential's record names the one that took its place (`succeededBy`). It gives the old
+token nothing back: it is refused like any revoked one. It lets a coordinator watch or mandate that the
+local owner set before a restart carry on under the credential they hold now, checked as that one
+stands at each use. A bootstrap credential that somebody revoked or rotated names no successor, so what
+was set under it ends with it.
+
 A client that gets `AUTH_INVALID` after the daemon restarts should re-read the token file
 once before reporting an error. The rotation is working as intended.
 
