@@ -29,6 +29,46 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.11.1 - 2027-01-01
+
+### Store format
+
+No change.
+
+### Fixed
+
+#### daemon
+
+- enrolling a server for the dashboard again sends the saved credential over the same
+  connection on which the server proved itself, so nothing that takes its port in between gets it.
+- an enrollment that is cut off or fails no longer leaves a copy of a credential behind:
+  a failed write removes it, and the next enrollment of that server clears what a crash left.
+- the lock that keeps enrollments of one server apart is put in place whole, with its
+  owner's name, where the file system has hard links. A lock that can't be read, or can't be proven
+  left by a crash, counts as in use, and the message names the file to remove.
+- when a remote server's shell start-up files print text, or the answer that issued a
+  credential is lost, Orrery looks for that credential in the server's own list and revokes it. If
+  that can't be confirmed, it says so: an enrollment keeps it listed and tries again, and setting up
+  a server says when its short-lived credential expires.
+
+#### hooks
+
+- command hooks run in the Linux desktop app. Every one was refused before it started, with
+  the wrong reason that the computer could not contain it (#2736).
+
+#### protocol
+
+- a connection to an SSH tunnel's local address whose ssh stream ends with an error is now closed quietly. Before, the error went unhandled and could end the process that held the tunnel.
+
+#### server
+
+- setting up or updating a Windows server no longer fails with "Access to the path … is
+  denied" when something, such as a virus scanner, briefly holds a file of the new release open. The
+  setup tries again for up to 30 seconds (#1238).
+- the daemon on a Windows server starts again by itself after a crash, up to five times
+  within an hour. It used to stay stopped until someone started its scheduled task or restarted
+  Windows. Servers that are already set up get this when they are updated.
+
 ## 0.11.0 - 2027-01-01
 
 ### Store format
