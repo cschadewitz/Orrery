@@ -27,6 +27,7 @@ pub mod errors;
 pub mod eval_suites;
 pub mod evals;
 pub mod event_support;
+pub mod file_list;
 pub mod files;
 pub mod first_run_fence;
 pub mod first_run_windows;
@@ -493,8 +494,12 @@ pub use evals::{
     EvalsTrialsListParams, EvalsTrialsListParamsVerdict, EvalsTrialsListResult,
 };
 pub use event_support::{HOOK_VIA_SINCE, HookViaSince};
+pub use file_list::{
+    FILE_ENTRY_SCHEMA, FILE_SOURCES, FILES_LIST_DEFAULT_LIMIT, FILES_LIST_MAX_LIMIT, FILES_LIST_METHOD,
+    FILES_LIST_PARAMS_SCHEMA, FILES_LIST_RESULT_SCHEMA, FileEntry, FileEntrySource, FilesListParams, FilesListResult,
+};
 pub use files::{
-    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_MAX_BYTES, FILE_METHODS,
+    ARTIFACT_FILE_REF_SCHEMA, ArtifactFileRef, FILE_CONTENT_HASH_SCHEMA, FILE_FIELDS, FILE_MAX_BYTES, FILE_METHODS,
     FILE_OMITTED_REASONS, FILE_OMITTED_SCHEMA, FILE_PIECE_MAX_BYTES, FILE_REF_SCHEMA, FILE_VIEW_SCHEMA,
     FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,

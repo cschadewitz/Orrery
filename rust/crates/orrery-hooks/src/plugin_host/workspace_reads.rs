@@ -8,7 +8,8 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::host::{
-    WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WorkspaceRefusal, WorkspaceWithheld,
+    ChangesGap, WorkspaceChanges, WorkspaceChangesRequest, WorkspaceCopy, WorkspaceCopyRequest, WorkspaceEntry,
+    WorkspaceLook, WorkspaceLookRequest, WorkspacePieces, WorkspaceReads, WorkspaceRefusal, WorkspaceWithheld,
 };
 use orrery_js::buffer::from_base64;
 use serde::Deserialize;
@@ -186,8 +187,119 @@ fn copy_request(request: &WorkspaceCopyRequest) -> Json {
     asked
 }
 
+/// What a look at some paths found.
+#[derive(Deserialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+enum Look {
+    Looked { files: Vec<Option<Entry>> },
+    Gone,
+    Unsupported { detail: String },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    path: String,
+    size: u64,
+    /// Of any size, and `null` for what is no number.
+    changed_at: Option<f64>,
+}
+
+impl From<Look> for WorkspaceLook {
+    fn from(looked: Look) -> WorkspaceLook {
+        let entry = |Entry { path, size, changed_at }| WorkspaceEntry {
+            path,
+            size,
+            // A time that no date has stays one.
+            changed_at: changed_at.map_or(i64::MAX, |at| at as i64),
+        };
+        match looked {
+            Look::Looked { files } => WorkspaceLook::Looked {
+                files: files.into_iter().map(|file| file.map(entry)).collect(),
+            },
+            Look::Gone => WorkspaceLook::Gone,
+            Look::Unsupported { detail } => WorkspaceLook::Unsupported { detail },
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Named {
+    names: Vec<Option<String>>,
+    changes: Changes,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+enum Changes {
+    Listed { gaps: Vec<String> },
+    Gone,
+    NoGit,
+    Failed { detail: String },
+}
+
+impl Changes {
+    fn read(self) -> Option<WorkspaceChanges> {
+        Some(match self {
+            Changes::Listed { gaps } => WorkspaceChanges::Listed {
+                gaps: gaps.iter().map(|gap| ChangesGap::parse(gap)).collect::<Option<_>>()?,
+            },
+            Changes::Gone => WorkspaceChanges::Gone,
+            Changes::NoGit => WorkspaceChanges::NoGit,
+            Changes::Failed { detail } => WorkspaceChanges::Failed { detail },
+        })
+    }
+}
+
 #[async_trait(?Send)]
 impl WorkspaceReads for Remote {
+    fn has_look(&self) -> bool {
+        self.workspace.is_some_and(|workspace| workspace.look)
+    }
+
+    fn has_changes(&self) -> bool {
+        self.workspace.is_some_and(|workspace| workspace.changes)
+    }
+
+    async fn look(&self, request: &WorkspaceLookRequest) -> Result<WorkspaceLook> {
+        let WorkspaceLookRequest {
+            root,
+            root_may_be_link,
+            paths,
+            refuse,
+        } = request;
+        let request = json!({ "root": root, "rootMayBeLink": root_may_be_link, "paths": paths, "refuse": refuse });
+        let looked: Look = self
+            .ask("host.fs.workspace.look", json!({ "request": request }))
+            .await?;
+        Ok(looked.into())
+    }
+
+    async fn changes(
+        &self,
+        request: &WorkspaceChangesRequest,
+        name: &dyn for<'n> Fn(Option<&'n str>),
+    ) -> Result<WorkspaceChanges> {
+        let method = "host.fs.workspace.changes";
+        let WorkspaceChangesRequest {
+            root,
+            root_may_be_link,
+            base,
+            timeout_ms,
+            max_bytes,
+        } = request;
+        let mut request = json!({ "root": root, "rootMayBeLink": root_may_be_link, "base": base });
+        for (limit, value) in [("timeoutMs", timeout_ms), ("maxBytes", max_bytes)] {
+            if let Some(value) = value {
+                request[limit] = json!(value);
+            }
+        }
+        let Named { names, changes } = self.ask(method, json!({ "request": request })).await?;
+        let changes = changes.read().ok_or_else(|| misshapen(method))?;
+        names.iter().for_each(|path| name(path.as_deref()));
+        Ok(changes)
+    }
+
     async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy> {
         let method = "host.fs.workspace.copy";
         let mut copy = self.copies.begin();

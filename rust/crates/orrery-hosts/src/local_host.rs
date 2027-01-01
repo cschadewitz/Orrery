@@ -13,8 +13,9 @@ use orrery_contracts::agents::model::{
 };
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
-    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, WorkspaceReads, WriteBytesSource,
-    collect_child_process, mark_host_file_missing,
+    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, WorkspaceChanges, WorkspaceChangesRequest,
+    WorkspaceCopy, WorkspaceCopyRequest, WorkspaceLook, WorkspaceLookRequest, WorkspacePieces, WorkspaceReads,
+    WriteBytesSource, collect_child_process, mark_host_file_missing,
 };
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_js::string;
@@ -25,6 +26,9 @@ use orrery_model::secrets::literal_env;
 
 use crate::ssh_write_bytes::staging_name;
 use crate::until_aborted::until_aborted;
+use crate::workspace_changes::{self, workspace_changes};
+use crate::workspace_look::look_at_workspace_files;
+use crate::workspace_read::{WorkspaceReadSeam, copy_workspace_file};
 
 /// `error`, marked as a missing file when opening `path` itself said there is nothing there.
 fn open_failure(error: NodeError, path: &str) -> OrreryError {
@@ -182,6 +186,25 @@ impl HostFileSystem for LocalFileSystem {
 
     fn workspace(&self) -> Option<&dyn WorkspaceReads> {
         Some(self)
+    }
+}
+
+#[async_trait(?Send)]
+impl WorkspaceReads for LocalFileSystem {
+    async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy> {
+        copy_workspace_file(request, pieces, &WorkspaceReadSeam::default()).await
+    }
+
+    async fn look(&self, request: &WorkspaceLookRequest) -> Result<WorkspaceLook> {
+        look_at_workspace_files(request, None).await
+    }
+
+    async fn changes(
+        &self,
+        request: &WorkspaceChangesRequest,
+        name: &dyn for<'n> Fn(Option<&'n str>),
+    ) -> Result<WorkspaceChanges> {
+        workspace_changes(request, name, &workspace_changes::here).await
     }
 }
 

@@ -29,7 +29,8 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   "audio/ogg": "ogg",
 };
 
-function nameFor({ mediaType, name }: AgentMedia): string {
+/** What the agent called it, else a name after its type. Untrusted text. */
+export function mediaName({ mediaType, name }: Pick<AgentMedia, "mediaType" | "name">): string {
   const extension = EXTENSIONS[mediaType];
   return name ?? (extension ? `${mediaType.split("/")[0]}.${extension}` : "file");
 }
@@ -56,5 +57,5 @@ export async function readRunMedia(
   if (!media) return undefined;
   const { mediaType, size, contentHash } = media;
   const stored = await stores.media?.identity(contentHash);
-  return { name: nameFor(media), mediaType, size, contentHash, stored, bytes: await stores.media?.read(contentHash) };
+  return { name: mediaName(media), mediaType, size, contentHash, stored, bytes: await stores.media?.read(contentHash) };
 }

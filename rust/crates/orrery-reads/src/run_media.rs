@@ -30,7 +30,8 @@ pub fn may_name_media(run_id: &str, media_id: &str) -> bool {
     (1..=128).contains(&run_id.len()) && run_id.bytes().all(plain) && AGENT_MEDIA_ID.test(media_id)
 }
 
-fn name_for(media: &AgentMedia) -> String {
+/// What the agent called it, else a name after its type. Untrusted text.
+pub fn media_name(media: &AgentMedia) -> String {
     if let Some(name) = &media.name {
         return name.clone();
     }
@@ -83,7 +84,7 @@ pub async fn read_run_media(stores: &Stores, run_id: &str, media_id: &str) -> Re
         None => (None, None),
     };
     Ok(Some(RunMedia {
-        name: name_for(media),
+        name: media_name(media),
         media_type: media.media_type.clone(),
         size: media.size,
         content_hash: media.content_hash.clone(),

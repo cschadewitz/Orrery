@@ -35,6 +35,10 @@ use crate::watched_stores::{Watched, watch};
 /// Where a contained read is made.
 #[cfg(target_os = "linux")]
 mod contained;
+#[cfg(target_os = "linux")]
+mod current;
+#[cfg(target_os = "linux")]
+mod ssh_native;
 
 // ---------------------------------------------------------------- hosts
 
@@ -110,7 +114,7 @@ pub fn this_machine() -> LocalHost {
     LocalHost::new(LocalSpec::new("local".to_owned()))
 }
 
-fn reading_with(workspace: Option<Rc<dyn WorkspaceReads>>) -> Rc<dyn AgentHost> {
+pub fn reading_with(workspace: Option<Rc<dyn WorkspaceReads>>) -> Rc<dyn AgentHost> {
     Rc::new(ThisMachine {
         own: this_machine(),
         files: Rc::new(ThisMachinesFiles {
@@ -121,7 +125,7 @@ fn reading_with(workspace: Option<Rc<dyn WorkspaceReads>>) -> Rc<dyn AgentHost> 
 }
 
 /// An SSH host whose helper, if it has one, is started by `open`.
-fn ssh_host(options: SshHostOptions) -> Rc<SshHost> {
+pub fn ssh_host(options: SshHostOptions) -> Rc<SshHost> {
     let mut spec = SshSpec::new("local".to_owned(), "invalid".to_owned());
     spec.ssh_binary = "orrery-no-such-ssh".to_owned();
     Rc::new(SshHost::new(spec, options))
@@ -409,7 +413,7 @@ fn is_not_served_to_a_call_that_cannot_be_written_down() {
             copies: f.copies.clone(),
             delegated: None,
         };
-        let files = FilesModel::new(f.h.orchestrator.clone(), Some(options));
+        let files = FilesModel::new(f.h.orchestrator.clone(), Some(Rc::new(options)));
         let named = orrery_js::json::from_value(f.at("src/main.ts")).unwrap();
         let refused = files.stat(named, FileCall::default()).await.unwrap_err();
         assert!(refused.is(ErrorCode::FileNotFound), "{refused:?}");

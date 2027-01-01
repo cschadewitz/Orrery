@@ -149,7 +149,10 @@ pub async fn describe_remote_file(
     r#ref: &FileRef,
     limits: &RemoteFileLimits,
 ) -> Result<FilesStatResult> {
-    let asked = to_value(&FilesStatParams { r#ref: r#ref.clone() });
+    let asked = to_value(&FilesStatParams {
+        r#ref: r#ref.clone(),
+        known_hash: None,
+    });
     let answer = answered(call, "files.stat", |_| asked.clone(), limits).await?;
     let described =
         FilesStatResult::parse(&answer).map_err(|_| RemoteFileInvalid::error("the file was not described"))?;

@@ -25,6 +25,8 @@ mod files;
 /// The other daemon reads a workspace, which is done only where that is contained.
 #[cfg(target_os = "linux")]
 mod files_delegated_2543;
+#[cfg(target_os = "linux")]
+mod files_list_2544;
 /// Files of a workspace are served, so they are read where that is possible.
 #[cfg(target_os = "linux")]
 mod files_permission_2539;
@@ -79,6 +81,11 @@ mod runtime_maintenance_renewal;
 mod runtime_work;
 mod save_judged_rule;
 mod secrets;
+/// The throwaway sshd of the Codex suites, which also look through every process. Nothing here does.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../../../orrery-daemon/tests/codex/sshd.rs"]
+mod sshd;
 // Its `ssh` is a script.
 #[cfg(unix)]
 mod secrets_over_ssh;

@@ -15,7 +15,9 @@ import {
   type AgentProcessHandle,
   type OwnedFsBinding,
   type SpawnAgentOptions,
+  type WorkspaceChangesRequest,
   type WorkspaceCopyRequest,
+  type WorkspaceLookRequest,
 } from "@orrery/agents";
 import type { AgentSpec, HostSpec } from "@orrery/core";
 import { base64, type DaemonLink } from "./rpc.js";
@@ -46,8 +48,11 @@ export interface RegisteredHost {
   bound?: "orrery" | "plugin";
   /** That it has `fs.remoteOwned`, and whether with all that keeps to the identity of a file. */
   remoteOwned?: { bound: boolean };
-  /** That it has `fs.workspace`, and whose: `orrery` when it is Orrery's own for this machine, as for `bound`. */
-  workspace?: { by: "orrery" | "plugin" };
+  /**
+   * That it has `fs.workspace`, and whose: `orrery` when it is Orrery's own for this machine, as for `bound`. And
+   * whether with what a list of files asks.
+   */
+  workspace?: { by: "orrery" | "plugin"; look: boolean; changes: boolean };
 }
 
 /**
@@ -70,7 +75,13 @@ export function describeHost(host: AgentHost): RegisteredHost {
     ...(own && { own }),
     ...(bound && { bound: orrerys ? "orrery" : "plugin" }),
     ...(remoteOwned && { remoteOwned: { bound: has("stillBound") && has("readBound") && has("writeBound") } }),
-    ...(workspace && { workspace: { by: ownReads ? "orrery" : "plugin" } }),
+    ...(workspace && {
+      workspace: {
+        by: ownReads ? "orrery" : "plugin",
+        look: typeof workspace.look === "function",
+        changes: typeof workspace.changes === "function",
+      },
+    }),
   };
 }
 
@@ -206,7 +217,7 @@ function serveCheckedFiles(link: DaemonLink, host: (id: string) => AgentHost): v
   link.answer("host.fs.remoteOwned.writeBound", async (p: BoundWrite) => remote(p).writeBound!(p.binding, p.content));
 }
 
-/** The files of a run's workspace (#2539), of a host whose reads the daemon does not have itself. */
+/** The files of a run's workspace (#2539, #2544), of a host whose reads the daemon does not have itself. */
 function serveWorkspace(link: DaemonLink, host: (id: string) => AgentHost): void {
   // The next piece is given once the daemon has done with this one, and what fails there fails here.
   const pieces = (copy: number) => async (piece: Uint8Array) =>
@@ -214,6 +225,14 @@ function serveWorkspace(link: DaemonLink, host: (id: string) => AgentHost): void
   link.answer("host.fs.workspace.copy", async (p: { host: string; copy: number; request: WorkspaceCopyRequest }) =>
     host(p.host).fs.workspace!.copy(p.request, pieces(p.copy)),
   );
+  link.answer("host.fs.workspace.look", async (p: { host: string; request: WorkspaceLookRequest }) =>
+    host(p.host).fs.workspace!.look!(p.request),
+  );
+  link.answer("host.fs.workspace.changes", async (p: { host: string; request: WorkspaceChangesRequest }) => {
+    const names: (string | undefined)[] = [];
+    const changes = await host(p.host).fs.workspace!.changes!(p.request, (name) => void names.push(name));
+    return { names, changes };
+  });
 }
 
 /** An ACP message stream as the lines of JSON that the daemon reads and writes. */

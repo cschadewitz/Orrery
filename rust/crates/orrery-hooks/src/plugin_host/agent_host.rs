@@ -132,7 +132,7 @@ pub(super) struct Remote {
     id: String,
     bound: Option<BoundBy>,
     remote_owned: Option<RegisteredRemoteOwned>,
-    workspace: Option<RegisteredWorkspace>,
+    pub workspace: Option<RegisteredWorkspace>,
     pub copies: Rc<Copies>,
     writes: Rc<ByteWrites>,
 }

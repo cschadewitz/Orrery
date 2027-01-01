@@ -136,6 +136,9 @@ pub struct RegisteredRemoteOwned {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct RegisteredWorkspace {
     pub by: BoundBy,
+    /// With what a list of files asks (#2544).
+    pub look: bool,
+    pub changes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

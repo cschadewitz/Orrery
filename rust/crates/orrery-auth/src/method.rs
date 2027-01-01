@@ -239,6 +239,9 @@ pub struct MethodContext {
     /// Set by the guard for `files.*` (#2539): writes one read of a workspace file to the audit log as
     /// this caller. Without it no workspace file is served.
     pub record_workspace_read: Option<RecordWorkspaceRead>,
+    /// Set by the guard for `files.list` (#2544): this caller could read files of a run's workspace, so
+    /// they are listed for it. Without it they are withheld.
+    pub lists_workspace_files: bool,
     /// Which runs `runs.list`, `inputs.list`, `claims.list` and a store-wide `artifacts.list` may
     /// show, installed by the guard for a restricted caller (#367).
     pub list_scope: Option<Rc<dyn RunListScope>>,

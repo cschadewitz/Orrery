@@ -34,6 +34,12 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 /// Runs a test the way the daemon runs everything.
 pub use orrery_testkit::local as run;
 
+/// Used by the borrowed `sshd.rs` alone.
+#[cfg(target_os = "linux")]
+pub fn text(path: &std::path::Path) -> String {
+    path.to_str().expect("a path in UTF-8").to_owned()
+}
+
 pub struct Answered {
     pub status: StatusCode,
     pub headers: HeaderMap,

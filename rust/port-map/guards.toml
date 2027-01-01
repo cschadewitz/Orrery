@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "df18f68c1d4fa7574b8cb3bc0f8d201d1946fc4c"
+blob = "bdfb692cf1ab5f26b8b25be2761964a934fd1d24"
 note = "Only re-exports."
 
 [[source]]
@@ -193,9 +193,23 @@ blob = "6af378b1674fca03cd286f69af7f95454228449c"
 rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
 
 [[source]]
+ts = "packages/agents/src/workspace-changes.ts"
+state = "ported"
+blob = "cdff6e2840967d9e6335eae023841579c28a62b6"
+rust = ["rust/crates/orrery-hosts/src/workspace_changes.rs"]
+note = "the script is in workspace_changes.sh, and the types are in orrery-contracts, agents/host.rs"
+
+[[source]]
+ts = "packages/agents/src/workspace-look.ts"
+state = "ported"
+blob = "6e312d83192a9e8e8bb9daabe95ad9ea3b225d8e"
+rust = ["rust/crates/orrery-hosts/src/workspace_look.rs"]
+note = "the types are in orrery-contracts, agents/host.rs"
+
+[[source]]
 ts = "packages/agents/src/workspace-read.ts"
 state = "ported"
-blob = "bf5aebcaa61da9ff683cfd0a682a28fa4a27c86c"
+blob = "103150d1c8a844ee3aba9fb6c779399c824f353f"
 rust = ["rust/crates/orrery-hosts/src/workspace_read.rs", "rust/crates/orrery-hosts/src/workspace_read/on_linux.rs"]
 note = "the types are in orrery-contracts, agents/host.rs"
 
@@ -563,6 +577,18 @@ ts = "packages/agents/test/verified-targets-701.test.ts"
 state = "ported"
 blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-changes-2544.test.ts"
+state = "ported"
+blob = "4289bfe58ef40e101b7e928d0906ce09dad8f615"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_changes.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-look-2544.test.ts"
+state = "ported"
+blob = "f8ac061abfa78fa5eed6b0b61276bbbc05f46052"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_look.rs"]
 
 [[test]]
 ts = "packages/agents/test/workspace-read-2539.test.ts"

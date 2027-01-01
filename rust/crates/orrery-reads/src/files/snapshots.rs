@@ -10,12 +10,13 @@
 //! the ref (`workspace.rs`), and a hash alone gets a caller nothing.
 //!
 //! At most `max_bytes` are on the disk, those being written included, the least recently used going
-//! first, and each goes `idle_ms` after its last use. Whatever changes what is counted takes its turn
-//! (`in_turn`): room is looked for and taken as one step, before a byte is written, and what is removed
-//! counts until it is off the disk. The folder outlives a daemon that was killed, so the next one
-//! empties it before it uses it. Only files this module names (a hash, or a staging name) are ever
-//! removed. Two daemons over one store share the folder: a copy one of them removes is copied again by
-//! the other, or its piece is refused as changed.
+//! first, and each goes `idle_ms` after its last use, or `old_idle_ms` once there is a newer version of
+//! its file (`old`, #2545). Whatever changes what is counted takes its turn (`in_turn`): room is looked
+//! for and taken as one step, before a byte is written, and what is removed counts until it is off the
+//! disk. The folder outlives a daemon that was killed, so the next one empties it before it uses it.
+//! Only files this module names (a hash, or a staging name) are ever removed. Two daemons over one store
+//! share the folder: a copy one of them removes is copied again by the other, or its piece is refused as
+//! changed.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -36,6 +37,9 @@ use tokio::sync::Mutex;
 const MAX_BYTES: u64 = 1_073_741_824;
 /// How long a copy is kept after it was last used.
 const IDLE_MS: i64 = 30 * 60_000;
+/// How long one that is not the newest version any more is kept after it was last used: a piece on a
+/// slow line and the waits before it is asked for again fit in it.
+const OLD_IDLE_MS: i64 = 2 * 60_000;
 /// How many are kept, whatever their size.
 const MAX_COPIES: usize = 4096;
 
@@ -70,6 +74,8 @@ pub fn workspace_copies_dir(store_dir: &str, cache: Option<&str>) -> Result<Stri
 pub struct SnapshotOptions {
     pub max_bytes: u64,
     pub idle_ms: i64,
+    /// No longer than `idle_ms`, whatever it says.
+    pub old_idle_ms: i64,
     pub clock: Rc<dyn Clock>,
 }
 
@@ -78,6 +84,7 @@ impl Default for SnapshotOptions {
         SnapshotOptions {
             max_bytes: MAX_BYTES,
             idle_ms: IDLE_MS,
+            old_idle_ms: OLD_IDLE_MS,
             clock: system_clock(),
         }
     }
@@ -86,6 +93,8 @@ impl Default for SnapshotOptions {
 struct Held {
     size: u64,
     used_at: Cell<i64>,
+    /// There is a newer version of the file it is of.
+    old: Cell<bool>,
 }
 
 /// Whether nothing is at `path` any more.
@@ -143,12 +152,26 @@ impl Snapshots {
         // Looks again when the same bytes were kept anew meanwhile: that is another entry.
         while let Some(entry) = folder.live(hash) {
             if !folder.is_whole(hash, &entry).await {
-                folder.in_turn(folder.drop_entry(hash, &entry)).await;
+                folder.in_turn(folder.release(hash, &entry)).await;
             } else if folder.used(hash, &entry) {
                 return true;
             }
         }
         false
+    }
+
+    /// There is a newer version of the file it is of, so it goes sooner. Kept anew, it is not old.
+    pub fn old(&self, hash: &str) {
+        let Some(entry) = self.0.entry(hash) else { return };
+        entry.old.set(true);
+        self.0.wait();
+    }
+
+    /// Nobody can ask for it any more. It goes in its turn, whether or not anyone waits.
+    pub fn drop(&self, hash: &str) {
+        let Some(entry) = self.0.entry(hash) else { return };
+        let (folder, hash) = (self.0.clone(), hash.to_owned());
+        orrery_base::spawn(async move { folder.in_turn(folder.release(&hash, &entry)).await });
     }
 
     /// Removes what an earlier daemon left. Once; every other call here waits for it. It begins with this
@@ -205,7 +228,7 @@ impl Snapshots {
         if let Ok(Some(bytes)) = bytes.await {
             return Some(bytes);
         }
-        folder.in_turn(folder.drop_entry(hash, &entry)).await;
+        folder.in_turn(folder.release(hash, &entry)).await;
         None
     }
 }
@@ -244,9 +267,26 @@ impl Folder {
         stats.is_ok_and(|stats| stats.is_file() && stats.size == entry.size)
     }
 
+    fn entry(&self, hash: &str) -> Option<Rc<Held>> {
+        self.held.borrow().get(hash).cloned()
+    }
+
     fn live(&self, hash: &str) -> Option<Rc<Held>> {
-        let entry = self.held.borrow().get(hash)?.clone();
-        (self.options.clock.now() - entry.used_at.get() < self.options.idle_ms).then_some(entry)
+        let entry = self.entry(hash)?;
+        (self.options.clock.now() < self.until(&entry)).then_some(entry)
+    }
+
+    /// When it goes, if it is not used again.
+    fn until(&self, entry: &Held) -> i64 {
+        let SnapshotOptions {
+            idle_ms, old_idle_ms, ..
+        } = self.options;
+        entry.used_at.get()
+            + if entry.old.get() {
+                idle_ms.min(old_idle_ms)
+            } else {
+                idle_ms
+            }
     }
 
     /// Whether `entry` is still what is kept of `hash`.
@@ -277,8 +317,8 @@ impl Folder {
         work.await
     }
 
-    /// Removes the copy of `hash`, if it is still `entry`. In a turn.
-    async fn drop_entry(&self, hash: &str, entry: &Rc<Held>) {
+    /// Removes `entry`, the copy of `hash`, unless it was let go or kept anew meanwhile. In a turn.
+    async fn release(&self, hash: &str, entry: &Rc<Held>) {
         if !self.holds(hash, entry) {
             return;
         }
@@ -296,7 +336,7 @@ impl Folder {
             .first()
             .map(|(hash, entry)| (hash.clone(), entry.clone()));
         let Some((hash, entry)) = oldest else { return false };
-        self.drop_entry(&hash, &entry).await;
+        self.release(&hash, &entry).await;
         true
     }
 
@@ -311,13 +351,12 @@ impl Folder {
         Ok(())
     }
 
-    /// Wakes when the least recently used copy has been left alone for long enough.
+    /// Wakes when the first copy has been left alone for long enough.
     fn wait(self: &Rc<Self>) {
         self.timer.take();
-        let Some(used_at) = self.held.borrow().first().map(|(_, entry)| entry.used_at.get()) else {
-            return;
-        };
-        let left = used_at + self.options.idle_ms - self.options.clock.now();
+        let first = self.held.borrow().values().map(|entry| self.until(entry)).min();
+        let Some(first) = first else { return };
+        let left = first - self.options.clock.now();
         let folder = Rc::downgrade(self);
         let wake = move || {
             let Some(folder) = folder.upgrade() else { return };
@@ -330,15 +369,11 @@ impl Folder {
     }
 
     async fn drop_expired(&self) {
-        let hashes: Vec<String> = self.held.borrow().keys().cloned().collect();
-        for hash in hashes {
+        let held = self.held.borrow().clone();
+        for (hash, entry) in held {
             // One that is used again while it waits its turn, or while another is removed, stays.
-            if self.live(&hash).is_some() {
-                continue;
-            }
-            let entry = self.held.borrow().get(&hash).cloned();
-            if let Some(entry) = entry {
-                self.drop_entry(&hash, &entry).await;
+            if self.live(&hash).is_none() {
+                self.release(&hash, &entry).await;
             }
         }
     }
@@ -440,6 +475,8 @@ impl StagedSnapshot {
                 && folder.is_whole(name, &before).await
                 && folder.used(name, &before)
             {
+                before.old.set(false);
+                folder.wait();
                 if removed(&self.path).await {
                     self.give_back();
                 }
@@ -452,6 +489,7 @@ impl StagedSnapshot {
             let entry = Rc::new(Held {
                 size: self.size.get(),
                 used_at: Cell::new(folder.options.clock.now()),
+                old: Cell::new(false),
             });
             {
                 let mut held = folder.held.borrow_mut();

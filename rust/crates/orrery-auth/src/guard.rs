@@ -30,8 +30,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use indexmap::IndexSet;
-use orrery_base::{Clock, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, system_clock};
+use indexmap::{IndexMap, IndexSet};
+use orrery_base::{Clock, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, json, system_clock};
 
 use crate::audit::{
     AuditActor, AuditEvent, AuditOutcome, AuditRecord, AuditSink, AuditTarget, AuditTransport, actor_of, cut,
@@ -40,7 +40,7 @@ use crate::errors::{auth_forbidden, auth_required, code_of, run_not_found};
 use crate::method::{
     Method, MethodContext, MethodTable, RunListScope, SearchRuns, SearchScope, WorkspaceRead, WorkspaceReadOutcome,
 };
-use crate::operations::{OperationSpec, ResourceKind, mobile_operation, operation};
+use crate::operations::{OperationSpec, ResourceKind, WORKSPACE_FILE_PERMISSIONS, mobile_operation, operation};
 use crate::ownership::OwnershipStore;
 use crate::principal::{
     MobilePermission, PLAN_PERMISSIONS, Permission, Principal, PrincipalKind, holds, holds_mobile, holds_plan,
@@ -268,13 +268,20 @@ pub struct Authorizer {
     current_principal: Option<CurrentPrincipal>,
     /// The workspace reads already in the audit log (`workspace_read`), oldest first.
     reads_seen: RefCell<IndexSet<ReadSeen>>,
+    /// When a listing was last written to the audit log (`listed`), by caller and run, oldest first.
+    listings_seen: RefCell<IndexMap<ListingSeen, i64>>,
 }
 
 /// Who read a file of a workspace, and what came of it.
 type ReadSeen = (String, Option<String>, WorkspaceRead);
 
+/// Who asked for the files of which run.
+type ListingSeen = (String, Option<String>, String);
+
 /// How many workspace reads are remembered as written to the audit log.
 const MAX_READS_SEEN: usize = 4096;
+/// How long after a listing (`audit_listing`) another by the same caller of the same run is not recorded.
+const LISTING_AUDIT_MS: i64 = 60_000;
 
 impl Authorizer {
     pub fn new(opts: AuthorizerOptions) -> Rc<Self> {
@@ -284,6 +291,7 @@ impl Authorizer {
             clock: opts.clock,
             current_principal: opts.current_principal,
             reads_seen: RefCell::default(),
+            listings_seen: RefCell::default(),
         })
     }
 
@@ -453,6 +461,8 @@ impl Authorizer {
                 authorizer.workspace_read(&bound.principal, &bound.meta, &operation, read);
             }));
         }
+        // The files of a run's workspace are listed for a caller who may ask for them (#2544).
+        invocation.lists_workspace_files = spec.audit_listing && reads_workspaces(principal, meta);
         // The caller's last-moment check (`before_handle`), synchronously and immediately before
         // each call of the inner handler: every await of the guard is behind it.
         let gate: Option<Gate> = meta.before_handle.clone().map(|confirm| {
@@ -495,6 +505,9 @@ impl Authorizer {
                 if spec.audit.is_some() {
                     let target = operation_target(Some(name), Some(&params), Some(&result));
                     self.operation(principal, meta, name, target, AuditOutcome::Succeeded, None);
+                }
+                if spec.audit_listing {
+                    self.listed(principal, meta, name, &params);
                 }
                 Ok(result)
             }
@@ -628,7 +641,7 @@ impl Authorizer {
         let Some(run_id) = run_id else {
             return Ok(SubscribeScope::Replay);
         };
-        let params = orrery_base::json!({ "runId": run_id });
+        let params = json!({ "runId": run_id });
         if !holds(principal, Permission::RunsRead) {
             refuse(Some(&params), "AUTH_FORBIDDEN", "missing-permission:runs.read");
             return Err(auth_forbidden());
@@ -734,6 +747,32 @@ impl Authorizer {
             Omitted | Failed => (AuditEvent::Operation, AuditOutcome::Failed),
         };
         self.record(event, meta.transport, outcome, rest);
+    }
+
+    /// A listing of a run's files (#2544): the caller and the run, never a name on it. It is asked for a
+    /// page at a time and again while a run goes on, so for a caller and a run it is written at most once
+    /// in `LISTING_AUDIT_MS`.
+    fn listed(&self, principal: &Principal, meta: &RequestMeta, operation: &str, params: &Json) {
+        let run_id = &params["runId"];
+        let key = (
+            principal.id.clone(),
+            principal.credential_id.clone(),
+            run_id.as_str().unwrap_or_default().to_owned(),
+        );
+        let now = self.clock.now();
+        {
+            let mut seen = self.listings_seen.borrow_mut();
+            if seen.get(&key).is_some_and(|last| now - last < LISTING_AUDIT_MS) {
+                return;
+            }
+            seen.shift_remove(&key);
+            seen.insert(key, now);
+            while seen.len() > MAX_READS_SEEN {
+                seen.shift_remove_index(0);
+            }
+        }
+        let target = operation_target(Some(operation), Some(&json!({ "runId": run_id })), None);
+        self.operation(principal, meta, operation, target, AuditOutcome::Succeeded, None);
     }
 
     /// An authentication refusal at the transport: no principal, and the reason is internal.
@@ -863,6 +902,15 @@ fn missing_grant(principal: &Principal, spec: &OperationSpec) -> Option<Permissi
     }
     let mut needed = spec.permission.iter().chain(spec.additional_permissions);
     needed.find(|permission| !held(permission)).copied()
+}
+
+/// Whether files of a run's workspace are the caller's to have (#2539), for a run it may see: it holds
+/// what a `workspace` ref needs, and is a client on its own connection. A workspace is never read for a
+/// page, a hook or a coordinator.
+fn reads_workspaces(principal: &Principal, meta: &RequestMeta) -> bool {
+    let needed = WORKSPACE_FILE_PERMISSIONS;
+    matches!(meta.transport, AuditTransport::Http | AuditTransport::Socket)
+        && needed.iter().all(|permission| holds(principal, *permission))
 }
 
 /// Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope.

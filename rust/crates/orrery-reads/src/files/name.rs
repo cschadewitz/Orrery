@@ -75,7 +75,7 @@ fn is_hidden(char: char) -> bool {
 }
 
 /// Remove what would change how the name reads, before a protected value is looked for in it.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     text.chars().filter(|char| !is_hidden(*char)).collect()
 }
 

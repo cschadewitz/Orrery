@@ -160,6 +160,7 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "evals.cases.fromRun",
     "files.stat",
     "files.read",
+    "files.list",
 ];
 
 /// Permissions added after protocol 2.194, which `scope.permissions` leaves out. Every new one goes here.

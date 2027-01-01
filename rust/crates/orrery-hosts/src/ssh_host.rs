@@ -29,9 +29,9 @@ use orrery_contracts::agents::model::{
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, ReadBytesOptions,
-    RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport, WorkspaceCopy,
-    WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WriteBytesSource, child_exit_status, collect_child_process,
-    is_host_file_missing, shell_quote,
+    RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport, WorkspaceChanges,
+    WorkspaceChangesRequest, WorkspaceCopy, WorkspaceCopyRequest, WorkspaceLook, WorkspaceLookRequest, WorkspacePieces,
+    WorkspaceReads, WriteBytesSource, child_exit_status, collect_child_process, is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -42,7 +42,9 @@ use crate::ssh_owned_helper::{
     OwnedHelper, OwnedHelperError, OwnedHelperOptions, helper_read, helper_resolve, helper_still_bound, helper_write,
     owned_helper_command,
 };
+use crate::ssh_workspace_look::helper_workspace_look;
 use crate::ssh_workspace_read::{CopyFailure, helper_workspace_copy};
+use crate::workspace_changes::workspace_changes;
 use orrery_guards::secrets::{secret_text, source_missing};
 use orrery_model::secrets::literal_env;
 
@@ -632,17 +634,55 @@ impl HostFileSystem for SshHostFs {
 #[async_trait(?Send)]
 impl WorkspaceReads for SshHostFs {
     async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy> {
-        let no_way = || WorkspaceCopy::Unsupported {
-            detail: "files of a workspace are read only from an SSH host that is Linux and has python3".to_owned(),
+        let copied = self.by_helper(async |helper| helper_workspace_copy(helper, request, pieces).await);
+        Ok(copied
+            .await?
+            .unwrap_or_else(|| WorkspaceCopy::Unsupported { detail: no_way() }))
+    }
+
+    async fn look(&self, request: &WorkspaceLookRequest) -> Result<WorkspaceLook> {
+        let looked = self.by_helper(async |helper| {
+            let looked = helper_workspace_look(helper, request).await;
+            looked.map_err(CopyFailure::Host)
+        });
+        Ok(looked
+            .await?
+            .unwrap_or_else(|| WorkspaceLook::Unsupported { detail: no_way() }))
+    }
+
+    async fn changes(
+        &self,
+        request: &WorkspaceChangesRequest,
+        name: &dyn for<'n> Fn(Option<&'n str>),
+    ) -> Result<WorkspaceChanges> {
+        let start = |script: &str, args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| shell_quote(arg)).collect();
+            let command = format!("exec sh -c {} orrery {}", shell_quote(script), args.join(" "));
+            self.connection.spawn_ssh(&command)
         };
+        workspace_changes(request, name, &start).await
+    }
+}
+
+/// Why nothing is served from a host where the helper cannot run.
+fn no_way() -> String {
+    "files of a workspace are read only from an SSH host that is Linux and has python3".to_owned()
+}
+
+impl SshHostFs {
+    /// What the helper answers about a workspace, or `None` where it cannot run or cannot do this.
+    async fn by_helper<T>(
+        &self,
+        ask: impl AsyncFnOnce(&OwnedHelper) -> std::result::Result<Option<T>, CopyFailure>,
+    ) -> Result<Option<T>> {
         let Some(helper) = self.helper.as_ref().filter(|helper| !helper.unavailable()) else {
-            return Ok(no_way());
+            return Ok(None);
         };
-        match helper_workspace_copy(helper, request, pieces).await {
-            Ok(copy) => Ok(copy.unwrap_or_else(no_way)),
+        match ask(helper).await {
+            Ok(answer) => Ok(answer),
             Err(CopyFailure::Own(error)) => Err(error),
             Err(CopyFailure::Host(error)) => match error.downcast_ref() {
-                Some(OwnedHelperError::Unavailable(_)) => Ok(no_way()),
+                Some(OwnedHelperError::Unavailable(_)) => Ok(None),
                 // Without the path: where it leads on the host is not the caller's to learn.
                 _ => {
                     let message = "the SSH host did not answer a read of the workspace";

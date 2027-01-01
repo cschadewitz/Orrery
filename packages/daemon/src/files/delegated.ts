@@ -42,6 +42,8 @@ const WITHHELD = {
 export interface DelegatedWorkspaces {
   /** Where the step's files are, when another daemon ran it. */
   folder(state: RunState, stepRunId: string): Folder | undefined;
+  /** Whether another daemon ran the step, also when nothing says which run it became there. */
+  has(state: RunState, stepRunId: string): boolean;
   /**
    * What a caller is told in place of "no such file" of a run that was itself delegated here and had
    * steps handed on: that the file may be with those. It depends on the run alone, not on the path.
@@ -78,6 +80,7 @@ export function delegatedWorkspaces(
         },
       };
     },
+    has: (state, stepRunId) => find(state, stepRunId) !== undefined,
     onward: async (runId, stateOf) => {
       const handedOn = await stateOf(runId)
         .then((state) => state.run.origin && state.stepOrder.some((id) => find(state, id) !== undefined))

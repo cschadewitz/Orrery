@@ -10,13 +10,16 @@
 //! The caller is the guard's (`orrery_auth::guard`, the `file` resource), before any of this runs.
 
 mod artifact;
+pub mod list;
 mod media;
 pub mod media_type;
 pub mod name;
 mod prepare;
 pub mod prepared_bodies;
 pub mod protected_bytes;
+pub mod run_files;
 pub mod snapshots;
+mod turns;
 mod workspace;
 
 use std::rc::Rc;
@@ -49,6 +52,9 @@ pub struct ServedFile {
 pub enum ResolvedFile {
     File(ServedFile),
     Omitted(FileOmitted),
+    /// Still the version of `FileCall::known_hash`, which is this. A resolver that cannot tell cheaply
+    /// answers `File`.
+    Unchanged(String),
 }
 
 /// What is protected in the files of `run_id`.
@@ -70,8 +76,19 @@ fn redactor_of(needles: Vec<String>) -> Redactor {
 pub struct FileCall {
     /// The version a piece is asked of; absent when the file is being described.
     pub content_hash: Option<String>,
+    /// The version the caller has, when it asks whether there is another (#2545). Never with
+    /// `content_hash`.
+    pub known_hash: Option<String>,
     /// Writes a workspace read to the audit log as this call's caller. The guard gives it.
     pub record_workspace_read: Option<RecordWorkspaceRead>,
+}
+
+fn unchanged(content_hash: String) -> FilesStatResult {
+    FilesStatResult {
+        unchanged: true,
+        content_hash: Some(content_hash),
+        ..FilesStatResult::default()
+    }
 }
 
 /// The files of runs as bytes.
@@ -79,15 +96,15 @@ pub struct FilesModel {
     orc: Rc<dyn OrchestratorControl>,
     /// One for every kind, so the memory it may hold is one amount.
     prepared: Rc<PreparedBodies>,
-    workspace: WorkspaceFiles,
+    workspace: Rc<WorkspaceFiles>,
 }
 
 impl FilesModel {
     /// Without `workspace` no file of a run's workspace is served.
-    pub fn new(orc: Rc<dyn OrchestratorControl>, workspace: Option<WorkspaceFileOptions>) -> Self {
+    pub fn new(orc: Rc<dyn OrchestratorControl>, workspace: Option<Rc<WorkspaceFileOptions>>) -> Self {
         let prepared = Rc::<PreparedBodies>::default();
         FilesModel {
-            workspace: WorkspaceFiles::new(orc.clone(), prepared.clone(), workspace),
+            workspace: Rc::new(WorkspaceFiles::new(orc.clone(), prepared.clone(), workspace)),
             orc,
             prepared,
         }
@@ -108,9 +125,13 @@ impl FilesModel {
     pub async fn stat(&self, r#ref: FileRef, call: FileCall) -> Result<FilesStatResult> {
         Ok(match self.resolve(&r#ref, &call).await? {
             ResolvedFile::Omitted(omitted) => FilesStatResult {
-                file: None,
                 omitted: Some(omitted),
+                ..FilesStatResult::default()
             },
+            ResolvedFile::Unchanged(hash) => unchanged(hash),
+            ResolvedFile::File(file) if call.known_hash.as_ref() == Some(&file.content_hash) => {
+                unchanged(file.content_hash)
+            }
             ResolvedFile::File(file) => {
                 let size = file.bytes.len() as i64;
                 let view = FileView {
@@ -119,7 +140,7 @@ impl FilesModel {
                 };
                 FilesStatResult {
                     file: Some(view),
-                    omitted: None,
+                    ..FilesStatResult::default()
                 }
             }
         })
@@ -134,10 +155,15 @@ impl FilesModel {
         } = params;
         let call = FileCall {
             content_hash: Some(content_hash.clone()),
+            known_hash: None,
             ..call
         };
         let file = match self.resolve(&r#ref, &call).await? {
             ResolvedFile::File(file) => file,
+            // Answered only to a call that names a version it has, and this one names the version it wants.
+            ResolvedFile::Unchanged(_) => {
+                return Err(OrreryError::new(ErrorCode::Internal, "this file was not read"));
+            }
             ResolvedFile::Omitted(FileOmitted { detail, .. }) => {
                 let message = format!("this file is not sent any more: {detail}");
                 return Err(OrreryError::new(ErrorCode::FileChanged, message));

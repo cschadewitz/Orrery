@@ -93,6 +93,22 @@ const COPIES = {
   nonsense: { outcome: "copied", size: "s3cret" },
 };
 let overdue;
+const NOW = {
+  outcome: "looked",
+  files: [null, { path: "a.txt", size: 1, changedAt: 1.5 }, { path: "b.txt", size: 2 }],
+};
+const LOOKS = {
+  far: { outcome: "looked", files: [{ path: "a.txt", size: 1, changedAt: 1.8e22 }] },
+  gone: { outcome: "gone" },
+  unsupported: { outcome: "unsupported", detail: "not here" },
+  nonsense: { outcome: "looked", files: "s3cret" },
+};
+const CHANGES = {
+  gone: { outcome: "gone" },
+  "no-git": { outcome: "no-git" },
+  failed: { outcome: "failed", detail: "no answer" },
+  oddly: { outcome: "listed", gaps: ["by its color"] },
+};
 
 const methods = {
   "host.fs.workspace.copy": async ({ copy, request }) => {
@@ -103,6 +119,11 @@ const methods = {
     else await Promise.all([give("abc"), give("def")]);
     return { ...FILE, path: JSON.stringify(request) };
   },
+  "host.fs.workspace.look": ({ request }) => LOOKS[request.paths[0]] ?? NOW,
+  "host.fs.workspace.changes": ({ request }) => ({
+    names: ["b.txt", null, JSON.stringify(request)],
+    changes: CHANGES[request.base] ?? { outcome: "listed", gaps: ["changed", "untracked", "nested", "time", "size"] },
+  }),
   "test.overdue": () => overdue("late").catch((error) => error.message),
   "host.fs.bound.read": checked,
   "host.fs.bound.write": checked,

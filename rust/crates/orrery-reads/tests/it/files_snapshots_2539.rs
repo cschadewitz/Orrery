@@ -317,10 +317,36 @@ fn go_when_nobody_has_read_them_for_a_while() {
         clock.advance(60);
         // Also before it is removed.
         assert_eq!([&a, &b].map(|hash| copies.has(hash)), [true, false]);
-        until(|| folder.names() == [a.as_str()]).await;
+        // It counts until it is off the disk, so its room is given back a moment later.
+        until(|| folder.names() == [a.as_str()] && copies.held_bytes() == 1).await;
         assert_eq!([&a, &b].map(|hash| copies.has(hash)), [true, false]);
-        // Its room is given back once the system said that it is gone, which is a moment later.
-        until(|| copies.held_bytes() == 1).await;
+    });
+}
+
+#[test]
+fn go_sooner_when_there_is_a_newer_version_of_their_file_unless_they_are_kept_anew() {
+    local(async {
+        let folder = Copies::new();
+        let clock = FakeClock::new();
+        let copies = folder.with(SnapshotOptions {
+            idle_ms: 1_000,
+            old_idle_ms: 100,
+            clock: Rc::new(clock.clone()),
+            ..SnapshotOptions::default()
+        });
+        let a = keep(&copies, &["a"]).await.unwrap();
+        let b = keep(&copies, &["b"]).await.unwrap();
+        let c = keep(&copies, &["c"]).await.unwrap();
+        copies.old(&a);
+        copies.old(&b);
+        clock.advance(60);
+        // Read meanwhile, from memory or from here: it goes that much later.
+        assert!(copies.r#use(&b).await);
+        keep(&copies, &["a"]).await.unwrap();
+        clock.advance(60);
+        assert_eq!([&a, &b, &c].map(|hash| copies.has(hash)), [true, true, true]);
+        clock.advance(60);
+        until(|| folder.names() == sorted([&a, &c]) && copies.held_bytes() == 2).await;
     });
 }
 

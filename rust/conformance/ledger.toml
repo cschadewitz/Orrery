@@ -959,7 +959,17 @@ node = 25
 [[suite]]
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
-node = 21
+node = 22
+
+[[suite]]
+file = "packages/daemon/test/files-current-2545.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/files-list-2544.test.ts"
+how = "inside"
+node = 25
 
 [[suite]]
 file = "packages/daemon/test/files-delegated-2543.test.ts"
@@ -975,6 +985,11 @@ node = 6
 file = "packages/daemon/test/files-permission-2539.test.ts"
 how = "inside"
 node = 14
+
+[[suite]]
+file = "packages/daemon/test/files-ssh-native-2544.test.ts"
+how = "inside"
+node = 2
 
 [[suite]]
 file = "packages/daemon/test/files-workspace-2539.test.ts"

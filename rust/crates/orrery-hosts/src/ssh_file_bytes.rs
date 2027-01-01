@@ -137,7 +137,7 @@ impl Received {
     }
 }
 
-fn position(bytes: &[u8], wanted: &[u8]) -> Option<usize> {
+pub(crate) fn position(bytes: &[u8], wanted: &[u8]) -> Option<usize> {
     bytes.windows(wanted.len()).position(|window| window == wanted)
 }
 

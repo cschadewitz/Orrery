@@ -8,9 +8,10 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Result, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, BoundReadOptions, BytePieces, ExecOptions, HostFileSystem, HostFileTooLarge, ProcessExit,
-    ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, WorkspaceCopy,
-    WorkspaceCopyRequest, WorkspacePieces, WorkspaceRefusal, WorkspaceWithheld, WriteBytesSource, is_host_file_missing,
+    AgentHost, AgentStdio, BoundReadOptions, BytePieces, ChangesGap, ExecOptions, HostFileSystem, HostFileTooLarge,
+    ProcessExit, ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, WorkspaceChanges,
+    WorkspaceChangesRequest, WorkspaceCopy, WorkspaceCopyRequest, WorkspaceEntry, WorkspaceLook, WorkspaceLookRequest,
+    WorkspacePieces, WorkspaceRefusal, WorkspaceWithheld, WriteBytesSource, is_host_file_missing,
 };
 use orrery_contracts::agents::{
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge,
@@ -151,7 +152,11 @@ async fn checked(plugins: &PluginHost, helper: bool) -> Rc<dyn HostFileSystem> {
 /// A host with reads of a run's workspace of its own.
 async fn with_workspace(plugins: &PluginHost, by: BoundBy) -> Rc<dyn HostFileSystem> {
     let registered = RegisteredHost {
-        workspace: Some(RegisteredWorkspace { by }),
+        workspace: Some(RegisteredWorkspace {
+            by,
+            look: true,
+            changes: true,
+        }),
         ..registered("box")
     };
     PluginAgentHost::new(plugins, &registered).fs()
@@ -275,6 +280,73 @@ fn a_piece_that_cannot_be_kept_ends_the_copy_with_that_error() {
 
         assert!(plugins.call("test.die", json!({}), None).await.is_err());
         assert!(workspace.copy(&file("whole"), &given).await.is_err());
+    });
+}
+
+#[test]
+fn the_files_of_a_workspace_are_looked_at_and_named_by_the_plugins_host() {
+    local(async {
+        let plugins = plugins().await;
+        let fs = with_workspace(&plugins, BoundBy::Plugin).await;
+        let workspace = fs.workspace().unwrap();
+        assert!(workspace.has_look() && workspace.has_changes());
+        let look = async |path: &str| {
+            let request = WorkspaceLookRequest {
+                root: "/work".to_owned(),
+                root_may_be_link: false,
+                paths: vec![path.to_owned()],
+                refuse: vec![],
+            };
+            workspace.look(&request).await
+        };
+        let entry = |path: &str, size, changed_at| {
+            let path = path.to_owned();
+            Some(WorkspaceEntry { path, size, changed_at })
+        };
+        let files = vec![None, entry("a.txt", 1, 1), entry("b.txt", 2, i64::MAX)];
+        assert_eq!(look("now").await.unwrap(), WorkspaceLook::Looked { files });
+        let files = vec![entry("a.txt", 1, i64::MAX)];
+        assert_eq!(look("far").await.unwrap(), WorkspaceLook::Looked { files });
+        assert_eq!(look("gone").await.unwrap(), WorkspaceLook::Gone);
+        let detail = "not here".to_owned();
+        assert_eq!(
+            look("unsupported").await.unwrap(),
+            WorkspaceLook::Unsupported { detail }
+        );
+        let error = look("nonsense").await.unwrap_err();
+        assert!(
+            error.is(ErrorCode::Internal) && !error.message().contains("s3cret"),
+            "{error}"
+        );
+
+        let named = RefCell::new(Vec::new());
+        let changes = async |base: &str, timeout_ms: Option<u64>| {
+            let request = WorkspaceChangesRequest {
+                root: "/work".to_owned(),
+                root_may_be_link: timeout_ms.is_some(),
+                base: base.to_owned(),
+                timeout_ms,
+                max_bytes: timeout_ms.map(|limit| limit + 1),
+            };
+            let name = |name: Option<&str>| named.borrow_mut().push(name.map(str::to_owned));
+            workspace.changes(&request, &name).await
+        };
+        use ChangesGap::{Changed, Nested, Size, Time, Untracked};
+        let gaps = vec![Changed, Untracked, Nested, Time, Size];
+        assert_eq!(changes("abc", None).await.unwrap(), WorkspaceChanges::Listed { gaps });
+        let text = |text: &str| Some(text.to_owned());
+        let asked = text(r#"{"root":"/work","rootMayBeLink":false,"base":"abc"}"#);
+        assert_eq!(named.take(), [text("b.txt"), None, asked]);
+        assert_eq!(changes("gone", Some(5)).await.unwrap(), WorkspaceChanges::Gone);
+        let asked = text(r#"{"root":"/work","rootMayBeLink":true,"base":"gone","timeoutMs":5,"maxBytes":6}"#);
+        assert_eq!(named.take(), [text("b.txt"), None, asked]);
+        assert_eq!(changes("no-git", None).await.unwrap(), WorkspaceChanges::NoGit);
+        let detail = "no answer".to_owned();
+        assert_eq!(
+            changes("failed", None).await.unwrap(),
+            WorkspaceChanges::Failed { detail }
+        );
+        assert!(changes("oddly", None).await.unwrap_err().is(ErrorCode::Internal));
     });
 }
 

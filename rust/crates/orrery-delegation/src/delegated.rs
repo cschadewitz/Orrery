@@ -111,6 +111,10 @@ impl DelegatedWorkspaces for Delegated {
         }))
     }
 
+    fn has(&self, state: &RunState, step_run_id: &str) -> Result<bool> {
+        Ok(self.find(state, step_run_id)?.is_some())
+    }
+
     fn onward(&self, state: &RunState) -> Option<OrreryError> {
         state.run.origin.as_ref()?;
         for step in &state.step_order {
