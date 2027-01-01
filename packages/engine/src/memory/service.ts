@@ -1059,12 +1059,15 @@ export class MemoryService {
 
   /**
    * The moves an entry `actor` may see has made, oldest first (#1407), or `not-found` exactly as
-   * `get` answers. Read from the journal the entry is in.
+   * `get` answers. Whether it is still there is decided by the same read of the journal its moves
+   * come from, so a forget that lands after `get` ends the history too, its purge done or not. Whose
+   * it is never changes, so that is `get`'s to decide.
    */
   async history(actor: MutationActor, entryId: string): Promise<MemoryMove[]> {
     await this.get(actor, entryId);
     const { journalId } = await this.find(entryId);
-    return memoryMoves(await this.journalEvents(journalId), entryId);
+    const moves = memoryMoves(await this.journalEvents(journalId), entryId);
+    return moves.length > 0 ? moves : refuse("not-found", `no memory entry ${entryId}`, { entryId });
   }
 
   /**

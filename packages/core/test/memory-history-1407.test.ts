@@ -140,5 +140,7 @@ describe("memoryMoves", () => {
     const purged = purge("last", purge("gone", events));
     expect(purged.filter(({ type }) => type === "memory.redacted")).toHaveLength(2);
     expect(memoryMoves(purged, "a")).toEqual(before);
+    // The forgotten note itself has none from its tombstone on, purged or not.
+    for (const id of ["gone", "last"]) for (const held of [events, purged]) expect(memoryMoves(held, id)).toEqual([]);
   });
 });

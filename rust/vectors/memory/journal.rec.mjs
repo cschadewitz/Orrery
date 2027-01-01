@@ -140,7 +140,10 @@ export default {
         purged = purged.map((event) => redactMemoryEvent(event, id, PURGED_AT) ?? event);
       const half = reduceMemory(purged.slice(0, Math.floor(purged.length / 2)));
       const order = memoryEntries(state).map((entry) => entry.id);
-      const moves = order.map((id) => memoryMoves(purged, id));
+      const forgotten = Object.keys(state.forgotten).flatMap((id) =>
+        [applied, purged].map((of) => memoryMoves(of, id)),
+      );
+      const moves = { kept: order.map((id) => memoryMoves(purged, id)), forgotten };
       return { answers, state, purged, half, order, moves };
     },
     *cases({ random }) {

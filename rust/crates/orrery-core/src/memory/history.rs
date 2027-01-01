@@ -208,13 +208,16 @@ impl<'a> Moves<'a> {
                 }
                 MemoryEventMemoryRedacted::MemoryMarkedStale(_) | MemoryEventMemoryRedacted::MemoryLevelMoved(_) => {}
             },
-            // A forgotten note has no history to show: it is gone from what anyone may read.
+            // `memory_moves` ends at the note's own.
             MemoryEventPayload::MemoryForgotten(_) => {}
         }
     }
 }
 
-/// Every move of `entry_id` in `events` (one whole journal, in order), oldest first.
+/// Every move of `entry_id` in `events` (one whole journal, in order), oldest first. None when the
+/// journal holds no such note, or says it was forgotten: a tombstone counts from the moment it is
+/// there, whether or not the purge that empties the events before it has run. A note that is there has
+/// at least one move.
 pub fn memory_moves<'a>(events: impl IntoIterator<Item = &'a MemoryEvent>, entry_id: &'a str) -> Vec<MemoryMove> {
     let mut moves = Moves {
         entry_id,
@@ -222,6 +225,9 @@ pub fn memory_moves<'a>(events: impl IntoIterator<Item = &'a MemoryEvent>, entry
         moves: Vec::new(),
     };
     for event in events {
+        if matches!(&event.payload, MemoryEventPayload::MemoryForgotten(gone) if gone.entry_id == entry_id) {
+            return Vec::new();
+        }
         moves.event(event);
     }
     moves.moves

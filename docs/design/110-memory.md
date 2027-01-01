@@ -95,6 +95,9 @@ At most the newest 200 are shown, with a count of the rest. It is read again whe
 and is absent on a daemon that does not list the read. A kind this app does not know is shown by its
 name.
 
+A later read that got no answer keeps the moves, with the time they are from and why. One the daemon
+refused takes them away: the note may be forgotten, or no longer this person's to see.
+
 ## The connection it was shown under
 
 What one daemon, or one grant on it, returned is never drawn under another. When either moves, the

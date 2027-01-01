@@ -44,7 +44,11 @@ interface Added {
   readonly replaces?: string | undefined;
 }
 
-/** Every move of `entryId` in `events` (one whole journal, in order), oldest first. */
+/**
+ * Every move of `entryId` in `events` (one whole journal, in order), oldest first. None when the journal
+ * holds no such note, or says it was forgotten: a tombstone counts from the moment it is there, whether or
+ * not the purge that empties the events before it has run. A note that is there has at least one move.
+ */
 export function memoryMoves(events: Iterable<MemoryEvent>, entryId: string): MemoryMove[] {
   const moves: MemoryMove[] = [];
   /** The note each proposal would replace once it is admitted. */
@@ -107,8 +111,8 @@ export function memoryMoves(events: Iterable<MemoryEvent>, entryId: string): Mem
         else if (event.payload.was === "memory.consolidated")
           batch(at, origin, event.payload.entries, event.payload.confirmed);
         break;
-      /* A forgotten note has no history to show: it is gone from what anyone may read. */
       case "memory.forgotten":
+        if (event.payload.entryId === entryId) return [];
         break;
     }
   }

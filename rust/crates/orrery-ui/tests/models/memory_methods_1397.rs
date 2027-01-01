@@ -2,6 +2,7 @@
 //! the person decided from the exact credential (memory_people.rs). From
 //! packages/daemon/test/memory-methods-1397.test.ts. Synthetic credentials only.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -50,7 +51,12 @@ struct Options {
     repo: Option<&'static str>,
     /// Counters that cannot be read, and why.
     broken_counters: Option<&'static str>,
+    /// A note to forget as the journal is next read, once it is named.
+    forgets: Option<Rc<Forgets>>,
 }
+
+/// The note, and whether its purge is done.
+type Forgets = RefCell<Option<(String, bool)>>;
 
 impl Default for Options {
     fn default() -> Self {
@@ -59,6 +65,7 @@ impl Default for Options {
             memory: true,
             repo: None,
             broken_counters: None,
+            forgets: None,
         }
     }
 }
@@ -93,6 +100,9 @@ async fn setup(options: Options) -> Setup {
     let mut journal = world.stores.memory.clone().unwrap();
     if let Some(why) = options.broken_counters {
         journal = Rc::new(BrokenCounters(journal, why));
+    }
+    if let Some(forgets) = options.forgets.clone() {
+        journal = Rc::new(ForgetsOnRead(journal, forgets));
     }
     let repo = Rc::new(move || repo_identity(options.repo));
     let service = service(&world, journal.clone(), Some(repo.clone()));
@@ -161,6 +171,52 @@ impl MemoryJournal for BrokenCounters {
     }
     fn usage(&self) -> Rc<dyn MemoryUsageLog> {
         Rc::new(BrokenUsage(self.0.usage(), self.1))
+    }
+}
+
+/// A journal in which a note is forgotten after it was looked up: just before its events are read.
+struct ForgetsOnRead(Rc<dyn MemoryJournal>, Rc<Forgets>);
+
+#[async_trait(?Send)]
+impl MemoryJournal for ForgetsOnRead {
+    async fn append(&self, id: &str, input: MemoryEventInput, options: MemoryAppendOptions) -> Result<MemoryEvent> {
+        self.0.append(id, input, options).await
+    }
+    async fn append_consolidation(
+        &self,
+        id: &str,
+        input: MemoryEventInput,
+        options: MemoryAppendOptions,
+    ) -> Result<UniqueAppend<MemoryEvent>> {
+        self.0.append_consolidation(id, input, options).await
+    }
+    async fn read(&self, id: &str) -> Result<Vec<MemoryEvent>> {
+        let forgets = self.1.take();
+        if let Some((entry_id, purge)) = forgets {
+            let forgotten = json!({
+                "type": "memory.forgotten",
+                "origin": { "kind": "person", "actor": "local-owner" },
+                "payload": { "entryId": entry_id },
+            });
+            let options = MemoryAppendOptions::default();
+            self.0.append(id, from_value(forgotten).unwrap(), options).await?;
+            if purge {
+                self.0.purge(id, &entry_id).await?;
+            }
+        }
+        self.0.read(id).await
+    }
+    async fn state(&self, id: &str) -> Result<MemoryState> {
+        self.0.state(id).await
+    }
+    async fn list(&self) -> Result<Vec<String>> {
+        self.0.list().await
+    }
+    async fn purge(&self, id: &str, entry_id: &str) -> Result<usize> {
+        self.0.purge(id, entry_id).await
+    }
+    fn usage(&self) -> Rc<dyn MemoryUsageLog> {
+        self.0.usage()
     }
 }
 
@@ -289,6 +345,36 @@ fn a_history_ends_with_the_note_a_forgotten_one_has_none() {
         t.daemon.result(owner, "memory.forget", note.clone()).await;
         let gone = t.refused(owner, "memory.history", note).await;
         assert_eq!(gone["details"]["reason"], "not-found");
+    });
+}
+
+#[test]
+fn a_history_has_none_for_a_note_forgotten_after_it_was_looked_up_purged_or_not() {
+    with_the_flag(async {
+        // A purge that still runs and one that failed leave the journal alike: a tombstone, and the words.
+        for purge in [false, true] {
+            let forgets = Rc::new(Forgets::default());
+            let t = setup(Options {
+                forgets: Some(forgets.clone()),
+                ..Options::default()
+            })
+            .await;
+            let owner = t.tokens.owner.as_str();
+            let note = json!({ "kind": "convention", "text": "Lint first." });
+            let note = json!({ "id": t.entry(owner, "memory.add", note).await["id"] });
+            let stale = json!({
+                "type": "memory.marked-stale",
+                "origin": { "kind": "system" },
+                "payload": { "entryId": note["id"], "reason": "words of the note" },
+            });
+            t.append(stale).await;
+            forgets.replace(Some((text(&note["id"]).to_owned(), purge)));
+            let refused = t.refused(owner, "memory.history", note.clone()).await;
+            assert!(forgets.take().is_none(), "it was forgotten as its history was read");
+            assert_eq!(refused["details"]["reason"], "not-found");
+            assert!(!stringify(&refused).contains("words of the note"));
+            assert_eq!(refused, t.refused(owner, "memory.get", note).await);
+        }
     });
 }
 

@@ -200,8 +200,15 @@ fn walks_as_the_typescript_does_with_every_refusal_and_purge() {
             assert_eq!(moves, memory_moves(&applied, &entry.id), "{} {}", case.name, entry.id);
             moves.iter().map(move_json).collect::<Vec<_>>()
         };
+        // A forgotten note has none, from its tombstone on.
+        let forgotten = state.forgotten.keys().flat_map(|id| {
+            [&applied, &purged].map(|events| memory_moves(events, id).iter().map(move_json).collect::<Vec<_>>())
+        });
         Answer::json(&json!({
-            "moves": memory_entries(&state).iter().map(moves).collect::<Vec<_>>(),
+            "moves": {
+                "kept": memory_entries(&state).iter().map(moves).collect::<Vec<_>>(),
+                "forgotten": forgotten.collect::<Vec<_>>(),
+            },
             "answers": answers,
             "state": state_json(&state),
             "purged": to_value(&purged),

@@ -754,6 +754,12 @@ function Moves({ history, note }: { history: NoteHistory; note: (id: string) => 
     return <Text style="caption">{`The moves could not be read: ${history.message}`}</Text>;
   return (
     <>
+      {history.missed !== undefined && (
+        <Text style="caption" as="p" className="orrery-memory__prose">
+          As it was at <Time at={new Date(history.asOf)} show="absolute" />.{" "}
+          {`Reading it again failed: ${history.missed}`}
+        </Text>
+      )}
       {history.earlier > 0 && (
         <Text style="caption" as="p" className="orrery-memory__prose">
           {`${counted(history.earlier, "earlier move")} not shown.`}

@@ -332,11 +332,21 @@ impl MemoryService {
     }
 
     /// The moves an entry `actor` may see has made, oldest first (#1407), or `not-found` exactly as
-    /// [`get`](Self::get) answers. Read from the journal the entry is in.
+    /// [`get`](Self::get) answers. Whether it is still there is decided by the same read of the journal
+    /// its moves come from, so a forget that lands after `get` ends the history too, its purge done or
+    /// not. Whose it is never changes, so that is `get`'s to decide.
     pub async fn history(&self, actor: &MutationActor, entry_id: &str) -> Result<Vec<MemoryMove>> {
         self.get(actor, entry_id).await?;
         let kept = self.find(entry_id, false).await?.kept;
-        Ok(memory_moves(&self.journal_events(kept).await?, entry_id))
+        let moves = memory_moves(&self.journal_events(kept).await?, entry_id);
+        if moves.is_empty() {
+            return Err(entry_refusal(
+                "not-found",
+                format!("no memory entry {entry_id}"),
+                entry_id,
+            ));
+        }
+        Ok(moves)
     }
 
     /// What was learned for `actor` in a period (#1403): the notes the admission policy made active,

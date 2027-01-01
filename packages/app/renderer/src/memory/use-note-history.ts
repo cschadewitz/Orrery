@@ -5,7 +5,9 @@
  * history follows a change made here or anywhere else. It is bound to the daemon and grant the
  * surface is drawn for, like the notes (`use-memory.ts`): asked for under that scope, shown only
  * for the scope and the note it was read for, and hidden in the same render when either moves.
- * A read that fails leaves what is on screen, if it is of this note, rather than take it away.
+ * A read that never reached the daemon leaves what is on screen, if it is of this note, and says it is
+ * from an earlier read. Anything the daemon refused takes it away: the note may be forgotten, or no
+ * longer this caller's to see.
  */
 import { useEffect, useState } from "react";
 import type { MemoryHistoryResult } from "@orrery/protocol";
@@ -15,7 +17,10 @@ import { readOn } from "../views/use-views.js";
 export type NoteHistory =
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; moves: MemoryHistoryResult["moves"]; earlier: number };
+  | { phase: "ready"; moves: MemoryHistoryResult["moves"]; earlier: number; asOf: string; missed?: string };
+
+/** What the main process says when a call got no answer, as opposed to a refusal. */
+const NO_ANSWER = "AGENT_TRANSPORT";
 
 const LOADING: NoteHistory = { phase: "loading" };
 
@@ -35,11 +40,13 @@ export function useNoteHistory(id: string, scope: string, readOfNotes: unknown, 
       const result = readOn(answer, scope);
       setHeld((before) => {
         if (result.ok) {
-          const { moves, earlier } = result.result;
-          return { key, history: { phase: "ready", moves, earlier } };
+          const { moves, earlier, asOf } = result.result;
+          return { key, history: { phase: "ready", moves, earlier, asOf } };
         }
-        if (before?.key === key && before.history.phase === "ready") return before;
-        return { key, history: { phase: "error", message: result.error.message } };
+        const { code, message } = result.error;
+        if (code === NO_ANSWER && before?.key === key && before.history.phase === "ready")
+          return { key, history: { ...before.history, missed: message } };
+        return { key, history: { phase: "error", message } };
       });
     });
     return () => {

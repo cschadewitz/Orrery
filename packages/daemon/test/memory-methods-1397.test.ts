@@ -176,6 +176,49 @@ describe("memory.history (#1407)", () => {
     });
   });
 
+  it.each(["still runs", "failed", "is done"])(
+    "has none for a note forgotten after it was looked up, when its purge %s",
+    async (purge) => {
+      const { call, tokens, entry, stores } = await setup();
+      const { id } = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));
+      const journal = stores.memory!;
+      await journal.append(WORKSPACE, {
+        type: "memory.marked-stale",
+        origin: { kind: "person", actor: "local-owner" },
+        payload: { entryId: id, reason: "words of the note" },
+      });
+      let finish = () => {};
+      const purged = vi.spyOn(journal, "purge");
+      if (purge === "still runs")
+        purged.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(0))));
+      if (purge === "failed") purged.mockRejectedValueOnce(new Error("the disk is full"));
+      // The note is looked up in the journal's state, which reads the journal too. Its moves come from
+      // the first read after both lookups.
+      const [read, state] = [journal.read.bind(journal), journal.state.bind(journal)];
+      let lookups = 0;
+      vi.spyOn(journal, "state").mockImplementation(async (journalId) => {
+        const held = await state(journalId);
+        lookups++;
+        return held;
+      });
+      let forgetting: Promise<Answer> | undefined;
+      vi.spyOn(journal, "read").mockImplementation(async (journalId) => {
+        if (lookups < 2 || forgetting) return read(journalId);
+        forgetting = call(tokens.owner, "memory.forget", { id });
+        await vi.waitFor(() => expect(purged).toHaveBeenCalled());
+        if (purge !== "still runs") await forgetting;
+        return read(journalId);
+      });
+      const answer = await call(tokens.owner, "memory.history", { id });
+      expect(forgetting).toBeDefined();
+      expect(answer).toMatchObject({ ok: false, error: { details: { reason: "not-found" } } });
+      expect(JSON.stringify(answer)).not.toContain("words of the note");
+      expect(answer).toEqual(await call(tokens.owner, "memory.get", { id }));
+      finish();
+      await forgetting;
+    },
+  );
+
   it("carries the newest moves and counts the rest", async () => {
     const { call, tokens, entry, stores } = await setup();
     const { id } = entry(await call(tokens.owner, "memory.add", { kind: "convention", text: "Lint first." }));

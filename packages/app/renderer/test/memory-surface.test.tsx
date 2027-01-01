@@ -186,6 +186,46 @@ describe("the notes", () => {
     expect(await detail("Use npm.")).toBeTruthy();
   });
 
+  it("keeps the moves, marked as an earlier read, only when a later read got no answer", async () => {
+    mount();
+    await openMemory();
+    const at = "2026-12-10T09:00:00.000Z";
+    const reason = "said before it was forgotten";
+    const stale: MemoryMoveView = { at, origin: { kind: "system" }, kind: "stale", reason };
+    const reads = () => params("memory.history").length;
+    const again = async () => {
+      const before = reads();
+      act(() =>
+        fake.notify({ jsonrpc: "2.0", method: "memory.changed", params: { subscriptionId: "sub_1", at } } as never),
+      );
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    };
+    for (const [code, message] of [
+      ["MEMORY_INVALID", "no memory entry"],
+      ["AUTH_FORBIDDEN", "not permitted"],
+    ] as const) {
+      fake.script({
+        "memory.history": ({ id }) => ({
+          ok: true,
+          result: { id, moves: [stale], earlier: 0, asOf: MEMORY_AS_OF },
+        }),
+      });
+      choose("Use pnpm, not npm.");
+      const article = await detail("Use pnpm, not npm.");
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toContain(reason));
+      expect(fact(article, "Moves")).not.toContain("As it was at");
+      fake.fail("memory.history", { code: "AGENT_TRANSPORT", message: "the daemon went away" });
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toMatch(/^As it was at .*the daemon went away/));
+      expect(fact(article, "Moves")).toContain(reason);
+      // The daemon answered, and would not tell: what it told before goes.
+      fake.fail("memory.history", { code, message });
+      await again();
+      await waitFor(() => expect(fact(article, "Moves")).toBe(`The moves could not be read: ${message}`));
+    }
+  });
+
   it("says when the moves cannot be read, and has no such part on a daemon without them", async () => {
     mount();
     fake.fail("memory.history", { code: "MEMORY_INVALID", message: "the journal is busy" });
