@@ -1270,6 +1270,13 @@ const activation = [
     },
   },
   {
+    name: "an agent called __proto__",
+    input: {
+      files: files("agents:\n  - { id: __proto__, command: a }\n  - { id: other, command: a }\n"),
+      steps: [get(), set({ ...preview, ...patch(["storeDir", "x"]) })],
+    },
+  },
+  {
     name: "the authority and the file are looked at again around each step of an apply",
     input: {
       files: files(ONE_AGENT),

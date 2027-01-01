@@ -1,0 +1,1 @@
+- **config:** the settings show the permission rules of an agent called `__proto__`. They were left out.

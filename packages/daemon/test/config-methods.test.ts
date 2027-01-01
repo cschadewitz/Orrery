@@ -245,6 +245,15 @@ describe("config.get", () => {
     expect(bare?.rules[0]).toEqual({ ...DEFAULT_PERMISSION_POLICY.rules[0], source: "default" });
     expect(bare?.default).toBe("ask");
   });
+
+  it("has the rules of an agent whose id every JavaScript object already knows", async () => {
+    const { dir, model } = await workspace();
+    const ids = "agents:\n  - { id: __proto__, command: a }\n  - { id: constructor, command: a }\n";
+    await writeFile(join(dir, "orrery.config.yaml"), ids, "utf8");
+    const { effective } = await model.get();
+
+    expect(Object.keys(effective.agents)).toEqual(["__proto__", "constructor"]);
+  });
 });
 
 describe("the schema description", () => {
