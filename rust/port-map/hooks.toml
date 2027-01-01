@@ -7,7 +7,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/capture.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/cgroup.ts"
 state = "ported"
-blob = "350b95ddba83564aa3ae2a6e1550fbc61a186987"
+blob = "b2a746e401c5b519ee1db8d95698809cc9e5fd3c"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/cgroup.rs"]
 
 [[source]]
@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/environment.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/holder.ts"
 state = "ported"
-blob = "3e5533daca10409da22a28dba98da8f95a99aafa"
+blob = "c1d98e274e88a8183fe485626797ace0d0651e6d"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/holder.rs", "rust/crates/orrery-hooks/src/hook_runner/job_object.rs"]
 
 [[source]]
@@ -61,7 +61,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/mod.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/job-object.ts"
 state = "ported"
-blob = "7117eb12fc0e96b298de3b1967462e8949b76e94"
+blob = "82e7a0ae157f07ff7bd32cfffffbcfbca8d4c193"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/job_object.rs", "rust/crates/orrery-sys/src/windows/hook_job.rs"]
 note = "The program is started suspended and put in its job, so it needs no holder"
 
@@ -80,7 +80,7 @@ rust = ["rust/crates/orrery-hooks/src/hook_runner/outcome.rs"]
 [[source]]
 ts = "packages/agents/src/hook-runner/pid-namespace.ts"
 state = "ported"
-blob = "a569135776ce9d63408de2df395e6ec543ecb01c"
+blob = "ac2e254d6896854432fe219ace392755a7b461b5"
 rust = ["rust/crates/orrery-hooks/src/hook_runner/pid_namespace.rs"]
 
 [[source]]
