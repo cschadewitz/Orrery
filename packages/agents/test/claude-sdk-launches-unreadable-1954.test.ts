@@ -359,6 +359,28 @@ describe.runIf(process.platform === "linux")("an unreadable /proc is unknown, ne
     },
   );
 
+  it.each([true, false])(
+    "looks again when a process it may not read became a zombie meanwhile (it left a child: %s)",
+    (leftAChild) => {
+      const [parentPid, child] = [NONE + 1, NONE + 2];
+      let [listings, stats] = [0, 0];
+      contents.set(`/proc/${parentPid}/stat`, () => {
+        const line = statLine(parentPid, 5);
+        return stats++ === 0 ? line : line.replace(" S ", " Z ");
+      });
+      denied(parentPid);
+      // Without this test's own processes: one that an earlier test killed would make the look go on as well.
+      listing.of = () => {
+        if (listings++ === 0 || !leftAChild) return ["1", String(parentPid)];
+        invent(child, { start: 6, token: TOKEN });
+        return ["1", String(parentPid), String(child)];
+      };
+      expect(lookFor(TOKEN)).toEqual({ pids: leftAChild ? [child] : [], complete: true });
+      // The zombie that stays is no reason to go on.
+      expect(listings).toBe(2);
+    },
+  );
+
   it("does not take what it read for a process's own when its pid changed hands meanwhile", () => {
     const pid = NONE + 1;
     let [listings, stats] = [0, 0];

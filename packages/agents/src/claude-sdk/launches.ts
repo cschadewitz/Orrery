@@ -223,6 +223,7 @@ function reading(
     return "again";
   }
   const found = tokenOf(pid);
+  // No second look at whose environment that was: only finding none has to be proved, and a kill reads it again.
   if (typeof found === "object" && found.token === launch.token) return "launch";
   if (found === "unknown") return "unknown";
   if (found === "gone" || found === "between") return "again";
@@ -232,7 +233,8 @@ function reading(
   if (typeof after === "string") return after === "gone" ? "again" : after;
   if (after.start !== before.start) return "again";
   known.set(pid, before.start);
-  return "other";
+  // One that exited meanwhile may have started something after the listing.
+  return after.exited ? "again" : "other";
 }
 
 /**

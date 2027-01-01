@@ -101,7 +101,7 @@ const KERNEL_THREAD: u64 = 0x0020_0000;
 fn read_proc(pid: i64, file: &str) -> SysResult<Vec<u8>> {
     #[cfg(test)]
     if let Some(given) = tests::invented(pid, file) {
-        return Ok(given);
+        return given;
     }
     sync::read_file(format!("/proc/{pid}/{file}"))
 }
@@ -322,6 +322,8 @@ fn reading(
         return Listed::Again;
     }
     match token_of(pid) {
+        // No second look at whose environment that was: only finding none has to be proved, and a kill reads
+        // it again.
         TokenFound::Token(token) if token == launch.token.as_bytes() => return Listed::OfLaunch,
         TokenFound::Token(_) | TokenFound::None => {}
         TokenFound::Gone | TokenFound::Between => return Listed::Again,
@@ -332,7 +334,8 @@ fn reading(
     match read_stat(pid) {
         StatFound::Stat(after) if after.start == before.start => {
             known.insert(pid, before.start);
-            Listed::Other
+            // One that exited meanwhile may have started something after the listing.
+            if after.exited { Listed::Again } else { Listed::Other }
         }
         StatFound::Stat(_) | StatFound::Gone => Listed::Again,
         StatFound::Unknown => Listed::Unknown,
@@ -723,20 +726,27 @@ mod tests {
         child
     }
 
-    type Given = Rc<dyn Fn() -> Option<Vec<u8>>>;
+    type Given = Rc<dyn Fn() -> Option<SysResult<Vec<u8>>>>;
     thread_local! {
         /// What files of `/proc` hold for pids that are no process at all. `None` is no such file.
         static INVENTED: RefCell<HashMap<(i64, String), Given>> = RefCell::default();
     }
 
-    pub(super) fn invented(pid: i64, file: &str) -> Option<Vec<u8>> {
+    pub(super) fn invented(pid: i64, file: &str) -> Option<SysResult<Vec<u8>>> {
         let given = INVENTED.with_borrow(|all| all.get(&(pid, file.to_owned())).cloned());
         given.and_then(|given| given())
     }
 
     #[cfg(target_os = "linux")]
     fn give(pid: i64, file: &str, given: impl Fn() -> Option<Vec<u8>> + 'static) {
-        INVENTED.with_borrow_mut(|all| all.insert((pid, file.to_owned()), Rc::new(given)));
+        INVENTED.with_borrow_mut(|all| all.insert((pid, file.to_owned()), Rc::new(move || given().map(Ok))));
+    }
+
+    /// Orrery may not read its environment.
+    #[cfg(target_os = "linux")]
+    fn deny(pid: i64) {
+        let given: Given = Rc::new(|| Some(Err(NodeError::of("EACCES", "open"))));
+        INVENTED.with_borrow_mut(|all| all.insert((pid, "environ".to_owned()), given));
     }
 
     #[cfg(target_os = "linux")]
@@ -820,6 +830,32 @@ mod tests {
                 listing(&[reused])
             };
             assert_eq!(listed_launch_processes(list, &launch), found(&[reused]), "{state}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn looks_again_when_a_process_it_may_not_read_became_a_zombie_meanwhile() {
+        let (parent, child) = (NO_PROCESS + 1, NO_PROCESS + 2);
+        for left_a_child in [true, false] {
+            let (launch, listings) = (launch(), Cell::new(0));
+            let list = || {
+                if listings.replace(listings.get() + 1) == 0 {
+                    let state = Cell::new("S");
+                    give(parent, "stat", move || Some(stat_line(parent, state.replace("Z"), 5)));
+                    deny(parent);
+                    return listing(&[parent]);
+                }
+                if !left_a_child {
+                    return listing(&[parent]);
+                }
+                invent(child, 6, Some(&launch.token));
+                listing(&[parent, child])
+            };
+            let expected = if left_a_child { found(&[child]) } else { found(&[]) };
+            assert_eq!(listed_launch_processes(list, &launch), expected);
+            // The zombie that stays is no reason to go on.
+            assert_eq!(listings.get(), 2);
         }
     }
 
