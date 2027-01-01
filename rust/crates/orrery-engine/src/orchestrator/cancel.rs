@@ -115,9 +115,15 @@ impl Orchestrator {
         if is_terminal(&state) {
             return Ok(());
         }
-        // A parked run tree: cancel the children it is waiting on, then close its own open step.
+        // A parked run tree: cancel the children it is waiting on, then close its own open step. The
+        // children go first, so each is guarded as this run is.
+        let before_cancel = guard.and_then(|guard| guard.before_cancel.clone());
+        let child_guard = before_cancel.map(|before_cancel| CancelGuard {
+            before_cancel: Some(before_cancel),
+            command_id: None,
+        });
         for child in child_run_ids(&state) {
-            self.cancel_run(&child, reason, actor, None).await?;
+            self.cancel_run(&child, reason, actor, child_guard.as_ref()).await?;
         }
         // Closing a run we are not driving is still writing to its log, so it goes through the same
         // lease: cancelling a run another process is interpreting has to be refused there, not raced

@@ -323,7 +323,6 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("templates.delete", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.rename", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
-    ("templates.assign", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     ("templates.publish", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
     // Workflow drafts (#180) edit workflow files under the configuration directory: reading one
     // is a configuration read, and opening, editing and publishing one are configuration writes.
@@ -396,7 +395,7 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("memory.reject", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.undo", needs(P::MemoryWrite, R::Nothing).mutation()),
     ("memory.declinePin", needs(P::MemoryWrite, R::Nothing).mutation()),
-    // Mobile devices (#472, incubating flag `mobile-companion`): answered only with the flag on.
+    // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
     // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
     // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).
     ("devices.pairBegin", needs(P::DevicesManage, R::Nothing).mutation()),
@@ -525,6 +524,12 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("evals.start", needs(P::RunsStart, R::Nothing).mutation()),
     ("evals.cancel", needs(P::RunsControl, R::Nothing).mutation()),
     ("evals.regrade", needs(P::RunsStart, R::Nothing).mutation()),
+    // Writing a suite (#2476, 2.177), which is a file of the workspace's configuration.
+    ("evals.suites.get", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.choices", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.check", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead])),
+    ("evals.suites.save", needs(P::ConfigWrite, R::Nothing).and(&[P::ConfigRead]).mutation()),
+    ("evals.cases.fromRun", needs(P::RunsRead, R::Run).and(&[P::ArtifactsRead])),
     // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
     // configuration, like `config.get`; a view never carries a command, an address or hook output.
     ("hooks.list", needs(P::ConfigRead, R::Nothing)),

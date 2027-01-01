@@ -6,7 +6,8 @@
  * - No shell: the pinned program itself, with the hook's literal arguments.
  * - `interpreter`: the interpreter's absolute path (resolved when the hook was trusted), then the
  *   pinned program as its script, then the arguments.
- * - `shell`: the named shell runs the pinned program as its script file. There is never an inline
+ * - `shell`: the named shell runs the pinned program as its script file, by the absolute path it
+ *   resolved to when the hook was trusted (`interpreter`), when there is one. There is never an inline
  *   command string, and nothing from the payload is ever a word here: the payload goes on stdin.
  *   `cmd` is Windows only, and its command line is the one place Orrery quotes words itself, so
  *   a word cmd would expand or could break out of (`"`, `%`, a line break) is refused.
@@ -28,7 +29,7 @@ export class HookCommandRefused extends Error {
 export interface HookCommandLineInput {
   /** The pinned copy of the program (#1934): an absolute path. */
   readonly program: string;
-  /** An absolute path, resolved when the hook was trusted. */
+  /** The interpreter's absolute path, or with `shell` the shell's, resolved when the hook was trusted. */
   readonly interpreter?: string | undefined;
   readonly shell?: HookShell | undefined;
   readonly args?: readonly string[] | undefined;
@@ -61,7 +62,8 @@ export function hookCommandLine(input: HookCommandLineInput): HookCommandLine {
   // The contract's own rules first: absolute program, interpreter or shell, extension and shell.
   const parsed = HookCommandHandlerSchema.safeParse({
     program: input.program,
-    ...(input.interpreter !== undefined ? { interpreter: input.interpreter } : {}),
+    // With a shell this is the shell's own path, not an interpreter the hook named beside it.
+    ...(input.interpreter !== undefined && input.shell === undefined ? { interpreter: input.interpreter } : {}),
     ...(input.shell !== undefined ? { shell: input.shell } : {}),
     ...(args.length ? { args } : {}),
   });
@@ -75,9 +77,9 @@ export function hookCommandLine(input: HookCommandLineInput): HookCommandLine {
   if (!isAbsoluteOn(input.platform, input.program))
     throw new HookCommandRefused("the program is not an absolute path on this platform");
 
-  if (input.interpreter !== undefined) {
-    if (!isAbsoluteOn(input.platform, input.interpreter))
-      throw new HookCommandRefused("the interpreter is resolved to an absolute path when the hook is trusted");
+  if (input.interpreter !== undefined && !isAbsoluteOn(input.platform, input.interpreter))
+    throw new HookCommandRefused("the interpreter is resolved to an absolute path when the hook is trusted");
+  if (input.interpreter !== undefined && input.shell === undefined) {
     return { file: input.interpreter, args: [input.program, ...args], windowsVerbatimArguments: false };
   }
   switch (input.shell) {
@@ -85,24 +87,29 @@ export function hookCommandLine(input: HookCommandLineInput): HookCommandLine {
       return { file: input.program, args, windowsVerbatimArguments: false };
     case "sh":
     case "bash":
-      return { file: input.shell, args: [input.program, ...args], windowsVerbatimArguments: false };
+      return {
+        file: input.interpreter ?? input.shell,
+        args: [input.program, ...args],
+        windowsVerbatimArguments: false,
+      };
     case "pwsh":
     case "powershell":
       return {
-        file: input.shell,
+        file: input.interpreter ?? input.shell,
         args: [...POWERSHELL_FLAGS, input.program, ...args],
         windowsVerbatimArguments: false,
       };
     case "cmd": {
       if (input.platform !== "win32") throw new HookCommandRefused("shell: cmd runs only on Windows");
-      if (input.comSpec === undefined || !isAbsoluteOn("win32", input.comSpec))
+      const cmd = input.interpreter ?? input.comSpec;
+      if (cmd === undefined || !isAbsoluteOn("win32", cmd))
         throw new HookCommandRefused("cmd's own path is not known: ComSpec and SystemRoot are both unset");
       for (const word of [input.program, ...args])
         if (CMD_UNSAFE.test(word))
           throw new HookCommandRefused('under shell: cmd a word may not hold ", % or a line break');
       // `/s /c "<line>"`: cmd strips the outer quotes and runs the line; every word is quoted.
       const line = [input.program, ...args].map((word) => `"${word}"`).join(" ");
-      return { file: input.comSpec, args: ["/d", "/v:off", "/s", "/c", `"${line}"`], windowsVerbatimArguments: true };
+      return { file: cmd, args: ["/d", "/v:off", "/s", "/c", `"${line}"`], windowsVerbatimArguments: true };
     }
   }
 }

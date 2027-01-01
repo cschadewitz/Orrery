@@ -6,15 +6,33 @@ import { mobileCommandSigningMessage, mobileRenewProofMessage } from "../../../.
 import { chance } from "../chance.mjs";
 import { everyFeature } from "../features.mjs";
 import { claimOf, deliveryProof, newPhone } from "../phone.mjs";
-import { prepare as gated } from "./work.mjs";
+import { withWorkflows } from "./wire-auth.mjs";
 
 export const about = "pairing, phones, their reads and their commands, asked at random";
 export const env = everyFeature;
-export const prepare = gated;
+export const prepare = (workspace) => withWorkflows(workspace, { marked: MARKED });
 
+/** A run that waits at a gate which a phone may answer. The other workflow's stays on the desktop. */
+const MARKED = {
+  id: "marked",
+  name: "It asks a phone",
+  version: "1",
+  start: "start",
+  nodes: {
+    start: { type: "start" },
+    check: { type: "gate", question: "A secret?", options: ["approve", "reject"], phone: "continue-or-stop" },
+    end: { type: "end", outcome: "success" },
+    halt: { type: "end", outcome: "cancelled" },
+  },
+  edges: [
+    { from: "start", to: "check" },
+    { from: "check", to: "end", when: "choice == 'approve'" },
+    { from: "check", to: "halt", when: "choice == 'reject'" },
+  ],
+};
 const ROUNDS = 2;
 const REQUESTS = 350;
-const RUNS = 5;
+const RUNS = 8;
 const ENDPOINT = "https://box.example.ts.net";
 /** The same phones for both daemons. */
 const PHONES = Array.from({ length: 12 }, newPhone);
@@ -88,6 +106,7 @@ async function play(daemon, random, people) {
       { workflows: "*", runs: "all" },
       { workflows: "*", runs: "owned" },
       { workflows: ["compare"], runs: "all" },
+      { workflows: ["marked"], runs: "all" },
       { workflows: ["demo", "none"], runs: "all" },
     ]);
     const params = { label: one(["A phone", " Älex' phone ", "x".repeat(100)]), endpoint: ENDPOINT };
@@ -207,7 +226,7 @@ async function play(daemon, random, people) {
     const target = input && { runId: input.runId, stepRunId: input.stepRunId, requestId: input.id };
     const [kind, on, payload] = one([
       ["answer", target ?? { runId: one(runs) }, { optionId: mostly(0.1, ["approve", "reject", "none", ""]) }],
-      ["answer", target ?? {}, { optionId: "reject" }],
+      ["cancel", { runId: input?.runId ?? one(runs) }, {}],
       ["cancel", { runId: mostly(0.2, [input?.runId ?? one(runs), one(runs), "run_none"]) }, {}],
       ["launch", { workflowId: "compare" }, {}],
       ["coordinator.ask", {}, {}],
@@ -248,12 +267,15 @@ async function play(daemon, random, people) {
     }
     await ask("mobile.commandSubmit", spoiled({ ...command, signature: proof }, 0.04), person.token);
     submitted.push({ commandId, prepared });
-    await ask("mobile.commandGet", { commandId }, person.token);
+    const known = await ask("mobile.commandGet", { commandId }, person.token);
+    // An answer takes its effect when the desktop goes on with the run.
+    if (known?.state === "resolved" && prepared.kind === "answer") await ask("runs.resume", { runId: known.runId });
   };
   const run = async () => {
     if (started >= RUNS) return;
     const slug = `random-${started++}`;
-    const result = await ask("runs.start", { workflowId: "compare", vars: { topic: { slug, title: slug } } });
+    const workflowId = one(["compare", "marked"]);
+    const result = await ask("runs.start", { workflowId, vars: { topic: { slug, title: slug } } });
     if (!result) return;
     runs.push(result.runId);
     await until("inputs.list", { runId: result.runId }, ({ inputs }) => inputs.length > 0);

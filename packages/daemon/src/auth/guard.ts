@@ -78,6 +78,7 @@ import {
 import { actorOf, targetOf, type AuditRecord, type AuditSink } from "./audit.js";
 import {
   artifactNotFound,
+  mediaNotFound,
   authForbidden,
   authRequired,
   claimNotFound,
@@ -996,6 +997,9 @@ export class Authorizer {
           runId: await this.resolver.artifactRun(ref.artifactId),
           missing: () => artifactNotFound({ artifactId: ref.artifactId }),
         };
+      case "media":
+        // The caller named the run. Whether that run names the media is the resolver's to check.
+        return { runId: ref.runId, missing: () => mediaNotFound(ref) };
     }
   }
 

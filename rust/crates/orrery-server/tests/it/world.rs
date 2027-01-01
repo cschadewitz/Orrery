@@ -241,7 +241,7 @@ impl EventStore for Watched {
             && range.since.is_none()
             && range.types.is_none()
             && range.matches.is_none()
-            && !range.cost_updates_only;
+            && !range.usage_updates_only;
         if second_look(&range) {
             self.untell(run_id);
         } else {

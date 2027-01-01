@@ -140,7 +140,7 @@ export async function run(daemon) {
   };
   const submit = (phone, params) => as(phone, "mobile.commandSubmit", params);
   const ship = { optionId: "ship" };
-  const shown = async (on, payload = ship) => (await ask(own, "answer", target(on), payload)).result;
+  const shown = async ({ runId }) => (await ask(own, "cancel", { runId })).result;
   const answered = async (step, { runId }) => {
     const { result } = await call("runs.events", { runId, limit: 500 }, { quiet: true });
     const told = result.events.filter(({ type }) => ["human.answered", "run.cancelled"].includes(type));
@@ -149,6 +149,15 @@ export async function run(daemon) {
       told.map(({ type, payload }) => ({ type, payload })),
     );
   };
+  // A gate is answered on the desktop: whatever option a phone names it is shown none, and none is left to confirm.
+  const asks = await pair(daemon, "Asks to answer", { as: carol.token, confirm: true });
+  await must("devices.list");
+  await must("devices.setPolicy", policy({ mode: "commands" }, asks));
+  for (const optionId of ["ship", "hold", "orrery-phone-options"]) {
+    const { result } = await ask(asks, "answer", target(hers[0]), { optionId });
+    await submit(asks, sign(asks, result, { nonce: "a".repeat(43) }));
+    await submit(asks, sign(asks, result, { nonce: "a".repeat(43), payload: {} }));
+  }
   const one = await shown(hers[0]);
   await submit(own, sign(own, one, { key: keyOf("A thief") }));
   await submit(own, sign(own, one));
@@ -156,18 +165,19 @@ export async function run(daemon) {
   await submit(own, sign(own, two, { nonce: "a".repeat(43) }));
   const { signature: _, ...unsigned } = sign(own, two);
   await submit(own, unsigned);
-  await answered("nothing was answered yet", hers[0]);
+  await answered("nothing was cancelled yet", hers[0]);
   const three = sign(own, await shown(hers[0]));
   await submit(own, three);
   await submit(own, three);
-  await submit(own, { ...three, payload: { optionId: "hold" } });
-  await answered("answered once", hers[0]);
+  await submit(own, sign(own, await shown(hers[1]), { commandId: three.commandId }));
+  await answered("cancelled once", hers[0]);
+  await answered("not cancelled in its place", hers[1]);
   for (const phone of [own, narrow, phones.all]) await as(phone, "mobile.commandGet", { commandId: three.commandId });
   await as(own, "mobile.commandGet", { commandId: "x" });
   await as(own, "mobile.commandGet", { commandId: "a".repeat(20) });
-  // Answered meanwhile, or shown before the owner changed what the phone may do.
+  // Cancelled meanwhile, or shown before the owner changed what the phone may do.
   const stale = await shown(hers[1]);
-  await must("inputs.answer", { ...hers[1], optionId: "hold" });
+  await must("runs.cancel", { runId: hers[1].runId });
   await submit(own, sign(own, stale));
   await shown(hers[1]);
   const before = await shown(hers[2]);

@@ -98,11 +98,11 @@ impl<'de> Deserialize<'de> for NodeCollaborationGroup {
 }
 
 /// `PeerGroupConfigSchema`
-pub static PEER_GROUP_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
+pub static PEER_GROUP_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1325);
 /// `PeerCollaborationConfigSchema`
-pub static PEER_COLLABORATION_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
+pub static PEER_COLLABORATION_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1329);
 /// `NodeCollaborationSchema`
-pub static NODE_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1321);
+pub static NODE_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1333);
 orrery_schema::parsed!(PeerGroupConfig, PEER_GROUP_CONFIG_SCHEMA);
 orrery_schema::parsed!(PeerCollaborationConfig, PEER_COLLABORATION_CONFIG_SCHEMA);
 orrery_schema::parsed!(NodeCollaboration, NODE_COLLABORATION_SCHEMA);

@@ -1,5 +1,5 @@
 //! What the runner's tests share: the fixtures of the TypeScript suite, driven by their literal
-//! arguments, the contract's golden envelopes, and this host's two routes.
+//! arguments, the contract's golden envelopes, and this host's routes.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,10 +9,14 @@ use std::sync::OnceLock;
 use indexmap::IndexMap;
 use orrery_base::Json;
 use orrery_core::features::{OnlyFeatures, only_features};
+use orrery_core::hooks::NODE_PLATFORM;
+#[cfg(target_os = "linux")]
+use orrery_hooks::hook_runner::{HOOK_HOLDER_ARGUMENT, HookHolder};
 use orrery_hooks::hook_runner::{
     HookCommandRequest, HookCommandResult, HookCompletion, HookContainmentChoice, HookContainmentKind,
     HookContainmentProbe, HookContainmentRefusal, HookContainmentRefusalCode, HookProcessSlots, HookRunnerOptions,
-    PinnedHookProgram, choose_hook_containment, hook_program_digest, require_verified_completion, run_hook_command,
+    PinnedHookProgram, choose_hook_containment, hook_completion_accepted, hook_containment_order, hook_program_digest,
+    require_accepted_completion, run_hook_command,
 };
 use orrery_model::HookEventName;
 use orrery_model::hooks::{hook_failure_decision, serialize_hook_envelope};
@@ -33,7 +37,11 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: impl AsRef<Path>) -> T {
 
 /// A program of the TypeScript suite's fixtures.
 pub fn fixture(name: &str) -> String {
-    let path = repository("packages/agents/test/fixtures/hook-runner").join(name);
+    real(repository("packages/agents/test/fixtures/hook-runner").join(name))
+}
+
+/// `realpathSync(path)`.
+pub fn real(path: impl AsRef<Path>) -> String {
     orrery_testkit::real_path(path).to_str().unwrap().to_owned()
 }
 
@@ -46,7 +54,7 @@ pub fn node() -> &'static str {
             .map(|directory| directory.join("node").with_extension(std::env::consts::EXE_EXTENSION))
             .find(|node| node.is_file())
             .expect("the hook fixtures are programs for Node: put `node` on the PATH");
-        orrery_testkit::real_path(node).to_str().unwrap().to_owned()
+        real(node)
     })
 }
 
@@ -66,27 +74,38 @@ pub fn envelope_bytes(event: HookEventName, edit: impl FnOnce(&mut Json)) -> Vec
 }
 
 #[cfg(target_os = "linux")]
-pub fn holder() -> orrery_hooks::hook_runner::HookHolder {
-    orrery_hooks::hook_runner::HookHolder {
+pub fn holder() -> HookHolder {
+    HookHolder {
         file: env!("CARGO_BIN_EXE_orrery-hook-holder").to_owned(),
-        args: vec![orrery_hooks::hook_runner::HOOK_HOLDER_ARGUMENT.to_owned()],
+        args: vec![HOOK_HOLDER_ARGUMENT.to_owned()],
     }
 }
 
-/// Each route's probe on this host.
+/// Each route's probe on this host; only its own system's are looked for.
 #[cfg(target_os = "linux")]
 pub async fn probe(kind: HookContainmentKind) -> HookContainmentProbe {
-    use orrery_guards::codex_exec_isolation::system_bubblewrap;
     use orrery_hooks::hook_runner::{own_hook_cgroup, probe_hook_cgroup, probe_hook_pid_namespace};
     match kind {
         HookContainmentKind::Cgroup => probe_hook_cgroup(own_hook_cgroup(), holder()),
-        HookContainmentKind::PidNamespace => probe_hook_pid_namespace(system_bubblewrap(), holder()).await,
+        HookContainmentKind::PidNamespace => {
+            let bubblewrap = orrery_guards::codex_exec_isolation::system_bubblewrap();
+            probe_hook_pid_namespace(bubblewrap, holder()).await
+        }
+        HookContainmentKind::JobObject => Err("not Windows".to_owned()),
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub async fn probe(kind: HookContainmentKind) -> HookContainmentProbe {
-    Err(format!("{kind} is a route of Linux"))
+    match kind {
+        HookContainmentKind::JobObject => orrery_hooks::hook_runner::probe_hook_job_object(),
+        HookContainmentKind::Cgroup | HookContainmentKind::PidNamespace => Err("not Linux".to_owned()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub async fn probe(kind: HookContainmentKind) -> HookContainmentProbe {
+    Err(format!("{kind} is no route of this system"))
 }
 
 /// One route as the only one there is, or its refusal.
@@ -101,26 +120,32 @@ pub async fn only(kind: HookContainmentKind) -> HookContainmentChoice {
 pub fn best(kind: HookContainmentKind) -> HookCompletion {
     match kind {
         HookContainmentKind::PidNamespace => HookCompletion::Verified,
-        HookContainmentKind::Cgroup => HookCompletion::Observed,
+        HookContainmentKind::Cgroup | HookContainmentKind::JobObject => HookCompletion::Observed,
     }
 }
 
 /// `{ pid, ns, cgroup }` of a child the fixture started: a pid means a process only in its pid
 /// namespace, and the child was born in the fixture's cgroup (which the red-team fixture leaves out).
+/// Windows has only the pid.
 #[derive(Debug, Deserialize)]
 pub struct Where {
     pub pid: i32,
-    pub ns: String,
+    #[serde(default)]
+    pub ns: Option<String>,
     #[serde(default)]
     pub cgroup: String,
 }
 
-fn own_namespace() -> String {
-    fs::read_link("/proc/self/ns/pid").unwrap().to_str().unwrap().to_owned()
+fn own_namespace() -> Option<String> {
+    let link = fs::read_link("/proc/self/ns/pid").ok()?;
+    Some(link.to_str().unwrap().to_owned())
 }
 
 /// Whether `pid` is a live process (a zombie holds nothing and does not count).
 fn running(pid: &str) -> bool {
+    if cfg!(windows) {
+        return orrery_sys::process::kill(pid.parse().unwrap(), 0).is_ok();
+    }
     let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return false;
     };
@@ -141,7 +166,7 @@ impl Where {
         }
         fs::read_dir("/proc").unwrap().any(|entry| {
             let name = entry.unwrap().file_name().into_string().unwrap();
-            fs::read_link(format!("/proc/{name}/ns/pid")).is_ok_and(|ns| ns.to_str() == Some(&self.ns))
+            fs::read_link(format!("/proc/{name}/ns/pid")).is_ok_and(|ns| ns.to_str() == self.ns.as_deref())
                 && name.parse::<u32>().is_ok()
                 && running(&name)
         })
@@ -167,10 +192,10 @@ impl Drop for Leftover<'_> {
 }
 
 impl Bench {
-    /// In this host's own route: a pid namespace, else a cgroup leaf.
+    /// In this host's own route: a pid namespace, else a cgroup leaf; on Windows a Job Object.
     pub async fn new() -> Self {
-        let order = orrery_hooks::hook_runner::HOOK_CONTAINMENT_ORDER;
-        Self::with(choose_hook_containment("linux", &order, probe).await)
+        let order = hook_containment_order(NODE_PLATFORM);
+        Self::with(choose_hook_containment(NODE_PLATFORM, order, probe).await)
     }
 
     pub fn with(choice: HookContainmentChoice) -> Self {
@@ -188,12 +213,19 @@ impl Bench {
             .map_or(HookCompletion::Verified, |route| route.best())
     }
 
+    /// Whether the policy takes an answer in this route: from a pid namespace or a Job Object, not a
+    /// cgroup leaf.
+    pub fn counts(&self) -> bool {
+        let assurance = self.choice.as_ref().ok().and_then(|route| route.assurance());
+        hook_completion_accepted(self.ended(), assurance)
+    }
+
     pub fn root(&self) -> String {
-        self.work.path().canonicalize().unwrap().to_str().unwrap().to_owned()
+        real(self.work.path())
     }
 
     pub fn file(&self, name: &str) -> String {
-        format!("{}/{name}", self.root())
+        Path::new(&self.root()).join(name).to_str().unwrap().to_owned()
     }
 
     pub fn read<T: serde::de::DeserializeOwned>(&self, name: &str) -> T {
@@ -235,9 +267,9 @@ impl Bench {
         self.run_with(request, self.options()).await
     }
 
-    /// Run `request`. A result that says the hook's processes ended is `verified` (pid namespace) and
-    /// passes `require_verified_completion`; any other completion, `observed` from a cgroup leaf
-    /// included, is refused by it. Where command hooks are refused, check that refusal and give
+    /// Run `request`. A result that says the hook's processes ended is `verified` (pid namespace), or
+    /// `observed` with `assurance: job` (Job Object), and passes `require_accepted_completion`; any other
+    /// completion, `observed` from a cgroup leaf included, is refused by it. Where command hooks are refused, check that refusal and give
     /// `None`: nothing started, no scratch directory made, the event's failure decision and the
     /// refusal's code.
     pub async fn run_with(&self, request: HookCommandRequest, options: HookRunnerOptions) -> Option<HookCommandResult> {
@@ -245,8 +277,14 @@ impl Bench {
         let failure_decision = hook_failure_decision(request.event, request.on_failure);
         let result = run_hook_command(request, options).await.unwrap();
         assert_eq!(
-            require_verified_completion(result.clone()).is_ok(),
-            result.completion == HookCompletion::Verified
+            result.assurance,
+            (self.choice.as_ref().ok())
+                .and_then(|route| route.assurance())
+                .filter(|_| result.completion == HookCompletion::Observed)
+        );
+        assert_eq!(
+            require_accepted_completion(result.clone()).is_ok(),
+            result.completion == self.ended() && self.counts()
         );
         let refusal = match &self.choice {
             Ok(route) => {

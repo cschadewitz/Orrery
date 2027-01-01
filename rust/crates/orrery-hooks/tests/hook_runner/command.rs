@@ -14,8 +14,9 @@ use std::rc::Rc;
 use orrery_base::{AbortController, AbortReason, ErrorCode, Json, Signal, json};
 use orrery_core::features::only_features;
 use orrery_hooks::hook_runner::{
-    HOOK_INHERITED_ENV, HookCommandFailure as Failure, HookCommandOutcome as Outcome, HookCommandRequest,
-    HookCommandRun, HookCompletion, HookRunnerOptions, HookSecrets, PinnedHookProgram, run_hook_command,
+    HOOK_INHERITED_ENV, HOOK_INHERITED_ENV_WINDOWS, HookCommandFailure as Failure, HookCommandOutcome as Outcome,
+    HookCommandRequest, HookCommandRun, HookCompletion, HookRunnerOptions, HookSecrets, PinnedHookProgram,
+    run_hook_command,
 };
 use orrery_model::HookEventName as Event;
 use orrery_model::hooks::{EnvValue, HookDecisionValue as Decision, HookOnFailure, HookShell};
@@ -214,9 +215,14 @@ mod every_exit_path {
 
     #[test]
     fn a_signal() {
-        let expected = Seen {
-            signal: Some("SIGKILL"),
-            ..failed(Decision::Deny, Failure::Signal, None)
+        let expected = if cfg!(windows) {
+            // Windows has no signals: Node ends the process with code 1.
+            failed(Decision::Deny, Failure::ExitCode, Some(1))
+        } else {
+            Seen {
+                signal: Some("SIGKILL"),
+                ..failed(Decision::Deny, Failure::Signal, None)
+            }
         };
         exits(Event::ToolPre, &["signal"], expected);
     }
@@ -337,6 +343,15 @@ mod every_exit_path {
             };
             let left: Where = bench.read("left");
             let _leftover = bench.leftover(&left);
+            // On Windows Node keeps a child that is not `detached` in a job that ends with the Node
+            // process, so when the fixture exits its child does too, and the hook's answer stands.
+            if cfg!(windows) && !how.contains(&"setsid") {
+                assert_eq!((result.outcome, result.decision), (Outcome::Ok, Decision::Continue));
+                assert_eq!(result.completion, bench.ended());
+                assert!(result.scratch_removed);
+                assert!(!left.still_running());
+                return;
+            }
             assert_eq!(result.outcome, Outcome::Failed);
             assert_eq!(result.decision, decision);
             assert_eq!(result.failure, Some(Failure::LeftRunning));
@@ -447,11 +462,16 @@ mod the_payload_reaches_the_program_only_on_stdin {
     }
 
     #[test]
-    fn through_shell_sh() {
+    fn through_the_systems_own_shell() {
+        let (probe, shell) = if cfg!(windows) {
+            ("probe.cmd", HookShell::Cmd)
+        } else {
+            ("probe.sh", HookShell::Sh)
+        };
         arrives(async |file| HookCommandRequest {
-            program: pinned(&fixture("probe.sh")).await,
+            program: pinned(&fixture(probe)).await,
             interpreter: None,
-            shell: Some(HookShell::Sh),
+            shell: Some(shell),
             env: [("NODE_BIN".to_owned(), EnvValue::String(node().to_owned()))].into(),
             ..node_hook(Event::ToolPre, &["probe", file]).await
         });
@@ -474,6 +494,21 @@ mod environment_and_working_directory {
     /// Another, which stands for a secret.
     const TOKEN: &str = "CARGO_PKG_NAME";
 
+    /// Variables the Windows runtime copies into every child's environment when absent.
+    const WINDOWS_RUNTIME_ENV: [&str; 11] = [
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOGONSERVER",
+        "PATH",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    ];
+
     #[test]
     fn a_hook_inherits_only_the_allow_list_orrerys_variables_and_its_own_env() {
         local(async {
@@ -495,13 +530,31 @@ mod environment_and_working_directory {
             let Probe { mut env, cwd, cwd_mode } = bench.read("probe");
             assert!(!env.contains_key(SENTINEL));
             assert!(!env.values().any(|value| *value == daemon_only));
+            if cfg!(windows) {
+                // What the system's runtime gives every child besides, by the names it has them under.
+                let given = [
+                    &HOOK_INHERITED_ENV[..],
+                    &HOOK_INHERITED_ENV_WINDOWS,
+                    &WINDOWS_RUNTIME_ENV,
+                ]
+                .concat();
+                env.retain(|name, _| !given.iter().any(|given| given.eq_ignore_ascii_case(name)));
+                // Where Wine stands in for Windows, it gives every program these.
+                if std::env::var_os("WINEPREFIX").is_some() {
+                    env.retain(|name, _| !name.starts_with("WINE"));
+                }
+            }
             for name in HOOK_INHERITED_ENV {
-                assert_eq!(env.remove(name), std::env::var(name).ok(), "{name}");
+                if !cfg!(windows) {
+                    assert_eq!(env.remove(name), std::env::var(name).ok(), "{name}");
+                }
             }
             // The working directory is the scratch directory: fresh, owner-only, removed afterwards.
             assert_eq!(env.remove("ORRERY_HOOK_SCRATCH").as_ref(), Some(&cwd));
             assert!(cwd.starts_with(&bench.root()));
-            assert_eq!(cwd_mode, 0o700);
+            if !cfg!(windows) {
+                assert_eq!(cwd_mode, 0o700);
+            }
             assert!(!std::path::Path::new(&cwd).exists());
             assert!(result.scratch_removed);
             let rest: Vec<_> = env
@@ -770,8 +823,13 @@ mod refusals_before_anything_starts {
     fn an_interpreter_that_does_not_exist_cannot_start() {
         local(async {
             let bench = Bench::new().await;
+            let missing = if cfg!(windows) {
+                r"C:\orrery-missing\node.exe"
+            } else {
+                "/orrery-missing/node"
+            };
             let request = HookCommandRequest {
-                interpreter: Some("/orrery-missing/node".to_owned()),
+                interpreter: Some(missing.to_owned()),
                 ..node_hook(Event::ToolPre, &["empty"]).await
             };
             let Some(result) = bench.run(request).await else {

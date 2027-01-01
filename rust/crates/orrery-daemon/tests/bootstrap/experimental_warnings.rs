@@ -3,7 +3,8 @@
 //! Neither passes through the review in the app's settings. From these suites of packages/cli/test:
 //! agent-ui-experimental-warning-1978, daemon-dashboard-experimental-warning-2020,
 //! feedback-triggers-experimental-warning-1852, hooks-experimental-warning-1950,
-//! peer-collaboration-experimental-warning-1853 and project-memory-experimental-warning-1814.
+//! mobile-companion-experimental-warning-472, peer-collaboration-experimental-warning-1853 and
+//! project-memory-experimental-warning-1814.
 
 use orrery_base::json;
 use orrery_core::features::feature_warning;
@@ -15,11 +16,12 @@ use crate::program::Served;
 use crate::{TINY, TINY_CONFIG};
 
 /// Each feature, and how its warning starts.
-const FEATURES: [(&str, &str); 6] = [
+const FEATURES: [(&str, &str); 7] = [
     ("agent-ui", "Agent-designed views are experimental"),
     ("daemon-dashboard", "The daemon dashboard is experimental."),
     ("feedback-triggers", "Feedback triggers are experimental"),
     ("hooks", "Hooks are experimental."),
+    ("mobile-companion", "The mobile companion is experimental."),
     ("peer-collaboration", "Peer collaboration is experimental."),
     ("project-memory", "Project memory is experimental"),
 ];

@@ -23,7 +23,7 @@ use crate::daemon::{FeedbackDaemon, FeedbackDaemonOptions};
 use crate::world::{BINDING_ID, FeedbackWorld};
 
 /// Every file under `dir` with its size and modification time: what a write would change.
-fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
+pub fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u64, SystemTime)> {
     let mut files = BTreeMap::new();
     let mut dirs = vec![dir.to_owned()];
     while let Some(dir) = dirs.pop() {

@@ -45,6 +45,7 @@ fn catalog_json() -> Json {
     json!({
         "gh-read": { "host": "local", "provider": "env", "name": "GH_READ", "destination": API, "purpose": "feedback-source" },
         "gh-write": { "host": "local", "provider": "env", "name": "GH_WRITE", "destination": API, "purpose": "feedback-publisher" },
+        "gh-issues": { "host": "local", "provider": "env", "name": "GH_ISSUES", "destination": API, "purpose": "tracker-source" },
         "judge-key": { "host": "local", "provider": "env", "name": "JUDGE", "destination": "https://judge.invalid/v0" },
         "plain": { "host": "local", "provider": "env", "name": "PLAIN" },
     })
@@ -244,6 +245,7 @@ async fn refuses_another_purpose_or_destination_a_judges_key_an_unpinned_secret_
         ("gh-read", PUBLISHER, API, "refused:wrong-purpose"),
         ("gh-read", SOURCE, "https://evil.example", "refused:wrong-destination"),
         ("judge-key", SOURCE, API, "refused:wrong-purpose"),
+        ("gh-issues", SOURCE, API, "refused:wrong-purpose"),
         ("plain", SOURCE, API, "refused:not-pinned"),
         ("absent", SOURCE, API, "refused:undefined"),
     ];

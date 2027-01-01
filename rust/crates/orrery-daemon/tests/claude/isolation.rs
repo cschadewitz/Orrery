@@ -40,7 +40,7 @@ fn keyed(test: impl AsyncFnOnce(&Keyed)) {
             "/../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs"
         );
         let shim = format!(
-            r#"if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
+            r#"if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{SIGNED_IN}'; exit 0; fi
 exec node "{stand_in}" "$@""#
         );

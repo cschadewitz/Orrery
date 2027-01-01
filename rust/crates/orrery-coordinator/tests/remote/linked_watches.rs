@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use orrery_base::{Json, OrreryError, Result, json};
 use orrery_coordinator::gateway::{
-    CoordinatorApprovals, CoordinatorCallScope, CoordinatorDaemonGrant, CoordinatorGateway, CoordinatorGatewayOptions,
-    CoordinatorLinkedRoutes, GatewayOutcome, LinkedEvents, LinkedWatchAsk, LinkedWatchEnd, LinkedWatchRead,
-    LinkedWatchStart, ReadApproval,
+    ActionApproval, CoordinatorApprovals, CoordinatorCallScope, CoordinatorDaemonGrant, CoordinatorGateway,
+    CoordinatorGatewayOptions, CoordinatorLinkedRoutes, GatewayOutcome, LinkedEvents, LinkedWatchAsk, LinkedWatchEnd,
+    LinkedWatchRead, LinkedWatchStart, ReadApproval,
 };
 use orrery_coordinator::linked_daemons::{LinkedDaemonProblem, LinkedSessionFailure};
 use orrery_coordinator::watches::{LinkedWatchEvent, watch_tool_views};
@@ -20,7 +20,7 @@ use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
 use crate::remote_on;
-use crate::stand::{Stand, moved, there};
+use crate::stand::{Stand, approved_scope, moved, there};
 use crate::support::{actor, invoke};
 
 const RELAY: &str = "app-0123456789ab";
@@ -40,8 +40,13 @@ fn gateway(linked: Rc<dyn CoordinatorLinkedRoutes>, grant: Rc<Cell<&'static str>
     options.approvals = Some(Rc::new(|| {
         Some(CoordinatorApprovals {
             read: ReadApproval::Allow,
+            mutate: Some(ActionApproval::Ask),
             ..CoordinatorApprovals::default()
         })
+    }));
+    options.may_act = Some(Rc::new(|_, _| true));
+    options.execute = Some(Rc::new(|_| {
+        Box::pin(async { Err(OrreryError::plain("nothing here is executed")) })
     }));
     options.owner_in_force = Some(Rc::new(|_| true));
     options.watches = Some(Rc::new(|| true));
@@ -171,9 +176,29 @@ fn refuses_another_principals_link_and_a_changed_grant_before_any_session() {
 fn ends_on_a_changed_store_and_waits_on_an_unreachable_daemon() {
     local(async {
         let _on = remote_on();
-        let (gateway, _) = stand(&["box"], |stand| stand.target = moved(&there()));
+        let (gateway, now) = stand(&["box"], |stand| stand.target = moved(&there()));
         let read = gateway.linked_watch_read(ask("box", -1)).await;
         assert_eq!(ended(read), (LinkedWatchEnd::LinkChanged, "TARGET_CHANGED".to_owned()));
+        // Setting a watch in a person's turn asks for the daemon again as it is now (#2255); a turn a watch
+        // started asks for nothing.
+        let asked = json!({ "daemon": "box", "runId": "run-x", "until": ["finished"] });
+        let set = async |scope: &CoordinatorCallScope| {
+            let asked = asked.as_object().unwrap();
+            gateway.linked_watch_start(&owner(), "box", "run-x", asked, scope).await
+        };
+        let scope = approved_scope(&there(), "laptop");
+        let LinkedWatchStart::Gated(card) = set(&scope).await else {
+            panic!("a first use");
+        };
+        assert_eq!((&*card.tool, card.daemon.as_deref()), ("watch_run", Some("box")));
+        let mut stored = asked.clone();
+        stored["firstUse"] = json!({ "target": now.target, "replaces": there() });
+        assert_eq!(card.args.map(Json::Object), Some(stored));
+        let watching = CoordinatorCallScope {
+            watch_turn: true,
+            ..scope
+        };
+        assert!(matches!(set(&watching).await, LinkedWatchStart::Refused(_)));
         let failing = |reason, message: &str, last_heard_at: Option<&str>| {
             let failure = LinkedSessionFailure {
                 reason,

@@ -73,23 +73,38 @@ pub fn mobile_renew_proof_message(renewal: &MobileRenewal<'_>) -> String {
 }
 
 /// The fixed consequence sentences a presentation shows (protocol 2.124). Only `{runId}`,
-/// `{workflowId}` and `{optionId}` are filled in, each an id the command names anyway: never a
-/// question, an option's label, a title or anything a run wrote. A client may render the text
-/// itself from the key and the target, and must show nothing else as the consequence.
+/// `{workflowId}`, `{optionId}` and (2.172) `{stepName}` are filled in, each an id the command or its
+/// phone gate names anyway: never a question, an option's label, a title or anything a run wrote. A
+/// client may render the text itself from the key and the target, and must show nothing else as the
+/// consequence.
+///
+/// `AnswerContinue` and `AnswerStop` (2.172) are a phone gate's two answers. Like every phone answer
+/// they record the answer and do not resume the run: a device holds no authority to run work, so the
+/// run takes the gate's edge when it is resumed on the desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MobileConsequence {
     AnswerRecordOnly,
+    AnswerContinue,
+    AnswerStop,
     CancelRun,
     LaunchWorkflow,
 }
 
 impl MobileConsequence {
-    pub const ALL: [Self; 3] = [Self::AnswerRecordOnly, Self::CancelRun, Self::LaunchWorkflow];
+    pub const ALL: [Self; 5] = [
+        Self::AnswerRecordOnly,
+        Self::AnswerContinue,
+        Self::AnswerStop,
+        Self::CancelRun,
+        Self::LaunchWorkflow,
+    ];
 
     /// The key in `MOBILE_CONSEQUENCES`.
     pub fn key(self) -> &'static str {
         match self {
             Self::AnswerRecordOnly => "ANSWER_RECORD_ONLY",
+            Self::AnswerContinue => "ANSWER_CONTINUE",
+            Self::AnswerStop => "ANSWER_STOP",
             Self::CancelRun => "CANCEL_RUN",
             Self::LaunchWorkflow => "LAUNCH_WORKFLOW",
         }
@@ -99,6 +114,12 @@ impl MobileConsequence {
         match self {
             Self::AnswerRecordOnly => {
                 "Record option {optionId} as the answer to the decision waiting in run {runId}. This records the answer only: the run continues when it is resumed on desktop."
+            }
+            Self::AnswerContinue => {
+                "Answer Continue for {stepName} in run {runId} of {workflowId}. When the run is resumed in Orrery on your desktop, it continues past {stepName}."
+            }
+            Self::AnswerStop => {
+                "Answer Stop the run for {stepName} in run {runId} of {workflowId}. When the run is resumed in Orrery on your desktop, it stops at {stepName} and does not finish."
             }
             Self::CancelRun => {
                 "Cancel run {runId} and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it."
@@ -248,6 +269,17 @@ fn is_actionable_with(presentation: &Value, member: &str) -> bool {
     presentation["actionable"] == presentation.get(member).is_some()
 }
 
+/// A phone gate comes only with an actionable answer of one of its two options.
+fn answers_its_phone_gate(shown: &Value) -> bool {
+    let Some(gate) = shown.get("phoneGate") else {
+        return true;
+    };
+    let option = &shown["payload"]["optionId"];
+    shown["kind"] == "answer"
+        && shown["actionable"] == true
+        && (*option == gate["continueOptionId"] || *option == gate["stopOptionId"])
+}
+
 pub(crate) static FUNCTIONS: &[Function] = &[
     Function::is("protocol/src/mobile.ts#MobileRunSchema", "0eb631813e12022c", |run| {
         omitted_is_empty(&run["detailCompleteness"]["artifacts"], &run["artifacts"])
@@ -294,17 +326,40 @@ pub(crate) static FUNCTIONS: &[Function] = &[
     }),
     Function::is(
         "protocol/src/mobile.ts#MobileCommandPresentationSchema",
+        "eff28eb545aa0766",
+        answers_its_phone_gate,
+    ),
+    Function::is(
+        "protocol/src/mobile.ts#MobileCommandPresentationSchema.2",
         "ad4c1e2eb540e73a",
         |shown| omitted_is_empty(&shown["evidence"]["completeness"], &shown["evidence"]["artifactIds"]),
     ),
     Function::is(
-        "protocol/src/mobile.ts#MobileCommandPresentationSchema.2",
+        "protocol/src/mobile.ts#MobileCommandPresentationSchema.3",
         "0cbcee8d1b833733",
         |shown| shown["actionable"] == shown.get("blocked").is_none(),
     ),
     Function::is(
-        "protocol/src/mobile.ts#MobileCommandPresentationSchema.3",
+        "protocol/src/mobile.ts#MobileCommandPresentationSchema.4",
         "290f80a38b8b0f2e",
         |shown| is_actionable_with(shown, "nonce") && is_actionable_with(shown, "expiresAt"),
+    ),
+    Function::is(
+        "protocol/src/mobile.ts#MobilePhoneGateSchema",
+        "3c473e7cd73acde2",
+        |gate| gate["continueOptionId"] != gate["stopOptionId"],
+    ),
+    Function::is(
+        "protocol/src/mobile.ts#MobilePhoneGateSchema.2",
+        "b3cb797e432bacb3",
+        |name| {
+            name.as_str()
+                .is_some_and(|name| name.chars().count() as i64 <= MOBILE_PHONE_GATE_STEP_NAME_LENGTH)
+        },
+    ),
+    Function::is(
+        "protocol/src/mobile.ts#MobileAttentionItemSchema.2",
+        "ef6e704c56772fe5",
+        |item| item.get("phoneGate").is_none() || (item["source"] == "gate" && item["lifetime"] == "durable"),
     ),
 ];

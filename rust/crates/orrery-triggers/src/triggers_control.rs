@@ -29,6 +29,7 @@
 
 use std::rc::Rc;
 
+use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, json};
 use orrery_model::{FeedbackBinding, FeedbackBindingState};
@@ -73,10 +74,31 @@ pub type HeldRuns = Rc<dyn Fn(FeedbackBinding) -> LocalBoxFuture<'static, Result
 /// Cancel exactly these runs, as the binding's trigger principal, and no other run.
 pub type CancelRuns = Rc<dyn Fn(FeedbackBinding, Vec<String>) -> LocalBoxFuture<'static, Result<TriggerCancelOutcome>>>;
 
+/// What a binding becomes, or why it may not.
+pub type BindingChange = Box<dyn FnOnce(FeedbackBinding) -> Result<FeedbackBinding>>;
+
+/// The two calls of the binding store that a control makes.
+#[async_trait(?Send)]
+pub trait TriggerBindings {
+    async fn get(&self, binding_id: &str) -> Result<Option<FeedbackBinding>>;
+    /// Replace the binding at `expected_revision` with what `change` makes of it, at the next revision.
+    async fn update(&self, binding_id: &str, expected_revision: i64, change: BindingChange) -> Result<FeedbackBinding>;
+}
+
+#[async_trait(?Send)]
+impl TriggerBindings for FileFeedbackBindingStore {
+    async fn get(&self, binding_id: &str) -> Result<Option<FeedbackBinding>> {
+        self.get(binding_id).await
+    }
+
+    async fn update(&self, binding_id: &str, expected_revision: i64, change: BindingChange) -> Result<FeedbackBinding> {
+        self.try_update(binding_id, expected_revision, change).await
+    }
+}
+
 #[derive(Clone)]
 pub struct TriggersControlSource {
-    /// The binding store; only `get` and `update` are used.
-    pub bindings: Rc<FileFeedbackBindingStore>,
+    pub bindings: Rc<dyn TriggerBindings>,
     /// Absent: `cancel` is refused.
     pub held_runs: Option<HeldRuns>,
     /// Absent: `cancel` is refused.
@@ -173,7 +195,7 @@ impl TriggersControl {
                     ..at
                 })
             };
-            bindings.try_update(binding_id, params.revision, change).await?
+            bindings.update(binding_id, params.revision, Box::new(change)).await?
         };
 
         let outcome = match cancelling {

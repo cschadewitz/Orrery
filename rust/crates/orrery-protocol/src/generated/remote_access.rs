@@ -119,10 +119,10 @@ impl ConnectionProfileJump {
 }
 
 /// `Port`
-pub static PORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2634);
+pub static PORT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2673);
 /// `TailnetBindingSchema`
-pub static TAILNET_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2636);
+pub static TAILNET_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 2675);
 /// `ConnectionProfileSchema`
-pub static CONNECTION_PROFILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2650);
+pub static CONNECTION_PROFILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2689);
 orrery_schema::parsed!(TailnetBinding, TAILNET_BINDING_SCHEMA);
 orrery_schema::parsed!(ConnectionProfile, CONNECTION_PROFILE_SCHEMA);

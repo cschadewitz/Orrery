@@ -6,9 +6,11 @@
 //! `run.created`, driven by an orchestrator of its own that is built to stay inside Orrery:
 //!
 //! - **No agent.** An agent step resolves its inputs and renders its prompt as it would live, then
-//!   records the fixture artifacts it was given, or a placeholder. The session factory, the secret
-//!   check and the human input port of that orchestrator refuse, so a path that reached one would
-//!   fail, not act.
+//!   records the fixture artifacts it was given, or a placeholder: its deliverables, then its typed
+//!   result (`output`). A code review or command step (`review`, `command`) sends no prompt and
+//!   records its findings or its command's result the same way; nothing is reviewed and no command
+//!   runs (#1809). The session factory, the secret check and the human input port of that
+//!   orchestrator refuse, so a path that reached one would fail, not act.
 //! - **Simulated choices.** A gate whose `autoApproveWhen` holds is decided by it, as live;
 //!   otherwise it takes the fixture choice, or its `autoOption`, or its first option. A decision by
 //!   expression or artifact field is evaluated as live; any other takes the fixture choice, or its
@@ -23,6 +25,13 @@
 //! - **Bounded.** Fixtures are checked before anything is written, a step budget across the whole
 //!   tree stops a cycle that never exits (`DRY_RUN_LIMIT`), and a dry run can be cancelled.
 //!
+//! What the engine itself records for a step is keyed in the fixtures by its artifact's name, as later
+//! steps read it: the `name` of the step's `output`, `review` or `command`, else its node id. A typed
+//! result's text is JSON checked against `output.schema`, and its placeholder is shaped by that schema
+//! ([`placeholder_output`]); where none can be worked out, nothing is recorded and the assumption says
+//! so. A command's text is JSON `{ exitCode?, stdout?, stderr? }`, exit code 0 unless given; any other
+//! code fails the step once recorded, as live. A review's is its findings.
+//!
 //! It shows that the routing, expressions, templates and artifact contracts do what was meant with
 //! these fixtures. It is no evidence that a live agent will produce those artifacts.
 
@@ -31,6 +40,7 @@ mod placeholder;
 mod prompts;
 mod report;
 mod simulation;
+mod step_output_placeholder;
 
 use std::rc::Rc;
 
@@ -60,6 +70,7 @@ pub use placeholder::placeholder_artifact;
 pub use prompts::{SimulatedPromptCollector, cut_to_json_bytes, json_bytes};
 pub use report::{DRY_RUN_LIMITS, dry_run_definition, dry_run_report};
 pub use simulation::dry_run_unsupported;
+pub use step_output_placeholder::{MAX_PLACEHOLDER_CHARS, MAX_PLACEHOLDER_DEPTH, placeholder_output, serialize_output};
 
 /// The most steps a dry run's whole tree may take unless the request says otherwise.
 pub const DRY_RUN_DEFAULT_MAX_STEPS: i64 = 500;

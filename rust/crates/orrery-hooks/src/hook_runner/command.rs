@@ -8,7 +8,7 @@
 //!    unredacted, content text or an absolute path in a summary, over its byte bound, not
 //!    canonical) or is for another hook, event or delivery, a command line `hook_command_line`
 //!    refuses, a host without a containment (`hook_containment`: a pid namespace or a cgroup v2
-//!    leaf on Linux; Windows, macOS and anything else are refused, with a fixed code).
+//!    leaf on Linux, a Job Object on Windows; anything else is refused, with a fixed code).
 //! 2. Wait for a daemon-wide slot ([`HookProcessSlots`]).
 //! 3. Check the pinned program's bytes against its trusted digest.
 //! 4. Read the hook's secret references (`resolve_hook_secret_env`), after one use check.
@@ -19,17 +19,18 @@
 //!    anything of the hook's is still running. Something found is a failure (`left-running`),
 //!    looked for as soon as the program exits, and everything of the hook's is ended. At the
 //!    timeout, at the caller's signal, or as soon as stdout passes 64 KiB, the same end
-//!    (`cgroup.kill`, or the end of the pid namespace). The hook's own decision is read only after
-//!    the exit, the end of its output and the containment's word that nothing of it runs; that word
-//!    is `completion: verified` from the pid namespace, and only `observed` from a cgroup leaf, whose
-//!    descendants may leave it (`completion.rs`, with the reason in `completion_reason`). An end
-//!    Orrery stopped and did not see is `completion: unknown`.
+//!    (`cgroup.kill`, or the end of the pid namespace or of the job). The hook's own decision is read
+//!    only after the exit, the end of its output and the containment's word that nothing of it runs;
+//!    that word is `completion: verified` from the pid namespace, `observed` with `assurance: job` from
+//!    the Job Object, and only `observed` from a cgroup leaf, whose descendants may leave it
+//!    (`completion.rs`, with the reason in `completion_reason`). An end Orrery stopped and did not see
+//!    is `completion: unknown`.
 //! 8. Remove the scratch directory unless the completion is `unknown` (it is then kept, since
 //!    something may still be using it); give the slot back.
 //!
 //! The result's `decision` is what this run would count as at its event: the hook's own decision
 //! when it gave one, else `hook_failure_decision(event, on_failure)`. A dispatcher takes a result only
-//! through `require_verified_completion`.
+//! through `require_accepted_completion`.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -42,12 +43,12 @@ use orrery_base::{
 };
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::{HookPathRules, check_deliverable_hook_bytes};
-use orrery_model::HookEventName;
 use orrery_model::hooks::{
     EnvValue, HOOK_LIMITS, HOOKS_FLAG, HOOKS_OFF_MESSAGE, HookDecisionObject, HookDecisionValue, HookOnFailure,
     HookShell, hook_failure_decision, hook_timeout_seconds,
 };
 use orrery_model::redact::SecretNeedles;
+use orrery_model::{HookAssurance, HookEventName};
 use tokio::time::Instant;
 
 use super::capture::{STDERR_HEAD_BYTES, capture_head, capture_stdout, stderr_reason};
@@ -82,7 +83,7 @@ pub struct HookCommandRequest {
     pub on_failure: Option<HookOnFailure>,
     /// The trust store's pinned copy and its trusted digest (#1934).
     pub program: PinnedHookProgram,
-    /// The interpreter's absolute path, as resolved when the hook was trusted.
+    /// The interpreter's absolute path, or with `shell` the shell's, as resolved when the hook was trusted.
     pub interpreter: Option<String>,
     pub shell: Option<HookShell>,
     /// Literal arguments, `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` already resolved.
@@ -142,7 +143,7 @@ orrery_schema::string_enum! {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookCommandResult {
     pub outcome: HookCommandOutcome,
-    /// What this run would count as at its event, once `require_verified_completion` passes it.
+    /// What this run would count as at its event, once `require_accepted_completion` passes it.
     pub decision: HookDecisionValue,
     /// The hook's reason (or its exit-2 stderr), redacted. Absent on a failure.
     pub reason: Option<String>,
@@ -161,6 +162,9 @@ pub struct HookCommandResult {
     pub completion: HookCompletion,
     /// With `completion: observed`: why the end was only observed, in the route's words.
     pub completion_reason: Option<&'static str>,
+    /// With `completion: observed`: `job` when Windows showed the hook's Job Object empty and its pipes
+    /// closed.
+    pub assurance: Option<HookAssurance>,
     /// The route the hook ran in, once one was chosen.
     pub containment: Option<HookContainmentKind>,
     /// Why it was refused before anything started, when that was for want of a containment.
@@ -185,6 +189,7 @@ impl HookCommandResult {
             signal: None,
             completion,
             completion_reason: None,
+            assurance: None,
             containment: None,
             refusal: None,
             stderr: String::new(),
@@ -302,14 +307,15 @@ impl Stopping {
 
 impl Run {
     fn finish(self, outcome: HookExitOutcome) -> HookCommandResult {
+        let observed_in = self
+            .route
+            .as_ref()
+            .filter(|_| self.completion == HookCompletion::Observed);
         let common = HookCommandResult {
             exit_code: self.exit.code,
             signal: self.exit.signal,
-            completion_reason: self
-                .route
-                .as_ref()
-                .filter(|_| self.completion == HookCompletion::Observed)
-                .and_then(|route| route.completion_reason()),
+            completion_reason: observed_in.and_then(|route| route.completion_reason()),
+            assurance: observed_in.and_then(|route| route.assurance()),
             containment: self.route.as_ref().map(|route| route.kind()),
             refusal: self.refusal,
             stderr: self.stderr,

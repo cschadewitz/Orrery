@@ -1,7 +1,8 @@
 //! Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the trust hash, which the trust store
 //! (#1934) records and every later load compares. It is the SHA-256 of the canonical JSON
 //! (`canonical_hook_json`) of the hook's scope and source, its whole definition as written, the
-//! SHA-256 of its program's bytes and the absolute path its interpreter or shell resolved to.
+//! SHA-256 of its program's bytes and the absolute path its interpreter or shell resolved to; for an
+//! `mcp` hook (#1943), the digest of its catalog server's definition as well, since that is what runs.
 //! Key order in the file changes nothing; any change to the definition, to where it is declared,
 //! to the program's bytes or to the interpreter changes the hash, and so ends trust.
 //!
@@ -38,6 +39,8 @@ pub struct HookTrustSubject<'a> {
     pub program_digest: Option<&'a str>,
     /// The absolute path the interpreter or shell resolved to when trusted; absent when there is none.
     pub interpreter_path: Option<&'a str>,
+    /// An `mcp` hook's server as the catalog defines it (`mcp_server_definition_digest`); absent for any other.
+    pub server_definition: Option<&'a str>,
 }
 
 /// The canonical document a trust hash is computed over, version 1.
@@ -52,14 +55,23 @@ pub fn hook_trust_document(subject: HookTrustSubject<'_>) -> Result<String> {
             "a command hook's trust covers its program digest, and only a command hook has one",
         ));
     }
-    Ok(canonical_hook_json(&json!({
+    if subject.definition.mcp.is_some() != subject.server_definition.is_some() {
+        return Err(OrreryError::plain(
+            "an mcp hook's trust covers its server's definition, and only an mcp hook has one",
+        ));
+    }
+    let mut document = json!({
         "version": 1,
         "scope": subject.origin.scope(),
         "sourceId": hook_source_id(subject.origin),
         "definition": to_value(subject.definition),
         "programDigest": subject.program_digest,
         "interpreterPath": subject.interpreter_path,
-    })))
+    });
+    if let Some(definition) = subject.server_definition {
+        document["serverDefinition"] = definition.into();
+    }
+    Ok(canonical_hook_json(&document))
 }
 
 /// The trust hash of `subject`, as `sha256:<hex>`.

@@ -15,7 +15,15 @@ import {
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createServer, type Server } from "node:net";
 import { z } from "zod";
-import { assertFenceVolume, fenceBoot, fenceDirectory, fenceHash, FenceDirectorySchema } from "./first-run-fence.js";
+import {
+  assertFenceVolume,
+  fenceBoot,
+  fenceDirectory,
+  fenceHash,
+  fencePort,
+  FenceDirectorySchema,
+  holdsFirstRunOwnership,
+} from "./first-run-fence.js";
 
 const GUARD = ".orca-update-window.json"; // rename-keep: written by the release being updated from
 const SLOTS = 8;
@@ -240,6 +248,23 @@ function port(root: z.infer<typeof FenceDirectorySchema>, slot: number) {
     slot
   );
 }
+/**
+ * `root`'s slots, those that a first-run fence also needs last (#2698): the first-run port of an
+ * enrolled root with first-run records can be one of them. An ordinary writer takes the first
+ * free one. A replacement may take only the very first, so one launch admits one replacement
+ * however many slots its window released.
+ */
+function slotsFor(root: FenceDirectory, roots: readonly FenceDirectory[]) {
+  const firstRun = new Set(roots.filter((each) => holdsFirstRunOwnership(each.path)).map(fencePort));
+  const slots = Array.from({ length: SLOTS }, (_, slot) => ({ slot, shared: firstRun.has(port(root, slot)) }));
+  return [...slots.filter((each) => !each.shared), ...slots.filter((each) => each.shared)];
+}
+/** What a closed window gives up to the replacement it starts: the one slot for its writer lease, and any
+ * that its first-run fence needs, so it holds that fence itself, however long its supervisor lives. */
+const replacementSlots = (root: FenceDirectory, roots: readonly FenceDirectory[]) =>
+  slotsFor(root, roots)
+    .filter((each, index) => index === 0 || each.shared)
+    .map((each) => each.slot);
 const hold = (root: z.infer<typeof FenceDirectorySchema>, slot: number) => listen(port(root, slot));
 async function listen(port: number): Promise<Server> {
   const server = createServer((socket) => {
@@ -286,7 +311,8 @@ export async function enterUpdateWriter(
   assertFenceVolume(root);
   const initial = anchor(root);
   let server: Server | undefined;
-  for (let slot = 0; slot < SLOTS; slot++) {
+  const slots = slotsFor(initial.anchor.root, initial.state.roots);
+  for (const { slot } of launch ? slots.slice(0, 1) : slots) {
     try {
       server = await hold(initial.anchor.root, slot);
       break;
@@ -675,6 +701,8 @@ export class ClosedUpdateWindow {
   private migration = false;
   private acquiring = false;
   private approvedAttempt: string | undefined;
+  /** The slots each root gave up for the replacement, all held again before it is accepted. */
+  private released: number[][] = [];
   private readonly pending = new Set<Promise<unknown>>();
   /** Seal immediately while keeping lifetime slots until all dispatched writes settle. */
   seal(): void {
@@ -718,7 +746,7 @@ export class ClosedUpdateWindow {
         this.migration &&
         !this.failed &&
         !this.acquiring &&
-        this.handles.length === this.current.roots.length * (SLOTS - 1) &&
+        this.handles.length === this.current.roots.length * SLOTS - this.released.flat().length &&
         this.handles.every((handle) => handle.listening) &&
         same(state(this.control), this.current) &&
         this.current.roots.every((root) => same(anchor(root.path).anchor.root, root))
@@ -814,10 +842,11 @@ export class ClosedUpdateWindow {
     const token = randomUUID();
     this.commit({ ...this.current, phase: "migrating", launchHash: fenceHash(token) });
     this.migration = true;
-    const released = this.handles.splice(0);
-    for (let i = 0; i < released.length; i++) {
-      if (i % SLOTS === 0) await close(released[i]!);
-      else this.handles.push(released[i]!);
+    const captured = this.handles.splice(0);
+    this.released = this.current.roots.map((root) => replacementSlots(root, this.current.roots));
+    for (let i = 0; i < captured.length; i++) {
+      if (this.released[Math.floor(i / SLOTS)]!.includes(i % SLOTS)) await close(captured[i]!);
+      else this.handles.push(captured[i]!);
     }
     return { attempt: this.current.attempt, token };
   }
@@ -828,7 +857,8 @@ export class ClosedUpdateWindow {
     this.acquiring = true;
     const reacquired: Server[] = [];
     try {
-      for (const root of this.current.roots) reacquired.push(await hold(root, 0));
+      for (const [i, root] of this.current.roots.entries())
+        for (const slot of this.released[i]!) reacquired.push(await hold(root, slot));
       this.handles.push(...reacquired);
       this.migration = false;
       if (!this.check()) throw unavailable();

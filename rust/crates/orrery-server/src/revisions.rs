@@ -130,7 +130,8 @@ impl InputRestrictions {
         })
     }
 
-    /// The inputs the caller may see, each with the action that only a revision may take.
+    /// The inputs the caller may see, each with the action that only a revision may take and its marker
+    /// as a phone gate.
     pub async fn project(&self, reads: &ReadModel, inputs: Vec<OpenInputView>) -> Result<Vec<OpenInputView>> {
         let mut projected = Vec::new();
         for mut input in inputs {
@@ -143,7 +144,10 @@ impl InputRestrictions {
             if !self.caller.may_read(&input.run_id).await? {
                 return Err(auth_forbidden());
             }
-            input.revision_action_id = reads.input_revision_action_id(&input).await?;
+            // A phone gate's marker (#476, 2.172) comes from the same pinned lookup, never a second.
+            let declared = reads.input_declaration(&input).await?;
+            input.revision_action_id = declared.revision_action_id;
+            input.phone_gate = declared.phone_gate;
             projected.push(input);
         }
         self.recheck().await?;

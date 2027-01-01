@@ -574,35 +574,35 @@ pub struct AgentsDetectResultHost {
 }
 
 /// `AgentHealthStateSchema`
-pub static AGENT_HEALTH_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 201);
+pub static AGENT_HEALTH_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 203);
 /// `AgentHostTypeSchema`
-pub static AGENT_HOST_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 202);
+pub static AGENT_HOST_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 204);
 /// `AgentViewSchema`
-pub static AGENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 211);
+pub static AGENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 213);
 /// `SessionSlotsViewSchema`
-pub static SESSION_SLOTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 218);
+pub static SESSION_SLOTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 220);
 /// `RemotePoolMemberViewSchema`
-pub static REMOTE_POOL_MEMBER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 219);
+pub static REMOTE_POOL_MEMBER_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 221);
 /// `RemotePoolViewSchema`
-pub static REMOTE_POOL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 221);
+pub static REMOTE_POOL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 223);
 /// `SessionSlotsSummarySchema`
-pub static SESSION_SLOTS_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 222);
+pub static SESSION_SLOTS_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 224);
 /// `AgentsListParamsSchema`
-pub static AGENTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 223);
+pub static AGENTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 225);
 /// `AgentsListResultSchema`
-pub static AGENTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 228);
+pub static AGENTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 230);
 /// `AgentsPingParamsSchema`
-pub static AGENTS_PING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 229);
+pub static AGENTS_PING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 231);
 /// `AgentModelViewSchema`
-pub static AGENT_MODEL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 230);
+pub static AGENT_MODEL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 232);
 /// `AgentsPingResultSchema`
-pub static AGENTS_PING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 233);
+pub static AGENTS_PING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 235);
 /// `AgentsDetectParamsSchema`
-pub static AGENTS_DETECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 240);
+pub static AGENTS_DETECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 242);
 /// `AgentCommandDetectionSchema`
-pub static AGENT_COMMAND_DETECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 243);
+pub static AGENT_COMMAND_DETECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 245);
 /// `AgentsDetectResultSchema`
-pub static AGENTS_DETECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 246);
+pub static AGENTS_DETECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 248);
 orrery_schema::parsed!(AgentView, AGENT_VIEW_SCHEMA);
 orrery_schema::parsed!(SessionSlotsView, SESSION_SLOTS_VIEW_SCHEMA);
 orrery_schema::parsed!(RemotePoolMemberView, REMOTE_POOL_MEMBER_VIEW_SCHEMA);

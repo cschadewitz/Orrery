@@ -16,6 +16,7 @@ use orrery_model::{
 };
 
 use super::graph::{outgoing, reachable};
+use super::phone_gate::phone_gate_of;
 use super::vars::var_expression;
 use crate::expr::check_expression;
 use crate::template::check_template;
@@ -256,6 +257,10 @@ impl Checker<'_> {
                             &at,
                             "decision node has no conditional edges; every choice goes the same way",
                         );
+                    }
+                    // A gate a phone may answer: what each of its two options does is proved from the graph.
+                    for problem in phone_gate_of(graph, id).and_then(Result::err).unwrap_or_default() {
+                        self.err(format!("{at}.phone"), problem);
                     }
                 }
                 NodeDef::End(_) | NodeDef::Custom(_) => {}

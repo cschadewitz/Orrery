@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use orrery_base::Result;
 use orrery_core::evals::{
-    CasePair, EVAL_PATTERNS_ARGUMENT, EvalArtifact, EvalCheckOptions, EvalJudgeArtifact, EvalJudgeMaterial,
-    EvalPatternProgram, EvalValidationContext, ExperimentFold, GradableTrial, chance_of_no_difference,
-    describe_eval_comparison, eval_case_vars, eval_given_kind, eval_judge_question, eval_prompt_workflow, eval_report,
-    eval_suite_revision, experiment_refusal, grade_with_built_in_checks, parse_eval_suite, pass_rate_difference,
-    pass_rate_difference_interval, pass_rate_interval, plan_eval_trials, read_eval_judge_answer, validate_eval_suite,
+    CasePair, EVAL_PATTERNS_ARGUMENT, EvalArtifact, EvalCaseSuite, EvalCheckOptions, EvalJudgeArtifact,
+    EvalJudgeMaterial, EvalPatternProgram, EvalValidationContext, ExperimentFold, GradableTrial,
+    chance_of_no_difference, describe_eval_comparison, eval_case_from_run, eval_case_vars, eval_given_kind,
+    eval_judge_question, eval_prompt_workflow, eval_report, eval_suite_revision, experiment_refusal,
+    grade_with_built_in_checks, parse_eval_suite, pass_rate_difference, pass_rate_difference_interval,
+    pass_rate_interval, plan_eval_trials, read_eval_judge_answer, validate_eval_suite,
 };
 use orrery_core::template::TemplateRegistry;
 use orrery_core::util::hash::sha256;
@@ -19,8 +20,9 @@ use orrery_js::json::{self, to_value};
 use orrery_model::evals::ExperimentState;
 use orrery_model::{
     AgentSelector, EVAL_EVENT_SCHEMA, EVAL_GRADER_SCHEMA, EvalCase, EvalEvent, EvalGrader, EvalSuite, EvalTarget,
-    EvalTrialOutcome, EvalUsage, RunState, WorkflowDefinition,
+    EvalTrialOutcome, EvalUsage, OrreryEvent, RunState, WorkflowDefinition,
 };
+use orrery_schema::Parse;
 use orrery_testkit::local;
 use orrery_vectors::{Answer, Case};
 use serde_json::{Value, json};
@@ -28,6 +30,8 @@ use serde_json::{Value, json};
 use crate::edits::{Documents, From};
 use crate::expr_vectors::refusal;
 use crate::support::repo_file;
+
+const FROM_RUN: &str = "run_01JABCDEFGHJKMNPQRST5M579G";
 
 fn answered(result: Result<Value>) -> Answer {
     match result {
@@ -383,5 +387,37 @@ fn reads_a_judges_answer_as_typescript_does() {
         let answer = input["answer"].as_str().expect("text");
         let decision = read_eval_judge_answer(input["passAt"].as_f64(), answer, &secrets);
         Answer::Output(json::stringify(&decided(&decision)))
+    });
+}
+
+fn each<T: Parse>(list: &Value) -> Vec<T> {
+    let list = list.as_array().expect("a list").iter();
+    list.map(|item| T::parse(item).expect("one of them")).collect()
+}
+
+#[test]
+fn makes_a_case_from_a_run_as_typescript_does() {
+    orrery_vectors::load("core/evals.from-run").check(|case| {
+        let input: Value = case.input();
+        let definition = parse_workflow(&json::stringify(&input["definition"]), "").expect("a definition");
+        let parts = input["parts"].as_array().expect("parts").iter().enumerate();
+        let events = parts.map(|(seq, part)| {
+            let mut event = json!({ "id": format!("evt_{seq}"), "runId": FROM_RUN, "seq": seq, "at": AT });
+            let fields = event.as_object_mut().expect("an object");
+            fields.extend(part.as_object().expect("a part").clone());
+            OrreryEvent::parse(&event).expect("an event")
+        });
+        let events: Vec<OrreryEvent> = events.collect();
+        let suite = input.get("suite").map(|suite| EvalCaseSuite {
+            cases: each(&suite["cases"]),
+            graders: each(&suite["graders"]),
+            workspace: json::from_value(suite["workspace"].clone()).expect("a workspace"),
+        });
+        let made = eval_case_from_run(&events, &definition, suite.as_ref());
+        answered(made.map(|made| {
+            let missing = made.missing.iter();
+            let missing = missing.map(|input| json!({ "name": input.name, "message": input.message }));
+            json!({ "case": to_value(&made.case), "missing": missing.collect::<Value>(), "notes": made.notes })
+        }))
     });
 }

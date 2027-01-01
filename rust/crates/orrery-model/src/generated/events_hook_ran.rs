@@ -13,6 +13,16 @@ pub const HOOK_RAN_OUTCOMES: &[&str] = &["ok", "blocked", "failed", "timeout", "
 /// The most hooks that run at one gate (`HOOK_LIMITS.hooksPerGate`).
 pub const HOOK_RAN_HOOKS_PER_GATE: i64 = 8;
 
+orrery_schema::string_enum! {
+    /// What the end of a command hook still assures when it was only `observed` (#2073). `job`: Windows
+    /// showed the hook's Job Object with no process left and its pipes closed. That covers every process
+    /// in the job, not one the hook was written to start under a process outside it, so it is not the
+    /// `verified` of a Linux pid namespace.
+    pub enum HookAssurance {
+        Job = "job",
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookRanPayload {
@@ -42,9 +52,12 @@ pub struct HookRanPayload {
     /// Whether the hook may have seen this delivery before (an attempt after the first).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub redelivery: bool,
-    /// Whether the end of everything the hook started was verified (the runner's `completion`).
+    /// What was shown of the end of everything the hook started (the runner's `completion`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion: Option<HookRanPayloadCompletion>,
+    /// What an `observed` end still assures (protocol 2.201). A reader without it sees `observed` alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance: Option<HookAssurance>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -78,6 +91,7 @@ impl HookRanPayload {
             attempts,
             redelivery: false,
             completion: None,
+            assurance: None,
             exit_code: None,
             duration_ms: None,
         }
@@ -141,7 +155,7 @@ orrery_schema::string_enum! {
 }
 
 orrery_schema::string_enum! {
-    /// Whether the end of everything the hook started was verified (the runner's `completion`).
+    /// What was shown of the end of everything the hook started (the runner's `completion`).
     pub enum HookRanPayloadCompletion {
         Verified = "verified",
         Observed = "observed",
@@ -165,9 +179,11 @@ pub static HOOK_RAN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 381);
 pub static HOOK_RAN_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 382);
 /// `HookReasonCodeSchema`
 pub static HOOK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 383);
+/// `HookAssuranceSchema`
+pub static HOOK_ASSURANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 384);
 /// `HookRanPayloadSchema`
-pub static HOOK_RAN_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 398);
+pub static HOOK_RAN_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
 /// `HookStricterEntrySchema`
-pub static HOOK_STRICTER_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
+pub static HOOK_STRICTER_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 402);
 orrery_schema::parsed!(HookRanPayload, HOOK_RAN_PAYLOAD_SCHEMA);
 orrery_schema::parsed!(HookStricterEntry, HOOK_STRICTER_ENTRY_SCHEMA);

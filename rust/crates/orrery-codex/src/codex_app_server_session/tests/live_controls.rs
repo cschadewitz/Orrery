@@ -135,6 +135,182 @@ fn reports_the_model_efforts_orrerys_mcp_servers_and_the_hooks_and_offers_the_mo
     });
 }
 
+/// Background terminals (#1652).
+mod terminals {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::codex_app_server_session::options::CodexOfferedOrreryTools;
+
+    const LIST: &str = "thread/backgroundTerminals/list";
+    const STOP: &str = "thread/backgroundTerminals/terminate";
+
+    fn row(id: impl Into<Value>, command: impl Into<Value>) -> Value {
+        json!({
+            "itemId": "call_1",
+            "processId": id.into(),
+            "command": command.into(),
+            "cwd": cwd(),
+            "osPid": null,
+            "cpuPercent": null,
+            "rssKb": null,
+        })
+    }
+
+    /// The last page of a list.
+    fn page(rows: Value) -> Value {
+        json!({ "data": rows, "nextCursor": null })
+    }
+
+    fn sleeping() -> Answers {
+        base().with(LIST, page(json!([row("1000", "sleep 9")])))
+    }
+
+    /// With Orrery's own tools a session asks for Codex's experimental API.
+    async fn opened(s: &Rc<Scripted>) -> (Rc<dyn AgentSession>, Rc<dyn LiveSessionControls>) {
+        let session = open(s, |o| o.orrery_tools = Some(CodexOfferedOrreryTools::default()));
+        let session = session.await.unwrap();
+        let live = live(&session);
+        (session, live)
+    }
+
+    fn stop(id: &str) -> LiveSessionControl {
+        LiveSessionControl::StopTask { task_id: id.to_owned() }
+    }
+
+    #[test]
+    fn lists_them_over_every_page_cleaned_and_without_the_sessions_secrets_and_stops_one_it_lists() {
+        local(async {
+            let codex = base()
+                .on(LIST, |asked, _| {
+                    Some(if asked["params"]["cursor"] == "p2" {
+                        let command = format!("curl -H 'k: s3cret-value-1652' {}", "x".repeat(300));
+                        page(json!([row("1001", command)]))
+                    } else {
+                        json!({ "data": [row("1000", "npm\u{1b} run dev")], "nextCursor": "p2" })
+                    })
+                })
+                .with(STOP, json!({ "terminated": true }));
+            let behavior = Behavior {
+                // The host read this secret for the process it started.
+                secret: Some("s3cret-value-1652".to_owned()),
+                ..Behavior::default()
+            };
+            let s = scripted_as(codex, behavior);
+            let (session, live) = opened(&s).await;
+            let kinds: Vec<_> = live.kinds().iter().map(|kind| kind.as_str()).collect();
+            assert_eq!(kinds, ["model", "effort", "steer", "stop-task"]);
+            let said = live.diagnostics().await.unwrap();
+            let listed: Vec<_> = said.tasks.iter().map(|t| (&*t.task_id, &*t.r#type)).collect();
+            assert_eq!(listed, [("1000", "terminal"), ("1001", "terminal")]);
+            assert_eq!(said.tasks[0].description.as_deref(), Some("npm  run dev"));
+            let cut = said.tasks[1].description.as_deref().unwrap();
+            assert!(!cut.contains("s3cret"), "{cut}");
+            assert!(cut.encode_utf16().count() <= 200, "{cut}");
+            assert!(!said.tasks_unavailable);
+            assert_eq!(applied(&live, stop("1001")).await, "background terminal 1001 stopped");
+            assert_eq!(s.peer().count(STOP), 1);
+            assert_eq!(
+                s.peer().params(STOP),
+                json!({ "threadId": "thr_1", "processId": "1001" })
+            );
+            session.close().await.unwrap();
+        });
+    }
+
+    #[test]
+    fn says_so_when_codex_does_not_list_them_and_does_not_report_that_none_runs() {
+        local(async {
+            let one = row("1", "sleep 9");
+            for answer in [
+                json!({ "data": "no", "nextCursor": null }),
+                // Never ends, or does not say whether more follow.
+                json!({ "data": [one], "nextCursor": "again" }),
+                json!({ "data": [one], "nextCursor": 7 }),
+                json!({ "data": [one], "nextCursor": "" }),
+                json!({ "data": [one] }),
+                // A command runs that Orrery cannot name.
+                page(json!([one, row("../x", "bad id")])),
+                page(json!([one, row(7, "no id")])),
+            ] {
+                let s = scripted(base().with(LIST, answer.clone()));
+                let (session, live) = opened(&s).await;
+                let said = live.diagnostics().await.unwrap();
+                assert_has(&to_value(&said), json!({ "tasks": [], "tasksUnavailable": true }));
+                assert_eq!(said.models.len(), 2);
+                assert_fails(live.apply(stop("1"), None).await, json!({ "code": "AGENT_PROTOCOL" }));
+                assert!(!s.peer().was_sent(STOP), "{answer}");
+                session.close().await.unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn refuses_one_codex_does_not_list_and_one_codex_says_it_did_not_stop() {
+        local(async {
+            let s = scripted(sleeping().with(STOP, json!({ "terminated": false })));
+            let (session, live) = opened(&s).await;
+            assert_fails(live.apply(stop("1002"), None).await, json!({ "code": "NOT_SUPPORTED" }));
+            assert!(!s.peer().was_sent(STOP));
+            let refused = failure(live.apply(stop("1000"), None).await);
+            assert_contains(refused.message(), "was not stopped");
+            session.close().await.unwrap();
+        });
+    }
+
+    #[test]
+    fn says_a_terminal_may_still_be_running_when_codex_does_not_confirm_the_stop() {
+        local_paused(async {
+            for codex in [sleeping().with(STOP, json!({})), sleeping().silent(STOP)] {
+                let s = scripted(codex);
+                let (session, live) = opened(&s).await;
+                let unsure = failure(live.apply(stop("1000"), None).await);
+                assert_eq!(unsure.code().as_str(), "AGENT_PROTOCOL");
+                assert_contains(unsure.message(), "may still be running");
+                assert_eq!(s.peer().count(STOP), 1);
+                session.close().await.unwrap();
+            }
+        });
+    }
+
+    #[test]
+    fn stops_nothing_once_the_step_let_go_of_the_session() {
+        local(async {
+            let on = Rc::new(Cell::new(true));
+            let let_go = on.clone();
+            let s = scripted(base().on(LIST, move |_, _| {
+                let_go.set(false);
+                Some(page(json!([row("1000", "sleep 9")])))
+            }));
+            let (session, live) = opened(&s).await;
+            let scope = LiveControlScope {
+                held: Rc::new(move || on.get()),
+            };
+            assert_fails(
+                live.apply(stop("1000"), Some(scope)).await,
+                json!({ "code": "RUN_STATE" }),
+            );
+            assert!(!s.peer().was_sent(STOP));
+            session.close().await.unwrap();
+        });
+    }
+
+    #[test]
+    fn is_not_offered_and_asks_codex_nothing_in_a_session_without_the_experimental_api() {
+        local(async {
+            let s = scripted(base());
+            let session = open(&s, |_| {}).await.unwrap();
+            let live = live(&session);
+            assert!(live.kinds().iter().all(|kind| kind.as_str() != "stop-task"));
+            assert!(!live.diagnostics().await.unwrap().tasks_unavailable);
+            assert_fails(live.apply(stop("1"), None).await, json!({ "code": "NOT_SUPPORTED" }));
+            let asked = s.peer().methods();
+            assert!(!asked.iter().any(|m| m.starts_with("thread/backgroundTerminals/")));
+            session.close().await.unwrap();
+        });
+    }
+}
+
 #[test]
 fn names_a_part_codex_does_not_answer_in_time_and_still_reports_the_rest() {
     local_paused(async {

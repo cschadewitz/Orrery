@@ -683,6 +683,21 @@ async function turn(prompt) {
         permission_denials: [],
         errors: ["SENTINEL-7c1e-cli-text"],
       });
+    case "picture": {
+      // `picture <base64>` (#2536): one read of a picture, which comes back between text.
+      const id = `toolu_${nextRequest++}`;
+      assistant([{ type: "tool_use", id, name: "Read", input: { file_path: "a.png" } }]);
+      const source = { type: "base64", media_type: "image/png", data: text.split(" ")[1] };
+      toolResult(
+        id,
+        [
+          { type: "text", text: "the picture" },
+          { type: "image", source },
+        ],
+        false,
+      );
+      return result();
+    }
     case "hello":
       assistant([{ type: "thinking", thinking: "thinking about it", signature: "" }]);
       assistant([{ type: "text", text: `you said: ${text}` }]);

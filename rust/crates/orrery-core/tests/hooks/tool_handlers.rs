@@ -186,24 +186,30 @@ mod mcp_hooks_and_templates {
 
     #[test]
     fn the_trust_hash_covers_the_server_or_tool_and_the_template() {
-        let hash = |handler: Json| {
+        let trusted = |handler: Json, server_definition: Option<&str>| {
             hook_trust_hash(HookTrustSubject {
                 origin: &HookOrigin::Daemon,
                 definition: &definition(&at(json!("run.finished"), handler)),
                 program_digest: None,
                 interpreter_path: None,
+                server_definition,
             })
-            .unwrap()
         };
-        let mcp = |server: &str, tool: &str, a: &str| {
-            hash(json!({ "mcp": { "server": server, "tool": tool, "input": { "a": a } } }))
-        };
+        let page = |server: &str, tool: &str, a: &str| json!({ "mcp": { "server": server, "tool": tool, "input": { "a": a } } });
+        let mcp = |server: &str, tool: &str, a: &str| trusted(page(server, tool, a), Some("m1:a")).unwrap();
         let base = mcp("pager", "page", "1");
         assert_eq!(mcp("pager", "page", "1"), base);
         assert_ne!(mcp("pager2", "page", "1"), base);
         assert_ne!(mcp("pager", "page2", "1"), base);
         assert_ne!(mcp("pager", "page", "2"), base);
-        let orrery = |tool: &str| hash(json!({ "orrery": { "tool": tool } }));
+        // What the server is counts too: an mcp hook is never trusted without it.
+        assert_ne!(trusted(page("pager", "page", "1"), Some("m1:b")).unwrap(), base);
+        let refused = trusted(page("pager", "page", "1"), None).unwrap_err();
+        assert_eq!(
+            refused.message(),
+            "an mcp hook's trust covers its server's definition, and only an mcp hook has one"
+        );
+        let orrery = |tool: &str| trusted(json!({ "orrery": { "tool": tool } }), None).unwrap();
         assert_ne!(orrery("list_runs"), orrery("list_agents"));
     }
 

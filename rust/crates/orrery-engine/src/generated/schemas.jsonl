@@ -6,3 +6,7 @@
 {"k":"optional","of":1,"oi":"optional","oo":1}
 {"k":"optional","of":4,"oi":"optional","oo":1}
 {"k":"object","shape":[["version",3],["runId",1],["repo",1],["commonDir",1],["baseCommit",4],["branch",1],["path",1],["ref",5],["refObject",6]],"strict":1}
+{"k":"number","checks":[{"c":"int"}]}
+{"k":"default","of":8,"v":0,"oi":"defaulted"}
+{"k":"default","of":1,"v":"","oi":"defaulted"}
+{"k":"object","shape":[["exitCode",9],["stdout",10],["stderr",10]],"strict":1}

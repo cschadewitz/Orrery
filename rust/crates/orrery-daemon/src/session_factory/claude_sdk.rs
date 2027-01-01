@@ -7,6 +7,7 @@ use std::path::Path;
 use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_claude::attestation::require_verified_claude_sdk_install;
 use orrery_claude::launch::{ClaudeSdkDeliveredSecrets, ClaudeSdkPreflightOptions, claude_sdk_preflight};
+use orrery_claude::launches::stop_left_claude_code;
 use orrery_claude::prewarm::{ClaudeSdkSparePool, ClaudeSdkSparePoolOptions};
 use orrery_claude::remote::{
     CLAUDE_SDK_REMOTE_HEARTBEAT, ClaudeSdkSshPreflightOptions, claude_sdk_ssh_launch, claude_sdk_ssh_preflight,
@@ -33,13 +34,23 @@ use crate::launch::CliHost;
 pub(super) struct ClaudeSdkRoute {
     adapter: ClaudeAdapterProgram,
     spares: ClaudeSdkSparePool,
+    /// Where a running Claude Code is recorded.
+    launches_dir: String,
+    /// Settled once what a crashed Orrery process left is stopped.
+    left_stopped: OnceCell<()>,
 }
 
 impl ClaudeSdkRoute {
-    pub fn new(adapter: ClaudeAdapterProgram) -> Self {
+    pub fn new(adapter: ClaudeAdapterProgram, launches_dir: String) -> Self {
+        let spares = ClaudeSdkSparePoolOptions {
+            launches_dir: Some(launches_dir.clone()),
+            ..ClaudeSdkSparePoolOptions::new(adapter.clone())
+        };
         ClaudeSdkRoute {
-            spares: ClaudeSdkSparePool::new(ClaudeSdkSparePoolOptions::new(adapter.clone())),
+            spares: ClaudeSdkSparePool::new(spares),
             adapter,
+            launches_dir,
+            left_stopped: OnceCell::new(),
         }
     }
 }
@@ -284,6 +295,14 @@ impl OrrerySessions {
         // servers as its only ones. No credential is in its environment: the servers are answered in this
         // process.
         o.tool_only = tool_only.then_some(ClaudeSdkToolOnly { servers: local_servers });
+        o.launches_dir = Some(claude.launches_dir.clone());
+        // What a crashed Orrery process left (#1953): `orrery serve` looks at its start, and here the first
+        // session does for whatever opens sessions without it.
+        let logger = o.logger.clone();
+        let stop_left = || async {
+            stop_left_claude_code(&claude.launches_dir, logger).await;
+        };
+        claude.left_stopped.get_or_init(stop_left).await;
         open_claude_sdk_session(o).await
     }
 }

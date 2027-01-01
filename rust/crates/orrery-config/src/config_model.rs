@@ -228,6 +228,12 @@ impl ConfigModel {
         })
     }
 
+    /// Run `command` as the only writer of the workspace's configuration: these documents, templates,
+    /// workflows, suites.
+    pub async fn exclusive<T>(&self, command: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+        self.documents.locked(async |_| command().await).await
+    }
+
     /// Where each document is. Public so `orrery serve` can say what it is serving.
     pub fn path_of(&self, document: ConfigDocument) -> &str {
         self.documents.path_of(document)

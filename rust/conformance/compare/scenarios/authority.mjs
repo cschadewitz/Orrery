@@ -47,7 +47,7 @@ const LEFT_OUT = {
   ...Object.fromEntries(
     Object.keys(OPERATIONS)
       .filter((name) => name.startsWith("evals."))
-      .map((name) => [name, "of an experiment: `wire-evals`"]),
+      .map((name) => [name, "of an experiment, or its suite: `wire-evals`, `evals-suites`"]),
   ),
 };
 
@@ -843,7 +843,6 @@ export async function session(session) {
     "templates.variant": [{ ...noTemplate, pack: "none" }],
     "templates.create": [{ ...noTemplate, key: undefined, expectedSourceRevision: undefined, id: "new", name: "New" }],
     "templates.save": [{ candidate, candidateRevision: "none" }],
-    "templates.assign": [{ ...noTemplate, templateId: "none", version: "1", validateOnly: true }],
     "templates.delete": [{ ...noTemplate, validateOnly: true }],
     "templates.rename": [{ ...noTemplate, newId: "new", validateOnly: true }],
     "templates.publish": [

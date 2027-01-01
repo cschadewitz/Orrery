@@ -38,28 +38,33 @@ describe("the surface nav", () => {
   });
 
   it("gives the surfaces the digits ⌘1 onward in sidebar order", () => {
-    expect(SURFACES.map((s) => s.shortcut)).toEqual(SURFACES.map((_, index) => index + 1));
+    expect(SURFACES.map((s) => s.shortcut)).toEqual(SURFACES.map((_, index) => (index < 9 ? index + 1 : undefined)));
     /* The seven every daemon has keep ⌘1–⌘7 whatever else a daemon offers. */
     expect(ALWAYS_SURFACES.map((s) => s.shortcut)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it("offers Views and Evals each to a daemon that lists its method, last, so no key moves (#1971, #2475)", () => {
-    expect(SURFACES.filter((s) => s.requires !== undefined).map((s) => [s.id, s.requires])).toEqual([
+  it("offers Views, Evals and Memory each to a daemon that lists its method, last, so no key moves (#1971, #2475, #1407)", () => {
+    const optional = [
       ["views", "ui.views.list"],
       ["evals", "evals.suites.list"],
-    ]);
-    expect(SURFACES.slice(-2).map((s) => s.id)).toEqual(["views", "evals"]);
+      ["memory", "memory.list"],
+    ];
+    expect(SURFACES.filter((s) => s.requires !== undefined).map((s) => [s.id, s.requires])).toEqual(optional);
+    expect(SURFACES.slice(-3).map((s) => s.id)).toEqual(["views", "evals", "memory"]);
     /* A daemon that lists nothing, or lists other things, has the seven. */
     expect(surfacesFor([])).toBe(ALWAYS_SURFACES);
     expect(surfacesFor(["hello", "runs.list", "ui.catalog"])).toBe(ALWAYS_SURFACES);
-    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.filter((id) => id !== "views" && id !== "evals"));
-    /* One that lists both has all nine, as one stable array. */
-    expect(surfacesFor(["hello", "ui.views.list", "evals.suites.list"])).toBe(SURFACES);
-    /* One that lists one of them has that one, on its own digit, and is as stable. */
-    const evalsOnly = surfacesFor(["evals.suites.list"]);
-    expect(evalsOnly.at(-1)).toMatchObject({ id: "evals", shortcut: 9 });
-    expect(evalsOnly.some((s) => s.id === "views")).toBe(false);
-    expect(surfacesFor(["hello", "evals.suites.list"])).toBe(evalsOnly);
+    expect(ALWAYS_SURFACES.map((s) => s.id)).toEqual(SURFACE_IDS.slice(0, 7));
+    /* One that lists all three has all ten, as one stable array. */
+    expect(surfacesFor(["hello", "ui.views.list", "evals.suites.list", "memory.list"])).toBe(SURFACES);
+    /* One that lists one of them has that one, on its own digit if there is one, and is as stable. */
+    const alone = (method: string) => surfacesFor([method]).slice(7);
+    expect(alone("ui.views.list")).toEqual([expect.objectContaining({ id: "views", shortcut: 8 })]);
+    expect(alone("evals.suites.list")).toEqual([expect.objectContaining({ id: "evals", shortcut: 9 })]);
+    expect(alone("memory.list").map((s) => s.id)).toEqual(["memory"]);
+    /* There are nine digits, and the tenth surface has none (`⌘0` resets the zoom). */
+    expect(alone("memory.list")[0]?.shortcut).toBeUndefined();
+    for (const [, method] of optional) expect(surfacesFor(["hello", method!])).toBe(surfacesFor([method!]));
   });
 });
 
@@ -105,7 +110,7 @@ describe("the collapsed rail", () => {
   it("draws every surface a daemon offers, each told apart by shape alone", () => {
     inBothThemes(
       <div className="orrery-body" data-sidebar="collapsed">
-        <Sidebar active="evals" onSelect={() => undefined} surfaces={SURFACES} />
+        <Sidebar active="memory" onSelect={() => undefined} surfaces={SURFACES} />
       </div>,
       ({ container, theme }) => {
         const drawn = buttons(container).map((item) => item.querySelector(".orrery-nav__glyph")?.textContent);

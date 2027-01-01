@@ -111,6 +111,10 @@ export class RunContext {
    * resumed interpreter knows only the values its own sessions read again.
    */
   private readonly runtimeSecrets = new Set<string>();
+  /** The pictures and audio this run's log names (#2536), as hash and size: what its limit counts. */
+  readonly media = new Map<string, number>();
+  /** The writes of such bytes under way, by hash: whether each stored them. */
+  readonly mediaWrites = new Map<string, Promise<boolean>>();
   /** Records begun from a callback that cannot wait for them (`emitDetached`), still being written. */
   private readonly detached = new Set<Promise<void>>();
   private constructor(
@@ -137,7 +141,11 @@ export class RunContext {
         payload: { ...authoritative[0].payload, vars: structuredClone(inputs.vars) },
       };
     const state = reduceRun(authoritative);
-    return new RunContext(id, definition, state, deps, reduceRun(events), inputs);
+    const context = new RunContext(id, definition, state, deps, reduceRun(events), inputs);
+    for (const event of events)
+      if (event.type === "agent.update")
+        for (const { contentHash, size } of event.payload.update.media ?? []) context.media.set(contentHash, size);
+    return context;
   }
 
   /** A public reader must never receive the interpreter's private vars or event payloads. */
@@ -196,6 +204,15 @@ export class RunContext {
   holdsProtectedValue(text: string): boolean {
     const secrets = this.redactionInputs()?.secrets;
     return !!secrets?.length && redactExecutionValue(text, secrets) !== text;
+  }
+
+  /**
+   * Whether `bytes` hold a value this run keeps protected, as UTF-8 text (#2536). Values shorter
+   * than four bytes are not looked for: bytes of a picture match those by chance.
+   */
+  holdsProtectedBytes(bytes: Buffer): boolean {
+    const secrets = this.redactionInputs()?.secrets ?? [];
+    return protectedNeedles(secrets).some((needle) => Buffer.byteLength(needle) >= 4 && bytes.includes(needle));
   }
 
   /**
@@ -271,6 +288,15 @@ export class RunContext {
     if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
   }
 
+  /**
+   * The same for the record of something that was done while the run was driven. That its authority
+   * ended since refuses the next thing, not the evidence of this one. The lease tells whether the
+   * log is still ours.
+   */
+  private assertRecording(): void {
+    if (this.halted || !this.interrupted) this.assertDriving();
+  }
+
   /** Stop driving this run where it stands, without writing to its log. */
   interrupt(error: OrreryError): void {
     if (this.leaseLost) return;
@@ -300,8 +326,13 @@ export class RunContext {
   /** The same write for a caller that is not the interpreter, who is told of the stop instead of waiting. */
   async ownedWrite<T>(write: () => Promise<T>): Promise<T> {
     this.assertDriving();
+    return this.fencedWrite(() => this.assertDriving(), write);
+  }
+
+  /** `write` under the run's lease, unless `assertMay` refuses it once its turn has come. */
+  private async fencedWrite<T>(assertMay: () => void, write: () => Promise<T>): Promise<T> {
     const driven = () => {
-      this.assertDriving();
+      assertMay();
       return write();
     };
     try {
@@ -329,12 +360,28 @@ export class RunContext {
    * permission decision. A failure goes to `failed` and never rejects. The write may still be
    * waiting for the run's lease when the step's own work is over, and a run that finishes gives the
    * lease up, so a step calls `settleDetached` before it ends: otherwise the record is refused as
-   * an obsolete write and lost (#1815).
+   * an obsolete write and lost (#1815). A record that was begun is still written when the run's
+   * authority ends meanwhile (`interrupt`): the agent may have gone on with what was decided.
    */
   emitDetached(input: Omit<OrreryEventInput, "runId">, failed: (error: unknown) => void): void {
-    const write = this.emit(input).then(() => undefined, failed);
+    const write = this.record(input).catch(failed);
     this.detached.add(write);
     void write.finally(() => this.detached.delete(write));
+  }
+
+  /** The write of `emitDetached`. As with every other one, nothing follows once this process is stopping. */
+  private async record(input: Omit<OrreryEventInput, "runId">): Promise<void> {
+    try {
+      this.assertDriving();
+      await this.fencedWrite(
+        () => this.assertRecording(),
+        () => this.append(input),
+      );
+      if (!this.halted) return;
+    } catch (error) {
+      if (!this.halted) throw error;
+    }
+    return new Promise<never>(() => undefined);
   }
 
   /** Wait until every record begun with `emitDetached` is written or has failed. */
@@ -345,6 +392,11 @@ export class RunContext {
   /** Only within withOwnership: live answers and their standing write share one mutex. */
   async emitOwned(input: Omit<OrreryEventInput, "runId">): Promise<OrreryEvent> {
     this.assertDriving();
+    return this.append(input);
+  }
+
+  /** Append an event that the caller has just found it may write. */
+  private async append(input: Omit<OrreryEventInput, "runId">): Promise<OrreryEvent> {
     // A secret value never reaches the log, nor the interpreter's own projection (#336).
     // Keys are structure (ids, field names), so only values are rewritten.
     if (this.runtimeSecrets.size) input = { ...input, payload: this.redactRuntimeSecrets(input.payload) };

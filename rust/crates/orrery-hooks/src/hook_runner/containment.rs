@@ -1,12 +1,12 @@
 //! Hooks (#2073, experimental flag `hooks`; docs/hooks.md "Containment"): where a command hook's
 //! processes run, so that Orrery can prove that every one of them has ended.
 //!
-//! A route is chosen once per daemon, in [`HOOK_CONTAINMENT_ORDER`], before any hook starts:
+//! A route is chosen once per daemon, in [`hook_containment_order`], before any hook starts:
 //!
 //! - `pid-namespace` (Linux, `pid_namespace.rs`): each hook runs in a user and pid namespace of its
 //!   own, made by the system's bubblewrap, under a small first process of Orrery's. Its end is that
 //!   first process's end, which the kernel does not let happen before every other process in the
-//!   namespace has gone; nothing the hook starts can leave the namespace. The only route that gives
+//!   namespace has gone; nothing the hook starts can leave the namespace. The only Linux route that gives
 //!   `completion: verified`, and that only about process lifetime (not file system or network
 //!   isolation).
 //! - `cgroup` (Linux, `cgroup.rs`): each hook runs in a cgroup v2 leaf of its own, made under the
@@ -14,12 +14,17 @@
 //!   subtree: a systemd unit with `Delegate=yes`, or a daemon running as root). The program is in the
 //!   leaf before it runs, and the leaf's `populated 0` is watched. But the hook's own account may move
 //!   a descendant out of the leaf, so an empty leaf shows only what stayed in it: this route's best is
-//!   `completion: observed` (`HOOK_CGROUP_OBSERVED_REASON`), which `require_verified_completion`
-//!   refuses. A cgroup-only host runs command hooks, but never to a verified end.
+//!   `completion: observed` (`HOOK_CGROUP_OBSERVED_REASON`), which `require_accepted_completion`
+//!   refuses. A cgroup-only host runs command hooks, but never to an end that counts.
+//! - `job-object` (Windows, `job_object.rs`): each hook runs in a Job Object of its own that ends with
+//!   the daemon and allows no breakaway. When Windows shows the job empty and the hook's pipes closed, it
+//!   gives `completion: observed` with `assurance: job`. A program written to start a process under
+//!   another process of the account gets out of the job: a documented limit, so the end is not
+//!   `verified`, and one the owner accepted for the programs they trust, so
+//!   `require_accepted_completion` passes it.
 //!
-//! Where neither is available, and on every system but Linux, command hooks are refused before
-//! anything starts, with a fixed code ([`HookContainmentRefusalCode`]). Windows (a Job Object) and
-//! macOS have no route yet.
+//! Where a host has none of its system's routes, and on every other system (macOS included), command
+//! hooks are refused before anything starts, with a fixed code ([`HookContainmentRefusalCode`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,23 +33,25 @@ use async_trait::async_trait;
 use orrery_base::child_process::{ChildOutput, ChildStdin};
 use orrery_base::{ProcessExit, Promise, Resolver};
 use orrery_core::hooks::NODE_PLATFORM;
+use orrery_model::HookAssurance;
 
 use super::command_line::HookCommandLine;
 use super::completion::HookCompletion;
 use super::environment::HookEnv;
 
 orrery_schema::string_enum! {
-    /// A containment whose end the kernel guarantees takes every process of the hook's with it.
+    /// A route a command hook can run in for a dispatch.
     pub enum HookContainmentKind {
         Cgroup = "cgroup",
         PidNamespace = "pid-namespace",
+        JobObject = "job-object",
     }
 }
 
-/// The order the routes are tried in. The first one this host has is the one every hook runs in.
-/// Change it here and nowhere else.
+/// The order the routes are tried in on Linux. The first one this host has is the one every hook runs
+/// in. Change it here and nowhere else.
 ///
-/// The pid namespace comes first because it is the only route that can verify a hook's end: no
+/// The pid namespace comes first because it is the only Linux route that can verify a hook's end: no
 /// process can leave a pid namespace, and its first process cannot end before every other one in
 /// it has. A cgroup leaf can be left by any process whose account may write the delegated parent,
 /// which includes the hook's, so its empty leaf is only `observed` (review of #2073). The cgroup is
@@ -53,16 +60,25 @@ orrery_schema::string_enum! {
 pub const HOOK_CONTAINMENT_ORDER: [HookContainmentKind; 2] =
     [HookContainmentKind::PidNamespace, HookContainmentKind::Cgroup];
 
+/// The routes tried on `platform` (as Node spells it), in order; none where Orrery has no route for it.
+pub fn hook_containment_order(platform: &str) -> &'static [HookContainmentKind] {
+    match platform {
+        "linux" => &HOOK_CONTAINMENT_ORDER,
+        "win32" => &[HookContainmentKind::JobObject],
+        _ => &[],
+    }
+}
+
 /// How long a stopped hook has to end before Orrery stops waiting for it.
 pub const HOOK_STOP_GRACE_MS: u64 = 2_000;
 
 orrery_schema::string_enum! {
     /// Why command hooks are refused before anything starts.
     pub enum HookContainmentRefusalCode {
-        /// An operating system Orrery has no containment route for (Windows, macOS, anything but Linux).
+        /// An operating system Orrery has no containment route for (macOS, anything but Linux and Windows).
         Platform = "HOOK_CONTAINMENT_PLATFORM",
-        /// Linux, but none of the routes in `HOOK_CONTAINMENT_ORDER` is available on this host (each
-        /// one's reason is in the message).
+        /// Linux or Windows, but none of its routes (`hook_containment_order`) is available on this host
+        /// (each one's reason is in the message).
         Unavailable = "HOOK_CONTAINMENT_UNAVAILABLE",
     }
 }
@@ -179,11 +195,14 @@ pub trait HookLaunchControl {
 /// A way to start a hook's program.
 pub trait HookContainment {
     fn kind(&self) -> HookContainmentKind;
-    /// The most this route can say of a hook's end: `verified` only where nothing the hook starts can
-    /// leave what is watched (the pid namespace); `observed` otherwise.
+    /// The most this route can say of a hook's end: `verified` for the pid namespace, `observed` otherwise.
     fn best(&self) -> HookCompletion;
     /// Why this route's ends are only `observed`; the result's `completion_reason` when it gives that.
     fn completion_reason(&self) -> Option<&'static str> {
+        None
+    }
+    /// What an `observed` end of this route still assures; the result's `assurance` when it gives that.
+    fn assurance(&self) -> Option<HookAssurance> {
         None
     }
     /// Start `line` in `cwd` with exactly `env`. A failure to start is `settled`'s `NotStarted`.
@@ -196,7 +215,8 @@ pub type HookContainmentChoice = Result<Rc<dyn HookContainment>, HookContainment
 /// What a route's probe found: the route, or why this host does not have it.
 pub type HookContainmentProbe = Result<Rc<dyn HookContainment>, String>;
 
-/// The first route in `order` that `probe` finds on `platform` (as Node spells it), or the refusal.
+/// The first route in `order` that `probe` finds, or the refusal, which names `platform` (as Node spells
+/// it) where the order has no route at all.
 /// Pure but for `probe`, which the default ([`hook_containment`]) runs against this host.
 pub async fn choose_hook_containment(
     platform: &str,
@@ -204,17 +224,11 @@ pub async fn choose_hook_containment(
     mut probe: impl AsyncFnMut(HookContainmentKind) -> HookContainmentProbe,
 ) -> HookContainmentChoice {
     let refused = |code, message: String| Err(HookContainmentRefusal { code, message });
-    if platform == "win32" {
-        return refused(
-            HookContainmentRefusalCode::Platform,
-            "command hooks do not run on Windows yet: Orrery has no Job Object for them, so it cannot prove that every process a hook starts has ended".to_owned(),
-        );
-    }
-    if platform != "linux" {
+    if order.is_empty() {
         return refused(
             HookContainmentRefusalCode::Platform,
             format!(
-                "command hooks run only on Linux for now: on {platform} Orrery cannot contain a hook's processes, so it cannot prove that every one has ended"
+                "command hooks run only on Linux and Windows for now: on {platform} Orrery cannot contain a hook's processes, so it cannot prove that every one has ended"
             ),
         );
     }
@@ -240,12 +254,13 @@ thread_local! {
 }
 
 /// This daemon's route, probed once (the first hook to run pays for it) and kept: a namespace made
-/// by bubblewrap, then a cgroup leaf made and removed, in [`HOOK_CONTAINMENT_ORDER`].
+/// by bubblewrap, then a cgroup leaf made and removed, in [`HOOK_CONTAINMENT_ORDER`]; on Windows, a Job
+/// Object made and closed.
 pub async fn hook_containment() -> HookContainmentChoice {
     if let Some(chosen) = CHOSEN.with_borrow(Clone::clone) {
         return chosen;
     }
-    let chosen = choose_hook_containment(NODE_PLATFORM, &HOOK_CONTAINMENT_ORDER, probe_this_host).await;
+    let chosen = choose_hook_containment(NODE_PLATFORM, hook_containment_order(NODE_PLATFORM), probe_this_host).await;
     CHOSEN.with_borrow_mut(|kept| kept.get_or_insert(chosen).clone())
 }
 
@@ -258,12 +273,21 @@ async fn probe_this_host(kind: HookContainmentKind) -> HookContainmentProbe {
             let bubblewrap = orrery_guards::codex_exec_isolation::system_bubblewrap();
             super::pid_namespace::probe_hook_pid_namespace(bubblewrap, holder).await
         }
+        HookContainmentKind::JobObject => Err("it is on Windows only".to_owned()),
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-async fn probe_this_host(_: HookContainmentKind) -> HookContainmentProbe {
-    Err("it is on Linux only".to_owned())
+#[cfg(windows)]
+async fn probe_this_host(kind: HookContainmentKind) -> HookContainmentProbe {
+    match kind {
+        HookContainmentKind::JobObject => super::job_object::probe_hook_job_object(),
+        HookContainmentKind::Cgroup | HookContainmentKind::PidNamespace => Err("it is on Linux only".to_owned()),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+async fn probe_this_host(kind: HookContainmentKind) -> HookContainmentProbe {
+    Err(format!("{kind} is on another system"))
 }
 
 #[cfg(test)]
@@ -286,7 +310,7 @@ mod tests {
     }
 
     async fn choose(platform: &str, has: &[HookContainmentKind]) -> (Vec<HookContainmentKind>, HookContainmentChoice) {
-        choose_in(&HOOK_CONTAINMENT_ORDER, platform, has).await
+        choose_in(hook_containment_order(platform), platform, has).await
     }
 
     async fn choose_in(
@@ -340,23 +364,37 @@ mod tests {
     }
 
     #[test]
+    fn windows_gets_the_job_object_and_nothing_else_and_is_refused_without_it() {
+        use HookContainmentKind::{Cgroup, JobObject, PidNamespace};
+        local(async {
+            let (asked, chosen) = choose("win32", &[Cgroup, PidNamespace, JobObject]).await;
+            assert_eq!((asked, chosen.ok().unwrap().kind()), (vec![JobObject], JobObject));
+            let (_, chosen) = choose("win32", &[Cgroup, PidNamespace]).await;
+            assert_eq!(
+                chosen.err().unwrap(),
+                HookContainmentRefusal {
+                    code: HookContainmentRefusalCode::Unavailable,
+                    message: "command hooks need a containment and this host has none (job-object: no job-object here)"
+                        .to_owned(),
+                }
+            );
+        });
+    }
+
+    #[test]
     fn another_system_is_refused_before_any_route_is_looked_for() {
         local(async {
             for (platform, message) in [
                 (
-                    "win32",
-                    "command hooks do not run on Windows yet: Orrery has no Job Object for them, so it cannot prove that every process a hook starts has ended",
-                ),
-                (
                     "darwin",
-                    "command hooks run only on Linux for now: on darwin Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
+                    "command hooks run only on Linux and Windows for now: on darwin Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
                 ),
                 (
                     "freebsd",
-                    "command hooks run only on Linux for now: on freebsd Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
+                    "command hooks run only on Linux and Windows for now: on freebsd Orrery cannot contain a hook's processes, so it cannot prove that every one has ended",
                 ),
             ] {
-                let (asked, chosen) = choose(platform, &HOOK_CONTAINMENT_ORDER).await;
+                let (asked, chosen) = choose(platform, HookContainmentKind::ALL).await;
                 assert!(asked.is_empty());
                 assert_eq!(
                     chosen.err().unwrap(),

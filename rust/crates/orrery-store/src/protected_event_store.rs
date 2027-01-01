@@ -644,6 +644,13 @@ fn project(payload: &OrreryEventPayload, inputs: &ExecutionInputs, chosen: bool)
                     }
                 }
                 update.keep(&["kind", "toolCallId", "status", "toolKind"]);
+                // Of stored media (#2536) only the agent's name for it, and of one left out the sentence, are text.
+                for mut media in update.each("media") {
+                    media.keep(&["id", "mediaType", "size", "contentHash"]);
+                }
+                for mut omitted in update.each("mediaOmitted") {
+                    omitted.keep(&["reason"]);
+                }
             }
         }
         OrreryEventPayload::AgentTurnStarted(_) => {

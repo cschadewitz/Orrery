@@ -55,7 +55,12 @@ async fn outcome(template: &TempWorkspace, n: usize) -> Outcome {
     let stop = Stop::before(&dir, n);
     let told = world.start(&input).await;
     let made = stop.writes();
-    world.settled().await;
+    // A run that was started is driven a moment later. Without the wait, this daemon would go on with it
+    // beside the next one.
+    match told["state"] == json!("started") {
+        true => world.drives(1).await,
+        false => world.settled().await,
+    }
     drop(stop);
 
     let later = World::new(&dir).await;

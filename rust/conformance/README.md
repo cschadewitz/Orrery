@@ -182,6 +182,9 @@ Install `bubblewrap` and `socat` too. The end of a hook's program is verified in
 passes and no delivery is tried again: `runs-hooked` is not played then, and the other scenarios with hooks compare
 little more than that refusal.
 
+`claude-left-running` (Linux) kills a daemon while the stand-in Claude Code works: the next one, which may be the
+other, has to stop it before it serves, and to leave alone what is another's. It also cancels one that starts programs.
+
 `dashboard-random`, `devices-random` and `evals-random` make their requests up (`chance.mjs`): good ones, with some of what the
 daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
 a change to the dashboard's gate, to pairing, to what a phone may do or to evals.

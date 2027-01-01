@@ -32,10 +32,13 @@
 //! say) cannot commit a stale decision over a newer one: the loser gets [`ReceiptConflict`] and reads
 //! again.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use orrery_base::{Clock, OrreryError, Result, SystemClock, json};
+use orrery_base::{Clock, LocalBoxFuture, OrreryError, Result, SystemClock, json};
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_schema::Parse;
 use orrery_sys::fs::{OpenFlags, RmOptions, WriteOptions, sync as fs};
@@ -160,14 +163,33 @@ fn write_new(file: &str, text: &str) -> Result<()> {
     Ok(fs::write_file_with(file, text, options)?)
 }
 
+/// Whether a parent run is still going on (running, waiting or paused): it may yet use its delegations.
+pub type ParentActive = Rc<dyn Fn(&str) -> LocalBoxFuture<'static, Result<bool>>>;
+
+/// Tells one version of a file from the next: its inode, size and time.
+type FileVersion = (u64, u64, i128);
+
+/// What [`DelegationReceipts::open`] found.
+#[derive(Debug, Default)]
+pub struct OpenReceipts {
+    pub receipts: Vec<DelegationReceipt>,
+    /// How many cannot be read.
+    pub unreadable: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct DelegationReceipts {
     pub dir: String,
+    /// The files `open` saw settled, by name.
+    settled_files: Rc<RefCell<HashMap<String, FileVersion>>>,
 }
 
 impl DelegationReceipts {
     pub fn new(dir: impl Into<String>) -> Self {
-        DelegationReceipts { dir: dir.into() }
+        DelegationReceipts {
+            dir: dir.into(),
+            settled_files: Rc::default(),
+        }
     }
 
     fn path(&self, name: &str) -> String {
@@ -272,7 +294,7 @@ impl DelegationReceipts {
     pub fn unreserve_all(&self, profile: &str) {
         for receipt in self.receipts().into_iter().flatten().flatten() {
             if receipt.profile == profile && receipt.state == DelegationReceiptState::Reserved {
-                // One that moved on meanwhile: `unsettled` counts what is left.
+                // One that moved on meanwhile: `in_use` counts what is left.
                 let _ = self.unreserve(&receipt);
             }
         }
@@ -305,24 +327,64 @@ impl DelegationReceipts {
             .map(|name| parse_receipt(&fs::read_text(self.path(&name))?)))
     }
 
-    /// How many delegations to `profile` (under `credential_id`, when given) are not settled yet: still
-    /// submitting, running or being cancelled. A receipt that cannot be read counts, so an enrollment
-    /// never strands what it cannot see.
-    pub fn unsettled(&self, profile: &str, credential_id: Option<&str>) -> Result<usize> {
-        let receipts = match self.receipts() {
-            Ok(receipts) => receipts,
-            Err(error) if error.is("ENOENT") => return Ok(0),
+    /// Every receipt that is not settled yet, and how many cannot be read. A file seen settled is not read
+    /// again until it is replaced, so the daemon's clean-up can look often.
+    pub fn open(&self) -> Result<OpenReceipts> {
+        let names = match fs::readdir(&self.dir) {
+            Ok(names) => names,
+            Err(error) if error.is("ENOENT") => return Ok(OpenReceipts::default()),
             Err(error) => return Err(error.into()),
         };
-        Ok(receipts
-            .filter(|receipt| {
-                receipt.as_ref().map_or(true, |receipt| {
-                    receipt.profile == profile
-                        && receipt.state != DelegationReceiptState::Settled
-                        && credential_id.is_none_or(|id| receipt.binding.credential_id == id)
-                })
-            })
-            .count())
+        let mut open = OpenReceipts::default();
+        for name in names.into_iter().filter(|name| name.ends_with(".json")) {
+            match self.open_file(name) {
+                Ok(receipt) => open.receipts.extend(receipt),
+                Err(_) => open.unreadable += 1,
+            }
+        }
+        Ok(open)
+    }
+
+    /// The receipt in the file, unless it is settled.
+    fn open_file(&self, name: String) -> Result<Option<DelegationReceipt>> {
+        let file = self.path(&name);
+        let stat = fs::stat(&file)?;
+        let version = (stat.ino, stat.size, stat.mtime_ns);
+        if self.settled_files.borrow().get(&name) == Some(&version) {
+            return Ok(None);
+        }
+        let receipt = parse_receipt(&fs::read_text(&file)?)?;
+        if receipt.state == DelegationReceiptState::Settled {
+            self.settled_files.borrow_mut().insert(name, version);
+            return Ok(None);
+        }
+        Ok(Some(receipt))
+    }
+
+    /// How many delegations to `profile` (under `credential_id`, when given) still matter to their parent: not
+    /// settled, and of a parent run that `parent_active` says has not ended (#2606; left out, every parent
+    /// counts as active). What an ended parent left behind is not in use: the daemon's clean-up settles it,
+    /// under a later enrollment too where that one may (`cleanup`). A receipt that cannot be read counts, so an enrollment never strands what
+    /// it cannot see.
+    pub async fn in_use(
+        &self,
+        profile: &str,
+        parent_active: Option<&ParentActive>,
+        credential_id: Option<&str>,
+    ) -> Result<usize> {
+        let open = self.open()?;
+        let mut count = open.unreadable;
+        for receipt in open.receipts {
+            if receipt.profile != profile || credential_id.is_some_and(|id| receipt.binding.credential_id != id) {
+                continue;
+            }
+            let active = match parent_active {
+                Some(active) => active(&receipt.parent_run_id).await?,
+                None => true,
+            };
+            count += usize::from(active);
+        }
+        Ok(count)
     }
 
     /// Cancellations still being settled under one binding (never another's), at most 20.

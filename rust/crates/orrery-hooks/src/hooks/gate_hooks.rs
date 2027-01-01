@@ -12,12 +12,12 @@
 //!   afresh and only a `trusted` answer's pinned copy runs (`hook_launch`), the program and
 //!   interpreter are checked against every directory agents can write now, and the hook gets only
 //!   `build_hook_envelope`'s bytes, redacted and bounded.
-//! - **What counts.** A command hook's answer is taken only through `require_verified_completion`: on a
-//!   host whose route cannot verify the end of everything the hook started, the hook's answer is
-//!   never read and the hook counts as failed. An `http` hook's answer (#1942) is taken only from a
-//!   whole answer its event takes (`judge_hook_http_gate_result`): a `200` decision body or a `204`,
+//! - **What counts.** A command hook's answer is taken only through `require_accepted_completion`: a
+//!   pid namespace's `verified` end, or a Windows Job Object's `observed` one with `assurance: job`.
+//!   From any other end (a cgroup leaf's bare `observed`, `unknown`) the hook's answer is never read
+//!   and the hook counts as failed. An `http` hook's answer (#1942) is taken only from a whole answer its event takes (`judge_hook_http_gate_result`): a `200` decision body or a `204`,
 //!   from a URL `hooks.http.allowedUrls` allows at that send; anything else fails.
-//! - **Closed by default.** A hook that fails (untrusted, refused, not verified, timed out, exited
+//! - **Closed by default.** A hook that fails (untrusted, refused, its end not accepted, timed out, exited
 //!   other than 0 or 2, answered something its event does not take) counts as its event's failure
 //!   decision, `hook_failure_decision(event, on_failure)`: the strongest decision unless the hook set
 //!   `onFailure: continue`. A failure that counts as the strongest is recorded by `run_gates` as
@@ -54,7 +54,7 @@ use super::matching::hook_matches;
 use super::setup::{HookCommandLaunch, HookSetup, HookWritableRoots, command_args, hook_seconds};
 use super::tools::ask_hook_tool;
 use crate::hook_runner::{
-    HookCommandOutcome, HookCommandResult, HookCompletion, HookRunnerOptions, require_verified_completion,
+    HookCommandOutcome, HookCommandResult, HookCompletion, HookRunnerOptions, require_accepted_completion,
 };
 use crate::lifecycle::{
     Gate, GateDecidedBy, GateFailure, GateFailureDetail, GateFailureReason, GateVerdict, LifecycleGateRunner,
@@ -428,26 +428,26 @@ async fn ask_hook_command(
     Ok(result.await?.and_then(judge_command_gate_result))
 }
 
-/// The one place a gate takes a command hook's answer: through `require_verified_completion`, only.
+/// The one place a gate takes a command hook's answer: through `require_accepted_completion`, only.
 pub(super) fn judge_command_gate_result(result: HookCommandResult) -> HookGateAnswer {
     let (failure, completion) = (result.failure, result.completion);
     let failed = |otherwise: HookFailureReason| Err(failure.map_or(otherwise.as_str(), |failure| failure.as_str()));
-    // The program started (or not) and the end of everything it started was not verified: its
+    // The program started (or not) and the end of everything it started was not accepted: its
     // answer, whatever it was, is not read.
-    let Ok(verified) = require_verified_completion(result) else {
+    let Ok(accepted) = require_accepted_completion(result) else {
         if completion == HookCompletion::NotStarted {
             return failed(HookFailureReason::Refused);
         }
         return Err(HookFailureReason::CompletionUnverified.as_str());
     };
-    match verified.outcome {
+    match accepted.outcome {
         HookCommandOutcome::Timeout => failed(HookFailureReason::Timeout),
         HookCommandOutcome::Failed => failed(HookFailureReason::DecisionInvalid),
         HookCommandOutcome::Ok | HookCommandOutcome::Blocked => Ok(HookDecisionObject {
-            decision: Some(verified.decision),
-            reason: verified.reason.clone(),
-            context: verified.context.clone(),
-            note: verified.note.clone(),
+            decision: Some(accepted.decision),
+            reason: accepted.reason.clone(),
+            context: accepted.context.clone(),
+            note: accepted.note.clone(),
         }),
     }
 }

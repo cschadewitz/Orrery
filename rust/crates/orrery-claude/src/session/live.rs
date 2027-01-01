@@ -7,14 +7,13 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use indexmap::IndexMap;
-use orrery_base::child_process::Signal;
 use orrery_base::{
     AbortController, AbortListener, ErrorCode, Listeners, OrreryError, Promise, Resolver, Result, Timeout, json, spawn,
 };
 use orrery_contracts::acp::SessionUpdate;
 use orrery_contracts::agents::{
     AgentReportInput, HookTelemetrySource, SessionUpdateEvent, SteerOutcome, SteerResult, SubagentTask,
-    SubagentTaskStatus, TurnContext, TurnResult, summarize_update,
+    SubagentTaskStatus, TurnContext, TurnResult,
 };
 use orrery_mcp::mcp_relay::McpRelay;
 use orrery_sys::crypto::random_uuid;
@@ -422,12 +421,8 @@ impl Live {
     // ---- what the session's listeners hear -----------------------------------------------------
 
     pub(super) fn emit(&self, raw: SessionUpdate) {
-        self.updates.emit(&SessionUpdateEvent {
-            session_id: self.id.clone(),
-            summary: summarize_update(&raw),
-            raw,
-            at: self.o.clock.now(),
-        });
+        let event = SessionUpdateEvent::new(self.id.clone(), raw, self.o.clock.now());
+        self.updates.emit(&event);
     }
 
     // ---- the end -------------------------------------------------------------------------------
@@ -437,7 +432,7 @@ impl Live {
     /// goes; asked while a normal close runs, it turns that into one.
     pub(super) fn terminate(self: &Rc<Self>, group: bool) -> Promise<()> {
         if group {
-            self.stopping.take_the_group();
+            self.stopping.take_everything();
         }
         if let Some(ending) = &*self.terminating.borrow() {
             return ending.clone();
@@ -506,8 +501,8 @@ impl Live {
         self.tasks.borrow().values().any(running)
     }
 
-    /// A judged host grant that no longer holds (#1150): Claude Code and every command it started are killed at
-    /// once, the live turn fails saying why, and the session is retired.
+    /// A judged host grant that no longer holds (#1150): Claude Code and what it started are killed at once,
+    /// the live turn fails saying why, and the session is retired.
     pub(super) fn stop_for_host_grant(self: &Rc<Self>) {
         if self.ended.get() && self.terminating() {
             return;
@@ -518,7 +513,7 @@ impl Live {
         let local = process.spawned() && self.o.remote.is_none();
         self.ended.set(true);
         if local {
-            process.kill_group(Signal::KILL);
+            process.kill_tree();
         }
         self.stop_for(&error);
         let stopped = if local {

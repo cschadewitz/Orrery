@@ -1194,6 +1194,10 @@ export class SshTunnel {
         socket.destroy();
         return;
       }
+      // A stream ends with an error when ssh refuses, times out or exits. Its client learns that
+      // from its own connection closing (below); with no listener here the error would be an
+      // uncaught exception in whichever process holds the tunnel.
+      upstream.on("error", () => {});
       socket.pipe(upstream).pipe(socket);
       socket.once("close", () => upstream.destroy());
       upstream.once("close", () => socket.destroy());

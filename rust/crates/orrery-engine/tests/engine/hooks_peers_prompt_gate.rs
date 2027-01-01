@@ -106,6 +106,7 @@ impl Peers {
         StepPeerDelivery {
             service: self.service.clone(),
             caller: Rc::new(move || Some(rx.clone())),
+            receives: true,
             inbox_turns: 1,
             max_batch_messages: PeerLimits::DEFAULTS.max_batch_messages,
             max_batch_bytes: PeerLimits::DEFAULTS.max_batch_bytes,

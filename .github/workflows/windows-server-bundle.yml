@@ -35,6 +35,8 @@ on:
       - packages/protocol/src/first-run-windows.ts
       - packages/cli/src/owned-fs-addon-env.ts
       - packages/store/src/file-lock.ts
+      - packages/store/src/hook-*.ts
+      - packages/agents/src/hook-runner/**
       - packages/dashboard/**
       - release-compatibility.json
       - pnpm-lock.yaml

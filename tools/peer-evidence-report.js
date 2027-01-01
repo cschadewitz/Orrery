@@ -9,11 +9,20 @@
 // did not hold. A run that skipped a required case is `incomplete`, never passed. The figures are
 // the test's size; the report makes no latency promise, and says so.
 //
+// Given several files it writes one combined report (#2368): the five-agent evidence above, the
+// real-model runs (peers-live-1856.test.ts and peers-live-five-1856.test.ts), and the load and
+// reconnect checks (`orrery.peer-check.evidence`, packages/testing/src/peers/check-evidence.ts).
+// It opens with one row per kind of evidence and is incomplete while a kind is absent, so a report
+// never reads as the whole proof when part of it was not given. A real-model file recorded in
+// stand-in mode is not real-model evidence, and is refused as such.
+//
 // Usage:
 //   ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
 //   ORRERY_PEER_EVIDENCE=/tmp/peer-native.json ORRERY_CLAUDE_SDK_CLAUDE=<claude> ORRERY_PEERS_ACP_AGENT=<adapter> \
 //     pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts   (and sshd: see peers-native.yml)
 //   node tools/peer-evidence-report.js /tmp/peer-evidence.json [--out report.md]
+//   node tools/peer-evidence-report.js durable.json native.json peers-live-1856.json peers-live-five-1856.json \
+//     load.json reconnect.json [--out report.md]
 // Exit status: 0 every run passed, 1 a run failed, 3 none failed but a run is incomplete, 2 usage.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -190,19 +199,191 @@ export function renderPeerEvidence(doc) {
   return lines.join("\n");
 }
 
+/** Every kind of evidence the combined report wants, in the order it shows them. */
+export const COMBINED_PARTS = {
+  durable: "Five agents over the journal and the bridge, driven by a script",
+  native: "Real daemon and agent programs, scripted stand-in model",
+  "live-two": "Two agents with a real model",
+  "live-five": "Five agents with a real model, one on a second daemon",
+  load: "Limits under concurrent load",
+  reconnect: "Two clients through reconnects and a daemon restart",
+};
+/** Shown when given, never wanted: `durable` runs the same cases over the real journal. */
+const OPTIONAL_PARTS = { synthetic: "Five agents in memory, driven by a script" };
+
+const statusOf = (failed) => (failed ? "failed" : "passed");
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+
+/** A load or reconnect check: its size, limits and invariants. Its status is judged, never recorded. */
+function checkPart(doc) {
+  const bad = (what) => {
+    throw new Error(`not peer check evidence: ${what}`);
+  };
+  if (doc.version !== 1) bad("expected version 1");
+  if (doc.check !== "load" && doc.check !== "reconnect") bad(`unknown check ${JSON.stringify(doc.check)}`);
+  if (!isText(doc.setup)) bad("no setup");
+  for (const key of ["size", "limits"])
+    if (!doc[key] || typeof doc[key] !== "object" || !Object.values(doc[key]).every(Number.isFinite))
+      bad(`${key} must be numbers by name`);
+  if (!Array.isArray(doc.invariants) || doc.invariants.length === 0) bad("no invariants");
+  for (const i of doc.invariants)
+    if (!isText(i?.name) || typeof i.held !== "boolean") bad("an invariant without a name or held");
+  const broken = doc.invariants.filter((i) => !i.held);
+  const table = (title, values) => [
+    `| ${title} | |`,
+    "| --- | --- |",
+    ...Object.entries(values).map(([name, value]) => `| ${cell(name)} | ${value} |`),
+    "",
+  ];
+  return {
+    part: doc.check,
+    status: statusOf(broken.length > 0),
+    says: broken.length
+      ? `${broken.length} of ${doc.invariants.length} invariants broke`
+      : `all ${doc.invariants.length} invariants held`,
+    body: [
+      doc.setup,
+      "",
+      ...table("Size", doc.size),
+      ...table("Limit", doc.limits),
+      ...doc.invariants.map(
+        (i) => `- ${i.held ? "held" : "**broke**"}: ${i.name}${!i.held && i.detail ? ` (${i.detail})` : ""}`,
+      ),
+      "",
+    ],
+  };
+}
+
+const TAKEN = new Set(["received", "acknowledged"]);
+
+/** A real-model run, as the live tests record it (`issue: 1856`, `format: 1`). */
+function livePart(doc) {
+  const bad = (what) => {
+    throw new Error(`not real-model evidence: ${what}`);
+  };
+  if (doc.format !== 1) bad("expected format 1");
+  if (doc.case !== undefined && doc.case !== "peers-five") bad(`unknown case ${JSON.stringify(doc.case)}`);
+  if (doc.mode !== "live") bad(`recorded in ${JSON.stringify(doc.mode)} mode, with no real model`);
+  if (!isText(doc.model)) bad("no model");
+  if (!Array.isArray(doc.participants) || !Array.isArray(doc.messages) || !doc.outcome)
+    bad("no participants, messages or outcome");
+  const five = doc.case === "peers-five";
+  const messages = [...doc.messages, ...(five ? (doc.remoteMessages ?? []) : [])];
+  if (!messages.every((m) => Array.isArray(m?.deliveries))) bad("a message without its deliveries");
+  const deliveries = messages.flatMap((m) => m.deliveries);
+  const lost = deliveries.filter((d) => !TAKEN.has(d.state));
+  const ended = doc.outcome.passed === true && doc.outcome.runStatus === "succeeded";
+  const failed = !ended || deliveries.length === 0 || lost.length > 0;
+  const spent = doc.usage?.usdAtOpusRates;
+  return {
+    part: five ? "live-five" : "live-two",
+    status: statusOf(failed),
+    says: failed
+      ? `run ${doc.outcome.runStatus}, ${lost.length} of ${deliveries.length} deliveries not taken`
+      : `${deliveries.length} deliveries, each received or acknowledged`,
+    body: [
+      `Model: ${cell(doc.model)}. Recorded ${cell(doc.recordedAt)}.${Number.isFinite(spent) ? ` Counted by the proxy at Opus rates: $${spent}.` : ""}`,
+      "One run of one conversation: it shows that a real model can use the tools, not how often it does.",
+      "",
+      "| Participant | Takes messages by | Ended |",
+      "| --- | --- | --- |",
+      ...doc.participants.map(
+        (p) => `| ${cell(p.label)} | ${cell(p.deliveryMode)} | ${cell(p.closeReason ?? p.state)} |`,
+      ),
+      "",
+      ...(five
+        ? [
+            `Steer to ${cell(doc.steer?.to)}: ${cell(doc.steer?.outcome)}. After the daemon restart, the held message was ${cell(doc.restart?.after?.lateDelivery ?? "not delivered")}.`,
+            "",
+          ]
+        : []),
+    ],
+  };
+}
+
+/** The parts one five-agent file holds: one per level, since a file may mix them. */
+function fiveAgentParts(doc) {
+  if (doc.version !== 2 || !Array.isArray(doc.runs) || doc.runs.length === 0) renderPeerEvidence(doc);
+  if (!doc.runs?.length) throw new Error("not five-agent evidence: no runs");
+  return [...new Set(doc.runs.map((run) => run.level))].map((level) => {
+    const runs = doc.runs.filter((run) => run.level === level);
+    // Rendering checks every run, so a level this report does not know never gets here.
+    const report = renderPeerEvidence({ ...doc, runs });
+    const passed = runs.filter((run, index) => judgeRun(run, index).status === "passed").length;
+    return {
+      part: level,
+      status: overallStatus(runs),
+      says: `${passed} of ${runs.length} run${runs.length === 1 ? "" : "s"} passed all ${REQUIRED_CASES.length} cases`,
+      // Its own title goes; its sections sit one level below this report's.
+      body: report
+        .split("\n")
+        .slice(2)
+        .map((line) => (line.startsWith("## ") ? `#${line}` : line)),
+    };
+  });
+}
+
+/**
+ * One report over several evidence documents, and its status: failed if any part failed, incomplete
+ * if one is incomplete or absent, passed otherwise. Throws on a document that is no evidence, and
+ * on two of one kind, where one could hide the other.
+ * @param {any[]} docs
+ */
+export function combinePeerEvidence(docs) {
+  const parts = docs.flatMap((doc) => {
+    if (doc?.kind === "orrery.peer-five-agents.report-input") return fiveAgentParts(doc);
+    if (doc?.kind === "orrery.peer-check.evidence") return [checkPart(doc)];
+    if (doc?.issue === 1856) return [livePart(doc)];
+    throw new Error("not peer collaboration evidence: unknown kind");
+  });
+  const names = parts.map((p) => p.part);
+  const twice = names.filter((name, at) => names.indexOf(name) !== at);
+  if (twice.length) throw new Error(`evidence of one kind given more than once: ${[...new Set(twice)].join(", ")}`);
+  const wanted = Object.keys(COMBINED_PARTS);
+  const absent = wanted.filter((name) => !names.includes(name));
+  const status = parts.some((p) => p.status === "failed")
+    ? "failed"
+    : absent.length || parts.some((p) => p.status === "incomplete")
+      ? "incomplete"
+      : "passed";
+  const titles = { ...OPTIONAL_PARTS, ...COMBINED_PARTS };
+  const shown = Object.keys(titles).flatMap((name) => parts.filter((p) => p.part === name));
+  const lines = [
+    "# Peer collaboration: combined evidence",
+    "",
+    `Overall: ${STATUS_WORD[status]}.${absent.length ? ` Not given: ${absent.join(", ")}.` : ""}`,
+    "Each part shows a different thing, and none stands in for another. The figures state each",
+    "test's size. They make no latency promise.",
+    "",
+    "| Evidence | What ran | Status | Result |",
+    "| --- | --- | --- | --- |",
+    ...shown.map((p) => `| ${p.part} | ${titles[p.part]} | ${STATUS_WORD[p.status]} | ${cell(p.says)} |`),
+    ...absent.map((name) => `| ${name} | ${titles[name]} | *not given* | — |`),
+    "",
+    ...shown.flatMap((p) => [`## ${titles[p.part]}`, "", ...p.body]),
+  ];
+  return { status, report: `${lines.join("\n").trimEnd()}\n` };
+}
+
+const USAGE = "usage: node tools/peer-evidence-report.js <evidence.json>... [--out report.md]";
+
 function main(argv) {
-  const [file, ...rest] = argv;
-  if (!file) {
-    console.error("usage: node tools/peer-evidence-report.js <evidence.json> [--out report.md]");
+  const at = argv.indexOf("--out");
+  const out = at === -1 ? undefined : argv[at + 1];
+  const files = at === -1 ? argv : argv.filter((_, index) => index !== at && index !== at + 1);
+  if (files.length === 0 || (at !== -1 && !out) || files.some((file) => file.startsWith("--"))) {
+    console.error(USAGE);
     return 2;
   }
-  const out = rest[0] === "--out" ? rest[1] : undefined;
-  const doc = JSON.parse(readFileSync(file, "utf8"));
-  // Rendering validates every run first; the exit status is the judged results', not the text's.
-  const report = renderPeerEvidence(doc);
+  const docs = files.map((file) => JSON.parse(readFileSync(file, "utf8")));
+  // Rendering validates every document first; the exit status is the judged results', not the text's.
+  const { status, report } =
+    docs.length === 1 && docs[0]?.kind === "orrery.peer-five-agents.report-input"
+      ? { report: renderPeerEvidence(docs[0]), status: overallStatus(docs[0].runs) }
+      : combinePeerEvidence(docs);
   if (out) writeFileSync(out, report);
   else process.stdout.write(report);
-  return { passed: 0, failed: 1, incomplete: 3 }[overallStatus(doc.runs)];
+  return { passed: 0, failed: 1, incomplete: 3 }[status];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

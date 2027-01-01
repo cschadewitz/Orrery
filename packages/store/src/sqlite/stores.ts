@@ -45,6 +45,7 @@ import { SqliteEventStore } from "./events.js";
 import { SqlitePlanJournal } from "./journal.js";
 import { JsonlMemoryJournal } from "../memory-store.js";
 import { JsonlMailboxJournal } from "../mailbox-store.js";
+import { FileMediaStore } from "../media-store.js";
 import { sqliteUnitOfWork } from "./unit-of-work.js";
 
 export const SQLITE_METADATA_FILE = "metadata.sqlite";
@@ -104,6 +105,7 @@ export function sqliteStores(dir: string, options: SqliteStoresOptions = {}): St
     memory: new JsonlMemoryJournal(dir, clock, logger),
     // Files too: the peer mailbox is a journal of its own, beside the database (mailbox-store.ts).
     peers: new JsonlMailboxJournal(dir, clock, logger),
+    media: new FileMediaStore(dir),
     capabilities: SQLITE_STORE_CAPABILITIES,
     unitOfWork: sqliteUnitOfWork(database, {
       requests: c(requests),

@@ -39,6 +39,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 orrery-auth.workspace = true
+orrery-codex.workspace = true
 orrery-hosts.workspace = true
 orrery-reads.workspace = true
 orrery-store-format.workspace = true

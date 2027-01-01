@@ -46,6 +46,7 @@ import type {
   OrreryBridge,
   WorkspaceSnapshot,
 } from "../bridge.js";
+import type { FilesBridge } from "../files-bridge.js";
 import type { UpdateSnapshot } from "../update-contract.js";
 import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } from "../server-update.js";
 import type { MacUpdateView } from "../mac-update-contract.js";
@@ -76,6 +77,8 @@ const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
 const tailnetPresence = ipcRenderer.sendSync("orrery:fleet.tailnetPresenceEnabled") === true;
 /** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
 const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
+/** Files of runs (#2537): the incubating `remote-files` flag, as main reads it. */
+const remoteFiles = ipcRenderer.sendSync("orrery:files.enabled") === true;
 
 /** `expected`: the connection a sheet was opened on; main refuses the call on any other (`expected-connection.ts`). */
 const call = <T,>(channel: string, params?: unknown, expected?: string): Promise<BridgeResult<T>> =>
@@ -484,12 +487,17 @@ const bridge: OrreryBridge = {
     answer: (params) => call("orrery:inputs.answer", params),
   },
   memory: {
-    digest: (params = {}) => call("orrery:memory.digest", params),
+    digest: (params) => call("orrery:memory.digest", params),
     accept: (params) => call("orrery:memory.accept", params),
     reject: (params) => call("orrery:memory.reject", params),
     undo: (params) => call("orrery:memory.undo", params),
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
+    list: (params) => call("orrery:memory.list", params),
+    add: (params) => call("orrery:memory.add", params),
+    supersede: (params) => call("orrery:memory.supersede", params),
+    unpin: (params) => call("orrery:memory.unpin", params),
+    forget: (params) => call("orrery:memory.forget", params),
   },
   peers: {
     participants: (params) => call("orrery:peers.participants", params),
@@ -514,6 +522,8 @@ const bridge: OrreryBridge = {
     list: (params = {}) => call("orrery:triggers.list", params),
     get: (params) => call("orrery:triggers.get", params),
     setEnabled: (params) => call("orrery:triggers.setEnabled", params),
+    intakeList: (params) => call("orrery:triggers.intakeList", params),
+    intakeGet: (params) => call("orrery:triggers.intakeGet", params),
   },
   ui: {
     data: {
@@ -545,6 +555,11 @@ const bridge: OrreryBridge = {
     plan: (params) => call("orrery:evals.plan", params),
     start: (params) => call("orrery:evals.start", params),
     cancel: (params) => call("orrery:evals.cancel", params),
+    suite: (params) => call("orrery:evals.suite", params),
+    choices: (params) => call("orrery:evals.choices", params),
+    check: (params) => call("orrery:evals.check", params),
+    caseFromRun: (params) => call("orrery:evals.caseFromRun", params),
+    save: (params) => call("orrery:evals.save", params),
   },
   hooks: {
     list: (params = {}) => call("orrery:hooks.list", params),
@@ -575,6 +590,14 @@ const bridge: OrreryBridge = {
     list: (params = {}) => call("orrery:artifacts.list", params),
     get: (params) => call("orrery:artifacts.get", params),
   },
+  ...(remoteFiles
+    ? {
+        files: {
+          open: (params) => call("orrery:files.open", params),
+          release: (params) => call("orrery:files.release", params),
+        } satisfies FilesBridge,
+      }
+    : {}),
   workflows: {
     list: (params = {}, expected) => call("orrery:workflows.list", params, expected),
     get: (params) => call("orrery:workflows.get", params),

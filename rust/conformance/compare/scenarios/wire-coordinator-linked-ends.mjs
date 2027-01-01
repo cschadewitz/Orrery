@@ -77,6 +77,11 @@ async function ending({ cli, home, near, daemon, there, people, revoke, audit, a
   await builder.start();
   await way.online();
   await use("list_runs", { daemon: "builder" });
+  // The thread that had it approved asks for what is there now, in place of a call and of a watch (#2255).
+  await use("watch_run", watched);
+  await decide("approve");
+  await use("list_runs", { daemon: "all", limit: 1 });
+  await use("list_runs", { daemon: "builder", limit: 1 });
   const fourth = await thread("carol", "Started again");
   await fourth.use("list_runs", { daemon: "builder" });
   way.target = spare.port;

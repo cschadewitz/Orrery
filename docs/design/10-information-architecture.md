@@ -43,7 +43,7 @@ The splitter is the shell's, so a surface still to be built inherits a resizable
 inventing one — the dependency graph, the risk matrix and the decision log all want a pane
 boundary and none of them has to draw its own.
 
-## Seven surfaces, and Views and Evals where a daemon offers them
+## Seven surfaces, and Views, Evals and Memory where a daemon offers them
 
 | Surface | Glyph | What it answers | Phase |
 | --- | :---: | --- | --- |
@@ -56,6 +56,7 @@ boundary and none of them has to draw its own.
 | **Machines** | ❐ | What every daemon I run is doing, side by side | Added in 0.8.0 (#882): watched machines, read-only, one focused for writes |
 | **Views** | ◰ | What I asked an agent to lay out for me, and kept | Incubating (#1971, ADR 0016): in the rail only when the daemon lists `ui.views.list` |
 | **Evals** | ◭ | Which version of a workflow or prompt does better, and how sure that is | Incubating (#2475, ADR 0017): in the rail only when the daemon lists `evals.suites.list` |
+| **Memory** | ❡ | What this project remembers, and is it right | Experimental (#1407, ADR 0012): in the rail only when the daemon lists `memory.list` |
 
 **Workflows is the sixth surface, added with the editor.** The design had five, with the
 workflow viewer living under Config, reached only by link, from the palette, or from a run's
@@ -121,6 +122,13 @@ A trial that ended with neither a pass nor a fail is counted beside the passes i
 verdict's mark only when all of its trials share that verdict. The surface shows no time remaining,
 because nobody knows one, and a cost that agents did not report says so.
 
+**A suite is made and changed here too (#2476)**, in the surface's place: **New suite…** beside the
+list, **Edit** on a suite, and **Make an eval case…** on a finished run, which asks for the suite it
+goes in. The editor is a form over the file: each field names its key, a problem stands beside the
+field it is about, and the number of trials, with whether they could tell the versions apart, is at
+the top while the person types. A suite may be saved before it can run. When somebody else changed
+the file, nothing is written, the draft stays, and Reload puts the person's changes on the new file.
+
 Starting is asked about in place, with everything it may spend or send on screen first: the number
 of trials and why it is that many, what each version runs, each limit with what it does not stop,
 and the agents that judge with what they are sent. If the suite changed after that was shown,
@@ -131,10 +139,17 @@ the window is open: after the app restarts, the list of experiments is where to 
 confirmed in the page, the safe answer first.
 Suites are files and nothing here edits one.
 
-It is at `⌘9`, last in the rail, in the palette and in the route table only while the focused daemon
+It is at `⌘9`, after Views in the rail, in the palette and in the route table only while the focused daemon
 lists `evals.suites.list`, by the same rule as Views. The two are independent: a daemon may offer
 either without the other, and each keeps its own digit. Choosing Evals in the rail goes to the
 suites, not to the experiment a link last opened.
+
+**Memory is the tenth, on the same terms (#1407, ADR 0012).** It lists the notes project memory
+holds that this person may see, beside the one that is open, and is where a person writes,
+edits, pins and forgets one. Its other half is the digest Attention shows, over a period chosen
+there. It is in the rail, last, in the palette and in the route table only while the focused daemon
+lists `memory.list`, which it does with the `project-memory` flag on. It has no digit of its own:
+there are nine, and `⌘0` resets the zoom. The spec is [110-memory.md](110-memory.md).
 
 Phase 2 is the configuration and monitoring wave, and as of v0.5.0 every surface the design
 then had — the five before Workflows — has content. Plan is the schedule table, the scheduler's explanations, a requests sidebar and the
@@ -266,6 +281,11 @@ orrery://view/view_01M4M9…?rev=3         Views, that view, looking at revision
 orrery://evals                           Evals, every experiment (#2475)
 orrery://evals/refund-answers            Evals, that suite and its experiments
 orrery://eval/exp_01M4M9…                Evals, that experiment
+orrery://evals?new                       Evals, a new suite in the editor (#2476)
+orrery://evals?edit=refund-answers.yaml  Evals, that file of evals/ in the editor
+orrery://evals?run=run_01M4M9…           Evals, that run on its way to becoming a case
+orrery://memory                          Memory, the notes (#1407)
+orrery://memory/mem_01M4M9…              Memory, that note open
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each

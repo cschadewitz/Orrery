@@ -7,8 +7,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use orrery_auth::credentials::IssueOptions;
+use orrery_auth::errors::{auth_forbidden, run_not_found};
 use orrery_auth::principal::{Permission, PresetName, RunScope};
-use orrery_base::{Json, Promise, Result, json};
+use orrery_base::{Json, OrreryError, Promise, Result, json};
 use orrery_contracts::acp::PermissionOptionKind;
 use orrery_control::control::{AnswerCall, ControlModel};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
@@ -36,7 +37,7 @@ use crate::support::launches::{claims, generate};
 use crate::support::operator::{Desk, Installed, authorizer, live};
 use crate::support::people::{People, Responder, Resumer, actor, actor_of, granted, preset, scope};
 use crate::support::runs::{Runs, of_type, options, workflow};
-use crate::support::runtime::{control, runtime_in};
+use crate::support::runtime::{control, runtime_checking};
 use crate::support::seam::Latch;
 use crate::support::stores::Watched;
 use crate::support::submissions::Submissions;
@@ -60,6 +61,7 @@ struct Setup {
     initial_agent: bool,
     request: bool,
     remembered_only: bool,
+    revalidate_ms: Option<f64>,
 }
 
 fn visible(setup: Setup) -> WorkflowDefinition {
@@ -115,7 +117,8 @@ impl Boot {
         options.session_factory = agent.clone();
         options.human_input = Some(Rc::new(PausingHumanInput));
         let orchestrator = Runs::new(options);
-        let runtime = runtime_in("workspace", instance, orchestrator.clone(), &people);
+        let every = setup.revalidate_ms.unwrap_or(60_000.0);
+        let runtime = runtime_checking(every, "workspace", instance, orchestrator.clone(), &people);
         orchestrator.engine.live_input.set(Some(runtime.clone()));
         orchestrator.engine.admission_execution.set(Some(runtime.clone()));
         Boot {
@@ -321,7 +324,10 @@ type Resumed = Promise<Result<RunsResumeResult>>;
 
 impl Fixture {
     fn resuming(&self, run_id: &str, authority: Option<&Rc<Resumer>>) -> Resumed {
-        let authority = authority.map(|authority| authority.clone() as Rc<dyn ExecutionResumeAuthority>);
+        self.resuming_as(run_id, authority.map(|authority| authority.clone() as _))
+    }
+
+    fn resuming_as(&self, run_id: &str, authority: Option<Rc<dyn ExecutionResumeAuthority>>) -> Resumed {
         let (control, params) = (
             self.second.control.clone(),
             RunsResumeParams {
@@ -332,13 +338,22 @@ impl Fixture {
     }
 
     fn answering(&self, request_id: &str, resume: bool) -> Promise<Result<InputsAnswerResult>> {
+        self.answering_as(&self.current, request_id, resume)
+    }
+
+    fn answering_as(
+        &self,
+        actor: &MutationActor,
+        request_id: &str,
+        resume: bool,
+    ) -> Promise<Result<InputsAnswerResult>> {
         let params = InputsAnswerParams {
             run_id: Some(self.run.clone()),
             resume,
             ..InputsAnswerParams::new(request_id.to_owned(), "go".to_owned())
         };
         let call = AnswerCall {
-            actor: Some(self.current.clone()),
+            actor: Some(actor.clone()),
             ..AnswerCall::default()
         };
         let control = self.second.control.clone();
@@ -818,6 +833,228 @@ fn keeps_the_recorded_answer_recovery_hint_when_renewed_authority_is_revoked_dur
         assert_eq!(recorded.count(), 1);
         f.unleased().await;
     });
+}
+
+/// A run whose renewed credential then parks at a second gate.
+struct Renewed {
+    f: Fixture,
+    gate: HumanInputRequest,
+}
+
+impl std::ops::Deref for Renewed {
+    type Target = Fixture;
+    fn deref(&self) -> &Fixture {
+        &self.f
+    }
+}
+
+async fn renewed_at_second_gate(setup: Setup) -> Renewed {
+    let f = fixture(Setup {
+        disk: true,
+        second_gate: true,
+        ..setup
+    })
+    .await;
+    f.record_gate().await;
+    let resumed = f.resuming_as(&f.run, Some(live_authority(&f, &f.current)));
+    f.answer(&f.permission().await, &f.current).await.unwrap();
+    assert_eq!(resumed.await.unwrap().run.status, DisplayStatus::Waiting);
+    let gate = f.second.gate(&f.run).await;
+    Renewed { f, gate }
+}
+
+/// The daemon's own resume authority, which reads the credential and the run's visibility again each time.
+fn live_authority(f: &Fixture, actor: &MutationActor) -> Rc<dyn ExecutionResumeAuthority> {
+    let people = &f.second.people;
+    let principal = people.current(actor.credential_id.as_deref().unwrap());
+    authorizer(f.second.orchestrator.clone(), people).execution_resume_authority(&principal)
+}
+
+impl Renewed {
+    /// As an operator's edit of the credentials file: the same credential, still current, granted less.
+    fn narrow(&self, changes: Json) {
+        let credential = self.current.credential_id.as_deref().unwrap();
+        self.second.people.amend(credential, changes);
+        assert!(self.second.people.credentials.current(credential).is_ok());
+    }
+
+    /// Narrowed by one permission.
+    fn without(&self, dropped: &str) -> Json {
+        let granted = self.grants.permissions.as_ref().unwrap();
+        let kept = granted.iter().map(|permission| permission.as_str());
+        json!({ "permissions": kept.filter(|permission| *permission != dropped).collect::<Vec<_>>() })
+    }
+
+    async fn go_on(&self, actor: &MutationActor) -> Result<InputsAnswerResult> {
+        self.answering_as(actor, &self.gate.id, true).await
+    }
+
+    /// What a refusal says when it does not tell what became of the credential.
+    fn generic(&self) -> Json {
+        json!({
+            "executionResumeRequired": true, "runId": self.run, "requestId": self.gate.id, "answerRecorded": true,
+        })
+    }
+
+    /// The answer is durable once and the run is parked, whatever refused the attachment.
+    async fn parked(&self) {
+        assert_eq!(self.sessions(), 1);
+        assert_eq!(self.status().await, RunStatus::Paused);
+        let answered = of_type(&self.log().await, "human.answered");
+        let ours = answered
+            .iter()
+            .filter(|event| event["payload"]["requestId"] == json!(self.gate.id));
+        assert_eq!(ours.count(), 1);
+        self.unleased().await;
+    }
+}
+
+const GENERIC: &str = "answer recorded; resume the run explicitly with current launch authority";
+
+#[test]
+fn says_what_the_renewed_credential_lost_keeps_the_answer_and_lets_a_full_credential_replace_it() {
+    for (lost, request) in [
+        ("runs.start", false),
+        ("runs.control", false),
+        ("the workflow scope", false),
+        ("plan.write", true),
+    ] {
+        local(async {
+            let setup = Setup {
+                request,
+                ..Setup::default()
+            };
+            let f = renewed_at_second_gate(setup).await;
+            f.narrow(match lost {
+                "the workflow scope" => json!({ "scope": { "workflows": ["other"], "runs": "owned" } }),
+                permission => f.without(permission),
+            });
+            let refused = refusal(f.go_on(&f.current).await);
+            assert_eq!(refused.code, "RUN_STATE", "{lost}");
+            assert_eq!(
+                refused.message,
+                "answer recorded; the credential running this run no longer has the grants it needs, so resume the \
+                 run explicitly with one that does"
+            );
+            let mut details = f.generic();
+            details["executionDenied"] = json!("AUTH_FORBIDDEN");
+            assert_eq!(json!(refused.details), details);
+            f.parked().await;
+            // The narrowed credential's own explicit resume meets the denial the detail named.
+            let own = f.resuming_as(&f.run, Some(live_authority(&f, &f.current)));
+            assert_eq!(code(own.await), "AUTH_FORBIDDEN", "{lost}");
+            f.parked().await;
+            let replacement = actor_of(&f.second.people.issue(f.grants.clone()).await);
+            let resumed = f.resuming_as(&f.run, Some(live_authority(&f, &replacement)));
+            f.answer(&f.permission().await, &replacement).await.unwrap();
+            assert_eq!(resumed.await.unwrap().run.status, DisplayStatus::Succeeded);
+        });
+    }
+}
+
+#[test]
+fn ends_an_attached_renewed_authority_by_poll_at_the_callback_and_at_delivery() {
+    for revoked in [false, true] {
+        local(async {
+            let setup = Setup {
+                revalidate_ms: Some(20.0),
+                ..Setup::default()
+            };
+            let f = renewed_at_second_gate(setup).await;
+            let answered = f.answering(&f.gate.id, true);
+            let input = f.permission().await;
+            let runtime = &f.second.runtime;
+            let signal = runtime.execution_signal(&f.run);
+            assert!(!signal.aborted());
+            runtime.authorize_execution(&f.run).await.unwrap();
+            if revoked {
+                let current = f.current.credential_id.as_deref().unwrap();
+                assert!(f.second.people.credentials.revoke(current).await.unwrap());
+            } else {
+                f.narrow(f.without("runs.control"));
+            }
+            // Nothing asks about the run here: the background poll alone ends its authority.
+            signal.wait().await;
+            assert_eq!(code(f.answer(&input, &f.current).await), "RUN_STATE");
+            // The run stops where it stands; the second turn's agent is not told "cancelled" (#2597).
+            let refused = refusal(answered.await);
+            assert_eq!(refused.code, "RUN_STATE");
+            assert_includes(
+                &refused.details,
+                json!({ "answerRecorded": true, "executionResumeRequired": true }),
+            );
+            assert_eq!(*f.answers.borrow(), [Some("allow".to_owned())]);
+            assert_resume_required(runtime.authorize_execution(&f.run).await);
+            f.unleased().await;
+        });
+    }
+}
+
+#[test]
+fn does_not_call_a_revoked_credential_narrowed_nor_tell_another_principal_which_it_was() {
+    local(async {
+        let f = renewed_at_second_gate(Setup::default()).await;
+        let current = f.current.credential_id.as_deref().unwrap();
+        assert!(f.second.people.credentials.revoke(current).await.unwrap());
+        let gone = refusal(f.go_on(&f.current).await);
+        assert_eq!(gone.message, GENERIC);
+        assert_eq!(json!(gone.details), f.generic());
+        f.parked().await;
+
+        let f = renewed_at_second_gate(Setup::default()).await;
+        f.narrow(json!({ "permissions": ["runs.read"] }));
+        let bob = f.second.people.issue(preset("bob", PresetName::Owner)).await;
+        let other = refusal(f.go_on(&actor_of(&bob)).await);
+        assert_eq!(other.message, GENERIC);
+        assert_eq!(json!(other.details), f.generic());
+        f.parked().await;
+    });
+}
+
+#[test]
+fn keeps_the_recorded_answer_when_the_run_stops_being_visible_to_the_renewed_credential() {
+    local(async {
+        let f = renewed_at_second_gate(Setup::default()).await;
+        let people = &f.second.people;
+        people.ownership.forget(&f.run, "alice").unwrap();
+        people.ownership.settle().await;
+        people.own(&f.run, "bob").await;
+        let refused = refusal(f.go_on(&f.current).await);
+        assert_eq!(refused.code, "RUN_STATE");
+        assert_eq!(json!(refused.details), f.generic());
+        f.parked().await;
+    });
+}
+
+#[test]
+fn never_answers_a_recorded_gate_with_a_bare_refusal_from_the_attachments_last_check() {
+    let refusals: [fn(&str) -> OrreryError; 2] = [|_| auth_forbidden(), run_not_found];
+    for refuse in refusals {
+        local(async {
+            let setup = Setup {
+                second_gate: true,
+                ..Setup::default()
+            };
+            let f = fixture(setup).await;
+            f.record_gate().await;
+            let authority = Resumer::new(f.current.clone());
+            let resumed = f.resuming(&f.run, Some(&authority));
+            f.answer(&f.permission().await, &f.current).await.unwrap();
+            resumed.await.unwrap();
+            let gate = f.second.gate(&f.run).await;
+            let run = f.run.clone();
+            authority.authorize.always(move |_, _| {
+                let refused = refuse(&run);
+                async move { Err(refused) }
+            });
+            let refused = refusal(f.answering(&gate.id, true).await);
+            assert_eq!(refused.code, "RUN_STATE");
+            assert_includes(
+                &refused.details,
+                json!({ "answerRecorded": true, "executionResumeRequired": true, "requestId": gate.id }),
+            );
+        });
+    }
 }
 
 #[test]

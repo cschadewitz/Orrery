@@ -3,10 +3,10 @@ use crate::string::{as_surrogate, from_pair};
 use serde::ser::{self, Serialize};
 use std::fmt;
 
-pub(super) fn write<T: Serialize + ?Sized>(value: &T, indent: Option<usize>) -> String {
+pub(super) fn write<T: Serialize + ?Sized>(value: &T, indent: &str) -> String {
     let mut writer = Writer {
         out: String::new(),
-        indent,
+        indent: indent.to_owned(),
         depth: 0,
     };
     match value.serialize(&mut writer) {
@@ -86,16 +86,21 @@ impl ser::Error for Error {
 
 struct Writer {
     out: String,
-    indent: Option<usize>,
+    /// Before each line, once for each level. Empty: it is all one line.
+    indent: String,
     depth: usize,
 }
 
 impl Writer {
     fn line(&mut self) {
-        if let Some(indent) = self.indent {
+        if !self.indent.is_empty() {
             self.out.push('\n');
-            self.out.extend(std::iter::repeat_n(' ', indent * self.depth));
+            self.out.extend(std::iter::repeat_n(self.indent.as_str(), self.depth));
         }
+    }
+
+    fn colon(&mut self) {
+        self.out.push_str(if self.indent.is_empty() { ":" } else { ": " });
     }
 
     fn float(&mut self, value: f64) {
@@ -143,7 +148,7 @@ impl<'a> Compound<'a> {
         writer.depth += 1;
         writer.line();
         string(&mut writer.out, variant);
-        writer.out.push_str(if writer.indent.is_some() { ": " } else { ":" });
+        writer.colon();
         Self {
             outer: true,
             ..Self::new(writer, open, close)
@@ -165,9 +170,7 @@ impl<'a> Compound<'a> {
         self.entries.push((index, self.writer.out.len()));
         self.next();
         string(&mut self.writer.out, key);
-        self.writer
-            .out
-            .push_str(if self.writer.indent.is_some() { ": " } else { ":" });
+        self.writer.colon();
     }
 
     fn finish(self) {
@@ -436,7 +439,7 @@ impl ser::SerializeMap for Compound<'_> {
 
     fn serialize_key<T: Serialize + ?Sized>(&mut self, key: &T) -> Result<(), Error> {
         // A string, a unit variant or a number: whatever it writes, unquoted, is the property name.
-        let written = write(key, None);
+        let written = write(key, "");
         let name = match super::parse(&written) {
             Ok(serde_json::Value::String(name)) => name,
             Ok(serde_json::Value::Number(_) | serde_json::Value::Bool(_)) => written,

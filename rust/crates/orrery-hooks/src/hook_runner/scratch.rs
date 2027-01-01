@@ -28,5 +28,11 @@ pub async fn make_hook_scratch(root: &str) -> Result<String> {
 
 /// Remove `dir` and everything in it; whether that succeeded.
 pub async fn remove_hook_scratch(dir: &str) -> bool {
-    fs::rm(dir, RmOptions::all()).await.is_ok()
+    // Windows may hold an ended process's working directory a moment longer.
+    let max_retries = if cfg!(windows) { 10 } else { 0 };
+    let options = RmOptions {
+        max_retries,
+        ..RmOptions::all()
+    };
+    fs::rm(dir, options).await.is_ok()
 }

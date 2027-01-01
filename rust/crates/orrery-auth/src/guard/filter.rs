@@ -14,8 +14,8 @@ use crate::artifact_projection::{
     artifact_event, event_without_artifacts, journal_without_artifacts, run_without_artifacts,
 };
 use crate::errors::{
-    artifact_not_found, auth_forbidden, claim_not_found, input_not_found, plan_not_found, run_not_found,
-    workflow_not_found,
+    artifact_not_found, auth_forbidden, claim_not_found, input_not_found, media_not_found, plan_not_found,
+    run_not_found, workflow_not_found,
 };
 use crate::method::{MethodContext, MethodTable};
 use crate::operations::{OperationSpec, ResourceKind, capability_permissions, operation};
@@ -24,8 +24,8 @@ use crate::principal::{
 };
 use crate::resources::{RunAccessKind, RunFacts};
 use orrery_js::json::from_value;
-use orrery_protocol::FileRef;
 use orrery_protocol::runs::{RunsListPlace, is_after_runs_list_cursor, runs_list_cursor};
+use orrery_protocol::{ArtifactFileRef, FileRef, MediaFileRef};
 use orrery_schema::fields::is_truthy;
 
 /// Pages are read this long when a restricted list has to see everything to filter it.
@@ -794,18 +794,22 @@ impl Call<'_> {
         }
     }
 
-    /// The run a file ref (#2534) belongs to. The artifact is the one kind there is: when the protocol
-    /// has another, `FileRef` is an enum and the call below no longer compiles.
+    /// The run a file ref (#2534) belongs to.
     async fn file_owner(&self, reference: Option<&Json>) -> Guarded<FileOwner> {
         let read = reference.and_then(|reference| from_value::<FileRef>(reference.clone()).ok());
-        let Some(FileRef { artifact_id }) = read else {
+        match read {
             // The method's schema was checked before, so this is a table that has none.
-            return denied(auth_forbidden(), "file-ref-unreadable");
-        };
-        Ok(FileOwner {
-            run_id: self.authorizer.resolver().artifact_run(&artifact_id).await?,
-            missing: artifact_not_found(&json!({ "artifactId": artifact_id })),
-        })
+            None => denied(auth_forbidden(), "file-ref-unreadable"),
+            Some(FileRef::Artifact(ArtifactFileRef { artifact_id })) => Ok(FileOwner {
+                run_id: self.authorizer.resolver().artifact_run(&artifact_id).await?,
+                missing: artifact_not_found(&json!({ "artifactId": artifact_id })),
+            }),
+            // The caller named the run. Whether that run names the media is the resolver's to check.
+            Some(FileRef::Media(MediaFileRef { run_id, media_id })) => Ok(FileOwner {
+                missing: media_not_found(&run_id, &media_id),
+                run_id: Some(run_id),
+            }),
+        }
     }
 
     async fn visible(&self, rows: Vec<Json>, run_of: impl Fn(&Json) -> Option<&str>) -> Guarded<Vec<Json>> {

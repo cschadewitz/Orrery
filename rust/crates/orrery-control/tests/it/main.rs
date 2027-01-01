@@ -10,6 +10,7 @@ mod admit_field;
 mod continuation_admission_runtime;
 mod continuation_admission_transport;
 mod control_methods;
+mod evals_document;
 mod execution_resume_authority;
 mod execution_runtime;
 mod input_readiness;

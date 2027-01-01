@@ -2,9 +2,19 @@
  * Evals (#2475, incubating flag `evals`) bound to the connection they were shown under
  * (`bound-calls.ts`). Starting and cancelling an experiment are a person's acts and cost money, so
  * each carries the binding of the plan or the experiment it was shown on: one from a screen read
- * under another daemon or an earlier grant is refused before any client is touched.
+ * under another daemon or an earlier grant is refused before any client is touched. Saving a suite
+ * (#2476) is bound the same way.
  */
 import type {
+  EvalsSuitesGetParams,
+  EvalsSuitesGetResult,
+  EvalsSuitesChoicesResult,
+  EvalsSuitesCheckParams,
+  EvalsSuitesCheckResult,
+  EvalsCasesFromRunParams,
+  EvalsCasesFromRunResult,
+  EvalsSuitesSaveParams,
+  EvalsSuitesSaveResult,
   EvalsCancelParams,
   EvalsCancelResult,
   EvalsExperimentsGetParams,
@@ -32,6 +42,11 @@ export type EvalsClient = Pick<
   | "evalsPlan"
   | "evalsStart"
   | "evalsCancel"
+  | "evalsSuitesGet"
+  | "evalsSuitesChoices"
+  | "evalsSuitesCheck"
+  | "evalsCasesFromRun"
+  | "evalsSuitesSave"
 >;
 
 export function evalsBindingHandlers(deps: BoundCallsDeps<EvalsClient>) {
@@ -49,5 +64,13 @@ export function evalsBindingHandlers(deps: BoundCallsDeps<EvalsClient>) {
     plan: read<EvalsPlanParams, EvalsPlanResult>((client, params) => client.evalsPlan(params)),
     start: act<EvalsStartParams, EvalsStartResult>((client, params) => client.evalsStart(params)),
     cancel: act<EvalsCancelParams, EvalsCancelResult>((client, params) => client.evalsCancel(params)),
+    /** Writing suites (#2476): a save goes only to the daemon the draft was read from. */
+    suite: read<EvalsSuitesGetParams, EvalsSuitesGetResult>((client, params) => client.evalsSuitesGet(params)),
+    choices: read<object, EvalsSuitesChoicesResult>((client) => client.evalsSuitesChoices()),
+    check: read<EvalsSuitesCheckParams, EvalsSuitesCheckResult>((client, params) => client.evalsSuitesCheck(params)),
+    caseFromRun: read<EvalsCasesFromRunParams, EvalsCasesFromRunResult>((client, params) =>
+      client.evalsCasesFromRun(params),
+    ),
+    save: act<EvalsSuitesSaveParams, EvalsSuitesSaveResult>((client, params) => client.evalsSuitesSave(params)),
   };
 }

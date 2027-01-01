@@ -1,10 +1,13 @@
 //! Generated from packages/protocol/src/files.ts by rust/schema-export. Do not edit.
 
 use orrery_schema::Schema;
+use orrery_schema::types;
 use serde::Deserialize;
+use serde::Deserializer;
 use serde::Serialize;
 use serde::Serializer;
 use serde::ser::SerializeMap;
+use serde_json::Value;
 
 pub const FILES_STAT_METHOD: &str = "files.stat";
 
@@ -46,6 +49,69 @@ impl ArtifactFileRef {
     pub const KIND: &'static str = "artifact";
 }
 
+/// A picture or recording an agent returned from a tool or in a message (#2536): the `id` that an
+/// `agent.update` of the run gives it in `media`. Its bytes never change.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaFileRef {
+    pub run_id: String,
+    pub media_id: String,
+}
+
+impl Serialize for MediaFileRef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("kind", "media")?;
+        map.serialize_entry("runId", &self.run_id)?;
+        map.serialize_entry("mediaId", &self.media_id)?;
+        map.end()
+    }
+}
+
+impl MediaFileRef {
+    pub const KIND: &'static str = "media";
+}
+
+/// What a file is. Strict: a kind this build does not know is refused, not read as another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum FileRef {
+    Artifact(ArtifactFileRef),
+    Media(MediaFileRef),
+}
+
+impl<'de> Deserialize<'de> for FileRef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        match value.get("kind").and_then(Value::as_str) {
+            Some("artifact") => types::read(value).map(Self::Artifact),
+            Some("media") => types::read(value).map(Self::Media),
+            _ => Err(types::unknown_tag("FileRef", "kind", &value)),
+        }
+    }
+}
+
+impl FileRef {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Artifact(_) => "artifact",
+            Self::Media(_) => "media",
+        }
+    }
+}
+
+impl From<ArtifactFileRef> for FileRef {
+    fn from(value: ArtifactFileRef) -> Self {
+        Self::Artifact(value)
+    }
+}
+
+impl From<MediaFileRef> for FileRef {
+    fn from(value: MediaFileRef) -> Self {
+        Self::Media(value)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileOmitted {
     pub reason: FileOmittedReason,
@@ -57,7 +123,7 @@ pub struct FileOmitted {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileView {
-    pub r#ref: ArtifactFileRef,
+    pub r#ref: FileRef,
     /// What to call it: a file name without folders. Untrusted text.
     pub name: String,
     /// Checked against the first bytes for the types a client shows; else `OPAQUE_MEDIA_TYPE`.
@@ -71,7 +137,7 @@ pub struct FileView {
 
 impl FileView {
     /// The fields without a default. The others have theirs.
-    pub fn new(r#ref: ArtifactFileRef, name: String, media_type: String, size: i64, content_hash: String) -> Self {
+    pub fn new(r#ref: FileRef, name: String, media_type: String, size: i64, content_hash: String) -> Self {
         Self {
             r#ref,
             name,
@@ -85,7 +151,7 @@ impl FileView {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilesStatParams {
-    pub r#ref: ArtifactFileRef,
+    pub r#ref: FileRef,
 }
 
 /// Exactly one of `file` and `omitted`.
@@ -100,7 +166,7 @@ pub struct FilesStatResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FilesReadParams {
-    pub r#ref: ArtifactFileRef,
+    pub r#ref: FileRef,
     /// The version `files.stat` described. Any other one is refused as `FILE_CHANGED`.
     pub content_hash: String,
     /// The first byte wanted. Past the end is refused; exactly the end answers an empty piece.
@@ -119,9 +185,6 @@ pub struct FilesReadResult {
     pub size: i64,
 }
 
-/// What a file is. Strict: a kind this build does not know is refused, not read as another.
-pub type FileRef = ArtifactFileRef;
-
 /// SHA-256 as 64 lower-case hex digits, as `ArtifactView.contentHash`.
 pub type FileContentHash = String;
 
@@ -134,24 +197,28 @@ orrery_schema::string_enum! {
 }
 
 /// `ArtifactFileRefSchema`
-pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1779);
+pub static ARTIFACT_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1815);
+/// `MediaFileRefSchema`
+pub static MEDIA_FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1817);
 /// `FileRefSchema`
-pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1780);
+pub static FILE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1818);
 /// `FileContentHashSchema`
-pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1781);
+pub static FILE_CONTENT_HASH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1819);
 /// `FileOmittedSchema`
-pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1783);
+pub static FILE_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1821);
 /// `FileViewSchema`
-pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1784);
+pub static FILE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1822);
 /// `FilesStatParamsSchema`
-pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1785);
+pub static FILES_STAT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1823);
 /// `FilesStatResultSchema`
-pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1788);
+pub static FILES_STAT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1826);
 /// `FilesReadParamsSchema`
-pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1790);
+pub static FILES_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1828);
 /// `FilesReadResultSchema`
-pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1792);
+pub static FILES_READ_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1830);
 orrery_schema::parsed!(ArtifactFileRef, ARTIFACT_FILE_REF_SCHEMA);
+orrery_schema::parsed!(MediaFileRef, MEDIA_FILE_REF_SCHEMA);
+orrery_schema::parsed!(FileRef, FILE_REF_SCHEMA);
 orrery_schema::parsed!(FileOmitted, FILE_OMITTED_SCHEMA);
 orrery_schema::parsed!(FileView, FILE_VIEW_SCHEMA);
 orrery_schema::parsed!(FilesStatParams, FILES_STAT_PARAMS_SCHEMA);

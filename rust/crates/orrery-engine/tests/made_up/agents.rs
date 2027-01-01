@@ -260,6 +260,7 @@ impl Agents {
                 session_id: session.id.clone(),
                 raw: SessionUpdate::agent_message(""),
                 summary: from_value(summary.clone()).unwrap(),
+                media: Rc::default(),
                 at: 0,
             });
         }

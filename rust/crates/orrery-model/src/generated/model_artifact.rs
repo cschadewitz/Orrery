@@ -414,23 +414,23 @@ impl StepReviewCommit {
 }
 
 /// `ArtifactKindSchema`
-pub static ARTIFACT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 401);
+pub static ARTIFACT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 403);
 /// `ArtifactProvenanceSchema`
-pub static ARTIFACT_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 402);
+pub static ARTIFACT_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 404);
 /// `ArtifactSchema`
-pub static ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 404);
+pub static ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 406);
 /// `ArtifactValidationSchema`
-pub static ARTIFACT_VALIDATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 408);
+pub static ARTIFACT_VALIDATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 410);
 /// `ArtifactSpecSchema`
-pub static ARTIFACT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 410);
+pub static ARTIFACT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 412);
 /// `ArtifactRefSchema`
-pub static ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 412);
+pub static ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 414);
 /// `StepOutputSchema`
-pub static STEP_OUTPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 414);
+pub static STEP_OUTPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 416);
 /// `StepReviewSchema`
-pub static STEP_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 424);
+pub static STEP_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 426);
 /// `StepCommandSchema`
-pub static STEP_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 427);
+pub static STEP_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 429);
 orrery_schema::parsed!(ArtifactProvenance, ARTIFACT_PROVENANCE_SCHEMA);
 orrery_schema::parsed!(Artifact, ARTIFACT_SCHEMA);
 orrery_schema::parsed!(ArtifactValidation, ARTIFACT_VALIDATION_SCHEMA);

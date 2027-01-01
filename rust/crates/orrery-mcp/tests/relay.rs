@@ -595,6 +595,6 @@ fn answers_for_orrerys_own_servers_over_acp() {
             .handle_request(McpMessageParams::read(&message).unwrap(), AbortSignal::never())
             .await
             .unwrap_err();
-        assert_eq!(gone.code, -33001);
+        assert_eq!(gone.code, -32002);
     });
 }

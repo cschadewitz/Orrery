@@ -6,8 +6,8 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, JsonObject, OrreryError, json};
 use orrery_contracts::acp::{RequestPermissionRequest, SessionUpdate};
 use orrery_contracts::agents::{
-    AgentReport, AgentReportInput, CodeReviewTarget, PermissionBasis, PermissionRuleLayer, PermissionRuleRecord,
-    PermissionRuleRecordJudge, person_guidance,
+    AgentMediaItem, AgentReport, AgentReportInput, CodeReviewTarget, PermissionBasis, PermissionRuleLayer,
+    PermissionRuleRecord, PermissionRuleRecordJudge, SessionUpdateEvent, person_guidance,
 };
 use orrery_js::json::{number, stringify, to_value};
 use orrery_testkit::local;
@@ -299,4 +299,97 @@ fn a_refused_history_keeps_only_the_refusals_code() {
             assert_eq!(refused.detail("cause").and_then(Value::as_str), cause);
         }
     });
+}
+
+fn completed(item: Value) -> SessionUpdate {
+    let mut whole = json!({ "id": "c1" });
+    whole.as_object_mut().unwrap().extend(item.as_object().unwrap().clone());
+    codex_item_update(&whole, CodexItemPhase::Completed).unwrap()
+}
+
+/// The event for a completed item, with a check that its loggable part holds nothing encoded.
+fn event_of(item: Value) -> SessionUpdateEvent {
+    let event = SessionUpdateEvent::new("s", completed(item), 1);
+    let logged = stringify(&to_value(&event.summary));
+    assert!(!logged.contains(PICTURE) && !logged.contains(SOUND), "{logged}");
+    event
+}
+
+fn media(data: &str, media_type: &str) -> AgentMediaItem {
+    AgentMediaItem {
+        data: data.to_owned(),
+        media_type: media_type.to_owned(),
+        name: None,
+    }
+}
+
+const PICTURE: &str = "Zmlyc3QgcGljdHVyZSBvZiBhbGw=";
+const SOUND: &str = "YSByZWNvcmRpbmcgb2Ygc291bmRz";
+
+// Pictures and recordings (#2536), from packages/agents/test/update-media-2536.test.ts.
+
+#[test]
+fn gives_the_pictures_an_mcp_tool_returned() {
+    let image = json!({ "type": "image", "data": PICTURE, "mimeType": "image/png" });
+    let event = event_of(json!({
+        "type": "mcpToolCall",
+        "status": "completed",
+        "result": { "content": [{ "type": "text", "text": "shot" }, image], "structuredContent": null, "_meta": null },
+    }));
+    assert_eq!(*event.media, [media(PICTURE, "image/png")]);
+    let result = event.summary.result.unwrap().text;
+    assert!(result.contains("shot"), "{result}");
+}
+
+#[test]
+fn gives_the_pictures_and_recordings_of_a_functions_output_and_nothing_else_of_it() {
+    let event = event_of(json!({
+        "type": "functionCallOutput",
+        "name": "screenshot",
+        "namespace": null,
+        "output": [
+            { "type": "input_text", "text": "kept out as before" },
+            { "type": "input_image", "image_url": format!("data:image/png;base64,{PICTURE}") },
+            { "type": "input_image", "file_id": "file_1" },
+            { "type": "input_image", "image_url": "https://example.test/a.png?token=t" },
+            null,
+            { "type": "input_audio", "audio_url": format!("data:audio/mpeg;base64,{SOUND}") },
+        ],
+    }));
+    assert_eq!(*event.media, [media(PICTURE, "image/png"), media(SOUND, "audio/mpeg")]);
+    assert_eq!(
+        event.summary.result.unwrap().text,
+        r#"[{"type":"input_image","image_url":"[image]"},{"type":"input_audio","audio_url":"[audio]"}]"#
+    );
+    assert_eq!(
+        stringify(&to_value(&completed(
+            json!({ "type": "functionCallOutput", "output": "only text" })
+        ))),
+        r#"{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed"}"#
+    );
+}
+
+#[test]
+fn gives_the_picture_codex_made_and_never_the_path_it_saved_it_to() {
+    let event = event_of(json!({
+        "type": "imageGeneration",
+        "status": "completed",
+        "result": PICTURE,
+        "savedPath": "/home/someone/a.png",
+    }));
+    assert_eq!(*event.media, [media(PICTURE, "image/*")]);
+    assert!(!stringify(&to_value(&event.summary)).contains("someone"));
+    assert_eq!(
+        stringify(&to_value(&completed(
+            json!({ "type": "imageGeneration", "status": "failed", "result": "" })
+        ))),
+        r#"{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"failed"}"#
+    );
+}
+
+#[test]
+fn names_a_viewed_picture_only_by_what_codex_calls_the_item() {
+    let event = event_of(json!({ "type": "imageView", "path": "/home/someone/a.png" }));
+    assert_eq!(event.summary.status.as_deref(), Some("completed"));
+    assert_eq!(*event.media, []);
 }
