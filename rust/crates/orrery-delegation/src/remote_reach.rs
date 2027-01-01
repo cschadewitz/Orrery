@@ -54,7 +54,7 @@ pub struct ReachTarget<'a> {
 pub struct Reached {
     pub name: String,
     pub call: ConnectionCall,
-    /// Whether the connection can never be made again.
+    /// Whether a lost connection is not made again.
     pub lost: Rc<dyn Fn() -> bool>,
 }
 
@@ -189,8 +189,10 @@ async fn use_remote<T>(
         })?;
     let must_be_theirs = Rc::new(must_be_theirs);
     let called = name.to_owned();
+    let reached_once = Rc::new(Cell::new(false));
+    let reaches = reached_once.clone();
     let is_theirs = Rc::new(move |call: ConnectionCall| -> LocalBoxFuture<'static, Result<()>> {
-        let (must_be_theirs, name) = (must_be_theirs.clone(), called.clone());
+        let (must_be_theirs, name, reached) = (must_be_theirs.clone(), called.clone(), reaches.clone());
         Box::pin(async move {
             let hello = call("hello", hello_params("orrery-daemon/files"), Default::default());
             let hello = HelloResult::parse(&hello.await?)?;
@@ -199,14 +201,17 @@ async fn use_remote<T>(
             }
             let discovery = call("operator.discover", json!({}), Default::default());
             let discovery = OperatorDiscovery::parse(&discovery.await?)?;
-            must_be_theirs(&discovery.target.workspace_id, &discovery.principal_id)
+            must_be_theirs(&discovery.target.workspace_id, &discovery.principal_id)?;
+            reached.set(true);
+            Ok(())
         })
     });
     let transport = opened.transport.clone();
     r#use(Reached {
         name: name.to_owned(),
         call: opened.client.proven_connections(is_theirs),
-        lost: Rc::new(move || transport.failed().is_some()),
+        // One that was never reached is not waited for: the person is told at once.
+        lost: Rc::new(move || !reached_once.get() || transport.failed().is_some()),
     })
     .await
 }

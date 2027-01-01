@@ -853,6 +853,10 @@ fn names_one_that_cannot_be_reached_and_one_that_stops_answering_within_the_boun
         two.way.down.set(true);
         two.told("AGENT_TRANSPORT", &["Build box did not answer"]).await;
         two.way.down.set(false);
+        // One whose connection ends at once is not tried again and again.
+        let gone = two.impostor_for("hello", Said::Drop);
+        two.told("AGENT_TRANSPORT", &["Build box did not answer"]).await;
+        assert_eq!(gone.methods(), ["hello"]);
         two.impostor_for("files.stat", Said::Never);
         let began = Instant::now();
         two.told("AGENT_TRANSPORT", &["Build box did not answer"]).await;

@@ -167,7 +167,7 @@ rust = ["rust/crates/orrery-delegation/src/remote_media.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/remote-reach.ts"
 state = "ported"
-blob = "b75f0c9fcab7d1c89bb9195a1b5f684316670a88"
+blob = "274f3718759f1be656891df25fd8f65845712ddf"
 rust = ["rust/crates/orrery-delegation/src/remote_reach.rs"]
 
 [[source]]
