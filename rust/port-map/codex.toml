@@ -5185,7 +5185,7 @@ note = "generated; no Rust code names this type, tools/codex-protocol-rust.mjs a
 [[source]]
 ts = "packages/agents/src/codex-sandbox-leftovers.ts"
 state = "ported"
-blob = "9129cc47b362a60617eb86b059cd6bf5d2809a31"
+blob = "923291cde793d7432a7108e2911ae8e752da8fd5"
 rust = ["rust/crates/orrery-guards/src/codex_sandbox_leftovers.rs"]
 
 [[source]]
@@ -5321,7 +5321,7 @@ rust = ["rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs", "rust/crates/o
 [[test]]
 ts = "packages/agents/test/codex-sandbox-leftovers-1068.test.ts"
 state = "ported"
-blob = "fd7ef9f3ce0bafc157c480bafbeff7c9d1fb6b07"
+blob = "4cd5b2a733ee78f802cd5826701f57f40a3d0b25"
 rust = ["rust/crates/orrery-guards/tests/codex_sandbox_leftovers.rs"]
 
 [[test]]

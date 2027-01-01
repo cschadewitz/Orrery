@@ -18,16 +18,17 @@
 //! - the registry has the entry for that directory, under that name, owned by this user;
 //! - the directory was born before the entry was written, at most five seconds. The helper writes
 //!   the entry just after it makes the directory and while it holds it open, so a later directory
-//!   with the same inode number is born after it. A file system that does not say when a directory
+//!   with the same inode number is born after it. That is strong evidence and not proof: a clock
+//!   set back could make a later one look older. A file system that does not say when a directory
 //!   was born has nothing removed;
-//! - no marker in either entry may be in use, see `used` in the script. What cannot be read counts
-//!   as in use.
+//! - every marker in both entries is a maker's, whose helper holds a lock on it for as long as it
+//!   runs, and nobody holds that lock. Any other marker, and what cannot be read, counts as in use.
+//!   So a directory that a later command of Codex's found there, and was killed too, stays.
 //!
-//! Codex's lock does not stop other programs, and Linux removes by name only. So the directory is
-//! held open, which keeps its inode number its own, and moved into a new private directory beside
-//! it. What was moved is removed only if it is the one held, and with `rmdir`, which refuses one
-//! that holds anything. Anything else is put back, never over something new: then it stays in the
-//! private directory, and the log says where.
+//! It goes in place, with `rmdir`, which refuses a directory that holds anything. Linux removes by
+//! name only, and Codex's lock does not stop other programs: an empty directory that another
+//! program puts in its place between the last comparison and `rmdir` would go instead. Codex's own
+//! removal has the same gap. Nothing is ever moved, and nothing with content is ever removed.
 //!
 //! In every other case, and on a host without `bash`, `flock`, GNU `stat` or the registry,
 //! everything stays as it is. The registry's entries are left to Codex. Its layout is Codex's and
@@ -45,8 +46,7 @@ const TIMEOUT_MS: i64 = 10_000;
 /// Where Codex keeps its registry: always the host's `/tmp`, another directory only in a test.
 pub const REGISTRY_PARENT: &str = "/tmp";
 
-/// Run as `bash -s -- <workspace> <registry's parent>`; prints the name of each directory it
-/// removed, and `held <path>` for one it moved and could not put back.
+/// Run as `bash -s -- <workspace> <registry's parent>`; prints the name of each directory it removed.
 const SCRIPT: &str = r#"
 export LC_ALL=C TZ=UTC
 shopt -s nullglob
@@ -64,34 +64,19 @@ hash() {
   done
   printf %016x "$h"
 }
-# Whether the process id is certainly no process's here. A zombie has ended.
-gone() {
-  local said stat
-  said="$(kill -0 "$1" 2>&1)" || { [[ "$said" == *"No such process"* ]]; return; }
-  stat="$(cat "/proc/$1/stat" 2>/dev/null)" && [[ "${stat##*) }" == Z* ]]
-}
-# Whether no process of a container has the id either: only the first PID namespace sees them all.
-nowhere() {
-  local all
-  [ "$(readlink /proc/self/ns/pid)" = "pid:[4026531836]" ] || return 1
-  all="$(cat /proc/[0-9]*/status 2>/dev/null)"
-  [[ "$all" == *NSpid:* ]] || return 1
-  ! grep -E "^NSpid:(.*[[:space:]])?$1([[:space:]]|$)" <<<"$all" >/dev/null
-}
-# Whether a helper may still use what this entry is for. One that made the directory, or shares it
-# with the maker, holds a lock on its marker ("synthetic"), which any PID namespace sees. One that
-# found the directory there holds none ("existing"), so its id must be nobody's anywhere.
+# Whether anything but ended makers has a marker in this entry. A maker's marker is one file with a
+# link in the directory's entry and one in the entry by path; a helper that holds no lock has one
+# link. The lock can take a moment to go with a helper just killed.
 used() {
-  local marker pid
+  local marker
   [ -e "$1" ] || [ -L "$1" ] || return 1
   own "$1" && [ -r "$1" ] && [ -x "$1" ] || return 0
   for marker in "$1"/*; do
-    pid="${marker##*/}"
-    case "$pid" in name) continue ;; '' | 0* | *[!0-9]*) return 0 ;; esac
+    case "${marker##*/}" in name) continue ;; '' | 0* | *[!0-9]*) return 0 ;; esac
     [ -f "$marker" ] && [ ! -L "$marker" ] || return 0
-    { flock -n 7; } 2>/dev/null 7<"$marker" || return 0
-    gone "$pid" || gone "$pid" || return 0
-    [ "$(cat "$marker" 2>/dev/null)" = synthetic ] || nowhere "$pid" || return 0
+    [[ "$(stat -c %h "$marker" 2>/dev/null)" =~ ^([2-9]|[1-9][0-9]+)$ ]] || return 0
+    [ "$(cat "$marker" 2>/dev/null)" = synthetic ] || return 0
+    { flock -w 0.2 7; } 2>/dev/null 7<"$marker" || return 0
   done
   return 1
 }
@@ -112,23 +97,13 @@ remove() {
   used "$entry" && return
   used "$registry/$(hash "$PWD/$name")" && return
   used "$registry/$(hash "${workspace%/}/$name")" && return
-  [ -n "$private" ] || private="$(mktemp -d ./.orrery-leftover-XXXXXXXX)" || return
-  # Not stopped halfway by a connection that ends.
-  trap '' HUP INT TERM
-  mv -nT -- "$name" "$private/$name" 2>/dev/null
-  if [ "$(stat -c %d-%i "$private/$name" 2>/dev/null)" = "$leaf" ] && rmdir -- "$private/$name" 2>/dev/null; then
-    echo "$name"
-    return
-  fi
-  mv -nT -- "$private/$name" "$name" 2>/dev/null
-  if [ -e "$private/$name" ] || [ -L "$private/$name" ]; then echo "held $private/$name"; fi
+  [ "$(stat -c %d-%i "$name" 2>/dev/null)" = "$leaf" ] && rmdir -- "$name" 2>/dev/null && echo "$name"
 }
-workspace="$1" private=
+workspace="$1"
 exec 9<"$registry/lock" && flock -w 5 9 || exit 3
 for name in .agents .aws .codex .git; do
   own "$name" && { remove "$name"; } 2>/dev/null 8<"$name/."
 done
-[ -z "$private" ] || rmdir -- "$private" 2>/dev/null
 exit 0
 "#;
 
@@ -169,17 +144,6 @@ pub async fn clear_codex_sandbox_leftovers(
         logger.info(
             "removed the empty directories a stopped Codex command's sandbox left in the workspace",
             json!({ "removed": removed }),
-        );
-    }
-    let held: Vec<&str> = ran
-        .stdout
-        .split('\n')
-        .filter_map(|line| line.strip_prefix("held "))
-        .collect();
-    if !held.is_empty() {
-        logger.warn(
-            "moved a directory another program had just put in the workspace, and could not put it back",
-            json!({ "held": held }),
         );
     }
     if ran.code != Some(0) {

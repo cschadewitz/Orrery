@@ -5,8 +5,8 @@
 #![cfg(target_os = "linux")]
 
 use std::fs::{
-    File, Permissions, create_dir, create_dir_all, metadata, read_dir, remove_dir, remove_dir_all, remove_file, rename,
-    set_permissions, write,
+    File, Permissions, create_dir, create_dir_all, hard_link, metadata, read_dir, remove_dir, remove_dir_all,
+    remove_file, rename, set_permissions, write,
 };
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -120,18 +120,26 @@ impl Left {
         dir
     }
 
-    /// A directory as the helper makes it, used by the process `pid` and recorded as `recorded`.
-    fn made_as(&self, name: &str, pid: u32, recorded: &str) -> PathBuf {
+    /// A directory as the helper makes it, recorded as `recorded`, with the one marker of the process
+    /// `pid` in both entries.
+    fn made_as(&self, name: &str, recorded: &str, pid: u32) -> PathBuf {
         self.dir(name);
-        let entry = self.entry_of(name);
-        create_dir(&entry).expect("its entry");
+        let (entry, by_path) = (self.entry_of(name), self.by_path(name));
+        create_dir_all(&entry).expect("its entry");
         write(entry.join("name"), recorded).expect("its name");
-        write(entry.join(pid.to_string()), "synthetic\n").expect("its marker");
+        create_dir_all(&by_path).expect("its entry by path");
+        let marker = by_path.join(pid.to_string());
+        write(&marker, "synthetic\n").expect("its marker");
+        hard_link(marker, entry.join(pid.to_string())).expect("its other link");
         entry
     }
 
     fn made(&self, name: &str) -> PathBuf {
-        self.made_as(name, GONE, name)
+        self.made_as(name, name, GONE)
+    }
+
+    fn by_path(&self, name: &str) -> PathBuf {
+        self.registry.join(fnv(&self.workspace.join(name)))
     }
 
     fn entry_of(&self, name: &str) -> PathBuf {
@@ -141,11 +149,9 @@ impl Left {
         self.registry.join(entry)
     }
 
-    /// Marks the directory as used by a helper that found it there, in the entry by its path.
+    /// Marks the directory as used by a later helper that found it there, which holds no lock.
     fn borrowed(&self, name: &str, pid: u32) {
-        let entry = self.registry.join(fnv(&self.workspace.join(name)));
-        create_dir(&entry).expect("its entry");
-        write(entry.join(pid.to_string()), "existing\n").expect("its marker");
+        write(self.by_path(name).join(pid.to_string()), "existing\n").expect("its marker");
     }
 
     /// The script finds `body` in place of the program `name`: how a test acts between two of its
@@ -159,10 +165,6 @@ impl Left {
         );
         write(bin.join(name), text).expect("a program");
         set_permissions(bin.join(name), Permissions::from_mode(0o755)).expect("one that runs");
-    }
-
-    fn entries(&self, dir: &str) -> Vec<String> {
-        names(&self.workspace.join(dir))
     }
 
     fn clear_on(&self, shell: bool) -> Vec<String> {
@@ -247,7 +249,7 @@ fn keeps_one_that_holds_something_one_recorded_under_another_name_and_one_behind
     let left = Left::new();
     left.made(".git");
     write(left.workspace.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    left.made_as(".codex", GONE, ".Codex");
+    left.made_as(".codex", ".Codex", GONE);
     let elsewhere = left.parent.join("elsewhere");
     create_dir(&elsewhere).unwrap();
     symlink(&elsewhere, left.workspace.join(".aws")).unwrap();
@@ -257,15 +259,44 @@ fn keeps_one_that_holds_something_one_recorded_under_another_name_and_one_behind
 }
 
 #[test]
-fn keeps_one_a_sandbox_still_running_uses_whether_it_made_the_directory_or_found_it_there() {
+fn removes_the_next_one_of_a_name_too_though_the_markers_of_the_last_one_are_still_there() {
     let left = Left::new();
-    let here = std::process::id();
-    left.made_as(".git", here, ".git");
-    left.made(".codex");
-    left.borrowed(".codex", here);
+    left.made(".git");
+    assert_eq!(left.clear(), [".git"]);
+    left.made_as(".git", ".git", GONE + 1);
+    assert_eq!(left.clear(), [".git"]);
+    assert_eq!(left.left(), NONE);
+}
+
+#[test]
+fn keeps_one_whose_maker_still_runs_by_its_lock_and_not_its_process_id() {
+    let left = Left::new();
+    let holder = holding(&left.made(".git").join(GONE.to_string()));
     left.made(".aws");
-    assert_eq!(left.clear(), [".aws"]);
+    let removed = left.clear();
+    let_go(holder);
+    assert_eq!(removed, [".aws"]);
+    assert_eq!(left.left(), [".git"]);
+}
+
+#[test]
+fn keeps_one_that_a_later_helper_found_there_whether_that_one_seems_to_run_or_not() {
+    let left = Left::new();
+    left.made(".codex");
+    left.borrowed(".codex", std::process::id());
+    left.made(".git");
+    left.borrowed(".git", GONE + 1);
+    assert_eq!(left.clear(), NONE);
     assert_eq!(left.left(), [".codex", ".git"]);
+}
+
+#[test]
+fn keeps_one_with_the_marker_of_an_older_helper_which_holds_no_lock_on_it() {
+    let left = Left::new();
+    left.made(".git");
+    write(left.by_path(".git").join((GONE + 1).to_string()), "synthetic\n").unwrap();
+    assert_eq!(left.clear(), NONE);
+    assert_eq!(left.left(), [".git"]);
 }
 
 #[test]
@@ -303,89 +334,46 @@ fn removes_nothing_where_the_file_system_does_not_say_when_a_directory_was_born(
 }
 
 #[test]
-fn keeps_a_directory_that_took_the_place_of_codexs_between_the_check_and_the_removal() {
+fn keeps_a_directory_that_took_the_place_of_codexs_after_it_was_checked() {
     let left = Left::new();
     left.made(".git");
-    // The last moment there is: as the script moves what it has just checked.
+    // As the script looks for users of the directory it has opened.
     left.shim(
-        "mv",
-        r#"[ "$COUNT" != 1 ] || { rmdir .git && mkdir .git; }; exec "$REAL" "$@""#,
+        "flock",
+        r#"[ "$COUNT" != 2 ] || { rmdir .git && mkdir .git; }; exec "$REAL" "$@""#,
     );
     assert_eq!(left.clear(), NONE);
     assert_eq!(left.left(), [".git"]);
 }
 
 #[test]
-fn keeps_both_when_yet_another_takes_the_name_before_the_replacement_is_put_back_and_says_where() {
+fn never_touches_one_with_something_in_it_though_it_was_empty_until_the_last_moment() {
     let left = Left::new();
     left.made(".git");
-    left.shim(
-        "mv",
-        r#"case "$COUNT" in 1) rmdir .git && mkdir .git ;; 2) mkdir .git && : >.git/HEAD ;; esac; exec "$REAL" "$@""#,
-    );
-    assert_eq!(left.clear(), NONE);
-    let there = left.left();
-    let [git, held] = there.as_slice() else {
-        panic!("{there:?}")
-    };
-    assert_eq!(git, ".git");
-    assert_eq!(left.entries(".git"), ["HEAD"]);
-    assert_eq!(left.entries(held), [".git"]);
-    let said = left.lines.all();
-    assert_eq!(said.len(), 1);
-    assert_eq!(said[0].level, LogLevel::Warn);
-    assert_eq!(said[0].fields["held"], serde_json::json!([format!("./{held}/.git")]));
-}
-
-#[test]
-fn puts_back_a_directory_that_got_something_in_it_meanwhile() {
-    let left = Left::new();
-    left.made(".git");
-    left.shim("mv", r#"[ "$COUNT" != 1 ] || : >.git/HEAD; exec "$REAL" "$@""#);
+    left.shim("rmdir", r#": >.git/HEAD; exec "$REAL" "$@""#);
     assert_eq!(left.clear(), NONE);
     assert_eq!(left.left(), [".git"]);
-    assert_eq!(left.entries(".git"), ["HEAD"]);
+    assert_eq!(names(&left.workspace.join(".git")), ["HEAD"]);
 }
 
 #[test]
-fn keeps_one_whose_maker_holds_its_markers_lock_though_its_process_id_is_nobodys_here() {
+fn keeps_one_whose_use_it_cannot_rule_out() {
     let left = Left::new();
-    let holder = holding(&left.made(".git").join(GONE.to_string()));
-    let removed = left.clear();
-    let_go(holder);
-    assert_eq!(removed, NONE);
-    assert_eq!(left.left(), [".git"]);
-}
-
-#[test]
-fn keeps_one_whose_use_it_cannot_rule_out_an_unreadable_process_an_unknown_marker_a_link() {
-    let left = Left::new();
-    left.made_as(".git", std::process::id(), ".git");
+    // An unknown marker, and an entry that is a link.
     write(left.made(".aws").join("unknown"), "").unwrap();
     left.made(".codex");
-    let by_path = left.registry.join(fnv(&left.workspace.join(".codex")));
-    symlink(&left.registry, by_path).unwrap();
-    left.shim("cat", r#"case "$*" in /proc/*) exit 1 ;; *) exec "$REAL" "$@" ;; esac"#);
+    let elsewhere = left.registry.join("elsewhere");
+    rename(left.by_path(".codex"), &elsewhere).unwrap();
+    symlink(&elsewhere, left.by_path(".codex")).unwrap();
+    assert_eq!(left.clear(), NONE);
+    // A marker that cannot be read.
+    left.made(".git");
+    left.shim(
+        "cat",
+        &format!(r#"case "$*" in */{GONE}) exit 1 ;; *) exec "$REAL" "$@" ;; esac"#),
+    );
     assert_eq!(left.clear(), NONE);
     assert_eq!(left.left(), [".aws", ".codex", ".git"]);
-}
-
-#[test]
-fn believes_that_a_marker_without_a_lock_is_a_dead_processs_only_where_every_process_is_seen() {
-    let left = Left::new();
-    left.made(".git");
-    left.borrowed(".git", GONE);
-    left.shim("readlink", "echo 'pid:[4026532000]'");
-    assert_eq!(left.clear(), NONE);
-    left.shim("readlink", "echo 'pid:[4026531836]'");
-    // A container's process: another id out here, the marker's id in there.
-    let inside = format!(r#"case "$*" in */status*) printf 'NSpid:\t10\t{GONE}\n' ;; *) exec "$REAL" "$@" ;; esac"#);
-    left.shim("cat", &inside);
-    assert_eq!(left.clear(), NONE);
-    assert_eq!(left.left(), [".git"]);
-    remove_file(left.parent.join("bin/cat")).unwrap();
-    assert_eq!(left.clear(), [".git"]);
-    assert_eq!(left.left(), NONE);
 }
 
 #[test]

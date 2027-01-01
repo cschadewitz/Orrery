@@ -4,8 +4,9 @@
  * helper leaves the directories and writes that registry is the real-Codex suite's to show
  * (`packages/cli/test/codex-sandbox-leftovers-real-1068.test.ts`).
  */
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
+  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -54,20 +55,26 @@ describe.skipIf(process.platform !== "linux")("directories a killed Codex sandbo
     const [dir, leaf] = [await stat(workspace), await stat(join(workspace, name))];
     return join(registry, `object-${dir.dev}-${dir.ino}-${leaf.dev}-${leaf.ino}`);
   };
-  /** A directory as the helper makes it, used by the process `pid`. */
-  const made = async (name: string, pid = GONE, as = name) => {
+  /** A directory as the helper makes it, the maker's one marker in both entries. */
+  const made = async (name: string, as = name, pid = GONE) => {
     await mkdir(join(workspace, name));
     const entry = await entryOf(name);
-    await mkdir(entry);
+    await mkdir(entry, { recursive: true });
     await writeFile(join(entry, "name"), as);
-    await writeFile(join(entry, String(pid)), "synthetic\n");
+    const byPath = join(registry, fnv(join(workspace, name)));
+    await mkdir(byPath, { recursive: true });
+    await writeFile(join(byPath, String(pid)), "synthetic\n");
+    await link(join(byPath, String(pid)), join(entry, String(pid)));
     return entry;
   };
-  /** Marks the directory as used by a helper that found it there, in the entry by its path. */
-  const borrowed = async (name: string, pid: number) => {
-    const entry = join(registry, fnv(join(workspace, name)));
-    await mkdir(entry);
-    await writeFile(join(entry, String(pid)), "existing\n");
+  /** Marks the directory as used by a later helper that found it there, which holds no lock. */
+  const borrowed = (name: string, pid: number) =>
+    writeFile(join(registry, fnv(join(workspace, name)), String(pid)), "existing\n");
+  /** A process that holds the lock of `file`, until the answer is called. */
+  const holding = async (file: string) => {
+    const holder = spawn("flock", [file, "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "ignore"] });
+    await new Promise((resolve) => holder.stdout.once("data", resolve));
+    return () => holder.stdin.end();
   };
   /**
    * This machine, where the script finds `body` in place of the program `name`: how a test acts
@@ -106,7 +113,7 @@ describe.skipIf(process.platform !== "linux")("directories a killed Codex sandbo
   it("keeps one that holds something, one recorded under another name, and one behind a link", async () => {
     await made(".git");
     await writeFile(join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n");
-    await made(".codex", GONE, ".Codex");
+    await made(".codex", ".Codex");
     await mkdir(join(parent, "elsewhere"));
     await symlink(join(parent, "elsewhere"), join(workspace, ".aws"));
     await made("node_modules");
@@ -114,13 +121,39 @@ describe.skipIf(process.platform !== "linux")("directories a killed Codex sandbo
     expect(await left()).toEqual([".aws", ".codex", ".git", "node_modules"]);
   });
 
-  it("keeps one a sandbox still running uses, whether it made the directory or found it there", async () => {
-    await made(".git", process.pid);
+  it("removes the next one of a name too, though the markers of the last one are still there", async () => {
+    await made(".git");
+    expect(await clear()).toEqual([".git"]);
+    await made(".git", ".git", GONE + 1);
+    expect(await clear()).toEqual([".git"]);
+    expect(await left()).toEqual([]);
+  });
+
+  it("keeps one whose maker still runs, by its lock and not its process id", async () => {
+    const release = await holding(join(await made(".git"), String(GONE)));
+    await made(".aws");
+    try {
+      expect(await clear()).toEqual([".aws"]);
+    } finally {
+      release();
+    }
+    expect(await left()).toEqual([".git"]);
+  });
+
+  it("keeps one that a later helper found there, whether that one seems to run or not", async () => {
     await made(".codex");
     await borrowed(".codex", process.pid);
-    await made(".aws");
-    expect(await clear()).toEqual([".aws"]);
+    await made(".git");
+    await borrowed(".git", GONE + 1);
+    expect(await clear()).toEqual([]);
     expect(await left()).toEqual([".codex", ".git"]);
+  });
+
+  it("keeps one with the marker of an older helper, which holds no lock on it", async () => {
+    await made(".git");
+    await writeFile(join(registry, fnv(join(workspace, ".git")), String(GONE + 1)), "synthetic\n");
+    expect(await clear()).toEqual([]);
+    expect(await left()).toEqual([".git"]);
   });
 
   it("keeps a later directory that got the inode number of one Codex made", async () => {
@@ -145,86 +178,46 @@ describe.skipIf(process.platform !== "linux")("directories a killed Codex sandbo
     expect(await left()).toEqual([".git"]);
   });
 
-  it("keeps a directory that took the place of Codex's between the check and the removal", async () => {
+  it("keeps a directory that took the place of Codex's after it was checked", async () => {
     await made(".git");
-    // The last moment there is: as the script moves what it has just checked.
-    const swap = `[ "$COUNT" != 1 ] || { rmdir .git && mkdir .git; }; exec "$REAL" "$@"`;
-    expect(await clear(silentLogger, await shimmed("mv", swap))).toEqual([]);
+    // As the script looks for users of the directory it has opened.
+    const swap = `[ "$COUNT" != 2 ] || { rmdir .git && mkdir .git; }; exec "$REAL" "$@"`;
+    expect(await clear(silentLogger, await shimmed("flock", swap))).toEqual([]);
     expect(await left()).toEqual([".git"]);
   });
 
-  it("keeps both when yet another takes the name before the replacement is put back, and says where", async () => {
+  it("never touches one with something in it, though it was empty until the last moment", async () => {
     await made(".git");
-    const swap = `case "$COUNT" in 1) rmdir .git && mkdir .git ;; 2) mkdir .git && : >.git/HEAD ;; esac; exec "$REAL" "$@"`;
-    const warned: unknown[] = [];
-    const logger: Logger = { ...silentLogger, warn: (_, fields) => void warned.push(fields), child: () => logger };
-    expect(await clear(logger, await shimmed("mv", swap))).toEqual([]);
-    const [git, held] = await left();
-    expect(git).toBe(".git");
-    expect(await readdir(join(workspace, ".git"))).toEqual(["HEAD"]);
-    expect(await readdir(join(workspace, held!))).toEqual([".git"]);
-    expect(warned).toEqual([{ held: [`./${held}/.git`] }]);
-  });
-
-  it("puts back a directory that got something in it meanwhile", async () => {
-    await made(".git");
-    const fill = `[ "$COUNT" != 1 ] || : >.git/HEAD; exec "$REAL" "$@"`;
-    expect(await clear(silentLogger, await shimmed("mv", fill))).toEqual([]);
+    const fill = `: >.git/HEAD; exec "$REAL" "$@"`;
+    expect(await clear(silentLogger, await shimmed("rmdir", fill))).toEqual([]);
     expect(await left()).toEqual([".git"]);
     expect(await readdir(join(workspace, ".git"))).toEqual(["HEAD"]);
   });
 
-  it("keeps one whose maker holds its marker's lock, though its process id is nobody's here", async () => {
-    const marker = join(await made(".git"), String(GONE));
-    const holder = spawn("flock", [marker, "sh", "-c", "echo held; read -r _"], {
-      stdio: ["pipe", "pipe", "ignore"],
-    });
-    try {
-      await new Promise((resolve) => holder.stdout.once("data", resolve));
-      expect(await clear()).toEqual([]);
-    } finally {
-      holder.stdin.end();
-    }
-    expect(await left()).toEqual([".git"]);
-  });
-
-  it("keeps one whose use it cannot rule out: an unreadable process, an unknown marker, a link", async () => {
-    await made(".git", process.pid);
+  it("keeps one whose use it cannot rule out", async () => {
+    // An unknown marker, and an entry that is a link.
     await writeFile(join(await made(".aws"), "unknown"), "");
     await made(".codex");
-    await symlink(registry, join(registry, fnv(join(workspace, ".codex"))));
-    const blind = await shimmed("cat", `case "$*" in /proc/*) exit 1 ;; *) exec "$REAL" "$@" ;; esac`);
+    const byPath = join(registry, fnv(join(workspace, ".codex")));
+    await rename(byPath, join(registry, "elsewhere"));
+    await symlink(join(registry, "elsewhere"), byPath);
+    expect(await clear()).toEqual([]);
+    // A marker that cannot be read.
+    await made(".git");
+    const blind = await shimmed("cat", `case "$*" in */${GONE}) exit 1 ;; *) exec "$REAL" "$@" ;; esac`);
     expect(await clear(silentLogger, blind)).toEqual([]);
     expect(await left()).toEqual([".aws", ".codex", ".git"]);
-  });
-
-  it("believes that a marker without a lock is a dead process's only where every process is seen", async () => {
-    await made(".git");
-    await borrowed(".git", GONE);
-    const from = (ns: string) => shimmed("readlink", `echo "pid:[${ns}]"`);
-    expect(await clear(silentLogger, await from("4026532000"))).toEqual([]);
-    const first = await from("4026531836");
-    // A container's process: another id out here, the marker's id in there.
-    await shimmed("cat", `case "$*" in */status*) printf 'NSpid:\\t10\\t${GONE}\\n' ;; *) exec "$REAL" "$@" ;; esac`);
-    expect(await clear(silentLogger, first)).toEqual([]);
-    expect(await left()).toEqual([".git"]);
-    await rm(join(parent, "bin", "cat"));
-    expect(await clear(silentLogger, first)).toEqual([".git"]);
-    expect(await left()).toEqual([]);
   });
 
   it("leaves everything while another holds Codex's registry lock, and says so", async () => {
     await made(".git");
     const warned: string[] = [];
     const logger: Logger = { ...silentLogger, warn: (message) => void warned.push(message), child: () => logger };
-    const holder: ChildProcess = spawn("flock", [join(registry, "lock"), "sh", "-c", "echo held; exec sleep 30"], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
+    const release = await holding(join(registry, "lock"));
     try {
-      await new Promise((resolve) => holder.stdout!.once("data", resolve));
       expect(await clear(logger)).toEqual([]);
     } finally {
-      holder.kill();
+      release();
     }
     expect(warned).toHaveLength(1);
     expect(await left()).toEqual([".git"]);
