@@ -7,6 +7,9 @@
 //! it was. The staging file is removed by the shell that made it; one is left behind only when that
 //! shell is killed or its machine stops.
 //!
+//! It gives the name with `rename(2)` and nothing else. A plain `mv` would put the file inside a folder,
+//! or a link to one, that stands there by then. So a folder fails the write and a link is replaced.
+//!
 //! The command is started once the first piece is in hand, so a source that fails at once never
 //! reaches the host. A host that takes nothing for `idle_ms` ends the write; waiting for the source is
 //! not counted, since the source has its own bound.
@@ -33,7 +36,19 @@ pub(crate) fn staging_name() -> String {
     format!(".orrery-{}.part", buffer::to_hex(&random_bytes::<12>()))
 }
 
-/// The remote command: POSIX shell, `mkdir`, `cat`, `wc`, `mv` and `rm`; `sync` of the file where the host has it.
+/// `$t` gets exactly the name `$f`. POSIX has no command for that: `mv -T` is GNU's and BusyBox's, and is first
+/// tried on the staging file's own name, since a `mv` without it does nothing then. macOS has Perl.
+const RENAME: &str = concat!(
+    r#"if mv -fT "$t" "$t.n" 2>/dev/null; then mv -fT "$t.n" "$f"; "#,
+    r#"elif perl -e 1 2>/dev/null; then perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$t" "$f"; "#,
+    r#"elif python3 -c 1 2>/dev/null; then "#,
+    r#"python3 -c 'import os, sys; os.rename(sys.argv[1], sys.argv[2])' "$t" "$f"; "#,
+    r#"else echo "this host has no mv -T, perl or python3 to give the file its name with" >&2; false; "#,
+    "fi || exit 1",
+);
+
+/// The remote command: POSIX shell, `mkdir`, `cat`, `wc`, `rm` and what [`RENAME`] takes; `sync` of the file where
+/// the host has it.
 pub(crate) fn write_bytes_script(path: &str, staging: &str, size: u64) -> String {
     [
         &format!("mkdir -p {} || exit 1", shell_quote(posix::dirname(path))),
@@ -42,14 +57,14 @@ pub(crate) fn write_bytes_script(path: &str, staging: &str, size: u64) -> String
         "umask 077",
         "set -C",
         r#": > "$t" || exit 1"#,
-        r#"trap 'rm -f "$t"' EXIT"#,
+        r#"trap 'rm -f "$t" "$t.n"' EXIT"#,
         "trap 'exit 1' HUP INT TERM",
         r#"cat >> "$t" || exit 1"#,
         r#"s=$(wc -c < "$t") || exit 1"#,
         &format!(r#"if [ "$((s))" -ne {size} ]; then echo "got $((s)) of {size} bytes" >&2; exit 1; fi"#),
         r#"sync "$t" 2>/dev/null || :"#,
-        r#"if [ -d "$f" ]; then echo "a folder is in its place" >&2; exit 1; fi"#,
-        r#"mv -f "$t" "$f" || exit 1"#,
+        r#"if [ -d "$f" ] && [ ! -h "$f" ]; then echo "a folder is in its place" >&2; exit 1; fi"#,
+        RENAME,
         "trap - EXIT",
     ]
     .join("; ")

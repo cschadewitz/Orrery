@@ -14,6 +14,9 @@ use orrery_testkit::{TempWorkspace, local, until};
 use pretty_assertions::assert_eq;
 
 #[cfg(unix)]
+use orrery_contracts::agents::shell_quote;
+
+#[cfg(unix)]
 use crate::SshHost;
 #[cfg(unix)]
 use crate::file_bytes_tests::ssh_host;
@@ -137,6 +140,15 @@ fn replaces_what_is_there_and_a_link_in_its_place_is_not_followed() {
             assert_eq!(std::fs::read(dir.join("elsewhere")).unwrap(), b"not to be touched");
             assert!(std::fs::symlink_metadata(&target).unwrap().is_file());
             assert_eq!(std::fs::read(&target).unwrap(), every_byte());
+            // Nor is the file put into a folder that the link leads to.
+            make_folder(dir, "folder");
+            std::os::unix::fs::symlink(dir.join("folder"), dir.join("out/to-folder.bin")).unwrap();
+            let target = p(dir, "out/to-folder.bin");
+            write(host, &target, pieces(256, [every_byte()])).await.unwrap();
+            assert!(std::fs::symlink_metadata(&target).unwrap().is_file());
+            assert_eq!(std::fs::read(&target).unwrap(), every_byte());
+            assert!(in_folder(dir, "folder").is_empty());
+            assert_eq!(in_folder(dir, "out"), ["a.bin", "link.bin", "to-folder.bin"]);
         }
     });
 }
@@ -250,6 +262,100 @@ fn publishes_nothing_when_more_bytes_come_than_were_promised_though_the_host_goe
         ];
         failed(&host, &dir, source(256, too_many), "more than the 256 bytes").await;
         until(|| dir.join("over").exists()).await;
+        assert_eq!(std::fs::read(dir.join("out/a.bin")).unwrap(), b"old");
+        assert_eq!(in_folder(&dir, "out"), ["a.bin"]);
+    });
+}
+
+/// An SSH host whose commands are those named and no others. The last thing that is asked of `renamer`
+/// finds `swap` done: what stands at the target changed after the script looked.
+#[cfg(unix)]
+fn host_with(dir: &TempWorkspace, renamer: Option<&str>, swap: &str) -> SshHost {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    let bin = dir.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    // The system's own first: what else is in this process's path may need more than is in that folder.
+    let places = format!("/bin:/usr/bin:{path}");
+    let which = |name: &str| {
+        std::env::split_paths(&places)
+            .map(|at| at.join(name))
+            .find(|at| at.exists())
+    };
+    for name in ["sh", "mkdir", "cat", "wc", "rm", "sync"] {
+        symlink(which(name).unwrap(), bin.join(name)).unwrap();
+    }
+    let command = |name: &str, body: &str| {
+        std::fs::write(bin.join(name), format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // As on macOS: a `mv` that does not know the option does nothing.
+    if renamer != Some("mv") {
+        command("mv", r#"echo "mv: illegal option -- T" >&2; exit 64"#);
+    }
+    if let Some(name) = renamer {
+        let target = shell_quote(&p(dir, "out/a.bin"));
+        let aside = format!("PATH={} /bin/sh -c {}", shell_quote(&path), shell_quote(swap));
+        let real = which(name).unwrap();
+        let body = format!(
+            r#"for last; do :; done; if [ "$last" = {target} ]; then {aside}; fi; exec {} "$@""#,
+            real.display()
+        );
+        command(name, &body);
+    }
+    ssh_host(dir, &format!("PATH='{}' {SHELL}", bin.display()), None)
+}
+
+/// A machine without GNU's `mv` renames with Perl, and one without that with Python.
+#[cfg(unix)]
+fn renamers() -> impl Iterator<Item = &'static str> {
+    let works = |command: &str, arg: &str| {
+        let ran = std::process::Command::new(command).arg(arg).output();
+        ran.is_ok_and(|ran| ran.status.success())
+    };
+    [("mv", "--help"), ("perl", "--version"), ("python3", "--version")]
+        .into_iter()
+        .filter_map(move |(name, arg)| works(name, arg).then_some(name))
+}
+
+#[cfg(unix)]
+#[test]
+fn puts_the_file_at_its_very_name_whatever_stands_there_by_then() {
+    local(async {
+        for renamer in renamers() {
+            let dir = TempWorkspace::new();
+            make_folder(&dir, "out");
+            make_folder(&dir, "folder");
+            let (folder, target) = (p(&dir, "folder"), p(&dir, "out/a.bin"));
+            let link = format!("ln -s {} {}", shell_quote(&folder), shell_quote(&target));
+            let host = host_with(&dir, Some(renamer), &link);
+            write(&host, &target, pieces(256, [every_byte()])).await.unwrap();
+            assert!(std::fs::symlink_metadata(&target).unwrap().is_file(), "{renamer}");
+            assert_eq!(std::fs::read(&target).unwrap(), every_byte(), "{renamer}");
+            assert!(in_folder(&dir, "folder").is_empty(), "{renamer}");
+            assert_eq!(in_folder(&dir, "out"), ["a.bin"], "{renamer}");
+
+            // A folder fails it, and nothing is put in that.
+            std::fs::remove_file(&target).unwrap();
+            std::fs::remove_dir_all(dir.join("bin")).unwrap();
+            let host = host_with(&dir, Some(renamer), &format!("mkdir {}", shell_quote(&target)));
+            let error = write(&host, &target, pieces(256, [every_byte()])).await.unwrap_err();
+            assert_eq!(*error.code(), ErrorCode::AgentTransport, "{renamer}");
+            assert!(in_folder(&dir, "out/a.bin").is_empty(), "{renamer}");
+            assert_eq!(in_folder(&dir, "out"), ["a.bin"], "{renamer}");
+        }
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn writes_nothing_on_a_host_that_has_no_way_to_rename_to_an_exact_name() {
+    local(async {
+        let dir = TempWorkspace::new();
+        make_folder(&dir, "out");
+        std::fs::write(dir.join("out/a.bin"), "old").unwrap();
+        let host = host_with(&dir, None, ":");
+        failed(&host, &dir, pieces(256, [every_byte()]), "no mv -T, perl or python3").await;
         assert_eq!(std::fs::read(dir.join("out/a.bin")).unwrap(), b"old");
         assert_eq!(in_folder(&dir, "out"), ["a.bin"]);
     });

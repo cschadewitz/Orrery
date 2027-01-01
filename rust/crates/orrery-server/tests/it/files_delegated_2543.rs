@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -943,6 +943,8 @@ fn says_when_the_daemon_it_handed_the_step_to_handed_work_on_itself() {
         worker.orchestrator.run(&handed).await.unwrap();
         worker.ownership.record(&handed, "alice").unwrap();
         two.remote_run_id = handed.clone();
+        // An attempt's record is written once, so this test's run takes the place of the first one's file.
+        fs::remove_dir_all(Path::new(&two.receipts("parent")).join("steps")).unwrap();
         two.record(&two.step_run_id, &handed);
         two.there("here.txt", "on the worker");
         assert_eq!(two.stat("a.txt").await["error"]["code"], "FILE_NOT_FOUND");
@@ -1041,6 +1043,7 @@ fn is_kept_beside_the_receipts_where_nothing_that_counts_them_looks_whatever_a_c
         let name = names(&folder).remove(0);
         let leftover = folder.join(format!("{name}.0.tmp"));
         fs::write(&leftover, "half a rec").unwrap();
+        fs::remove_file(folder.join(&name)).unwrap();
         two.record(&two.step_run_id, "run_later");
         let steps = StepRuns::new(two.receipts("parent"));
         let found = steps.find(&two.parent.runs.alice, &two.step_run_id, &two.step_run_id);
@@ -1053,6 +1056,35 @@ fn is_kept_beside_the_receipts_where_nothing_that_counts_them_looks_whatever_a_c
         let open = DelegationReceipts::new(two.receipts("parent")).open().unwrap();
         assert_eq!((open.receipts.len(), open.unreadable), (0, 0));
     });
+}
+
+#[test]
+fn is_written_once_the_same_again_changes_nothing_and_nothing_else_takes_its_place() {
+    let dir = TempDir::new().unwrap();
+    let steps = StepRuns::new(dir.path().join("delegations").into_os_string().into_string().unwrap());
+    let step = step_there("step_1");
+    steps.record(&step).unwrap();
+    let folder = dir.path().join("delegations/steps");
+    let file = folder.join(names(&folder).remove(0));
+    let was = fs::read_to_string(&file).unwrap();
+    let node = || std::os::unix::fs::MetadataExt::ino(&fs::metadata(&file).unwrap());
+    let first = node();
+    steps.record(&step).unwrap();
+    let other = |change: fn(&mut StepRun)| {
+        let mut step = step.clone();
+        change(&mut step);
+        step
+    };
+    for other in [
+        other(|step| step.remote_run_id = "run_later".to_owned()),
+        other(|step| step.profile = "another".to_owned()),
+        other(|step| step.principal_id = "bob".to_owned()),
+    ] {
+        let error = steps.record(&other).unwrap_err();
+        assert!(error.message().contains("on record with another remote run"), "{error}");
+    }
+    assert_eq!((fs::read_to_string(&file).unwrap(), node()), (was, first));
+    assert_eq!(names(&folder).len(), 1);
 }
 
 #[test]

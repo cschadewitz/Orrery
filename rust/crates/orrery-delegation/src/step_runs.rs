@@ -3,8 +3,9 @@
 //!
 //! A delegation's receipt ([`crate::receipts`]) says which run it is at now, and a retried step may have started
 //! another one since. So every attempt gets a record of its own when it starts to follow a run, beside the
-//! receipts in `steps/`, where an older Orrery does not look. It is written once and never decides what is sent
-//! to run: a record that could not be written costs only the files' view.
+//! receipts in `steps/`, where an older Orrery does not look. It is written once: the same again changes
+//! nothing, and another run for the same attempt is refused. It never decides what is sent to run: a record that
+//! could not be written costs only the files' view.
 //!
 //! An attempt from before there were records is found by its receipt, when that has only ever been at one run.
 //! When it has been at more, nothing says which one the attempt followed, and none is named.
@@ -47,8 +48,17 @@ impl StepRuns {
         node_path::join(&[&self.folder(), &format!("{}.json", &name[..40])])
     }
 
-    /// Durable before it returns.
+    /// Durable before it returns. An error if this attempt is on record with another run.
     pub fn record(&self, step: &StepRun) -> Result<()> {
+        if let Some(known) = self.read(&step.parent_run_id, &step.step_run_id)? {
+            if known == *step {
+                return Ok(());
+            }
+            return Err(OrreryError::plain(format!(
+                "the attempt is on record with another remote run, {}",
+                known.remote_run_id
+            )));
+        }
         let target = self.file(&step.parent_run_id, &step.step_run_id);
         fs::mkdir_all_mode(self.folder(), 0o700)?;
         let staged = format!("{target}.{}.tmp", crypto::random_uuid());
@@ -68,21 +78,26 @@ impl StepRuns {
         recorded
     }
 
+    fn read(&self, parent_run_id: &str, step_run_id: &str) -> Result<Option<StepRun>> {
+        let text = match fs::read_text(self.file(parent_run_id, step_run_id)) {
+            Ok(text) => text,
+            Err(error) if error.is("ENOENT") => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let step = StepRun::parse(&parse(&text).map_err(OrreryError::foreign)?)?;
+        if step.parent_run_id != parent_run_id || step.step_run_id != step_run_id {
+            return Err(OrreryError::plain(
+                "the record of a delegated step does not match the step",
+            ));
+        }
+        Ok(Some(step))
+    }
+
     /// The run `step_run_id` followed; `None` when it was not delegated. `delegation_id` is the step's first
     /// attempt.
     pub fn find(&self, parent_run_id: &str, step_run_id: &str, delegation_id: &str) -> Result<Option<FoundStepRun>> {
-        match fs::read_text(self.file(parent_run_id, step_run_id)) {
-            Ok(text) => {
-                let step = StepRun::parse(&parse(&text).map_err(OrreryError::foreign)?)?;
-                if step.parent_run_id != parent_run_id || step.step_run_id != step_run_id {
-                    return Err(OrreryError::plain(
-                        "the record of a delegated step does not match the step",
-                    ));
-                }
-                return Ok(Some(FoundStepRun::Known(step)));
-            }
-            Err(error) if error.is("ENOENT") => {}
-            Err(error) => return Err(error.into()),
+        if let Some(step) = self.read(parent_run_id, step_run_id)? {
+            return Ok(Some(FoundStepRun::Known(step)));
         }
         let Some(receipt) = self.receipts.read(parent_run_id, delegation_id)? else {
             return Ok(None);
