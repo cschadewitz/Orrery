@@ -166,6 +166,15 @@ export class UsageLedger {
     return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1));
   }
 
+  /** When each run in the ledger last had an entry written. */
+  async recordedAt(): Promise<Map<string, string>> {
+    const latest = new Map<string, string>();
+    for (const month of await this.months({}))
+      for (const { recordedAt, entry } of await this.records(month))
+        if (recordedAt > (latest.get(entry.runId) ?? "")) latest.set(entry.runId, recordedAt);
+    return latest;
+  }
+
   /**
    * Every record of one entry, oldest first: how its figures came to be what they are. One at the
    * revision before it is the same figures, read further on.

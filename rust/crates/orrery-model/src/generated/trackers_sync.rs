@@ -124,7 +124,7 @@ pub struct TrackerSourceRecordScan {
 }
 
 /// `Timestamp`
-pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2471);
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 2473);
 /// `TrackerSourceRecordSchema`
-pub static TRACKER_SOURCE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2478);
+pub static TRACKER_SOURCE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2480);
 orrery_schema::parsed!(TrackerSourceRecord, TRACKER_SOURCE_RECORD_SCHEMA);

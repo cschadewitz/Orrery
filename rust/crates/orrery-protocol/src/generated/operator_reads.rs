@@ -160,6 +160,7 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "evals.cases.fromRun",
     "files.stat",
     "files.read",
+    "usage.summary",
 ];
 
 pub const OPERATOR_METHODS: &[&str] = &[

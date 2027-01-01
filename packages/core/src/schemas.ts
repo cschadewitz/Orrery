@@ -54,6 +54,9 @@ export * from "./model/elicitation.js";
 // Hooks (#1950, experimental flag `hooks`): the contract only; nothing reads it yet.
 export * from "./hooks/index.js";
 
+export * from "./usage/ledger.js";
+export * from "./usage/sources.js";
+
 export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";
 export * from "./start-problem.js";

@@ -1264,6 +1264,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * assigned to other changes, so a daemon at 2.185 does not by that alone have them. An addition.
  */
 /**
+ * 2.186 (#345, incubating flag `usage-ledger`) adds `usage.summary` (`runs.read`): what the agent turns
+ * of a window used, from the usage ledger, in total and by agent, model, project, account, workflow or
+ * step. Listed in `hello.methods` only while the flag is on. Landed after 2.201, so a daemon at 2.186 or
+ * above does not by that alone have it. An addition.
+ */
+/**
  * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
  * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
  * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the

@@ -83,6 +83,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    usage: present,
     devices: present,
     mobile: present,
     peers: present,

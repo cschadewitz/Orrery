@@ -87,9 +87,15 @@ impl SessionFactory for NoAgents {
 
 /// An engine over `stores` that has no workflows and no agents. From packages/daemon/test/fixture.ts.
 pub fn empty_engine(stores: Stores, clock: Rc<dyn Clock>) -> Rc<Engine> {
+    let agents = AgentRegistry::new(clock.clone());
+    empty_engine_with(stores, clock, agents)
+}
+
+/// The same with these agents.
+pub fn empty_engine_with(stores: Stores, clock: Rc<dyn Clock>, agents: AgentRegistry) -> Rc<Engine> {
     let mut options = OrchestratorOptions::new(
         stores,
-        Rc::new(AgentRegistry::new(clock.clone())),
+        Rc::new(agents),
         Rc::new(WorkflowRegistry::default()),
         Rc::new(TemplateRegistry::default()),
         Rc::new(NoAgents),

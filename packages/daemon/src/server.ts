@@ -104,6 +104,7 @@ import {
   type Principal,
 } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
+import { UsageModel, type UsageModelOptions } from "./usage-model.js";
 import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
@@ -239,6 +240,8 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /** The usage ledger (#345): given only while the `usage-ledger` flag is on. */
+  usageSource?: UsageModelOptions;
   /**
    * Device pairing, inventory and revocation (#472): given only while the `mobile-companion`
    * flag is on (the CLI passes it only then), and served only by a token daemon that knows its
@@ -1137,6 +1140,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  const usage = opts.usageSource && new UsageModel(opts.usageSource);
+  if (usage) ctx.usage = usage;
   // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
   // the control model and #474's keyed operator commands it routes answer and cancel through.
   const mobileServed = Boolean(
@@ -2579,6 +2584,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         await outboxStopped;
         await evalsStopped;
         await ctx.ui?.close();
+        await usage?.close();
         await hubClosed;
       });
       return closing;

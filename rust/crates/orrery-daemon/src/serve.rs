@@ -16,20 +16,22 @@ use orrery_base::{
 use orrery_claude::launches::stop_left_claude_code;
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
-use orrery_core::features::FeatureContext;
+use orrery_core::features::{FeatureContext, feature_enabled};
 use orrery_dashboard::host_resources::daemon_host_resource_source;
 use orrery_delegation::receipts::ParentActive;
 use orrery_guards::agent_sandbox_probe::{AgentSandboxProbeOptions, probe_agent_sandbox};
 use orrery_js::json;
+use orrery_model::USAGE_LEDGER_FLAG;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, PLAN_READ_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
+use orrery_reads::usage_model::UsageModelOptions;
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl, PeerRunStatus};
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, start_daemon,
 };
-use orrery_store::workspace_identity;
+use orrery_store::{UsageLedger, UsageLedgerOptions, workspace_identity};
 use orrery_sys::os;
 use orrery_triggers::feedback_profile::FeedbackProfileConfigReader;
 use tokio::sync::Notify;
@@ -355,6 +357,18 @@ async fn serve_app(
             &loaded.config_dir,
             !explicit_recovery,
         )),
+        usage: feature_enabled(USAGE_LEDGER_FLAG).then(|| UsageModelOptions {
+            orchestrator: app.orchestrator.clone(),
+            ledger: UsageLedger::new(
+                &store_dir,
+                UsageLedgerOptions {
+                    logger: Some(app.logger.clone()),
+                    ..UsageLedgerOptions::default()
+                },
+            ),
+            logger: app.logger.clone(),
+            read_only,
+        }),
         ..DaemonOptions::new(sources, auth)
     })
     .await?;

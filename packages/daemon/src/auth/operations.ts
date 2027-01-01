@@ -437,6 +437,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // The usage ledger (#345, incubating flag `usage-ledger`): answered only with the flag on. The
+  // model sums only the runs the caller may see (`planRunVisible`).
+  "usage.summary": { permission: "runs.read", resource: "none" },
+
   // Mobile devices (#472, experimental flag `mobile-companion`): answered only with the flag on.
   // Pairing, the inventory and revocation are the owner's; the claim and the status poll are
   // the phone's, under the pairing credential's one mobile grant (`MOBILE_OPERATIONS`).

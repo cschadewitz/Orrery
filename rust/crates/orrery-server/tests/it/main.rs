@@ -98,6 +98,7 @@ mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+mod usage_summary;
 mod watched_stores;
 mod workflow_methods;
 mod workspace_app;

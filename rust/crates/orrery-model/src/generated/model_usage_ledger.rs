@@ -372,25 +372,25 @@ orrery_schema::string_enum! {
 }
 
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2479);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2481);
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2480);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2482);
 /// `Costs`
-pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2482);
+pub static COSTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2484);
 /// `UsageUnknownReasonSchema`
-pub static USAGE_UNKNOWN_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2483);
+pub static USAGE_UNKNOWN_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2485);
 /// `Unknown`
-pub static UNKNOWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2485);
+pub static UNKNOWN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2487);
 /// `Carried`
-pub static CARRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2487);
+pub static CARRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 2489);
 /// `UsageTokensSchema`
-pub static USAGE_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2491);
+pub static USAGE_TOKENS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2493);
 /// `UsageCostSchema`
-pub static USAGE_COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2497);
+pub static USAGE_COST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2499);
 /// `UsageEntrySchema`
-pub static USAGE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2501);
+pub static USAGE_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2503);
 /// `UsageRecordSchema`
-pub static USAGE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2502);
+pub static USAGE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2504);
 orrery_schema::parsed!(Unknown, UNKNOWN_SCHEMA);
 orrery_schema::parsed!(Carried, CARRIED_SCHEMA);
 orrery_schema::parsed!(UsageTokens, USAGE_TOKENS_SCHEMA);

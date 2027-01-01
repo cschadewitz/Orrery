@@ -69,7 +69,8 @@ export interface UsageTotals {
   tokens: {
     input: number;
     cachedInput: number;
-    cacheWrite: number;
+    /** Of the turns that said. Absent when none did. */
+    cacheWrite?: number;
     output: number;
     /** Turns whose tokens are in the sums. */
     reported: number;
@@ -151,16 +152,8 @@ export function summarizeUsage(entries: Iterable<UsageEntry>, window: UsageWindo
 
 class Tally {
   private turns = 0;
-  private readonly tokens = {
-    input: 0,
-    cachedInput: 0,
-    cacheWrite: 0,
-    output: 0,
-    reported: 0,
-    partial: 0,
-    carried: 0,
-    unknown: 0,
-  };
+  private readonly tokens = { input: 0, cachedInput: 0, output: 0, reported: 0, partial: 0, carried: 0, unknown: 0 };
+  private cacheWrite: number | undefined;
   private readonly counts = { actualTurns: 0, estimatedTurns: 0, carried: 0, unknown: 0 };
   private readonly actual = new Map<string, number>();
   private readonly estimated = new Map<string, number>();
@@ -173,7 +166,7 @@ class Tally {
       if (tokens.partial) sum.partial++;
       sum.input += tokens.input;
       sum.cachedInput += tokens.cachedInput;
-      sum.cacheWrite += tokens.cacheWrite ?? 0;
+      if (tokens.cacheWrite !== undefined) this.cacheWrite = (this.cacheWrite ?? 0) + tokens.cacheWrite;
       sum.output += tokens.output;
     } else sum[tokens.state]++;
     if (cost.state === "actual" || cost.state === "estimated") {
@@ -187,7 +180,7 @@ class Tally {
     const costs = (by: Map<string, number>) => [...by].map(([currency, amount]) => ({ currency, amount }));
     return {
       turns: this.turns,
-      tokens: { ...this.tokens },
+      tokens: { ...this.tokens, ...(this.cacheWrite === undefined ? {} : { cacheWrite: this.cacheWrite }) },
       cost: { actual: costs(this.actual), estimated: costs(this.estimated), ...this.counts },
     };
   }

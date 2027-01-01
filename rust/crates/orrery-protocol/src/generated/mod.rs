@@ -89,6 +89,7 @@ mod typed;
 pub mod update_go_back;
 pub mod update_handoff;
 pub mod update_window;
+pub mod usage;
 pub mod version;
 pub mod views;
 pub mod workflow_drafts;
@@ -1028,6 +1029,11 @@ pub use update_handoff::{
     HANDOFF_ATTEMPTS, UPDATE_HANDOFF_FILE, UPDATE_HANDOFF_SCHEMA, UpdateHandoff, UpdateHandoffKind,
 };
 pub use update_window::{UPDATE_WINDOW_STATE_SCHEMA, UpdateWindowState, UpdateWindowStatePhase};
+pub use usage::{
+    USAGE_SUMMARY_METHOD, USAGE_SUMMARY_PARAMS_SCHEMA, USAGE_SUMMARY_RESULT_SCHEMA, USAGE_TOTALS_VIEW_SCHEMA,
+    UsageSummaryParams, UsageSummaryParamsBy, UsageSummaryResult, UsageSummaryResultGroups, UsageSummaryResultSources,
+    UsageTotalsView, UsageTotalsViewCost, UsageTotalsViewTokens,
+};
 pub use version::{CLIENT_PROTOCOL, PROTOCOL_VERSION, PROTOCOL_VERSION_SCHEMA, ProtocolVersion};
 pub use views::{
     ARTIFACT_VIEW_SCHEMA, ArtifactView, VIEW_ERROR_SCHEMA, ViewError, WORK_ITEM_VIEW_SCHEMA, WorkItemView,

@@ -51,6 +51,7 @@ export * from "./events/event-payload.js";
 export * from "./events/run-usage.js";
 export * from "./model/usage-ledger.js";
 export * from "./usage/ledger.js";
+export * from "./usage/sources.js";
 export * from "./usage/run-entries.js";
 
 // Shared #700/#702 vocabulary only; no runtime registration or activation.

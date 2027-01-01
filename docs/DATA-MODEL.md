@@ -247,6 +247,11 @@ turn can be in another window or group: a sum with some is not all its turns use
 turns started in, on every backend. A damaged file is refused with `USAGE_INVALID`; the run logs still
 hold what it did, so moving it away and recording the runs again writes it anew.
 
+The daemon (`packages/daemon/src/usage-model.ts`) records a run when it ends. `usage.summary` first
+records the runs it finds missing or still going, so a run that ended with no daemon up is counted
+too. `usage/sources.ts` declares what each way of running an agent can say: no usage API is assumed to
+exist for every provider.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

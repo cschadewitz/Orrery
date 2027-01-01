@@ -96,6 +96,7 @@ pub mod ui_view_reduce;
 pub mod ui_view_spec;
 pub mod usage_ledger;
 pub mod usage_run_entries;
+pub mod usage_sources;
 pub mod util_clock;
 pub mod util_jsonl;
 pub mod util_legacy_names;
@@ -697,6 +698,7 @@ pub use trackers_sync::{
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
 pub use usage_ledger::USAGE_GROUPS;
 pub use usage_run_entries::USAGE_LEDGER_EVENT_TYPES;
+pub use usage_sources::{USAGE_AVAILABILITY_SCHEMA, USAGE_SOURCE_SCHEMA, UsageAvailability, UsageSource};
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
 pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};
 

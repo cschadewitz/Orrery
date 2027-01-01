@@ -1678,6 +1678,12 @@ blob = "a9bf7495cced95e043f3c4ea0ddcc68f17a4c2ab"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/usage-command-345.test.ts"
+state = "not-needed"
+blob = "b25b3c3cc585557152827494f37556597e59a15c"
+note = "The command line is its own, and no daemon runs; usage_summary.rs has what it asks."
+
+[[test]]
 ts = "packages/cli/test/validate-paths.test.ts"
 state = "not-needed"
 blob = "c7f90843609c3b07b47c05ef2cf7ec7cf277cef8"
