@@ -53,7 +53,7 @@ the crates' tests on every system. The comparison, and the suites on Windows and
 - on a pull request that changes `rust/` and whose newest commit has the line `Systems: all`.
 
 Ask for one when you change what a daemon answers or writes, in either language: otherwise nobody sees a
-difference before Sunday. `rust-round-reminder.yml` warns when a change looks like that.
+difference before Sunday. `rust-round-reminder.yml` warns when a pull request changes the source of either daemon.
 
 To find the pull request that made a difference, play the one scenario on both sides of it:
 `node rust/conformance/compare.mjs <scenario>`.

@@ -1,31 +1,25 @@
-# A warning on a pull request that changes what the comparison of the two daemons is for (storage, permissions, the
-# protocol, how runs go on), in either language, and does not ask for a full round of rust-daemon.yml. That
-# round is weekly while `rust-daemon` is incubating (rust/README.md). It never fails for the author.
+# A warning on a pull request that changes the source of either daemon and does not ask for a full round of
+# rust-daemon.yml, which compares the two. That round is weekly while `rust-daemon` is incubating
+# (rust/README.md). It never fails for the author.
 name: Rust round reminder
 
 on:
   pull_request:
     branches: [main, "release/[0-9]*", "feature/**"]
     paths:
+      # What the TypeScript daemon is built from, and the Rust one without its test helpers. All of it, so that
+      # a new crate or module is not left out. Of the CLI, what `serve` is put together from, not the commands.
+      - packages/agents/src/**/*.ts
+      - packages/cli/src/*.ts
+      - packages/core/src/**/*.ts
       - packages/daemon/src/**/*.ts
       - packages/engine/src/**/*.ts
+      - packages/integrations/src/**/*.ts
       - packages/protocol/src/**/*.ts
       - packages/store/src/**/*.ts
-      - rust/crates/orrery-admission/src/**
-      - rust/crates/orrery-auth/src/**
-      - rust/crates/orrery-contracts/src/**
-      - rust/crates/orrery-control/src/**
-      - rust/crates/orrery-delegation/src/**
-      - rust/crates/orrery-engine/src/**
-      - rust/crates/orrery-guards/src/**
-      - rust/crates/orrery-hooks/src/**
-      - rust/crates/orrery-judge/src/**
-      - rust/crates/orrery-peers/src/**
-      - rust/crates/orrery-protocol/src/**
-      - rust/crates/orrery-run/src/**
-      - rust/crates/orrery-store/src/**
-      - rust/crates/orrery-store-format/src/**
-      - rust/crates/orrery-triggers/src/**
+      - rust/crates/*/src/**
+      - "!rust/crates/orrery-testkit/**"
+      - "!rust/crates/orrery-vectors/**"
 
 permissions:
   contents: read
@@ -50,5 +44,5 @@ jobs:
           if grep -qx 'Systems: all' <<< "$message"; then
             echo "The newest commit asks for a full round. It starts if the pull request changes rust/ too."
           else
-            echo "::warning title=Not compared::This changes storage, permissions, the protocol or how runs go on, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch. If the pull request changes rust/ too, 'Systems: all' on a line of its own in the newest commit's message does the same."
+            echo "::warning title=Not compared::This changes the source of a daemon, and only the next weekly round compares both daemons. To compare them before, start the workflow 'Rust daemon' by hand on this branch. If the pull request changes rust/ too, 'Systems: all' on a line of its own in the newest commit's message does the same."
           fi

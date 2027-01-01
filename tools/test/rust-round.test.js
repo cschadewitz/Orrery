@@ -142,18 +142,33 @@ describe("the workflow", () => {
     expect(workflow["run-name"]).toContain(`github.event.schedule == '${WEEKLY}') && '${ROUND}'`);
   });
 
-  it("reminds for storage, permissions, the protocol and how runs go on, in places that are there", () => {
+  it("reminds for the source of either daemon, in places that are there", () => {
     const { paths } = reminder.on.pull_request;
-    for (const path of paths)
-      expect(existsSync(new URL(`../../${path.split("**")[0]}`, import.meta.url)), path).toBe(true);
-    const reminds = (file) => paths.some((path) => matchesGlob(file, path));
+    const places = paths.map((path) => path.replace(/^!/, "").split("*")[0]);
+    for (const place of places) expect(existsSync(new URL(`../../${place}`, import.meta.url)), place).toBe(true);
+    // As GitHub reads it: the last line that fits a file decides.
+    const reminds = (file) =>
+      paths.reduce((is, path) => (matchesGlob(file, path.replace(/^!/, "")) ? !path.startsWith("!") : is), false);
     for (const file of [
+      "packages/core/src/strict-permission.ts",
+      "packages/core/src/events/a.ts",
+      "packages/agents/src/permissions.ts",
       "packages/store/src/a/b.ts",
-      "packages/protocol/src/version.ts",
-      "rust/crates/orrery-auth/src/lib.rs",
+      "packages/cli/src/bootstrap.ts",
+      ...["auth", "config", "core", "daemon", "memory", "model", "plan"].map(
+        (n) => `rust/crates/orrery-${n}/src/lib.rs`,
+      ),
     ])
       expect(reminds(file), file).toBe(true);
-    for (const file of ["rust/port-map/engine.toml", "packages/store/test/a.test.ts", "rust/README.md", "docs/a.md"])
+    for (const file of [
+      "rust/port-map/engine.toml",
+      "rust/crates/orrery-testkit/src/lib.rs",
+      "rust/crates/orrery-auth/tests/a.rs",
+      "packages/store/test/a.test.ts",
+      "packages/app/src/main.ts",
+      "packages/cli/src/commands/run.ts",
+      "docs/a.md",
+    ])
       expect(reminds(file), file).toBe(false);
   });
 
