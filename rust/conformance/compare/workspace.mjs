@@ -434,6 +434,18 @@ function withDeliveriesEarly(events) {
 export const inOrder = (events) =>
   withDeliveriesEarly(withSettingsFirst(withNamesLate(withFilesSeenLate(withDecisions(withQuestionsLast(events))))));
 
+/**
+ * A file of the usage ledger, run by run in the order the runs began. A daemon that catches up records them in the
+ * order of their ids, which are random. What is recorded of one run keeps its own order.
+ */
+const USAGE = /^\.orrery\/usage\/[^/]+\.jsonl$/;
+function byRun(lines, logOf) {
+  const runOf = (line) => line?.runId ?? line?.entry?.runId;
+  const began = new Map(lines.map((line) => [runOf(line), logOf(runOf(line))[0]?.at ?? ""]));
+  const at = (line) => began.get(runOf(line));
+  return lines.toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
+}
+
 /** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
 export function replaced(file, text) {
   writeFileSync(`${file}.new`, text, existsSync(file) ? { mode: statSync(file).mode & 0o777 } : {});
@@ -449,6 +461,7 @@ function content(file, text, logOf) {
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text), logOf);
   if (HOOK_EFFECTS.test(file)) return byEffect(lines(text));
+  if (USAGE.test(file)) return { lines: byRun(lines(text), logOf) };
   if (RUN_LOG.test(file)) return withNotesApart(inOrder(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }
