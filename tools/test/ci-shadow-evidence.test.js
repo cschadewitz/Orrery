@@ -489,6 +489,7 @@ function pipelineHistory() {
     "tools/ci-shadow/record.js",
     "tools/ci-shadow/evidence.js",
     "tools/ci-shadow/execute.js",
+    "tools/partial-suite.js",
     ordinary,
     ...INTENTIONAL_SKIPS.map((skip) => skip.path),
   ]) {
@@ -732,7 +733,7 @@ it("keeps existing full checks and limits while isolating workflow_run from cand
   ])
     expect(ci).toContain(invariant);
   expect(ci.match(/--reporter=default --reporter=json/g)).toHaveLength(2);
-  expect(ci).toContain('pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json');
+  expect(ci).toContain('pnpm run test:coverage --retry="$retry" --bail="$bail" --reporter=default --reporter=json');
   const coverageStep = ci.split("- name: Test with coverage\n")[1].split("\n      - name: ")[0];
   expect(coverageStep).toContain(
     "if: steps.classify.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'",

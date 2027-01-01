@@ -135,7 +135,9 @@ then has to install the new version, which the release note must say.
   (`merge_group`): the full suite with coverage thresholds, always on GitHub-hosted runners.
   Pull requests still run their own tests; nothing is deferred to the queue yet.
 - **Manual runs.** A dispatched `ci.yml` run skips the test suite unless you tick `full_tests`,
-  which runs the full suite with coverage thresholds.
+  which runs the full suite with coverage thresholds. The `bail` input stops that run after
+  that many failed tests (default `0`: run everything). A pull request's own run stops after the
+  first one (docs/ci-runners.md, "Stopping early").
 - **Other workflows on pull requests.** `main`'s ruleset requires `feedback verify inputs (linux)` by
   name; a pull request merges with every check on its head green all the same. Platform and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
   release upgrade check, feed update, the `*-acceptance.yml` family and others) also run on
