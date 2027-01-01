@@ -9,15 +9,17 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{Json, JsonObject, OrreryError, Result, SystemClock, json, silent_logger};
 use orrery_contracts::agents::{AgentSession, PromptOptions, TurnContext, TurnDeliverable};
+use orrery_core::ids::{IdPrefix, new_id};
 use orrery_delegation::daemon_session::{
     DELEGATION_METHODS, DelegationRefusalReason, DelegationTransport, OpenDaemonSession, open_daemon_session,
 };
 use orrery_delegation::receipts::{DelegationBinding, DelegationReceipt, DelegationReceipts};
 use orrery_hosts::LocalHost;
+use orrery_js::buffer::to_base64;
 use orrery_js::json::{parse, stringify};
 use orrery_model::{AgentSpec, LocalHost as LocalSpec};
 use orrery_protocol::remote_access::Connection;
-use orrery_protocol::{PEERS_BRIDGE_METHODS, PROTOCOL_VERSION};
+use orrery_protocol::{FILE_METHODS, PEERS_BRIDGE_METHODS, PROTOCOL_VERSION};
 use orrery_sys::crypto::sha256_hex;
 use orrery_testkit::TempWorkspace;
 use tokio::io::{AsyncWriteExt, DuplexStream};
@@ -37,6 +39,8 @@ pub enum Fault {
     Drop,
     /// The worker does the work; the connection breaks before its answer arrives.
     LoseAnswer,
+    /// The worker does the work; the connection breaks in the middle of its answer.
+    CutAnswer,
     /// It neither arrives nor is answered; `Worker::deliver_held` lets it arrive after all.
     Hold,
     /// Answered as usual; the connection breaks at the next call on it.
@@ -50,6 +54,8 @@ pub enum Fault {
 
 struct Rule {
     method: &'static str,
+    /// Only for a piece of a file that begins here.
+    offset: Option<usize>,
     /// Run as the call passes, before anything else.
     seen: Option<Rc<dyn Fn()>>,
     fault: Option<Fault>,
@@ -74,6 +80,8 @@ pub struct Run {
     events: Vec<Json>,
     /// Whether it waits for an answer to its gate.
     gate: bool,
+    /// What its agent left as its `picture`.
+    picture: Option<Vec<u8>>,
 }
 
 impl Run {
@@ -109,6 +117,16 @@ impl Run {
         format!("step_of_{}", self.id)
     }
 
+    /// What it recorded of its picture, if it made one.
+    fn picture(&self) -> Option<Json> {
+        let bytes = self.picture.as_ref()?;
+        Some(json!({
+            "id": format!("pic_of_{}", self.id), "kind": "picture", "name": "picture", "version": 1,
+            "mediaType": "image/png", "size": bytes.len(), "createdAt": AT,
+            "producedByStepRunId": self.step(), "contentHash": sha256_hex(bytes),
+        }))
+    }
+
     fn artifact(&self) -> Json {
         let written = format!(
             "Remote report for: {}\n",
@@ -138,6 +156,11 @@ pub struct Worker {
     pub children: RefCell<HashMap<&'static str, String>>,
     /// Questions open beside its runs' own gates.
     pub asks: RefCell<Vec<Json>>,
+    /// What the agent of its next runs leaves as a picture, beside its report.
+    pub picture: RefCell<Option<Vec<u8>>>,
+    /// What that agent shows on the way, each in an update of its own. By their ids once it did.
+    pub shows: RefCell<Vec<Vec<u8>>>,
+    pub shown: RefCell<Vec<(String, Vec<u8>)>>,
     /// Its runs go on until the test ends them.
     pub slow: Cell<bool>,
     /// Every call that was sent, whether or not it arrived.
@@ -173,6 +196,9 @@ impl Worker {
             runs: RefCell::default(),
             children: RefCell::default(),
             asks: RefCell::default(),
+            picture: RefCell::default(),
+            shows: RefCell::default(),
+            shown: RefCell::default(),
             slow: Cell::default(),
             calls: RefCell::default(),
             admissions: RefCell::default(),
@@ -205,13 +231,42 @@ impl Worker {
         self.rule(method, Some(Rc::new(seen)), Some(Fault::Refuse(code, "refused")), true);
     }
 
+    /// What becomes of the next call for the piece of a file that begins at `offset`.
+    pub fn next_piece(&self, offset: usize, fault: Fault) {
+        self.rule_at(Some(offset), "files.read", None, Some(fault), false);
+    }
+
+    /// What becomes of every such call, until `answers_again`.
+    pub fn every_piece(&self, offset: usize, fault: Fault) {
+        self.rule_at(Some(offset), "files.read", None, Some(fault), true);
+    }
+
     fn rule(&self, method: &'static str, seen: Option<Rc<dyn Fn()>>, fault: Option<Fault>, every: bool) {
+        self.rule_at(None, method, seen, fault, every);
+    }
+
+    fn rule_at(
+        &self,
+        offset: Option<usize>,
+        method: &'static str,
+        seen: Option<Rc<dyn Fn()>>,
+        fault: Option<Fault>,
+        every: bool,
+    ) {
         self.rules.borrow_mut().push(Rule {
             method,
+            offset,
             seen,
             fault,
             every,
         });
+    }
+
+    /// Its `hello` lists the methods that send files (#2534).
+    pub fn sends_files(&self) {
+        let mut hello = self.hello.borrow_mut();
+        let methods = hello["methods"].as_array_mut().unwrap();
+        methods.extend(FILE_METHODS.iter().map(|method| json!(method)));
     }
 
     pub fn answers_again(&self, method: &str) {
@@ -337,7 +392,8 @@ impl Worker {
                 connection,
             };
             self.calls.borrow_mut().push(call.clone());
-            let fault = self.fault(&call.method);
+            let fault = self.fault(&call);
+            let cut = matches!(fault, Some(Fault::CutAnswer));
             if broken {
                 return;
             }
@@ -371,18 +427,24 @@ impl Worker {
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
                 answer.len()
             );
-            if stream.write_all(format!("{head}{answer}").as_bytes()).await.is_err() {
+            let mut answer = format!("{head}{answer}");
+            if cut {
+                answer.truncate(1_000);
+            }
+            if stream.write_all(answer.as_bytes()).await.is_err() || cut {
                 return;
             }
         }
     }
 
-    /// The rules that `method` meets now. A one-time rule is spent.
-    fn fault(&self, method: &str) -> Option<Fault> {
+    /// The rules that `call` meets now. A one-time rule is spent.
+    fn fault(&self, call: &Call) -> Option<Fault> {
+        let offset = call.params["offset"].as_u64().map(|offset| offset as usize);
         let mut fault = None;
         let mut passed = Vec::new();
         self.rules.borrow_mut().retain(|rule| {
-            if rule.method != method || fault.is_some() {
+            let meets = rule.method == call.method && (rule.offset.is_none() || rule.offset == offset);
+            if !meets || fault.is_some() {
                 return true;
             }
             fault = rule.fault.clone();
@@ -480,7 +542,7 @@ impl Worker {
             "artifacts.list" => {
                 let run = self.known(run_id)?;
                 let artifacts = if run.status == "succeeded" {
-                    vec![run.artifact()]
+                    run.picture().into_iter().chain([run.artifact()]).collect()
                 } else {
                     vec![]
                 };
@@ -488,6 +550,11 @@ impl Worker {
             }
             "artifacts.get" => {
                 let runs = self.runs.borrow();
+                let mut pictures = runs.iter().filter_map(Run::picture);
+                if let Some(picture) = pictures.find(|picture| picture["id"] == params["artifactId"]) {
+                    let omitted = json!({ "reason": "binary", "detail": "a binary file" });
+                    return Ok(json!({ "artifact": picture, "omitted": omitted, "asOf": AT }));
+                }
                 let of = |run: &&Run| run.artifact()["id"] == params["artifactId"];
                 let run = runs.iter().find(of).unwrap();
                 let (text, redacted) = run.report();
@@ -497,7 +564,48 @@ impl Worker {
                 }
                 Ok(got)
             }
+            "files.stat" => {
+                let (name, bytes) = self.file(&params["ref"])?;
+                Ok(json!({ "file": {
+                    "ref": params["ref"], "name": name, "mediaType": "image/png", "size": bytes.len(),
+                    "contentHash": sha256_hex(&bytes),
+                } }))
+            }
+            "files.read" => {
+                let (_, bytes) = self.file(&params["ref"])?;
+                if params["contentHash"] != json!(sha256_hex(&bytes)) {
+                    return refuse("FILE_CHANGED", "the file changed");
+                }
+                let [offset, length] = ["offset", "length"].map(|name| params[name].as_u64().unwrap() as usize);
+                Ok(json!({
+                    "contentHash": params["contentHash"], "offset": offset, "size": bytes.len(),
+                    "data": to_base64(&bytes[offset..offset + length]),
+                }))
+            }
             _ => refuse("PROTOCOL_METHOD", format!("unknown method {method}")),
+        }
+    }
+
+    /// The name and the bytes of a file that one of its runs left or showed.
+    fn file(&self, r#ref: &Json) -> std::result::Result<(&'static str, Vec<u8>), (&'static str, String)> {
+        if r#ref["kind"] == "media" {
+            let run_id = r#ref["runId"].as_str().unwrap();
+            self.known(run_id)?;
+            let shown = self.shown.borrow();
+            let media = shown.iter().find(|(id, _)| r#ref["mediaId"] == json!(id));
+            return media.map_or_else(
+                || refuse("FILE_NOT_FOUND", "no such media"),
+                |(_, bytes)| Ok(("shown.png", bytes.clone())),
+            );
+        }
+        let runs = self.runs.borrow();
+        let picture = |run: &&Run| {
+            run.picture()
+                .is_some_and(|picture| picture["id"] == r#ref["artifactId"])
+        };
+        match runs.iter().find(picture).and_then(|run| run.picture.clone()) {
+            Some(bytes) => Ok(("picture", bytes)),
+            None => refuse("ARTIFACT_MISSING", "no such artifact"),
         }
     }
 
@@ -539,11 +647,24 @@ impl Worker {
             status: "running",
             events: vec![],
             gate: params["workflowId"] == "remote-gated",
+            picture: self.picture.borrow().clone(),
         };
         run.log(
             "step.scheduled",
             json!({ "stepRunId": run.step(), "nodeId": "write", "nodeType": "agent", "attempt": 1 }),
         );
+        for bytes in self.shows.borrow().iter() {
+            let media = new_id(IdPrefix::Media);
+            let update = json!({
+                "kind": "agent_message_chunk", "text": "[image]",
+                "media": [{
+                    "id": media, "mediaType": "image/png", "size": bytes.len(), "contentHash": sha256_hex(bytes),
+                }],
+            });
+            let payload = json!({ "stepRunId": run.step(), "sessionId": "s", "update": update });
+            run.log("agent.update", payload);
+            self.shown.borrow_mut().push((media, bytes.clone()));
+        }
         if run.gate {
             run.status = "waiting";
             run.log("run.paused", json!({}));
@@ -684,6 +805,8 @@ impl Parent {
             clock: Rc::new(SystemClock),
             poll_ms: Some(5),
             call_timeout_ms: None,
+            file_stall_ms: None,
+            media_ms: None,
             origin_workspace_id: None,
             enrollment: None,
             on_capacity: None,
@@ -721,6 +844,7 @@ impl Parent {
                 name: Some("report".to_owned()),
                 path: self.work.join(&format!("out/{run_id}.md")).display().to_string(),
                 required: true,
+                media_type: None,
             }],
             ..Default::default()
         }

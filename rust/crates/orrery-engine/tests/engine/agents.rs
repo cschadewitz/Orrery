@@ -11,7 +11,7 @@ use futures_util::FutureExt as _;
 use orrery_base::{OrreryError, Result, node_path};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec,
-    OpenSessionOptions, ReadBytesOptions, SpawnAgentOptions, mark_host_file_missing,
+    OpenSessionOptions, ReadBytesOptions, SpawnAgentOptions, WriteBytesSource, mark_host_file_missing,
 };
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, StepContext, StepOutcome};
@@ -74,6 +74,10 @@ impl HostFileSystem for Files {
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.mkdirp(&node_path::join(&[path, ".."])).await?;
         fs::write(path, content).map_err(io)
+    }
+
+    async fn write_file_bytes(&self, _: &str, _: WriteBytesSource) -> Result<()> {
+        Err(OrreryError::plain("unused"))
     }
 
     async fn exists(&self, path: &str) -> Result<bool> {

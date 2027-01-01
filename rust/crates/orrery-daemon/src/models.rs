@@ -57,7 +57,7 @@ pub struct Writes {
 }
 
 /// What serving a file of a run's workspace needs (#2539).
-fn workspace_files(loaded: &LoadedConfig) -> Result<WorkspaceFileOptions> {
+fn workspace_files(app: &App, loaded: &LoadedConfig) -> Result<WorkspaceFileOptions> {
     let store_dir = loaded.store_dir();
     let own = orrery_protected_paths(&loaded.config_dir, &store_dir, loaded.config_file.as_deref());
     let cache = std::env::var("XDG_CACHE_HOME").ok();
@@ -68,13 +68,14 @@ fn workspace_files(loaded: &LoadedConfig) -> Result<WorkspaceFileOptions> {
     Ok(WorkspaceFileOptions {
         refuse: [own.read_only, own.no_access].concat(),
         copies,
+        delegated: Some(app.remote_sessions.files(app.generations.clone())),
     })
 }
 
 impl Models {
     pub fn new(app: &App, loaded: &LoadedConfig, read_only: bool) -> Result<Models> {
         let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
-        let reads = ReadModel::new(orchestrator.clone(), None).with_workspace_files(workspace_files(loaded)?);
+        let reads = ReadModel::new(orchestrator.clone(), None).with_workspace_files(workspace_files(app, loaded)?);
         let reads = Rc::new(reads);
         let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
         let (pools, capacity) = (app.generations.clone(), app.remote_sessions.capacity.clone());

@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use prepared_bodies::PreparedBodies;
 use workspace::WorkspaceFiles;
-pub use workspace::{REFUSAL_STEP_MS, WorkspaceFileOptions};
+pub use workspace::{DelegatedWorkspaces, Elsewhere, Folder, REFUSAL_STEP_MS, WorkspaceFileOptions};
 
 /// A file as it is sent. The size and `content_hash` are of exactly these bytes.
 pub struct ServedFile {

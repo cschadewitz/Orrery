@@ -9,8 +9,9 @@ use orrery_base::{Clock, Logger, Result, SystemClock, node_path as path};
 use orrery_core::peers::PeerService;
 use orrery_delegation::capacity::RemoteCapacity;
 use orrery_delegation::cleanup::{DelegationActivity, DelegationCleanup, DelegationCleanupOptions};
+use orrery_delegation::delegated::{DelegatedWorkspacesOptions, delegated_workspaces};
 use orrery_delegation::factory::{
-    DelegationOptions, RemoteChange, RemoteState, delegating_session_factory, receipt_member,
+    DelegationOptions, RemoteChange, RemoteState, delegating_session_factory, receipt_member, remote_reach,
 };
 use orrery_delegation::purposes::{DEFAULT_PURPOSE, issuing_principal};
 use orrery_delegation::receipts::ParentActive;
@@ -18,6 +19,7 @@ use orrery_delegation::remotes_model::{RemotesModel, RemotesSource};
 use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::first_run_fence::FirstRunWriterHold;
+use orrery_reads::files::DelegatedWorkspaces;
 use orrery_run::orchestrator::SessionFactory;
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -132,6 +134,17 @@ impl RemoteSessions {
             activity: self.activity.clone(),
             logger,
             ..DelegationCleanupOptions::new(remotes, &self.config_dir, self.receipts_dir(), parent_active)
+        })
+    }
+
+    /// The files of a step another daemon ran are read from that daemon (#2543).
+    pub fn files(&self, generations: Rc<ConfigurationGenerations>) -> Rc<dyn DelegatedWorkspaces> {
+        let remotes = Rc::new(move || generations.current().snapshot.config.remotes.clone());
+        delegated_workspaces(DelegatedWorkspacesOptions {
+            reach: remote_reach(remotes, &self.config_dir, None),
+            receipts_dir: self.receipts_dir(),
+            stall_ms: None,
+            call_ms: None,
         })
     }
 

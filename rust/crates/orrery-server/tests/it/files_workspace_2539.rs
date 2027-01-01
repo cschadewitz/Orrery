@@ -12,7 +12,7 @@ use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::model::{AgentSpec, HostSpec, LocalHost as LocalSpec, SshHost as SshSpec};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, BoundFs, ExecOptions, ExecResult, HostFileSystem, ReadBytesOptions,
-    SpawnAgentOptions, WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads,
+    SpawnAgentOptions, WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WriteBytesSource,
 };
 use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::util::hash::sha256;
@@ -54,6 +54,9 @@ impl HostFileSystem for ThisMachinesFiles {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.own.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.own.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         self.own.exists(path).await
@@ -219,6 +222,7 @@ impl Folder {
         let files = WorkspaceFileOptions {
             refuse: self.refuse(),
             copies: copies.clone(),
+            delegated: None,
         };
         let extra = Extra {
             stores: Some(stores),
@@ -403,6 +407,7 @@ fn is_not_served_to_a_call_that_cannot_be_written_down() {
         let options = WorkspaceFileOptions {
             refuse: Vec::new(),
             copies: f.copies.clone(),
+            delegated: None,
         };
         let files = FilesModel::new(f.h.orchestrator.clone(), Some(options));
         let named = orrery_js::json::from_value(f.at("src/main.ts")).unwrap();

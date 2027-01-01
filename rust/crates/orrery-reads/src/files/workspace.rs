@@ -32,11 +32,11 @@ use indexmap::IndexMap;
 use orrery_auth::errors::workspace_file_not_found;
 use orrery_auth::method::{RecordWorkspaceRead, WorkspaceRead, WorkspaceReadOutcome as Outcome};
 use orrery_base::{ErrorCode, OrreryError, Result, json};
-use orrery_contracts::agents::{AgentRegistry, WorkspaceCopy, WorkspaceCopyRequest};
+use orrery_contracts::agents::{AgentRegistry, WorkspaceCopy, WorkspaceCopyRequest, WorkspaceReads, WorkspaceWithheld};
 use orrery_core::util::hash::sha256;
 use orrery_js::json::stringify;
-use orrery_model::OrreryEventPayload;
 use orrery_model::media_types::binary_media_type_of_path;
+use orrery_model::{OrreryEventPayload, RunState};
 use orrery_protocol::{
     FILE_MAX_BYTES, FileOmitted, FileOmittedReason, OPAQUE_MEDIA_TYPE, WorkspaceFileRef, is_text_media_type,
 };
@@ -48,7 +48,7 @@ use tokio::time::Instant;
 use super::name::{Named, media_type_of_name, safe_file_name};
 use super::prepare::{prepare_bytes, too_large};
 use super::prepared_bodies::{Prepared, PreparedBodies};
-use super::snapshots::{Snapshots, StagedSnapshot};
+use super::snapshots::Snapshots;
 use super::{FileCall, ResolvedFile, ServedFile, protected_values, redactor_of};
 
 /// What reading a file of a run's workspace needs.
@@ -57,6 +57,17 @@ pub struct WorkspaceFileOptions {
     pub refuse: Vec<String>,
     /// Where whole copies are kept. Refused as well.
     pub copies: Rc<Snapshots>,
+    /// Finds the files of a step that another daemon ran (#2543).
+    pub delegated: Option<Rc<dyn DelegatedWorkspaces>>,
+}
+
+/// Where the files of steps that other daemons ran are. orrery-delegation has it, which this crate does not use.
+pub trait DelegatedWorkspaces {
+    /// Where the step's files are, when another daemon ran it.
+    fn folder(&self, state: &RunState, step_run_id: &str) -> Result<Option<Folder>>;
+    /// What a caller is told in place of "no such file" of a run that was itself delegated here and had
+    /// steps handed on: that the file may be with those. It depends on the run alone, not on the path.
+    fn onward(&self, state: &RunState) -> Option<OrreryError>;
 }
 
 /// A refusal is given when the time since the call is a whole number of these.
@@ -69,11 +80,19 @@ const MAX_VERSIONS: usize = 4096;
 const VERSIONS_OF_ONE: usize = 16;
 
 /// A folder on a host.
-struct Folder {
-    host_id: String,
-    cwd: String,
+pub struct Folder {
+    pub host_id: String,
+    pub cwd: String,
     /// Whether a person chose it: then it may be a link. One Orrery made is a folder or is gone.
-    chosen: bool,
+    pub chosen: bool,
+    pub elsewhere: Option<Elsewhere>,
+}
+
+/// Reads a folder where it is not on one of this daemon's hosts.
+pub struct Elsewhere {
+    pub reads: Rc<dyn WorkspaceReads>,
+    /// What the audit log says of that.
+    pub note: String,
 }
 
 /// One version of one ref's file.
@@ -84,6 +103,8 @@ struct Version {
     identity: RefCell<String>,
     /// Relative to the workspace, links followed.
     path: String,
+    /// Another daemon took protected values of its run out before it sent it.
+    redacted: bool,
     /// Hashes it was sent as: other than `raw` where protected values were taken out.
     sent: Rc<RefCell<HashSet<String>>>,
 }
@@ -180,12 +201,23 @@ impl WorkspaceFiles {
             Err(Failure::Refused(reason)) => {
                 let reason = Some(reason.to_owned());
                 self.record(&reading, Outcome::Refused, path, None, reason).await?;
+                // Asked before the wait, so that it does not tell either.
+                let onward = self.onward(&named.run_id).await;
                 let step = Duration::from_millis(REFUSAL_STEP_MS);
                 let steps = began.elapsed().div_duration_f64(step).floor();
                 tokio::time::sleep_until(began + step.mul_f64(steps + 1.0)).await;
-                Err(workspace_file_not_found())
+                Err(onward.unwrap_or_else(workspace_file_not_found))
             }
         }
+    }
+
+    async fn onward(&self, run_id: &str) -> Option<OrreryError> {
+        let delegated = self.options.as_ref()?.delegated.as_ref()?;
+        if !is_run_id(run_id) {
+            return None;
+        }
+        // No such run: it is told like any file that is not there.
+        delegated.onward(&self.orc.get_state(run_id).await.ok()?)
     }
 
     async fn record(
@@ -255,7 +287,10 @@ impl WorkspaceFiles {
                     // A piece of another version is refused (`FilesModel::read`), and the caller is told
                     // which there is.
                     let (outcome, reason) = if wanted.is_none_or(|wanted| wanted == hash) {
-                        (Outcome::Served, None)
+                        (
+                            Outcome::Served,
+                            folder.elsewhere.as_ref().map(|elsewhere| elsewhere.note.clone()),
+                        )
                     } else {
                         (Outcome::Failed, Some("FILE_CHANGED".to_owned()))
                     };
@@ -317,11 +352,12 @@ impl WorkspaceFiles {
         options: &WorkspaceFileOptions,
     ) -> Result<Looked, Failure> {
         let hosts = self.hosts();
-        let files = match hosts.has_host(&folder.host_id) {
+        let files = match folder.elsewhere.is_none() && hosts.has_host(&folder.host_id) {
             true => Some(hosts.host(&folder.host_id)?.fs()),
             false => None,
         };
-        let Some(reads) = files.as_ref().and_then(|files| files.workspace()) else {
+        let elsewhere = folder.elsewhere.as_ref().map(|elsewhere| &*elsewhere.reads);
+        let Some(reads) = elsewhere.or_else(|| files.as_ref()?.workspace()) else {
             let message = "this daemon does not reach the files of the host this run worked on";
             return Err(not_supported(message, folder));
         };
@@ -333,7 +369,7 @@ impl WorkspaceFiles {
         };
         let _place = lane.acquire().await.map_err(OrreryError::foreign)?;
 
-        let WorkspaceFileOptions { refuse, copies } = options;
+        let WorkspaceFileOptions { refuse, copies, .. } = options;
         let staged = copies.stage().await?;
         let request = |last: Option<&Rc<Version>>| WorkspaceCopyRequest {
             root: folder.cwd.clone(),
@@ -354,8 +390,21 @@ impl WorkspaceFiles {
             reads.copy(&request(last.as_ref()), &staged).await
         };
         let copy = copy.await;
-        if let Ok(WorkspaceCopy::Copied { version, path, .. }) = copy {
-            return Ok(Looked::Version(self.keep(key, &staged, version, path).await?));
+        if let Ok(WorkspaceCopy::Copied {
+            version: identity,
+            path,
+            redacted,
+            ..
+        }) = copy
+        {
+            let version = Version {
+                raw: staged.keep().await?,
+                identity: RefCell::new(identity),
+                path,
+                redacted,
+                sent: Rc::default(),
+            };
+            return Ok(Looked::Version(self.remember(key, version)));
         }
         // What it was not kept for is said after it is gone, and an error of that is said instead.
         staged.discard().await?;
@@ -369,6 +418,7 @@ impl WorkspaceFiles {
                         raw: last.raw.clone(),
                         identity: last.identity.clone(),
                         path,
+                        redacted: last.redacted,
                         sent: last.sent.clone(),
                     },
                 )))
@@ -381,23 +431,17 @@ impl WorkspaceFiles {
                 reason: FileOmittedReason::Gone,
                 detail: "the workspace of this run is not there any more".to_owned(),
             })),
+            WorkspaceCopy::Withheld { reason, detail } => Ok(Looked::Omitted(FileOmitted {
+                reason: match reason {
+                    WorkspaceWithheld::Protected => FileOmittedReason::Protected,
+                    WorkspaceWithheld::TooLarge => FileOmittedReason::TooLarge,
+                },
+                detail,
+            })),
             WorkspaceCopy::TooLarge { size } => Ok(Looked::Omitted(too_large(&format!("{size} bytes")))),
             WorkspaceCopy::Unsupported { detail } => Err(not_supported(&detail, folder)),
             WorkspaceCopy::Refused { reason } => Err(Failure::Refused(reason.as_str())),
         }
-    }
-
-    async fn keep(&self, key: &str, staged: &StagedSnapshot, identity: String, path: String) -> Result<Rc<Version>> {
-        let raw = staged.keep().await?;
-        Ok(self.remember(
-            key,
-            Version {
-                raw,
-                identity: RefCell::new(identity),
-                path,
-                sent: Rc::default(),
-            },
-        ))
     }
 
     /// What is sent of a version under what is protected now; nothing when its copy is gone.
@@ -450,7 +494,7 @@ impl WorkspaceFiles {
                 name: safe_file_name(file, |text| redactor.text(text)),
                 media_type: body.media_type,
                 content_hash: body.content_hash,
-                redacted: body.redacted,
+                redacted: body.redacted || version.redacted,
                 bytes: body.bytes,
             })));
         }
@@ -495,10 +539,16 @@ impl WorkspaceFiles {
             // A run of the worktree provider without a work item works in the repository itself.
             chosen: workspace.provider.as_deref() != Some("git-worktree")
                 || workspace.repo.as_ref() == Some(&workspace.cwd),
+            elsewhere: None,
         };
         let Some(step) = &named.step_run_id else { return Ok(own) };
         if !state.steps.contains_key(step) {
             return Err(Failure::Refused("no-such-step"));
+        }
+        if let Some(delegated) = self.options.as_ref().and_then(|options| options.delegated.as_ref())
+            && let Some(folder) = delegated.folder(&state, step)?
+        {
+            return Ok(folder);
         }
         let log = events.read(run_id).await?;
         let opened = log.iter().rev().find_map(|event| match &event.payload {
@@ -510,6 +560,7 @@ impl WorkspaceFiles {
             host_id: opened.host_id.clone(),
             cwd: opened.cwd.clone(),
             chosen: opened.cwd == own.cwd && own.chosen,
+            elsewhere: None,
         })
     }
 }

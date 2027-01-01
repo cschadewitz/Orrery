@@ -22,6 +22,9 @@ mod evals_methods;
 mod evals_suites;
 mod execution_renewal;
 mod files;
+/// The other daemon reads a workspace, which is done only where that is contained.
+#[cfg(target_os = "linux")]
+mod files_delegated_2543;
 /// Files of a workspace are served, so they are read where that is possible.
 #[cfg(target_os = "linux")]
 mod files_permission_2539;

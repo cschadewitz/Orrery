@@ -41,6 +41,7 @@ impl Files {
                 files: Some(WorkspaceFileOptions {
                     refuse: Vec::new(),
                     copies: Rc::new(copies),
+                    delegated: None,
                 }),
                 ..Work::default()
             },

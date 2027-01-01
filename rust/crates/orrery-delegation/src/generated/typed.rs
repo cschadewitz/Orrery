@@ -5,29 +5,35 @@ use orrery_schema::types::{Again, again};
 /// Each schema with its line in the graph, and its type.
 pub static TYPES: &[(&str, u32, Again)] = &[
     (
+        "NamedMediaSchema",
+        1,
+        again::<orrery_model::generated::model_agent_media::AgentMedia>,
+    ),
+    (
         "DelegationBindingSchema",
-        2,
+        3,
         again::<super::delegation_receipts::DelegationBinding>,
     ),
     (
         "DelegationReceiptSchema",
-        14,
+        15,
         again::<super::delegation_receipts::DelegationReceipt>,
     ),
+    ("StepRunSchema", 16, again::<super::delegation_step_runs::StepRun>),
     (
         "EnrolledRouteSchema",
-        20,
+        22,
         again::<super::delegation_enrollment::EnrolledRoute>,
     ),
     (
         "EnrollmentSchema",
-        28,
+        30,
         again::<super::delegation_enrollment::Enrollment>,
     ),
     (
         "RemoteCredentialsSchema",
-        31,
+        33,
         again::<Vec<super::delegation_enrollment::RemoteCredentialsItem>>,
     ),
-    ("IssuedSchema", 39, again::<super::delegation_enrollment::Issued>),
+    ("IssuedSchema", 41, again::<super::delegation_enrollment::Issued>),
 ];
