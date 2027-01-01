@@ -2,8 +2,8 @@
 
 exports[`publishes the same tools/list for the client preset 1`] = `
 {
-  "bytes": 195228,
-  "sha256": "007c821a849710cd7079ce752c6b12726e4b2fb75ceef95bdd4cfec008bfbc82",
+  "bytes": 195318,
+  "sha256": "c481c34bb0ae2594a8324dd3d1610863c65a810cfbba359e6971a95a558cb9d9",
   "tools": [
     {
       "annotations": {
@@ -27,7 +27,7 @@ exports[`publishes the same tools/list for the client preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -287,8 +287,8 @@ exports[`publishes the same tools/list for the client preset 1`] = `
 
 exports[`publishes the same tools/list for the client preset with the coordinator flag on 1`] = `
 {
-  "bytes": 212836,
-  "sha256": "eca767e700e98dcc2d1648fce77c816e1531f4a6a1c1fe3fd670ae221b419126",
+  "bytes": 212926,
+  "sha256": "d5b1817baa6e28e9acf6574db82eb018b614f2f3dc8c00fe37d8cc7943a545da",
   "tools": [
     {
       "annotations": {
@@ -312,7 +312,7 @@ exports[`publishes the same tools/list for the client preset with the coordinato
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -632,8 +632,8 @@ exports[`publishes the same tools/list for the client preset with the coordinato
 
 exports[`publishes the same tools/list for the operator preset 1`] = `
 {
-  "bytes": 188945,
-  "sha256": "ff81395fa3d70f59e64e86cb7ada2b816e3f1f3a5f88ec8108bb56551cf64190",
+  "bytes": 189035,
+  "sha256": "304723b56921e5b1cc0f1a0d82593985ec790c2d90d9030e328d02ba05e894be",
   "tools": [
     {
       "annotations": {
@@ -645,7 +645,7 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -941,8 +941,8 @@ exports[`publishes the same tools/list for the operator preset 1`] = `
 
 exports[`publishes the same tools/list for the operator preset with the coordinator flag on 1`] = `
 {
-  "bytes": 243049,
-  "sha256": "a998cd1810415d68b7d14ed1f5c8996a2ba89fb9377f569adceeb0ea00905660",
+  "bytes": 243139,
+  "sha256": "e9efc4dbfaaf9d78de634c6f5e9efa295f90a124802a8f1ccd22f7f44c1efc3d",
   "tools": [
     {
       "annotations": {
@@ -954,7 +954,7 @@ exports[`publishes the same tools/list for the operator preset with the coordina
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -1346,8 +1346,8 @@ exports[`publishes the same tools/list for the operator preset with the coordina
 
 exports[`publishes the same tools/list for the owner preset 1`] = `
 {
-  "bytes": 239118,
-  "sha256": "3e6833a17bcfda7fab6101a7532ed3bc1e0b45ba2eb5e7d47fba6882d0938224",
+  "bytes": 239208,
+  "sha256": "97cac5c1446677622eab421450fe6347239b792abd439a0db40aadf05fed8ab7",
   "tools": [
     {
       "annotations": {
@@ -1371,7 +1371,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -1691,8 +1691,8 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
 
 exports[`publishes the same tools/list for the owner preset with the coordinator flag on 1`] = `
 {
-  "bytes": 298116,
-  "sha256": "bcde49ab00082c04684026d843c17d8da63fb18156389f725a0aa527dea483ce",
+  "bytes": 298206,
+  "sha256": "8e21b2420012660ed98d2e286170b343fa75ab2bbc313b8e75d1f45328933530",
   "tools": [
     {
       "annotations": {
@@ -1716,7 +1716,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -2144,8 +2144,8 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
 
 exports[`publishes the same tools/list for the viewer preset 1`] = `
 {
-  "bytes": 151698,
-  "sha256": "dae5bf5276163dae6c2587a8e1e7d278847032c9e58ecd34004fd2db22871a39",
+  "bytes": 151788,
+  "sha256": "33abe67cccad1f57a88d172cadb82130133a6838b7a78015222f67a1247c6e88",
   "tools": [
     {
       "annotations": {
@@ -2157,7 +2157,7 @@ exports[`publishes the same tools/list for the viewer preset 1`] = `
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {
@@ -2333,8 +2333,8 @@ exports[`publishes the same tools/list for the viewer preset 1`] = `
 
 exports[`publishes the same tools/list for the viewer preset with the coordinator flag on 1`] = `
 {
-  "bytes": 199580,
-  "sha256": "776a1a9a4a7a2bea18c6e8c0037df40351a8b3c43ad2635416b0af6a0a3399c3",
+  "bytes": 199670,
+  "sha256": "acacb1a8742f2d6dbe3d70f0e33ab11e82ef618b710ba77af48b16ebfc60977c",
   "tools": [
     {
       "annotations": {
@@ -2346,7 +2346,7 @@ exports[`publishes the same tools/list for the viewer preset with the coordinato
       "description": "Read authenticated deployment identity, current scope and implemented operations. Connection is not authorization for future writes.",
       "inputSchema": "25c7d85c859a6f78f6f4e83edf2d3073645b7c71d2832348387882a6833b1834",
       "name": "discover_orrery",
-      "outputSchema": "51913eec4f6b50280fd0b5f809940c053bf677ab38bd83d2b50381a020badfd4",
+      "outputSchema": "c636579cdc3d487096d25be55029f8df34dc066118011c598f6b2ba5a28092b6",
     },
     {
       "annotations": {

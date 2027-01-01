@@ -6,6 +6,7 @@ import {
   codexAppServerRequested,
   HostFileTooLarge,
   LocalHost,
+  localFileSystem,
   readBound,
   SshHost,
   writeBound,
@@ -14,6 +15,7 @@ import {
   type AgentProcessHandle,
   type OwnedFsBinding,
   type SpawnAgentOptions,
+  type WorkspaceCopyRequest,
 } from "@orrery/agents";
 import type { AgentSpec, HostSpec } from "@orrery/core";
 import { base64, type DaemonLink } from "./rpc.js";
@@ -25,6 +27,9 @@ import { base64, type DaemonLink } from "./rpc.js";
 const OUTPUT_GRACE_MS = 1_000;
 /** For how many processes that have exited `process.stderrTail` still answers. */
 const EXITED_KEPT = 100;
+
+/** Orrery's own reads of a run's workspace on this machine, as they are before a plugin can have changed one. */
+const OWN_WORKSPACE = { ...localFileSystem.workspace! };
 
 /** What the daemon knows of a host without asking: what it is, and which of the optional things it can do. */
 export interface RegisteredHost {
@@ -41,6 +46,8 @@ export interface RegisteredHost {
   bound?: "orrery" | "plugin";
   /** That it has `fs.remoteOwned`, and whether with all that keeps to the identity of a file. */
   remoteOwned?: { bound: boolean };
+  /** That it has `fs.workspace`, and whose: `orrery` when it is Orrery's own for this machine, as for `bound`. */
+  workspace?: { by: "orrery" | "plugin" };
 }
 
 /**
@@ -48,11 +55,13 @@ export interface RegisteredHost {
  * the files of a remote host goes without a check, as for any host that never had it.
  */
 export function describeHost(host: AgentHost): RegisteredHost {
-  const { bound, remoteOwned } = host.fs;
+  const { bound, remoteOwned, workspace } = host.fs;
   const own = host instanceof LocalHost ? "local" : host instanceof SshHost ? "ssh" : undefined;
   const has = (method: "stillBound" | "readBound" | "writeBound") => typeof remoteOwned?.[method] === "function";
   const orrerys =
     bound?.read === readBound && bound.write === writeBound && bound.writeCompatibility === writeCompatibility;
+  const reads = Object.entries(OWN_WORKSPACE) as [keyof typeof OWN_WORKSPACE, unknown][];
+  const ownReads = reads.every(([name, does]) => workspace?.[name] === does);
   return {
     id: host.id,
     spec: host.spec,
@@ -61,6 +70,7 @@ export function describeHost(host: AgentHost): RegisteredHost {
     ...(own && { own }),
     ...(bound && { bound: orrerys ? "orrery" : "plugin" }),
     ...(remoteOwned && { remoteOwned: { bound: has("stillBound") && has("readBound") && has("writeBound") } }),
+    ...(workspace && { workspace: { by: ownReads ? "orrery" : "plugin" } }),
   };
 }
 
@@ -89,6 +99,7 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
   link.answer("host.fs.existsMany", async (p: OnHost<{ paths: string[] }>) => host(p.host).fs.existsMany(p.paths));
   link.answer("host.fs.mkdirp", async (p: OnHost<{ path: string }>) => host(p.host).fs.mkdirp(p.path));
   serveCheckedFiles(link, host);
+  serveWorkspace(link, host);
   link.answer("host.exec", async (p: OnHost<{ command: string; options?: Parameters<AgentHost["exec"]>[1] }>) =>
     host(p.host).exec(p.command, p.options),
   );
@@ -179,6 +190,16 @@ function serveCheckedFiles(link: DaemonLink, host: (id: string) => AgentHost): v
     p.options ? remote(p).readBound!(p.binding, p.options) : remote(p).readBound!(p.binding),
   );
   link.answer("host.fs.remoteOwned.writeBound", async (p: BoundWrite) => remote(p).writeBound!(p.binding, p.content));
+}
+
+/** The files of a run's workspace (#2539), of a host whose reads the daemon does not have itself. */
+function serveWorkspace(link: DaemonLink, host: (id: string) => AgentHost): void {
+  // The next piece is given once the daemon has done with this one, and what fails there fails here.
+  const pieces = (copy: number) => async (piece: Uint8Array) =>
+    void (await link.call("host.fs.workspace.piece", { copy, bytes: base64(piece) }));
+  link.answer("host.fs.workspace.copy", async (p: { host: string; copy: number; request: WorkspaceCopyRequest }) =>
+    host(p.host).fs.workspace!.copy(p.request, pieces(p.copy)),
+  );
 }
 
 /** An ACP message stream as the lines of JSON that the daemon reads and writes. */

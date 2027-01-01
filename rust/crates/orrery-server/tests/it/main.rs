@@ -22,6 +22,12 @@ mod evals_methods;
 mod evals_suites;
 mod execution_renewal;
 mod files;
+/// Files of a workspace are served, so they are read where that is possible.
+#[cfg(target_os = "linux")]
+mod files_permission_2539;
+// Its contained reads, which use the rest of it, are Linux's.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod files_workspace_2539;
 mod five_agents;
 mod guard;
 mod harness;

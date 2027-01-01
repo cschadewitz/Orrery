@@ -98,7 +98,7 @@ export function runs({ daemon, record, admission }) {
   };
   const answer = async ({ id: requestId, live }, option) =>
     daemon().call("inputs.answer", { requestId, ...(live && { live: live.target }), ...option });
-  /** A run to its end; whatever it asks on the way is allowed. */
+  /** A run to its end, and its id; whatever it asks on the way is allowed. */
   const play = async (...what) => {
     const runId = await begin(...what);
     const answered = new Set();
@@ -110,6 +110,7 @@ export function runs({ daemon, record, admission }) {
       ended = settled((await daemon().call("runs.get", { runId }, { quiet: true })).result);
     }
     await story(runId);
+    return runId;
   };
   /** Done once the run's log says that its agent uses a tool. */
   const working = async (runId) => {

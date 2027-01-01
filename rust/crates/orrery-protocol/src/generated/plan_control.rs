@@ -141,21 +141,21 @@ pub struct RisksUpdateResult {
 }
 
 /// `DependenciesWaiveParamsSchema`
-pub static DEPENDENCIES_WAIVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1970);
+pub static DEPENDENCIES_WAIVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1975);
 /// `DependenciesWaiveResultSchema`
-pub static DEPENDENCIES_WAIVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1971);
+pub static DEPENDENCIES_WAIVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1976);
 /// `DecisionsDecideParamsSchema`
-pub static DECISIONS_DECIDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1972);
+pub static DECISIONS_DECIDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1977);
 /// `DecisionsDecideResultSchema`
-pub static DECISIONS_DECIDE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1973);
+pub static DECISIONS_DECIDE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1978);
 /// `DecisionsReopenParamsSchema`
-pub static DECISIONS_REOPEN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1974);
+pub static DECISIONS_REOPEN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1979);
 /// `DecisionsReopenResultSchema`
-pub static DECISIONS_REOPEN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1975);
+pub static DECISIONS_REOPEN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1980);
 /// `RisksUpdateParamsSchema`
-pub static RISKS_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1976);
+pub static RISKS_UPDATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1981);
 /// `RisksUpdateResultSchema`
-pub static RISKS_UPDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1977);
+pub static RISKS_UPDATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1982);
 orrery_schema::parsed!(DependenciesWaiveParams, DEPENDENCIES_WAIVE_PARAMS_SCHEMA);
 orrery_schema::parsed!(DependenciesWaiveResult, DEPENDENCIES_WAIVE_RESULT_SCHEMA);
 orrery_schema::parsed!(DecisionsDecideParams, DECISIONS_DECIDE_PARAMS_SCHEMA);

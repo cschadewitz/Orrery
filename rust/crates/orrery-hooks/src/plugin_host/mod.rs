@@ -18,6 +18,7 @@ mod signals;
 mod step_calls;
 mod streams;
 mod workspace_provider;
+mod workspace_reads;
 
 pub use agent_host::PluginAgentHost;
 pub use client::{Answer, CallHandler, HostCall, NotifyHandler, PluginHost, PluginHostProgram};

@@ -37,7 +37,7 @@ const SECRET: &str = "sëcret-hunter2-value";
 const PIECE: usize = FILE_PIECE_MAX_BYTES as usize;
 
 /// `length` bytes that look like nothing.
-fn noise(length: usize) -> Vec<u8> {
+pub fn noise(length: usize) -> Vec<u8> {
     let mut seed = 2534_u32;
     let mut next = || {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -97,7 +97,7 @@ struct Files {
 }
 
 /// What `execution` protects for `run_id`, and these too.
-async fn protect(execution: &dyn ExecutionStore, run_id: &str, secret: &str) -> Result<()> {
+pub async fn protect(execution: &dyn ExecutionStore, run_id: &str, secret: &str) -> Result<()> {
     let secrets = vec![json!(secret)];
     if execution.get_inputs(run_id).await?.is_some() {
         let sensitive_names = Vec::new();
@@ -553,7 +553,7 @@ fn refuse_a_kind_of_ref_this_daemon_does_not_know_and_a_path_beside_an_id() {
     run(async {
         let f = Files::new().await;
         for unknown in [
-            json!({ "kind": "workspace", "runId": f.h.runs.alice, "path": "/etc/passwd" }),
+            json!({ "kind": "host", "runId": f.h.runs.alice, "path": "/etc/passwd" }),
             json!({ "kind": "artifact", "artifactId": "note", "path": "/etc/passwd" }),
         ] {
             let params = json!({ "ref": unknown });

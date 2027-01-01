@@ -10,44 +10,59 @@ use orrery_js::string::{is_well_formed, trim, trim_start};
 use super::media_type::media_type_essence;
 
 /// The extensions a type's files have, the usual one first.
+const EXTENSIONS: &[(&str, &[&str])] = &[
+    ("image/png", &["png"]),
+    ("image/jpeg", &["jpg", "jpeg", "jfif"]),
+    ("image/gif", &["gif"]),
+    ("image/webp", &["webp"]),
+    ("image/avif", &["avif"]),
+    ("image/svg+xml", &["svg"]),
+    ("video/mp4", &["mp4", "m4v"]),
+    ("audio/mp4", &["m4a", "mp4"]),
+    ("video/webm", &["webm"]),
+    ("audio/webm", &["weba", "webm"]),
+    ("video/ogg", &["ogv", "ogg"]),
+    ("audio/ogg", &["ogg", "oga", "opus"]),
+    ("application/ogg", &["ogx", "ogg"]),
+    ("audio/mpeg", &["mp3"]),
+    ("audio/wav", &["wav"]),
+    ("application/pdf", &["pdf"]),
+    ("application/zip", &["zip"]),
+    ("application/json", &["json"]),
+    ("application/x-ndjson", &["ndjson", "jsonl"]),
+    ("application/yaml", &["yaml", "yml"]),
+    ("application/x-yaml", &["yaml", "yml"]),
+    ("application/xml", &["xml"]),
+    ("text/xml", &["xml"]),
+    ("text/markdown", &["md", "markdown"]),
+    ("text/html", &["html", "htm"]),
+    ("text/csv", &["csv"]),
+];
+
 fn extensions_of(essence: &str) -> Option<&'static [&'static str]> {
-    Some(match essence {
-        "image/png" => &["png"],
-        "image/jpeg" => &["jpg", "jpeg", "jfif"],
-        "image/gif" => &["gif"],
-        "image/webp" => &["webp"],
-        "image/avif" => &["avif"],
-        "image/svg+xml" => &["svg"],
-        "video/mp4" => &["mp4", "m4v"],
-        "audio/mp4" => &["m4a", "mp4"],
-        "video/webm" => &["webm"],
-        "audio/webm" => &["weba", "webm"],
-        "video/ogg" => &["ogv", "ogg"],
-        "audio/ogg" => &["ogg", "oga", "opus"],
-        "application/ogg" => &["ogx", "ogg"],
-        "audio/mpeg" => &["mp3"],
-        "audio/wav" => &["wav"],
-        "application/pdf" => &["pdf"],
-        "application/zip" => &["zip"],
-        "application/json" => &["json"],
-        "application/x-ndjson" => &["ndjson", "jsonl"],
-        "application/yaml" | "application/x-yaml" => &["yaml", "yml"],
-        "application/xml" | "text/xml" => &["xml"],
-        "text/markdown" => &["md", "markdown"],
-        "text/html" => &["html", "htm"],
-        "text/csv" => &["csv"],
-        _ => return None,
-    })
+    let mut known = EXTENSIONS.iter();
+    known.find(|(of, _)| *of == essence).map(|(_, extensions)| *extensions)
+}
+
+/// The first type above whose files have this name's extension. What a name says, no more.
+pub fn media_type_of_name(name: &str) -> Option<&'static str> {
+    let extension = extension_of(name)?.to_ascii_lowercase();
+    let mut known = EXTENSIONS.iter();
+    known
+        .find(|(_, extensions)| extensions.contains(&extension.as_str()))
+        .map(|(media_type, _)| *media_type)
 }
 
 /// Room for a suffix a client adds, inside the 255 bytes most file systems allow.
 const MAX_NAME_BYTES: usize = 200;
 
 /// The extension without its dot, or nothing: a leading dot starts a name, not an extension.
+/// `/.\.([A-Za-z0-9]{1,16})$/`, where the first dot is no end of a line.
 fn extension_of(name: &str) -> Option<&str> {
     let (stem, extension) = name.rsplit_once('.')?;
     let known = (1..=16).contains(&extension.len()) && extension.bytes().all(|byte| byte.is_ascii_alphanumeric());
-    (known && !stem.is_empty()).then_some(extension)
+    let named = stem.ends_with(|char| !matches!(char, '\n' | '\r' | '\u{2028}' | '\u{2029}'));
+    (known && named).then_some(extension)
 }
 
 /// `/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u`: what would change how a name reads.

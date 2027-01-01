@@ -13,6 +13,9 @@ use std::sync::LazyLock;
 
 use crate::principal::{MobilePermission, Permission};
 
+/// Everything a `FileRef` of each kind needs, by the kind's name on the wire.
+pub type RefPermissions = &'static [(&'static str, &'static [Permission])];
+
 /// What a call is aimed at, which decides how the guard checks it (guard.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -86,6 +89,11 @@ pub struct OperationSpec {
     pub permission: Option<Permission>,
     /// Additional operation grants, all required before parameter diagnostics and discovery.
     pub additional_permissions: &'static [Permission],
+    /// For `File` (#2539): everything a ref of each kind needs, in place of `permission`, which names
+    /// the grant of the kinds every release knows. Before the params are read the caller must hold all
+    /// a kind needs, for at least one kind; then all of the kind it named. Every kind is listed, and
+    /// one that is not listed is refused.
+    pub ref_permissions: RefPermissions,
     pub resource: ResourceKind,
     /// For `Workflow`: which param names the workflow.
     pub param: Option<&'static str>,
@@ -101,6 +109,10 @@ pub struct OperationSpec {
 impl OperationSpec {
     const fn and(mut self, more: &'static [Permission]) -> Self {
         self.additional_permissions = more;
+        self
+    }
+    const fn by_ref(mut self, needed: RefPermissions) -> Self {
+        self.ref_permissions = needed;
         self
     }
     const fn param(mut self, name: &'static str) -> Self {
@@ -129,6 +141,7 @@ const fn anyone(resource: ResourceKind) -> OperationSpec {
     OperationSpec {
         permission: None,
         additional_permissions: &[],
+        ref_permissions: &[],
         resource,
         param: None,
         audit: None,
@@ -193,6 +206,14 @@ pub const WORKFLOWS_VALIDATE_INPUTS_OPERATION: &str = "workflows.validateInputs"
 
 use Permission as P;
 use ResourceKind as R;
+
+/// What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
+/// workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
+const FILE_REF_PERMISSIONS: RefPermissions = &[
+    ("artifact", &[P::ArtifactsRead]),
+    ("media", &[P::ArtifactsRead]),
+    ("workspace", &[P::RunsRead, P::FilesRead]),
+];
 
 /// Every operation, in the order the TypeScript lists them. Look one up with [`operation`].
 #[rustfmt::skip]
@@ -281,8 +302,8 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("artifacts.get", needs(P::ArtifactsRead, R::Artifact)),
     // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
     // Every piece is a call of its own, so each is authorized as it is asked for.
-    ("files.stat", needs(P::ArtifactsRead, R::File)),
-    ("files.read", needs(P::ArtifactsRead, R::File)),
+    ("files.stat", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
+    ("files.read", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
     ("workflows.list", needs(P::WorkflowsRead, R::WorkflowList)),
     ("workflows.get", needs(P::WorkflowsRead, R::Workflow).param("id")),
     (WORKFLOWS_VALIDATE_INPUTS_OPERATION, needs(P::RunsStart, R::Workflow).param("workflowId").reserved()),

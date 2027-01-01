@@ -124,6 +124,13 @@ pub fn artifact_not_found(params: &Json) -> OrreryError {
     OrreryError::new(ErrorCode::ArtifactMissing, format!("artifact {address} not found")).with_details(details)
 }
 
+/// What `files.*` say for every workspace file they do not serve (#2539): outside the workspace,
+/// protected, not an ordinary file, not there, or in a run the caller cannot see or that does not
+/// exist. One text with nothing of the request in it, so it cannot say which.
+pub fn workspace_file_not_found() -> OrreryError {
+    OrreryError::new(ErrorCode::FileNotFound, "no such file in this run's workspace")
+}
+
 /// What `inputs.answer` says for a request id it cannot find (control `find_input`).
 pub fn input_not_found(request_id: &str, run_id: Option<&str>) -> OrreryError {
     let mut details = JsonObject::new();

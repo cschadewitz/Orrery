@@ -69,8 +69,8 @@ impl Bed {
                 session.set(session.get() + 1);
                 Ok(start(knobs(session.get())))
             })),
-            // These tests are of the SFTP path; the helper has its own.
-            owned_helper: false,
+            // Most of these tests are of the SFTP path; the helper has its own.
+            owned_helper: options.open_owned_helper.is_some(),
             exec: Some(Rc::new(move |command, options| {
                 calls.borrow_mut().push((command, options.stdin));
                 let answer = answer.borrow().clone();
@@ -737,6 +737,30 @@ mod owned {
             };
             let h = bed.host(refuse, SshHostOptions::default());
             assert_eq!(resolve(&bed, &h, "ws/a").await, None);
+        });
+    }
+
+    #[test]
+    fn answers_when_the_helper_there_cannot_run_over_sftp_or_says_something_else_first() {
+        local(async {
+            let bed = Bed::new();
+            bed.write("ws/a", "a");
+            let saying = |hello: &str| {
+                let script = format!("echo '{hello}'; cat >/dev/null");
+                let options = SshHostOptions {
+                    open_owned_helper: Some(Rc::new(move || {
+                        ChildProcess::spawn("sh", &["-c", &script], &SpawnOptions::default())
+                    })),
+                    ..SshHostOptions::default()
+                };
+                bed.host(Knobs::default(), options)
+            };
+            let unusable = saying(r#"{"hello": 1, "usable": false}"#);
+            assert_eq!(resolve(&bed, &unusable, "ws/a").await, inside(&bed, "ws/a"));
+            let fs = saying(r#"{"hello": 2}"#).fs();
+            let owned = fs.remote_owned().unwrap();
+            let error = owned.resolve(&bed.p("ws/a"), &[bed.p("ws")]).await.unwrap_err();
+            assert!(error.is(ErrorCode::AgentTransport), "{error}");
         });
     }
 

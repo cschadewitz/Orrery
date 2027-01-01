@@ -13,6 +13,18 @@ pub fn discovered_operations(discovery: &OperatorDiscovery) -> &[String] {
     discovery.all_operations.as_ref().unwrap_or(&discovery.operations)
 }
 
+/// The legacy `scope.permissions` field: the held permissions an earlier client's schema has room for.
+pub fn legacy_permissions<'a>(all: &[&'a str]) -> Vec<&'a str> {
+    let known = |permission: &&str| !PERMISSIONS_ADDED_AFTER_2_194.contains(permission);
+    all.iter().copied().filter(known).collect()
+}
+
+/// What a discovering client holds: `scope.allPermissions` from 2.195 on, else `scope.permissions`.
+pub fn discovered_permissions(discovery: &OperatorDiscovery) -> &[String] {
+    let scope = &discovery.scope;
+    scope.all_permissions.as_ref().unwrap_or(&scope.permissions)
+}
+
 /// Page filters added in protocol 2.84 (#1882), and the collections that take each. A daemon
 /// refuses one given to any other collection, and all of them while its `coordinator` flag is off.
 pub const OPERATOR_PAGE_FILTERS_2_84: &[(&str, &[OperatorCollection])] = &[

@@ -2,8 +2,8 @@
  * Hosts that a plugin wraps, this machine and others over SSH: agents on them read and write files of the
  * workspace, and follow links that lead out of it. A wrapper that only looks on, at the commands for example, must
  * leave the checks of these files in place (Cal's review of #2589), and one with files of its own gets what
- * TypeScript gives it. Then Claude Code on such a host, and checkouts of a run's own on one that only looks like
- * this machine.
+ * TypeScript gives it. The same for a client that reads files of such a run (flag `remote-files`). Then Claude Code on such a host, and checkouts of a run's own on one that only looks like this
+ * machine.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,10 +35,16 @@ const heard = (id, name, does) => async (...args) => {
 };
 const all = (id, name, object) =>
   Object.fromEntries(Object.entries(object).map(([key, does]) => [key, heard(id, name + "." + key, does)]));
+/** The same for the reads of a run's workspace. Which version of a file is known has its number on the disk in it. */
+const looked = (id, { copy }) => {
+  const heardOf = (name, { known, ...request }, does) => heard(id, "workspace." + name, does)({ ...request, known: !!known });
+  return { copy: (request, write) => heardOf("copy", request, () => copy(request, write)) };
+};
 
-/** The host itself, with commands that are looked at. */
+/** The host itself, with commands that are looked at, and from the last part on the reads of a workspace too. */
 const watched = (host) => {
   const { exec } = host;
+  if (existsSync(join(here, "look-on"))) host.fs = { ...host.fs, workspace: looked(host.id, host.fs.workspace) };
   host.exec = function (command, options) {
     return exec.call(this, command, options);
   };
@@ -64,17 +70,29 @@ const files = (checks) => around(({ id, fs }) => ({
 const WRAPPED = {
   local: watched,
   "local-around": around(),
-  "local-heard": files(({ bound }, id) => ({ bound: all(id, "bound", bound) })),
+  "local-heard": files(({ bound, workspace }, id) => ({
+    bound: all(id, "bound", bound),
+    workspace: looked(id, workspace),
+  })),
   "local-unchecked": files(() => ({})),
   box: watched,
   "box-around": around(),
-  "box-heard": files(({ remoteOwned }, id) => ({ remoteOwned: all(id, "remoteOwned", remoteOwned) })),
+  "box-heard": files(({ remoteOwned, workspace }, id) => ({
+    remoteOwned: all(id, "remoteOwned", remoteOwned),
+    workspace: looked(id, workspace),
+  })),
   "box-by-path": files(({ remoteOwned: { resolve, read, write } }) => ({
     remoteOwned: { read, write, resolve: async (...args) => ({ ...(await resolve(...args)), bound: undefined }) },
   })),
   "box-by-half": files(({ remoteOwned }) => ({ remoteOwned: { ...remoteOwned, readBound: undefined } })),
-  "box-refusing": files(({ remoteOwned }) => ({
+  "box-refusing": files(({ remoteOwned, workspace }) => ({
     remoteOwned: { ...remoteOwned, stillBound: async (path) => !path.endsWith("plain.txt") },
+    workspace: {
+      ...workspace,
+      copy: async ({ path }) => {
+        throw new Error("no reads of " + path);
+      },
+    },
   })),
   "box-unchecked": files(() => ({})),
   bare: watched,
@@ -141,9 +159,31 @@ async function play({ serve, workspace, home, record }) {
   let daemon = await serve();
   const admission = (id) => ({ workflowId: `acp-${id}` });
   const { begin, play: whole } = runs({ daemon: () => daemon, record, admission });
+  /** The step of a run that is an agent's, which has files of its own where that is on another host. */
+  const agentsStep = async (runId) => {
+    const { steps } = (await daemon.call("runs.get", { runId }, { quiet: true })).result;
+    return { runId, stepRunId: steps.find(({ nodeId }) => nodeId === "works").id };
+  };
+  /** What a client is told of these files, and what it gets of them. */
+  const read = async (whose, paths) => {
+    for (const path of paths) {
+      const ref = { kind: "workspace", ...whose, path };
+      const file = (await daemon.call("files.stat", { ref })).result?.file;
+      if (!file) continue;
+      const { ref: served, contentHash } = file;
+      await daemon.call("files.read", { ref: served, contentHash, offset: 0, length: 65_536 });
+      await daemon.call("files.stat", { ref });
+    }
+  };
   await daemon.call("agents.list", {});
   for (const id of HOSTS) {
-    await whole(`on-${id}`);
+    const runId = await whole(`on-${id}`);
+    const step = await agentsStep(runId);
+    const names = ["plain.txt", "within.txt", "out.txt", "out/secret.txt", "made/deep/file.txt", "none.txt", "folder"];
+    await read(
+      step,
+      names.map((name) => `links/on-${id}/${name}`),
+    );
     const outside = join(home, "outside", id);
     const left = readdirSync(outside).sort();
     const files = left.map((name) => [name, readFileSync(join(outside, name), "utf8")]);
@@ -161,9 +201,15 @@ async function play({ serve, workspace, home, record }) {
   const provider = { provider: "git-worktree", repo: workspace, worktreeRoot: join(home, "trees"), isolateRoots: true };
   const text = readFileSync(config, "utf8").replace(/^workspace:.*\n(?: .*\n)*/m, "");
   writeFileSync(config, `${text}workspace: ${JSON.stringify(provider)}\n`);
+  writeFileSync(join(workspace, "look-on"), "");
   daemon = await serve();
   // Refused as well where no run has a checkout of its own.
-  await (OWN_CHECKOUTS ? whole : begin)("own-checkout");
+  if (OWN_CHECKOUTS) {
+    const runId = await whole("own-checkout");
+    const { cwd } = (await daemon.call("runs.get", { runId })).result.workspace;
+    writeFileSync(join(cwd, "one.txt"), "one.txt\n");
+    await read({ runId }, ["one.txt"]);
+  } else await begin("own-checkout");
   await daemon.stop();
   writeFileSync(join(workspace, "look-alike"), "");
   daemon = await serve();

@@ -45,7 +45,7 @@ pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
-use crate::files::FilesModel;
+use crate::files::{FilesModel, WorkspaceFileOptions};
 use crate::run_usage::RunUsageReader;
 use pass::Pass;
 
@@ -78,11 +78,22 @@ impl ReadModel {
         }));
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
         ReadModel {
-            files: Rc::new(FilesModel::new(orc.clone())),
+            files: Rc::new(FilesModel::new(orc.clone(), None)),
             orc,
             clock,
             usage,
             trials: Rc::default(),
+        }
+    }
+
+    /// This read model over a daemon that also serves files of runs' workspaces (#2539). `options` says
+    /// what reading one needs: Orrery's own files, which are never served, and the folder for copies.
+    /// Without it no workspace file is served.
+    #[must_use]
+    pub fn with_workspace_files(self, options: WorkspaceFileOptions) -> Self {
+        ReadModel {
+            files: Rc::new(FilesModel::new(self.orc.clone(), Some(options))),
+            ..self
         }
     }
 

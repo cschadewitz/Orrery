@@ -169,10 +169,20 @@ fn is_the_permission_matrix_docs_daemon_security_md_documents() {
 /// That a daemon with the flag on answers them is `files::on_lists_both_methods_to_a_caller_who_may_use_them`
 /// in orrery-server.
 #[test]
-fn reads_a_runs_files_under_the_grant_and_the_run_check_of_an_artifact() {
+fn reads_what_a_run_recorded_under_the_grant_of_an_artifact_and_its_workspace_under_its_own() {
+    let recorded = operation("artifacts.get").unwrap().permission.unwrap();
+    let own: &[Permission] = &[Permission::RunsRead, Permission::FilesRead];
     for method in protocol::files::FILE_METHODS {
         let spec = operation(method).unwrap();
-        assert_eq!(spec.permission, operation("artifacts.get").unwrap().permission);
+        assert_eq!(spec.permission, Some(recorded));
+        assert_eq!(
+            spec.ref_permissions,
+            [
+                ("artifact", &[recorded][..]),
+                ("media", &[recorded]),
+                ("workspace", own)
+            ]
+        );
         assert_eq!(spec.resource, ResourceKind::File, "{method}");
     }
 }

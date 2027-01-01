@@ -73,7 +73,7 @@ rust = ["rust/crates/orrery-guards/src/host_ipc_inventory.rs"]
 [[source]]
 ts = "packages/agents/src/index.ts"
 state = "not-needed"
-blob = "e5779e68d1c08e51a13538083887022790f6c03e"
+blob = "df18f68c1d4fa7574b8cb3bc0f8d201d1946fc4c"
 note = "Only re-exports."
 
 [[source]]
@@ -191,6 +191,13 @@ ts = "packages/agents/src/verified-targets.ts"
 state = "ported"
 blob = "6af378b1674fca03cd286f69af7f95454228449c"
 rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
+
+[[source]]
+ts = "packages/agents/src/workspace-read.ts"
+state = "ported"
+blob = "2862ed83c53b68177ece4f8a4024c3c8d16a2361"
+rust = ["rust/crates/orrery-hosts/src/workspace_read.rs", "rust/crates/orrery-hosts/src/workspace_read/on_linux.rs"]
+note = "the types are in orrery-contracts, agents/host.rs"
 
 [[source]]
 ts = "packages/core/src/model/command-words.ts"
@@ -556,6 +563,12 @@ ts = "packages/agents/test/verified-targets-701.test.ts"
 state = "ported"
 blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
+
+[[test]]
+ts = "packages/agents/test/workspace-read-2539.test.ts"
+state = "ported"
+blob = "b42737db824049b97fb0bfda50b61a9f88b19fa7"
+rust = ["rust/crates/orrery-hosts/tests/it/workspace_read.rs", "rust/crates/orrery-hosts/tests/it/workspace_contained.rs", "rust/crates/orrery-daemon/tests/capabilities/workspace_read_ssh.rs"]
 
 [[test]]
 ts = "packages/cli/test/plain-rule-judge-activated-701.test.ts"

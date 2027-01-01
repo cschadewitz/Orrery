@@ -104,6 +104,8 @@ pub struct RegisteredHost {
     pub bound: Option<BoundBy>,
     /// That it checks on the remote host itself what a path reaches.
     pub remote_owned: Option<RegisteredRemoteOwned>,
+    /// That it reads the files of a run's workspace (#2539).
+    pub workspace: Option<RegisteredWorkspace>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -115,6 +117,7 @@ pub enum OwnHost {
     Ssh,
 }
 
+/// Whose functions for files a host has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BoundBy {
@@ -128,6 +131,11 @@ pub enum BoundBy {
 pub struct RegisteredRemoteOwned {
     /// With all three methods that keep to a file's identity.
     pub bound: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct RegisteredWorkspace {
+    pub by: BoundBy,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

@@ -269,7 +269,7 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs"]
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
 state = "ported"
-blob = "d8a4a6a20a779dc6c4e3c59f610100ef483ee600"
+blob = "cfeb8aeb33f045ce4ab2d97bee0ba8159dd45e66"
 rust = ["rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_daemons.rs"]
 
 [[test]]

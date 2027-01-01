@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "23198dcf5b27eb667c0f6de299cf96c223a0b24a"
+blob = "33c6d29a001857bc6af96e30a2ee29d41336c294"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]

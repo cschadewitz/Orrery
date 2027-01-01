@@ -332,17 +332,17 @@ impl PairingRecordDevice {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 94);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 97);
 /// `DevicePolicyRecordSchema`
-pub static DEVICE_POLICY_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+pub static DEVICE_POLICY_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
 /// `DeviceCommandRecordSchema`
-pub static DEVICE_COMMAND_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+pub static DEVICE_COMMAND_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 106);
 /// `DeviceRecordSchema`
-pub static DEVICE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 108);
+pub static DEVICE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 111);
 /// `PairingRecordSchema`
-pub static PAIRING_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+pub static PAIRING_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
 /// `DeviceFileSchema`
-pub static DEVICE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
+pub static DEVICE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 119);
 orrery_schema::parsed!(DevicePolicyRecord, DEVICE_POLICY_RECORD_SCHEMA);
 orrery_schema::parsed!(DeviceCommandRecord, DEVICE_COMMAND_RECORD_SCHEMA);
 orrery_schema::parsed!(DeviceRecord, DEVICE_RECORD_SCHEMA);

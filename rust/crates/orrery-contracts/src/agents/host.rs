@@ -226,6 +226,12 @@ pub trait HostFileSystem {
     fn remote_owned(&self) -> Option<&dyn RemoteOwnedFs> {
         None
     }
+
+    /// Reads one file of a run's workspace whole, and shows it to be in that workspace (#2539). A
+    /// host without it has no contained read, and none is served from it.
+    fn workspace(&self) -> Option<&dyn WorkspaceReads> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,6 +249,105 @@ pub trait BoundFs {
     async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
     /// Compatibility, best effort and outside the guarantee: a new file `write` cannot bind.
     async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
+}
+
+/// Why a path is not served. For the daemon's audit log only: a caller is told one thing for all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceRefusal {
+    /// The path, or what it leads to, is not in the workspace.
+    Outside,
+    /// One of the `refuse` locations, or what cannot be shown not to be one.
+    Protected,
+    /// A folder, FIFO, socket or device.
+    NotAFile,
+    /// Nothing there.
+    Missing,
+    /// There, and the daemon's account may not read it.
+    Unreadable,
+    /// The path came to lead elsewhere while it was opened.
+    Swapped,
+}
+
+impl WorkspaceRefusal {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Outside => "outside",
+            Self::Protected => "protected",
+            Self::NotAFile => "not-a-file",
+            Self::Missing => "missing",
+            Self::Unreadable => "unreadable",
+            Self::Swapped => "swapped",
+        }
+    }
+
+    pub fn parse(reason: &str) -> Option<Self> {
+        let known = [
+            Self::Outside,
+            Self::Protected,
+            Self::NotAFile,
+            Self::Missing,
+            Self::Unreadable,
+            Self::Swapped,
+        ];
+        known.into_iter().find(|refusal| refusal.as_str() == reason)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceCopyRequest {
+    /// The workspace's folder, absolute on the host.
+    pub root: String,
+    /// Whether `root` may itself be a link, as a folder a person configured may be. One Orrery made
+    /// for the run may not: a link in its place is not the folder that was made, and is answered `Gone`.
+    pub root_may_be_link: bool,
+    /// Relative to the workspace, or absolute and inside it.
+    pub path: String,
+    /// Files and folders never served, absolute on the host. One that is not there is passed over.
+    pub refuse: Vec<String>,
+    pub max_bytes: u64,
+    /// The `version` of a copy the caller still has. While the file is that version nothing is copied.
+    pub known: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorkspaceCopy {
+    Copied {
+        size: u64,
+        /// Device, inode, size, and times in ns.
+        version: String,
+        /// Where the file is, relative to the workspace, with links followed and `/` between names.
+        path: String,
+    },
+    Unchanged {
+        path: String,
+    },
+    Refused {
+        reason: WorkspaceRefusal,
+    },
+    TooLarge {
+        size: u64,
+    },
+    /// It changed while it was copied. What was given to `write` is not a version of the file.
+    Changed,
+    /// The workspace's folder is not there.
+    Gone,
+    /// This host cannot show for any path that what it opens is in the workspace, so it opens none.
+    /// `detail` says why, and says nothing about the path.
+    Unsupported {
+        detail: String,
+    },
+}
+
+/// Where the pieces of a copy go, one after the other.
+#[async_trait(?Send)]
+pub trait WorkspacePieces {
+    async fn write(&self, piece: &[u8]) -> Result<()>;
+}
+
+#[async_trait(?Send)]
+pub trait WorkspaceReads {
+    /// Gives the file to `pieces` a piece at a time, from its start. An error of `write` ends the copy.
+    async fn copy(&self, request: &WorkspaceCopyRequest, pieces: &dyn WorkspacePieces) -> Result<WorkspaceCopy>;
 }
 
 /// A remote target. `bound` is set when the host's helper resolved it (#1032): the I/O is then

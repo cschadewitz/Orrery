@@ -477,6 +477,13 @@ rust = "passing"
 rust_passed = 1
 
 [[suite]]
+file = "packages/cli/test/files-serve-2539.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
 file = "packages/cli/test/feedback-serve-454.test.ts"
 how = "process"
 node = 2
@@ -946,6 +953,16 @@ node = 17
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
 node = 21
+
+[[suite]]
+file = "packages/daemon/test/files-permission-2539.test.ts"
+how = "inside"
+node = 14
+
+[[suite]]
+file = "packages/daemon/test/files-workspace-2539.test.ts"
+how = "inside"
+node = 28
 
 [[suite]]
 file = "packages/daemon/test/files-media-2536.test.ts"

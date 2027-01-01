@@ -162,6 +162,9 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "files.read",
 ];
 
+/// Permissions added after protocol 2.194, which `scope.permissions` leaves out. Every new one goes here.
+pub const PERMISSIONS_ADDED_AFTER_2_194: &[&str] = &["files.read"];
+
 pub const OPERATOR_METHODS: &[&str] = &[
     "operator.discover",
     "operator.page",
@@ -179,10 +182,29 @@ pub struct OperatorTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OperatorScope {
     pub runs: OperatorScopeRuns,
     pub workflows: OperatorScopeWorkflows,
+    /// The permissions this principal holds, as a client before 2.195 knows them: without those added
+    /// since (`PERMISSIONS_ADDED_AFTER_2_194`), because its schema refuses a list of more than 32 and an
+    /// owner with every flag on held exactly that many.
     pub permissions: Vec<String>,
+    /// Every permission it holds (2.195, #2539). Absent from an older daemon: `discoveredPermissions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_permissions: Option<Vec<String>>,
+}
+
+impl OperatorScope {
+    /// The fields without a default. The others have theirs.
+    pub fn new(runs: OperatorScopeRuns, workflows: OperatorScopeWorkflows, permissions: Vec<String>) -> Self {
+        Self {
+            runs,
+            workflows,
+            permissions,
+            all_permissions: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -892,31 +914,31 @@ pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 641);
 /// `OperatorTargetSchema`
 pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 642);
 /// `OperatorScopeSchema`
-pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 648);
+pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 650);
 /// `OperatorDiscoverySchema`
-pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 659);
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 661);
 /// `OperatorCollectionSchema`
-pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 660);
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 662);
 /// `OperatorPageParamsSchema`
-pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 668);
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 670);
 /// `OperatorRowSchema`
-pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 684);
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 686);
 /// `OperatorPageResultSchema`
-pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 688);
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 690);
 /// `OperatorConfigSchema`
-pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 689);
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 691);
 /// `OperatorPreflightParamsSchema`
-pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 694);
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 696);
 /// `OperatorLaunchChoiceSchema`
-pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 695);
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
 /// `OperatorLaunchSelectionSchema`
-pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 705);
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 707);
 /// `OperatorPreflightResultSchema`
-pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 710);
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 712);
 /// `OperatorArtifactParamsSchema`
-pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 713);
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 715);
 /// `OperatorArtifactResultSchema`
-pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 716);
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 718);
 orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
 orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
 orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);

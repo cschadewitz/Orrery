@@ -34,10 +34,12 @@ use indexmap::IndexSet;
 use orrery_base::{Clock, ErrorCode, Json, LocalBoxFuture, OrreryError, Result, system_clock};
 
 use crate::audit::{
-    AuditActor, AuditEvent, AuditOutcome, AuditRecord, AuditSink, AuditTarget, AuditTransport, actor_of,
+    AuditActor, AuditEvent, AuditOutcome, AuditRecord, AuditSink, AuditTarget, AuditTransport, actor_of, cut,
 };
 use crate::errors::{auth_forbidden, auth_required, code_of, run_not_found};
-use crate::method::{Method, MethodContext, MethodTable, RunListScope, SearchRuns, SearchScope};
+use crate::method::{
+    Method, MethodContext, MethodTable, RunListScope, SearchRuns, SearchScope, WorkspaceRead, WorkspaceReadOutcome,
+};
 use crate::operations::{OperationSpec, ResourceKind, mobile_operation, operation};
 use crate::ownership::OwnershipStore;
 use crate::principal::{
@@ -264,7 +266,15 @@ pub struct Authorizer {
     audit: Option<Rc<dyn AuditSink>>,
     clock: Rc<dyn Clock>,
     current_principal: Option<CurrentPrincipal>,
+    /// The workspace reads already in the audit log (`workspace_read`), oldest first.
+    reads_seen: RefCell<IndexSet<ReadSeen>>,
 }
+
+/// Who read a file of a workspace, and what came of it.
+type ReadSeen = (String, Option<String>, WorkspaceRead);
+
+/// How many workspace reads are remembered as written to the audit log.
+const MAX_READS_SEEN: usize = 4096;
 
 impl Authorizer {
     pub fn new(opts: AuthorizerOptions) -> Rc<Self> {
@@ -273,6 +283,7 @@ impl Authorizer {
             audit: opts.audit,
             clock: opts.clock,
             current_principal: opts.current_principal,
+            reads_seen: RefCell::default(),
         })
     }
 
@@ -322,12 +333,11 @@ impl Authorizer {
                 Ok(())
             };
         };
-        let mut needed = spec.permission.iter().chain(spec.additional_permissions);
-        if let Some(missing) = needed.find(|permission| !grants(principal, spec, **permission)) {
+        if let Some(missing) = missing_grant(principal, spec) {
             // The hook acts (#1944) with the `hooks` flag off: no daemon answers them and no credential
             // issued then holds their grant, so they answer as any unknown method does
             // (`PROTOCOL_METHOD`) rather than naming a grant nobody can hold.
-            if !exists && *missing == Permission::HooksTrust && !feature_enabled("hooks") {
+            if !exists && missing == Permission::HooksTrust && !feature_enabled("hooks") {
                 return Ok(());
             }
             return refuse(&format!("missing-permission:{missing}"));
@@ -342,11 +352,7 @@ impl Authorizer {
             return mobile.is_some_and(|mobile| holds_mobile(principal, mobile));
         }
         mobile.is_none()
-            && spec
-                .permission
-                .iter()
-                .chain(spec.additional_permissions)
-                .all(|p| grants(principal, spec, *p))
+            && missing_grant(principal, spec).is_none()
             && (name != "operator.artifact" || holds(principal, Permission::RunsRead))
             && (!name.starts_with("requests.") || holds(principal, Permission::RunsStart))
             && (!matches!(name, "inputs.revise" | "inputs.replaceRevision")
@@ -420,11 +426,8 @@ impl Authorizer {
             );
             return Err(auth_forbidden());
         };
-        if let Some(permission) = spec
-            .permission
-            .filter(|permission| !grants(principal, spec, *permission))
-        {
-            let reason = format!("missing-permission:{permission}");
+        if let Some(missing) = missing_grant(principal, spec) {
+            let reason = format!("missing-permission:{missing}");
             self.deny(
                 Some(principal),
                 meta,
@@ -443,7 +446,13 @@ impl Authorizer {
                 allowed: RefCell::default(),
             })
         });
-        let invocation = self.invocation(&ctx, principal, meta, list_scope.clone());
+        let mut invocation = self.invocation(&ctx, principal, meta, list_scope.clone());
+        if spec.resource == ResourceKind::File {
+            let (authorizer, bound, operation) = (self.clone(), bound.clone(), name.to_owned());
+            invocation.record_workspace_read = Some(Rc::new(move |read| {
+                authorizer.workspace_read(&bound.principal, &bound.meta, &operation, read);
+            }));
+        }
         // The caller's last-moment check (`before_handle`), synchronously and immediately before
         // each call of the inner handler: every await of the guard is behind it.
         let gate: Option<Gate> = meta.before_handle.clone().map(|confirm| {
@@ -672,6 +681,61 @@ impl Authorizer {
         self.record(event, meta.transport, AuditOutcome::Denied, rest);
     }
 
+    /// One look at a file of a run's workspace (#2539): the run, the path and the version, never what is
+    /// in it. A file read in a thousand pieces is one entry: an entry is written once for a caller, a
+    /// file and a version (while this daemon runs and remembers it, `MAX_READS_SEEN`), whichever of the
+    /// two methods came first. So is one that failed, for each reason. A refusal is written every time,
+    /// with the reason the caller is not told.
+    fn workspace_read(&self, principal: &Principal, meta: &RequestMeta, operation: &str, read: WorkspaceRead) {
+        use WorkspaceReadOutcome::{Failed, Omitted, Refused, Served};
+        if read.outcome != Refused {
+            let mut seen = self.reads_seen.borrow_mut();
+            if !seen.insert((principal.id.clone(), principal.credential_id.clone(), read.clone())) {
+                return;
+            }
+            while seen.len() > MAX_READS_SEEN {
+                seen.shift_remove_index(0);
+            }
+        }
+        let WorkspaceRead {
+            outcome,
+            run_id,
+            step_run_id,
+            path,
+            content_hash,
+            reason,
+        } = read;
+        let mut target = AuditTarget::new();
+        for (key, id) in [
+            ("runId", Some(run_id)),
+            ("stepRunId", step_run_id),
+            ("contentHash", content_hash),
+        ] {
+            if let Some(id) = id {
+                target.insert(key.to_owned(), cut(&id, 200));
+            }
+        }
+        target.insert("path".to_owned(), cut(&path, 1024));
+        let rest = AuditRecord {
+            actor: Some(actor_of(principal)),
+            operation: Some(operation.to_owned()),
+            target: Some(target),
+            code: (outcome == Refused).then(|| ErrorCode::FileNotFound.as_str().to_owned()),
+            reason: match outcome {
+                Omitted => reason.map(|reason| format!("omitted: {reason}")),
+                _ => reason,
+            },
+            remote: meta.remote.clone(),
+            ..AuditRecord::blank()
+        };
+        let (event, outcome) = match outcome {
+            Served => (AuditEvent::Operation, AuditOutcome::Succeeded),
+            Refused => (AuditEvent::AuthzDenied, AuditOutcome::Denied),
+            Omitted | Failed => (AuditEvent::Operation, AuditOutcome::Failed),
+        };
+        self.record(event, meta.transport, outcome, rest);
+    }
+
     /// An authentication refusal at the transport: no principal, and the reason is internal.
     pub fn deny_authentication(&self, meta: &RequestMeta, code: &str, reason: &str, credential_id: Option<&str>) {
         let rest = AuditRecord {
@@ -787,6 +851,18 @@ fn grants(principal: &Principal, spec: &OperationSpec, permission: Permission) -
         return holds_plan(principal, permission);
     }
     holds(principal, permission)
+}
+
+/// The first grant the caller lacks for this operation, before its params are read. Where the grant
+/// depends on the file ref (`ref_permissions`) the caller passes with those of any one kind, and
+/// `ResourceKind::File` then asks for the ones of the kind it named.
+fn missing_grant(principal: &Principal, spec: &OperationSpec) -> Option<Permission> {
+    let held = |permission: &Permission| grants(principal, spec, *permission);
+    if spec.ref_permissions.iter().any(|(_, needed)| needed.iter().all(held)) {
+        return None;
+    }
+    let mut needed = spec.permission.iter().chain(spec.additional_permissions);
+    needed.find(|permission| !held(permission)).copied()
 }
 
 /// Whether every run id is the principal's to see: `runs.read` over an unrestricted run scope.

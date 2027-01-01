@@ -67,7 +67,36 @@ const TARGETS = {
   nonsense: { ok: true, io: "/real/a" },
 };
 
+/** Calls of the daemon that wait for its answer. */
+const asked = new Map();
+const ask = (method, params) =>
+  new Promise((resolve, reject) => {
+    asked.set(asked.size + 1, { resolve, reject });
+    say({ op: "call", id: asked.size, method, params });
+  });
+const FILE = { outcome: "copied", size: 6, version: "1:2", path: "a.txt" };
+const COPIES = {
+  unchanged: { outcome: "unchanged", path: "a.txt" },
+  refused: { outcome: "refused", reason: "not-a-file" },
+  "refused-oddly": { outcome: "refused", reason: "by its color" },
+  "too-large": { outcome: "tooLarge", size: 9 },
+  changed: { outcome: "changed" },
+  gone: { outcome: "gone" },
+  unsupported: { outcome: "unsupported", detail: "not here" },
+  nonsense: { outcome: "copied", size: "s3cret" },
+};
+let overdue;
+
 const methods = {
+  "host.fs.workspace.copy": async ({ copy, request }) => {
+    if (Object.hasOwn(COPIES, request.path)) return COPIES[request.path];
+    const give = (text) => ask("host.fs.workspace.piece", { copy, bytes: Buffer.from(text).toString("base64") });
+    if (request.path === "overdue") overdue = give;
+    // Not one after the other, as a plugin may do it too.
+    else await Promise.all([give("abc"), give("def")]);
+    return { ...FILE, path: JSON.stringify(request) };
+  },
+  "test.overdue": () => overdue("late").catch((error) => error.message),
   "host.fs.bound.read": checked,
   "host.fs.bound.write": checked,
   "host.fs.bound.writeCompatibility": checked,
@@ -154,7 +183,7 @@ const nonsense = {
   "host.execStatus": 1.5,
 };
 
-async function hear({ op, id, method, params, reason, stream, bytes: count }) {
+async function hear({ op, id, method, params, reason, stream, bytes: count, error }) {
   if (op === "cancel") return void cancelled.push(reason);
   if (op === "taken") {
     const outlet = outlets.get(stream);
@@ -162,6 +191,8 @@ async function hear({ op, id, method, params, reason, stream, bytes: count }) {
     return outlet.more();
   }
   if (op === "notify" && method === "process.kill") return void processes.get(params.process).child.kill(params.signal);
+  if (op === "result") return asked.get(id).resolve();
+  if (op === "error") return asked.get(id).reject(error);
   if (op !== "call") return;
   try {
     if (params.host === "odd" && method === "host.spawnAgent") {

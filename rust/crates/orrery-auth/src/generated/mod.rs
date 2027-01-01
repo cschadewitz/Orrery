@@ -9,9 +9,9 @@ mod typed;
 
 pub use auth_credentials::{
     CREDENTIAL_RECORD_SCHEMA, CredentialRecord, CredentialRecordCoordinatorPermissions,
-    CredentialRecordDevicePermissions, CredentialRecordHookPermissions, CredentialRecordMemoryPermissions,
-    CredentialRecordParticipatePermissions, CredentialRecordPeerPermissions, CredentialRecordPlanPermissions,
-    CredentialRecordTriggerPermissions,
+    CredentialRecordDevicePermissions, CredentialRecordFilePermissions, CredentialRecordHookPermissions,
+    CredentialRecordMemoryPermissions, CredentialRecordParticipatePermissions, CredentialRecordPeerPermissions,
+    CredentialRecordPlanPermissions, CredentialRecordTriggerPermissions,
 };
 pub use auth_devices::{
     DEVICE_COMMAND_RECORD_SCHEMA, DEVICE_POLICY_RECORD_SCHEMA, DEVICE_RECORD_SCHEMA, DeviceCommandRecord, DeviceFile,

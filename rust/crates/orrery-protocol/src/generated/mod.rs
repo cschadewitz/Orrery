@@ -499,6 +499,7 @@ pub use files::{
     FILES_READ_METHOD, FILES_READ_PARAMS_SCHEMA, FILES_READ_RESULT_SCHEMA, FILES_STAT_METHOD, FILES_STAT_PARAMS_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, FileContentHash, FileOmitted, FileOmittedReason, FileRef, FileView, FilesReadParams,
     FilesReadResult, FilesStatParams, FilesStatResult, MEDIA_FILE_REF_SCHEMA, MediaFileRef, OPAQUE_MEDIA_TYPE,
+    WORKSPACE_FILE_REF_SCHEMA, WORKSPACE_PATH_MAX, WorkspaceFileRef,
 };
 pub use first_run_fence::{
     FENCE_BOOT_SCHEMA, FENCE_DIRECTORY_SCHEMA, FenceBoot, FenceDirectory, FirstRunWriter, WRITER_SCHEMA,
@@ -754,6 +755,7 @@ pub use operator_reads::{
     OperatorLaunchSelectionTemplate, OperatorPageParams, OperatorPageResult, OperatorPreflightParams,
     OperatorPreflightParamsPurpose, OperatorPreflightParamsRequest, OperatorPreflightResult, OperatorRow,
     OperatorRowOptions, OperatorScope, OperatorScopeRuns, OperatorScopeWorkflows, OperatorTarget,
+    PERMISSIONS_ADDED_AFTER_2_194,
 };
 pub use operator_sessions::{
     OPERATOR_CONTROL_SESSION_METHOD, OPERATOR_CONTROL_SESSION_PARAMS_SCHEMA, OPERATOR_CONTROL_SESSION_RESULT_SCHEMA,

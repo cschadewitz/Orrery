@@ -207,6 +207,12 @@ blob = "657f91835b19478eb10f7e3d635457888133ff19"
 note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
 
 [[test]]
+ts = "packages/cli/test/auth-files-2539.test.ts"
+state = "covered"
+blob = "212f47e8f6816df179d93e7a5ec8410eb22531a2"
+note = "`orrery auth` stays TypeScript; the daemon reads what it wrote in scenarios principals and principals-flagged of compare.mjs."
+
+[[test]]
 ts = "packages/cli/test/auth-judge-disclosure-701.test.ts"
 state = "not-needed"
 blob = "60859240689a52b74cd6db133e63c3139dd257b9"
@@ -924,6 +930,12 @@ ts = "packages/cli/test/feedback-triggers-experimental-warning-1852.test.ts"
 state = "ported"
 blob = "7fa697819b3a137c770c19a611cd29dc18ec7576"
 rust = ["rust/crates/orrery-daemon/tests/bootstrap/experimental_warnings.rs"]
+
+[[test]]
+ts = "packages/cli/test/files-serve-2539.test.ts"
+state = "covered"
+blob = "0200b23b1acb0330ca7e420284ca887d4940f218"
+note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]
 ts = "packages/cli/test/first-run-sample.test.ts"

@@ -627,7 +627,7 @@ rust = ["rust/crates/orrery-hooks/tests/hook_runner/red_team.rs"]
 [[test]]
 ts = "packages/cli/test/plugin-host.test.ts"
 state = "covered"
-blob = "b695d13014522b29a59b3eff8695ccbb134e8fc6"
+blob = "9039f41c20c3b81e6f8cbbaaa7b10ff2e27fc6b8"
 note = "tests the Node program itself, which stays TypeScript; the daemon's half is orrery-hooks/tests/plugin_host and orrery-daemon/tests/plugins"
 
 [[test]]

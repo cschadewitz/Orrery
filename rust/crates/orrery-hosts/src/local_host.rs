@@ -13,7 +13,7 @@ use orrery_contracts::agents::model::{
 };
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
-    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, collect_child_process,
+    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, WorkspaceReads, collect_child_process,
     mark_host_file_missing,
 };
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
@@ -122,6 +122,10 @@ impl HostFileSystem for LocalFileSystem {
     }
 
     fn bound(&self) -> Option<&dyn BoundFs> {
+        Some(self)
+    }
+
+    fn workspace(&self) -> Option<&dyn WorkspaceReads> {
         Some(self)
     }
 }

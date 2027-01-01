@@ -4,6 +4,7 @@
  * shows who may call a method at all; this shows what the call then lets them reach, over HTTP and over a
  * socket, before and after their rights change, and what the audit log says of each.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPERATIONS } from "../../../../packages/daemon/dist/auth/operations.js";
@@ -384,6 +385,18 @@ export async function session(session) {
   const eachRun = (more = {}) => RUNS.map((runId) => ({ runId, ...more }));
   const eachPlan = (more = {}) =>
     [demo.key, demo.planId, second.key, second.planId, "none"].map((planId) => ({ planId, ...more }));
+  const inWorkspace = (runId, more) => ({ kind: "workspace", runId, path: "README.md", ...more });
+  const files = [
+    ...artifacts.map((artifactId) => ({ kind: "artifact", artifactId })),
+    ...RUNS.map((runId) => inWorkspace(runId)),
+    inWorkspace(hers.runId, { stepRunId: his.stepRunId }),
+    inWorkspace(hers.runId, { path: "auth/credentials.json" }),
+    { kind: "media", runId: hers.runId, mediaId: "none" },
+    { kind: "media", runId: his.runId, mediaId: "none" },
+  ];
+  const readme = createHash("sha256")
+    .update(readFileSync(join(workspace, "README.md")))
+    .digest("hex");
   const operations = [...Object.values(admissions).map(({ operationId }) => operationId), `retry_${UNKNOWN}`];
   const continuations = [continued.continuationId, operated.continuationId, `ct_${UNKNOWN}`];
   const scope = (principalId) => ({ workspaceId: identity.workspaceId, principalId });
@@ -477,11 +490,11 @@ export async function session(session) {
       { runId: his.runId, name: "note", version: 9 },
       { runId: hers.runId, artifactId: his.artifactId },
     ],
-    "files.stat": artifacts.map((artifactId) => ({ ref: { kind: "artifact", artifactId } })),
-    // The hash is that of the demo's: to whoever may read them, the other two answer that they are another version.
-    "files.read": artifacts.map((artifactId) => ({
-      ref: { kind: "artifact", artifactId },
-      contentHash: demoArtifacts[0].contentHash,
+    "files.stat": files.map((ref) => ({ ref })),
+    // Whoever may read another file than the demo's first is told that it is another version.
+    "files.read": files.map((ref) => ({
+      ref,
+      contentHash: ref.kind === "workspace" ? readme : demoArtifacts[0].contentHash,
       offset: 0,
       length: 8,
     })),
