@@ -901,7 +901,9 @@ export class Orchestrator {
   /** Sessions a person can steer while their step runs (#1144). */
   readonly liveSessions = new LiveSessions();
   /** Cancels that wait for a run that is just attaching to have a context (#2665). */
-  private readonly awaitingContext = new Map<string, Set<ContextWaiter>>();
+  private readonly awaitingContext = new Map<string, Set<() => void>>();
+  /** Cancels that have not ended yet, by run: each aborts a context that run gets meanwhile (#2665). */
+  private readonly standingCancels = new Map<string, Set<StandingCancel>>();
   /** Cancels that are closing a run nobody drives here, by the holder of their lease (#2665). */
   private readonly closing = new Map<string, Promise<void>>();
   private readonly running = new Map<string, Promise<RunState>>();
@@ -1683,53 +1685,67 @@ export class Orchestrator {
    * cancel again, or it would run on. A run driven elsewhere is refused at once.
    */
   async cancel(runId: string, reason?: string, actor?: MutationActor, guard?: CancelGuard): Promise<void> {
-    let acknowledge: (() => void) | undefined;
+    const now = () => this.cancelNow(runId, reason, actor, guard);
+    // Nothing may be told to the run before the caller's own check has passed.
+    if (guard?.beforeCancel) return this.cancelOnceFree(runId, now);
+    return this.cancelStanding(runId, now, () => this.cancelOnceFree(runId, now));
+  }
+
+  /**
+   * Have a cancel of `runId` stand for as long as `work` takes: a context the run gets in that time is
+   * aborted by `loadContext` before the run goes on, whatever `work` is waiting for just then.
+   */
+  private async cancelStanding(runId: string, now: () => Promise<void>, work: () => Promise<void>): Promise<void> {
+    const standing: StandingCancel = { now };
+    const all = this.standingCancels.get(runId) ?? new Set();
+    this.standingCancels.set(runId, all.add(standing));
+    try {
+      await work();
+    } catch (error) {
+      // Refused too late to matter: the run has been told.
+      if (!standing.begun) throw error;
+    } finally {
+      all.delete(standing);
+      if (!all.size && this.standingCancels.get(runId) === all) this.standingCancels.delete(runId);
+    }
+    await standing.begun;
+  }
+
+  private async cancelOnceFree(runId: string, now: () => Promise<void>): Promise<void> {
     for (;;) {
-      // Runs up to its first `await` here: a context that just came is aborted before it is told so.
-      const attempt = this.cancelNow(runId, reason, actor, guard);
-      acknowledge?.();
       try {
-        return await attempt;
+        return await now();
       } catch (error) {
         if (!isOrreryError(error, "RUN_LEASED") || error.details?.runId !== runId) throw error;
-        const held = this.live.has(runId) ? { over: true } : await this.heldForNow(runId, error);
-        acknowledge = held?.acknowledge;
-        if (held?.over && !this.halted) continue;
-        acknowledge?.();
-        throw error;
+        if (!this.live.has(runId) && !(await this.heldForNow(runId, error))) throw error;
+        if (this.halted) throw error;
       }
     }
   }
 
   /**
    * Wait for the lease that refused a cancel of `runId`, if this process holds it only for now: it is
-   * attaching to the run, or another cancel here is closing it. Undefined when it is held elsewhere,
-   * and not given back since.
-   * `over` is false when that took too long. An attachment goes on once `acknowledge` was called.
+   * attaching to the run, or another cancel here is closing it. False when that took too long, or
+   * when it is held elsewhere and was not given back since.
    */
-  private async heldForNow(
-    runId: string,
-    refused: OrreryError,
-  ): Promise<{ over: boolean; acknowledge?: () => void } | undefined> {
+  private async heldForNow(runId: string, refused: OrreryError): Promise<boolean> {
     const attachment = this.running.get(runId);
+    if (attachment) {
+      const waiting = this.awaitingContext.get(runId) ?? new Set();
+      this.awaitingContext.set(runId, waiting);
+      let told = () => {};
+      const loaded = new Promise<void>((resolve) => (told = resolve));
+      waiting.add(told);
+      const over = await settledInTime(Promise.race([loaded, attachment]));
+      waiting.delete(told);
+      if (!waiting.size && this.awaitingContext.get(runId) === waiting) this.awaitingContext.delete(runId);
+      return over;
+    }
     // By who holds the lease, never by its note: that may be the name of a workflow.
     const closing = this.closing.get(String(refused.details?.holder));
-    if (!attachment) {
-      if (closing) return { over: await settledInTime(closing) };
-      const now = await this.stores.leases.get(runLeaseResource(runId));
-      return now?.holder === refused.details?.holder ? undefined : { over: true };
-    }
-    let acknowledge = () => {};
-    const acknowledged = new Promise<void>((resolve) => (acknowledge = resolve));
-    const waiting = this.awaitingContext.get(runId) ?? new Set();
-    this.awaitingContext.set(runId, waiting);
-    let waiter: ContextWaiter | undefined;
-    const loaded = new Promise<void>((resolve) => (waiter = { told: resolve, acknowledged }));
-    waiting.add(waiter!);
-    const over = await settledInTime(Promise.race([loaded, attachment]));
-    waiting.delete(waiter!);
-    if (!waiting.size && this.awaitingContext.get(runId) === waiting) this.awaitingContext.delete(runId);
-    return { over, acknowledge };
+    if (closing) return settledInTime(closing);
+    const now = await this.stores.leases.get(runLeaseResource(runId));
+    return now?.holder !== refused.details?.holder;
   }
 
   private async cancelNow(
@@ -2822,10 +2838,14 @@ export class Orchestrator {
     }
     if (this.halted) rc.halted = true;
     this.live.set(runId, rc);
-    // A cancel that waited is heard before the run goes on (#2665), however short the run is.
-    const waiting = [...(this.awaitingContext.get(runId) ?? [])];
-    for (const { told } of waiting) told();
-    if (waiting.length) await Promise.all(waiting.map(({ acknowledged }) => acknowledged));
+    // A cancel that stands is heard before the run goes on (#2665), however short the run is.
+    if (!this.halted)
+      for (const standing of this.standingCancels.get(runId) ?? []) {
+        standing.begun = standing.now();
+        // Whoever cancels awaits it; that may be later than it fails.
+        standing.begun.catch(() => undefined);
+      }
+    for (const told of this.awaitingContext.get(runId) ?? []) told();
     return rc;
   }
 
@@ -3655,16 +3675,21 @@ export class Orchestrator {
     reason: string,
     actor: MutationActor | undefined,
   ): Promise<void> {
-    for (;;) {
-      try {
-        return await this.cancel(childId, reason, actor);
-      } catch (error) {
-        // An attachment that hangs may still get on, and nobody would cancel the child then.
-        if (isOrreryError(error, "RUN_LEASED") && this.running.has(childId) && !this.halted) continue;
-        // Driven by another process, or this one is stopping: the child is not ours to close.
-        rc.logger.warn("could not cancel a child run", { child: childId, error: describeError(error) });
-        return;
+    const again = async () => {
+      for (;;) {
+        try {
+          return await this.cancel(childId, reason, actor);
+        } catch (error) {
+          // An attachment that hangs may still get on, and nobody would cancel the child then.
+          if (!isOrreryError(error, "RUN_LEASED") || !this.running.has(childId) || this.halted) throw error;
+        }
       }
+    };
+    try {
+      await this.cancelStanding(childId, () => this.cancelNow(childId, reason, actor, undefined), again);
+    } catch (error) {
+      // Driven by another process, or this one is stopping: the child is not ours to close.
+      rc.logger.warn("could not cancel a child run", { child: childId, error: describeError(error) });
     }
   }
 
@@ -5954,10 +5979,10 @@ const PARKING_PARENT_DELAY_MS = 100;
 /** How long a cancel waits for a run that this process holds only for now (#2665). */
 const HELD_FOR_NOW_MS = 10_000;
 
-/** A cancel that waits for a run's context. `acknowledged` once it has aborted it, or given up. */
-interface ContextWaiter {
-  told: () => void;
-  acknowledged: Promise<void>;
+/** A cancel that has not ended. `begun` once the run got a context and was told. */
+interface StandingCancel {
+  now: () => Promise<void>;
+  begun?: Promise<void>;
 }
 
 /** Whether `work` settled, either way, before a cancel has waited for too long. */

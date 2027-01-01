@@ -439,6 +439,57 @@ fn refuses_a_cancel_when_the_run_hangs_for_too_long_and_still_ends_the_child_onc
     });
 }
 
+/// The cancel is stuck in the store when the child gets its context, and the child is as quick as it can
+/// be: `hangs` is how long it hung before.
+async fn ends_a_child_while_its_cancel_looks_at_it(hangs: Duration) {
+    let own = AbortController::new();
+    let app = App::new(Some(own.signal())).await;
+    let (loading, looking) = (Stop::new(), Stop::new());
+    let armed = Rc::<Cell<bool>>::default();
+    let (load, look, arm, parent) = (loading.clone(), looking.clone(), armed.clone(), app.parent.clone());
+    app.when(move |at| {
+        let stop = match &at {
+            At::Leased(id, note) if *id != parent && note.as_deref() != Some("cancel") => Some(load.clone()),
+            At::Read(id) if *id != parent && arm.take() => Some(look.clone()),
+            _ => None,
+        };
+        Box::pin(async move {
+            if let Some(stop) = stop {
+                stop.here().await;
+            }
+        })
+    });
+    let running = app.driving();
+    loading.reached.clone().await;
+    if hangs.is_zero() {
+        armed.set(true);
+        own.abort("a sibling decided");
+    } else {
+        own.abort("a sibling decided");
+        sleep(hangs - Duration::from_millis(1)).await;
+        armed.set(true);
+    }
+    looking.reached.clone().await;
+    loading.release.resolve(());
+    a_moment().await;
+    app.assert_child_cancelled().await;
+    looking.release.resolve(());
+    running.await.unwrap();
+    let events = app.stores.events.read(&app.child().await.run.id).await.unwrap();
+    let cancelled = |event: &&OrreryEvent| event.event_type() == OrreryEventType::RunCancelled;
+    assert_eq!(events.iter().filter(cancelled).count(), 1);
+}
+
+#[test]
+fn ends_a_child_that_gets_its_context_while_its_cancel_first_looks_at_the_child() {
+    local_paused(ends_a_child_while_its_cancel_looks_at_it(Duration::ZERO));
+}
+
+#[test]
+fn ends_a_child_that_gets_its_context_while_its_cancel_looks_again_after_it_waited_for_too_long() {
+    local_paused(ends_a_child_while_its_cancel_looks_at_it(Duration::from_secs(10)));
+}
+
 #[test]
 fn ends_a_child_that_was_still_being_created_when_its_parent_was_cancelled() {
     local(async {

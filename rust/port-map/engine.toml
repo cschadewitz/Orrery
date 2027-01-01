@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "8f984cdb80bc8a9530df6080325d7584b81a9e82"
+blob = "c278764f6be0a2c687c0d4c0b262c8729fee421a"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/halt.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-engine/src/orchestrator/turn_limits.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 note = "assertMayContinue is not ported: only the command line asks it."
 
@@ -280,7 +280,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 [[test]]
 ts = "packages/engine/test/cancel-child-2665.test.ts"
 state = "ported"
-blob = "3da81372021be7c1e9da8315349a8816b364a8f2"
+blob = "65091dcd6319528c5eb7ddcfc9bf5cf4f50fdc96"
 rust = ["rust/crates/orrery-engine/tests/engine/cancel_child_2665.rs"]
 
 [[test]]

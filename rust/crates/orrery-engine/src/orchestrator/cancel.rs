@@ -1,9 +1,8 @@
 //! Ending a run on someone's word, wherever it stands.
 
-use std::collections::hash_map::Entry;
-use std::future::poll_fn;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
-use std::task::Poll;
 use std::time::Duration;
 
 use orrery_base::{ErrorCode, LocalBoxFuture, Promise, Resolver, Result, describe_error, json};
@@ -22,28 +21,65 @@ use super::attach::run_leased;
 /// How long a cancel waits for a run that this process holds only for now (#2665).
 const HELD_FOR_NOW: Duration = Duration::from_secs(10);
 
-/// A cancel that waits for a run's context.
-pub(super) struct ContextWaiter {
-    pub told: Rc<Resolver<()>>,
-    /// Once it has aborted that context, or given up.
-    pub acknowledged: Promise<()>,
+/// A cancel that has not ended, and what it does to a context its run gets meanwhile.
+pub(super) struct StandingCancel {
+    reason: Option<String>,
+    actor: Option<MutationActor>,
+    command_id: Option<String>,
+    /// Once the run got a context and was told.
+    begun: RefCell<Option<Promise<Result<()>>>>,
 }
 
-/// Settles when it is dropped, so that nobody waits for a cancel that is gone.
-struct OnDrop(Resolver<()>);
+/// An entry under a key of a list in a map, for as long as this lives.
+struct Listed<'a, T> {
+    lists: &'a RefCell<HashMap<String, Vec<Rc<T>>>>,
+    key: &'a str,
+    entry: Rc<T>,
+}
 
-impl Drop for OnDrop {
-    fn drop(&mut self) {
-        self.0.resolve(());
+impl<'a, T> Listed<'a, T> {
+    fn new(lists: &'a RefCell<HashMap<String, Vec<Rc<T>>>>, key: &'a str, entry: T) -> Self {
+        let entry = Rc::new(entry);
+        let mut all = lists.borrow_mut();
+        all.entry(key.to_owned()).or_default().push(entry.clone());
+        drop(all);
+        Listed { lists, key, entry }
     }
 }
 
-/// What became of a lease that this process held only for now.
-struct Held {
-    /// False when that took too long.
-    over: bool,
-    /// An attachment goes on once this is dropped.
-    acknowledge: Option<OnDrop>,
+impl<T> Drop for Listed<'_, T> {
+    fn drop(&mut self) {
+        let mut all = self.lists.borrow_mut();
+        let Some(list) = all.get_mut(self.key) else {
+            return;
+        };
+        list.retain(|entry| !Rc::ptr_eq(entry, &self.entry));
+        if list.is_empty() {
+            all.remove(self.key);
+        }
+    }
+}
+
+/// A cancel that is closing a run nobody drives here, for as long as this lives.
+struct Closing<'a> {
+    own: &'a Orchestrator,
+    holder: &'a str,
+    closed: Resolver<()>,
+}
+
+impl<'a> Closing<'a> {
+    fn new(own: &'a Orchestrator, holder: &'a str) -> Self {
+        let (promise, closed) = Promise::with_resolver();
+        own.closing.borrow_mut().insert(holder.to_owned(), promise);
+        Closing { own, holder, closed }
+    }
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        self.own.closing.borrow_mut().remove(self.holder);
+        self.closed.resolve(());
+    }
 }
 
 /// Steps that have been scheduled but not yet settled (scheduled, running or waiting).
@@ -108,16 +144,22 @@ impl Orchestrator {
     ) -> Promise<()> {
         let (own, parent, child) = (self.own(), parent.clone(), child_id.to_owned());
         Promise::start(async move {
-            while let Err(error) = own.cancel_run(&child, Some(&reason), actor.as_ref(), None).await {
-                // An attachment that hangs may still get on, and nobody would cancel the child then.
-                let attaching = own.running.borrow().contains_key(&child) && own.halted.get().is_none();
-                if error.is(ErrorCode::RunLeased) && attaching {
-                    continue;
+            let again = async {
+                loop {
+                    let cancelled = own.cancel_run(&child, Some(&reason), actor.as_ref(), None).await;
+                    // An attachment that hangs may still get on, and nobody would cancel the child then.
+                    let attaching = own.running.borrow().contains_key(&child) && own.halted.get().is_none();
+                    match cancelled {
+                        Err(error) if error.is(ErrorCode::RunLeased) && attaching => {}
+                        ended => return ended,
+                    }
                 }
+            };
+            let standing = own.cancel_standing(&child, Some(&reason), actor.as_ref(), None, again);
+            if let Err(error) = standing.await {
                 // Driven by another process, or this one is stopping: the child is not ours to close.
                 let line = json!({ "child": child, "error": describe_error(&error) });
                 parent.logger().warn("could not cancel a child run", line);
-                return;
             }
         })
     }
@@ -132,17 +174,68 @@ impl Orchestrator {
         actor: Option<&MutationActor>,
         guard: Option<&CancelGuard>,
     ) -> Result<()> {
-        let mut acknowledge: Option<OnDrop> = None;
+        let work = self.cancel_once_free(run_id, reason, actor, guard);
+        // Nothing may be told to the run before the caller's own check has passed.
+        if guard.is_some_and(|guard| guard.before_cancel.is_some()) {
+            return work.await;
+        }
+        let command_id = guard.and_then(|guard| guard.command_id.clone());
+        self.cancel_standing(run_id, reason, actor, command_id, work).await
+    }
+
+    /// Have a cancel of a run stand for as long as `work` takes: a context the run gets in that time is
+    /// aborted by `load_context` before the run goes on, whatever `work` is waiting for just then.
+    async fn cancel_standing(
+        &self,
+        run_id: &str,
+        reason: Option<&str>,
+        actor: Option<&MutationActor>,
+        command_id: Option<String>,
+        work: impl Future<Output = Result<()>>,
+    ) -> Result<()> {
+        let standing = StandingCancel {
+            reason: reason.map(str::to_owned),
+            actor: actor.cloned(),
+            command_id,
+            begun: RefCell::default(),
+        };
+        let listed = Listed::new(&self.standing_cancels, run_id, standing);
+        let worked = work.await;
+        let begun = listed.entry.begun.take();
+        drop(listed);
+        match begun {
+            // Even if it was refused: too late to matter, the run has been told.
+            Some(begun) => begun.await,
+            None => worked,
+        }
+    }
+
+    /// Tell a run that just got its context of every cancel that stands.
+    pub(super) fn begin_standing_cancels(&self, run_id: &str) {
+        let all = self.standing_cancels.borrow().get(run_id).cloned();
+        for standing in all.unwrap_or_default() {
+            let (own, run_id, cancel) = (self.own(), run_id.to_owned(), standing.clone());
+            let begun = Promise::start(async move {
+                let guard = CancelGuard {
+                    command_id: cancel.command_id.clone(),
+                    ..CancelGuard::default()
+                };
+                own.cancel_now(&run_id, cancel.reason.as_deref(), cancel.actor.as_ref(), Some(&guard))
+                    .await
+            });
+            standing.begun.replace(Some(begun));
+        }
+    }
+
+    async fn cancel_once_free(
+        &self,
+        run_id: &str,
+        reason: Option<&str>,
+        actor: Option<&MutationActor>,
+        guard: Option<&CancelGuard>,
+    ) -> Result<()> {
         loop {
-            let mut attempt = self.cancel_now(run_id, reason, actor, guard);
-            // Up to where it first waits: a context that just came is aborted before it is told so.
-            let begun = poll_fn(|cx| Poll::Ready(attempt.as_mut().poll(cx))).await;
-            drop(acknowledge.take());
-            let cancelled = match begun {
-                Poll::Ready(cancelled) => cancelled,
-                Poll::Pending => attempt.await,
-            };
-            let Err(refused) = cancelled else {
+            let Err(refused) = self.cancel_now(run_id, reason, actor, guard).await else {
                 return Ok(());
             };
             let details = refused.details();
@@ -150,12 +243,8 @@ impl Orchestrator {
             if !refused.is(ErrorCode::RunLeased) || detail("runId") != Some(run_id) {
                 return Err(refused);
             }
-            if self.live_run(run_id).is_none() {
-                let held = self.held_for_now(run_id, detail("holder")).await?;
-                if !held.over {
-                    return Err(refused);
-                }
-                acknowledge = held.acknowledge;
+            if self.live_run(run_id).is_none() && !self.held_for_now(run_id, detail("holder")).await? {
+                return Err(refused);
             }
             if self.halted.get().is_some() {
                 return Err(refused);
@@ -164,52 +253,28 @@ impl Orchestrator {
     }
 
     /// Wait for the lease that refused a cancel of a run, if this process holds it only for now: it is
-    /// attaching to the run, or another cancel here is closing it. Not when it is held elsewhere, unless
-    /// it was given back since.
-    async fn held_for_now(&self, run_id: &str, holder: Option<&str>) -> Result<Held> {
+    /// attaching to the run, or another cancel here is closing it. False when that took too long, or
+    /// when it is held elsewhere and was not given back since.
+    async fn held_for_now(&self, run_id: &str, holder: Option<&str>) -> Result<bool> {
         let attachment = self.running.borrow().get(run_id).cloned();
         if let Some(attachment) = attachment {
             let (loaded, told) = Promise::with_resolver();
-            let (acknowledged, acknowledge) = Promise::with_resolver();
-            let acknowledge = Some(OnDrop(acknowledge));
-            let told = Rc::new(told);
-            let waiter = ContextWaiter {
-                told: told.clone(),
-                acknowledged,
-            };
-            self.awaiting_context
-                .borrow_mut()
-                .entry(run_id.to_owned())
-                .or_default()
-                .push(waiter);
+            let _listed = Listed::new(&self.awaiting_context, run_id, told);
             let settled = async {
                 tokio::select! {
                     () = loaded => {}
                     _ = attachment => {}
                 }
             };
-            let over = timeout(HELD_FOR_NOW, settled).await.is_ok();
-            if let Entry::Occupied(mut waiting) = self.awaiting_context.borrow_mut().entry(run_id.to_owned()) {
-                waiting.get_mut().retain(|waiter| !Rc::ptr_eq(&waiter.told, &told));
-                if waiting.get().is_empty() {
-                    waiting.remove();
-                }
-            }
-            return Ok(Held { over, acknowledge });
+            return Ok(timeout(HELD_FOR_NOW, settled).await.is_ok());
         }
         // By who holds the lease, never by its note: that may be the name of a workflow.
         let closing = holder.and_then(|holder| self.closing.borrow().get(holder).cloned());
-        let over = match closing {
-            Some(closing) => timeout(HELD_FOR_NOW, closing).await.is_ok(),
-            None => {
-                let now = self.stores.leases.get(&run_lease_resource(run_id)).await?;
-                now.as_ref().map(|lease| lease.holder.as_str()) != holder
-            }
-        };
-        Ok(Held {
-            over,
-            acknowledge: None,
-        })
+        if let Some(closing) = closing {
+            return Ok(timeout(HELD_FOR_NOW, closing).await.is_ok());
+        }
+        let now = self.stores.leases.get(&run_lease_resource(run_id)).await?;
+        Ok(now.as_ref().map(|lease| lease.holder.as_str()) != holder)
     }
 
     pub(super) fn cancel_now<'a>(
@@ -279,34 +344,28 @@ impl Orchestrator {
         // into the log (that process would keep appending afterwards).
         let refusal = format!("cancel it there, or take the lease with 'orrery leases break {run_id} --force'");
         let holder = self.new_id(IdPrefix::Orchestrator);
-        let (closed, done) = Promise::with_resolver();
         // Before the lease is asked for, so whoever it refuses finds it.
-        self.closing.borrow_mut().insert(holder.clone(), closed);
-        let done = OnDrop(done);
-        let closed = self
-            .under_lease_of(&holder, run_id, "cancel", &refusal, async || {
-                let events = self.stores.events.read(run_id).await?;
-                let fresh = reduce_run(&execution_events(events, &*self.stores.execution).await?)?;
-                if is_terminal(&fresh) {
-                    return Ok(());
-                }
-                // The caller's last word under the run's lease, before anything of this run is written.
-                if let Some(before_cancel) = guard.and_then(|guard| guard.before_cancel.as_ref()) {
-                    before_cancel().await?;
-                }
-                let cancelled = RunCancelled {
-                    reason: reason.filter(|reason| !reason.is_empty()).map(str::to_owned),
-                    actor: actor.cloned(),
-                    command_id: guard
-                        .and_then(|guard| guard.command_id.clone())
-                        .filter(|id| !id.is_empty()),
-                };
-                self.close_run(run_id, &fresh, cancelled).await
-            })
-            .await;
-        self.closing.borrow_mut().remove(&holder);
-        drop(done);
-        closed
+        let _closing = Closing::new(self, &holder);
+        self.under_lease_of(&holder, run_id, "cancel", &refusal, async || {
+            let events = self.stores.events.read(run_id).await?;
+            let fresh = reduce_run(&execution_events(events, &*self.stores.execution).await?)?;
+            if is_terminal(&fresh) {
+                return Ok(());
+            }
+            // The caller's last word under the run's lease, before anything of this run is written.
+            if let Some(before_cancel) = guard.and_then(|guard| guard.before_cancel.as_ref()) {
+                before_cancel().await?;
+            }
+            let cancelled = RunCancelled {
+                reason: reason.filter(|reason| !reason.is_empty()).map(str::to_owned),
+                actor: actor.cloned(),
+                command_id: guard
+                    .and_then(|guard| guard.command_id.clone())
+                    .filter(|id| !id.is_empty()),
+            };
+            self.close_run(run_id, &fresh, cancelled).await
+        })
+        .await
     }
 
     /// Write that every open step of a run ended, and the run with them. The caller holds its lease.

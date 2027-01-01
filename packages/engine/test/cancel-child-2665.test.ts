@@ -250,6 +250,60 @@ describe("cancelling a run with a child in between (#2665)", () => {
     }
   });
 
+  it.each([
+    ["first looks at the child", 0],
+    ["looks again after it waited for too long", 10_000],
+  ])("ends a child that gets its context while its cancel %s", async (_when, hangs) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const loading = stop();
+      const looking = stop();
+      const own = new AbortController();
+      let parent = "";
+      let armed = false;
+      const { orchestrator, worked, childOf } = app(
+        {
+          acquired: async (runId, note, given) => {
+            if (runId !== parent && note !== "cancel" && given) await loading.here();
+          },
+          read: async (runId) => {
+            if (!armed || runId === parent) return;
+            armed = false;
+            await looking.here();
+          },
+        },
+        { signal: own.signal },
+      );
+      parent = await orchestrator.startRun({ workflowId: "parent" });
+      const running = orchestrator.run(parent);
+      await loading.reached;
+      const child = await childOf(parent);
+      if (hangs) {
+        own.abort("a sibling decided");
+        await vi.advanceTimersByTimeAsync(hangs - 1);
+        armed = true;
+        await vi.advanceTimersByTimeAsync(1);
+      } else {
+        armed = true;
+        own.abort("a sibling decided");
+      }
+      await looking.reached;
+      // The cancel is stuck in the store, and the child is as quick as it can be.
+      loading.release();
+      await vi.waitFor(async () =>
+        expect(["completed", "cancelled"]).toContain((await orchestrator.getState(child)).run.status),
+      );
+      expect((await orchestrator.getState(child)).run.status).toBe("cancelled");
+      expect(worked).not.toHaveBeenCalled();
+      looking.release();
+      await running;
+      const events = await orchestrator.events(child);
+      expect(events.filter((event) => event.type === "run.cancelled")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ends a child that was still being created when its parent was cancelled", async () => {
     let parent = "";
     const creating = stop();
