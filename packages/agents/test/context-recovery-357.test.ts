@@ -30,6 +30,7 @@ function fixture(load: "supported" | "unsupported" | "failed" | "timeout" = "sup
     fs: {
       readFile: forbiddenIO,
       readFileBytes: forbiddenIO,
+      writeFileBytes: forbiddenIO,
       writeFile: forbiddenIO,
       exists: forbiddenIO,
       existsMany: forbiddenIO,

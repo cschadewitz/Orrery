@@ -10,9 +10,11 @@ use orrery_auth::{Method, MethodContext, MethodTable, principal_of};
 use orrery_base::{Json, Result};
 use orrery_dashboard::mobile_commands::MobileCommands;
 use orrery_dashboard::mobile_facade::{MobileDeviceAuthority, MobileFacade, MobileReadAuthority, mobile_error};
+use orrery_dashboard::mobile_files::MobileFileMethods;
 use orrery_dashboard::push::MobilePushRegistration;
 use orrery_js::json::to_value;
 use orrery_protocol::generated::mobile::*;
+use orrery_protocol::generated::mobile_files::{MOBILE_FILE_PIECE_METHOD, MOBILE_FILE_STAT_METHOD};
 use orrery_protocol::generated::mobile_push::{MOBILE_PUSH_REGISTER_METHOD, MOBILE_PUSH_UNREGISTER_METHOD};
 use orrery_protocol::mobile::MobileErrorCode;
 
@@ -25,6 +27,8 @@ pub struct Mobile {
     /// The command surface (protocol 2.124): there only where it is served, so on a daemon without the
     /// shared keyed services its methods do not exist.
     pub commands: Option<Rc<MobileCommands>>,
+    /// A run's files (#2548, protocol 2.198): only while the `remote-files` flag is on too.
+    pub files: Option<Rc<MobileFileMethods>>,
     /// Which device a call is from, read again from the two files that say so each time it is asked.
     pub authority: MobileDeviceAuthority,
     /// `mobile.pushRegister` and `mobile.pushUnregister`: only where addresses are kept.
@@ -52,6 +56,7 @@ pub(super) fn add(table: &mut MethodTable, mobile: &Mobile) {
     let Mobile {
         facade,
         commands,
+        files,
         authority,
         push,
     } = mobile;
@@ -121,6 +126,22 @@ pub(super) fn add(table: &mut MethodTable, mobile: &Mobile) {
             commands,
             MOBILE_COMMAND_GET_METHOD,
             |commands, params, device| json_of(commands.get(&params, &device).await)
+        );
+    }
+    if let Some(files) = files {
+        mobile_row!(
+            table,
+            authority,
+            files,
+            MOBILE_FILE_STAT_METHOD,
+            |files, params, device| files.stat(&params, &*device).await
+        );
+        mobile_row!(
+            table,
+            authority,
+            files,
+            MOBILE_FILE_PIECE_METHOD,
+            |files, params, device| files.piece(&params, &*device).await
         );
     }
     // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.rs). Anywhere

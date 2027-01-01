@@ -43,6 +43,7 @@ orrery_schema::string_enum! {
         HooksTrust = "hooks.trust",
         PeersUse = "peers.use",
         PeersParticipate = "peers.participate",
+        FilesRead = "files.read",
     }
 }
 

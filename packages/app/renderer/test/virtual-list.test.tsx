@@ -24,7 +24,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { UNMEASURED_ROWS } from "../src/list/list-window.js";
 import type { ListScope } from "../src/list/list-scope.js";
 import { VirtualList, type VirtualListHandle, type VirtualListTick } from "../src/list/virtual-list.js";
-import { harness, type Harness } from "./harness.js";
+import { EVENT_BUFFER_LIMIT, MEDIA_ROWS, OutputBuffer } from "../src/step/line-buffer.js";
+import { OutputPane } from "../src/step/output-pane.js";
+import { SERVES_FILES, fakeFiles } from "./fake-files.js";
+import { harness, installBridge, type Harness } from "./harness.js";
+import { observed, stubOnScreen } from "./on-screen.js";
 
 /** The design system's real row heights, so the numbers below are the app's numbers. */
 const ROW = 32;
@@ -172,6 +176,72 @@ describe("a measured list", () => {
     expect(mounted(0)).toBeNull();
     expect(listbox().getAttribute("aria-activedescendant")).toBe("row-49999");
     expect(options().length).toBeLessThan(100);
+  });
+
+  /* #2541. Each event has paths in it, and every fifth returned pictures, so nearly every row on
+     screen has controls and many are part of something taller than a row. */
+  it("holds fifty thousand events of output with paths and pictures to the same bounds, wherever it is scrolled", async () => {
+    stubOnScreen();
+    const served = installBridge({ connection: SERVES_FILES });
+    const files = fakeFiles();
+    served.bridge.files = files.bridge;
+    const buffer = new OutputBuffer({ media: true });
+    buffer.load(
+      Array.from({ length: EVENT_BUFFER_LIMIT }, (_, seq) => {
+        const text = `edited src/part-${seq}/main.ts:${seq + 1} and src/part-${seq}/a.ts, docs/${seq}.md\n`;
+        const media = ["a", "b", "c", "d"].map((name) => ({
+          id: `${name}-${seq}`,
+          name: `${name}.png`,
+          mediaType: "image/png",
+          size: 4096,
+          contentHash: `${name}-${seq}`,
+        }));
+        return { seq, update: { kind: "agent_message_chunk", text, ...(seq % 5 === 0 ? { media } : {}) } };
+      }),
+    );
+    const rows = buffer.items;
+    // An event is a line, and one with pictures is also `MEDIA_ROWS` more: known before any is here.
+    expect(rows).toHaveLength(EVENT_BUFFER_LIMIT + (EVENT_BUFFER_LIMIT / 5) * MEDIA_ROWS);
+
+    const h = harness();
+    teardown.push(h.dispose, () => vi.unstubAllGlobals());
+    const { Providers } = h;
+    const nothing = (): void => {};
+    render(
+      <Providers>
+        <OutputPane
+          rows={rows}
+          label="Rows"
+          streaming={false}
+          mode="held"
+          pending={0}
+          onJumpToLatest={nothing}
+          onHold={nothing}
+          files={{ paths: true, place: { runId: "run-1", root: "/work" } }}
+        />
+      </Providers>,
+    );
+    const grid = screen.getByRole("grid", { name: "Rows" });
+    const drawn = (): number => grid.querySelectorAll('[role="row"]').length;
+    const length = (): number => pixels(grid.style.paddingTop) + drawn() * ROW + pixels(grid.style.paddingBottom);
+    const whole = (rows.length + 1) * ROW;
+
+    for (let step = 0; step <= 100; step += 1) {
+      scroller().scrollTop = Math.floor((step / 100) * (whole - VIEWPORT));
+      fireEvent.scroll(scroller());
+      expect(drawn()).toBeLessThan(100);
+      expect(length()).toBe(whole);
+      // Three links a line, and a strip has at most three pictures and its menu.
+      expect(grid.querySelectorAll("button").length).toBeLessThan(100);
+      expect(grid.querySelectorAll(".orrery-path").length).toBeGreaterThan(0);
+    }
+    expect(files.opened).toEqual([]);
+
+    // It stops, and what is on screen is fetched: that and no more, and nothing moves for it.
+    for (const tell of [...observed.values()]) act(() => tell(true));
+    await waitFor(() => expect(files.opened.length).toBeGreaterThan(0));
+    expect(files.opened.length).toBeLessThan(20);
+    expect(length()).toBe(whole);
   });
 
   it("moves a page at a time, one row short of a viewport so a person keeps their place", () => {
@@ -649,5 +719,167 @@ describe("follow, for a stream", () => {
       </Providers>,
     );
     expect(scroller().scrollTop).toBe(ROW * 50);
+  });
+});
+
+/**
+ * What a list has when something scrolls above its rows, as the pictures do over a run's files (#2544).
+ * The lead's height stands in for a layout like the viewport's does above; a `ResizeObserver` that a
+ * test fires by hand says when it changed.
+ */
+describe("a list with a lead", () => {
+  const LEAD = 200;
+  let height = LEAD;
+  let resized: (() => void)[] = [];
+  const own = ["clientHeight", "offsetHeight"] as const;
+  let before: (PropertyDescriptor | undefined)[] = [];
+  let cascade: HTMLStyleElement;
+
+  beforeEach(() => {
+    height = LEAD;
+    resized = [];
+    cascade = document.createElement("style");
+    cascade.textContent = `.orrery-list__scroller { --row-h: ${ROW}px; }`;
+    document.head.append(cascade);
+    before = own.map((name) => Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, name));
+    const stand = (name: (typeof own)[number], of: string, value: () => number) =>
+      Object.defineProperty(window.HTMLElement.prototype, name, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains(of) ? value() : 0;
+        },
+      });
+    stand("clientHeight", "orrery-list__scroller", () => VIEWPORT);
+    stand("offsetHeight", "orrery-list__lead", () => height);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(tell: () => void) {
+          resized.push(tell);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cascade.remove();
+    own.forEach((name, i) => {
+      Reflect.deleteProperty(window.HTMLElement.prototype, name);
+      if (before[i]) Object.defineProperty(window.HTMLElement.prototype, name, before[i]);
+    });
+  });
+
+  function Led({ count, near, open }: { count: number; near?: (is: boolean) => void; open?: (index: number) => void }) {
+    const items = useMemo(() => Array.from({ length: count }, (_, i) => `row-${i}`), [count]);
+    const [selected, setSelected] = useState<number | undefined>(undefined);
+    return (
+      <VirtualList
+        label="Rows"
+        items={items}
+        rowId={(item) => item}
+        renderRow={(item) => item}
+        selectedIndex={selected}
+        onSelect={setSelected}
+        lead={<p>Pictures</p>}
+        {...(near ? { onNearEnd: near } : {})}
+        {...(open ? { onActivate: open } : {})}
+      />
+    );
+  }
+
+  function led(props: Parameters<typeof Led>[0]) {
+    const h = harness();
+    teardown.push(h.dispose);
+    const { Providers } = h;
+    const view = render(
+      <Providers>
+        <Led {...props} />
+      </Providers>,
+    );
+    return (next: Parameters<typeof Led>[0]) =>
+      view.rerender(
+        <Providers>
+          <Led {...next} />
+        </Providers>,
+      );
+  }
+
+  const scrollTo = (top: number): void => {
+    scroller().scrollTop = top;
+    fireEvent.scroll(scroller());
+  };
+  const grow = (to: number): void => {
+    height = to;
+    act(() => resized.forEach((tell) => tell()));
+  };
+
+  it("counts the lead into where the rows are, and not into which rows are on screen", () => {
+    led({ count: 1_000 });
+
+    press("End");
+    expect(scroller().scrollTop).toBe(LEAD + 1_000 * ROW - VIEWPORT);
+    expect(mounted(999)).not.toBeNull();
+
+    // Row 500 is the first on screen when the scroller has passed the lead and five hundred rows.
+    scrollTo(LEAD + 500 * ROW);
+    expect(mounted(500)).not.toBeNull();
+    expect(mounted(509)).not.toBeNull();
+    expect(mounted(999)).toBeNull();
+  });
+
+  it("keeps the rows a person is reading where they are when the lead grows or shrinks above them", () => {
+    led({ count: 1_000 });
+    scrollTo(LEAD + 500 * ROW);
+
+    grow(LEAD + 104);
+    expect(scroller().scrollTop).toBe(LEAD + 104 + 500 * ROW);
+    grow(50);
+    expect(scroller().scrollTop).toBe(50 + 500 * ROW);
+    expect(mounted(500)).not.toBeNull();
+  });
+
+  it("does not move while the lead itself is on screen", () => {
+    led({ count: 1_000 });
+    scrollTo(LEAD - 1);
+
+    grow(LEAD + 104);
+    expect(scroller().scrollTop).toBe(LEAD - 1);
+  });
+
+  it("says when the end comes near, once, and again when more rows have come", () => {
+    const near = vi.fn();
+    const again = led({ count: 100, near });
+    expect(near).toHaveBeenLastCalledWith(false);
+
+    near.mockClear();
+    scrollTo(LEAD + 80 * ROW);
+    scrollTo(LEAD + 81 * ROW);
+    expect(near.mock.calls).toEqual([[true]]);
+
+    again({ count: 200, near });
+    expect(near.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("tells a click on a row apart from a move to it", () => {
+    const open = vi.fn();
+    led({ count: 10, open });
+
+    press("J", "KeyJ");
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(mounted(3)!);
+    expect(open.mock.calls).toEqual([[3]]);
+    expect(mounted(3)!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("is no list to stop at when there is only the lead", () => {
+    const again = led({ count: 0 });
+    expect(screen.getByText("Pictures")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    again({ count: 1 });
+    expect(listbox()).toBeTruthy();
   });
 });

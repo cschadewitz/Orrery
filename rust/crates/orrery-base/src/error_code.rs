@@ -50,6 +50,7 @@ error_codes! {
     ArtifactMissing => "ARTIFACT_MISSING",
     ArtifactInvalid => "ARTIFACT_INVALID",
     FileChanged => "FILE_CHANGED",
+    FileNotFound => "FILE_NOT_FOUND",
     AgentHostNotFound => "AGENT_HOST_NOT_FOUND",
     AgentNotFound => "AGENT_NOT_FOUND",
     AgentTransport => "AGENT_TRANSPORT",

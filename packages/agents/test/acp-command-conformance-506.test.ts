@@ -154,6 +154,7 @@ async function fixture(
     fs: {
       readFile: noIO,
       readFileBytes: noIO,
+      writeFileBytes: noIO,
       writeFile: noIO,
       exists: noIO,
       existsMany: emptyExistenceCheck,

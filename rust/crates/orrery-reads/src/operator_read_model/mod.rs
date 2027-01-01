@@ -35,6 +35,7 @@ use orrery_protocol::operator_reads::{
     OPERATOR_MAX_RESULT_BYTES, OPERATOR_PAGE_FILTERS_2_84, OPERATOR_QUESTION_IN_APP, OPERATOR_ROW_BYTES,
     OperatorArtifactParams, OperatorArtifactResult, OperatorArtifactResultOmitted, OperatorCollection, OperatorConfig,
     OperatorDiscovery, OperatorDiscoveryProtocol, OperatorPageParams, OperatorRow, OperatorTarget, legacy_operations,
+    legacy_permissions,
 };
 use orrery_protocol::{ProtocolFault, ProtocolOnlyErrorCode};
 use orrery_schema::Parse as _;
@@ -389,7 +390,10 @@ impl OperatorReadModel {
         let all: Vec<&str> = all.iter().map(String::as_str).collect();
         let mut scope = to_value(&principal.scope);
         let held = principal.permissions.iter().filter(|held| holds(&principal, **held));
-        scope["permissions"] = held.map(|held| Json::from(held.as_str())).collect();
+        let held: Vec<&str> = held.map(|held| held.as_str()).collect();
+        // As the operations below: what an earlier client has room for, and the full set beside it (#2539).
+        scope["permissions"] = json!(legacy_permissions(&held));
+        scope["allPermissions"] = json!(held);
         let shown = options.collections.keys().filter(|collection| {
             may_read(&principal, **collection)
                 && (options.coordinator_reads || !is_coordinator_collection(**collection))

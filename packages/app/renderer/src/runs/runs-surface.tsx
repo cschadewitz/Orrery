@@ -51,6 +51,7 @@ import type { VirtualListHandle } from "../list/index.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useControls } from "../attention/use-controls.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
+import { useShownRun } from "../files/index.js";
 import { Button, Menu, StateView, Text, countedOf, idText, textClass, type Crumb, type MenuItem } from "../ui/index.js";
 import { useConnection, useMethodPresent } from "../chrome/use-connection.js";
 import { RunSearch } from "./search/run-search.js";
@@ -189,8 +190,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   /* The dock's Messages tab is about the run on screen (#377): told here, and taken back when
      the surface goes, so the tab is never offered over a run nobody is looking at. */
   const setPeerRun = useOptionalPeerPanel()?.setRun;
-  useEffect(() => setPeerRun?.(selectedRunId), [setPeerRun, selectedRunId]);
   useEffect(() => () => setPeerRun?.(undefined), [setPeerRun]);
+  useShownRun(selectedRunId);
 
   /* The timeline's imperative half. A backward page lands in front of the list and moves
      every index down by its length; `shiftBy` is what keeps the reader where they were. */
@@ -230,6 +231,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const onHold = useCallback(() => setFollow(false), []);
 
   const detail = selectedRunId === undefined ? undefined : tree.detailOf(selectedRunId);
+  const root = detail?.workspace.cwd;
+  useEffect(() => setPeerRun?.(selectedRunId, root), [setPeerRun, selectedRunId, root]);
   useEffect(() => {
     if (!open?.nodeId || pendingOpen.current !== open || detail?.run.id !== open.runId) return;
     // Consume the step request once its projection arrives. Later projection updates must

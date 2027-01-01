@@ -2,6 +2,7 @@
 // app straight onto a screen with arguments, so routing is parsed here, where Linux tests it.
 
 import Foundation
+import OrreryWire
 
 /// The three top-level destinations.
 public enum CompanionTab: String, Sendable, Hashable, CaseIterable {
@@ -22,6 +23,8 @@ public enum CompanionRoute: Sendable, Hashable {
     case approval(index: Int)
     case run(runId: String)
     case artifact(runId: String, artifactId: String)
+    /// A file of a run (#2548), opened from a step or from an approval.
+    case file(runId: String, ref: MobileFileRef)
 }
 
 /// The screens a launch argument can open, one per screen in screens.md.
@@ -47,15 +50,20 @@ public struct LaunchOptions: Sendable, Hashable {
     /// `-orrery-phone-gate`: Attention leads with a phone gate (`phone-gates.json`, protocol
     /// 2.172), and the fixture commands present its Continue and Stop the run.
     public var phoneGate: Bool
+    /// `-orrery-files on|names-only`: whether the fixture daemon names files to the phone, and
+    /// whether the phone may have their contents (#2548). Absent, it names none.
+    public var files: FixtureFiles?
 
     public init(
         screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil,
-        phoneGate: Bool = false
+        phoneGate: Bool = false,
+        files: FixtureFiles? = nil
     ) {
         self.screen = screen
         self.connection = connection
         self.commands = commands
         self.phoneGate = phoneGate
+        self.files = files
     }
 
     /// Whether the fixture phone registered a confirmation key at pairing.
@@ -75,6 +83,7 @@ public struct LaunchOptions: Sendable, Hashable {
         }
         commands = value(after: "-orrery-commands").flatMap(FixtureCommands.init(rawValue:))
         phoneGate = arguments.contains("-orrery-phone-gate")
+        files = value(after: "-orrery-files").flatMap(FixtureFiles.init(rawValue:))
     }
 
     /// The tab and the stack that show `screen` over `snapshot`'s fixtures.

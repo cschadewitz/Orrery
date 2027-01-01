@@ -18,6 +18,8 @@ never be fetched or opened.
 | [scenarios.json](scenarios.json) | Ordered deliveries and local lifecycle events for a client's recovery reducer. |
 | [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable answer, a cancel and a blocked presentation, submit parameters, receipts (a `requested` cancel and an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
 | [command-cases.json](command-cases.json) | Named variants of the `commands.json` results (catalog, presentation, receipt), each with the reason and first path every decoder must refuse it with, or none. |
+| [files.json](files.json) | A run's files (protocol 2.198): the session of a device with and without the owner's body grant, a file described (`stat`), withheld and omitted, two pieces that join to that file, the errors a refused device and a changed file get, and a `run` and an `attention` packet that list files. The picture is a real 73-byte PNG, so its hash can be checked. |
+| [file-cases.json](file-cases.json) | Named variants of the `files.json` results and packets, each with the reason and first path every decoder must refuse it with, or none. `schema` says what decodes it: `stat` and `piece` are method results, `runs` and `attention` packets. |
 
 | Packet id | Method |
 | --- | --- |
@@ -128,6 +130,27 @@ Normative. Each rule has a case in `cases.json` (named in brackets) unless it sa
     left the run ended without this command's own marker, so neither `cancelled` nor `ended` is
     claimed and nothing was cancelled again. A client shows it as "ended; this phone cannot tell
     whether it did it".
+16. **Files are two capabilities.** `files` enables `mobile.fileStat` and says that a `mobile.run`
+    item and a `mobile.attention` item may carry `files`: names, types and sizes. `fileBodies`
+    enables `mobile.filePiece`, and a session lists it only when the owner granted this enrollment
+    artifact bodies. A daemon with either flag off lists neither and sends no `files`. Both results
+    are the method's `result`, not packets, validated with `src/mobile-files.ts`; each carries a
+    `context` to compare like a packet's [`stat-other-daemon`].
+17. **A ref is an artifact or a media item.** Any other kind fails the value it is in
+    [`stat-workspace-ref`, `run-file-workspace-ref`]. A client sends back the ref it was given and
+    never builds one from a name.
+18. **A piece reply has its own size.** A `mobile.filePiece` result is at most 360448 bytes: 262144
+    bytes of the file in base64 do not fit rule 1's cap. Rule 1 holds for every other body.
+    (Generated.)
+19. **Nothing is shown before the hash is checked.** A client asks for the pieces of one
+    `contentHash` in order, refuses a piece whose `contentHash`, `offset` or `size` is not the one
+    it asked for [`piece-other-version`], and compares the SHA-256 of the whole file with
+    `contentHash` before any of it reaches a screen, a viewer or a share sheet.
+20. **`ARTIFACT_MISSING` in the middle of a file** (`piece-changed`) means that this version is not
+    sent any more. A client drops what it has, calls `mobile.fileStat` once more and starts again
+    from the answer: another version (`stat-changed`), or a state without bytes. It is also what a
+    file of a run outside the device's scope answers, so a client says only that the file is not
+    available.
 
 ## Scenarios
 
@@ -164,3 +187,17 @@ payloads, limits and recovery. They differ from that draft where the design chos
 `mobile-v1` is the canonical fixture set. The Android consumer, which read the archived folder by
 path with the draft's field names, switches to this folder once the contract merges. The archived
 folder holds no fixtures.
+
+## Note for Android
+
+The Android consumer does not show files yet. Nothing here breaks it: a daemon with both flags on
+adds `files` and `fileBodies` to `capabilities` (rule 11: unknown names enable nothing) and `files`
+to run and attention items (additive, dropped). When it does show them:
+
+- Read `files.json` and `file-cases.json` by relative path like the other files, and follow rules
+  16 to 20. `file` and `contentHash` are absent in the states that do not have them.
+- Raise the reply cap for `mobile.filePiece` alone (rule 18).
+- `data` is RFC 4648 base64 with padding: `java.util.Base64.getDecoder()`, not the URL or MIME one.
+- One download at a time. The daemon counts pieces per enrollment (120 a minute), and asking for a
+  piece of a different version than the last one also spends one of the 20 artifact reads. After
+  `MOBILE_RATE_LIMITED`, wait and ask for the same piece again: nothing already fetched is lost.

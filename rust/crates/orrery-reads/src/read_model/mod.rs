@@ -47,7 +47,9 @@ pub(crate) use inputs::asked_revision;
 pub(crate) use views::step_run_id_of;
 
 use crate::eval_trials::EvalTrials;
-use crate::files::FilesModel;
+use crate::files::list::FileList;
+use crate::files::run_files::RunFileIndex;
+use crate::files::{FilesModel, WorkspaceFileOptions};
 use crate::run_usage::RunUsageReader;
 use facts::RunFacts;
 use pass::Pass;
@@ -69,6 +71,10 @@ pub struct ReadModel {
     listed: RunMemo<Option<Rc<RunFacts>>>,
     /// The files of runs as bytes (#2534). The method table asks it only with the `remote-files` flag on.
     pub files: Rc<FilesModel>,
+    /// `files.list` (#2544), asked under the same flag.
+    pub file_list: Rc<FileList>,
+    /// Which files a run's log names (#2548), for the mobile facade under the same flag.
+    pub run_files: RunFileIndex,
 }
 
 impl ReadModel {
@@ -83,12 +89,27 @@ impl ReadModel {
         }));
         let clock = clock.unwrap_or_else(|| orc.clock().clone());
         ReadModel {
-            files: Rc::new(FilesModel::new(orc.clone())),
+            files: Rc::new(FilesModel::new(orc.clone(), None)),
+            file_list: Rc::new(FileList::new(orc.clone(), None)),
+            run_files: RunFileIndex::new(orc.clone()),
             orc,
             clock,
             usage,
             trials: Rc::default(),
             listed: RunMemo::default(),
+        }
+    }
+
+    /// This read model over a daemon that also serves files of runs' workspaces (#2539). `options` says
+    /// what reading one needs: Orrery's own files, which are never served, and the folder for copies.
+    /// Without it no workspace file is served.
+    #[must_use]
+    pub fn with_workspace_files(self, options: WorkspaceFileOptions) -> Self {
+        let options = Some(Rc::new(options));
+        ReadModel {
+            files: Rc::new(FilesModel::new(self.orc.clone(), options.clone())),
+            file_list: Rc::new(FileList::new(self.orc.clone(), options)),
+            ..self
         }
     }
 

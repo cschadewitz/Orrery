@@ -8,11 +8,18 @@
 //! script or style, no `eval`, no framing, no `<base>`, and forms only back to itself. The web
 //! bundle's build (packages/dashboard/scripts/embed.js) refuses output this policy would block.
 
+use std::sync::LazyLock;
+
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 
 /// The dashboard's Content-Security-Policy.
 pub const DASHBOARD_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
     img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+/// The page's policy while it can show the files of a run (#2547): audio and video from its own
+/// origin too. Pictures it could always load from there. What a file itself is sent with is
+/// `FILE_CSP` (`file_route.rs`).
+pub static DASHBOARD_CSP_WITH_FILES: LazyLock<String> = LazyLock::new(|| format!("{DASHBOARD_CSP}; media-src 'self'"));
 
 /// Every response under `/dashboard/` carries these. `Cache-Control: no-store` is the default: a
 /// route that serves an immutable, content-hashed file replaces it for that response. No

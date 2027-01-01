@@ -80,6 +80,10 @@ import {
   ControlModel,
   PlanControlModel,
   ReadModel,
+  delegatedWorkspaces,
+  remoteReach,
+  Snapshots,
+  workspaceCopiesDir,
   answerAndResume,
   startDaemon,
   startDelegationCleanup,
@@ -194,6 +198,7 @@ import {
   bootstrap,
   loadConfig,
   loadPlugins,
+  orreryProtectedPaths,
   savedDashboardMembers,
   workspaceOptIns,
   type OrreryApp,
@@ -1379,7 +1384,20 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   const storeDir = resolvePath(app.configDir, app.config.storeDir);
   // The plan travels with the read model (#169): `bootstrap` always builds a
   // `PlanService`, so a daemon over a real workspace answers the nine plan reads too.
-  const reads = new ReadModel({ orchestrator: app.orchestrator, plan: app.plan });
+  const own = orreryProtectedPaths({ configDir: app.configDir, storeDir, configFile: app.configFile });
+  // What an earlier daemon left of the workspace files it sent goes now, whatever the flag is (#2539).
+  const copies = new Snapshots(workspaceCopiesDir(storeDir));
+  void copies.empty();
+  // The files of a step another daemon ran are read from that daemon (#2543).
+  const delegated = delegatedWorkspaces({
+    ...remoteReach({ remotes: () => app.generations.current.snapshot.config.remotes, configDir: app.configDir }),
+    receiptsDir: resolvePath(storeDir, "delegations"),
+  });
+  const reads = new ReadModel({
+    orchestrator: app.orchestrator,
+    plan: app.plan,
+    workspaceFiles: { refuse: [...own.readOnly, ...own.noAccess], copies, delegated },
+  });
   // Agents regardless of `--read-only`: listing health reads memory, and a ping spawns
   // an agent, shakes hands and closes without touching a run, a lease or a log.
   const remoteCapacity = app.remoteCapacity;

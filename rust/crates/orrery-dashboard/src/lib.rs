@@ -8,6 +8,7 @@ pub mod host_resources;
 pub mod http_client;
 pub mod mobile_commands;
 pub mod mobile_facade;
+pub mod mobile_files;
 pub mod mobile_outbox;
 pub mod mobile_watch;
 pub mod operator_host_resources;

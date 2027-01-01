@@ -14,9 +14,14 @@
  *   cannot be checked in part. `whole` gives only checked bytes, and only checked bytes are kept
  *   in the cache (`cache.ts`). When the last piece arrives and the hash is wrong, the transfer
  *   fails, and whatever still reads it gets an error.
+ * - **Only what was added** (#2545). A file that may be an earlier version with more after it starts
+ *   with the bytes of that one (`startsAs`), and only the rest is asked for. The hash of the whole
+ *   then says whether it was: if not, the transfer fails as damaged and is made again without.
  */
 import {
   FILE_PIECE_MAX_BYTES,
+  type FilesListParams,
+  type FilesListResult,
   type FilesReadParams,
   type FilesReadResult,
   type FilesStatParams,
@@ -27,12 +32,13 @@ import { ZodError } from "zod";
 import { DaemonClientError } from "../../client/daemon-client.js";
 import type { OpenFile, StagedFile } from "./cache.js";
 import { FileFailure } from "./failure.js";
-import type { Lane, LaneJob, Priority } from "./lane.js";
+import { mostUrgent, type Lane, type LaneJob, type Priority } from "./lane.js";
 
 /** The two calls, as `DaemonClient` makes them. */
 export interface FilesClient {
   filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult>;
   filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult>;
+  filesList(params: FilesListParams, signal?: AbortSignal): Promise<FilesListResult>;
 }
 
 export interface TransferStore {
@@ -47,6 +53,13 @@ export interface TransferOptions {
   store: TransferStore;
   /** The connection, as the cache remembers it. */
   holder: string;
+  /**
+   * An earlier version, whole, checked and shorter, that this one may be a continuation of. Nothing
+   * but `whole` may be asked of such a transfer: until its end its pieces may be of two versions.
+   */
+  startsAs?: FileTransfer;
+  /** The whole file is here and is the one the daemon described. */
+  onWhole?: () => void;
   timing?: Partial<TransferTiming>;
 }
 
@@ -92,6 +105,8 @@ export class FileTransfer {
   private staged: StagedFile | undefined;
   private checking: Promise<void> | undefined;
   private failed: FileFailure | undefined;
+  /** How many bytes at the start are the earlier version's. */
+  private taken = 0;
 
   constructor(private readonly options: TransferOptions) {
     this.timing = { ...TIMING, ...options.timing };
@@ -110,6 +125,13 @@ export class FileTransfer {
   /** Every piece is here, so `checked` settles. */
   get complete(): boolean {
     return this.checking !== undefined;
+  }
+
+  /** How many of its bytes are here. */
+  get received(): number {
+    if (this.complete) return this.size;
+    const missing = this.count * FILE_PIECE_MAX_BYTES - this.size;
+    return this.here.size * FILE_PIECE_MAX_BYTES - (this.here.has(this.count - 1) ? missing : 0);
   }
 
   /** Resolves when this piece is here to `read`. Aborting `signal` stops wanting it. */
@@ -136,7 +158,7 @@ export class FileTransfer {
       };
       signal.addEventListener("abort", stop, { once: true });
       piece.wants.add(want);
-      piece.job.priority = urgency(piece);
+      this.options.lane.prioritize(piece.job, urgency(piece));
     });
   }
 
@@ -153,14 +175,14 @@ export class FileTransfer {
   }
 
   /** Resolves when the whole file is here and is the one the daemon described. */
-  async whole(signal: AbortSignal): Promise<void> {
+  async whole(signal: AbortSignal, priority: Priority = "interactive"): Promise<void> {
     await this.open();
     if (!this.complete) {
       // One piece that cannot be had ends the wait for the others.
       const stop = new AbortController();
       const both = AbortSignal.any([signal, stop.signal]);
       try {
-        await Promise.all(Array.from({ length: this.count }, (_, index) => this.piece(index, "interactive", both)));
+        await Promise.all(Array.from({ length: this.count }, (_, index) => this.piece(index, priority, both)));
       } finally {
         stop.abort();
       }
@@ -182,15 +204,24 @@ export class FileTransfer {
         this.file = await store.open(view.contentHash, view.size, holder);
         if (this.file) {
           this.checking = Promise.resolve();
+          this.options.onWhole?.();
           return;
         }
         if (this.failed) throw this.failed;
         this.file = this.staged = await store.stage(view.contentHash, view.size, holder);
+        if (this.options.startsAs) await this.take(this.options.startsAs, this.staged);
       } catch (error) {
         throw this.fail(new FileFailure("storage", error));
       }
       if (this.count === 0) this.check();
     })());
+  }
+
+  private async take(earlier: FileTransfer, staged: StagedFile): Promise<void> {
+    for (let at = 0; at < earlier.size; at += FILE_PIECE_MAX_BYTES)
+      await staged.write(at, await earlier.read(at, Math.min(FILE_PIECE_MAX_BYTES, earlier.size - at)));
+    this.taken = earlier.size;
+    for (let index = 0; (index + 1) * FILE_PIECE_MAX_BYTES <= this.taken; index++) this.here.add(index);
   }
 
   private start(index: number, priority: Priority): Piece {
@@ -212,7 +243,7 @@ export class FileTransfer {
   /** Forgets a piece nobody wants, unless it is on its way: then it is kept when it arrives. */
   private unwanted(piece: Piece): void {
     if (piece.wants.size > 0) {
-      piece.job.priority = urgency(piece);
+      this.options.lane.prioritize(piece.job, urgency(piece));
       return;
     }
     if (piece.state === "fetching") return;
@@ -224,8 +255,9 @@ export class FileTransfer {
   private async fetch(piece: Piece): Promise<void> {
     piece.state = "fetching";
     const { ref, contentHash, size } = this.options.view;
-    const offset = piece.index * FILE_PIECE_MAX_BYTES;
-    const length = Math.min(FILE_PIECE_MAX_BYTES, size - offset);
+    const start = piece.index * FILE_PIECE_MAX_BYTES;
+    const offset = Math.max(start, this.taken);
+    const length = Math.min(start + FILE_PIECE_MAX_BYTES, size) - offset;
     try {
       const answer = await this.options.client.filesRead(
         { ref, contentHash, offset, length },
@@ -276,6 +308,7 @@ export class FileTransfer {
     this.checking = this.staged!.finish().then(
       (right) => {
         if (!right) throw this.fail(new FileFailure("damaged"));
+        this.options.onWhole?.();
       },
       (error: unknown) => {
         throw this.fail(new FileFailure("storage", error));
@@ -301,11 +334,11 @@ export class FileTransfer {
 }
 
 function urgency(piece: Piece): Priority {
-  return [...piece.wants].some((want) => want.priority === "interactive") ? "interactive" : "background";
+  return mostUrgent([...piece.wants].map((want) => want.priority));
 }
 
 /** A refusal is the daemon's answer. Anything that is not an answer may be there next time. */
-function failureOf(error: unknown): FileFailure {
+export function failureOf(error: unknown): FileFailure {
   if (error instanceof FileFailure) return error;
   if (error instanceof ZodError) return new FileFailure("damaged", error);
   // `PROTOCOL_MESSAGE` is what an answer cut off halfway, or a proxy's own page, reads as.

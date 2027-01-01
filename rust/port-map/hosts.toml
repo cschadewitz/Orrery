@@ -1,14 +1,14 @@
 [[source]]
 ts = "packages/agents/src/host.ts"
 state = "ported"
-blob = "0456577e8a7faf79c84b0abe447ec255605d96cd"
+blob = "fd43befbcc3bc129047663de965105c8466e4b91"
 rust = ["rust/crates/orrery-contracts/src/agents/host.rs"]
 note = "the shared process functions are in agents/process.rs, and killIfRunning is ChildProcess::kill"
 
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
 state = "ported"
-blob = "a5807f516536e0b9631c20b194071f8f113a21f7"
+blob = "22ce044d9ade4a86f638b41dde544147d82127d8"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
 
 [[source]]
@@ -33,7 +33,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_file_bytes.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
 state = "ported"
-blob = "fbf0b5be7e1507bb1f448160c3523c1835329286"
+blob = "176c09ed728b6bf86ef99f0f24e2bc61004dba4d"
 rust = ["rust/crates/orrery-hosts/src/ssh_host.rs"]
 note = "the file systems are in ssh_file_system.rs"
 
@@ -46,7 +46,7 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_fs.rs"]
 [[source]]
 ts = "packages/agents/src/hosts/ssh-owned-helper-script.ts"
 state = "ported"
-blob = "3358dfdf05ee32a086fc43cc9efe744cc3433529"
+blob = "177d2bb9e45fd5e96e30f9e71daddc6fe3b4211c"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper_script.rs"]
 
 [[source]]
@@ -54,6 +54,24 @@ ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
 state = "ported"
 blob = "c9a9cc3d73b7d0c36510074dae724d59b693e67f"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-workspace-look.ts"
+state = "ported"
+blob = "df9a29ed0e9276ea8172f501c8954b45bd3a2ca0"
+rust = ["rust/crates/orrery-hosts/src/ssh_workspace_look.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-workspace-read.ts"
+state = "ported"
+blob = "32a08cc4544bb98e3869e79aa0105924f3403502"
+rust = ["rust/crates/orrery-hosts/src/ssh_workspace_read.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/ssh-write-bytes.ts"
+state = "ported"
+blob = "c977f97dd2921775bef0463c855d2b5e79e31fea"
+rust = ["rust/crates/orrery-hosts/src/ssh_write_bytes.rs"]
 
 [[source]]
 ts = "packages/agents/src/hosts/until-aborted.ts"
@@ -67,6 +85,12 @@ state = "not-needed"
 blob = "2b952e480699b48e365266c99c2b87a1b8497116"
 rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
 note = "only the CLI and the app plan these edits; workflowsDelegatedTo, which the daemon does use, is in remotes_model.rs"
+
+[[source]]
+ts = "packages/daemon/src/delegation/bring-binary.ts"
+state = "ported"
+blob = "11214fed4e5f70841ff001895130bf6250fa57c5"
+rust = ["rust/crates/orrery-delegation/src/bring_binary.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
@@ -83,8 +107,8 @@ rust = ["rust/crates/orrery-delegation/src/cleanup.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
 state = "ported"
-blob = "ba86dc1f81e55542fc3045f9c247afe680ad9dd4"
-rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
+blob = "a70cede0f9a7d76841d46ab940d07f1832be3398"
+rust = ["rust/crates/orrery-delegation/src/daemon_session.rs", "rust/crates/orrery-delegation/src/daemon_session/remote.rs", "rust/crates/orrery-delegation/src/daemon_session/admission.rs", "rust/crates/orrery-delegation/src/daemon_session/files.rs", "rust/crates/orrery-delegation/src/daemon_session/follow.rs", "rust/crates/orrery-delegation/src/daemon_session/deliver.rs", "rust/crates/orrery-delegation/src/daemon_session/settle.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/enrollment.ts"
@@ -119,7 +143,7 @@ rust = ["rust/crates/orrery-delegation/src/peer_bridge.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/purposes.ts"
 state = "ported"
-blob = "2bba59c5cf93e51d61d57cdcb4ab9a19acf23235"
+blob = "526d45f48fa4701b76dd7f748587ce898e93a8f1"
 rust = ["rust/crates/orrery-delegation/src/purposes.rs"]
 
 [[source]]
@@ -131,14 +155,38 @@ rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
 [[source]]
 ts = "packages/daemon/src/delegation/remote-client.ts"
 state = "ported"
-blob = "81ee6803316796380f2c8bb3212a0ac6eee3f3b6"
+blob = "aaedd35904ce4ca32c61acc22437c779c723bc68"
 rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/remote-file.ts"
+state = "ported"
+blob = "ab51938dbe43e21706140758a997eb6f3dacc530"
+rust = ["rust/crates/orrery-delegation/src/remote_file.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/remote-media.ts"
+state = "ported"
+blob = "d98a8f569f9f585ec520334d60e7ccce0190cc61"
+rust = ["rust/crates/orrery-delegation/src/remote_media.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/remote-reach.ts"
+state = "ported"
+blob = "274f3718759f1be656891df25fd8f65845712ddf"
+rust = ["rust/crates/orrery-delegation/src/remote_reach.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remotes-model.ts"
 state = "ported"
 blob = "261b4714fd5954f17997a229e6cd59d6d8a31968"
 rust = ["rust/crates/orrery-delegation/src/remotes_model.rs"]
+
+[[source]]
+ts = "packages/daemon/src/delegation/step-runs.ts"
+state = "ported"
+blob = "8c51e6c71e12e943db04935b894290d2a4a98f77"
+rust = ["rust/crates/orrery-delegation/src/step_runs.rs"]
 
 [[source]]
 ts = "packages/protocol/src/linked-daemons.ts"
@@ -186,6 +234,12 @@ blob = "13ba43d4abdaed053a4022d78ed5dc819547624f"
 rust = ["rust/crates/orrery-hosts/src/file_bytes_tests.rs"]
 
 [[test]]
+ts = "packages/agents/test/host-write-bytes-2543.test.ts"
+state = "ported"
+blob = "afee543ae9602e9af1d86a0fd86afe9c2d989be4"
+rust = ["rust/crates/orrery-hosts/src/write_bytes_tests.rs"]
+
+[[test]]
 ts = "packages/agents/test/hosts.test.ts"
 state = "ported"
 blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
@@ -201,13 +255,13 @@ rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 [[test]]
 ts = "packages/agents/test/ssh-file-bytes-native-2535.test.ts"
 state = "ported"
-blob = "9fc7116fbab046c5748e74b8b55af9922d8c52dc"
+blob = "d9883ef0181529e43dc9908568fe5985a58c51d9"
 rust = ["rust/crates/orrery-daemon/tests/capabilities/file_bytes_ssh.rs"]
 
 [[test]]
 ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
 state = "ported"
-blob = "f457b9ba1b139e2097e7935329bede5703e61777"
+blob = "1708654568a3c11d8005d5ec4ec47d820c886ad1"
 rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]

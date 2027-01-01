@@ -43,7 +43,7 @@ async fn read(host: &dyn AgentHost, path: &str, max_bytes: u64) -> Result<Vec<u8
     host.fs().read_file_bytes(path, up_to(max_bytes)).await
 }
 
-fn p(dir: &TempWorkspace, path: &str) -> String {
+pub(crate) fn p(dir: &TempWorkspace, path: &str) -> String {
     dir.join(path).to_str().unwrap().replace('\\', "/")
 }
 
@@ -52,7 +52,7 @@ fn put(dir: &TempWorkspace, path: &str, bytes: &[u8]) -> String {
     p(dir, path)
 }
 
-fn local_host() -> LocalHost {
+pub(crate) fn local_host() -> LocalHost {
     LocalHost::new(LocalSpec::new("local".to_owned()))
 }
 
@@ -87,7 +87,7 @@ fn reporting(size: u64) -> SshHost {
 
 /// A stand-in for `ssh`: `body`, in bash, with the remote command in `$*`.
 #[cfg(unix)]
-fn ssh(dir: &TempWorkspace, body: &str) -> String {
+pub(crate) fn ssh(dir: &TempWorkspace, body: &str) -> String {
     let skip = r#"while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done; shift"#;
     let script = format!(
         "exec /bin/bash -c '{}' ssh \"$@\"",
@@ -104,7 +104,7 @@ const LOGIN: &str = r#"printf 'Welcome to the build box (no newline)'
 
 /// An SSH host with no SFTP subsystem, whose `ssh` is `body`.
 #[cfg(unix)]
-fn ssh_host(dir: &TempWorkspace, body: &str, request_timeout_ms: Option<u64>) -> SshHost {
+pub(crate) fn ssh_host(dir: &TempWorkspace, body: &str, request_timeout_ms: Option<u64>) -> SshHost {
     let options = SshHostOptions {
         sftp: false,
         request_timeout_ms,

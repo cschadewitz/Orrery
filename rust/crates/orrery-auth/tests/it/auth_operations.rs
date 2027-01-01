@@ -52,7 +52,7 @@ fn declared() -> Vec<&'static str> {
         "continuations.reconcile",
         WORKFLOWS_VALIDATE_INPUTS_OPERATION,
     ];
-    let lists: [&[&str]; 17] = [
+    let lists: [&[&str]; 18] = [
         &singles,
         protocol::operator_reads::OPERATOR_METHODS,
         protocol::dashboard::DASHBOARD_METHODS,
@@ -68,6 +68,7 @@ fn declared() -> Vec<&'static str> {
         protocol::secrets::SECRET_METHODS,
         protocol::devices::DEVICE_METHODS,
         protocol::mobile::MOBILE_METHODS,
+        protocol::mobile_files::MOBILE_FILE_METHODS,
         protocol::mobile_push::MOBILE_PUSH_METHODS,
         protocol::handshake::SUBSCRIPTION_METHODS,
     ];
@@ -99,6 +100,7 @@ fn answered_by_models() -> Vec<&'static str> {
         protocol::usage::USAGE_SUMMARY_METHOD,
         protocol::triggers::TRIGGERS_SETTLE_EFFECT_METHOD,
         protocol::hooks::HOOKS_DELIVERIES_LIST_METHOD,
+        protocol::file_list::FILES_LIST_METHOD,
     ];
     let lists: [&[&str]; 14] = [
         &singles,
@@ -171,12 +173,33 @@ fn is_the_permission_matrix_docs_daemon_security_md_documents() {
 /// That a daemon with the flag on answers them is `files::on_lists_both_methods_to_a_caller_who_may_use_them`
 /// in orrery-server.
 #[test]
-fn reads_a_runs_files_under_the_grant_and_the_run_check_of_an_artifact() {
+fn reads_what_a_run_recorded_under_the_grant_of_an_artifact_and_its_workspace_under_its_own() {
+    let recorded = operation("artifacts.get").unwrap().permission.unwrap();
+    let own: &[Permission] = &[Permission::RunsRead, Permission::FilesRead];
     for method in protocol::files::FILE_METHODS {
         let spec = operation(method).unwrap();
-        assert_eq!(spec.permission, operation("artifacts.get").unwrap().permission);
+        assert_eq!(spec.permission, Some(recorded));
+        assert_eq!(
+            spec.ref_permissions,
+            [
+                ("artifact", &[recorded][..]),
+                ("media", &[recorded]),
+                ("workspace", own)
+            ]
+        );
         assert_eq!(spec.resource, ResourceKind::File, "{method}");
     }
+}
+
+#[test]
+fn lists_a_runs_files_as_a_read_of_the_run() {
+    let spec = operation(protocol::file_list::FILES_LIST_METHOD).unwrap();
+    assert_eq!(spec.permission, Some(Permission::ArtifactsRead));
+    assert!(spec.additional_permissions.is_empty() && spec.ref_permissions.is_empty());
+    assert_eq!(spec.resource, ResourceKind::Run);
+    assert!(spec.audit_listing);
+    // Not `audit`: a hub takes a member's method with one for more than a read (`delegation::purposes`).
+    assert!(spec.audit.is_none());
 }
 
 #[test]

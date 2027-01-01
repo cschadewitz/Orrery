@@ -253,6 +253,7 @@ impl Watched {
             raw: typed(json!({ "sessionUpdate": "config_option_update", "configOptions": [] })),
             summary: typed(json!({ "kind": "config_option_update" })),
             media: Rc::default(),
+            media_omitted: Rc::default(),
             at: 0,
         });
     }

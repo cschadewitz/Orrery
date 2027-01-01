@@ -6,6 +6,7 @@
 //! failed, which is closed. The host is not started again, because what plugins held in memory is lost.
 
 mod agent_host;
+mod byte_writes;
 mod client;
 mod error;
 mod executor;
@@ -18,6 +19,7 @@ mod signals;
 mod step_calls;
 mod streams;
 mod workspace_provider;
+mod workspace_reads;
 
 pub use agent_host::PluginAgentHost;
 pub use client::{Answer, CallHandler, HostCall, NotifyHandler, PluginHost, PluginHostProgram};

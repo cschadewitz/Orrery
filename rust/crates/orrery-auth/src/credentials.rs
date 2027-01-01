@@ -37,10 +37,10 @@ use crate::link_proof::{LinkProofInput, LinkProver, link_proof};
 use crate::parse::present;
 use crate::principal::{
     COORDINATOR_PERMISSIONS, CapabilityGrant, DEVICE_ADMIN_PERMISSIONS, DeviceBinding, DisclosureGrant,
-    FeedbackSecretGrant, HOOK_PERMISSIONS, MEMORY_PERMISSIONS, MobilePermission, PEER_PARTICIPATE_PERMISSIONS,
-    PEER_PERMISSIONS, PLAN_PERMISSIONS, Permission, PresetName, Principal, PrincipalKind, ResourceScope, SecretGrant,
-    TRIGGER_PERMISSIONS, True, UI_PERMISSIONS, WORKSPACE_PERMISSIONS, coordinator_preset_permissions, is_unrestricted,
-    owner_preset_permissions, peer_participation_enabled, plans_restricted,
+    FILE_PERMISSIONS, FeedbackSecretGrant, HOOK_PERMISSIONS, MEMORY_PERMISSIONS, MobilePermission,
+    PEER_PARTICIPATE_PERMISSIONS, PEER_PERMISSIONS, PLAN_PERMISSIONS, Permission, PresetName, Principal, PrincipalKind,
+    REMOTE_FILES_FLAG, ResourceScope, SecretGrant, TRIGGER_PERMISSIONS, True, UI_PERMISSIONS, WORKSPACE_PERMISSIONS,
+    is_unrestricted, peer_participation_enabled, plans_restricted, preset_permissions,
 };
 use crate::private_file;
 use orrery_core::features::{feature_enabled, feature_turn_on};
@@ -144,6 +144,12 @@ pub struct CredentialRecord {
     /// Honoured only on an unrestricted scope.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub hook_permissions: Option<Vec<Permission>>,
+    /// The workspace file grant (#2539, `files.read`), kept apart from `permissions` like
+    /// `peer_permissions`, so a release from before it reads the record as holding none instead of
+    /// refusing the file. Counts only while `remote-files` is on. Honoured on any scope: every call
+    /// is still checked against the run it names.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub file_permissions: Option<Vec<Permission>>,
     /// The secret references this credential's principal may use (#336). Absent: none.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub secrets: Option<SecretGrant>,
@@ -205,6 +211,7 @@ impl CredentialRecord {
             trigger_permissions,
             ui_permissions,
             hook_permissions,
+            file_permissions,
             secrets,
             capabilities,
             disclosures,
@@ -232,6 +239,7 @@ impl CredentialRecord {
             trigger_permissions,
             ui_permissions,
             hook_permissions,
+            file_permissions,
             secrets,
             capabilities,
             disclosures,
@@ -277,6 +285,8 @@ pub struct CredentialInfo {
     pub ui_permissions: Option<Vec<Permission>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hook_permissions: Option<Vec<Permission>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_permissions: Option<Vec<Permission>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secrets: Option<SecretGrant>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -465,7 +475,8 @@ pub fn parse_token(token: &str) -> Option<TokenParts<'_>> {
 /// grants none, whatever it lists.
 ///
 /// A stored peer grant (`peerPermissions`, #373) counts only while `peer-collaboration` is on: with
-/// the flag off it is dormant, never live, whatever the record holds.
+/// the flag off it is dormant, never live, whatever the record holds. The workspace file grant
+/// (`filePermissions`, #2539) likewise, with `remote-files`.
 pub fn granted_permissions(record: &CredentialRecord) -> Vec<Permission> {
     if record.device.is_some() {
         return Vec::new();
@@ -481,6 +492,7 @@ pub fn granted_permissions(record: &CredentialRecord) -> Vec<Permission> {
             HOOK_PERMISSIONS,
             PEER_PERMISSIONS,
             PEER_PARTICIPATE_PERMISSIONS,
+            FILE_PERMISSIONS,
         ]
         .iter()
         .any(|group| group.contains(p))
@@ -497,6 +509,7 @@ pub fn granted_permissions(record: &CredentialRecord) -> Vec<Permission> {
         (whole, &record.hook_permissions),
         (feature_enabled(PEER_COLLABORATION_FLAG), &record.peer_permissions),
         (peer_participation_enabled(), &record.participate_permissions),
+        (feature_enabled(REMOTE_FILES_FLAG), &record.file_permissions),
     ] {
         if let (true, Some(held)) = (counts, held) {
             granted.extend(held);
@@ -532,12 +545,13 @@ fn joined(permissions: &[Permission]) -> String {
     permissions.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// Rotation's: stored peer grants copied verbatim from the credential it replaces, never re-checked
-/// against the flag and never newly issued (see `rotate`).
+/// Rotation's: stored peer and file grants copied verbatim from the credential it replaces, never
+/// re-checked against the flag and never newly issued (see `rotate`).
 #[derive(Default)]
 struct Carried {
     peer_permissions: Option<Vec<Permission>>,
     participate_permissions: Option<Vec<Permission>>,
+    file_permissions: Option<Vec<Permission>>,
 }
 
 pub struct CredentialStore {
@@ -608,9 +622,7 @@ impl CredentialStore {
         }
         let permissions = unique(&match (&opts.permissions, opts.preset) {
             (Some(permissions), _) => permissions.clone(),
-            (None, Some(PresetName::Owner)) => owner_preset_permissions(),
-            (None, Some(PresetName::Coordinator)) => coordinator_preset_permissions(),
-            (None, Some(preset)) => preset.permissions(),
+            (None, Some(preset)) => preset_permissions(preset),
             (None, None) => Vec::new(),
         });
         let scope = opts.scope.or_else(|| opts.preset.map(PresetName::scope));
@@ -714,6 +726,17 @@ impl CredentialStore {
         }
         participate_grants.extend(carried.participate_permissions.unwrap_or_default());
         let participate_grants = unique(&participate_grants);
+        // And the workspace file grant (#2539), refused while its flag is off like the peer grant.
+        let mut file_grants = of(FILE_PERMISSIONS);
+        if !file_grants.is_empty() && !feature_enabled(REMOTE_FILES_FLAG) {
+            return Err(credential_error(format!(
+                "{} is incubating and off here (it needs {}); it cannot be granted",
+                joined(&file_grants),
+                feature_turn_on(REMOTE_FILES_FLAG)
+            )));
+        }
+        file_grants.extend(carried.file_permissions.unwrap_or_default());
+        let file_grants = unique(&file_grants);
         let apart = [
             &plan_grants,
             &memory_grants,
@@ -724,6 +747,7 @@ impl CredentialStore {
             &hook_grants,
             &peer_grants,
             &participate_grants,
+            &file_grants,
         ];
         let stored = permissions
             .iter()
@@ -756,6 +780,7 @@ impl CredentialStore {
             trigger_permissions: some(trigger_grants),
             ui_permissions: some(ui_grants),
             hook_permissions: some(hook_grants),
+            file_permissions: some(file_grants),
             secrets,
             capabilities,
             disclosures,
@@ -827,10 +852,10 @@ impl CredentialStore {
 
     /// A new secret for the same principal and grants; the old credential is revoked.
     ///
-    /// A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) is copied verbatim,
-    /// whatever the flags say now: it was authorized when it was issued, rotation is not a new
-    /// issuance, and `granted_permissions` keeps it dormant while the flag is off. A record without
-    /// one (an older format included) gets none.
+    /// A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) and file grant
+    /// (`filePermissions`, #2539) is copied verbatim, whatever the flags say now: it was authorized
+    /// when it was issued, rotation is not a new issuance, and `granted_permissions` keeps it dormant
+    /// while the flag is off. A record without one (an older format included) gets none.
     pub async fn rotate(&self, id: &str, expiry: Expiry) -> Result<Issued> {
         let change = || {
             let old = self
@@ -843,7 +868,11 @@ impl CredentialStore {
                 return Err(credential_error(format!("no live credential {id}")));
             };
             let mut permissions = granted_permissions(&old);
-            permissions.retain(|p| !PEER_PERMISSIONS.contains(p) && !PEER_PARTICIPATE_PERMISSIONS.contains(p));
+            permissions.retain(|p| {
+                ![PEER_PERMISSIONS, PEER_PARTICIPATE_PERMISSIONS, FILE_PERMISSIONS]
+                    .iter()
+                    .any(|group| group.contains(p))
+            });
             let issued = self.create(
                 IssueOptions {
                     principal: old.principal.clone(),
@@ -864,6 +893,7 @@ impl CredentialStore {
                 Carried {
                     peer_permissions: old.peer_permissions,
                     participate_permissions: old.participate_permissions,
+                    file_permissions: old.file_permissions,
                 },
             )?;
             self.mark_revoked(id);

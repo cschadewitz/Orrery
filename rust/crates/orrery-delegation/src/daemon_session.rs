@@ -29,7 +29,8 @@
 //! - **Artifacts come back** once the remote run succeeds: each of the step's deliverables is matched to an
 //!   artifact of the run's own succeeded steps by name (else kind), checked against the remote's record of
 //!   it (size and sha256), and written to the deliverable's path on the agent's host, where the step collects
-//!   it like any agent's output.
+//!   it like any agent's output. A binary one is read in pieces first (#2543, incubating `remote-files`;
+//!   `bring_binary`).
 //! - **Gates are answered only on the delegated run** or a descendant the remote's own run records tie to
 //!   it, and every remote call is bounded by the turn's signal and deadline.
 //! - **Collaboration is bridged** (#376; experimental `peer-collaboration`). A step in a collaboration group
@@ -50,6 +51,7 @@
 
 mod admission;
 mod deliver;
+mod files;
 mod follow;
 mod remote;
 mod settle;
@@ -71,14 +73,17 @@ use orrery_contracts::agents::{
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::peers::PeerService;
 use orrery_js::json::to_value;
+use orrery_model::features::feature_enabled;
 use orrery_model::{AgentSpec, AgentUpdateSummary};
 use orrery_protocol::remote_access::Connection;
 use orrery_protocol::{
-    CLIENT_PROTOCOL_WINDOW, HelloResult, OpenInputView, OperatorDiscovery, PEERS_BRIDGE_METHODS, ViewError,
-    daemon_relation, format_protocol_version,
+    CLIENT_PROTOCOL_WINDOW, FILE_METHODS, HelloResult, OpenInputView, OperatorDiscovery, PEERS_BRIDGE_METHODS,
+    ViewError, daemon_relation, format_protocol_version,
 };
+use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_uuid;
 
+pub use self::files::MediaMs;
 use self::follow::BRIDGE_FINISH_MS;
 use self::remote::{Bound, Remote};
 use self::settle::Settler;
@@ -90,6 +95,7 @@ use crate::receipts::{
     ReceiptConflict,
 };
 use crate::remote_client::{RemoteClientOptions, RemoteDaemonClient};
+use crate::remote_media::{RelayedMedia, RemoteMedia};
 
 /// The calls a delegation makes. A daemon that does not answer all of them cannot take one.
 pub const DELEGATION_METHODS: &[&str] = &[
@@ -216,6 +222,10 @@ pub struct OpenDaemonSession {
     pub poll_ms: Option<i64>,
     /// Per-call limit for remote calls. Default 30 s.
     pub call_timeout_ms: Option<i64>,
+    /// How long a file being brought over may bring nothing new (#2543). Default 5 min.
+    pub file_stall_ms: Option<u64>,
+    /// How long one picture's copy may take, and all left after the remote run ended (#2543). Default 60 s each.
+    pub media_ms: Option<MediaMs>,
     /// This daemon's workspace id. With it, each admission states its origin (this workspace, the parent run
     /// and the step) to a remote whose `hello.admitFields` lists `origin` (#883).
     pub origin_workspace_id: Option<String>,
@@ -256,6 +266,8 @@ struct Turn {
     answers: RefCell<HashMap<String, Rc<ForwardedAnswer>>>,
     /// The delegation bridge (#376), for a step in a collaboration group: pumped on every poll.
     bridge: Option<PeerBridge>,
+    /// Brings the run's pictures and recordings over (#2543); `None` with `remote-files` off.
+    media: Option<RemoteMedia>,
 }
 
 struct ForwardedAnswer {
@@ -289,6 +301,13 @@ struct Takes {
     sensitive: bool,
     /// It lists `collaboration` in `admitFields` and serves every bridge method (#376).
     bridge: bool,
+    /// It lists both `files.*` methods in `methods` (#2534).
+    files: bool,
+}
+
+/// Whether a daemon sends files (#2534): only when its `hello` lists both methods.
+pub fn sends_files(hello: &HelloResult) -> bool {
+    FILE_METHODS.iter().all(|method| answers(hello, method))
 }
 
 /// Whether a daemon takes `runs.admit` `gitRef`: only when its `hello` lists the field in `admitFields`,
@@ -394,6 +413,15 @@ struct EnrolledPeer<'a> {
     principal_id: &'a str,
 }
 
+impl<'a> EnrolledPeer<'a> {
+    fn of(binding: &'a DelegationBinding) -> Self {
+        EnrolledPeer {
+            workspace_id: &binding.workspace_id,
+            principal_id: &binding.principal_id,
+        }
+    }
+}
+
 fn scope_changed(remote: &Remote, what: &str) -> OrreryError {
     let message = format!(
         "The daemon on {} now names a different {what} than when it was enrolled. Nothing was sent to run. If the change is intended, run `orrery remote enroll {}` again.",
@@ -403,10 +431,14 @@ fn scope_changed(remote: &Remote, what: &str) -> OrreryError {
 }
 
 /// `hello`: the protocol must match, every delegation method be served, the workspace be the enrolled one.
-async fn greet(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<HelloResult> {
+async fn greet(
+    remote: &Remote,
+    peer: &EnrolledPeer<'_>,
+    call: &impl AsyncFn(&str, Json) -> Result<Json>,
+) -> Result<HelloResult> {
     use DelegationRefusalReason as Reason;
     let name = &remote.name;
-    let hello: HelloResult = remote.ask("hello", hello_params(CLIENT), Default::default()).await?;
+    let hello = HelloResult::parse(&call("hello", hello_params(CLIENT)).await?)?;
     if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() {
         let speaks = format_protocol_version(&hello.protocol);
         let message = format!(
@@ -434,8 +466,12 @@ async fn greet(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<HelloResult> 
 }
 
 /// `operator.discover`: the workspace and the credential's principal must be the enrolled ones.
-async fn discover(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<OperatorDiscovery> {
-    let discovery: OperatorDiscovery = remote.ask("operator.discover", json!({}), Default::default()).await?;
+async fn discover(
+    remote: &Remote,
+    peer: &EnrolledPeer<'_>,
+    call: &impl AsyncFn(&str, Json) -> Result<Json>,
+) -> Result<OperatorDiscovery> {
+    let discovery = OperatorDiscovery::parse(&call("operator.discover", json!({})).await?)?;
     if discovery.target.workspace_id != peer.workspace_id {
         return Err(scope_changed(remote, "workspace"));
     }
@@ -450,11 +486,9 @@ async fn discover(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<OperatorDi
 async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result<Takes> {
     use DelegationRefusalReason as Reason;
     let name = &remote.name;
-    let peer = EnrolledPeer {
-        workspace_id: &options.binding.workspace_id,
-        principal_id: &options.binding.principal_id,
-    };
-    let hello = greet(remote, &peer).await?;
+    let peer = EnrolledPeer::of(&options.binding);
+    let call = async |method: &str, params: Json| remote.call(method, params, Default::default()).await;
+    let hello = greet(remote, &peer, &call).await?;
     // A named ref is never dropped: a daemon that cannot take one would run the wrong code.
     if options.agent.git_ref.is_some() && !takes_git_ref(&hello) {
         let speaks = format_protocol_version(&hello.protocol);
@@ -463,7 +497,7 @@ async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result
         );
         return Err(remote.refusal(Reason::Protocol, message, json!({ "remoteProtocol": speaks })));
     }
-    let discovery = discover(remote, &peer).await?;
+    let discovery = discover(remote, &peer, &call).await?;
     // Only the enrolled daemon, proven above, may set the cap its sessions are counted against.
     if let Some(on_capacity) = &options.on_capacity {
         on_capacity(hello.session_slots.as_ref().and_then(|slots| slots.max_agent_sessions));
@@ -487,6 +521,7 @@ async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result
         origin: records_origin(&hello),
         sensitive: takes_sensitive_vars(&hello),
         bridge: takes_bridge(&hello),
+        files: sends_files(&hello),
     })
 }
 
@@ -508,9 +543,13 @@ struct Session {
     before_admit: Option<Rc<dyn Fn() -> Result<()>>>,
     peers: Option<Rc<dyn PeerService>>,
     bridge_finish_ms: i64,
+    file_stall_ms: Option<u64>,
+    media_ms: Option<MediaMs>,
     takes: Takes,
     listeners: Listeners<SessionUpdateEvent>,
     closing: RefCell<Option<Promise<()>>>,
+    /// Aborted once the session is closed: a file being brought over ends with it (#2543).
+    ending: AbortController,
     closed: Resolver<()>,
     terminated: Resolver<Result<()>>,
     /// The turn in flight, for `cancel()`.
@@ -590,9 +629,12 @@ impl Session {
             before_admit: options.before_admit,
             peers: options.peers,
             bridge_finish_ms: options.bridge_finish_ms.unwrap_or(BRIDGE_FINISH_MS),
+            file_stall_ms: options.file_stall_ms,
+            media_ms: options.media_ms,
             takes,
             listeners: Listeners::new(),
             closing: RefCell::default(),
+            ending: AbortController::new(),
             closed: Promise::with_resolver().1,
             terminated: Promise::with_resolver().1,
             current: RefCell::default(),
@@ -638,6 +680,7 @@ impl Session {
         let Some(run_id) = receipt.remote_run_id.clone() else {
             return Err(OrreryError::plain("a delegation receipt to follow names no remote run"));
         };
+        self.record_step_run(&turn, &run_id);
         if receipt.state == DelegationReceiptState::Settled {
             // This delegation's run already succeeded (an earlier attempt, or this daemon before a restart,
             // did not get to record the step): its artifacts are brought back again.
@@ -665,6 +708,7 @@ impl Session {
             failure: RefCell::default(),
             answers: RefCell::default(),
             bridge,
+            media: feature_enabled("remote-files").then(|| self.media_of(&run_id, bound.signal.as_ref())),
             run_id,
         });
         *self.current.borrow_mut() = Some(current.clone());
@@ -687,6 +731,9 @@ impl Session {
             && let Err(error) = held.after_cancel(cancelling.await).await
         {
             seen = Err(error);
+        }
+        if let Some(media) = &current.media {
+            media.ended();
         }
         // Questions still being asked belong to this turn only.
         current.abort.abort_default();
@@ -749,6 +796,9 @@ impl Session {
             }
             Followed::Ended(Ended { status, error }) => {
                 held.settle(status).await?;
+                if let Some(media) = &current.media {
+                    media.ended();
+                }
                 if status != DelegationReceiptOutcome::Succeeded {
                     let message = format!("the remote run {run_id} on {} {status}", self.remote.name);
                     let mut details = about();
@@ -771,13 +821,14 @@ impl Session {
     // ------------------------------------------------------------------ updates
 
     fn note(&self, text: impl std::fmt::Display) {
-        self.emit(AgentUpdateSummary {
+        let summary = AgentUpdateSummary {
             text: Some(format!("{text}\n")),
             ..AgentUpdateSummary::new("agent_thought_chunk".into())
-        });
+        };
+        self.emit(summary, RelayedMedia::default());
     }
 
-    fn emit(&self, summary: AgentUpdateSummary) {
+    fn emit(&self, summary: AgentUpdateSummary, media: RelayedMedia) {
         let chunk = ContentChunk::text(summary.text.clone().unwrap_or_default());
         self.listeners.emit(&SessionUpdateEvent {
             session_id: self.acp_session_id.clone(),
@@ -786,7 +837,8 @@ impl Session {
                 _ => SessionUpdate::AgentThoughtChunk(chunk),
             },
             summary,
-            media: Rc::default(),
+            media: media.media,
+            media_omitted: media.media_omitted,
             at: self.now(),
         });
     }
@@ -863,6 +915,7 @@ impl AgentSession for DaemonSession {
         let session = &self.0;
         let begun = session.closing.borrow().clone();
         let closing = begun.unwrap_or_else(|| {
+            session.ending.abort_default();
             session.remote.client.close();
             let own = session.clone();
             // The tunnel stops taking connections now, before anything the client's close wakes asks for one.

@@ -6,6 +6,7 @@ mod auth_device_credentials;
 mod auth_device_fence;
 mod auth_operations;
 mod capability_use_authority;
+mod files_permission_2539;
 mod hook_credential;
 mod judge_disclosure;
 mod judge_secret_grant;

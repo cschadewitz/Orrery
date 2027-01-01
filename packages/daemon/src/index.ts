@@ -13,6 +13,8 @@
  */
 export * from "./read-model.js";
 export * from "./run-media.js";
+export { delegatedWorkspaces } from "./files/delegated.js";
+export { Snapshots, workspaceCopiesDir } from "./files/snapshots.js";
 export * from "./workflow-model.js";
 export * from "./plan-model.js";
 export * from "./control.js";

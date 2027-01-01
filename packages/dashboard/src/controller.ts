@@ -3,7 +3,8 @@
  * packet of each read the page is showing, and how current they are.
  *
  * - **What is read.** The screen on show names its reads (`ReadSpec`: the overview, a page of
- *   runs, one run, a page of attention, the agents, and on a hub the fleet). A row read may name
+ *   runs, one run, its files where the session says the daemon lists them (#2547), a page of
+ *   attention, the agents, and on a hub the fleet). A row read may name
  *   one of the hub's members (`daemon`, #2013); its answer must say it is that member's, and a
  *   read of this daemon's own must not carry a member. Each is read with `since` (the fleet has
  *   none), so an `unchanged` answer costs the daemon nothing. The overview is read once beside any other screen, for the
@@ -14,7 +15,8 @@
  *   every `REFRESH_MS` while the stream is open, every `POLL_MS` while it is not (it dropped, the
  *   daemon does not offer it, or fixture playback has none), which keeps a status change within
  *   two seconds either way. Every read goes through the same guarded route, is checked by the
- *   packet reader, and must be for this sign-in (`sameIdentity`) before it is shown.
+ *   packet reader, and must be for this sign-in (`sameIdentity`) before it is shown. A run's files
+ *   are read on the slower timer alone: no event names them, and the daemon looks at each file.
  * - **Reconnecting / disconnected**: the daemon stopped answering. What was shown stays, marked
  *   with when it was last heard, and is never replaced by zeros. After `DISCONNECT_AFTER_MS` the
  *   page says disconnected and keeps asking, less often.
@@ -44,6 +46,7 @@ import type { DashboardClient, WhoAmI } from "./client.js";
 import {
   AGENTS_METHOD,
   ATTENTION_METHOD,
+  FILES_METHOD,
   FLEET_METHOD,
   OVERVIEW_METHOD,
   RUN_METHOD,
@@ -98,6 +101,7 @@ export type ReadSpec =
       readonly daemon?: string | undefined;
     }
   | { readonly kind: "run"; readonly runId: string; readonly daemon?: string | undefined }
+  | { readonly kind: "files"; readonly runId: string; readonly daemon?: string | undefined }
   | { readonly kind: "attention"; readonly cursor?: string | undefined; readonly daemon?: string | undefined }
   | { readonly kind: "agents"; readonly daemon?: string | undefined };
 
@@ -111,7 +115,8 @@ export function readKey(spec: ReadSpec): string {
     case "runs":
       return JSON.stringify(["runs", spec.status ?? null, spec.cursor ?? null, on]);
     case "run":
-      return JSON.stringify(["run", spec.runId, on]);
+    case "files":
+      return JSON.stringify([spec.kind, spec.runId, on]);
     case "attention":
       return JSON.stringify(["attention", spec.cursor ?? null, on]);
     case "agents":
@@ -233,6 +238,8 @@ function request(spec: ReadSpec): { method: DashboardMethod; kind: ReadKind; par
       };
     case "run":
       return { method: RUN_METHOD, kind: "run", params: { runId: spec.runId, ...on } };
+    case "files":
+      return { method: FILES_METHOD, kind: "files", params: { runId: spec.runId, ...on } };
     case "attention":
       return {
         method: ATTENTION_METHOD,
@@ -247,9 +254,11 @@ function request(spec: ReadSpec): { method: DashboardMethod; kind: ReadKind; par
 /**
  * Whether an invalidation names something `spec` shows. `seq` at or before what is shown names
  * nothing. A `fleet` invalidation names the fleet and the rows of the member it names; the hub's
- * own collections name nothing of a member's, which the timer reads again.
+ * own collections name nothing of a member's, which the timer reads again. Nothing names a run's
+ * files.
  */
 export function invalidates(params: DashboardInvalidatedParams, spec: ReadSpec, shownSeq?: number): boolean {
+  if (spec.kind === "files") return false;
   if (params.collection === "fleet")
     return spec.kind === "fleet" || (params.daemon !== undefined && daemonOf(spec) === params.daemon);
   if (daemonOf(spec) !== undefined) return false;
@@ -550,7 +559,7 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
         dirty.add(key);
         return false;
       }
-      due.set(key, Date.now() + interval());
+      due.set(key, Date.now() + (kind === "files" ? REFRESH_MS : interval()));
       // The screen moved on while this was read: hold nothing it no longer shows.
       if (!onShow(key)) {
         prune();
@@ -620,11 +629,17 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
       done();
     };
 
-    /** The reads on show that this daemon is asked: one that reads no members is asked nothing about one (#2013). */
+    /**
+     * The reads on show that this daemon is asked: one that reads no members is asked nothing about
+     * one (#2013), and one that does not say it lists files is not asked for them (#2547).
+     */
     const asked = () => {
       const s = current.current;
       const hub = s.phase === "signed-in" && s.session.data.role === "hub";
-      return wanted.current.filter((spec) => hub || (spec.kind !== "fleet" && daemonOf(spec) === undefined));
+      const files = s.phase === "signed-in" && s.session.data.files === true;
+      return wanted.current.filter(
+        (spec) => (hub || (spec.kind !== "fleet" && daemonOf(spec) === undefined)) && (files || spec.kind !== "files"),
+      );
     };
 
     const loop = async () => {

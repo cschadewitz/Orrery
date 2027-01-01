@@ -52,6 +52,7 @@ use orrery_core::features::feature_enabled;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
+use orrery_protocol::FILE_FIELDS;
 use orrery_protocol::generated::operator_reads::OPERATOR_METHODS;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -350,7 +351,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     // A run's files as bytes (#2534, 2.193): with the incubating flag only.
     if let Some(model) = sources.reads.as_ref().filter(|_| feature_enabled("remote-files")) {
-        files::add(&mut table, &model.files);
+        files::add(&mut table, &model.files, &model.file_list);
     }
     ui::add(&mut table, sources);
     if let Some(hooks) = &sources.hooks {
@@ -536,6 +537,9 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     let methods = methods_for(sources);
     let methods: Vec<&str> = methods.keys().map(String::as_str).collect();
     put(&mut hello, "methods", Some(&methods));
+    if methods.contains(&"files.stat") {
+        put(&mut hello, "fileFields", Some(&FILE_FIELDS));
+    }
     let host_readings = host_reading_methods_of(&methods);
     put(
         &mut hello,

@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-auth/src/devices.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/errors.ts"
 state = "ported"
-blob = "f35527650376519eccff25132de3ed579a9947b5"
+blob = "57ea62114d924ae25037f5a3a69a538d77637d1a"
 rust = ["rust/crates/orrery-auth/src/errors.rs"]
 
 [[source]]
@@ -43,7 +43,7 @@ rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
 state = "ported"
-blob = "d0229bb613ba099a00fb3f71da5c2432a6dd217e"
+blob = "b1cea2c297364e66b02376a9e841e8c4e14a98b8"
 rust = ["rust/crates/orrery-auth/src/guard.rs", "rust/crates/orrery-auth/src/guard/authority.rs", "rust/crates/orrery-auth/src/guard/filter.rs", "rust/crates/orrery-auth/src/guard/notifications.rs", "rust/crates/orrery-auth/src/guard/target.rs"]
 
 [[source]]
@@ -91,7 +91,7 @@ rust = ["rust/crates/orrery-auth/src/peer_authority.rs"]
 [[source]]
 ts = "packages/daemon/src/auth/principal.ts"
 state = "ported"
-blob = "ec19ecad3d9ac56795b9c4ad521096262585e1ac"
+blob = "8af30375e5f431cabc5699f77865e01b03faf640"
 rust = ["rust/crates/orrery-auth/src/principal.rs"]
 
 [[source]]
@@ -187,7 +187,7 @@ rust = ["rust/crates/orrery-protocol/src/event_support.rs"]
 [[source]]
 ts = "packages/protocol/src/handshake.ts"
 state = "ported"
-blob = "c4b7e3f8eeec0602812b354712be8af51c765574"
+blob = "a469e22172d6b48ef93a9ebdc14c09fec053c48e"
 rust = ["rust/crates/orrery-protocol/src/handshake.rs"]
 
 [[source]]
@@ -247,7 +247,7 @@ rust = ["rust/crates/orrery-auth/tests/it/auth_device_credentials.rs"]
 [[test]]
 ts = "packages/daemon/test/auth-device-fence.test.ts"
 state = "ported"
-blob = "24eab0867638b4bf02cb6138c446d3aaf76e141e"
+blob = "42b1d2e5c70debca65a2a6babe313e51fac46d8c"
 rust = ["rust/crates/orrery-auth/tests/it/auth_device_fence.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
@@ -320,7 +320,7 @@ rust = ["rust/crates/orrery-server/tests/it/security_deployment.rs"]
 [[test]]
 ts = "packages/daemon/test/security-harness.ts"
 state = "ported"
-blob = "732bc02cf5fe871d11fac99103ae64b7b53c99b7"
+blob = "a7bd5cacb370d661b779d891a3ac712b4c2096ee"
 rust = ["rust/crates/orrery-server/tests/it/security_harness.rs"]
 
 [[test]]

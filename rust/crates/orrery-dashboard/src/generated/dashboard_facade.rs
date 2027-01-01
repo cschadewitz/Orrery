@@ -92,19 +92,19 @@ pub struct AgentStatesAgents {
 }
 
 /// `HelloFacts`
-pub static HELLO_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+pub static HELLO_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 10);
 /// `RunsTotal`
-pub static RUNS_TOTAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+pub static RUNS_TOTAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 11);
 /// `InputsWaiting`
-pub static INPUTS_WAITING_SCHEMA: Schema = Schema::at(&super::GRAPH, 5);
+pub static INPUTS_WAITING_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
 /// `AgentStates`
-pub static AGENT_STATES_SCHEMA: Schema = Schema::at(&super::GRAPH, 8);
+pub static AGENT_STATES_SCHEMA: Schema = Schema::at(&super::GRAPH, 15);
 /// `RunsListed`
-pub static RUNS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+pub static RUNS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 26);
 /// `InputsListed`
-pub static INPUTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 30);
+pub static INPUTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
 /// `AgentsListed`
-pub static AGENTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 38);
+pub static AGENTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 42);
 orrery_schema::parsed!(HelloFacts, HELLO_FACTS_SCHEMA);
 orrery_schema::parsed!(RunsTotal, RUNS_TOTAL_SCHEMA);
 orrery_schema::parsed!(AgentStates, AGENT_STATES_SCHEMA);

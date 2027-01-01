@@ -71,6 +71,8 @@ export interface StepLogOptions {
   connection: ConnectionState;
   /** Open held rather than following: a finished step opens at the top (#158). */
   openHeld?: boolean;
+  /** Give an update's pictures and recordings rows of their own (#2541): the app can show files. */
+  media?: boolean;
   /** Called with how many rows landed in front of the list, for `VirtualList.shiftBy`. */
   onPrepend?: (rows: number) => void;
   /** The buffer's clock and frame scheduler, for a test that drives both. */
@@ -78,7 +80,7 @@ export interface StepLogOptions {
 }
 
 export function useStepLog(runId: string, stepRunId: string, options: StepLogOptions): StepLog {
-  const { connection, openHeld = false, onPrepend, buffer: bufferOptions } = options;
+  const { connection, openHeld = false, media = false, onPrepend, buffer: bufferOptions } = options;
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
   const pendingUpdates = useRef<BufferedUpdate[]>([]);
@@ -102,7 +104,7 @@ export function useStepLog(runId: string, stepRunId: string, options: StepLogOpt
      once, through a ref, so a caller passing them inline does not get a new buffer (and a
      blank pane) on every render. */
   const settings = useRef(bufferOptions);
-  const buffer = useMemo(() => new OutputBuffer(settings.current ?? {}), [runId, stepRunId, generation]);
+  const buffer = useMemo(() => new OutputBuffer({ ...settings.current, media }), [runId, stepRunId, generation, media]);
   // The same lifetime and commit clock as output, without a second stream or text log.
   const tools = useMemo(() => new ToolCallFold(), [runId, stepRunId, generation]);
   const prepend = useRef(onPrepend);

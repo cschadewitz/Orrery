@@ -19,15 +19,21 @@ use orrery_auth::transport::{IncomingRequest, LanListenerProfile, TransportGate,
 use orrery_auth::{MethodContext, MethodTable};
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Result, Subscription, json};
 use orrery_core::features::FeatureContext;
+use orrery_js::json::to_value;
 use orrery_model::OrreryEvent;
-use orrery_protocol::DASHBOARD_SIGNIN_LIMITS;
 use orrery_protocol::subscriptions::NotificationMethod;
+use orrery_protocol::{
+    DASHBOARD_SIGNIN_LIMITS, FILES_READ_METHOD, FILES_STAT_METHOD, FilesReadParams, FilesReadResult, FilesStatParams,
+    FilesStatResult,
+};
+use orrery_schema::Parse;
 
 use super::events::{DashboardEventStreams, EventStreamsOptions};
 use super::facade::{
     DASHBOARD_FACADE_READS, DashboardCalls, DashboardFacadeSource, DashboardFleetSource, DashboardIdentity,
-    DashboardRole, dashboard_methods, fleet_watch_source,
+    DashboardRole, ListRunMedia, dashboard_methods, fleet_watch_source,
 };
+use super::file_route::{DashboardFileReads, DashboardFiles};
 use super::gate::refusal;
 use super::http::{HttpResponse, RequestBody, resume, set_header};
 use super::hub::{DashboardHub, DashboardHubOptions, HubFleet};
@@ -79,6 +85,9 @@ pub struct DashboardDaemonOptions {
     pub source: Option<Rc<dyn SubscriptionSource>>,
     pub agents: Option<Rc<dyn WatchAgentSource>>,
     pub live_inputs: Option<Rc<dyn WatchLiveInputSource>>,
+    /// The media of a run, with the `remote-files` flag on: then the dashboard has a run's files (#2547),
+    /// like the reads they are made of.
+    pub run_media: Option<ListRunMedia>,
     /// How often an idle event stream re-checks its credential: the main listener's own interval.
     pub revalidate_ms: u64,
     pub clock: Rc<dyn Clock>,
@@ -153,6 +162,7 @@ impl DashboardDaemon {
                     relays: Rc::new(names_members),
                 }) as Rc<dyn DashboardFleetSource>
             }),
+            run_media: self.options.run_media.clone(),
             started_at: clock.now(),
             read_only: !self.options.writes,
             draining: self.options.draining.clone(),
@@ -190,17 +200,27 @@ impl DashboardDaemon {
     /// dashboard makes its reads through it, and `dispatch` runs a browser's calls through it. From here
     /// on its listeners' requests can be answered.
     pub fn serve(&self, methods: Rc<MethodTable>, dispatch: Rc<dyn DashboardDispatch>) {
+        // A file's bytes (#2547), where `dashboard.files` lists it: the two reads of `/rpc`, through the
+        // guarded table with the session's principal bound, so every piece is authorized.
+        let listed = self.options.run_media.is_some() && self.options.identity.is_some();
+        let files = (listed && methods.contains_key(FILES_STAT_METHOD))
+            .then(|| DashboardFiles::new(Rc::new(GuardedFiles(methods.clone()))));
         // The first table is the one: `serve` is called once.
         let _ = self.served.methods.set(methods);
         let carried = self.options.mount.as_ref().filter(|mount| !mount.listeners.is_empty());
         if let Some(mount) = carried {
-            let _ = self.served.runtime.set(Rc::new(self.runtime(mount, dispatch)));
+            let _ = self.served.runtime.set(Rc::new(self.runtime(mount, files, dispatch)));
         }
     }
 
     /// The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
     /// all (#2006).
-    fn runtime(&self, mount: &DashboardMount, dispatch: Rc<dyn DashboardDispatch>) -> DashboardRuntime {
+    fn runtime(
+        &self,
+        mount: &DashboardMount,
+        files: Option<DashboardFiles>,
+        dispatch: Rc<dyn DashboardDispatch>,
+    ) -> DashboardRuntime {
         let DashboardDaemonOptions {
             credentials,
             authorizer,
@@ -245,6 +265,7 @@ impl DashboardDaemon {
             authorizer: authorizer.clone(),
             sign_in_requests,
             streams,
+            files,
             dispatch,
         }
     }
@@ -453,6 +474,30 @@ impl DashboardCalls for GuardedCalls {
 
     fn is_page(&self, invocation: &MethodContext) -> bool {
         principal_of(invocation).is_some_and(|bound| bound.meta.transport == AuditTransport::Dashboard)
+    }
+}
+
+/// `files.stat` and `files.read` of the guarded table.
+struct GuardedFiles(Rc<MethodTable>);
+
+impl GuardedFiles {
+    async fn ask<T: Parse>(&self, method: &str, params: Json, principal: Principal, meta: RequestMeta) -> Result<T> {
+        let method = self.0.get(method).cloned();
+        let method =
+            method.ok_or_else(|| OrreryError::new(ErrorCode::NotSupported, "This daemon does not answer that read"))?;
+        let call = bind_principal(&MethodContext::default(), principal, meta);
+        Ok(T::parse(&(method.handle)(method.params.parse(&params)?, call).await?)?)
+    }
+}
+
+#[async_trait(?Send)]
+impl DashboardFileReads for GuardedFiles {
+    async fn stat(&self, params: FilesStatParams, principal: Principal, meta: RequestMeta) -> Result<FilesStatResult> {
+        self.ask(FILES_STAT_METHOD, to_value(&params), principal, meta).await
+    }
+
+    async fn read(&self, params: FilesReadParams, principal: Principal, meta: RequestMeta) -> Result<FilesReadResult> {
+        self.ask(FILES_READ_METHOD, to_value(&params), principal, meta).await
     }
 }
 

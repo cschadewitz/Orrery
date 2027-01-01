@@ -18,6 +18,8 @@ import {
   EVALS_READ_METHODS,
   EVALS_WRITE_METHODS,
   FILE_METHODS,
+  FILES_LIST_METHOD,
+  MOBILE_FILE_METHODS,
   MOBILE_METHODS,
   MOBILE_PUSH_METHODS,
   SECRET_METHODS,
@@ -152,6 +154,7 @@ describe("the operation inventory", () => {
       ...SECRET_METHODS,
       ...DEVICE_METHODS,
       ...MOBILE_METHODS,
+      ...MOBILE_FILE_METHODS,
       ...MOBILE_PUSH_METHODS,
       ...SUBSCRIPTION_METHODS,
       ...Object.keys(TEMPLATE_METHOD_CONTRACTS),
@@ -184,10 +187,25 @@ describe("the operation inventory", () => {
     for (const method of NOTIFICATION_METHODS) expect(doc).toContain(`\`${method}\``);
   });
 
-  it("reads a run's files under the grant and the run check of an artifact (#2534)", () => {
+  it("reads what a run recorded under the grant of an artifact (#2534), and its workspace under its own (#2539)", () => {
     expect(everyAnsweredMethod()).toEqual(expect.arrayContaining([...FILE_METHODS]));
+    const { permission } = OPERATIONS["artifacts.get"]!;
     for (const method of FILE_METHODS)
-      expect(OPERATIONS[method]).toEqual({ permission: OPERATIONS["artifacts.get"]!.permission, resource: "file" });
+      expect(OPERATIONS[method]).toEqual({
+        permission,
+        refPermissions: { artifact: [permission], media: [permission], workspace: ["runs.read", "files.read"] },
+        resource: "file",
+      });
+  });
+
+  it("lists a run's files as a read of the run (#2544)", () => {
+    expect(everyAnsweredMethod()).toContain(FILES_LIST_METHOD);
+    // Not `audit`: a hub takes a member's method with one for more than a read (`delegation/purposes.ts`).
+    expect(OPERATIONS[FILES_LIST_METHOD]).toEqual({
+      permission: "artifacts.read",
+      resource: "run",
+      auditListing: true,
+    });
   });
 
   it("keeps workspace grants from restricted presets, and refuses to issue them", async () => {

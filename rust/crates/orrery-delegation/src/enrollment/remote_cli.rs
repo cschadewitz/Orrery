@@ -29,6 +29,7 @@ pub struct AnsweredRefusal;
 const EXTRA_GRANT_KEYS: &[&str] = &[
     "planPermissions",
     "memoryPermissions",
+    "filePermissions",
     "secrets",
     "capabilities",
     "disclosures",

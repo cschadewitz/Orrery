@@ -16,7 +16,7 @@ use orrery_contracts::acp::stream::nd_json_stream;
 use orrery_contracts::agents::host::{
     AgentHost, AgentProcessHandle, AgentStdio, BoundFs, BoundReadOptions, ExecOptions, ExecResult, ExecStatus,
     HostFileSystem, HostFileTooLarge, ProcessExit, ReadBytesOptions, RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget,
-    SecretDelivery, Signal, SpawnAgentOptions, SshTransport,
+    SecretDelivery, Signal, SpawnAgentOptions, SshTransport, WorkspaceReads, WriteBytesSource,
 };
 use orrery_contracts::agents::{OwnedFsBinding, OwnedFsTarget};
 use orrery_hosts::LocalFileSystem;
@@ -26,9 +26,11 @@ use orrery_model::{AgentSpec, HostSpec, SshHost as SshSpec};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use super::byte_writes::ByteWrites;
 use super::client::{Answer, PluginHost};
 use super::error::read_error;
-use super::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned};
+use super::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned, RegisteredWorkspace};
+use super::workspace_reads::Copies;
 
 type Exit = Result<ProcessExit>;
 
@@ -114,7 +116,7 @@ fn gone() -> OrreryError {
     OrreryError::new(ErrorCode::Internal, "the plugin host has ended")
 }
 
-fn misshapen(method: &str) -> OrreryError {
+pub(super) fn misshapen(method: &str) -> OrreryError {
     let message = format!("the plugin host answered '{method}' with something else than it promises");
     OrreryError::new(ErrorCode::Internal, message)
 }
@@ -125,16 +127,19 @@ fn read<T: DeserializeOwned>(method: &str, answer: Answer) -> Result<T> {
 }
 
 /// The host object of a plugin. It is its file system too.
-struct Remote {
+pub(super) struct Remote {
     plugins: PluginHost,
     id: String,
     bound: Option<BoundBy>,
     remote_owned: Option<RegisteredRemoteOwned>,
+    pub workspace: Option<RegisteredWorkspace>,
+    pub copies: Rc<Copies>,
+    writes: Rc<ByteWrites>,
 }
 
 impl Remote {
     /// Ask the host's `method`. The call is sent, and carried out, whether or not the caller waits.
-    async fn ask<T: DeserializeOwned>(&self, method: &str, mut params: Json) -> Result<T> {
+    pub async fn ask<T: DeserializeOwned>(&self, method: &str, mut params: Json) -> Result<T> {
         params["host"] = self.id.as_str().into();
         read(method, self.plugins.call(method, params, None).await)
     }
@@ -181,6 +186,11 @@ impl HostFileSystem for Remote {
             .await
     }
 
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        let (writes, plugins, id) = (self.writes.clone(), self.plugins.clone(), self.id.clone());
+        finish(writes.write(plugins, id, path.to_owned(), source)).await
+    }
+
     async fn exists(&self, path: &str) -> Result<bool> {
         self.ask("host.fs.exists", json!({ "path": path })).await
     }
@@ -208,6 +218,13 @@ impl HostFileSystem for Remote {
 
     fn remote_owned(&self) -> Option<&dyn RemoteOwnedFs> {
         self.remote_owned.is_some().then_some(self)
+    }
+
+    fn workspace(&self) -> Option<&dyn WorkspaceReads> {
+        match self.workspace?.by {
+            BoundBy::Orrery => Some(&LocalFileSystem),
+            BoundBy::Plugin => Some(self),
+        }
     }
 }
 
@@ -397,6 +414,9 @@ impl PluginAgentHost {
                 id: registered.id.clone(),
                 bound: registered.bound,
                 remote_owned: registered.remote_owned,
+                workspace: registered.workspace,
+                copies: Copies::of(host),
+                writes: ByteWrites::of(host),
             }),
             registered: registered.clone(),
             exits: Exits::heard_from(host),

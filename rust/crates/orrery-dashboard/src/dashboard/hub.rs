@@ -106,10 +106,12 @@ pub enum HubRelayedKind {
     Run,
     Attention,
     Agents,
+    /// The list of a run's files (#2547), and never their bytes: a relay carries one packet.
+    Files,
 }
 
 impl HubRelayedKind {
-    pub const ALL: [Self; 4] = [Self::Runs, Self::Run, Self::Attention, Self::Agents];
+    pub const ALL: [Self; 5] = [Self::Runs, Self::Run, Self::Attention, Self::Agents, Self::Files];
 
     pub fn method(self) -> &'static str {
         match self {
@@ -117,6 +119,7 @@ impl HubRelayedKind {
             Self::Run => DASHBOARD_RUN_METHOD,
             Self::Attention => DASHBOARD_ATTENTION_METHOD,
             Self::Agents => DASHBOARD_AGENTS_METHOD,
+            Self::Files => DASHBOARD_FILES_METHOD,
         }
     }
 
@@ -126,6 +129,7 @@ impl HubRelayedKind {
             Self::Run => DashboardPacketKind::Run,
             Self::Attention => DashboardPacketKind::Attention,
             Self::Agents => DashboardPacketKind::Agents,
+            Self::Files => DashboardPacketKind::Files,
         }
     }
 

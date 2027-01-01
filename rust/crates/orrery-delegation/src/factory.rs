@@ -38,6 +38,7 @@ use crate::remote::{
     RemoteFiles, delegation_binding, enrolled, enrolled_credential_file, read_remote_credential, remote_files,
     remote_profile,
 };
+use crate::remote_reach::{ReachOptions, ReadyRemote};
 
 /// How often a session open looks whether an enrollment of its remote has finished.
 const ENROLLMENT_POLL: Duration = Duration::from_millis(250);
@@ -314,16 +315,13 @@ pub(crate) struct Connected {
     pub tunnel: Rc<dyn RemoteTunnel>,
 }
 
-/// Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned keys.
-/// Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a tunnel
-/// that is still being opened.
-pub(crate) async fn connect_enrolled(
+/// A remote's enrollment and the credential that was enrolled, checked before ssh starts. A refusal says what a
+/// person has to do.
+fn enrolled_remote(
     remote: &RemoteDaemonSpec,
     profile: &ConnectionProfile,
     files: &RemoteFiles,
-    tunnel: Option<&MakeTunnel>,
-    stop: Option<&AbortSignal>,
-) -> Result<Connected> {
+) -> Result<(Enrollment, String)> {
     let id = &remote.id;
     let refuse = |reason, message: String| delegation_refusal(id, reason, message, json!({}));
     // The record first: it names the credential generation (an issued one's own file), so a re-enrollment
@@ -344,14 +342,65 @@ pub(crate) async fn connect_enrolled(
         );
         return Err(refuse(Reason::NotEnrolled, message));
     }
-    let tunnel: Rc<dyn RemoteTunnel> = match tunnel {
-        Some(make) => make(profile, files, &enrollment),
+    Ok((enrollment, token))
+}
+
+/// The tunnel to an enrolled remote: only its enrolled host keys are taken.
+fn remote_tunnel(
+    make: Option<&MakeTunnel>,
+    profile: &ConnectionProfile,
+    files: &RemoteFiles,
+    enrollment: &Enrollment,
+) -> Rc<dyn RemoteTunnel> {
+    match make {
+        Some(make) => make(profile, files, enrollment),
         None => Rc::new(SshTunnel::new(enrolled_tunnel(
             profile,
             &files.known_hosts_file,
-            &enrollment,
+            enrollment,
         ))),
-    };
+    }
+}
+
+/// How `delegated_workspaces` reaches a delegated step's remote (#2543), with a session's own checks. `tunnel`
+/// is a test seam, as in [`DelegationOptions`].
+pub fn remote_reach(
+    remotes: Rc<dyn Fn() -> Vec<RemoteDaemonSpec>>,
+    config_dir: impl Into<String>,
+    tunnel: Option<MakeTunnel>,
+) -> ReachOptions {
+    let config_dir = config_dir.into();
+    ReachOptions {
+        remotes,
+        ready: Rc::new(move |remote| {
+            let profile = remote_profile(remote)?;
+            let files = remote_files(&config_dir, remote);
+            let (enrollment, token) = enrolled_remote(remote, &profile, &files)?;
+            let tunnel = remote_tunnel(tunnel.as_ref(), &profile, &files, &enrollment);
+            Ok(ReadyRemote {
+                token,
+                transport: tunnel_transport(tunnel.clone()),
+                tunnel,
+                workspace_id: enrollment.workspace_id,
+                principal_id: enrollment.principal_id,
+            })
+        }),
+    }
+}
+
+/// Connect to an enrolled remote: its record, the credential it names and a tunnel over its pinned keys.
+/// Refuses before ssh starts when any of them is not what enrollment proved. `stop` gives up a tunnel
+/// that is still being opened.
+pub(crate) async fn connect_enrolled(
+    remote: &RemoteDaemonSpec,
+    profile: &ConnectionProfile,
+    files: &RemoteFiles,
+    tunnel: Option<&MakeTunnel>,
+    stop: Option<&AbortSignal>,
+) -> Result<Connected> {
+    let id = &remote.id;
+    let (enrollment, token) = enrolled_remote(remote, profile, files)?;
+    let tunnel = remote_tunnel(tunnel, profile, files, &enrollment);
     let opened = match stop {
         Some(stop) => (stop.race(tunnel.open()).await).unwrap_or_else(|_| Err(OrreryError::plain("stopped"))),
         None => tunnel.open().await,
@@ -465,6 +514,8 @@ async fn open_remote(
         clock: open.clock.unwrap_or_else(system_clock),
         poll_ms: options.poll_ms.filter(|ms| *ms != 0),
         call_timeout_ms: None,
+        file_stall_ms: None,
+        media_ms: None,
         origin_workspace_id,
         enrollment: Some(Rc::new(gate)),
         on_capacity: options.capacity.clone().map(|capacity| {

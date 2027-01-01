@@ -469,6 +469,13 @@ rust = "passing"
 rust_passed = 61
 
 [[suite]]
+file = "packages/cli/test/delegation-files-2543.test.ts"
+how = "process"
+node = 20
+rust = "passing"
+rust_passed = 20
+
+[[suite]]
 file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
 how = "process"
 node = 18
@@ -497,6 +504,13 @@ how = "process"
 node = 2
 rust = "passing"
 rust_passed = 2
+
+[[suite]]
+file = "packages/cli/test/files-serve-2539.test.ts"
+how = "process"
+node = 1
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
@@ -854,7 +868,7 @@ node = 18
 [[suite]]
 file = "packages/daemon/test/dashboard-browser-fleet-2013.test.ts"
 how = "inside"
-node = 12
+node = 18
 
 [[suite]]
 file = "packages/daemon/test/dashboard-browser-restricted-2009.test.ts"
@@ -865,6 +879,11 @@ node = 8
 file = "packages/daemon/test/dashboard-events-2007.test.ts"
 how = "inside"
 node = 13
+
+[[suite]]
+file = "packages/daemon/test/dashboard-files-2547.test.ts"
+how = "inside"
+node = 33
 
 [[suite]]
 file = "packages/daemon/test/dashboard-fleet-2012.test.ts"
@@ -909,7 +928,7 @@ node = 13
 [[suite]]
 file = "packages/daemon/test/dashboard-sessions-2006.test.ts"
 how = "inside"
-node = 25
+node = 26
 note = "One of its 26 got a closed connection on the counting machine."
 
 [[suite]]
@@ -943,11 +962,6 @@ how = "inside"
 node = 6
 
 [[suite]]
-file = "packages/daemon/test/execution-resume-authority.test.ts"
-how = "inside"
-node = 25
-
-[[suite]]
 file = "packages/daemon/test/evals-methods-2474.test.ts"
 how = "inside"
 node = 30
@@ -958,14 +972,49 @@ how = "inside"
 node = 17
 
 [[suite]]
+file = "packages/daemon/test/execution-resume-authority.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
 file = "packages/daemon/test/files-2534.test.ts"
 how = "inside"
-node = 21
+node = 22
+
+[[suite]]
+file = "packages/daemon/test/files-current-2545.test.ts"
+how = "inside"
+node = 15
+
+[[suite]]
+file = "packages/daemon/test/files-list-2544.test.ts"
+how = "inside"
+node = 25
+
+[[suite]]
+file = "packages/daemon/test/files-delegated-2543.test.ts"
+how = "inside"
+node = 19
 
 [[suite]]
 file = "packages/daemon/test/files-media-2536.test.ts"
 how = "inside"
 node = 6
+
+[[suite]]
+file = "packages/daemon/test/files-permission-2539.test.ts"
+how = "inside"
+node = 14
+
+[[suite]]
+file = "packages/daemon/test/files-ssh-native-2544.test.ts"
+how = "inside"
+node = 2
+
+[[suite]]
+file = "packages/daemon/test/files-workspace-2539.test.ts"
+how = "inside"
+node = 28
 
 [[suite]]
 file = "packages/daemon/test/hooks-acts-1944.test.ts"
@@ -1036,6 +1085,11 @@ node = 26
 file = "packages/daemon/test/mobile-facade.test.ts"
 how = "inside"
 node = 24
+
+[[suite]]
+file = "packages/daemon/test/mobile-files.test.ts"
+how = "inside"
+node = 19
 
 [[suite]]
 file = "packages/daemon/test/mobile-push.test.ts"
@@ -1271,6 +1325,14 @@ node = 25
 file = "packages/daemon/test/usage-summary-345.test.ts"
 how = "inside"
 node = 6
+
+[[suite]]
+file = "packages/dashboard/test/browser/files.spec.ts"
+how = "browser"
+project = "dashboard-policy"
+node = 5
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/dashboard/test/browser/policy.spec.ts"

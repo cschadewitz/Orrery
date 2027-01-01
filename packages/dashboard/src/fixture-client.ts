@@ -12,6 +12,9 @@
  * The Fleet screen shows with `?case=session-hub`, and its member states with the `fleet-*` cases;
  * a read that names a member answers the canonical packet with that member beside it.
  *
+ * A run's files show with `?case=session-files`. Their bytes are a route and not a read, so there are
+ * none here: a preview says that it could not be reached.
+ *
  * `dashboard.runs` keeps the rows of the canonical page whose status the `status` filter names,
  * as the daemon applies it; every other parameter (a cursor, a run id) is not looked at, so a run
  * page always shows the canonical run. There is no event stream: the page reads on its timer.
@@ -20,6 +23,7 @@ import type { Answer, DashboardClient, WhoAmI } from "./client.js";
 import {
   AGENTS_METHOD,
   ATTENTION_METHOD,
+  FILES_METHOD,
   FLEET_METHOD,
   OVERVIEW_METHOD,
   RUN_METHOD,
@@ -36,6 +40,7 @@ const KINDS: Readonly<Record<string, string>> = {
   [ATTENTION_METHOD]: "attention",
   [AGENTS_METHOD]: "agents",
   [FLEET_METHOD]: "fleet",
+  [FILES_METHOD]: "files",
 };
 
 export interface FixtureCase {

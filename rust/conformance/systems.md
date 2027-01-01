@@ -79,6 +79,8 @@ still play. A new scenario that needs something of the lists below says it too: 
 - `claude-left-running` too: a launch of Claude Code is marked and written down there alone.
 - `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
   volume's own folder and no other. The TypeScript does the same and is refused.
+- `workspace-files-random` and `workspace-files-history` play on Linux alone (`needsLinux`): only there can a host
+  show that what it opened is in the workspace. `file-list` too, whose runs each have a checkout of their own.
 - `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`
   have clients at other addresses of this machine, and macOS has only 127.0.0.1 until somebody adds more
   (`needsAddresses`). They are played after
@@ -108,7 +110,7 @@ What plays on Linux alone, and what needs one of these:
   Windows yet (#947), so it asks none there. That every question goes to a person instead is what `judge` and
   `judge-setup` play on Windows.
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked` and `delegations`, `delegations-bridged`,
-  `delegations-pooled`, `delegations-taken`.
+  `delegations-files`, `delegations-pooled`, `delegations-taken`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.

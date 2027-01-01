@@ -1,7 +1,8 @@
 //! Catalog capabilities (#337) of a step, over a real ACP connection to the scripted agent of
 //! packages/testing, which runs as a process of its own and logs what reached it.
 //!
-//! Also a real sshd's files read byte for byte (#2535), which needs the same sshd.
+//! Also a real sshd's files read byte for byte (#2535) and out of a workspace (#2539), which need the
+//! same sshd.
 //!
 //! The same rules with an agent that the test plays are in orrery-engine's `capability_sessions`.
 
@@ -17,3 +18,6 @@ mod ssh_native;
 #[path = "../codex/sshd.rs"]
 mod sshd;
 mod support;
+#[path = "../../../orrery-hosts/tests/it/workspace_contained.rs"]
+mod workspace_contained;
+mod workspace_read_ssh;

@@ -11,7 +11,7 @@
  * panel shows, from a real daemon, is `remote-files-daemon.spec.ts`.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -324,4 +324,35 @@ test("answers other calls while a large file loads, and resumes a file whose con
     [...Array.from({ length: count }, (_, index) => index), 2].sort((a, b) => a - b),
   );
   await expect.poll(cached).toContain(createHash("sha256").update(bytes).digest("hex"));
+});
+
+test("shows a slow save with its bytes, and a cancelled one leaves no file", async () => {
+  const downloads = join(dir, "their-downloads");
+  mkdirSync(downloads);
+  await app.evaluate(({ app }, downloads) => app.setPath("downloads", downloads), downloads);
+  const bytes = noisePng(1700, 1700);
+  const ref = daemon.add("slow", "image/png", bytes, "slow.png");
+  const save = () =>
+    page.evaluate(
+      (ref) => (window as unknown as OrreryWindow).orrery.files!.actions!.run({ action: "save", file: { ref } }),
+      ref,
+    );
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  daemon.beforePiece = (offset) => (offset < 2 * PIECE ? undefined : gate);
+  const cancelled = save();
+  const cell = page.getByRole("group", { name: "Files" });
+  await expect(cell).toContainText("Saving slow.png");
+  // Two pieces are here, and that is what it says.
+  await expect(cell).toContainText(`${((2 * PIECE) / 1e6).toFixed(1)} MB of ${(bytes.length / 1e6).toFixed(1)} MB`);
+  await cell.getByRole("button", { name: "Cancel: Saving slow.png" }).click();
+  expect(await cancelled).toEqual({ ok: true, result: { state: "cancelled" } });
+  await expect(cell).toBeEmpty();
+  expect(readdirSync(downloads)).toEqual([]);
+
+  release();
+  daemon.beforePiece = () => undefined;
+  expect(await save()).toMatchObject({ ok: true, result: { state: "saved", name: "slow.png" } });
+  expect(readdirSync(downloads)).toEqual(["slow.png"]);
+  expect(readFileSync(join(downloads, "slow.png")).equals(bytes)).toBe(true);
 });

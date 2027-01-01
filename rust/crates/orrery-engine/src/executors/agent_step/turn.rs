@@ -28,6 +28,7 @@ use orrery_peers::checkpoint::{
     CheckpointClaim, CheckpointSettled, StepPeerDelivery, claim_checkpoint, inbox_turn_prompt, peer_block_placeholder,
     send_with_checkpoint,
 };
+use orrery_run::binary_artifact::binary_deliverable_type;
 use orrery_run::live_delivery::QueuedGuidance;
 use orrery_run::step::{RecordArtifact, ResolvedArtifact, StepContext, StepError, StepSession, StepSessionOptions};
 use orrery_sys::crypto::{random_bytes, random_uuid};
@@ -678,6 +679,7 @@ impl Conversation<'_> {
             name: item.deliverable.name.clone(),
             path: item.deliverable.path.clone(),
             required: item.deliverable.required,
+            media_type: binary_deliverable_type(&item.spec, &item.deliverable.path).map(str::to_owned),
         });
         let context = Rc::new(TurnContext {
             sensitive: !protected.is_empty() || ctx.run().holds_protected_value(&sent),

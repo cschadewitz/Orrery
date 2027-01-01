@@ -38,7 +38,7 @@ pub enum OwnedHelperError {
 }
 
 impl OwnedHelperError {
-    fn connection(message: impl Into<String>) -> Self {
+    pub(crate) fn connection(message: impl Into<String>) -> Self {
         OwnedHelperError::Connection {
             message: message.into(),
             sent: false,

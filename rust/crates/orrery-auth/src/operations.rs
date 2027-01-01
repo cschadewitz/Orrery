@@ -13,6 +13,9 @@ use std::sync::LazyLock;
 
 use crate::principal::{MobilePermission, Permission};
 
+/// Everything a `FileRef` of each kind needs, by the kind's name on the wire.
+pub type RefPermissions = &'static [(&'static str, &'static [Permission])];
+
 /// What a call is aimed at, which decides how the guard checks it (guard.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -86,10 +89,17 @@ pub struct OperationSpec {
     pub permission: Option<Permission>,
     /// Additional operation grants, all required before parameter diagnostics and discovery.
     pub additional_permissions: &'static [Permission],
+    /// For `File` (#2539): everything a ref of each kind needs, in place of `permission`, which names
+    /// the grant of the kinds every release knows. Before the params are read the caller must hold all
+    /// a kind needs, for at least one kind; then all of the kind it named. Every kind is listed, and
+    /// one that is not listed is refused.
+    pub ref_permissions: RefPermissions,
     pub resource: ResourceKind,
     /// For `Workflow`: which param names the workflow.
     pub param: Option<&'static str>,
     pub audit: Option<AuditKind>,
+    /// A read of a run that is written to the audit log once it was answered, at most once a minute (#2544).
+    pub audit_listing: bool,
     /// The method is reserved for a story that has not shipped; nothing registers it yet.
     pub reserved: bool,
     /// A device-audience operation (#472): only a device principal holding this mobile grant may
@@ -103,12 +113,20 @@ impl OperationSpec {
         self.additional_permissions = more;
         self
     }
+    const fn by_ref(mut self, needed: RefPermissions) -> Self {
+        self.ref_permissions = needed;
+        self
+    }
     const fn param(mut self, name: &'static str) -> Self {
         self.param = Some(name);
         self
     }
     const fn mutation(mut self) -> Self {
         self.audit = Some(AuditKind::Mutation);
+        self
+    }
+    const fn audit_listing(mut self) -> Self {
+        self.audit_listing = true;
         self
     }
     const fn decision(mut self) -> Self {
@@ -129,9 +147,11 @@ const fn anyone(resource: ResourceKind) -> OperationSpec {
     OperationSpec {
         permission: None,
         additional_permissions: &[],
+        ref_permissions: &[],
         resource,
         param: None,
         audit: None,
+        audit_listing: false,
         reserved: false,
         mobile: None,
     }
@@ -147,8 +167,8 @@ const fn needs(permission: Permission, resource: ResourceKind) -> OperationSpec 
 /// grant each needs. A device principal is refused every method that is not here, before its
 /// params are read, whatever its record says; a principal that is not a device is refused every
 /// method that is. It holds the pairing side, the read facade's five `mobile.*` reads, the feed
-/// and renewal methods that came with protocol 2.122, the two push address methods (2.123) and
-/// the four command methods (2.124).
+/// and renewal methods that came with protocol 2.122, the two push address methods (2.123), the
+/// four command methods (2.124) and the two file methods (2.198).
 pub const MOBILE_OPERATIONS: &[(&str, MobilePermission)] = &[
     ("devices.pairClaim", MobilePermission::Pair),
     ("devices.pairStatus", MobilePermission::Pair),
@@ -171,6 +191,9 @@ pub const MOBILE_OPERATIONS: &[(&str, MobilePermission)] = &[
     ("mobile.commandPrepare", MobilePermission::Read),
     ("mobile.commandSubmit", MobilePermission::Read),
     ("mobile.commandGet", MobilePermission::Read),
+    // A run's files (#2548, protocol 2.198). The facade decides about each file and each piece.
+    ("mobile.fileStat", MobilePermission::Read),
+    ("mobile.filePiece", MobilePermission::Read),
 ];
 
 /// `MOBILE_OPERATIONS[method]`.
@@ -193,6 +216,17 @@ pub const WORKFLOWS_VALIDATE_INPUTS_OPERATION: &str = "workflows.validateInputs"
 
 use Permission as P;
 use ResourceKind as R;
+
+/// What a file in a run's workspace needs.
+pub const WORKSPACE_FILE_PERMISSIONS: &[P] = &[P::RunsRead, P::FilesRead];
+
+/// What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
+/// workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
+const FILE_REF_PERMISSIONS: RefPermissions = &[
+    ("artifact", &[P::ArtifactsRead]),
+    ("media", &[P::ArtifactsRead]),
+    ("workspace", WORKSPACE_FILE_PERMISSIONS),
+];
 
 /// Every operation, in the order the TypeScript lists them. Look one up with [`operation`].
 #[rustfmt::skip]
@@ -232,6 +266,9 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
     // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
     ("dashboard.fleet", anyone(R::Nothing)),
+    // A run's files (#2547): its one part checks `artifacts.read` in the facade, and each read behind
+    // it is the caller's own, guarded as itself.
+    ("dashboard.files", anyone(R::Nothing)),
     // The owner's dashboard methods (#2017): status and the browser sessions, by public id. Never a
     // browser session's (not in `dashboard/methods.ts`); a viewer or dashboard credential lacks the
     // grants. A revoke ends a session and leaves its credential as it was.
@@ -281,8 +318,11 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("artifacts.get", needs(P::ArtifactsRead, R::Artifact)),
     // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
     // Every piece is a call of its own, so each is authorized as it is asked for.
-    ("files.stat", needs(P::ArtifactsRead, R::File)),
-    ("files.read", needs(P::ArtifactsRead, R::File)),
+    ("files.stat", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
+    ("files.read", needs(P::ArtifactsRead, R::File).by_ref(FILE_REF_PERMISSIONS)),
+    // Which files a run has (#2544, same flag). Those in its workspace are withheld from a caller who
+    // could not read them (`lists_workspace_files` in the guard).
+    ("files.list", needs(P::ArtifactsRead, R::Run).audit_listing()),
     ("workflows.list", needs(P::WorkflowsRead, R::WorkflowList)),
     ("workflows.get", needs(P::WorkflowsRead, R::Workflow).param("id")),
     (WORKFLOWS_VALIDATE_INPUTS_OPERATION, needs(P::RunsStart, R::Workflow).param("workflowId").reserved()),
@@ -436,6 +476,9 @@ pub const OPERATIONS: &[(&str, OperationSpec)] = &[
     ("mobile.commandPrepare", anyone(R::Nothing).mobile(MobilePermission::Read)),
     ("mobile.commandSubmit", anyone(R::Nothing).mutation().mobile(MobilePermission::Read)),
     ("mobile.commandGet", anyone(R::Nothing).mobile(MobilePermission::Read)),
+    // A run's files on a phone (#2548, protocol 2.198): reads, checked by the facade on every piece.
+    ("mobile.fileStat", anyone(R::Nothing).mobile(MobilePermission::Read)),
+    ("mobile.filePiece", anyone(R::Nothing).mobile(MobilePermission::Read)),
     // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
     // only with the flag on. `runId` names any run of the scope; access is its root run's, so a
     // hidden run answers RUN_NOT_FOUND and a message outside the scope PEER_NOT_FOUND, as missing ones.

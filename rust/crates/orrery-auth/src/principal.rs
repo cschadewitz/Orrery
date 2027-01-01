@@ -141,6 +141,11 @@ names! {
         /// run's collaboration as it, read their inbox and send. Issued and counted only while both flags
         /// are on. A different trust from `peers.use`, which covers the principal's own runs.
         PeersParticipate = "peers.participate",
+        /// Reading a file in the workspace of a run the principal may see (#2539, incubating flag
+        /// `remote-files`), besides `runs.read`: far more than the artifacts a run chose to record, so it
+        /// is a grant of its own. In the owner, operator and client presets only while the flag is on, and
+        /// counted only while it is on. Never in the viewer, dashboard or coordinator preset.
+        FilesRead = "files.read",
     }
 }
 
@@ -230,6 +235,18 @@ pub fn peer_participation_enabled() -> bool {
     feature_enabled("peer-collaboration") && feature_enabled("coordinator")
 }
 
+/// The incubating flag a run's files are behind (#2533).
+pub const REMOTE_FILES_FLAG: &str = "remote-files";
+
+/// The workspace file grant (#2539). Like the memory grants it is kept in a field of its own on a
+/// credential (`filePermissions`), so a release from before it still reads the credentials file and
+/// grants none. It is not a workspace-wide grant: it covers the runs the principal may see, so a
+/// restricted scope may hold it.
+pub const FILE_PERMISSIONS: &[Permission] = &[FilesRead];
+
+/// The presets that carry `FILE_PERMISSIONS`, only while `remote-files` is on.
+const FILE_PRESETS: &[PresetName] = &[PresetName::Owner, PresetName::Operator, PresetName::Client];
+
 /// Grants a flag adds to the owner preset, which `PresetName::Owner` itself therefore leaves out.
 const FLAGGED_PERMISSIONS: &[&[Permission]] = &[
     MEMORY_PERMISSIONS,
@@ -240,14 +257,15 @@ const FLAGGED_PERMISSIONS: &[&[Permission]] = &[
     HOOK_PERMISSIONS,
     PEER_PERMISSIONS,
     PEER_PARTICIPATE_PERMISSIONS,
+    FILE_PERMISSIONS,
 ];
 
 /// The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
 /// device administration only with `mobile-companion` on, the coordinator's only with
 /// `coordinator` on, the trigger grants only with `feedback-triggers` on, the view grants only
 /// with `agent-ui` on, the hooks grant only with `hooks` on, the peer grant only with
-/// `peer-collaboration` on, and `peers.participate` only with both `peer-collaboration` and
-/// `coordinator` on (#1890).
+/// `peer-collaboration` on, `peers.participate` only with both `peer-collaboration` and
+/// `coordinator` on (#1890), and the workspace file grant only with `remote-files` on (#2539).
 pub fn owner_preset_permissions() -> Vec<Permission> {
     owner_permissions_with(feature_enabled)
 }
@@ -266,6 +284,7 @@ fn owner_permissions_with(on: impl Fn(&str) -> bool) -> Vec<Permission> {
             on("peer-collaboration") && on("coordinator"),
             PEER_PARTICIPATE_PERMISSIONS,
         ),
+        (on(REMOTE_FILES_FLAG), FILE_PERMISSIONS),
     ] {
         if on {
             granted.extend_from_slice(permissions);
@@ -284,6 +303,22 @@ pub fn coordinator_preset_permissions() -> Vec<Permission> {
         granted.extend_from_slice(PEER_PARTICIPATE_PERMISSIONS);
     }
     granted
+}
+
+/// What a credential issued from `preset` holds now: the preset's own list and what a flag that is
+/// on adds to it. `PresetName::permissions` alone is only the part no flag decides.
+pub fn preset_permissions(preset: PresetName) -> Vec<Permission> {
+    match preset {
+        PresetName::Owner => owner_preset_permissions(),
+        PresetName::Coordinator => coordinator_preset_permissions(),
+        preset => {
+            let mut granted = preset.permissions();
+            if FILE_PRESETS.contains(&preset) && feature_enabled(REMOTE_FILES_FLAG) {
+                granted.extend_from_slice(FILE_PERMISSIONS);
+            }
+            granted
+        }
+    }
 }
 
 /// The audience of a device credential. It is what fences one (guard.rs).
@@ -1017,7 +1052,9 @@ pub fn available_preset_names() -> Vec<PresetName> {
 /// `LOCAL_PRINCIPAL`: the principal the explicit loopback compatibility mode speaks for. It is the
 /// owner, because that mode is exactly the pre-authentication daemon - every local process could do
 /// everything - kept available for a supervisor that has not been migrated yet, and only on
-/// loopback (transport.rs refuses it anywhere else).
+/// loopback (transport.rs refuses it anywhere else). Without the workspace file grant (#2539), which
+/// is newer than that mode: every read under it is written down with who made it, and nobody is named
+/// here.
 ///
 /// The TypeScript builds it once, when the module loads, so before a configuration's
 /// `experimental:` section is read: only flags the environment names count.
@@ -1026,7 +1063,10 @@ pub fn local_principal() -> Principal {
         id: "local-unauthenticated".to_owned(),
         kind: PrincipalKind::Local,
         credential_id: None,
-        permissions: owner_permissions_with(feature_enabled_by_env).into_iter().collect(),
+        permissions: owner_permissions_with(feature_enabled_by_env)
+            .into_iter()
+            .filter(|permission| !FILE_PERMISSIONS.contains(permission))
+            .collect(),
         scope: unrestricted(),
         secrets: Some(Grant::All),
         capabilities: Some(every_capability()),

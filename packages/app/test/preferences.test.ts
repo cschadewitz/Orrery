@@ -185,4 +185,14 @@ describe("preferences", () => {
     expect(() => file.write({ experimental: { "claude-agent-sdk": true } })).toThrow();
     expect(() => file.write({ experimental: { "tailnet-hosts": "yes" } })).toThrow();
   });
+
+  it("keeps the space for files from other machines, absent until it is chosen, and none is a choice (#2546)", () => {
+    const file = new PreferencesFile(join(dir, "files", "preferences.json"));
+    expect(file.write({ theme: "dark" }).files).toBeUndefined();
+    expect(file.write({ files: { cacheBytes: 0 } })).toMatchObject({ theme: "dark", files: { cacheBytes: 0 } });
+    expect(file.write({ files: {} }).files).toEqual({ cacheBytes: 0 });
+    expect(new PreferencesFile(file.path).read().files).toEqual({ cacheBytes: 0 });
+    for (const cacheBytes of [-1, 1.5, "1 GiB", null]) expect(() => file.write({ files: { cacheBytes } })).toThrow();
+    expect(file.read().files).toEqual({ cacheBytes: 0 });
+  });
 });

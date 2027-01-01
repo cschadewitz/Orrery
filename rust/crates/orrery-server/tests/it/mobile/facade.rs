@@ -24,6 +24,7 @@ use orrery_protocol::PROTOCOL_VERSION;
 use orrery_protocol::generated::artifacts::ArtifactsGetResult;
 use orrery_protocol::generated::mobile_push::MOBILE_PUSH_METHODS;
 use orrery_protocol::mobile::*;
+use orrery_protocol::mobile_files::MOBILE_FILE_METHODS;
 use orrery_reads::operator_read_model::ArtifactReads;
 use orrery_run::orchestrator::StartRunOptions;
 use orrery_store::{Lease, LeaseRequest, LeaseStore};
@@ -1261,8 +1262,9 @@ async fn reaches_the_five_reads_and_nothing_else(open: impl AsyncFnOnce(&World, 
             continue;
         }
         // The command methods need the shared keyed services this harness does not run, so they are not
-        // registered here at all; commands.rs walks them where they are.
-        if MOBILE_COMMAND_METHODS.contains(&method) {
+        // registered here at all; commands.rs walks them where they are. The file methods need the
+        // `remote-files` flag, which is off here: files.rs.
+        if MOBILE_COMMAND_METHODS.contains(&method) || MOBILE_FILE_METHODS.contains(&method) {
             let absent = way.call(&world, &device, method, json!({})).await;
             assert_code(&absent, "PROTOCOL_METHOD", method);
             continue;

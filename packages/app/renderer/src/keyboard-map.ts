@@ -45,7 +45,9 @@ export type ShortcutScope =
   | "plan-journal"
   | "plan-graph"
   | "workflow-edit"
-  | "peer-messages";
+  | "peer-messages"
+  | "run-files"
+  | "run-pictures";
 
 export const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
   "global",
@@ -77,6 +79,12 @@ export const SHORTCUT_SCOPES: readonly ShortcutScope[] = [
    * the Runs surface holds in `list`, `run-tree` and `stream`, so it needs a scope of its own.
    */
   "peer-messages",
+  /**
+   * The Files section of a run or a step (#2544), beside the run tree, the timeline and the output:
+   * its list of files, and over it the grid of pictures, where the arrows also go sideways.
+   */
+  "run-files",
+  "run-pictures",
 ];
 
 /** Which of the palette's three sections a shortcut belongs in. Search is not a command. */

@@ -39,6 +39,7 @@ use orrery_protocol::devices::{
 use orrery_protocol::generated::mobile::MOBILE_METHODS;
 use orrery_protocol::generated::mobile_push::MOBILE_PUSH_METHODS;
 use orrery_protocol::handshake::HELLO_PARAMS_SCHEMA;
+use orrery_protocol::mobile_files::MOBILE_FILE_METHODS;
 use orrery_reads::ReadModel;
 use orrery_reads::agent_model::{AgentModel, AgentModelOptions};
 use orrery_run::model::{AgentSession, OpenSessionOptions};
@@ -516,8 +517,15 @@ fn refuses_the_mobile_methods_to_a_credential_that_is_not_a_devices_whatever_it_
     run(async {
         let fence = Fence::start().await;
         let tokens = &fence.world.tokens;
+        let mobile = [
+            DEVICE_PAIRING_METHODS,
+            MOBILE_METHODS,
+            MOBILE_FILE_METHODS,
+            MOBILE_PUSH_METHODS,
+        ];
+        let mobile = mobile.concat();
         for token in [&fence.admin, &fence.plain_owner, &tokens.viewer, &tokens.alice] {
-            for method in [DEVICE_PAIRING_METHODS, MOBILE_METHODS, MOBILE_PUSH_METHODS].concat() {
+            for &method in &mobile {
                 for params in [json!({}), unparseable()] {
                     assert_forbidden(&fence.rpc(token, method, params).await, method);
                 }

@@ -32,6 +32,12 @@ export type OrreryErrorCode =
    * when there is one.
    */
   | "FILE_CHANGED"
+  /**
+   * A workspace file that is not served (#2539, incubating flag `remote-files`). One answer whether
+   * the path is outside the workspace, protected, not an ordinary file or not there, or the run is
+   * not one the caller may see; it never says which.
+   */
+  | "FILE_NOT_FOUND"
   | "AGENT_HOST_NOT_FOUND"
   | "AGENT_NOT_FOUND"
   | "AGENT_TRANSPORT"

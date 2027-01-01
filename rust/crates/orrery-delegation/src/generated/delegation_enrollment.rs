@@ -200,13 +200,13 @@ pub struct IssuedCredentialScope {
 }
 
 /// `EnrolledRouteSchema`
-pub static ENROLLED_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
+pub static ENROLLED_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
 /// `EnrollmentSchema`
-pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 28);
+pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 30);
 /// `RemoteCredentialsSchema`
-pub static REMOTE_CREDENTIALS_SCHEMA: Schema = Schema::at(&super::GRAPH, 31);
+pub static REMOTE_CREDENTIALS_SCHEMA: Schema = Schema::at(&super::GRAPH, 33);
 /// `IssuedSchema`
-pub static ISSUED_SCHEMA: Schema = Schema::at(&super::GRAPH, 39);
+pub static ISSUED_SCHEMA: Schema = Schema::at(&super::GRAPH, 41);
 orrery_schema::parsed!(EnrolledRoute, ENROLLED_ROUTE_SCHEMA);
 orrery_schema::parsed!(Enrollment, ENROLLMENT_SCHEMA);
 orrery_schema::parsed!(Issued, ISSUED_SCHEMA);

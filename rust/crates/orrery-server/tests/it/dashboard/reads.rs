@@ -9,7 +9,7 @@ use orrery_auth::principal::{Permission, PresetName, RunScope};
 use orrery_base::{Json, json};
 use orrery_model::features::only_features;
 use orrery_protocol::{
-    AGENT_HEALTH_STATES, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS, DASHBOARD_OVERVIEW_METHOD,
+    AGENT_HEALTH_STATES, DASHBOARD_FILES_METHOD, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS, DASHBOARD_OVERVIEW_METHOD,
     DASHBOARD_SESSION_METHOD, DISPLAY_STATUSES, OPERATOR_HOST_RESOURCES_METHOD, PROTOCOL_VERSION,
 };
 use orrery_testkit::assert_includes;
@@ -45,6 +45,12 @@ fn target(h: &Live) -> Json {
 
 // ---------------------------------------------------------------- whether the reads exist
 
+/// Only a daemon that reads members answers for them (#2012), and only one with the flag `remote-files` on
+/// too for the files of a run (#2547).
+pub fn is_offered(method: &str) -> bool {
+    ![DASHBOARD_FLEET_METHOD, DASHBOARD_FILES_METHOD].contains(&method)
+}
+
 #[test]
 fn with_the_flag_off_no_dashboard_read_is_listed_or_answered() {
     run(async {
@@ -79,8 +85,7 @@ fn with_the_flag_on_every_preset_is_offered_them_and_answered_over_http_and_the_
             let token = h.issue(preset.as_str(), preset).await;
             let hello = h.hello(&token).await;
             for method in DASHBOARD_METHODS {
-                // Only a daemon that reads members answers for them (#2012).
-                let offered = *method != DASHBOARD_FLEET_METHOD;
+                let offered = is_offered(method);
                 assert_eq!(lists(&hello, method), offered, "{preset:?} {method}");
             }
             let mut socket = Client::open_as(&h.daemon, &token).await;
@@ -102,7 +107,7 @@ fn with_the_flag_on_every_preset_is_offered_them_and_answered_over_http_and_the_
         let owner = h.issue("discoverer", Owner).await;
         let [operations, all_operations] = h.discovered(&owner).await;
         for method in DASHBOARD_METHODS {
-            let offered = *method != DASHBOARD_FLEET_METHOD;
+            let offered = is_offered(method);
             assert_eq!(names(&all_operations, method), offered, "{method}");
             assert!(!names(&operations, method), "{method}");
         }

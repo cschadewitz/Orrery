@@ -45,6 +45,11 @@ describe("the restated contract", () => {
     // The page reads every method a browser session may call, `dashboard.fleet` (#2013) included.
     expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS);
     expect(contract.FLEET_METHOD).toBe(protocol.DASHBOARD_FLEET_METHOD);
+    expect(contract.FILES_METHOD).toBe(protocol.DASHBOARD_FILES_METHOD);
+    expect(contract.FILES_PATH).toBe(protocol.DASHBOARD_FILES_PATH);
+    expect(contract.FILE_TOKEN).toEqual(protocol.DASHBOARD_FILE_TOKEN);
+    expect(contract.FILE_PREVIEWS).toEqual(protocol.DASHBOARD_FILE_PREVIEWS);
+    expect(contract.FILE_NAME_LENGTH).toBe(protocol.DASHBOARD_FILE_NAME_LENGTH);
     expect(contract.FLEET_MAX_MEMBERS).toBe(protocol.DASHBOARD_FLEET_MAX_MEMBERS);
     expect(contract.MEMBER_STATES).toEqual(protocol.DASHBOARD_MEMBER_STATES);
     expect(contract.MEMBER_REASONS).toEqual(protocol.DASHBOARD_MEMBER_REASONS);

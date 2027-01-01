@@ -51,7 +51,7 @@ enum Forwarded {
 }
 
 /// A remote agent's update as the parent run logs it, without the media the remote run kept (#2536): those
-/// bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+/// bytes are in the remote's store under the remote run's id. `RemoteMedia` brings them over.
 fn relayed_update(update: AgentUpdateSummary) -> AgentUpdateSummary {
     AgentUpdateSummary {
         media: None,
@@ -135,7 +135,7 @@ impl Session {
                         | OrreryEventPayload::RunFailed(_)
                         | OrreryEventPayload::RunCancelled(_)
                 );
-                self.relay(event.payload);
+                self.relay(event.payload, turn);
             }
             read.cursor = page.next_cursor.or(read.cursor);
             if !page.has_more {
@@ -186,10 +186,13 @@ impl Session {
     }
 
     /// One remote event as this session's update: the remote agents' own, and step milestones.
-    fn relay(&self, payload: OrreryEventPayload) {
+    fn relay(&self, payload: OrreryEventPayload, turn: &Turn) {
         let name = &self.remote.name;
         match payload {
-            OrreryEventPayload::AgentUpdate(agent) => self.emit(relayed_update(agent.update)),
+            OrreryEventPayload::AgentUpdate(agent) => {
+                let media = turn.media.as_ref().map(|media| media.of(&agent.update));
+                self.emit(relayed_update(agent.update), media.unwrap_or_default());
+            }
             OrreryEventPayload::StepScheduled(step) => {
                 self.note(format!("{name}: step {} started.", step.node_id));
             }
