@@ -1,5 +1,6 @@
 /** @orrery/store - persistence ports and reference implementations (memory, files). */
 export * from "./event-store.js";
+export * from "./run-memo.js";
 export * from "./file-lock.js";
 export * from "./jsonl-log.js";
 export * from "./jsonl-event-store.js";

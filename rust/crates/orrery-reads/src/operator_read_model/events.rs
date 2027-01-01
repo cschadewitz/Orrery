@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use futures_util::TryStreamExt as _;
 use orrery_auth::principal::Principal;
 use orrery_base::{Clock as _, OrreryError, Result, SystemClock, json};
 use orrery_core::events::reduce_run_summary;
@@ -11,12 +12,14 @@ use orrery_js::json::{from_value, to_value};
 use orrery_js::number::MAX_SAFE_INTEGER;
 use orrery_model::elicitation::elicitation_of;
 use orrery_model::generated::model_run_provenance::RunProvenance;
-use orrery_model::{HumanRequested, HumanRequestedKind, OrreryEvent, OrreryEventPayload as Payload, RunStatus};
+use orrery_model::{
+    HumanRequested, HumanRequestedKind, OrreryEvent, OrreryEventPayload as Payload, RunStatus, RunSummary,
+};
 use orrery_protocol::generated::live_input::{LiveDecisionTarget, LiveInputView, LiveInputViewState};
 use orrery_protocol::generated::operator_reads::{OperatorCollection, OperatorPageParams, OperatorRow};
 use orrery_protocol::status::{RunDisplayContext, display_status_for_run};
 use orrery_run::live_input::{self, LiveHumanInput};
-use orrery_store::{EventRange, EventStore, LeaseStore, lapsed};
+use orrery_store::{EventRange, EventStore, LeaseStore, RunMemo, lapsed};
 use serde_json::Value;
 
 use super::{
@@ -71,6 +74,24 @@ struct RunLogs {
     live: Option<Rc<dyn LiveInputs>>,
     /// An eval trial (#2465) is in no store-wide page, so on neither the phone nor its alerts.
     trials: EvalTrials,
+    /// What a page over every run asks of each, while its log is unchanged (#2683).
+    listed: RunMemo<Option<Rc<ListedRun>>>,
+    asking: RunMemo<bool>,
+}
+
+/// What a page of runs shows of one, but for what its lease adds.
+struct ListedRun {
+    summary: RunSummary,
+    waiting_on: Option<String>,
+    row: OperatorRow,
+}
+
+/// Whether a run's log changed, for a page over every run: without reading it where the store can tell.
+async fn log_revision(events: &dyn EventStore, run_id: &str) -> Result<String> {
+    match events.revision(run_id).await? {
+        Some(revision) => Ok(revision),
+        None => event_revision(events, run_id).await,
+    }
 }
 
 async fn event_revision(events: &dyn EventStore, run_id: &str) -> Result<String> {
@@ -285,6 +306,8 @@ pub fn operator_event_collections(sources: EventCollections) -> OperatorCollecti
         allows_run,
         live,
         trials: EvalTrials::default(),
+        listed: RunMemo::default(),
+        asking: RunMemo::default(),
     });
     let mut collections = OperatorCollections::new();
     for collection in [
@@ -331,6 +354,8 @@ struct InputScan {
     end: i64,
     after: i64,
     page: VecDeque<OrreryEvent>,
+    /// A run of a page over every run, which is passed over while its log says that it asks nothing.
+    one_of_all: bool,
 }
 
 impl InputScan {
@@ -340,6 +365,7 @@ impl InputScan {
             end,
             after: -1,
             page: VecDeque::new(),
+            one_of_all: false,
         }
     }
 }
@@ -378,7 +404,10 @@ impl RunLogs {
     ) -> Result<OperatorSnapshot> {
         let records = self.runs_with_inputs(&principal).await?;
         let revision = self.inputs_revision(&records);
-        let scans = records.into_iter().map(|(run_id, _, end)| InputScan::new(run_id, end));
+        let scans = records.into_iter().map(|(run_id, _, end)| InputScan {
+            one_of_all: true,
+            ..InputScan::new(run_id, end)
+        });
         let rows = self.clone().open_inputs(scans.collect(), params);
         Ok(OperatorSnapshot::new(revision, rows, move || {
             let (sources, principal) = (self.clone(), principal.clone());
@@ -397,7 +426,7 @@ impl RunLogs {
                 continue;
             }
             if (self.allows_run)(principal, &run_id).await? {
-                let revision = event_revision(&*self.events, &run_id).await?;
+                let revision = log_revision(&*self.events, &run_id).await?;
                 let end = self.events.last_seq(&run_id).await?.unwrap_or(-1);
                 rows.push((run_id, revision, end));
             }
@@ -419,6 +448,10 @@ impl RunLogs {
                 let Some(scan) = scans.front_mut() else {
                     return Ok(None);
                 };
+                if std::mem::take(&mut scan.one_of_all) && !sources.asks(scan, &params).await? {
+                    scans.pop_front();
+                    return Ok(Some((Vec::new(), scans)));
+                }
                 if scan.page.is_empty() {
                     let end = scan.end;
                     let range = EventRange {
@@ -442,6 +475,20 @@ impl RunLogs {
                 Ok(Some((Vec::from_iter(row), scans)))
             }
         })
+    }
+
+    /// Whether anything is open in the run, of any step.
+    async fn asks(self: &Rc<Self>, scan: &InputScan, params: &OperatorPageParams) -> Result<bool> {
+        let read = || {
+            let of_any_step = OperatorPageParams {
+                step_run_id: None,
+                ..params.clone()
+            };
+            let scans = vec![InputScan::new(scan.run_id.clone(), scan.end)];
+            let mut open = self.clone().open_inputs(scans, of_any_step);
+            async move { Ok(open.try_next().await?.is_some()) }
+        };
+        self.asking.get(&*self.events, &scan.run_id, read).await
     }
 
     /// The row of one request, when it is still open and there is someone who can take the answer.
@@ -586,7 +633,7 @@ impl RunLogs {
             if !(self.allows_run)(principal, &id).await? {
                 continue;
             }
-            let revision = event_revision(&*self.events, &id).await?;
+            let revision = log_revision(&*self.events, &id).await?;
             let lapsed = match self.leases.as_deref() {
                 Some(leases) => lease_lapsed(leases, &id).await?.to_string(),
                 None => "unknown".to_owned(),
@@ -597,33 +644,64 @@ impl RunLogs {
         Ok(rows)
     }
 
-    async fn run_row(&self, run_id: String, params: &OperatorPageParams) -> Result<Option<OperatorRow>> {
+    async fn listed_run(&self, run_id: &str) -> Result<Option<Rc<ListedRun>>> {
         let events = &*self.events;
-        let Some(first) = first(events, &run_id).await? else {
+        let Some(first) = first(events, run_id).await? else {
             return Ok(None);
         };
         let Payload::RunCreated(created) = &first.payload else {
             return Ok(None);
         };
-        let asked = |wanted: &Option<String>| wanted.clone().filter(|wanted| !wanted.is_empty());
-        if asked(&params.workflow_id).is_some_and(|wanted| wanted != created.workflow_id)
-            || asked(&params.request_id).is_some_and(|wanted| Some(&wanted) != created.request_id.as_ref())
-        {
-            return Ok(None);
-        }
-        let last = newest(events, &run_id, &LIFECYCLE, None).await?;
+        let last = newest(events, run_id, &LIFECYCLE, None).await?;
         let since = last.as_ref().map_or(first.seq, |last| last.seq);
         let steps = ["step.waiting", "step.completed", "step.failed"];
-        let step = newest(events, &run_id, &steps, Some(since)).await?;
+        let step = newest(events, run_id, &steps, Some(since)).await?;
         let last = last.filter(|last| last.id != first.id);
         let summary = reduce_run_summary([&first].into_iter().chain(&last).chain(&step))?;
         let waiting_on = step.as_ref().and_then(|step| match &step.payload {
-            Payload::StepWaiting(waiting) => Some(waiting.on.as_str()),
+            Payload::StepWaiting(waiting) => Some(waiting.on.as_str().to_owned()),
             _ => None,
         });
+        let asked = |wanted: &Option<String>| wanted.clone().filter(|wanted| !wanted.is_empty());
+        let mut row = OperatorRow::new(run_id.to_owned(), "run".to_owned());
+        row.run_id = Some(run_id.to_owned());
+        row.workflow_id = Some(created.workflow_id.clone());
+        row.workflow_version = Some(created.workflow_version.clone());
+        row.at = Some(first.at.clone());
+        row.parent_run_id = asked(&created.parent_run_id);
+        row.request_id = asked(&created.request_id);
+        row.work_item_id = asked(&created.work_item_id);
+        if let Some(provenance) = &created.provenance {
+            row.config_generation = Some(provenance.config_generation.clone());
+            row.workflow_revision = Some(provenance.workflow.revision.clone());
+        }
+        Ok(Some(Rc::new(ListedRun {
+            summary,
+            waiting_on,
+            row,
+        })))
+    }
+
+    async fn run_row(&self, run_id: String, params: &OperatorPageParams) -> Result<Option<OperatorRow>> {
+        let events = &*self.events;
+        let listed = self.listed.get(events, &run_id, || self.listed_run(&run_id)).await?;
+        let Some(listed) = listed else {
+            return Ok(None);
+        };
+        let ListedRun {
+            summary,
+            waiting_on,
+            row,
+        } = &*listed;
+        let asked = |wanted: &Option<String>| wanted.clone().filter(|wanted| !wanted.is_empty());
+        if asked(&params.workflow_id).is_some_and(|wanted| Some(&wanted) != row.workflow_id.as_ref())
+            || asked(&params.request_id).is_some_and(|wanted| Some(&wanted) != row.request_id.as_ref())
+        {
+            return Ok(None);
+        }
         let shown = |lease_lapsed| {
             let context = RunDisplayContext {
-                waiting_on,
+                waiting_on: waiting_on.as_deref(),
                 lease_lapsed,
             };
             display_status_for_run(summary.status, summary.outcome, context)
@@ -643,19 +721,8 @@ impl RunLogs {
         if params.status.as_ref().is_some_and(|wanted| !wanted.contains(&display)) {
             return Ok(None);
         }
-        let mut row = OperatorRow::new(run_id.clone(), "run".to_owned());
-        row.run_id = Some(run_id);
-        row.workflow_id = Some(created.workflow_id.clone());
-        row.workflow_version = Some(created.workflow_version.clone());
-        row.at = Some(first.at.clone());
+        let mut row = row.clone();
         row.status = Some(status.to_owned());
-        row.parent_run_id = asked(&created.parent_run_id);
-        row.request_id = asked(&created.request_id);
-        row.work_item_id = asked(&created.work_item_id);
-        if let Some(provenance) = &created.provenance {
-            row.config_generation = Some(provenance.config_generation.clone());
-            row.workflow_revision = Some(provenance.workflow.revision.clone());
-        }
         if self.leases.is_none() {
             row.omitted = Some(vec!["lease-derived-status".to_owned()]);
         }

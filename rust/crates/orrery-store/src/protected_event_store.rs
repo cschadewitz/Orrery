@@ -824,6 +824,11 @@ impl EventStore for ProtectedEventStore {
         self.0.public_events.last_seq(run_id).await
     }
 
+    /// The public log's. The private records a run has are written before the event that names them.
+    async fn revision(&self, run_id: &str) -> Result<Option<String>> {
+        self.0.public_events.revision(run_id).await
+    }
+
     async fn list_runs(&self) -> Result<Vec<String>> {
         self.0.public_events.list_runs().await
     }

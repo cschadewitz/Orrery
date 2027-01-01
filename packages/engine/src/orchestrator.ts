@@ -148,6 +148,7 @@ import {
   keepLease,
   lapsed,
   ownsLease,
+  RunMemo,
   type EventFilter,
   type EventListener,
   type EventRange,
@@ -791,6 +792,8 @@ export class Orchestrator {
       throw new OrreryError("CONFIG_STALE", "child generation differs from parent");
     return this.generations.restore(id);
   }
+  /** Which runs are asking for something, by their logs: most ended long ago and never ask again. */
+  private readonly asking = new RunMemo<boolean>(() => this.stores.events);
   readonly stores: Stores;
   readonly agents: AgentRegistry;
   readonly workflows: WorkflowRegistry;
@@ -1853,7 +1856,16 @@ export class Orchestrator {
       if (descend) for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c, true);
     };
     if (runId) await visit(runId, true);
-    else for (const id of await this.listRuns()) if (!include || (await include(id))) await visit(id, false);
+    else
+      for (const id of await this.listRuns()) {
+        if (include && !(await include(id))) continue;
+        // By the log alone: the state of a run that is going follows its log a moment later.
+        const asks = await this.asking.get(id, async () => {
+          const events = await this.stores.events.read(id);
+          return events.length > 0 && pendingHumanInputs(reduceRun(events)).length > 0;
+        });
+        if (asks) await visit(id, false);
+      }
     return out;
   }
 

@@ -476,6 +476,10 @@ export class ProtectedEventStore implements EventStore {
   lastSeq(runId: string): Promise<number | undefined> {
     return this.publicEvents.lastSeq(runId);
   }
+  /** The public log's. The private records a run has are written before the event that names them. */
+  async revision(runId: string): Promise<string | undefined> {
+    return this.publicEvents.revision?.(runId);
+  }
   listRuns(): Promise<string[]> {
     return this.publicEvents.listRuns();
   }

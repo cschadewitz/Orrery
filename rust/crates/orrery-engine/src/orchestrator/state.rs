@@ -160,8 +160,15 @@ impl Orchestrator {
             {
                 continue;
             }
-            let state = self.state_if_kept(&id).await?;
-            out.extend(state.iter().flat_map(pending_human_inputs).cloned());
+            // By the log alone: the state of a run that is going follows its log a moment later.
+            let asks = async || {
+                let events = self.stores.events.read(&id).await?;
+                Ok(!events.is_empty() && !pending_human_inputs(&reduce_run(&events)?).is_empty())
+            };
+            if self.asking.get(&*self.stores.events, &id, asks).await? {
+                let state = self.state_if_kept(&id).await?;
+                out.extend(state.iter().flat_map(pending_human_inputs).cloned());
+            }
         }
         Ok(out)
     }
