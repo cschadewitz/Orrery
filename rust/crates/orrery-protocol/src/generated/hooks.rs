@@ -10,6 +10,7 @@ use serde::Serializer;
 use serde::ser::SerializeMap;
 use serde_json::Value;
 
+use orrery_model::generated::events_hook_ran::HookAssurance;
 use orrery_model::generated::hooks_config::HookSource;
 use orrery_model::generated::hooks_envelope::{HookEnvelopeRun, HookEnvelopeStep};
 use orrery_model::generated::hooks_events::HookEventName;
@@ -89,6 +90,9 @@ pub const HOOK_REFUSAL_REASONS: &[&str] = &[
     "no-containment",
     "delivery-unknown",
 ];
+
+/// What `hello.hookFields` lists: the optional parameters above that this daemon takes (#2073).
+pub const HOOK_FIELDS: &[&str] = &["assurance"];
 
 pub const HOOK_DELIVERIES_LIMIT: i64 = 500;
 
@@ -466,6 +470,12 @@ pub struct HooksTestParams {
     pub fixture: Option<HookTestFixture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recorded: Option<HookTestRecorded>,
+    /// Protocol 2.201: this client reads `assurance` and the `job-object` route. The answer's schema
+    /// is strict, so both are left out for one that does not say so (`hooksTestForReader`). A daemon
+    /// without the parameter refuses it, so it is sent only to one that lists it in
+    /// `hello.hookFields`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assurance: bool,
 }
 
 impl HooksTestParams {
@@ -475,12 +485,14 @@ impl HooksTestParams {
             hook_ref,
             fixture: None,
             recorded: None,
+            assurance: false,
         }
     }
 }
 
-/// One test run. `decision` only from a verified end (the pid-namespace route); elsewhere `outcome`
-/// is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
+/// One test run. `decision` only from an end a delivery would accept (`verified` in the
+/// pid-namespace route on Linux, `observed` with `assurance: job` in the job-object route on
+/// Windows); elsewhere `outcome` is `failed` with `completion-unverified`, as a delivery would not take the answer either. Never
 /// stdout, stderr, a reason, context or note the hook wrote.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -497,6 +509,10 @@ pub struct HooksTestResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason_code: Option<String>,
     pub completion: HooksTestResultCompletion,
+    /// What an `observed` end still assures. Only to a client that asks with `assurance` (`hooksTestForReader`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance: Option<HookAssurance>,
+    /// The route it ran in. `job-object` only to a client that asks with `assurance` (`hooksTestForReader`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub containment: Option<HooksTestResultContainment>,
     pub exit_code: Option<i64>,
@@ -526,6 +542,7 @@ impl HooksTestResult {
             decision: None,
             reason_code: None,
             completion,
+            assurance: None,
             containment: None,
             exit_code: None,
             duration_ms,
@@ -562,6 +579,9 @@ pub struct HookDeliveryView {
     pub not_before: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion: Option<HookDeliveryViewCompletion>,
+    /// What an `observed` end still assures. Only to a client that asks with `assurance` (`hookDeliveryForReader`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assurance: Option<HookAssurance>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -602,6 +622,7 @@ impl HookDeliveryView {
             updated_at,
             not_before: None,
             completion: None,
+            assurance: None,
             exit_code: None,
             duration_ms: None,
         }
@@ -620,6 +641,9 @@ pub struct HooksDeliveriesListParams {
     /// At most this many, most recently changed first; 100 by default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
+    /// Protocol 2.201: this client reads `assurance`, as `hooks.test`'s.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub assurance: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -638,7 +662,7 @@ pub struct HooksDeliveriesRetryParams {
     pub delivery_id: String,
 }
 
-/// The delivery, `pending` again under the same id.
+/// The delivery, `pending` again under the same id. Never with `assurance`: the method names no reader.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksDeliveriesRetryResult {
@@ -897,9 +921,11 @@ orrery_schema::string_enum! {
 }
 
 orrery_schema::string_enum! {
+    /// The route it ran in. `job-object` only to a client that asks with `assurance` (`hooksTestForReader`).
     pub enum HooksTestResultContainment {
         PidNamespace = "pid-namespace",
         Cgroup = "cgroup",
+        JobObject = "job-object",
     }
 }
 
@@ -943,57 +969,57 @@ orrery_schema::string_enum! {
 }
 
 /// `HookTrustViewSchema`
-pub static HOOK_TRUST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1221);
+pub static HOOK_TRUST_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1227);
 /// `HookLastOutcomeSchema`
-pub static HOOK_LAST_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1224);
+pub static HOOK_LAST_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1230);
 /// `HookMatchViewSchema`
-pub static HOOK_MATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1226);
+pub static HOOK_MATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1232);
 /// `HookViewSchema`
-pub static HOOK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1232);
+pub static HOOK_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1238);
 /// `HooksListParamsSchema`
-pub static HOOKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1235);
+pub static HOOKS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1241);
 /// `HooksListResultSchema`
-pub static HOOKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1237);
+pub static HOOKS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1243);
 /// `HooksGetParamsSchema`
-pub static HOOKS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1238);
+pub static HOOKS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1244);
 /// `HooksGetResultSchema`
-pub static HOOKS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1240);
+pub static HOOKS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1246);
 /// `HooksChangedParamsSchema`
-pub static HOOKS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1241);
+pub static HOOKS_CHANGED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1247);
 /// `HookAskNoteSchema`
-pub static HOOK_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1245);
+pub static HOOK_ASK_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1251);
 /// `HookAskNotesSchema`
-pub static HOOK_ASK_NOTES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1249);
+pub static HOOK_ASK_NOTES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1255);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1250);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1256);
 /// `HookTrustReviewViewSchema`
-pub static HOOK_TRUST_REVIEW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1252);
+pub static HOOK_TRUST_REVIEW_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1258);
 /// `HooksTrustParamsSchema`
-pub static HOOKS_TRUST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1255);
+pub static HOOKS_TRUST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1261);
 /// `HooksTrustResultSchema`
-pub static HOOKS_TRUST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1258);
+pub static HOOKS_TRUST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1264);
 /// `HooksRevokeParamsSchema`
-pub static HOOKS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1259);
+pub static HOOKS_REVOKE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1265);
 /// `HooksRevokeResultSchema`
-pub static HOOKS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1260);
+pub static HOOKS_REVOKE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1266);
 /// `HookTestFixtureSchema`
-pub static HOOK_TEST_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1263);
+pub static HOOK_TEST_FIXTURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1269);
 /// `HookTestRecordedSchema`
-pub static HOOK_TEST_RECORDED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1264);
+pub static HOOK_TEST_RECORDED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1270);
 /// `HooksTestParamsSchema`
-pub static HOOKS_TEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1267);
+pub static HOOKS_TEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1273);
 /// `HooksTestResultSchema`
-pub static HOOKS_TEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1275);
+pub static HOOKS_TEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1282);
 /// `HookDeliveryViewSchema`
-pub static HOOK_DELIVERY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1279);
+pub static HOOK_DELIVERY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1286);
 /// `HooksDeliveriesListParamsSchema`
-pub static HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1283);
+pub static HOOKS_DELIVERIES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1290);
 /// `HooksDeliveriesListResultSchema`
-pub static HOOKS_DELIVERIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1285);
+pub static HOOKS_DELIVERIES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1292);
 /// `HooksDeliveriesRetryParamsSchema`
-pub static HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1286);
+pub static HOOKS_DELIVERIES_RETRY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1293);
 /// `HooksDeliveriesRetryResultSchema`
-pub static HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1287);
+pub static HOOKS_DELIVERIES_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1294);
 orrery_schema::parsed!(HookTrustView, HOOK_TRUST_VIEW_SCHEMA);
 orrery_schema::parsed!(HookLastOutcome, HOOK_LAST_OUTCOME_SCHEMA);
 orrery_schema::parsed!(HookView, HOOK_VIEW_SCHEMA);

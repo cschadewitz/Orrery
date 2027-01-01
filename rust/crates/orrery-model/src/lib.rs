@@ -12,6 +12,7 @@ pub use generated::*;
 
 pub mod admission_retry;
 pub mod agent;
+pub mod agent_media;
 pub mod artifact;
 pub mod capabilities;
 pub mod command_words;

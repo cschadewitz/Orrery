@@ -103,7 +103,7 @@ function serve({ plays, log }) {
 /** Be Claude Code. `plays` is the file with the plays, and `dir` is where each of these processes keeps a log. */
 export function run({ plays, dir }) {
   const [word, what] = process.argv.slice(2);
-  if (word === "--version") console.log("2.1.357 (Claude Code)");
+  if (word === "--version") console.log("2.1.358 (Claude Code)");
   else if (word === "auth" && what === "status")
     console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" }));
   else serve({ plays, log: join(dir, `${String(process.hrtime.bigint()).padStart(20, "0")}-${process.pid}.jsonl`) });

@@ -26,7 +26,6 @@ afterEach(() => {
 const source = "---\nid: sdlc/review # preserved\nrequires: [spec]\n---\nReview {{artifacts.spec.content}}\n";
 function mount(
   holdSave = false,
-  falseAssignment = false,
   errors: TemplateCatalog["errors"] = [],
   readOnly = false,
   templateId?: string,
@@ -67,7 +66,6 @@ function mount(
     "templates.preview",
     "templates.save",
     "templates.publish",
-    "templates.assign",
     "templates.history",
     ...(workflowDrafts ? ["workflowDrafts.get"] : []),
   ];
@@ -217,23 +215,6 @@ function mount(
           },
         };
       }
-      if (method === "templates.assign") {
-        const command = params as { validateOnly?: boolean; templateId: string; version: string };
-        if (command.validateOnly || falseAssignment)
-          return { ok: true, result: { written: false, candidateRevision: "assignment-2", snapshot: catalog } };
-        catalog = {
-          ...catalog,
-          catalogRevision: "assigned-catalog",
-          contextRevision: "assigned-context",
-          assignments: catalog.assignments.map((choice) => ({
-            ...choice,
-            revision: "assignment-2",
-            templateId: command.templateId,
-          })),
-          workflows: catalog.workflows.map((workflow) => ({ ...workflow, version: command.version })),
-        };
-        return { ok: true, result: { written: true, candidateRevision: "assignment-2", snapshot: catalog } };
-      }
       throw new Error("Unexpected method");
     },
   } as TemplateBridge;
@@ -322,7 +303,7 @@ const edit = async () => {
   return control;
 };
 it("refreshes clean read-only sources and previews using the current catalog revision and generation", async () => {
-  const f = mount(false, false, [], true);
+  const f = mount(false, [], true);
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
   act(() => f.external(true));
@@ -341,7 +322,7 @@ it("refreshes clean read-only sources and previews using the current catalog rev
 });
 
 it("renders authoritative saved catalog diagnostics through the production adapter", async () => {
-  mount(false, false, [{ code: "compatibility", message: "Saved pack changes the base instruction contract." }]);
+  mount(false, [{ code: "compatibility", message: "Saved pack changes the base instruction contract." }]);
   expect(await screen.findByText("Saved pack changes the base instruction contract.")).toBeTruthy();
 });
 
@@ -459,7 +440,6 @@ describe("Insert variable opened from a step (#1380)", () => {
     const drafts: string[] = [];
     mount(
       false,
-      false,
       [],
       false,
       "sdlc/review",
@@ -498,7 +478,7 @@ describe("Insert variable opened from a step (#1380)", () => {
 
   it("never stands the published workflow in for a draft read that was refused", async () => {
     const published: string[] = [];
-    const f = mount(false, false, [], false, "sdlc/review", source, fromStep, () => ({
+    const f = mount(false, [], false, "sdlc/review", source, fromStep, () => ({
       ok: false,
       error: { code: "AUTH_FORBIDDEN", message: "Refused" },
     }));
@@ -515,7 +495,7 @@ describe("Insert variable opened from a step (#1380)", () => {
   });
 
   it("reads the published workflow when there is no draft", async () => {
-    const f = mount(false, false, [], false, "sdlc/review", source, fromStep, () => ({
+    const f = mount(false, [], false, "sdlc/review", source, fromStep, () => ({
       ok: true,
       result: { draft: null, editable: true },
     }));
@@ -541,7 +521,7 @@ describe("Insert variable opened from a step (#1380)", () => {
 });
 it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#1473 review)", async () => {
   const crlf = source.replace(/\n/g, "\r\n");
-  const f = mount(false, false, [], false, undefined, crlf);
+  const f = mount(false, [], false, undefined, crlf);
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // A browser's textarea shows the CRLF source as LF and counts offsets in it; happy-dom keeps
   // CRLF, so the textarea is given a browser's view here.
@@ -572,7 +552,7 @@ it("inserts at the caret the textarea shows in a CRLF source, keeping CRLF (#147
   expect(validated.text).toBe(expected);
 });
 it("offers no Insert variable on a source it cannot edit", async () => {
-  mount(false, false, [], true);
+  mount(false, [], true);
   await screen.findByRole("textbox", { name: /^Prompt template text/ });
   expect(screen.queryByRole("button", { name: "Insert variable" })).toBeNull();
 });
@@ -619,7 +599,7 @@ it("observes same-config-revision external source changes and offers explicit re
   );
 });
 it("lives on the Prompts tab: Config has no Templates view, and no assignment form writes a workflow file", async () => {
-  const f = mount();
+  mount();
   await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   // The list groups the catalog and marks the one on screen.
   const list = screen.getByRole("navigation", { name: "Prompt templates" });
@@ -629,11 +609,10 @@ it("lives on the Prompts tab: Config has no Templates view, and no assignment fo
   fireEvent.click(screen.getByRole("button", { name: "Go to Config" }));
   await screen.findByRole("group", { name: "View" });
   expect(screen.queryByRole("button", { name: "Templates" })).toBeNull();
-  expect(f.calls.some((call) => call.method === "templates.assign")).toBe(false);
 });
 
 it("says a linked template is missing rather than opening another template's source (#1440 review)", async () => {
-  const f = mount(false, false, [], false, "sdlc/ghost");
+  const f = mount(false, [], false, "sdlc/ghost");
   expect(await screen.findByText("No prompt template sdlc/ghost")).toBeTruthy();
   // Nothing is selected, and no source is open for editing under the stale link.
   expect(screen.queryByRole("textbox", { name: /^Prompt template text/ })).toBeNull();
@@ -645,7 +624,7 @@ it("says a linked template is missing rather than opening another template's sou
 });
 
 it("opens the template a link names", async () => {
-  mount(false, false, [], false, "sdlc/review");
+  mount(false, [], false, "sdlc/review");
   const control = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt template text/ });
   await waitFor(() => expect(control.value).toBe(source));
 });

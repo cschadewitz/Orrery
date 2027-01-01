@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The tailnet row of the coordinator's topology matrix (#1902, C4.6): a coordinator daemon dialling a
-# linked daemon over a tailnet-bound `remotes[]` entry. Manual, never in CI: it needs two machines on
-# the person's own tailnet, which no runner has. docs/MULTI-MACHINE.md ("Coordinator topologies")
+# linked daemon over a tailnet-bound `remotes[]` entry, on two machines of the person's own tailnet.
+# CI runs the same steps on a tailnet of its own (packages/cli/test/coordinator-tailnet-1902.test.ts);
+# this covers what that cannot: Tailscale's own control service and, with --ask, a real agent. docs/MULTI-MACHINE.md ("Coordinator topologies")
 # lists what it proves and where a run is recorded.
 #
 # Run it on the coordinator's machine, in the workspace of the daemon that hosts the coordinator:

@@ -202,7 +202,7 @@ fn host() -> ClaudeSdkHostLevel {
         agent_id: "a".into(),
         host_id: "local".into(),
         executable: "/bin/claude".into(),
-        claude_code_version: Some("2.1.357".into()),
+        claude_code_version: Some("2.1.358".into()),
         env: env([("PATH", "/bin")]),
         setting_options: ClaudeSdkSettingOptions::default(),
         settings: Map::from_iter([("x".to_owned(), json!(1))]),
@@ -275,13 +275,7 @@ fn pool_of(prewarm: Prewarm) -> ClaudeSdkSparePoolOptions {
 
 #[test]
 fn sends_orrerys_settings_layer_as_one_settings_flag_whatever_the_sdks_default() {
-    let process = OwnedClaudeProcess::new(OwnedClaudeProcessOptions {
-        agent_id: "a".into(),
-        executable: "/bin/claude".into(),
-        cwd: None,
-        remote: None,
-        on_sdk_abort: None,
-    });
+    let process = OwnedClaudeProcess::new(OwnedClaudeProcessOptions::new("a", "/bin/claude"));
     let options = claude_sdk_host_options(
         &host(),
         noting(&Rc::default()),

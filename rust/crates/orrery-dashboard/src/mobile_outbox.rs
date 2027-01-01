@@ -1,4 +1,4 @@
-//! The attention outbox (#475, protocol 2.123; incubating flag `mobile-companion`): decides which
+//! The attention outbox (#475, protocol 2.123; experimental flag `mobile-companion`): decides which
 //! enrolled phones should be alerted, remembers what it alerted, and hands each alert to a
 //! [`PushProvider`].
 //!

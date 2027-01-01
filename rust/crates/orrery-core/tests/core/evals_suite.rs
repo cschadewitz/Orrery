@@ -252,7 +252,7 @@ mod checking_a_suite {
 
     #[test]
     fn reports_each_problem_by_path() {
-        let cases: [(&str, Change, &str, &str); 23] = [
+        let cases: [(&str, Change, &str, &str); 24] = [
             (
                 "a repeated case",
                 |s| s["cases"][1]["id"] = json!("missing-null-check"),
@@ -330,6 +330,12 @@ mod checking_a_suite {
                 },
                 "variants.1.overrides.model.x",
                 "no agent is called \"x\"",
+            ),
+            (
+                "a model with no name",
+                |s| s["variants"][1]["overrides"] = json!({ "model": { "claude": "" } }),
+                "variants.1.overrides.model.claude",
+                "is needed",
             ),
             (
                 "an item workflow nobody has",

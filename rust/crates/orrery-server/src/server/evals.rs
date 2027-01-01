@@ -7,7 +7,7 @@ use orrery_auth::principal::local_principal;
 use orrery_auth::{Authorizer, DaemonAuthOptions};
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_control::evals::access::CurrentPrincipal;
-use orrery_control::evals::{EvalsHost, EvalsService, EvalsSource};
+use orrery_control::evals::{EvalSuitesService, EvalsHost, EvalsService, EvalsSource};
 use orrery_control::maintenance::Maintenance;
 use orrery_core::features::feature_enabled;
 use orrery_model::EVALS_FLAG;
@@ -37,8 +37,14 @@ pub(super) fn mount(
         }),
         admission_closed: Rc::new(move || maintenance.admission_closed()),
     };
-    let service = EvalsService::new(source, host);
-    sources.evals = Some(EvalsMethods { service, current });
+    let service = EvalsService::new(source.clone(), host);
+    let config = sources.config.clone();
+    let suites = config.map(|config| EvalSuitesService::new(&source, service.clone(), config));
+    sources.evals = Some(EvalsMethods {
+        service,
+        suites,
+        current,
+    });
 }
 
 /// The principal an actor's credential gives now, or nothing once it has ended.

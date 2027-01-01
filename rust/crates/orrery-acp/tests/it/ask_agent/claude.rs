@@ -47,7 +47,7 @@ fn claude_with(b: &Bench, env: &[(&str, &str)], signed_in: SignedIn) -> AgentSpe
     let (status, exit) = signed_in.status();
     let script = format!(
         r#"case "$1" in
-  --version) echo "2.1.357 (Claude Code)"; exit 0;;
+  --version) echo "2.1.358 (Claude Code)"; exit 0;;
   auth) echo '{status}'; exit {exit};;
 esac
 exec node "{}" "$@""#,
@@ -72,7 +72,7 @@ fn asks_a_claude_with_no_tools_only_the_callers_instructions_and_no_transcript()
         assert_eq!(asker.route(), AgentAskRoute::ClaudeAgentSdk);
         assert!(asker.own_tools_none());
         let identity = asker.identity();
-        assert_eq!(identity.version.as_deref(), Some("2.1.357"));
+        assert_eq!(identity.version.as_deref(), Some("2.1.358"));
         assert_eq!(identity.account, AgentAskAccount::Plan);
         let answer = AgentAnswer {
             text: "you said: hello there".to_owned(),

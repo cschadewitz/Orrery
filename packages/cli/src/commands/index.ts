@@ -43,9 +43,11 @@ import {
   JsonlCoordinatorJournal,
   JsonlExperimentJournal,
   jsonlIntakeJournal,
+  ProtectedIntakePayloadStore,
   workspaceIdentity,
 } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
+import { feedbackControl } from "../feedback-control.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
@@ -57,7 +59,7 @@ import {
   localDirectAdmissionAuthority,
   authorityForNewLocalIntent,
 } from "../local-submission-authority.js";
-import { releaseAssets } from "../bootstrap.js";
+import { claudeLaunchesDir, releaseAssets } from "../bootstrap.js";
 
 import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -79,6 +81,7 @@ import {
   ReadModel,
   answerAndResume,
   startDaemon,
+  startDelegationCleanup,
   createDaemonIdentity,
   daemonHostResourceSource,
   daemonExecutionRuntime,
@@ -149,6 +152,7 @@ import {
   oneOffWorkflowsEnabled,
   featureTurnOn,
   EVALS_FLAG,
+  TRACKERS_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -178,7 +182,7 @@ import {
   createPeerRuntime,
   directRunPeerRefusal,
 } from "@orrery/engine";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, stopLeftClaudeCode } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
 import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
@@ -202,6 +206,7 @@ import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
+import { TRACKERS_HELP, TRACKERS_USAGE, trackersCommand } from "./trackers.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -790,6 +795,12 @@ export const commands: Record<string, Command> = {
   // Absent, not only refused, while `evals` is off: no release build lists or knows it (#2473).
   ...(incubatingHelp(EVALS_FLAG, EVAL_HELP)
     ? { eval: { help: EVAL_HELP, usage: EVAL_USAGE, run: (ctx: CommandContext) => evalCommand(ctx) } }
+    : {}),
+  // Absent while `planning-trackers` is off, for the same reason (#349).
+  ...(incubatingHelp(TRACKERS_FLAG, TRACKERS_HELP)
+    ? {
+        trackers: { help: TRACKERS_HELP, usage: TRACKERS_USAGE, run: (ctx: CommandContext) => trackersCommand(ctx) },
+      }
     : {}),
   hooks: {
     help: HOOKS_HELP,
@@ -1512,6 +1523,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
+  // Claude Code a crashed daemon left running on the Claude Agent SDK route (#1953) is stopped before any
+  // run is driven again, so a step that starts over does not share its workspace with it.
+  if (!readOnly) await stopLeftClaudeCode(claudeLaunchesDir({ configDir: app.configDir, storeDir }), app.logger);
   // Peer collaboration (#373, #375; experimental flag `peer-collaboration`): the one peer service over
   // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
@@ -1728,7 +1742,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   // Feedback triggers' reads (#1852, #2152; experimental flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
-  // and changes once they start.
+  // and changes once they start. Beside them, pause, resume and cancel over the same stores (#454).
   const feedbackTriggerReads =
     !readOnly && authDir && featureEnabled("feedback-triggers")
       ? feedbackReads({
@@ -1736,8 +1750,21 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           workspaceId,
           bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
           journal: jsonlIntakeJournal(storeDir, { logger: app.logger }),
+          payloads: new ProtectedIntakePayloadStore(storeDir),
         })
       : undefined;
+  const feedbackTriggerControl =
+    feedbackTriggerReads && authDir
+      ? feedbackControl({
+          workspaceId,
+          bindings: FileFeedbackBindingStore.forConfigDir(app.configDir),
+          credentials: authDir.credentials,
+          orchestrator: app.orchestrator,
+          reads: feedbackTriggerReads,
+        })
+      : undefined;
+  // Whether a parent run may still use its delegations: an ended run is never taken up again (#2606).
+  const parentActive = async (runId: string) => (await app.orchestrator.peerRunStatus(runId)) === "live";
   // Work that had not ended is taken up again by itself, except where a person has to ask for it.
   const explicitRecovery = isClosedUpdateBootstrap() || firstRunRequiresExplicitContinuationRecovery(app.configDir);
   // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
@@ -1784,7 +1811,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         }
       : {}),
     runtimeIdle: liveRuntime,
-    ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
+    ...(feedbackTriggerReads
+      ? { triggersSource: feedbackTriggerReads.source, intakeSource: feedbackTriggerReads.intake }
+      : {}),
+    ...(feedbackTriggerControl ? { triggersControlSource: feedbackTriggerControl } : {}),
     // Secret reference metadata from the current configuration generation (#336).
     secretsSource: () => app.orchestrator.generations?.current.agents ?? app.agents,
     // Where the plain-language rule judge's setup stands (#701): the active generation's
@@ -1803,6 +1833,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             config: () => app.generations.current.snapshot.config,
             receiptsDir: resolvePath(storeDir, "delegations"),
+            parentActive,
             principal: async (purpose = DEFAULT_PURPOSE) =>
               issuingPrincipal(purpose, { workspaceId, machineName: hostname() }),
             admitted: () => app.firstRunWriter?.check() ?? true,
@@ -1921,7 +1952,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
     // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
     // `hooks.test` (#1944) only where live dispatch is wired: its writable-roots resolver.
-    ...(hookTrust ? { hooksSource: hookTrust.hooksSource(hookDispatch?.test) } : {}),
+    // An `orrery` hook's calls (#1943) go through the daemon's own guarded table, handed back here.
+    ...(hookTrust
+      ? {
+          hooksSource: {
+            ...hookTrust.hooksSource(hookDispatch?.test),
+            ...(hookDispatch ? { onOperator: hookDispatch.operator } : {}),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -2137,6 +2176,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             )?.profileDigest,
         })
       : undefined;
+  // What ended runs left going on a remote that could not be reached then (#2606).
+  const delegationCleanup =
+    !readOnly && !explicitRecovery
+      ? startDelegationCleanup({
+          remotes: () => app.generations.current.snapshot.config.remotes,
+          configDir: app.configDir,
+          receiptsDir: resolvePath(storeDir, "delegations"),
+          parentActive,
+          activity: app.delegationActivity,
+          logger: app.logger.child({ component: "delegation" }),
+        })
+      : undefined;
   // Hooks (#1937, experimental flag `hooks`): the daemon's own records on the lifecycle bus, which
   // exists only with the flag on.
   // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
@@ -2229,6 +2280,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();
+  await delegationCleanup?.close();
   consolidator?.close();
   await app.peers?.stop();
   await judgeAgentPool.close();

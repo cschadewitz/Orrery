@@ -94,7 +94,7 @@ export function prepare(workspace) {
 
 const lane = (view, prNumber) => view.trigger.laneViews.find((one) => one.prNumber === prNumber);
 
-/** Every way to ask the two reads, and what `serve` does not offer. */
+/** Every way to ask the two reads, and the other methods once. */
 async function reads({ call }) {
   for (const params of [
     undefined,
@@ -179,7 +179,7 @@ async function reads({ call }) {
   await absent({ call });
 }
 
-/** The methods a daemon has that was given the control and the journal, which `serve` does not give. */
+/** The methods over the control and the journal, once each: `triggers-control` asks them everything. */
 async function absent({ call }, as) {
   for (const params of [{}, { bindingId: "fb-enabled", revision: 1, enabled: false }])
     await call("triggers.setEnabled", params, as);
@@ -244,23 +244,23 @@ function audited({ workspace, record }) {
  * Serve, and wait until the first look at the sources and the first sweep of the lanes are over. The next look
  * is about a minute later and the next sweep half a minute: what depends on neither is asked after this.
  */
-let started = 0;
-async function serve({ start, workspace }) {
-  const prNumber = 90 + ++started;
+const sweeps = new WeakMap();
+export async function serve(session, done = () => true) {
+  const { start, workspace } = session;
+  sweeps.set(session, (sweeps.get(session) ?? 0) + 1);
+  const prNumber = 90 + sweeps.get(session);
   write("last", workspace, String(prNumber));
   const daemon = await start();
   await daemon.call("hello", HELLO);
   const freed = (view) => lane(view, prNumber).state === "idle";
   await daemon.until("triggers.get", { bindingId: "fb-disabled", laneLimit: 3 }, freed);
-  await daemon.until("triggers.list", {}, ({ triggers }) =>
-    triggers.every(({ state, source }) => source.state === "failing" || !["enabled", "enrolling"].includes(state)),
-  );
+  const read = ({ state, source }) => source.state === "failing" || !["enabled", "enrolling"].includes(state);
+  await daemon.until("triggers.list", {}, ({ triggers }) => triggers.every(read) && done(triggers));
   return daemon;
 }
 
 export async function session(session) {
   const { cli, start, workspace } = session;
-  started = 0;
   const tokens = JSON.parse(readFileSync(join(workspace, "..", "tokens.json"), "utf8"));
   const as = (name) => ({ as: tokens[name] });
   // Each token holds the id that the audit names its caller by.

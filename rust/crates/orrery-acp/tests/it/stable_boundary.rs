@@ -105,6 +105,23 @@ fn does_not_deliver_an_unadvertised_update_but_preserves_stable_updates_and_comp
 }
 
 #[test]
+fn advertises_neither_plan_nor_subagent_updates_to_an_agent() {
+    local(async {
+        let (session, sent) = open(json!({}), vec![], json!({ "stopReason": "end_turn" }), None).await;
+        let sent = sent.borrow().clone();
+        let seen: Vec<&Value> = sent
+            .iter()
+            .filter(|(method, _)| method == "initialize")
+            .map(|(_, params)| params)
+            .collect();
+        assert_eq!(seen.len(), 1);
+        let capabilities = seen[0]["clientCapabilities"].as_object().unwrap();
+        assert!(!capabilities.contains_key("plan") && !capabilities.contains_key("subagents"));
+        session.close().await.unwrap();
+    });
+}
+
+#[test]
 fn preserves_orrerys_additional_directories_and_an_embedded_resource() {
     local(async {
         let capabilities = json!({

@@ -331,6 +331,7 @@ impl Here {
             file: self.file.clone(),
             workflows: Vec::new(),
             receipts_dir: format!("{}/.orrery/delegations", self.config_dir()),
+            parent_active: None,
             credential: EnrollCredential::Issue(IssueRequest {
                 principal: PRINCIPAL.to_owned(),
                 rotate: enroll.rotate,

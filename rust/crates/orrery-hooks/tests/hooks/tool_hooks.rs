@@ -20,8 +20,8 @@ use std::rc::Rc;
 use orrery_base::{AbortSignal, Json, JsonObject, LocalBoxFuture, OrreryError, Result, json};
 use orrery_contracts::agents::model::PermissionBasis;
 use orrery_contracts::agents::tool_hooks::{ToolHookCall, ToolHookDecision, ToolHooks, ToolPreDecision, ToolPreQuery};
-use orrery_core::hooks::{DeclaredHook, HookDecisionValue as Decision, HookOrreryToolKind};
-use orrery_hooks::hook_runner::HookHttpSent;
+use orrery_core::hooks::{DeclaredHook, HOOK_LIMITS, HookDecisionValue as Decision, HookOrreryToolKind};
+use orrery_hooks::hook_runner::{HookHttpSent, HookMcpAnswer};
 use orrery_hooks::hooks::*;
 use orrery_hooks::lifecycle::{LifecycleEventIds, LifecycleGateRunner, RawLifecycleEvent, gate_event};
 use orrery_js::json::{stringify, to_value};
@@ -54,7 +54,22 @@ type McpAnswer = LocalBoxFuture<'static, Result<HookMcpAnswer>>;
 
 fn answered(is_error: bool) -> McpAnswer {
     let content = json!([{ "type": "text", "text": CANARY }]);
-    Box::pin(async move { Ok(HookMcpAnswer { is_error, content }) })
+    let over_bound = false;
+    Box::pin(async move {
+        Ok(HookMcpAnswer {
+            is_error,
+            content,
+            over_bound,
+        })
+    })
+}
+
+/// A grant that says `stands` whenever it is asked again.
+fn given(stands: HookGrantStands) -> HookToolGrant {
+    HookToolGrant::Granted(HookGrantHeld {
+        still: Rc::new(move || stands),
+        prepared: Rc::new(()),
+    })
 }
 
 impl McpServer {
@@ -66,9 +81,7 @@ impl McpServer {
     fn answering(&self, answer: impl Fn() -> McpAnswer + 'static) -> HookMcpSettings {
         let calls = self.calls.clone();
         HookMcpSettings {
-            grant: self.granting(|_| HookToolGrant::Granted {
-                still: Rc::new(|| true),
-            }),
+            grant: self.granting(|_| given(HookGrantStands::Yes)),
             call: Rc::new(move |call| {
                 calls.borrow_mut().push(call);
                 answer()
@@ -396,7 +409,7 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
             let paging = Observed::new(&fixture, page(json!({})));
             let server = McpServer::default();
             let ungranted = HookMcpSettings {
-                grant: server.granting(|_| HookToolGrant::Refused),
+                grant: server.granting(|_| HookToolGrant::NotGranted),
                 ..server.settings()
             };
             let daemon = paging.deliver(Some(ungranted), None).await;
@@ -414,9 +427,7 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
             let paging = Observed::new(&fixture, page(json!({})));
             let server = McpServer::default();
             let gone = HookMcpSettings {
-                grant: server.granting(|_| HookToolGrant::Granted {
-                    still: Rc::new(|| false),
-                }),
+                grant: server.granting(|_| given(HookGrantStands::No)),
                 ..server.settings()
             };
             let daemon = paging.deliver(Some(gone), None).await;
@@ -438,9 +449,7 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
             let revoking = HookMcpSettings {
                 grant: server.granting(move |_| {
                     grants.revoke(&hook);
-                    HookToolGrant::Granted {
-                        still: Rc::new(|| true),
-                    }
+                    given(HookGrantStands::Yes)
                 }),
                 ..server.settings()
             };
@@ -492,6 +501,122 @@ mod mcp_hooks_use_a_server_granted_to_the_trusting_principal_through_the_outbox 
                 assert!(!text.contains(CANARY));
                 // Arguments are kept by digest and size only.
                 assert!(!text.contains("literal-arg"));
+            }
+        });
+    }
+
+    #[test]
+    fn a_server_that_no_hook_may_start_is_refused_with_nothing_called_or_intended() {
+        local(async {
+            let fixture = Fixture::new();
+            let paging = Observed::new(&fixture, page(json!({})));
+            let server = McpServer::default();
+            let unfit = HookMcpSettings {
+                grant: server.granting(|_| HookToolGrant::Refused),
+                ..server.settings()
+            };
+            let daemon = paging.deliver(Some(unfit), None).await;
+            assert_eq!(server.count(), 0);
+            assert_eq!(end(&daemon.journaled().await[0]), ("failed", Some("refused"), 1));
+            assert_eq!(paging.effect_ends().await, []);
+        });
+    }
+
+    #[test]
+    fn a_grant_whose_grounds_changed_calls_nothing_and_is_decided_afresh_by_the_next_attempt() {
+        local(async {
+            let fixture = Fixture::new();
+            let paging = Observed::new(&fixture, page(json!({})));
+            let server = McpServer::default();
+            let asked = server.uses.clone();
+            let changing = HookMcpSettings {
+                grant: server.granting(move |_| {
+                    let first = asked.borrow().is_empty();
+                    given(if first {
+                        HookGrantStands::Stale
+                    } else {
+                        HookGrantStands::Yes
+                    })
+                }),
+                ..server.settings()
+            };
+            let daemon = paging.deliver(Some(changing), None).await;
+            eventually(async || end(&daemon.journaled().await[0]) == ("succeeded", None, 2)).await;
+            assert_eq!((server.uses.borrow().len(), server.count()), (2, 1));
+            let ends = [
+                (1, EffectState::Failed, Some("connect")),
+                (2, EffectState::Success, None),
+            ];
+            assert_eq!(paging.effect_ends().await, ends);
+        });
+    }
+
+    #[test]
+    fn what_ends_while_the_server_starts_is_found_by_the_transports_own_last_check() {
+        local(async {
+            for by_trust in [true, false] {
+                let fixture = Fixture::new();
+                let paging = Observed::new(&fixture, page(json!({})));
+                let server = McpServer::default();
+                let stands = Rc::new(Cell::new(HookGrantStands::Yes));
+                let held = stands.clone();
+                let calls = server.calls.clone();
+                let (grants, hook) = (paging.grants.clone(), paging.hook.clone());
+                let starting = HookMcpSettings {
+                    grant: server.granting(move |_| {
+                        let stands = held.clone();
+                        HookToolGrant::Granted(HookGrantHeld {
+                            still: Rc::new(move || stands.get()),
+                            prepared: Rc::new(()),
+                        })
+                    }),
+                    call: Rc::new(move |call| {
+                        if by_trust {
+                            grants.revoke(&hook);
+                        } else {
+                            stands.set(HookGrantStands::No);
+                        }
+                        let confirmed = (call.confirm)();
+                        calls.borrow_mut().push(call);
+                        Box::pin(async move {
+                            assert!(!confirmed);
+                            Err(hook_tool_not_sent())
+                        })
+                    }),
+                };
+                let daemon = paging.deliver(Some(starting), None).await;
+                let code = Some(if by_trust { "untrusted" } else { "server-not-granted" });
+                // Final, and known to have reached nobody: neither `connect` nor `uncertain`.
+                assert_eq!(end(&daemon.journaled().await[0]), ("failed", code, 1));
+                assert_eq!(paging.effect_ends().await, [(1, EffectState::Failed, code)]);
+                assert_eq!(server.count(), 1);
+            }
+        });
+    }
+
+    #[test]
+    fn an_answer_over_the_bound_is_a_failure_whoever_measured_it() {
+        local(async {
+            let long = json!([{ "type": "text", "text": "x".repeat(HOOK_LIMITS.response_bytes) }]);
+            for (content, over_bound) in [(json!([]), true), (long, false)] {
+                let fixture = Fixture::new();
+                let paging = Observed::new(&fixture, page(json!({})));
+                let server = McpServer::default().answering(move || {
+                    let content = content.clone();
+                    Box::pin(async move {
+                        Ok(HookMcpAnswer {
+                            is_error: false,
+                            content,
+                            over_bound,
+                        })
+                    })
+                });
+                let daemon = paging.deliver(Some(server), None).await;
+                let delivery = &daemon.journaled().await[0];
+                assert_eq!(
+                    (end(delivery).0, end(delivery).1),
+                    ("failed", Some("response-over-bound"))
+                );
             }
         });
     }
@@ -623,7 +748,7 @@ mod at_a_gate_a_tool_hook_only_tightens {
         local(async {
             let server = McpServer::default();
             let ungranted = HookMcpSettings {
-                grant: server.granting(|_| HookToolGrant::Refused),
+                grant: server.granting(|_| HookToolGrant::NotGranted),
                 ..server.settings()
             };
             let from = Decision::Continue;

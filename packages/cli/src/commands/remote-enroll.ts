@@ -30,7 +30,15 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { hostname } from "node:os";
 import { dirname, resolve as resolvePath } from "node:path";
-import { featureEnabled, featureTurnOn, OrreryError, setProcessOptIns, workflowsDelegatedTo } from "@orrery/core";
+import {
+  featureEnabled,
+  featureTurnOn,
+  OrreryError,
+  reduceRunSummary,
+  RUN_SUMMARY_EVENT_TYPES,
+  setProcessOptIns,
+  workflowsDelegatedTo,
+} from "@orrery/core";
 import {
   assertPurposeEnabled,
   enrolledCredentialFile,
@@ -46,7 +54,7 @@ import {
   unenrollRemote,
   type NamedPurpose,
 } from "@orrery/daemon";
-import { enterStoreFormat, workspaceIdentity } from "@orrery/store";
+import { enterStoreFormat, fileStores, recordedStoreBackend, sqliteStores, workspaceIdentity } from "@orrery/store";
 import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { loadConfig, workspaceOptIns } from "../bootstrap.js";
 import { readOrreryVersion } from "../version.js";
@@ -77,6 +85,23 @@ async function enterEnrollmentStore(storeDir: string): Promise<void> {
     version = "unknown";
   }
   await enterStoreFormat(storeDir, { appVersion: version, mode: "write" });
+}
+
+/**
+ * Whether a run of this store is still going on, read from the store alone: beside a running
+ * daemon, or without one. A run the store does not have is not.
+ */
+function storedParentActive(storeDir: string): (runId: string) => Promise<boolean> {
+  return async (runId) => {
+    const stores =
+      recordedStoreBackend(storeDir) === "sqlite" ? sqliteStores(storeDir, { readOnly: true }) : fileStores(storeDir);
+    try {
+      const events = await stores.events.readTypes(runId, RUN_SUMMARY_EVENT_TYPES);
+      return events.length > 0 && !["completed", "failed", "cancelled"].includes(reduceRunSummary(events).status);
+    } finally {
+      stores.close?.();
+    }
+  };
 }
 
 /** The configured remote `id` with its profile and files, refused in a workspace the desktop app set up. */
@@ -299,6 +324,7 @@ export async function enrollConfiguredRemote(
     file: files.enrollmentFile,
     workflows,
     receiptsDir: resolve(configDir, config.storeDir, "delegations"),
+    parentActive: storedParentActive(resolve(configDir, config.storeDir)),
     ...(issue
       ? {
           issue: {

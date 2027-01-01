@@ -24,11 +24,14 @@ use tokio::sync::Mutex;
 const MAX_ENTRIES: usize = 256;
 
 /// What a file is sent as.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Body {
     pub bytes: Arc<Vec<u8>>,
     pub content_hash: String,
     pub media_type: String,
+    /// Set, as `stored` is (which file held the bytes), where the read that found the bytes found it.
+    pub name: Option<String>,
+    pub stored: Option<String>,
     pub redacted: bool,
 }
 

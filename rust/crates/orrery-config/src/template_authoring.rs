@@ -8,10 +8,10 @@ use orrery_base::{Result, finish, node_path};
 use orrery_core::util::hash::sha256;
 use orrery_protocol::generated::templates::Identity;
 use orrery_protocol::{
-    ConfigApplyResult, TemplateAssignmentParams, TemplateAssignmentResult, TemplateCatalog, TemplateCreateParams,
-    TemplateCreateResult, TemplateDeleteParams, TemplateDeleteResult, TemplateHistoryResult, TemplatePreview,
-    TemplatePreviewParams, TemplatePublicationParams, TemplateRenameParams, TemplateRenameResult, TemplateSaveResult,
-    TemplateSourceCandidate, TemplateSourceReview, TemplateVariantParams, TemplateVariantResult,
+    ConfigApplyResult, TemplateCatalog, TemplateCreateParams, TemplateCreateResult, TemplateDeleteParams,
+    TemplateDeleteResult, TemplateHistoryResult, TemplatePreview, TemplatePreviewParams, TemplatePublicationParams,
+    TemplateRenameParams, TemplateRenameResult, TemplateSaveResult, TemplateSourceCandidate, TemplateSourceReview,
+    TemplateVariantParams, TemplateVariantResult,
 };
 use orrery_sys::fs;
 
@@ -88,7 +88,6 @@ macro_rules! seen {
 }
 
 seen!(
-    TemplateAssignmentParams,
     TemplateCreateParams,
     TemplateDeleteParams,
     TemplatePreviewParams,
@@ -171,12 +170,6 @@ impl TemplateAuthoringService {
     pub async fn publish(&self, params: TemplatePublicationParams, authorize: Check) -> Result<ConfigApplyResult> {
         let templates = self.templates.clone();
         finish(async move { templates.publish(params, authorize).await }).await
-    }
-
-    /// Chooses a template for a workflow's step, comments kept.
-    pub async fn assign(&self, params: TemplateAssignmentParams, authorize: Check) -> Result<TemplateAssignmentResult> {
-        let templates = self.templates.clone();
-        finish(async move { templates.assign(&params, &authorize).await }).await
     }
 
     pub async fn history(&self, key: String, target: Identity, authorize: Check) -> Result<TemplateHistoryResult> {

@@ -1,9 +1,10 @@
-//! packages/daemon/test/mobile-commands.test.ts below the transport: a phone answers a durable gate
-//! and cancels a run over the file retry journal, the file device registry, the file credentials and
-//! the file run store, each confirmed with its enrolled confirmation key over the daemon's nonce and
-//! authorized by the device's own credential alone, and nothing else. Launch is refused. The cases
-//! about `devices.setPolicy`, `devices.setMode`, `mobile.session` and `hello` need the daemon: they are
-//! in orrery-server's tests/it/mobile/commands.rs, with every case below once more through it.
+//! packages/daemon/test/mobile-commands.test.ts below the transport: a phone cancels a run over the file
+//! retry journal, the file device registry, the file credentials and the file run store, confirmed with
+//! its enrolled confirmation key over the daemon's nonce and authorized by the device's own credential
+//! alone, and nothing else. Launch is refused. The cases that need the daemon are in orrery-server's
+//! tests/it/mobile/commands.rs, with every case below once more through it: `devices.setPolicy`,
+//! `devices.setMode`, `mobile.session` and `hello`, the gates whose answers stay on the desktop, and the
+//! answers that an earlier build recorded.
 
 use std::cell::Cell;
 use std::ops::Deref;
@@ -13,7 +14,6 @@ use orrery_auth::credentials::IssueOptions;
 use orrery_auth::devices::{ArtifactBodies, DevicePolicyRecord, DeviceRecord};
 use orrery_auth::principal::{DeviceAudience, DeviceBinding, Grant, ResourceScope, RunScope, unrestricted};
 use orrery_base::FakeClock;
-use orrery_control::control::AnswerCall;
 use orrery_protocol::errors::{ProtocolFault, ProtocolOnlyErrorCode, wire_error};
 use orrery_testkit::local;
 use orrery_vectors::Answer;
@@ -148,7 +148,6 @@ struct Change<'a> {
     command_id: Option<&'a str>,
     nonce: Option<&'a str>,
     key: Option<&'a SigningKey>,
-    payload: Option<Json>,
 }
 
 impl Fixture {
@@ -323,10 +322,7 @@ fn signed(phone: &Phone, presentation: &MobileCommandPresentation) -> Json {
 
 fn signed_with(phone: &Phone, presentation: &MobileCommandPresentation, change: Change<'_>) -> Json {
     let command_id = change.command_id.map_or_else(new_command_id, str::to_owned);
-    let payload = change
-        .payload
-        .map(|payload| orrery_js::json::from_value(payload).unwrap());
-    let payload = payload.unwrap_or_else(|| presentation.payload.clone());
+    let payload = &presentation.payload;
     let message = mobile_command_signing_message(&MobileSignedCommand {
         workspace_id: WORKSPACE,
         enrollment_id: &phone.enrollment_id,
@@ -335,7 +331,7 @@ fn signed_with(phone: &Phone, presentation: &MobileCommandPresentation, change: 
         presentation_revision: &presentation.presentation_revision,
         nonce: change.nonce.or(presentation.nonce.as_deref()).expect("a nonce"),
         target: &presentation.target,
-        payload: &payload,
+        payload,
     });
     let signature: Signature = change.key.unwrap_or(&phone.confirm).sign(message.as_bytes());
     json!({
@@ -371,6 +367,10 @@ fn answer_target(run: &ParkedRun) -> Json {
     json!({ "runId": run.run_id, "stepRunId": run.step_run_id, "requestId": run.request_id })
 }
 
+fn on_run(run: &ParkedRun) -> Json {
+    json!({ "runId": run.run_id })
+}
+
 fn approve() -> Json {
     json!({ "optionId": "approve" })
 }
@@ -402,22 +402,18 @@ fn refuses_a_read_only_enrollment() {
 }
 
 #[test]
-fn answers_a_durable_gate_once_replays_the_receipt_and_refuses_a_changed_body_under_the_id() {
+fn applies_a_confirmed_command_once_replays_the_receipt_and_refuses_a_changed_body_under_the_id() {
     local(async {
         let f = Fixture::new();
-        let run = f.parked().await;
+        let (run, elsewhere) = (f.parked().await, f.parked().await);
         let phone = f.enroll(DeviceMode::Commands).await;
-        let presentation = f.prepare(&phone, "answer", answer_target(&run), approve()).await;
+        let presentation = f.prepare(&phone, "cancel", on_run(&run), json!({})).await;
         assert!(presentation.actionable);
-        assert_eq!(presentation.consequence.key, "ANSWER_RECORD_ONLY");
+        assert_eq!(presentation.consequence.key, "CANCEL_RUN");
         assert_eq!(presentation.evidence.completeness, MobileCompleteness::Complete);
-        assert_eq!(
-            presentation.options,
-            Some(vec!["approve".to_owned(), "reject".to_owned()])
-        );
-        assert!(!presentation.consequence.text.contains("Continue?"));
+        assert_eq!(presentation.options, None);
         // Preparing changed nothing.
-        assert!(f.answers(&run).await.is_empty());
+        assert_eq!(f.cancels(&run).await, 0);
         let params = signed(&phone, &presentation);
         let command_id = &params["commandId"];
         let receipt = f.submit(&phone, &params).await.unwrap();
@@ -426,47 +422,47 @@ fn answers_a_durable_gate_once_replays_the_receipt_and_refuses_a_changed_body_un
             json!({
                 "state": "resolved",
                 "commandId": command_id,
-                "outcome": "recorded",
+                "outcome": "cancelled",
                 "replayed": false,
                 "runId": run.run_id,
                 "attribution": { "principalId": "owner", "enrollmentId": phone.enrollment_id, "via": "mobile" },
             }),
         );
-        let answers = f.answers(&run).await;
-        assert_eq!(answers.len(), 1);
-        assert_eq!(answers[0]["payload"]["answer"], "approve");
+        let cancels = f.events_of(&run.run_id, "run.cancelled").await;
+        assert_eq!(cancels.len(), 1);
         // The engine is told the person and the device's credential; the public log names the person.
-        assert_eq!(answers[0]["payload"]["actor"], json!({ "principalId": "owner" }));
-        let protected = f.protected_events_of(&run.run_id, "human.answered").await;
+        assert_eq!(cancels[0]["payload"]["actor"], json!({ "principalId": "owner" }));
+        let protected = f.protected_events_of(&run.run_id, "run.cancelled").await;
         let actor = json!({ "principalId": "owner", "credentialId": phone.credential_id });
         assert_eq!(protected[0]["payload"]["actor"], actor);
-        // The same submission again: the original receipt, and still one answer.
+        // The same submission again: the original receipt, and still one cancel.
         matches(
             &f.submit(&phone, &params).await.unwrap(),
-            json!({ "state": "resolved", "replayed": true, "outcome": "recorded" }),
+            json!({ "state": "resolved", "replayed": true, "outcome": "cancelled" }),
         );
-        assert_eq!(f.answers(&run).await.len(), 1);
+        assert_eq!(f.cancels(&run).await, 1);
         // A different command under the same id is refused, whatever it signs.
-        let again = |change: Change<'_>| {
+        let under_it = |presentation: &MobileCommandPresentation, change: Change<'_>| {
             let command_id = command_id.as_str();
-            signed_with(&phone, &presentation, Change { command_id, ..change })
+            signed_with(&phone, presentation, Change { command_id, ..change })
         };
-        let changed = again(Change {
-            payload: Some(json!({ "optionId": "reject" })),
-            ..Change::default()
-        });
+        let other = f.prepare(&phone, "cancel", on_run(&elsewhere), json!({})).await;
+        let changed = under_it(&other, Change::default());
         refused(f.submit(&phone, &changed).await, "conflict");
+        assert_eq!(f.cancels(&elsewhere).await, 0);
         // A copied bearer without the confirmation key cannot replay it either.
-        let forged = again(Change {
-            key: Some(&new_key()),
+        let key = new_key();
+        let forged = Change {
+            key: Some(&key),
             ..Change::default()
-        });
+        };
+        let forged = under_it(&presentation, forged);
         refused(f.submit(&phone, &forged).await, "signature");
-        assert_eq!(f.answers(&run).await.len(), 1);
+        assert_eq!(f.cancels(&run).await, 1);
         // The lookup reads the receipt, for this enrollment only.
         matches(
             &f.get(&phone, command_id).await,
-            json!({ "state": "resolved", "outcome": "recorded" }),
+            json!({ "state": "resolved", "outcome": "cancelled" }),
         );
         let other = f.enroll(DeviceMode::Commands).await;
         assert_eq!(f.get(&other, command_id).await["state"], "absent");
@@ -489,12 +485,12 @@ fn answers_a_durable_gate_once_replays_the_receipt_and_refuses_a_changed_body_un
                 "target": {
                     "enrollmentId": phone.enrollment_id,
                     "commandId": command_id,
-                    "kind": "answer",
+                    "kind": "cancel",
                     "via": "mobile",
                     "runId": run.run_id,
                 },
                 "outcome": "succeeded",
-                "reason": "recorded",
+                "reason": "cancelled",
             })
         );
         let conflict = |record: &AuditRecord| {
@@ -510,7 +506,7 @@ fn requires_the_confirmation_keys_signature_over_this_nonce_and_this_revision() 
         let f = Fixture::new();
         let run = f.parked().await;
         let phone = f.enroll(DeviceMode::Commands).await;
-        let shown = || f.prepare(&phone, "answer", answer_target(&run), approve());
+        let shown = || f.prepare(&phone, "cancel", on_run(&run), json!({}));
         // Another key.
         let presentation = shown().await;
         let other_key = Change {
@@ -545,7 +541,8 @@ fn requires_the_confirmation_keys_signature_over_this_nonce_and_this_revision() 
         let mut unsigned = signed(&phone, &presentation);
         unsigned.as_object_mut().unwrap().shift_remove("signature");
         assert_eq!(code(f.submit(&phone, &unsigned).await), "PROTOCOL_MESSAGE");
-        assert!(f.answers(&run).await.is_empty());
+        assert_eq!(f.cancels(&run).await, 0);
+        assert_eq!(f.status(&run.run_id).await, RunStatus::Paused);
     });
 }
 
@@ -555,30 +552,27 @@ fn refuses_a_presentation_that_went_stale_and_one_made_before_the_policy_changed
         let f = Fixture::new();
         let run = f.parked().await;
         let phone = f.enroll(DeviceMode::Commands).await;
-        let presentation = f.prepare(&phone, "answer", answer_target(&run), approve()).await;
-        // Answered on the desktop meanwhile: the phone's presentation no longer holds.
-        let desktop = InputsAnswerParams {
-            run_id: Some(run.run_id.clone()),
-            resume: false,
-            ..InputsAnswerParams::new(run.request_id.clone(), "approve".to_owned())
-        };
-        f.control.answer_input(desktop, AnswerCall::default()).await.unwrap();
+        let cancel = |run: &ParkedRun| f.prepare(&phone, "cancel", on_run(run), json!({}));
+        let presentation = cancel(&run).await;
+        // Cancelled on the desktop meanwhile: the phone's presentation no longer holds.
+        let desktop = RunsCancelParams::new(run.run_id.clone());
+        f.control.cancel_run(desktop, None, None).await.unwrap();
         refused(f.submit(&phone, &signed(&phone, &presentation)).await, "stale");
-        assert_eq!(f.answers(&run).await.len(), 1);
+        assert_eq!(f.cancels(&run).await, 1);
         // Now there is nothing to confirm.
-        let nothing = f.prepare(&phone, "answer", answer_target(&run), approve()).await;
+        let nothing = cancel(&run).await;
         assert!(!nothing.actionable);
         assert_eq!(nothing.blocked, Some(Refusal::NotAvailable));
         // A policy change after a presentation spends its standing: the nonce is refused.
         let next = f.parked().await;
-        let before = f.prepare(&phone, "answer", answer_target(&next), approve()).await;
+        let before = cancel(&next).await;
         f.set_policy(&phone, DeviceMode::Commands).await;
         refused(f.submit(&phone, &signed(&phone, &before)).await, "nonce");
         // Disabled again: the phone is refused outright.
         f.set_policy(&phone, DeviceMode::ReadOnly).await;
         let cancel = f.ask(&phone, "cancel", json!({ "runId": next.run_id }), json!({}));
         assert_eq!(code(cancel.await), "AUTH_FORBIDDEN");
-        assert!(f.answers(&next).await.is_empty());
+        assert_eq!(f.cancels(&next).await, 0);
         // And its credential no longer holds the command grant.
         let withdrawn = f.credentials.current(&phone.credential_id).unwrap();
         let held = Vec::from_iter(withdrawn.mobile_permissions.unwrap());
@@ -765,24 +759,24 @@ fn a_nonce_ends_after_two_minutes_and_only_the_newest_presentations_are_kept() {
         let f = Fixture::new();
         let run = f.parked().await;
         let phone = f.enroll(DeviceMode::Commands).await;
-        let shown = |option: &str| f.prepare(&phone, "answer", answer_target(&run), json!({ "optionId": option }));
-        let presentation = shown("approve").await;
+        let shown = || f.prepare(&phone, "cancel", on_run(&run), json!({}));
+        let presentation = shown().await;
         f.clock.advance(MOBILE_COMMAND_NONCE_TTL_SECONDS * 1000);
         refused(f.submit(&phone, &signed(&phone, &presentation)).await, "nonce");
         // Prepared again, the same presentation has another nonce, and the one before is no longer good.
-        let (first, second) = (shown("approve").await, shown("approve").await);
+        let (first, second) = (shown().await, shown().await);
         assert_eq!(first.presentation_revision, second.presentation_revision);
         assert_ne!(first.nonce, second.nonce);
         refused(f.submit(&phone, &signed(&phone, &first)).await, "signature");
         // The oldest of seventeen is dropped.
-        let oldest = shown("approve").await;
+        let oldest = shown().await;
         for _ in 0..PREPARED_KEPT {
             let run = f.parked().await;
             f.prepare(&phone, "cancel", json!({ "runId": run.run_id }), json!({}))
                 .await;
         }
         refused(f.submit(&phone, &signed(&phone, &oldest)).await, "nonce");
-        assert!(f.answers(&run).await.is_empty());
+        assert_eq!(f.cancels(&run).await, 0);
     });
 }
 
@@ -885,6 +879,14 @@ fn gives_a_failure_the_fixed_error_typescript_gives_it() {
     });
 }
 
+#[test]
+fn takes_a_gate_for_one_that_a_phone_may_answer_where_typescript_does() {
+    orrery_vectors::load("dashboard/mobile-commands.safe").check(|case| {
+        let gate = OpenInputView::parse(&case.input::<Json>()).unwrap();
+        Answer::json(&phone_safe_gate(&gate).is_some())
+    });
+}
+
 /// A command as the vectors give it, with what its handler says of it.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -897,23 +899,33 @@ struct Described {
     target: Json,
     payload: Json,
     presented: DescribedPresentation,
+    /// What the handler presents once the phone has the first.
+    changed: Option<DescribedPresentation>,
+    /// What it presents once the first submission is done.
+    later: Option<DescribedPresentation>,
+    /// What the journal then says of that one, when it has no receipt.
+    unsettled: Option<String>,
 }
 
 #[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DescribedPresentation {
     consequence: String,
     values: MobileCommandFields,
     evidence: MobileCommandPresentationEvidence,
     options: Option<Vec<String>>,
+    phone_gate: Option<MobilePhoneGate>,
     blocked: Option<Refusal>,
     basis: String,
 }
 
-/// A handler that does nothing but remember the key it was given.
+/// A handler that does nothing but remember what was asked of it.
 struct Describes {
     kind: MobileCommandKind,
-    presented: DescribedPresentation,
+    presented: RefCell<DescribedPresentation>,
+    unsettled: Option<String>,
     key: RefCell<Option<String>>,
+    calls: RefCell<Vec<String>>,
 }
 
 #[async_trait(?Send)]
@@ -927,13 +939,15 @@ impl MobileCommandHandler for Describes {
         _: &MobileCommandFields,
         _: &MobileCommandActor,
     ) -> Result<MobilePresented> {
-        let shown = self.presented.clone();
+        self.calls.borrow_mut().push("present".to_owned());
+        let shown = self.presented.borrow().clone();
         let mut consequences = MobileConsequence::ALL.into_iter();
         Ok(MobilePresented {
             consequence: consequences.find(|known| known.key() == shown.consequence).unwrap(),
             values: shown.values,
             evidence: shown.evidence,
             options: shown.options,
+            phone_gate: shown.phone_gate,
             blocked: shown.blocked,
             basis: shown.basis,
         })
@@ -942,25 +956,37 @@ impl MobileCommandHandler for Describes {
         &self,
         target: &MobileCommandFields,
         _: &MobileCommandFields,
-        _: &str,
+        basis: &str,
         idempotency_key: &str,
         _: &Rc<MobileCommandActor>,
     ) -> Result<MobileHandlerOutcome> {
+        self.calls.borrow_mut().push(format!("submit {basis}"));
+        Ok(self.settled(target, idempotency_key))
+    }
+    async fn status(
+        &self,
+        target: &MobileCommandFields,
+        idempotency_key: &str,
+        _: &Rc<MobileCommandActor>,
+    ) -> Result<Option<MobileHandlerOutcome>> {
+        self.calls.borrow_mut().push("status".to_owned());
+        Ok(match self.unsettled.as_deref() {
+            None => Some(self.settled(target, idempotency_key)),
+            Some("absent") => None,
+            Some(_) => Some(MobileHandlerOutcome::InProgress),
+        })
+    }
+}
+
+impl Describes {
+    fn settled(&self, target: &MobileCommandFields, idempotency_key: &str) -> MobileHandlerOutcome {
         self.key.replace(Some(idempotency_key.to_owned()));
-        Ok(MobileHandlerOutcome::Resolved {
+        MobileHandlerOutcome::Resolved {
             replayed: false,
             outcome: MobileCommandReceiptOutcome::Recorded,
             run_id: target.get("runId").cloned(),
             status: None,
-        })
-    }
-    async fn status(
-        &self,
-        _: &MobileCommandFields,
-        _: &str,
-        _: &Rc<MobileCommandActor>,
-    ) -> Result<Option<MobileHandlerOutcome>> {
-        Ok(Some(MobileHandlerOutcome::InProgress))
+        }
     }
 }
 
@@ -1029,9 +1055,16 @@ async fn submitted(described: Described) -> Json {
     enrolled.await.unwrap();
     let handler = Rc::new(Describes {
         kind: described.kind,
-        presented: described.presented,
+        presented: RefCell::new(described.presented),
+        unsettled: described.unsettled,
         key: RefCell::default(),
+        calls: RefCell::default(),
     });
+    let present = |next: Option<DescribedPresentation>| {
+        if let Some(next) = next {
+            handler.presented.replace(next);
+        }
+    };
     let clock: Rc<dyn Clock> = Rc::new(FakeClock::at(AT));
     let mobile = MobileCommands::new(MobileCommandsOptions {
         facade: Rc::new(Gate(MobileRateLimiter::new(HashMap::new(), clock.clone()))),
@@ -1067,15 +1100,33 @@ async fn submitted(described: Described) -> Json {
         "presentationRevision": shown.presentation_revision,
         "signature": buffer::to_base64(signature.to_der().as_bytes()),
     });
-    let first = mobile.submit(&params, &authority).await.unwrap();
-    let again = mobile.submit(&params, &authority).await.unwrap();
-    let mut record = to_value(&registry.read().unwrap().devices[0].commands.as_ref().unwrap()[0]);
-    assert_eq!(
-        record.as_object_mut().unwrap().shift_remove("nonce"),
-        Some(json!(nonce))
-    );
-    let key = handler.key.take();
-    json!({ "presentation": shown, "record": record, "key": key, "receipts": [first, again] })
+    let submit = async || match mobile.submit(&params, &authority).await {
+        Ok(receipt) => to_value(&receipt),
+        Err(refusal) => {
+            let refusal = wire_error(&refusal);
+            json!({ "code": refusal.code, "details": refusal.details })
+        }
+    };
+    present(described.changed);
+    let first = submit().await;
+    present(described.later);
+    let receipts = [first, submit().await];
+    let mut records = registry.read().unwrap().devices[0].commands.clone().unwrap_or_default();
+    let more = records.len().saturating_sub(1);
+    let mut record = records
+        .drain(..)
+        .next()
+        .map_or_else(|| json!({}), |record| to_value(&record));
+    if let Some(kept) = record.as_object_mut().unwrap().shift_remove("nonce") {
+        assert_eq!(kept, json!(nonce));
+    }
+    let mut result = json!({ "presentation": shown, "record": record, "more": more });
+    if let Some(key) = handler.key.take() {
+        result["key"] = json!(key);
+    }
+    result["calls"] = json!(handler.calls.take());
+    result["receipts"] = json!(receipts);
+    result
 }
 
 #[test]

@@ -68,7 +68,7 @@ fn asks_that_machines_claude_for_its_version_and_sign_in_over_the_hosts_ssh() {
         let remote = claude_on(m);
         let preflight = claude_sdk_ssh_preflight(remote.preflight(run.clone())).await.unwrap();
         assert_eq!(preflight.executable, "claude");
-        assert_eq!(preflight.probe.version, "2.1.357");
+        assert_eq!(preflight.probe.version, "2.1.358");
         assert_eq!(preflight.env, run);
         let lines = m.ssh_log();
         assert_eq!(lines.len(), 2);

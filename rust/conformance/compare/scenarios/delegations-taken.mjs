@@ -2,7 +2,8 @@
  * The other end of `delegations`: work that a TypeScript daemon gives to the daemon that is compared, over SSH, with
  * the same made-up workflows and the same moments. And this daemon is killed, or ends, while the other waits for it.
  */
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { configure as withAgents, wait } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { SSHD } from "../ssh.mjs";
@@ -32,6 +33,23 @@ export async function session({ start, workspace, record }) {
   }
 }
 
+/**
+ * Whether `giver` waits for nothing any more that its ended runs gave. It looks for that every five seconds (#2606)
+ * and then tells the daemon that is compared, which numbers all it is told. Without waiting for it the next run would
+ * be numbered before that or after it, by chance.
+ */
+function allSettled(giver) {
+  const dir = join(giver.dir, ".orrery", "delegations");
+  return (existsSync(dir) ? readdirSync(dir) : []).every((name) => {
+    if (!name.endsWith(".json")) return true;
+    try {
+      return JSON.parse(readFileSync(join(dir, name), "utf8")).state === "settled";
+    } catch {
+      return false;
+    }
+  });
+}
+
 async function taking({ start, record, near, seeds, busy }) {
   const { giver } = near.daemons;
   const way = near.ways.builder;
@@ -46,6 +64,7 @@ async function taking({ start, record, near, seeds, busy }) {
     giver: nameless(giver),
     taker: (method, params) => daemon.call(method, params, { quiet: true }),
     record,
+    settled: (until) => until("the last word on what was given", () => allSettled(giver)),
   });
   const { over, admit, ended, asked, answer, story } = ends;
   const url = new URL(giver.url);

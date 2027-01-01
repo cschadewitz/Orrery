@@ -40,8 +40,9 @@ pub fn coordinator_idempotency_key(action_id: &str) -> String {
 }
 
 /// The key of a first-use approval's arguments (#1899): the call it was asked in place of, stored with
-/// the store that daemon's discovery named, `{ target }`. The model never sends it (the tool schemas
-/// are strict); its presence is what makes an action a first use rather than the call itself.
+/// the store that daemon's discovery named, `{ target }`, and when the thread had approved another
+/// store there before, that one as `replaces`. The model never sends it (the tool schemas are strict);
+/// its presence is what makes an action a first use rather than the call itself.
 pub const COORDINATOR_FIRST_USE_KEY: &str = "firstUse";
 
 /// Whether an action's stored arguments are a first-use approval of a linked daemon (#1899).
@@ -137,7 +138,10 @@ pub(super) fn split_daemon(args: &Json) -> Option<(&Json, JsonObject)> {
     Some((args.get("daemon")?, without(args, "daemon")))
 }
 
-/// `{ target }` under [`COORDINATOR_FIRST_USE_KEY`].
-pub(super) fn first_use(target: &OperatorTarget) -> Json {
-    json!({ "target": target })
+/// What stands under [`COORDINATOR_FIRST_USE_KEY`].
+pub(super) fn first_use(target: &OperatorTarget, replaces: Option<&OperatorTarget>) -> Json {
+    match replaces {
+        Some(replaces) => json!({ "target": target, "replaces": replaces }),
+        None => json!({ "target": target }),
+    }
 }

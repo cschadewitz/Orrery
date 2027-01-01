@@ -46,18 +46,18 @@ pub struct EvalValidationContext<'a> {
 
 /// What a workflow offers a suite: the questions it may ask a person, and the artifacts it says it makes.
 #[derive(Default)]
-struct Offers {
+pub struct EvalOffers {
     /// Question node id to the option ids of each question with that id, one set for each: a nested
     /// graph may use an id again, and an answer goes to all of them.
-    questions: IndexMap<String, Vec<HashSet<String>>>,
-    artifacts: HashSet<String>,
+    pub questions: IndexMap<String, Vec<IndexSet<String>>>,
+    pub artifacts: IndexSet<String>,
     /// Some of its work is in another workflow or a plugin, so what it makes is not all listed here.
-    partial: bool,
+    pub partial: bool,
 }
 
-impl Offers {
-    fn of(definition: &WorkflowDefinition) -> Self {
-        let mut offers = Offers::default();
+impl EvalOffers {
+    pub fn of(definition: &WorkflowDefinition) -> Self {
+        let mut offers = EvalOffers::default();
         offers.walk(Graph::from(definition));
         offers
     }
@@ -139,6 +139,18 @@ fn answers_to(selector: &AgentSelector, role: &str) -> bool {
     }
 }
 
+/// The inputs a case gives a value that a suite, being a plain file, may not hold. A secret's id is no such value.
+pub fn eval_protected_vars<'a>(definition: &'a WorkflowDefinition, vars: &JsonObject) -> Vec<&'a str> {
+    let schema = definition.input_schema.as_ref();
+    let is_secret = |name: &str| {
+        let declared = schema.and_then(|schema| schema.fields.get(name));
+        declared.is_some_and(|field| field.r#type == WorkflowInputDeclarationType::Secret)
+    };
+    let mut names = sensitive_input_names(schema);
+    names.retain(|name| vars.contains_key(*name) && !is_secret(name));
+    names
+}
+
 fn artifacts_read(grader: &EvalGrader) -> &[String] {
     match grader {
         EvalGrader::Judge(grader) => &grader.artifacts,
@@ -153,12 +165,12 @@ type Wanted<'a> = Option<(&'a str, Option<&'a str>)>;
 
 struct Checked {
     definition: Arc<WorkflowDefinition>,
-    offers: Offers,
+    offers: EvalOffers,
 }
 
 impl Checked {
     fn new(definition: Arc<WorkflowDefinition>) -> Self {
-        let offers = Offers::of(&definition);
+        let offers = EvalOffers::of(&definition);
         Checked { definition, offers }
     }
 }
@@ -348,15 +360,22 @@ impl<'a> Checker<'a> {
                 }
             }
             // Keyed by agent. Only an agent knows which models it takes, so a model's own name is not checked.
-            if let Some(RunOverridesModel::Map(models)) = overrides.and_then(|overrides| overrides.model.as_ref()) {
-                for agent in models
-                    .keys()
-                    .filter(|agent| self.lacks_agent_id(agent))
-                    .collect::<Vec<_>>()
-                {
-                    let at = format!("{path}.overrides.model.{agent}");
-                    self.error(at, format!("no agent is called \"{agent}\""));
+            match overrides.and_then(|overrides| overrides.model.as_ref()) {
+                Some(RunOverridesModel::String(model)) if model.is_empty() => {
+                    self.error(format!("{path}.overrides.model"), "is needed");
                 }
+                Some(RunOverridesModel::Map(models)) => {
+                    for (agent, model) in models {
+                        let at = format!("{path}.overrides.model.{agent}");
+                        if model.is_empty() {
+                            self.error(&at, "is needed");
+                        }
+                        if self.lacks_agent_id(agent) {
+                            self.error(at, format!("no agent is called \"{agent}\""));
+                        }
+                    }
+                }
+                _ => {}
             }
             if let Some(item) = overrides.and_then(|overrides| overrides.item_workflow.as_deref())
                 && self
@@ -528,13 +547,9 @@ impl<'a> Checker<'a> {
                     add(false, format!("cases.{i}.{}", issue.path), issue.message);
                 }
                 // A suite is a plain file and its journal keeps a copy, so neither may hold a protected value.
-                for name in sensitive_input_names(schema) {
-                    let declared = schema.and_then(|schema| schema.fields.get(name));
-                    let is_secret = declared.is_some_and(|field| field.r#type == WorkflowInputDeclarationType::Secret);
-                    if vars.contains_key(name) && !is_secret {
-                        let message = "is a protected input, so its value cannot be written in a suite";
-                        add(true, format!("cases.{i}.vars.{name}"), message.to_owned());
-                    }
+                for name in eval_protected_vars(definition, &vars) {
+                    let message = "is a protected input, so its value cannot be written in a suite";
+                    add(true, format!("cases.{i}.vars.{name}"), message.to_owned());
                 }
                 let answers = eval_answers_for(suite, case);
                 for node in offers

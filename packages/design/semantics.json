@@ -258,7 +258,12 @@
     "evals": {
       "word": "Evals",
       "glyph": "◭",
-      "note": "One shape in two halves: versions of one thing, compared (#2475, incubating `evals`). The only triangle in the rail. Last, so no existing shortcut moves, and in the rail only while the focused daemon lists `evals.suites.list`."
+      "note": "One shape in two halves: versions of one thing, compared (#2475, incubating `evals`). The only triangle in the rail. After the seven, so no existing shortcut moves, and in the rail only while the focused daemon lists `evals.suites.list`."
+    },
+    "memory": {
+      "word": "Memory",
+      "glyph": "❡",
+      "note": "A paragraph sign with a curved stem: a passage somebody marked to keep, which is what a note is (#1407, experimental `project-memory`). Last in the rail and without a digit, because there are nine, so no existing shortcut moves; in the rail only while the focused daemon lists `memory.list`. Not a pin, which is one state a note can be in, and not ❝, the request's."
     }
   },
   "objectKind": {
@@ -327,6 +332,12 @@
       "word": "experiment",
       "glyph": "◭",
       "note": "The Evals rail glyph, on purpose, for the same reason as run's (#2475)."
+    },
+    "memory": {
+      "prefix": "mem",
+      "word": "note",
+      "glyph": "❡",
+      "note": "The Memory rail glyph, on purpose, for the same reason as run's: a project memory entry, which every screen calls a note (#1407)."
     }
   },
   "chrome": {

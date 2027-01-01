@@ -1,5 +1,5 @@
 /**
- * The mobile companion's read contract, v1 (#472; incubating flag `mobile-companion`).
+ * The mobile companion's read contract, v1 (#472; experimental flag `mobile-companion`).
  *
  * A paired phone reads the daemon through `mobile.*` methods that answer one packet each, and
  * hears `mobile.invalidated` when something it read went stale. This module is that contract:
@@ -56,7 +56,7 @@
 import { z } from "zod";
 import { DISPLAY_STATUSES, DisplayStatusSchema } from "./status.js";
 
-/** The workstream's incubating flag (packages/core/src/features.ts). */
+/** The workstream's experimental flag (packages/core/src/features.ts). */
 export const MOBILE_COMPANION_FLAG = "mobile-companion";
 
 /** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */
@@ -316,6 +316,60 @@ const knownSource = (source: string): source is MobileAttentionSource =>
 const attentionLifetime = z.enum(["durable", "live"]);
 const attentionState = z.enum(["pending", "answered", "expired"]);
 
+/**
+ * Phone gates (protocol 2.172, #476): the shapes a phone may answer. Open: a `shape` this build
+ * does not know decodes, and the phone treats the gate as answered on the desktop.
+ */
+export const MOBILE_PHONE_GATE_SHAPES = ["continue-or-stop"] as const;
+export type MobilePhoneGateShape = (typeof MOBILE_PHONE_GATE_SHAPES)[number];
+/** Unicode code points in a phone gate's step name: its gate node's id, as its author wrote it. */
+export const MOBILE_PHONE_GATE_STEP_NAME_LENGTH = 80;
+/**
+ * The words a phone shows for a `continue-or-stop` gate, and nothing else: Orrery's, never the
+ * workflow author's. `{workflowId}` and `{stepName}` are filled from {@link MobilePhoneGate}; how
+ * long it has waited comes from the item's `openedAt`.
+ */
+export const MOBILE_PHONE_GATE_WORDS = {
+  question: "Let {workflowId} continue past {stepName}?",
+  continue: "Continue",
+  stop: "Stop the run",
+} as const;
+
+/**
+ * A gate a phone may answer (protocol 2.172): its workflow marked it `phone: continue-or-stop`,
+ * the daemon verified from the graph the run pinned that `continueOptionId` routes past the gate
+ * and `stopOptionId` to an `end` that stops the run, and this device may answer it (its policy is
+ * `commands`, it holds the command grant and a confirmation key, and the run is in its scope).
+ * Absent on every other gate, and on every gate for any other device: the phone then says to
+ * answer on the desktop. No question, label or prompt text is ever in it. A phone detects the
+ * feature by this member alone, never by the protocol minor.
+ */
+export const MobilePhoneGateSchema = z
+  .object({
+    /** An open name: one this build does not know ({@link MOBILE_PHONE_GATE_SHAPES}) enables nothing. */
+    shape: name,
+    /** The run's root workflow id. */
+    workflowId: id,
+    stepName: z
+      .string()
+      .min(1)
+      .refine((value) => [...value].length <= MOBILE_PHONE_GATE_STEP_NAME_LENGTH, "at most 80 code points"),
+    continueOptionId: id,
+    stopOptionId: id,
+  })
+  .refine((gate) => gate.continueOptionId !== gate.stopOptionId, {
+    path: ["stopOptionId"],
+    message: "continue and stop are two options",
+  });
+export type MobilePhoneGate = z.infer<typeof MobilePhoneGateSchema>;
+
+/** The question a phone shows for `gate`: {@link MOBILE_PHONE_GATE_WORDS}, filled. */
+export function mobilePhoneGateQuestion(gate: Pick<MobilePhoneGate, "workflowId" | "stepName">): string {
+  return MOBILE_PHONE_GATE_WORDS.question
+    .replace("{workflowId}", () => gate.workflowId)
+    .replace("{stepName}", () => gate.stepName);
+}
+
 export const MobileAttentionItemSchema = z
   .object({
     source: z.enum(MOBILE_ATTENTION_SOURCES),
@@ -329,6 +383,12 @@ export const MobileAttentionItemSchema = z
     openedAt: instant,
     owner: z.enum(["available", "unavailable", "unknown"]),
     evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
+    /** A `gate` this device may answer from the phone (protocol 2.172). Absent: answer on the desktop. */
+    phoneGate: MobilePhoneGateSchema.optional(),
+  })
+  .refine((item) => item.phoneGate === undefined || (item.source === "gate" && item.lifetime === "durable"), {
+    path: ["phoneGate"],
+    message: "only a durable gate is a phone gate",
   })
   .refine((item) => omittedIsEmpty(item.evidence.completeness, item.evidence.artifactIds), {
     path: ["evidence", "artifactIds"],
@@ -605,13 +665,22 @@ export const MOBILE_COMMAND_REFUSED_MESSAGE = "the command was refused";
 
 /**
  * The fixed consequence sentences a presentation shows (protocol 2.124). Only `{runId}`,
- * `{workflowId}` and `{optionId}` are filled in, each an id the command names anyway: never a
- * question, an option's label, a title or anything a run wrote. A client may render the text
- * itself from the key and the target, and must show nothing else as the consequence.
+ * `{workflowId}`, `{optionId}` and (2.172) `{stepName}` are filled in, each an id the command or
+ * its phone gate names anyway: never a question, an option's label, a title or anything a run
+ * wrote. A client may render the text itself from the key and the target, and must show nothing
+ * else as the consequence.
+ *
+ * `ANSWER_CONTINUE` and `ANSWER_STOP` (2.172) are a phone gate's two answers. Like every phone
+ * answer they record the answer and do not resume the run: a device holds no authority to run
+ * work, so the run takes the gate's edge when it is resumed on the desktop.
  */
 export const MOBILE_CONSEQUENCES = {
   ANSWER_RECORD_ONLY:
     "Record option {optionId} as the answer to the decision waiting in run {runId}. This records the answer only: the run continues when it is resumed on desktop.",
+  ANSWER_CONTINUE:
+    "Answer Continue for {stepName} in run {runId} of {workflowId}. When the run is resumed in Orrery on your desktop, it continues past {stepName}.",
+  ANSWER_STOP:
+    "Answer Stop the run for {stepName} in run {runId} of {workflowId}. When the run is resumed in Orrery on your desktop, it stops at {stepName} and does not finish.",
   CANCEL_RUN:
     "Cancel run {runId} and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it.",
   LAUNCH_WORKFLOW:
@@ -697,6 +766,11 @@ export const MobileCommandPresentationSchema = z
     evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
     /** The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop. */
     options: z.array(id).max(MOBILE_MAX_PAGE_SIZE).optional(),
+    /**
+     * The phone gate this `answer` confirms (protocol 2.172), with an actionable presentation
+     * only. The confirmation repeats {@link mobilePhoneGateQuestion} for it.
+     */
+    phoneGate: MobilePhoneGateSchema.optional(),
     actionable: z.boolean(),
     blocked: z.enum(MOBILE_COMMAND_REFUSALS).optional(),
     presentationRevision: id,
@@ -716,7 +790,15 @@ export const MobileCommandPresentationSchema = z
   .refine((p) => omittedIsEmpty(p.evidence.completeness, p.evidence.artifactIds), {
     path: ["evidence", "artifactIds"],
     message: "omitted evidence must list no artifacts",
-  });
+  })
+  .refine(
+    (p) =>
+      p.phoneGate === undefined ||
+      (p.kind === "answer" &&
+        p.actionable &&
+        (p.payload.optionId === p.phoneGate.continueOptionId || p.payload.optionId === p.phoneGate.stopOptionId)),
+    { path: ["phoneGate"], message: "a phone gate comes only with an actionable answer of one of its two options" },
+  );
 export type MobileCommandPresentation = z.infer<typeof MobileCommandPresentationSchema>;
 
 export const MobileCommandSubmitParamsSchema = z.strictObject({

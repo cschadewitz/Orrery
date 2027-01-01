@@ -14,10 +14,12 @@ use orrery_base::{AbortController, ErrorCode, FakeClock, Json, LogLevel, Result,
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{AgentSession, TurnCollaboration, TurnCollaborationScope, TurnContext};
 use orrery_core::peers::{PeerCaller, PeerHandedMessage, PeerSendInput, PeerService, peer_run_scope_id};
-use orrery_delegation::daemon_session::{DelegationRefusalReason, DelegationTransport};
+use orrery_delegation::daemon_session::{DelegationRefusalReason, DelegationTransport, OpenDaemonSession};
 use orrery_delegation::peer_bridge::{LocalPeerBridgeEnd, PeerBridgeEnd};
 use orrery_delegation::peer_bridge_remote::{BridgedRuns, PeerBridgeModel};
-use orrery_delegation::receipts::{DelegationReceipt, DelegationReceiptState as State, delegation_key};
+use orrery_delegation::receipts::{
+    DelegationReceipt, DelegationReceiptOutcome, DelegationReceiptState as State, delegation_key,
+};
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_model::{
     PeerAction, PeerBindingStep, PeerCloseReason, PeerLimitsInput, PeerMessageKind, PeerParticipant,
@@ -34,6 +36,7 @@ use tokio::task::spawn_local;
 
 use crate::member::refusal;
 use crate::peer_bridge::{Daemon, GROUP, LIMITS};
+use crate::peer_bridge_remote::Gated;
 use crate::session::prompt;
 use crate::worker::{Fault, PRINCIPAL, Parent, Tunnel, WORKSPACE, Worker, binding, for_turn, notes};
 
@@ -319,6 +322,14 @@ impl Home {
     }
 
     async fn open(&self, remote: &Rc<Remote>) -> Rc<dyn AgentSession> {
+        self.open_with(remote, |_| {}).await
+    }
+
+    async fn open_with(
+        &self,
+        remote: &Rc<Remote>,
+        change: impl FnOnce(&mut OpenDaemonSession),
+    ) -> Rc<dyn AgentSession> {
         let options = self.parent.open_with(&remote.worker, "remote-task", |options| {
             options.transport = Rc::new(ToRemote {
                 remote: remote.clone(),
@@ -327,6 +338,7 @@ impl Home {
             options.origin_workspace_id = Some(HERE.to_owned());
             options.peers = Some(self.daemon.service.clone());
             options.logger = self.lines.clone();
+            change(options);
         });
         options.await.unwrap()
     }
@@ -741,8 +753,198 @@ fn carries_a_runs_last_words_and_then_closes_this_steps_mirrors_and_no_others() 
                     assert_eq!(closed, (PeerParticipantState::Registered, None), "{status}");
                 }
             }
-            // The remote closes its own as its run ends.
-            assert!(worker.sent("peers.bridge.closeMirror").is_empty());
+            // The lead is still open here, and its mirror there closed with the delegated run (#2368): nothing
+            // else would close it.
+            let closes = worker.sent("peers.bridge.closeMirror");
+            assert_eq!(closes.len(), 1);
+            assert_eq!(closes[0]["mirror"]["participantId"], json!(there.participant_id));
+            assert_eq!(
+                lead_there(&remote, &home).await.state,
+                PeerParticipantState::Closed,
+                "{status}"
+            );
+            assert_eq!(receipt(&home.parent).unwrap().state, State::Settled);
+        });
+    }
+}
+
+/// How the step's next session comes to know of a run that ended while no session followed it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LeftAs {
+    /// Its receipt still says that the run goes on.
+    Admitted,
+    /// An earlier session had begun to cancel it.
+    CancelPending,
+    /// The same, found and settled as the next session opens, for no step: nobody finishes its bridge.
+    Swept,
+}
+
+#[test]
+fn finishes_the_bridge_of_a_run_that_ended_while_nobody_followed_it() {
+    for left in [LeftAs::Admitted, LeftAs::CancelPending, LeftAs::Swept] {
+        local(async {
+            let (remote, home) = (Remote::new(), Home::new().await);
+            let first = home.open(&remote).await;
+            let running = prompt(&first, for_turn(turn(&home.parent)));
+            let agent = agent_there(&remote).await;
+            let here = home.mirror_of(&agent).await.participant_id;
+            let there = lead_there(&remote, &home).await;
+            first.close().await.unwrap();
+            running.await.unwrap().unwrap_err();
+            // Cancelled there while no session here follows it: the lead's mirror there stays open.
+            remote
+                .agents
+                .send(&agent, &there.participant_id, "it was the parser")
+                .await;
+            remote.worker.end_run(DELEGATED, "cancelled");
+            assert_eq!(there.state, PeerParticipantState::Registered);
+
+            let cancel_pending = || {
+                let receipts = home.parent.receipts();
+                let held = receipts.read(PARENT, STEP).unwrap().unwrap();
+                let state = State::CancelPending;
+                receipts.write(DelegationReceipt { state, ..held }).unwrap();
+            };
+            if left == LeftAs::Swept {
+                cancel_pending();
+            }
+            let second = home.open(&remote).await;
+            if left == LeftAs::CancelPending {
+                cancel_pending();
+            }
+            // The step's next session finds that run ended, finishes its bridge, and delegates again.
+            let running = prompt(&second, for_turn(turn(&home.parent)));
+            until(|| remote.worker.sent("runs.admit").len() == 2).await;
+            let finished = left != LeftAs::Swept;
+            let closed = remote
+                .agents
+                .service
+                .participants(&remote.agents.scope_id())
+                .await
+                .unwrap();
+            let closed = closed.into_iter().map(|snapshot| snapshot.participant);
+            let closed = closed.filter(|participant| participant.state == PeerParticipantState::Closed);
+            let closed: Vec<_> = closed.map(|participant| participant.participant_id).collect();
+            assert_eq!(closed.contains(&there.participant_id), finished, "{left:?}");
+            let said = home.daemon.bodies(&home.lead).await;
+            assert_eq!(said, vec!["it was the parser"; finished.into()], "{left:?}");
+            assert_eq!(receipt(&home.parent).unwrap().generation, 1);
+
+            until(|| remote.worker.runs.borrow().len() == 2).await;
+            let again = remote.worker.runs.borrow()[1].id.clone();
+            remote.worker.end_run(&again, "succeeded");
+            assert_eq!(running.await.unwrap().unwrap().stop_reason, StopReason::EndTurn);
+            // The mirror here is this step's, so the next run's bridge closes it where nobody had.
+            let mirrors = mirrors(&home.daemon).await;
+            assert_eq!(mirrors.len(), 1);
+            assert_eq!(
+                (&mirrors[0].participant_id, mirrors[0].state),
+                (&here, PeerParticipantState::Closed)
+            );
+        });
+    }
+}
+
+/// The step's turn, cancelled once both sides mirror each other's agent, with the bound that its cleanup has.
+/// How long it took to end from then on, and the mirrors of the agent and of the lead.
+async fn cancelled_within(
+    remote: &Rc<Remote>,
+    home: &Home,
+    peers: Rc<dyn PeerService>,
+    finish_ms: i64,
+    down: impl FnOnce(),
+) -> (Duration, PeerParticipant, PeerParticipant) {
+    let session = home.open_with(remote, |options| {
+        options.peers = Some(peers);
+        options.bridge_finish_ms = Some(finish_ms);
+    });
+    let session = session.await;
+    let stop = AbortController::new();
+    let mut options = for_turn(turn(&home.parent));
+    options.signal = Some(stop.signal());
+    let running = prompt(&session, options);
+    let agent = agent_there(remote).await;
+    home.mirror_of(&agent).await;
+    lead_there(remote, home).await;
+    down();
+    let since = Instant::now();
+    stop.abort_default();
+    assert_eq!(running.await.unwrap().unwrap().stop_reason, StopReason::Cancelled);
+    let took = since.elapsed();
+    let receipt = receipt(&home.parent).unwrap();
+    assert_eq!(
+        (receipt.state, receipt.outcome),
+        (State::Settled, Some(DelegationReceiptOutcome::Cancelled))
+    );
+    (took, home.mirror_of(&agent).await, lead_there(remote, home).await)
+}
+
+#[test]
+fn settles_the_receipt_within_the_cleanups_bound_when_an_end_hangs_and_closes_the_other_side() {
+    const FINISH_MS: i64 = 400;
+    let (open, closed) = (PeerParticipantState::Registered, PeerParticipantState::Closed);
+    for journal_hangs in [true, false] {
+        local(async {
+            let (remote, home) = (Remote::new(), Home::new().await);
+            let worker = remote.worker.clone();
+            // The parent's peer service, whose closes never answer: only the cleanup closes anything here.
+            let hung = Gated::never_closes(home.daemon.service.clone());
+            let peers = match journal_hangs {
+                true => hung.clone(),
+                false => home.daemon.service.clone(),
+            };
+            let calls = Rc::new(Cell::new(0));
+            let mute = || {
+                if !journal_hangs {
+                    for method in PEERS_BRIDGE_METHODS {
+                        worker.every(method, Fault::Hold);
+                    }
+                }
+                calls.set(worker.calls.borrow().len());
+            };
+            let (took, here, there) = cancelled_within(&remote, &home, peers, FINISH_MS, mute).await;
+            let bound = Duration::from_millis(FINISH_MS as u64);
+            // The bound, and room for the session to notice the end on a loaded machine.
+            assert!(
+                took >= bound && took < bound + Duration::from_secs(3),
+                "{took:?}, {journal_hangs}"
+            );
+            // The side that answers is closed; the other keeps its mirror for its own daemon's recovery.
+            match journal_hangs {
+                true => {
+                    assert_eq!(hung.hung_closes.as_ref().unwrap().get(), 1);
+                    assert_eq!((here.state, there.state), (open, closed));
+                }
+                false => {
+                    assert!(worker.calls.borrow().len() > calls.get());
+                    assert_eq!((here.state, there.state), (closed, open));
+                }
+            }
+            let mut warned = home.lines.all();
+            warned.retain(|line| line.message == "delegation bridge mirrors not closed");
+            let side = if journal_hangs { "home" } else { "remote" };
+            assert_eq!(warned.len(), 1);
+            assert_eq!(warned[0].fields["failed"], json!([format!("{side}: out of time")]));
+        });
+    }
+}
+
+#[test]
+fn a_mirror_that_cannot_be_closed_is_tried_three_times() {
+    let refused = Fault::Refuse("STORE_LOCK_TIMEOUT", "the mailbox is busy");
+    for (failures, tried) in [(1, 2), (2, 3), (3, 3)] {
+        local(async {
+            let (remote, home) = (Remote::new(), Home::new().await);
+            let worker = remote.worker.clone();
+            let fail = || (0..failures).for_each(|_| worker.next("peers.bridge.closeMirror", refused.clone()));
+            let peers = home.daemon.service.clone();
+            let (_, here, there) = cancelled_within(&remote, &home, peers, 10_000, fail).await;
+            assert_eq!(worker.sent("peers.bridge.closeMirror").len(), tried);
+            assert_eq!(here.state, PeerParticipantState::Closed);
+            let closed = failures < 3;
+            assert_eq!(there.state == PeerParticipantState::Closed, closed);
+            let not_closed = home.lines.at(LogLevel::Warn);
+            assert_eq!(not_closed.is_empty(), closed, "{not_closed:?}");
         });
     }
 }

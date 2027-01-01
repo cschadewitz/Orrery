@@ -173,9 +173,8 @@ export const GATED = {
   },
 };
 
-/** Put `workflows` (by id) and the `compare` workflow into the workspace, and let gates wait. */
-export function withWorkflows(workspace, workflows = GATED) {
-  gated(workspace);
+/** Put `workflows` (by id) into the workspace beside those it has. */
+export function addWorkflows(workspace, workflows) {
   const config = join(workspace, "orrery.config.yaml");
   const files = Object.entries(workflows).map(([id, workflow]) => {
     const file = join(workspace, `${id}.yaml`);
@@ -183,6 +182,12 @@ export function withWorkflows(workspace, workflows = GATED) {
     return `  - ${file}\n`;
   });
   writeFileSync(config, readFileSync(config, "utf8").replace(/^workflows:\n/m, `workflows:\n${files.join("")}`));
+}
+
+/** Put `workflows` (by id) and the `compare` workflow into the workspace, and let gates wait. */
+export function withWorkflows(workspace, workflows = GATED) {
+  gated(workspace);
+  addWorkflows(workspace, workflows);
 }
 
 export const prepare = (workspace) => withWorkflows(workspace);

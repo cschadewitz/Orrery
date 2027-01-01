@@ -9,10 +9,11 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json, system_clock};
 use orrery_core::features::{OnlyFeatures, only_features};
+use orrery_core::ids::{IdPrefix, new_id};
 use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_js::buffer::{from_base64, to_base64};
 use orrery_js::json::{from_value, stringify};
-use orrery_model::Artifact;
+use orrery_model::{AgentMedia, Artifact};
 use orrery_protocol::{
     DaemonCapability, FILE_MAX_BYTES, FILE_METHODS, FILE_PIECE_MAX_BYTES, FILES_READ_RESULT_SCHEMA,
     FILES_STAT_RESULT_SCHEMA, PROTOCOL_VERSION,
@@ -683,5 +684,170 @@ fn needs_nothing_that_writes_a_read_only_daemon_has_both() {
             assert!(with_reads.contains_key(*method), "{method}");
             assert!(!without.contains_key(*method), "{method}");
         }
+    });
+}
+
+// ---------------------------------------------------------------- media an agent returned (#2536)
+// From packages/daemon/test/files-media-2536.test.ts.
+
+impl Files {
+    /// Keeps `bytes` as media that an update of `run_id` names; the ref of it.
+    async fn keep(&self, run_id: &str, bytes: &[u8], name: Option<&str>) -> Json {
+        let hash = self.h.stores.media.as_ref().unwrap().put(bytes.to_vec()).await.unwrap();
+        let id = new_id(IdPrefix::Media);
+        let mut media = AgentMedia::new(id.clone(), "image/png".to_owned(), bytes.len() as i64, hash);
+        media.name = name.map(str::to_owned);
+        let update = json!({ "kind": "tool_call_update", "media": [media] });
+        let payload = json!({ "stepRunId": "s1", "sessionId": "a1", "update": update });
+        let event = json!({ "type": "agent.update", "runId": run_id, "payload": payload });
+        self.h.stores.events.append(from_value(event).unwrap()).await.unwrap();
+        json!({ "kind": "media", "runId": run_id, "mediaId": id })
+    }
+
+    /// What `files.stat` and `files.read` answer to this caller.
+    async fn asked_as(&self, token: &str, named: &Json, content_hash: &str) -> [Json; 2] {
+        let read = json!({ "ref": named, "contentHash": content_hash, "offset": 0, "length": 8 });
+        [
+            self.h.rpc(token, "files.stat", json!({ "ref": named })).await,
+            self.h.rpc(token, "files.read", read).await,
+        ]
+    }
+}
+
+/// `value` with one field changed.
+fn with(value: &Json, field: &str, changed: &str) -> Json {
+    let mut value = value.clone();
+    value[field] = json!(changed);
+    value
+}
+
+#[test]
+fn media_are_described_and_read_back_byte_for_byte() {
+    run(async {
+        let (f, _dir) = Files::on_disk().await;
+        let picture = picture(PIECE + 100);
+        let named = f.keep(&f.h.runs.alice, &picture, Some("../shots/plot.png")).await;
+        let file = f.alice("files.stat", json!({ "ref": named })).await["result"]["file"].clone();
+        let expected = json!({
+            "ref": named,
+            "name": "plot.png",
+            "mediaType": "image/png",
+            "size": picture.len(),
+            "contentHash": sha256_bytes(&picture),
+        });
+        assert_eq!(file, expected);
+        let pieces = f.download(&file, PIECE).await;
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.concat() == picture);
+        f.h.close().await;
+    });
+}
+
+#[test]
+fn media_of_a_run_the_caller_cannot_see_answer_as_a_run_that_does_not_exist() {
+    run(async {
+        let f = Files::new().await;
+        let named = f.keep(&f.h.runs.alice, PNG, None).await;
+        let hash = sha256_bytes(PNG);
+        // Held in memory from here on: that must not help the next caller.
+        for own in f.asked_as(&f.h.tokens.alice, &named, &hash).await {
+            assert_eq!(own.get("error"), None, "{own}");
+        }
+        let hidden = f.asked_as(&f.h.tokens.bob, &named, &hash).await;
+        let nowhere = with(&named, "runId", "run_none");
+        let missing = f.asked_as(&f.h.tokens.bob, &nowhere, &hash).await;
+        for (hidden, missing) in hidden.iter().zip(&missing) {
+            assert_eq!(code(hidden), "ARTIFACT_MISSING");
+            let hidden = stringify(&hidden["error"]).replace(&f.h.runs.alice, "run_none");
+            assert_eq!(hidden, stringify(&missing["error"]));
+        }
+        let denied = f.h.audited();
+        assert!(
+            denied
+                .iter()
+                .any(|record| record["reason"] == json!("file-not-visible"))
+        );
+        f.h.close().await;
+    });
+}
+
+#[test]
+fn media_are_not_reached_through_another_run_for_the_owner_either() {
+    run(async {
+        let f = Files::new().await;
+        let mine = f.keep(&f.h.runs.alice, PNG, None).await;
+        // Both kept the same bytes.
+        let theirs = f.keep(&f.h.runs.bob, PNG, None).await;
+        let hash = sha256_bytes(PNG);
+        let other = with(&mine, "mediaId", theirs["mediaId"].as_str().unwrap());
+        for token in [&f.h.tokens.alice, &f.h.tokens.owner] {
+            for answer in f.asked_as(token, &other, &hash).await {
+                assert_eq!(code(&answer), "ARTIFACT_MISSING");
+            }
+        }
+        for run_id in ["../runs/x", "run_none"] {
+            for answer in f
+                .asked_as(&f.h.tokens.owner, &with(&mine, "runId", run_id), &hash)
+                .await
+            {
+                assert_eq!(code(&answer), "ARTIFACT_MISSING", "{run_id}");
+            }
+        }
+        f.h.close().await;
+    });
+}
+
+#[test]
+fn media_are_withheld_once_a_value_in_them_is_protected_without_quoting_the_value() {
+    run(async {
+        let f = Files::new().await;
+        let holds = [PNG, SECRET.as_bytes()].concat();
+        let named = f.keep(&f.h.runs.alice, &holds, None).await;
+        let hash = sha256_bytes(&holds);
+        for before in f.asked_as(&f.h.tokens.alice, &named, &hash).await {
+            assert_eq!(before.get("error"), None, "{before}");
+        }
+        f.protect(SECRET).await;
+        let [stat, read] = f.asked_as(&f.h.tokens.alice, &named, &hash).await;
+        assert_eq!(stat["result"]["omitted"]["reason"], json!("protected"));
+        assert_eq!(code(&read), "FILE_CHANGED");
+        assert!(!stringify(&json!([stat, read])).contains(SECRET));
+        f.h.close().await;
+    });
+}
+
+#[test]
+fn media_are_not_read_on_once_the_credential_is_revoked_though_they_are_held_in_memory() {
+    run(async {
+        let f = Files::new().await;
+        let named = f.keep(&f.h.runs.alice, PNG, None).await;
+        let hash = sha256_bytes(PNG);
+        for before in f.asked_as(&f.h.tokens.alice, &named, &hash).await {
+            assert_eq!(before.get("error"), None, "{before}");
+        }
+        f.h.credentials.revoke(&f.h.ids.alice).await.unwrap();
+        for refused in f.asked_as(&f.h.tokens.alice, &named, &hash).await {
+            assert_eq!(code(&refused), "AUTH_INVALID");
+            assert_eq!(refused.get("result"), None);
+        }
+        f.h.close().await;
+    });
+}
+
+#[test]
+fn media_whose_bytes_are_gone_from_the_store_are_said_to_be_gone() {
+    run(async {
+        let (f, dir) = Files::on_disk().await;
+        let named = f.keep(&f.h.runs.alice, PNG, None).await;
+        let hash = sha256_bytes(PNG);
+        // Held in memory by then, which must not stand in for the file.
+        for before in f.asked_as(&f.h.tokens.alice, &named, &hash).await {
+            assert_eq!(before.get("error"), None, "{before}");
+        }
+        std::fs::remove_file(dir.path().join("media").join(&hash)).unwrap();
+        let [stat, read] = f.asked_as(&f.h.tokens.alice, &named, &hash).await;
+        assert_eq!(code(&read), "FILE_CHANGED");
+        assert_eq!(stat["result"]["omitted"]["reason"], json!("gone"));
+        f.h.close().await;
     });
 }

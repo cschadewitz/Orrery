@@ -218,6 +218,11 @@ const TURNS = {
       rawOutput: { ok: true, size: 9 },
     });
     await update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "t1",
+      content: [{ type: "session", sessionId: "child" }, { type: "session" }, { type: "hologram" }],
+    });
+    await update({
       sessionUpdate: "tool_call",
       toolCallId: "t2",
       title: "Run",
@@ -259,6 +264,17 @@ const TURNS = {
     await update({ sessionUpdate: "usage_update", used: "many", size: null });
     await update({ sessionUpdate: "notice", title: "Model changed", description: "Large was full" });
     await update({ sessionUpdate: "vendor_thing", anything: [1, 2] });
+    // What only a client that said so should be sent, well and badly formed.
+    for (const said of [
+      { sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p", content: "plan" } },
+      { sessionUpdate: "plan_removed", planId: "p" },
+      { sessionUpdate: "subagent_update", sessionId: "child", state: { state: "idle" } },
+      { sessionUpdate: "session_message", messageId: "m", content: [{ type: "text", text: "hidden" }] },
+      { sessionUpdate: "session_message_chunk", messageId: "m", content: { type: "text", text: "hidden" } },
+    ]) {
+      await update(said);
+      await update({ sessionUpdate: said.sessionUpdate });
+    }
     await update({ sessionUpdate: "agent_message_chunk" });
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text" } });
     await update({});
@@ -270,6 +286,104 @@ const TURNS = {
     await send({ method: "session/update", params: {} });
     await send({ method: "session/update" });
     await say("Done.");
+    return { result: { stopReason: "end_turn" } };
+  },
+  /** Pictures and recordings in every place where an agent may put one, and what only looks like one. */
+  async "returns-media"() {
+    const bytes = (start, rest) => Buffer.concat([Buffer.from(start, "latin1"), Buffer.from(rest)]);
+    const png = (rest) => bytes("\x89PNG\r\n\x1a\n", rest);
+    const encoded = (held) => Buffer.from(held).toString("base64");
+    const image = (held, mimeType = "image/png", more = {}) => ({
+      type: "image",
+      data: typeof held === "string" ? held : encoded(held),
+      mimeType,
+      ...more,
+    });
+    const audio = (held, mimeType) => ({ type: "audio", data: encoded(held), mimeType });
+    let calls = 0;
+    const called = async (title, blocks, more = {}) => {
+      const toolCallId = `t${++calls}`;
+      await update({ sessionUpdate: "tool_call", toolCallId, title, kind: "read", status: "pending" });
+      const content = blocks.map((content) => ({ type: "content", content }));
+      await update({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content, ...more });
+      await settle();
+    };
+    const page = png("the page");
+    const text = { type: "text", text: "Looked." };
+    await called("A page", [text, image(page, "image/png", { uri: "file:///work/out/the%20page.png" })]);
+    await called("The same page", [image(page)]);
+    await called("Sounds", [
+      audio(bytes("ID3\x04", "a song"), "audio/mp3"),
+      audio(bytes("RIFF\0\0\0\0WAVE", "a word"), "audio/x-wav"),
+      audio(bytes("OggS", "said to be a wave"), "audio/wav"),
+    ]);
+    await called("Types", [
+      image(bytes("\xff\xd8\xff", "a photo"), "image/jpg"),
+      image(bytes("GIF89a", "moves"), "image/*"),
+      image(bytes("RIFF\0\0\0\0WEBP", "small"), "audio/webp"),
+      image(png("not a photo"), "image/jpeg"),
+      image(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/svg+xml"),
+      image(Buffer.from("<script>alert(1)</script>"), "text/html"),
+      image(Buffer.from("just text"), ""),
+    ]);
+    await called("Names", [
+      image(png("1"), "image/png", { uri: "../../etc/passwd" }),
+      image(png("2"), "image/png", { uri: "C:\\work\\a.png?x=1#y" }),
+      image(png("3"), "image/png", { uri: `https://example.com/${"n".repeat(300)}.png` }),
+      image(png("4"), "image/png", { uri: "file:///%zz/50%.png" }),
+      image(png("5"), "image/png", { uri: "a\u202e\u0000b.png" }),
+      image(png("6"), "image/png", { uri: "data:image/png;base64,AAAA" }),
+      image(png("7"), "image/png", { uri: "https://example.com/.." }),
+    ]);
+    await called("Not base64", [
+      image("***"),
+      image(""),
+      image("iVBORw0KGgo"),
+      image(` ${encoded(png("spaces")).replace(/(.{4})/g, "$1\n")}`),
+      image(
+        encoded(png([0xfb, 0xff, 0xfe]))
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_"),
+      ),
+    ]);
+    const resource = (more) => ({ type: "resource", resource: { uri: "file:///a/b%20c.png", ...more } });
+    await called("Resources", [
+      resource({ blob: encoded(png("in a resource")), mimeType: "image/png" }),
+      resource({ blob: encoded(Buffer.from("%PDF-1.7")), mimeType: "application/pdf" }),
+      resource({ blob: encoded(Buffer.from("what is it")) }),
+      resource({ text: "aGVsbG8=", mimeType: "image/png" }),
+      { type: "resource_link", name: "far", uri: "https://example.com/far.png", mimeType: "image/png" },
+    ]);
+    const url = `data:image/png;base64,${encoded(png("in a URL"))}`;
+    await called("Raw output", [], {
+      rawOutput: {
+        content: [{ type: "text", text: `see ${url}` }, image(png("of MCP")), image(page)],
+        structuredContent: {
+          shot: { type: "image", source: { type: "base64", media_type: "image/png", data: "aGk=" } },
+        },
+        items: [{ type: "input_image", image_url: url }, { image_url: "data:text/html;base64,aGk=" }],
+        deep: Array.from({ length: 60 }).reduce((held) => ({ held }), image(png("far down"))),
+      },
+    });
+    await called("Raw output that is a list", [], { rawOutput: [image(png("in a list")), 5, null, url] });
+    await update({
+      sessionUpdate: "tool_call",
+      toolCallId: "given",
+      title: "Was given one",
+      rawInput: { picture: image(png("given to it")), url },
+      content: [{ type: "content", content: image(png("at the start")) }],
+    });
+    await called(
+      "Many",
+      Array.from({ length: 35 }, (_, i) => image(png(`number ${i}`))),
+    );
+    await called("Large", [image(png(new Uint8Array(20 * 1024 * 1024 - 7))), image(png(new Uint8Array(1024 * 1024)))]);
+    await called("Protected", [image(png(`it says ${prompt}`)), text]);
+    for (const kind of ["agent_message_chunk", "agent_thought_chunk", "user_message_chunk"]) {
+      await update({ sessionUpdate: kind, content: image(png(kind)) });
+      await update({ sessionUpdate: kind, content: { type: "text", text: url } });
+    }
+    await say("Those were all.");
     return { result: { stopReason: "end_turn" } };
   },
   /** Lines that are not messages, and messages in unusual clothes. */

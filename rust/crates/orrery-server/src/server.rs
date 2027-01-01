@@ -61,10 +61,12 @@ use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_dashboard::mobile_outbox::MobileOutbox;
 use orrery_dashboard::operator_host_resources::HostResourceReadSource;
+use orrery_hooks::hooks::HookOrrerySettings;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
+use crate::hook_operator::HookOperator;
 use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
 use crate::methods::{
     ActingOnHooks, CurrentPrincipal, HookMethods, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead,
@@ -122,6 +124,10 @@ pub struct DaemonOptions {
     /// The hooks (#1938) and `hooks.changed`: served only while the `hooks` flag is on, whatever is given
     /// here. The owner's acts (#1944) also need `control`.
     pub hooks: Option<Rc<HooksModel>>,
+    /// Is handed the executor that an `orrery` hook's call goes through (#1943), over this daemon's own
+    /// guarded table: only with `hooks`, beside `control` and with token authentication, whose credentials
+    /// the call is bound to.
+    pub on_hook_operator: Option<OnHookOperator>,
     /// `judge.status` (#701): where the plain-language rule judge's setup stands.
     pub judge_status: Option<JudgeStatusSource>,
     /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
@@ -165,6 +171,8 @@ pub struct DaemonOptions {
     pub mobile_interval_ms: Option<u64>,
 }
 
+pub type OnHookOperator = Box<dyn FnOnce(HookOrrerySettings)>;
+
 #[derive(Clone, Debug)]
 pub struct TailnetIngressOptions {
     pub socket_path: String,
@@ -189,6 +197,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             hooks: None,
+            on_hook_operator: None,
             judge_status: None,
             operator: None,
             host_resources: None,
@@ -551,6 +560,19 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
+    // An `orrery` hook's calls (#1943): through the same guarded, drained table as every transport.
+    if let Some(on_operator) = options.on_hook_operator
+        && let (Some(_), Some(_), Some(token)) = (&sources.hooks, &sources.control, auth.token())
+    {
+        let credentials = token.credentials.clone();
+        let operator = HookOperator {
+            methods: Rc::downgrade(&methods),
+            ctx: ctx.clone(),
+            principals: Rc::new(move |id| credentials.current_for_principal(id)),
+            authorizer: authorizer.clone(),
+        };
+        on_operator(operator.settings());
+    }
     if let Some(dashboard) = &dashboard {
         let dispatch = GuardedDispatch {
             methods: methods.clone(),

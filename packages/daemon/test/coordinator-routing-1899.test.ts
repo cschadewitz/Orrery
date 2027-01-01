@@ -126,8 +126,12 @@ async function remote() {
   return { url: handle.url, port, identity, state, tunnel, cancelled };
 }
 
-/** A proxy in front of `target` that rewrites what it answers to `method`. */
-async function proxy(target: string, rewrite: (method: string, result: Record<string, unknown>) => unknown) {
+/** A proxy in front of `target` that rewrites what it answers to `method`, and what it is asked. */
+async function proxy(
+  target: string,
+  rewrite: (method: string, result: Record<string, unknown>) => unknown,
+  request: (body: string) => string = (body) => body,
+) {
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
@@ -137,7 +141,7 @@ async function proxy(target: string, rewrite: (method: string, result: Record<st
       void fetch(`${target}/rpc`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: req.headers.authorization ?? "" },
-        body,
+        body: request(body),
       })
         .then((r) => r.json() as Promise<Answer>)
         .then((answer) => {
@@ -376,23 +380,50 @@ describe("routing over the daemon (#1899)", () => {
     expect(lost.daemons[1]!.message).toContain("not empty");
   });
 
-  it("refuses a call when the linked daemon now serves another store than the approved one", async () => {
+  it("asks again in the same thread when the linked daemon serves another store than the approved one (#2255)", async () => {
     const r = await remote();
-    const s = await coordinator(r, [[listRuns("box")], [listRuns("box")], [{ say: "ok" }]]);
+    const s = await coordinator(r, [
+      [listRuns("box")],
+      [listRuns("box"), listRuns("all")],
+      [listRuns("box")],
+      [{ say: "ok" }],
+    ]);
     await s.turn("box?");
     const [use] = await s.actions();
     await s.approve(use!.id, use!.argsDigest);
     // Same workspace, same enrollment and credential, another instance: a changed store.
     const other = randomUUID();
-    r.state.port = await proxy(r.url, (method, result) =>
-      method === "operator.discover"
-        ? { ...result, target: { ...(result.target as object), instanceId: other } }
-        : result,
+    // The daemon behind the proxy still knows itself by the old one, so requests name that again.
+    const renamed = (result: Record<string, unknown>) => ({
+      ...result,
+      target: { ...(result.target as object), instanceId: other },
+    });
+    r.state.port = await proxy(
+      r.url,
+      (method, result) => (["operator.discover", "operator.page"].includes(method) ? renamed(result) : result),
+      (body) => body.replaceAll(other, r.identity.instanceId),
     );
     await s.turn("box again?");
-    const refused = s.answer(1) as { error: { code: string; message: string } };
-    expect(refused.error.code).toBe("TARGET_CHANGED");
-    expect(refused.error.message).toContain(other);
+    // The old approval reads nothing there: a new card names the store it serves now and the old one.
+    expect(s.answer(1)).toMatchObject({ waiting: true });
+    const again = (await s.actions()).find((a) => a.id !== use!.id)!;
+    expect(again).toMatchObject({
+      tool: "list_runs",
+      daemon: "box",
+      status: "proposed",
+      args: {
+        daemon: "box",
+        [COORDINATOR_FIRST_USE_KEY]: { target: { ...r.identity, instanceId: other }, replaces: r.identity },
+      },
+    });
+    // Until it is approved, a fan-out shows none of its rows either.
+    const all = s.answer(2) as { daemons: { daemon: string; status: string }[] };
+    expect(all.daemons.find((g) => g.daemon === "box")).toMatchObject({ status: "not-approved" });
+    expect((await s.approve(again.id, again.argsDigest)).ok).toBe(true);
+    await s.turn("and now?");
+    const read = s.answer(3) as { result: { target: OperatorTarget } };
+    expect(read.result.target).toEqual({ ...r.identity, instanceId: other });
+    expect(await s.actions()).toHaveLength(2);
   });
 
   it("does not propose a change on a linked daemon whose coordinator credential is read-only", async () => {
@@ -768,6 +799,32 @@ describe("the gateway's routed changes (#1899)", () => {
     const read = await approved.gateway.call(OWNER, "list_runs", { daemon: "box" }, { ...scope(), watchTurn: true });
     expect(read).toMatchObject({ outcome: "ok", result: { daemon: "box" } });
     expect(approved.calls.map((c) => c.method)).toEqual(["operator.page"]);
+    // Approved as another store than it serves now (#2255): no card in a watch's turn, nothing asked.
+    const moved = stand({});
+    const before = { ...THERE, instanceId: randomUUID() };
+    const changed = await moved.gateway.call(
+      OWNER,
+      "list_runs",
+      { daemon: "box" },
+      { ...scope(before), watchTurn: true },
+    );
+    expect(changed).toMatchObject({ outcome: "denied", code: "TARGET_CHANGED" });
+    expect(moved.calls).toEqual([]);
+  });
+
+  it("asks again only where the person can be asked, never making the call on the old approval (#2255)", async () => {
+    const before = { ...THERE, instanceId: randomUUID() };
+    const { gateway, calls } = stand({});
+    for (const [name, args] of [
+      ["list_runs", { daemon: "box" }],
+      ["cancel_run", ARGS],
+    ] as const)
+      expect(await gateway.call(OWNER, name, args, scope(before)), name).toMatchObject({
+        outcome: "gated",
+        effect: "mutate",
+        args: { ...args, [COORDINATOR_FIRST_USE_KEY]: { target: THERE, replaces: before } },
+      });
+    expect(calls).toEqual([]);
   });
 
   it("makes an approved change there once, with the approved target, on a fresh connection", async () => {

@@ -14,12 +14,13 @@
 //! - **Cancel never creates work.** Cancelled while an admission's answer is unknown, the session fences the
 //!   key (`admissions.fence`: afterwards no admission under it can admit a run) or, if a run was already
 //!   admitted, cancels it and reads it until it is seen ended. Until one of those is authoritative the
-//!   receipt stays `cancel-pending`, and each later session to the remote takes it a step further; nothing
-//!   in that state submits.
+//!   receipt stays `cancel-pending`, and each later session to the remote, and the daemon's own clean-up
+//!   (`cleanup`), takes it a step further; nothing in that state submits.
 //! - **Progress follows the remote log** by cursor (`runs.events`): remote step milestones and the remote
 //!   agents' own updates become this session's updates, and so the parent step's `agent.update` events.
 //! - **Gates are forwarded.** An open input on the remote run (or its children) is asked through the parent's
-//!   `ask_permission`, and the parent's answer is sent back with `inputs.answer`.
+//!   `ask_permission`, and the parent's answer is sent back with `inputs.answer`, again after a lost
+//!   connection for as long as the remote still shows the question open (#2606).
 //! - **Reattach, not resubmit.** A connection lost mid-run is retried until the turn's deadline; the session
 //!   keeps the remote run id and its cursor, so it picks up where it was. A terminal event, once seen, stays
 //!   latched until the run's authoritative result has been read.
@@ -37,7 +38,9 @@
 //!   poll pumps the delegation bridge both ways over this connection: the remote run's participants mirrored
 //!   into this scope under the step's binding, this scope's into the remote run's, and what waits for a
 //!   mirror forwarded. Nothing about it is kept in memory that the journals do not also hold, so a reconnect,
-//!   or a new session that recovers the step from its receipt, picks it up again.
+//!   or a new session that recovers the step from its receipt, picks it up again. However the remote run ends
+//!   (its own end, a cancel, the turn's time limit), one last pass runs and every mirror closes on both
+//!   daemons (#2368).
 //! - **Refusals are typed.** What a retry cannot fix fails `DELEGATION_REFUSED` with `details.reason`; a lost
 //!   connection that outlives the turn is `AGENT_TRANSPORT`; a remote run that ends without success is
 //!   `DELEGATED_RUN_FAILED`.
@@ -49,9 +52,10 @@ mod admission;
 mod deliver;
 mod follow;
 mod remote;
+mod settle;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -70,12 +74,15 @@ use orrery_js::json::to_value;
 use orrery_model::{AgentSpec, AgentUpdateSummary};
 use orrery_protocol::remote_access::Connection;
 use orrery_protocol::{
-    CLIENT_PROTOCOL_WINDOW, HelloResult, OperatorDiscovery, PEERS_BRIDGE_METHODS, ViewError, daemon_relation,
-    format_protocol_version,
+    CLIENT_PROTOCOL_WINDOW, HelloResult, OpenInputView, OperatorDiscovery, PEERS_BRIDGE_METHODS, ViewError,
+    daemon_relation, format_protocol_version,
 };
 use orrery_sys::crypto::random_uuid;
 
+use self::follow::BRIDGE_FINISH_MS;
 use self::remote::{Bound, Remote};
+use self::settle::Settler;
+pub use self::settle::{SettleLeft, settle_left_delegations};
 use crate::enrollment::hello_params;
 use crate::peer_bridge::{PeerBridge, takes_collaboration, takes_field};
 use crate::receipts::{
@@ -219,6 +226,8 @@ pub struct OpenDaemonSession {
     /// in a collaboration group (`TurnContext::collaboration`) bridges the delegated run's participants into
     /// the step's scope on every poll. Without it such a turn is refused.
     pub peers: Option<Rc<dyn PeerService>>,
+    /// How long the bridge of an ended run may hold back its turn's end. Default 10 s.
+    pub bridge_finish_ms: Option<i64>,
 }
 
 /// The task a delegated turn sends, and whether it holds a value the parent run protects (#363).
@@ -243,15 +252,18 @@ struct Turn {
     abort: AbortController,
     /// A forwarded question the parent could not take (it parked or failed): ends the turn.
     failure: RefCell<Option<OrreryError>>,
+    /// What the parent chose for each forwarded question, kept until the remote has taken it (#2606).
+    answers: RefCell<HashMap<String, Rc<ForwardedAnswer>>>,
     /// The delegation bridge (#376), for a step in a collaboration group: pumped on every poll.
-    bridge: Option<TurnBridge>,
+    bridge: Option<PeerBridge>,
 }
 
-struct TurnBridge {
-    bridge: PeerBridge,
-    /// The bridge's home scope, and the delegated step its mirrors here are bound to.
-    scope_id: String,
-    delegation_id: String,
+struct ForwardedAnswer {
+    /// The question as the parent was asked it, with the live target it named then.
+    input: OpenInputView,
+    option_id: String,
+    /// A call that carries it is under way.
+    sending: Cell<bool>,
 }
 
 /// How a remote run ended.
@@ -318,24 +330,15 @@ const CLIENT: &str = "orrery-daemon/delegation";
 /// fate is still unknown is looked up again. A session that cannot be opened closes the transport.
 pub async fn open_daemon_session(options: OpenDaemonSession) -> Result<Rc<dyn AgentSession>> {
     finish(async move {
-        let connect = {
-            let transport = options.transport.clone();
-            Rc::new(move || transport.connect())
-        };
-        let call_timeout_ms = options.call_timeout_ms.unwrap_or(30_000);
-        let remote = Remote {
-            client: RemoteDaemonClient::new(RemoteClientOptions {
-                connect,
-                token: options.token.clone(),
-                timeout_ms: Some(call_timeout_ms.max(0) as u64),
-            }),
-            transport: options.transport.clone(),
-            clock: options.clock.clone(),
-            profile: options.profile.clone(),
-            name: options.remote_name.clone(),
-            call_timeout_ms,
-            poll_ms: options.poll_ms.unwrap_or(1_000),
-        };
+        let remote = connect_to(
+            options.transport.clone(),
+            options.token.clone(),
+            options.clock.clone(),
+            options.profile.clone(),
+            options.remote_name.clone(),
+            options.poll_ms,
+            options.call_timeout_ms,
+        );
         match enrolled_daemon(&remote, &options).await {
             Ok(takes) => {
                 let session = DaemonSession(Rc::new(Session::new(remote, options, takes)));
@@ -354,26 +357,63 @@ pub async fn open_daemon_session(options: OpenDaemonSession) -> Result<Rc<dyn Ag
     .await
 }
 
-/// What the daemon at the other end takes, once it has shown itself to be the enrolled one and able to take
-/// this agent's work.
-async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result<Takes> {
+/// The daemon behind `transport`, as it is called.
+fn connect_to(
+    transport: Rc<dyn DelegationTransport>,
+    token: String,
+    clock: Rc<dyn Clock>,
+    profile: String,
+    name: String,
+    poll_ms: Option<i64>,
+    call_timeout_ms: Option<i64>,
+) -> Remote {
+    let connect = {
+        let transport = transport.clone();
+        Rc::new(move || transport.connect())
+    };
+    let call_timeout_ms = call_timeout_ms.unwrap_or(30_000);
+    Remote {
+        client: RemoteDaemonClient::new(RemoteClientOptions {
+            connect,
+            token,
+            timeout_ms: Some(call_timeout_ms.max(0) as u64),
+        }),
+        single: None,
+        transport,
+        clock,
+        profile,
+        name,
+        call_timeout_ms,
+        poll_ms: poll_ms.unwrap_or(1_000),
+    }
+}
+
+/// What names the enrolled daemon a connection must prove to be.
+struct EnrolledPeer<'a> {
+    workspace_id: &'a str,
+    principal_id: &'a str,
+}
+
+fn scope_changed(remote: &Remote, what: &str) -> OrreryError {
+    let message = format!(
+        "The daemon on {} now names a different {what} than when it was enrolled. Nothing was sent to run. If the change is intended, run `orrery remote enroll {}` again.",
+        remote.name, remote.profile
+    );
+    remote.refusal(DelegationRefusalReason::ScopeChanged, message, Json::Null)
+}
+
+/// `hello`: the protocol must match, every delegation method be served, the workspace be the enrolled one.
+async fn greet(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<HelloResult> {
     use DelegationRefusalReason as Reason;
     let name = &remote.name;
     let hello: HelloResult = remote.ask("hello", hello_params(CLIENT), Default::default()).await?;
-    let speaks = format_protocol_version(&hello.protocol);
     if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() {
+        let speaks = format_protocol_version(&hello.protocol);
         let message = format!(
             "The daemon on {name} speaks protocol {speaks}, which this daemon cannot delegate to. Update Orrery on one of them so both speak the same major version."
         );
         return Err(remote.refusal(Reason::Protocol, message, json!({ "remoteProtocol": speaks })));
     }
-    let changed = |what: &str| {
-        let message = format!(
-            "The daemon on {name} now names a different {what} than when it was enrolled. Nothing was sent to run. If the change is intended, run `orrery remote enroll {}` again.",
-            remote.profile
-        );
-        remote.refusal(Reason::ScopeChanged, message, Json::Null)
-    };
     let missing: Vec<&str> = DELEGATION_METHODS
         .iter()
         .copied()
@@ -386,25 +426,44 @@ async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result
         );
         return Err(remote.refusal(Reason::AdmissionClosed, message, json!({ "missing": missing })));
     }
-    let enrolled = &options.binding;
     let identity = hello.identity.as_ref();
-    if identity.is_some_and(|identity| identity.workspace_id != enrolled.workspace_id) {
-        return Err(changed("workspace"));
+    if identity.is_some_and(|identity| identity.workspace_id != peer.workspace_id) {
+        return Err(scope_changed(remote, "workspace"));
     }
+    Ok(hello)
+}
+
+/// `operator.discover`: the workspace and the credential's principal must be the enrolled ones.
+async fn discover(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<OperatorDiscovery> {
+    let discovery: OperatorDiscovery = remote.ask("operator.discover", json!({}), Default::default()).await?;
+    if discovery.target.workspace_id != peer.workspace_id {
+        return Err(scope_changed(remote, "workspace"));
+    }
+    if discovery.principal_id != peer.principal_id {
+        return Err(scope_changed(remote, "principal"));
+    }
+    Ok(discovery)
+}
+
+/// What the daemon at the other end takes, once it has shown itself to be the enrolled one and able to take
+/// this agent's work.
+async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result<Takes> {
+    use DelegationRefusalReason as Reason;
+    let name = &remote.name;
+    let peer = EnrolledPeer {
+        workspace_id: &options.binding.workspace_id,
+        principal_id: &options.binding.principal_id,
+    };
+    let hello = greet(remote, &peer).await?;
     // A named ref is never dropped: a daemon that cannot take one would run the wrong code.
     if options.agent.git_ref.is_some() && !takes_git_ref(&hello) {
+        let speaks = format_protocol_version(&hello.protocol);
         let message = format!(
             "The daemon on {name} speaks protocol {speaks}, and does not take the git ref this agent names (its hello does not list `gitRef` in admitFields). Update Orrery there, or remove gitRef."
         );
         return Err(remote.refusal(Reason::Protocol, message, json!({ "remoteProtocol": speaks })));
     }
-    let discovery: OperatorDiscovery = remote.ask("operator.discover", json!({}), Default::default()).await?;
-    if discovery.target.workspace_id != enrolled.workspace_id {
-        return Err(changed("workspace"));
-    }
-    if discovery.principal_id != enrolled.principal_id {
-        return Err(changed("principal"));
-    }
+    let discovery = discover(remote, &peer).await?;
     // Only the enrolled daemon, proven above, may set the cap its sessions are counted against.
     if let Some(on_capacity) = &options.on_capacity {
         on_capacity(hello.session_slots.as_ref().and_then(|slots| slots.max_agent_sessions));
@@ -439,6 +498,7 @@ struct Session {
     host_id: String,
     cwd: String,
     remote: Rc<Remote>,
+    settler: Settler,
     binding: DelegationBinding,
     receipts: DelegationReceipts,
     ask_permission: Option<AskPermission>,
@@ -447,6 +507,7 @@ struct Session {
     enrollment: Option<Rc<dyn EnrollmentGate>>,
     before_admit: Option<Rc<dyn Fn() -> Result<()>>>,
     peers: Option<Rc<dyn PeerService>>,
+    bridge_finish_ms: i64,
     takes: Takes,
     listeners: Listeners<SessionUpdateEvent>,
     closing: RefCell<Option<Promise<()>>>,
@@ -459,6 +520,7 @@ struct Session {
 /// A receipt, as the turn that holds it last wrote it.
 struct Held<'a> {
     session: &'a Session,
+    turn: &'a TurnContext,
     receipt: DelegationReceipt,
 }
 
@@ -484,17 +546,19 @@ impl Held<'_> {
         Ok(())
     }
 
-    fn settle(&mut self, outcome: DelegationReceiptOutcome) -> Result<()> {
+    /// The remote run was seen ended: its bridge is finished, then the receipt settled.
+    async fn settle(&mut self, outcome: DelegationReceiptOutcome) -> Result<()> {
+        self.session.finish_bridge(self.turn, &self.receipt).await;
         self.record(DelegationReceiptState::Settled, Some(outcome))
     }
 
     /// After a cancel: settled once the run is seen ended, else the intent is kept for later.
-    fn after_cancel(&mut self, status: Option<DelegationReceiptOutcome>) -> Result<()> {
+    async fn after_cancel(&mut self, status: Option<DelegationReceiptOutcome>) -> Result<()> {
         if self.receipt.state != DelegationReceiptState::Admitted {
             return Ok(());
         }
         match status {
-            Some(status) => self.settle(status),
+            Some(status) => self.settle(status).await,
             None => self.record(DelegationReceiptState::CancelPending, None),
         }
     }
@@ -503,6 +567,7 @@ impl Held<'_> {
 impl Session {
     fn new(remote: Remote, options: OpenDaemonSession, takes: Takes) -> Self {
         let id = new_id_at(IdPrefix::AgentSession, options.clock.now().max(0) as u64);
+        let remote = Rc::new(remote);
         Session {
             acp_session_id: format!("orrery-daemon:{}:{id}", options.profile),
             id,
@@ -510,7 +575,12 @@ impl Session {
             host_id: options.host.spec().id().to_owned(),
             host: options.host,
             cwd: options.cwd,
-            remote: Rc::new(remote),
+            settler: Settler {
+                remote: remote.clone(),
+                receipts: options.receipts.clone(),
+                logger: options.logger.clone(),
+            },
+            remote,
             binding: options.binding,
             receipts: options.receipts,
             ask_permission: options.ask_permission,
@@ -519,6 +589,7 @@ impl Session {
             enrollment: options.enrollment,
             before_admit: options.before_admit,
             peers: options.peers,
+            bridge_finish_ms: options.bridge_finish_ms.unwrap_or(BRIDGE_FINISH_MS),
             takes,
             listeners: Listeners::new(),
             closing: RefCell::default(),
@@ -577,7 +648,11 @@ impl Session {
             return ended(StopReason::EndTurn);
         }
         let bridge = match (&receipt.collaboration, &turn.collaboration) {
-            (Some(_), Some(collaboration)) => self.bridge_for(&turn, collaboration, &run_id, &bound),
+            (Some(_), Some(collaboration)) => {
+                let (remote, bound) = (self.remote.clone(), bound.clone());
+                let within = Rc::new(move || remote.within(&bound));
+                self.bridge_for(&turn, collaboration, &run_id, within, |end| end)
+            }
             _ => None,
         };
         let current = Rc::new(Turn {
@@ -588,18 +663,28 @@ impl Session {
             owned: RefCell::new(HashSet::from([run_id.clone()])),
             abort: AbortController::new(),
             failure: RefCell::default(),
+            answers: RefCell::default(),
             bridge,
             run_id,
         });
         *self.current.borrow_mut() = Some(current.clone());
+        // The parent's cancel withdraws its questions at once, not at the next poll.
+        let _withdraws = bound.signal.as_ref().map(|signal| {
+            let turn = current.clone();
+            signal.on_abort(move |_| turn.abort.abort_default())
+        });
         self.note(format!("Delegated to {name} as run {}.", current.run_id));
-        let mut held = Held { session: self, receipt };
+        let mut held = Held {
+            session: self,
+            turn: &turn,
+            receipt,
+        };
         let mut seen = self.see_through(&mut held, &current, &turn, &bound).await;
         // A turn that ended on its own cancel (a forwarded question the parent could not take).
         let cancelling = current.cancelling.borrow().clone();
         if seen.is_err()
             && let Some(cancelling) = cancelling
-            && let Err(error) = held.after_cancel(cancelling.await)
+            && let Err(error) = held.after_cancel(cancelling.await).await
         {
             seen = Err(error);
         }
@@ -653,17 +738,17 @@ impl Session {
         match self.follow(current, bound).await? {
             Followed::Cancelled => {
                 let cancelling = self.cancel_run(current, "cancelled by the delegating run");
-                held.after_cancel(cancelling.await)?;
+                held.after_cancel(cancelling.await).await?;
                 Ok(StopReason::Cancelled)
             }
             Followed::TimedOut => {
                 let cancelling = self.cancel_run(current, "the delegating step timed out");
-                held.after_cancel(cancelling.await)?;
+                held.after_cancel(cancelling.await).await?;
                 let message = format!("the remote run {run_id} did not finish within the turn timeout");
                 Err(OrreryError::new(ErrorCode::StepTimeout, message).with_details(about()))
             }
             Followed::Ended(Ended { status, error }) => {
-                held.settle(status)?;
+                held.settle(status).await?;
                 if status != DelegationReceiptOutcome::Succeeded {
                     let message = format!("the remote run {run_id} on {} {status}", self.remote.name);
                     let mut details = about();
@@ -701,6 +786,7 @@ impl Session {
                 _ => SessionUpdate::AgentThoughtChunk(chunk),
             },
             summary,
+            media: Rc::default(),
             at: self.now(),
         });
     }

@@ -1,8 +1,9 @@
 /**
  * Eval suites made up at random, good ones and spoiled ones: what is wrong with each, what the good ones plan, their
- * trials and grades, and what several people ask about them, start, grade again and stop, with anything wrong.
+ * trials and grades, and what several people ask about them, start, grade again, stop, edit and save, with anything
+ * wrong.
  */
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chance } from "../chance.mjs";
 import { everyFeature } from "../features.mjs";
@@ -16,7 +17,7 @@ const SUITES = 60;
 /** How many trials are run in all, and of one suite: each takes about half a second. */
 const TRIALS = 70;
 const AT_ONCE = 8;
-const REQUESTS = 250;
+const REQUESTS = 320;
 const JUNK = [null, true, 0, -1, 1.5, 1e21, "", " ", "x", "x\ny", "é\u0000", "\ud800", "x".repeat(501), [], [null], {}];
 const PLAYS = ["good", "poor", "quiet", "other", "varies", "nothing", "reads"];
 const SAYS = ["pass", "fail", "unsure", "fenced", "score", "malformed", "lines", "tool", "refuses"];
@@ -278,6 +279,13 @@ export async function run(daemon) {
       ...(maybe(0.3) && { verdict: one(["pass", "fail", "ungraded", "needs-person", "not-run", "unfinished"]) }),
       ...(maybe(0.3) && { cursor: one(["c0.v0.1", "c1.v0.1", "c0.baseline.2"]) }),
     }),
+    "suites.get": () => ({ file: `${one(Object.keys(suites))}.yaml` }),
+    "suites.choices": () => ({}),
+    "suites.check"() {
+      const suiteId = one(Object.keys(suites));
+      const document = maybe(0.6) ? spoiled(suites[suiteId], random) : suites[suiteId];
+      return { document, ...(maybe(0.5) && { file: `${suiteId}.yaml` }) };
+    },
     // What is over cannot be stopped.
     cancel: () => ({ experimentId: target() }),
     // The same one again, or one that somebody else began.
@@ -299,9 +307,42 @@ export async function run(daemon) {
     await read(experiment);
   };
 
+  /** Open a suite, change something in it, or most of it, and save it. */
+  const edit = async () => {
+    const suiteId = one(Object.keys(suites));
+    const file = `${suiteId}.yaml`;
+    const read = await ask("ada", "suites.get", { file });
+    const old = read?.document ?? suites[suiteId];
+    const document = maybe(0.5) ? spoiled(old, random) : { ...old, ...suiteOf(suiteId, random) };
+    const expectedRevision = mostly(0.1, [read?.revision ?? null, null]);
+    const saved = await ask(mostly(0.2, ["ada", anyone()]), "suites.save", { file, expectedRevision, document });
+    if (!saved) return;
+    suites[suiteId] = saved.document;
+    daemon.record(`${file} as it was saved`, readFileSync(join(daemon.workspace, "evals", file), "utf8").split("\n"));
+  };
+  /** A case of a trial's run. Its name is the end of the run's id, which is another each time. */
+  const take = async () => {
+    const experiment = ended.length > 0 ? one(ended) : undefined;
+    const { runId } = one(experiment?.trials.filter((trial) => trial.runId) ?? [{}]) ?? {};
+    if (!runId) return;
+    const by = mostly(0.2, [experiment.by, anyone()]);
+    const own = `run-${runId.slice(-6).toLowerCase()}`;
+    const document = structuredClone(suites[one(Object.keys(suites))]);
+    const first = document.cases?.[0];
+    if (maybe(0.3) && typeof first === "object" && first !== null) first.id = own;
+    const params = { runId, ...(maybe(0.8) && { document: maybe(0.2) ? spoiled(document, random) : document }) };
+    const answer = await evalsOf(daemon, people[by].token).call("cases.fromRun", params, { quiet: true });
+    daemon.record(
+      `${by}: evals.cases.fromRun #${++asked}`,
+      JSON.parse(JSON.stringify({ params, answer }).replaceAll(own, "run-<its id>")),
+    );
+  };
+
   for (let i = 0; i < REQUESTS; i++) {
     if (left > 0 && maybe(0.25)) await begin();
     else if (maybe(0.1)) await again();
+    else if (maybe(0.15)) await edit();
+    else if (maybe(0.12)) await take();
     else {
       const method = one(Object.keys(requests));
       const params = await requests[method]();

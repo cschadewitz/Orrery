@@ -5,7 +5,8 @@
 //! - No shell: the pinned program itself, with the hook's literal arguments.
 //! - `interpreter`: the interpreter's absolute path (resolved when the hook was trusted), then the
 //!   pinned program as its script, then the arguments.
-//! - `shell`: the named shell runs the pinned program as its script file. There is never an inline
+//! - `shell`: the named shell runs the pinned program as its script file, by the absolute path it
+//!   resolved to when the hook was trusted (`interpreter`), when there is one. There is never an inline
 //!   command string, and nothing from the payload is ever a word here: the payload goes on stdin.
 //!   `cmd` is Windows only, and its command line is the one place Orrery quotes words itself, so
 //!   a word cmd would expand or could break out of (`"`, `%`, a line break) is refused.
@@ -30,7 +31,7 @@ fn refused<T>(why: &str) -> Result<T, HookCommandRefused> {
 pub struct HookCommandLineInput {
     /// The pinned copy of the program (#1934): an absolute path.
     pub program: String,
-    /// An absolute path, resolved when the hook was trusted.
+    /// The interpreter's absolute path, or with `shell` the shell's, resolved when the hook was trusted.
     pub interpreter: Option<String>,
     pub shell: Option<HookShell>,
     pub args: Vec<String>,
@@ -66,7 +67,8 @@ pub fn hook_command_line(input: &HookCommandLineInput) -> Result<HookCommandLine
     let HookCommandLineInput { program, args, .. } = input;
     // The contract's own rules first: absolute program, interpreter or shell, extension and shell.
     let handler = HookCommandHandler {
-        interpreter: input.interpreter.clone(),
+        // With a shell this is the shell's own path, not an interpreter the hook named beside it.
+        interpreter: input.interpreter.clone().filter(|_| input.shell.is_none()),
         shell: input.shell,
         args: (!args.is_empty()).then(|| args.clone()),
         ..HookCommandHandler::new(program.clone())
@@ -100,25 +102,24 @@ pub fn hook_command_line(input: &HookCommandLineInput) -> Result<HookCommandLine
         args,
         windows_verbatim_arguments: false,
     };
-    if let Some(interpreter) = &input.interpreter {
-        if !is_absolute_on(input.platform, interpreter) {
-            return refused("the interpreter is resolved to an absolute path when the hook is trusted");
-        }
-        return Ok(plain(interpreter, script(&[])));
+    let resolved = input.interpreter.as_deref();
+    if resolved.is_some_and(|path| !is_absolute_on(input.platform, path)) {
+        return refused("the interpreter is resolved to an absolute path when the hook is trusted");
     }
+    let run_by = |shell: HookShell, before: &[&str]| plain(resolved.unwrap_or(shell.as_str()), script(before));
     match input.shell {
-        None => Ok(plain(program, args.clone())),
-        Some(shell @ (HookShell::Sh | HookShell::Bash)) => Ok(plain(shell.as_str(), script(&[]))),
-        Some(shell @ (HookShell::Pwsh | HookShell::Powershell)) => Ok(plain(shell.as_str(), script(&POWERSHELL_FLAGS))),
+        None => Ok(match resolved {
+            Some(interpreter) => plain(interpreter, script(&[])),
+            None => plain(program, args.clone()),
+        }),
+        Some(shell @ (HookShell::Sh | HookShell::Bash)) => Ok(run_by(shell, &[])),
+        Some(shell @ (HookShell::Pwsh | HookShell::Powershell)) => Ok(run_by(shell, &POWERSHELL_FLAGS)),
         Some(HookShell::Cmd) => {
             if input.platform != PathFlavour::Win32 {
                 return refused("shell: cmd runs only on Windows");
             }
-            let com_spec = input
-                .com_spec
-                .as_ref()
-                .filter(|path| is_absolute_on(PathFlavour::Win32, path));
-            let Some(com_spec) = com_spec else {
+            let cmd = resolved.or(input.com_spec.as_deref());
+            let Some(cmd) = cmd.filter(|path| is_absolute_on(PathFlavour::Win32, path)) else {
                 return refused("cmd's own path is not known: ComSpec and SystemRoot are both unset");
             };
             let words = script(&[]);
@@ -128,7 +129,7 @@ pub fn hook_command_line(input: &HookCommandLineInput) -> Result<HookCommandLine
             // `/s /c "<line>"`: cmd strips the outer quotes and runs the line; every word is quoted.
             let line: Vec<String> = words.iter().map(|word| format!("\"{word}\"")).collect();
             Ok(HookCommandLine {
-                file: com_spec.clone(),
+                file: cmd.to_owned(),
                 args: ["/d", "/v:off", "/s", "/c", &format!("\"{}\"", line.join(" "))]
                     .map(str::to_owned)
                     .to_vec(),
@@ -252,6 +253,40 @@ mod tests {
                 },
             ),
             (
+                "shell: sh, by the path it had when the hook was trusted",
+                HookCommandLineInput {
+                    interpreter: Some("/usr/bin/dash".into()),
+                    shell: Some(HookShell::Sh),
+                    args: words(&["x"]),
+                    ..posix("/store/pinned/abc")
+                },
+                line("/usr/bin/dash", &["/store/pinned/abc", "x"]),
+            ),
+            (
+                "shell: powershell, by its path",
+                HookCommandLineInput {
+                    interpreter: Some("C:\\ps\\powershell.exe".into()),
+                    shell: Some(HookShell::Powershell),
+                    ..win("C:\\p\\abc.ps1")
+                },
+                line("C:\\ps\\powershell.exe", &[&flags[..], &["C:\\p\\abc.ps1"]].concat()),
+            ),
+            (
+                "shell: cmd, by its path",
+                HookCommandLineInput {
+                    interpreter: Some("C:\\w\\cmd.exe".into()),
+                    shell: Some(HookShell::Cmd),
+                    ..win("C:\\p\\abc.cmd")
+                },
+                HookCommandLine {
+                    windows_verbatim_arguments: true,
+                    ..line(
+                        "C:\\w\\cmd.exe",
+                        &["/d", "/v:off", "/s", "/c", "\"\"C:\\p\\abc.cmd\"\""],
+                    )
+                },
+            ),
+            (
                 "an executable on Windows",
                 win("C:\\store\\pinned\\abc.exe"),
                 line("C:\\store\\pinned\\abc.exe", &[]),
@@ -301,9 +336,9 @@ mod tests {
                 "the interpreter is resolved to an absolute path when the hook is trusted",
             ),
             (
-                "an interpreter and a shell",
-                shell(HookShell::Sh, interpreter("/bin/x", posix("/a.sh"))),
-                "name an interpreter or a shell, not both",
+                "a shell's path that is not absolute",
+                shell(HookShell::Sh, interpreter("bin/sh", posix("/a.sh"))),
+                "the interpreter is resolved to an absolute path when the hook is trusted",
             ),
             (
                 "a .cmd without shell: cmd",

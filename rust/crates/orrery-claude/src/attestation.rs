@@ -28,7 +28,7 @@ use crate::launch::VerifiedInstall;
 
 /// The `@anthropic-ai/claude-agent-sdk` version the adapter pins (checked against the installed one
 /// in tests).
-pub const CLAUDE_AGENT_SDK_VERSION: &str = "0.3.357";
+pub const CLAUDE_AGENT_SDK_VERSION: &str = "0.3.358";
 
 /// One verified pair: an SDK version, the Claude Code version, and its image per platform.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,12 +41,12 @@ pub struct ClaudeSdkVerifiedPair {
 
 pub static CLAUDE_SDK_VERIFIED_PAIRS: LazyLock<Vec<ClaudeSdkVerifiedPair>> = LazyLock::new(|| {
     vec![ClaudeSdkVerifiedPair {
-        sdk: "0.3.357".to_owned(),
-        claude_code: "2.1.357".to_owned(),
-        // @anthropic-ai/claude-code-linux-x64@2.1.357, `claude`.
+        sdk: "0.3.358".to_owned(),
+        claude_code: "2.1.358".to_owned(),
+        // @anthropic-ai/claude-code-linux-x64@2.1.358, `claude`.
         images: IndexMap::from([(
             "linux-x64".to_owned(),
-            "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62".to_owned(),
+            "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5".to_owned(),
         )]),
     }]
 });

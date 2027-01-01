@@ -287,8 +287,7 @@ fn body(size: usize) -> Prepared {
     Prepared::Body(Body {
         bytes: vec![0; size].into(),
         content_hash: String::new(),
-        media_type: String::new(),
-        redacted: false,
+        ..Body::default()
     })
 }
 

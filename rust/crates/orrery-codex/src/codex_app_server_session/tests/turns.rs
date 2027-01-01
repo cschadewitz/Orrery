@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use orrery_base::{AbortController, JsonObject, Promise};
 use orrery_contracts::acp::{ContentBlock, StopReason};
-use orrery_contracts::agents::{PromptOptions, SessionUpdateEvent};
+use orrery_contracts::agents::{AgentMediaItem, PromptOptions, SessionUpdateEvent};
+use orrery_js::buffer::to_base64;
 use orrery_js::json::to_value;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
@@ -208,6 +209,49 @@ fn reports_hook_runs_and_applied_file_diffs_as_diagnostics_a_failed_pre_tool_hoo
             ]
         );
         drop(listening);
+        session.close().await.unwrap();
+    });
+}
+
+#[test]
+fn hands_over_a_picture_a_tool_returned_beside_an_update_that_only_notes_it() {
+    // #2536
+    local(async {
+        let data = to_base64(b"a picture, told apart by nothing here");
+        let image = json!({ "type": "image", "data": data, "mimeType": "image/png" });
+        let content = json!([{ "type": "text", "text": "the page" }, image]);
+        let call = |over: Value| {
+            let call = json!({
+                "type": "mcpToolCall", "id": "m1", "server": "browser", "tool": "screenshot", "arguments": {},
+            });
+            merged(call, over)
+        };
+        let started = call(json!({ "status": "inProgress", "result": null, "error": null }));
+        let completed = call(json!({ "status": "completed", "result": { "content": content }, "error": null }));
+        let s = scripted(playing(
+            move |peer, _| {
+                item(peer, "item/started", started.clone());
+                item(peer, "item/completed", completed.clone());
+            },
+            "completed",
+        ));
+        let session = open(&s, |_| {}).await.unwrap();
+        let events = Seen::new();
+        let seen = events.clone();
+        let _listening = session.on_update(Box::new(move |event| seen.push(event.clone())));
+        prompt(&session, "go").await.unwrap();
+        let events: Vec<SessionUpdateEvent> = events.all();
+        assert_eq!(events.len(), 2);
+        assert_eq!(*events[0].media, []);
+        let picture = AgentMediaItem {
+            data: data.clone(),
+            media_type: "image/png".to_owned(),
+            name: None,
+        };
+        assert_eq!(*events[1].media, [picture]);
+        let result = &events[1].summary.result.as_ref().unwrap().text;
+        assert!(result.contains("the page") && result.contains("[image]"), "{result}");
+        assert!(!result.contains(&data));
         session.close().await.unwrap();
     });
 }

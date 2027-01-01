@@ -8,6 +8,7 @@ pub mod executors;
 pub mod file_restore;
 pub mod orchestrator;
 pub mod pool_draining;
+pub mod run_media;
 pub mod session_model;
 pub mod session_slots;
 pub mod turn_limit;

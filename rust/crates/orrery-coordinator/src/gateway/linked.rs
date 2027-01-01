@@ -21,8 +21,10 @@
 //!   card: the first call that names it is proposed as an action with its arguments and, under
 //!   `firstUse`, the store that daemon's discovery named. Approving it makes no call there: it checks
 //!   the daemon still names that store, and the thread may use it from then on (the agent calls again).
-//!   Every later call in the thread must find that same store there, or it is refused and the
-//!   coordinator asks again. A mandate never covers it, nor any call that names a daemon.
+//!   Every later call in the thread must find that same store there. When it does not (a daemon that
+//!   restarted is another instance), the approval covers nothing: nothing is asked of that daemon, and
+//!   the call is proposed as a first use again, naming the store it serves now and, under `replaces`,
+//!   the one approved before (#2255). A mandate never covers it, nor any call that names a daemon.
 //! - Reads answer `{ daemon, name, result }`: the label is this daemon's, the result the tool's own
 //!   contract, parsed, and the store in it must be the one the connection discovered. It is data.
 //! - Changes are actions like any other: gated here, journaled with `daemon` and the target that
@@ -333,7 +335,14 @@ impl CoordinatorGateway {
         };
         in_session(linked, daemon, owner, async |session: LinkedDaemonSession| {
             if session.target != grant.target {
-                return Ok(target_changed(daemon, &session.target).into());
+                // The daemon restarted, or its store was replaced, since the person approved it here: the
+                // old approval covers nothing now, so the call is asked for again as a first use of the
+                // store it serves now (#2255). A watch's turn asks for nothing.
+                return Ok(if scope.is_some_and(|scope| scope.watch_turn) {
+                    target_changed(daemon, &session.target).into()
+                } else {
+                    self.first_use_of(actor, name, daemon, asked, &session.target, Some(&grant.target))
+                });
             }
             let Some(effect) = action_effect(tool.effect) else {
                 return self.routed_read(actor, tool, &session, parsed).await.map(GatewayCall::from);
@@ -482,8 +491,33 @@ impl CoordinatorGateway {
                 .into();
             }
         };
+        self.first_use_of(actor, name, daemon, asked, &target, None)
+    }
+
+    /// The card for a first use of `daemon` at `target`, the store a verified connection just named: the
+    /// thread's first call there, or its first since the daemon came to serve another store than the one
+    /// approved (a restart is another instance). Asked afresh whether the person may be asked.
+    /// `replaces`: the store this thread's earlier approval named, when this asks again because it changed.
+    pub(super) fn first_use_of(
+        &self,
+        actor: &MutationActor,
+        name: &str,
+        daemon: &str,
+        asked: &JsonObject,
+        target: &OperatorTarget,
+        replaces: Option<&OperatorTarget>,
+    ) -> GatewayCall {
+        if !self.first_use_offered(actor) {
+            return GatewayAnswer::denied(
+                "AUTH_FORBIDDEN",
+                format!(
+                    "this thread has no approval to use {daemon} as it is now, and the person cannot be asked for one here (coordinator.approvals)"
+                ),
+            )
+            .into();
+        }
         let mut args = asked.clone();
-        args.insert(COORDINATOR_FIRST_USE_KEY.to_owned(), first_use(&target));
+        args.insert(COORDINATOR_FIRST_USE_KEY.to_owned(), first_use(target, replaces));
         if json_bytes(&args) as i64 > COORDINATOR_ACTION_ARGS_MAX {
             return GatewayAnswer::error("PROTOCOL_MESSAGE", "the arguments exceed what an approval card holds").into();
         }
@@ -857,11 +891,12 @@ fn named_store(result: &Json) -> Option<OperatorTarget> {
     OperatorTarget::parse(get(result, "target")?).ok()
 }
 
+/// What a watch's turn is answered by a daemon that serves another store than the one approved.
 fn target_changed(daemon: &str, target: &OperatorTarget) -> GatewayAnswer {
     GatewayAnswer::denied(
         "TARGET_CHANGED",
         format!(
-            "{daemon} now serves another store (workspace {}, instance {}) than the one approved in this thread; nothing was asked of it. Call again to ask the person to approve it as it is now.",
+            "{daemon} now serves another store (workspace {}, instance {}) than the one approved in this thread, and a turn a watch started asks for no approval; nothing was asked of it. The person can approve it as it is now when they next ask about it.",
             target.workspace_id, target.instance_id
         ),
     )
@@ -874,7 +909,7 @@ fn not_approved(name: &str, daemon: &str) -> Json {
         "status": "not-approved",
         "checkedAt": date::now_iso(),
         "message": format!(
-            "this thread has no approval to use {daemon}: call {name} with daemon \"{daemon}\" to ask the person. Its rows are not shown, and it is not empty."
+            "this thread has no approval to use {daemon} as it is now: call {name} with daemon \"{daemon}\" to ask the person. Its rows are not shown, and it is not empty."
         ),
     })
 }

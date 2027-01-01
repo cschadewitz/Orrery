@@ -64,8 +64,6 @@ fn skips_lines_that_are_not_json_only_when_asked_and_never_hides_a_schema_failur
 fn still_surfaces_read_errors_other_than_a_missing_file() {
     let dir = tempfile::tempdir().unwrap();
     let error = read_jsonl(dir.path().to_str().unwrap(), row, None).unwrap_err();
-    assert!(error.errno() == Some("EISDIR") || cfg!(windows), "{error}");
-    if cfg!(unix) {
-        assert_eq!(error.message(), "EISDIR: illegal operation on a directory, read");
-    }
+    assert_eq!(error.errno(), Some("EISDIR"), "{error}");
+    assert_eq!(error.message(), "EISDIR: illegal operation on a directory, read");
 }

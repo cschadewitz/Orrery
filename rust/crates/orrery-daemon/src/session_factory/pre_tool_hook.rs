@@ -7,7 +7,6 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_acp::claude_mode::ClaudeModePin;
-use orrery_base::node_path::{join, resolve};
 use orrery_base::{
     AbortController, AbortSignal, LocalBoxFuture, Logger, OrreryError, Promise, Result, describe_error, finish, json,
     process_env, spawn,
@@ -28,7 +27,6 @@ use orrery_mcp::offered_orrery_memory_tools;
 use orrery_mcp::peer_tools_mcp::offered_orrery_peer_tools;
 use orrery_model::AgentDiagnosticsToolCalls;
 use orrery_model::secrets::literal_env;
-use orrery_store_format::store_format_carryover::HOOK_SESSION_DIR;
 
 use super::{OrrerySessions, not_supported, recorded};
 
@@ -73,17 +71,11 @@ impl Default for HookInstall {
 }
 
 impl OrrerySessions {
-    /// Left out of every store copy (backups, carryover, conversion): see [`HOOK_SESSION_DIR`].
-    fn hook_session_dir(&self) -> String {
-        let store = resolve(&[&self.layout.config_dir, &self.layout.store_dir]);
-        join(&[&store, HOOK_SESSION_DIR])
-    }
-
     /// Telemetry spools a stopped process left behind (#1000) are discarded, never ingested, once, before
     /// the first hooked session.
     pub(super) async fn sweep(&self) {
         let sweep = || async {
-            drop(sweep_hook_telemetry_spools(&self.hook_session_dir(), &self.protected_paths, None).await);
+            drop(sweep_hook_telemetry_spools(&self.layout.hook_session_dir(), &self.protected_paths, None).await);
         };
         self.swept.get_or_init(sweep).await;
     }
@@ -119,7 +111,7 @@ impl OrrerySessions {
             protected_paths: Some(self.protected_paths.clone()),
             memory_tools: memory_tools.clone(),
             peer_tools: offered_orrery_peer_tools(servers),
-            context_dir: self.hook_session_dir(),
+            context_dir: self.layout.hook_session_dir(),
             runtime: program,
             // A cancelled run stops the hook's admission checks too.
             signal: cancelled,

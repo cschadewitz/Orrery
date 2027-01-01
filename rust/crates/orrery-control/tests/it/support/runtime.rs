@@ -26,13 +26,24 @@ pub fn runtime_in(
     orchestrator: Rc<dyn OrchestratorControl>,
     people: &People,
 ) -> Rc<DaemonExecutionRuntime> {
+    runtime_checking(60_000.0, workspace, instance, orchestrator, people)
+}
+
+/// One that looks every `revalidate_ms` whether its runs may still execute.
+pub fn runtime_checking(
+    revalidate_ms: f64,
+    workspace: &str,
+    instance: &str,
+    orchestrator: Rc<dyn OrchestratorControl>,
+    people: &People,
+) -> Rc<DaemonExecutionRuntime> {
     let options = ExecutionRuntimeOptions {
         instance_id: instance.to_owned(),
         workspace_id: Some(workspace.to_owned()),
         orchestrator,
         credentials: people.credentials.clone(),
         ownership: (*people.ownership).clone(),
-        revalidate_ms: Some(60_000.0),
+        revalidate_ms: Some(revalidate_ms),
     };
     Rc::new(DaemonExecutionRuntime::new(options).unwrap())
 }

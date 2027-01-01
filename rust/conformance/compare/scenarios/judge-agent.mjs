@@ -151,12 +151,22 @@ export async function agents(session, provider) {
     /** Let a judge that waits give its answer. */
     release: ({ name }) => writeFileSync(join(dir, "asked", `${name}.go`), ""),
     open: (more) => self.open({ ...env, ...more }),
+    /** Whether the process that the last question started, for the one after it, runs and was told something. */
+    followed() {
+      const last = asked()
+        .filter(({ name }) => !told.has(name))
+        .at(-1);
+      const follows = ({ name, question, told }) => !question && name > last.question.from && told.length > 0;
+      return !last || heard().some(follows);
+    },
     /**
      * Until those that answered are gone, and the next ones are ready: how far they are is a matter of speed. A
-     * session of Claude Code says nothing for a second while it starts.
+     * session of Claude Code says nothing for a second while it starts, and a slow machine takes longer to start it.
      */
     async quiet() {
-      for (let [last, rests] = [undefined, 0]; rests < 30 || asked().some(alive); await wait(50)) {
+      const end = Date.now() + 20_000;
+      const starts = () => Date.now() < end && !judges.followed();
+      for (let [last, rests] = [undefined, 0]; rests < 30 || asked().some(alive) || starts(); await wait(50)) {
         const probed = readdirSync(join(dir, "probed")).length;
         const now = JSON.stringify([probed, ...heard().map(({ name, told }) => [name, told.length])]);
         rests = now === last ? rests + 1 : 0;

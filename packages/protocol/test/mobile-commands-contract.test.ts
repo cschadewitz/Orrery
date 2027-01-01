@@ -147,7 +147,7 @@ describe("mobile command contract", () => {
     expect(Object.keys(MOBILE_COMMAND_SHAPES)).not.toContain("coordinator.ask");
     for (const text of Object.values(MOBILE_CONSEQUENCES))
       for (const [, field] of text.matchAll(/\{([A-Za-z]+)\}/g))
-        expect(["runId", "workflowId", "optionId"]).toContain(field);
+        expect(["runId", "workflowId", "optionId", "stepName"]).toContain(field);
     expect(mobileConsequenceText("CANCEL_RUN", { runId: "run-1" })).toContain("run run-1 ");
     expect(commands.presentation.consequence.text).toBe(
       mobileConsequenceText("ANSWER_RECORD_ONLY", { runId: "synthetic-run-1", optionId: "approve" }),

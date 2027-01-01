@@ -195,15 +195,22 @@ impl LocalMcpServer for PeerSessionTools {
     }
 }
 
-/// How `session` can receive peer messages. `in_process_tools`: the route carries Orrery's tools in
-/// its own process (the Claude Agent SDK's `orrery` server, Codex app-server's dynamic tools).
-pub fn peer_delivery_mode(session: &dyn AgentSession, can: &[PeerAction], in_process_tools: bool) -> PeerDeliveryMode {
+/// Whether the open session was served the peer tools, as it reports itself: whatever its node may do
+/// with them.
+pub fn peer_tools_served(session: &dyn AgentSession) -> bool {
+    let served = session.served_local_mcp_servers();
+    served.iter().flatten().any(|name| name == ORRERY_PEERS_SERVER)
+}
+
+/// How `session` can receive peer messages. Every route says itself whether it serves the peer tools,
+/// those that carry them in Orrery's own process included (the Claude Agent SDK's `orrery` server,
+/// Codex app-server's dynamic tools).
+pub fn peer_delivery_mode(session: &dyn AgentSession, can: &[PeerAction]) -> PeerDeliveryMode {
     if !can.contains(&PeerAction::Receive) {
         return PeerDeliveryMode::None;
     }
-    let served = || session.served_local_mcp_servers().unwrap_or_default();
-    if in_process_tools || served().iter().any(|name| name == ORRERY_PEERS_SERVER) {
-        return PeerDeliveryMode::Tools;
+    match peer_tools_served(session) {
+        true => PeerDeliveryMode::Tools,
+        false => PeerDeliveryMode::Checkpoint,
     }
-    PeerDeliveryMode::Checkpoint
 }

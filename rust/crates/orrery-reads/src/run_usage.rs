@@ -1,8 +1,7 @@
-//! The spending of a run's agents that a snapshot shows (#1820). From packages/daemon/src/run-usage.ts;
-//! the fold is `orrery_core::events::run_usage`.
+//! A run's usage view (#1820): what its agents say they have spent and used, by core's [`RunUsageFold`].
 //!
 //! [`RunUsageReader`] keeps each run's fold and reads only what was logged since, up to the
-//! snapshot's watermark, and never an update that carries no cost. Child runs have logs of
+//! snapshot's watermark, and never an update that carries no usage. Child runs have logs of
 //! their own and are not in the sum.
 
 use std::cell::RefCell;
@@ -11,10 +10,10 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 use orrery_base::{LocalBoxFuture, Result};
-use orrery_core::events::{RunUsageFold, USAGE_EVENT_TYPES};
+use orrery_core::events::{RunSpend, RunUsageFold, USAGE_EVENT_TYPES};
 use orrery_model::OrreryEvent;
-use orrery_protocol::RunUsageView;
 use orrery_protocol::generated::runs::RunUsageViewCosts;
+use orrery_protocol::{RunTokensView, RunUsageView};
 use orrery_store::EventRange;
 use tokio::sync::Mutex;
 
@@ -24,8 +23,7 @@ pub const USAGE_READ_LIMIT: usize = 10_000;
 /// Runs whose fold is kept, least recently read dropped first.
 const KEPT_RUNS: usize = 256;
 
-fn view(fold: &RunUsageFold, child_runs: i64) -> RunUsageView {
-    let spend = fold.spend();
+fn view(spend: RunSpend, child_runs: i64) -> RunUsageView {
     let costs = spend.costs.into_iter();
     RunUsageView {
         costs: costs
@@ -34,6 +32,14 @@ fn view(fold: &RunUsageFold, child_runs: i64) -> RunUsageView {
         sessions: spend.sessions,
         counted: spend.counted,
         child_runs,
+        tokens: spend.tokens.map(|tokens| RunTokensView {
+            input: tokens.input,
+            cached_input: tokens.cached_input,
+            cache_write: tokens.cache_write,
+            output: tokens.output,
+            counted: tokens.counted,
+            partial: tokens.partial,
+        }),
     }
 }
 
@@ -119,7 +125,7 @@ impl RunUsageReader {
                         .map(|r#type| r#type.as_str().to_owned())
                         .collect(),
                 ),
-                cost_updates_only: true,
+                usage_updates_only: true,
                 limit: Some(limit as i64),
                 ..EventRange::default()
             };
@@ -151,7 +157,7 @@ impl RunUsageReader {
                 return Ok(None);
             }
         }
-        Ok(Some(view(&run.borrow().fold, child_runs)))
+        Ok(Some(view(run.borrow().fold.spend(), child_runs)))
     }
 }
 

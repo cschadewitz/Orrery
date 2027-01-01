@@ -25,6 +25,8 @@ pub struct Rig {
     pub script: Rc<ScriptedCoordinator>,
     pub slots: SessionSlots,
     pub journal: Rc<TestJournal>,
+    /// The configuration in force.
+    pub config: Rc<RefCell<CoordinatorServiceConfig>>,
     /// The methods the gateway asked the daemon.
     pub asked: Rc<RefCell<Vec<String>>>,
     pub changes: Rc<RefCell<Vec<CoordinatorChange>>>,
@@ -41,6 +43,8 @@ pub struct Parts {
     pub answer: fn(&CoordinatorInvocation) -> Result<Json>,
     pub retention: bool,
     pub summary_timeout_ms: u64,
+    /// The model the agent says it runs.
+    pub model: Option<&'static str>,
 }
 
 impl Default for Parts {
@@ -53,6 +57,7 @@ impl Default for Parts {
             answer: |_| Ok(json!({ "runs": [] })),
             retention: true,
             summary_timeout_ms: 60_000,
+            model: None,
         }
     }
 }
@@ -60,7 +65,10 @@ impl Default for Parts {
 impl Parts {
     pub fn start(self) -> Rig {
         let journal = self.journal.unwrap_or_else(|| TestJournal::new(&self.clock));
-        let script = ScriptedCoordinator::playing(self.turns);
+        let mut script = ScriptedCoordinator::default();
+        script.model = self.model;
+        script.turns.replace(self.turns);
+        let script = Rc::new(script);
         let slots = SessionSlots::default();
         let dir = TempWorkspace::new();
         let asked = Rc::new(RefCell::new(Vec::new()));
@@ -69,7 +77,8 @@ impl Parts {
             told.borrow_mut().push(call.method.clone());
             answer(&call)
         })));
-        let config = self.config;
+        let config = Rc::new(RefCell::new(self.config));
+        let now = config.clone();
         let service = CoordinatorService::new(CoordinatorServiceOptions {
             host: Some(scripted_host(&script, slots.clone(), dir.path())),
             clock: Rc::new(self.clock),
@@ -77,7 +86,11 @@ impl Parts {
             cancel_grace_ms: 200,
             retention: self.retention,
             summary_timeout_ms: self.summary_timeout_ms,
-            ..CoordinatorServiceOptions::new(journal.clone(), Rc::new(gateway), Rc::new(move || Some(config.clone())))
+            ..CoordinatorServiceOptions::new(
+                journal.clone(),
+                Rc::new(gateway),
+                Rc::new(move || Some(now.borrow().clone())),
+            )
         });
         let changes = Rc::new(RefCell::new(Vec::new()));
         let heard = changes.clone();
@@ -88,6 +101,7 @@ impl Parts {
             script,
             slots,
             journal,
+            config,
             asked,
             changes,
             _changes: listening,

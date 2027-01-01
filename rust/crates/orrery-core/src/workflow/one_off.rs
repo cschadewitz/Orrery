@@ -32,7 +32,7 @@ use orrery_js::{regexp, string};
 use orrery_model::workflow::{Graph, ValidationIssue, ValidationResult};
 use orrery_model::workflow_inputs::{WorkflowInputDeclaration, WorkflowInputType, validate_workflow_inputs};
 use orrery_model::{
-    AGENT_NODE_SCHEMA, AgentNode, AgentSelector, COORDINATOR_ACTION_ARGS_MAX, CheckOneOffWorkflowArgs,
+    AGENT_NODE_SCHEMA, AgentNode, AgentSelector, ArtifactRef, COORDINATOR_ACTION_ARGS_MAX, CheckOneOffWorkflowArgs,
     DECISION_NODE_SCHEMA, DecisionSource, DecisionSourceAgent, EDGE_SCHEMA, END_NODE_SCHEMA, Edge, GATE_NODE_SCHEMA,
     LOOP_NODE_SCHEMA, NodeDef, ONE_OFF_MAX_ISSUES, PARALLEL_NODE_SCHEMA, SET_NODE_SCHEMA, START_NODE_SCHEMA,
     SUBWORKFLOW_NODE_SCHEMA, SubworkflowRef, WORKFLOW_DEFINITION_SCHEMA, WorkflowDefinition, WorkflowInputSchema,
@@ -453,7 +453,12 @@ pub fn check_one_off_workflow(args: &CheckOneOffWorkflowArgs, context: &OneOffCh
     let inputs = validate_workflow_inputs(&graph.vars, graph.input_schema.as_ref(), &object(&args.inputs));
     errors.extend(checked.errors.into_iter().map(from_graph));
     errors.extend(inputs.validation.errors.into_iter().map(from_inputs));
-    errors.extend(one_off_reach(&graph, &*context.workflow).problems);
+    let reach = one_off_reach(&graph, &*context.workflow);
+    errors.extend(reach.problems);
+    // A published workflow's files can be read too, and are not listed here.
+    if reach.reached.is_empty() {
+        errors.extend(unmade_files(&graph));
+    }
     let ignored = raw.keys().filter(|key| has(IGNORED_FIELDS, key)).map(|field| {
         let message = "is ignored: Orrery sets a one-off workflow's id and version and names it after the task";
         ValidationIssue::new(format!("graph.{field}"), message)
@@ -698,6 +703,115 @@ fn steps<'a>(graph: Graph<'a>, path: &str) -> Vec<Step<'a>> {
         found.push(step);
     }
     found
+}
+
+/// How many names a message lists, and how much of each: a graph may hold long ones, and many issues.
+const LISTED: usize = 8;
+const LISTED_CHARS: usize = 40;
+
+fn shortened(name: &str) -> String {
+    match name.char_indices().nth(LISTED_CHARS) {
+        Some((end, _)) => format!("'{}…'", &name[..end]),
+        None => format!("'{name}'"),
+    }
+}
+
+fn listed(names: &IndexSet<String>) -> String {
+    let shown: Vec<_> = names.iter().take(LISTED).map(|name| shortened(name)).collect();
+    let more = match names.len().saturating_sub(LISTED) {
+        0 => String::new(),
+        left => format!(" and {left} more"),
+    };
+    shown.join(", ") + &more
+}
+
+/// Files a step cannot do without that no step of `graph` makes, by the name or kind the step asks for:
+/// such a run stops there, after the person approved it. Whether the step that makes one comes first is
+/// not said.
+fn unmade_files(graph: &OneOffGraph) -> Vec<ValidationIssue> {
+    struct Wanted {
+        path: String,
+        name: Option<String>,
+        kind: Option<String>,
+    }
+    // As the engine finds them: an input by its name, else its kind; a decision's file by either.
+    fn needs(inputs: &[ArtifactRef], path: &str) -> Vec<Wanted> {
+        let given = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
+        let needed = inputs.iter().enumerate().filter(|(_, input)| input.required);
+        let wanted = needed.map(|(i, input)| {
+            let name = given(&input.name);
+            Wanted {
+                path: format!("{path}.inputs[{i}]"),
+                kind: if name.is_none() { given(&input.kind) } else { None },
+                name,
+            }
+        });
+        wanted
+            .filter(|wanted| wanted.name.is_some() || wanted.kind.is_some())
+            .collect()
+    }
+    let mut names: IndexSet<String> = IndexSet::new();
+    let mut kinds: IndexSet<String> = IndexSet::new();
+    let mut make = |name: Option<&String>, kind: &str, default: &str| {
+        names.insert(name.map_or(default, String::as_str).to_owned());
+        kinds.insert(kind.to_owned());
+    };
+    let mut wanted = Vec::new();
+    for Step { node, at, id } in steps(graph.into(), "graph") {
+        let read = |name: &str, kind: &str| Wanted {
+            path: format!("{at}.source.artifact"),
+            name: Some(name.to_owned()),
+            kind: Some(kind.to_owned()),
+        };
+        match node {
+            NodeDef::Agent(step) => {
+                for file in &step.produces {
+                    make(file.name.as_ref(), &file.kind, &file.kind);
+                }
+                if let Some(output) = &step.output {
+                    make(output.name.as_ref(), &output.kind, id);
+                }
+                wanted.extend(needs(&step.inputs, &at));
+            }
+            NodeDef::Decision(node) => match &node.source {
+                DecisionSource::Artifact(source) => wanted.push(read(&source.artifact, &source.artifact)),
+                DecisionSource::Matrix(source) => wanted.push(match source.artifact.as_str() {
+                    name @ "decisionMatrix" => read(name, "decision-matrix"),
+                    name => read(name, name),
+                }),
+                DecisionSource::Agent(source) => {
+                    match &source.produces {
+                        Some(file) => make(file.name.as_ref(), &file.kind, &file.kind),
+                        None => make(None, "decision", "decision"),
+                    }
+                    wanted.extend(needs(&source.inputs, &format!("{at}.source")));
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    let made = |what: &str, files: &IndexSet<String>| match files.is_empty() {
+        true => "no step of this graph makes a file".to_owned(),
+        false => format!("the files this graph's steps make are {what} {}", listed(files)),
+    };
+    let (named, of_kind) = (made("named", &names), made("of kind", &kinds));
+    let has = |files: &IndexSet<String>, file: &Option<String>| file.as_ref().is_some_and(|file| files.contains(file));
+    let unmade = wanted
+        .into_iter()
+        .filter(|wanted| !has(&names, &wanted.name) && !has(&kinds, &wanted.kind));
+    unmade
+        .map(|Wanted { path, name, kind }| {
+            let kind = kind.filter(|kind| Some(kind) != name.as_ref());
+            let kind = kind.map(|kind| format!("of kind {}", shortened(&kind)));
+            let message = match (name, kind) {
+                (Some(name), None) => format!("needs a file named {}, but {named}", shortened(&name)),
+                (Some(name), Some(kind)) => format!("needs a file named {} or {kind}, but {named}", shortened(&name)),
+                (None, kind) => format!("needs a file {}, but {of_kind}", kind.unwrap_or_default()),
+            };
+            ValidationIssue::new(path, message)
+        })
+        .collect()
 }
 
 /// Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`.

@@ -40,8 +40,8 @@ use orrery_hosts::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_model::evals::ExperimentState;
 use orrery_model::{
-    EvalEvent, EvalTrialStatus, EvalUsage, MutationActor, OrreryEventType, PermissionDecision, PermissionPolicy,
-    RunStatus, WorkflowDefinition,
+    EvalEvent, EvalTrialStatus, EvalUsage, MutationActor, OrreryConfig, OrreryEventType, PermissionDecision,
+    PermissionPolicy, RunStatus, WorkflowDefinition,
 };
 use orrery_protocol::generated::evals::{
     EVALS_EXPERIMENTS_GET_RESULT_SCHEMA, EVALS_EXPERIMENTS_LIST_RESULT_SCHEMA, EVALS_PLAN_RESULT_SCHEMA,
@@ -148,7 +148,7 @@ const KIND: &str = "  - { id: kind, type: judge, agent: { role: critic }, rubric
 
 // ------------------------------------------------------------------- a world
 
-struct Acp;
+pub(crate) struct Acp;
 
 #[async_trait(?Send)]
 impl SessionFactory for Acp {
@@ -336,6 +336,25 @@ async fn setup_with(options: Options) -> World {
     open(Rc::new(dir), Rc::new(CredentialStore::in_memory().unwrap()), options).await
 }
 
+/// What the daemon launches with, over these assets.
+pub(crate) async fn generations_of(
+    orchestrator: &Rc<Orchestrator>,
+    config: &OrreryConfig,
+    assets: GenerationAssets,
+) -> Rc<ConfigurationGenerations> {
+    let options = GenerationOptions {
+        store: Rc::new(orchestrator.stores().execution.clone()),
+        workflows: orchestrator.stores().workflows.clone(),
+        load_assets: Rc::new(|_| unreachable!("the assets were given")),
+        admission: Rc::new(Admission(orchestrator.clone())),
+        validate_custom_node: None,
+        node_types: None,
+        restore_plugin_executors: None,
+    };
+    let generations = ConfigurationGenerations::boot(options, config, "test", Some(assets));
+    Rc::new(generations.await.unwrap())
+}
+
 async fn open(dir: Rc<TempWorkspace>, credentials: Rc<CredentialStore>, options: Options) -> World {
     let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
     // An agent's place in its playbook is its own daemon's.
@@ -417,17 +436,7 @@ async fn open(dir: Rc<TempWorkspace>, credentials: Rc<CredentialStore>, options:
         runtime_fingerprint: Some("scripted agents".to_owned()),
         ..Default::default()
     };
-    let generations = GenerationOptions {
-        store: Rc::new(orchestrator.stores().execution.clone()),
-        workflows: orchestrator.stores().workflows.clone(),
-        load_assets: Rc::new(|_| unreachable!("the assets were given")),
-        admission: Rc::new(Admission(orchestrator.clone())),
-        validate_custom_node: None,
-        node_types: None,
-        restore_plugin_executors: None,
-    };
-    let generations = ConfigurationGenerations::boot(generations, &config, "test", Some(assets));
-    let generations = Rc::new(generations.await.unwrap());
+    let generations = generations_of(&orchestrator, &config, assets).await;
     orchestrator.generations.set(Some(generations.clone()));
 
     let ownership = OwnershipStore::open(dir.join("ownership.json")).unwrap();

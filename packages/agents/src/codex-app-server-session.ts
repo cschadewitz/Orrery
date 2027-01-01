@@ -141,6 +141,7 @@ import {
   codexLiveHooks,
   codexLiveMcpServers,
   codexLiveModelChoices,
+  codexLiveTerminals,
   codexVisibleModels,
   type CodexListedModel,
 } from "./codex-app-server-live-controls.js";
@@ -214,7 +215,7 @@ import {
   type AuthorizeSecretUse,
 } from "./secrets.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
@@ -853,13 +854,42 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
           }
         : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
     }
+    case "functionCallOutput": {
+      // Only the pictures and recordings in it (#2536): what else a function returned, a link or
+      // file id included, is not reported.
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      const parts = Array.isArray(item.output) ? (item.output as (Record<string, unknown> | null)[]) : [];
+      const media = parts.filter((part) =>
+        [part?.image_url, part?.audio_url].some((url) => typeof url === "string" && /^data:/i.test(url)),
+      );
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: "completed",
+        ...(media.length ? { rawOutput: media } : {}),
+      };
+    }
+    case "imageGeneration": {
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      // Codex sends the picture in base64 without its type, or only a file id (#2536). The file it
+      // saved is named by a path on the host, which is not read here.
+      const picture = "result" in item && typeof item.result === "string" ? item.result : "";
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: item.status === undefined ? "completed" : toolStatus(item.status),
+        ...(picture
+          ? { content: [{ type: "content", content: { type: "image", data: picture, mimeType: "image/*" } }] }
+          : {}),
+      };
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
         : { sessionUpdate: "tool_call_update", ...head, status: "completed" };
     default: {
-      // dynamic tools, sub-agents, image views and generation, review mode, sleep, and
-      // anything newer: reported as what Codex calls it.
+      // sub-agents, image views (only a path on the host, which is not read), review mode, sleep,
+      // and anything newer: reported as what Codex calls it.
       const status = (item as { status?: unknown }).status;
       return start
         ? { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" }
@@ -1185,6 +1215,33 @@ interface FinishedTurn {
   timedOut: boolean;
 }
 
+/**
+ * The thread's token totals as an ACP `usage_update`, in the shape the Claude route uses. Codex counts
+ * the input its cache read and wrote within `inputTokens`, and gives no cost. A subagent's thread has totals of its own that
+ * are not in these: `partial` says so.
+ */
+export function codexUsageUpdate(
+  { total, last, modelContextWindow }: ThreadTokenUsage,
+  partial: boolean,
+): acp.SessionUpdate {
+  return {
+    sessionUpdate: "usage_update",
+    used: last.totalTokens,
+    size: modelContextWindow ?? 0,
+    _meta: {
+      orrery: {
+        tokens: {
+          input: total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens,
+          cacheRead: total.cachedInputTokens,
+          cacheCreation: total.cacheWriteInputTokens,
+          output: total.outputTokens,
+          ...(partial ? { partial: true } : {}),
+        },
+      },
+    },
+  };
+}
+
 interface ActiveTurn {
   /** Codex's turn id, once `turn/start` answers. */
   turnId?: string;
@@ -1461,7 +1518,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * Whether the handshake asks for Codex's experimental API: the one session-level switch for
    * every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
    * tools without it in 0.180.0. So does the exec gate (#1171): environment/add, environment/status
-   * and thread/start `environments` are experimental.
+   * and thread/start `environments` are experimental. A session that asks for it for either also
+   * lists and stops its background terminals (#1652); that alone does not ask for it.
    */
   const experimentalApi = opts.orreryTools !== undefined || opts.executor !== undefined;
   // Orrery's read runs on Orrery's host, outside Codex's sandbox (#1173): only explicitly admitted,
@@ -1747,15 +1805,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   });
   void terminated.catch(() => undefined);
 
-  const event = (update: acp.SessionUpdate): SessionUpdateEvent => ({
-    sessionId: threadId,
-    raw: update,
-    summary: summarizeUpdate(update),
-    at: clock.now(),
-  });
+  const event = (update: acp.SessionUpdate) => sessionUpdateEvent(threadId, update, clock.now());
   const emit = (update: acp.SessionUpdate) => {
     const e = event(update);
     for (const l of listeners) l(e);
+  };
+  /** What Codex last said the thread has used, until a turn's end has put it in the log (#345). */
+  let tokenUsage: ThreadTokenUsage | undefined;
+  const reportTokenUsage = () => {
+    if (tokenUsage) emit(codexUsageUpdate(tokenUsage, subagents.size > 0));
+    tokenUsage = undefined;
   };
   /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
@@ -2847,7 +2906,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return;
       case "thread/tokenUsage/updated":
         check(codexTokenUsageProblem(params.tokenUsage));
-        opts.onTokenUsage?.(params.tokenUsage as ThreadTokenUsage);
+        tokenUsage = params.tokenUsage as ThreadTokenUsage;
+        opts.onTokenUsage?.(tokenUsage);
         return;
       case "account/rateLimits/updated":
         check(codexRateLimitsProblem(params.rateLimits));
@@ -4447,6 +4507,30 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return servers;
   };
   /**
+   * The commands still running in the thread's terminals (#1652), read now. Only a session that
+   * asked for Codex's experimental API has the method.
+   */
+  const listTerminals = async (c: Connection): Promise<LiveSessionDiagnostics["tasks"]> => {
+    const terminals: LiveSessionDiagnostics["tasks"] = [];
+    let cursor: string | null = null;
+    // Codex keeps at most 64 at a time, so more pages than this is not a list to trust.
+    for (let page = 0; page < 20; page++) {
+      const answer: unknown = await c.client.request(
+        "thread/backgroundTerminals/list",
+        { threadId, ...(cursor ? { cursor } : {}) },
+        { timeoutMs: LIVE_PART_MS },
+      );
+      terminals.push(...codexLiveTerminals(answer, (text) => redactSecretValues(text, values)));
+      const next = isObject(answer) ? answer.nextCursor : undefined;
+      // Only null ends the list. Anything else that is no cursor leaves it unknown whether more follow.
+      if (next === null) return terminals;
+      if (typeof next !== "string" || !next)
+        throw new Error("Codex's list of background terminals has no valid cursor");
+      cursor = next;
+    }
+    throw new Error("Codex's list of background terminals has no end");
+  };
+  /**
    * A person's guidance (#1174): into the running turn with `turn/steer`, or first in the next
    * prompt when no turn can take it. Rechecks the caller's cancel, the step's hold on the session
    * (a live control), and the session before each thing it changes.
@@ -4516,14 +4600,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     });
 
   const liveControls: LiveSessionControls = {
-    kinds: ["model", "effort", "steer"],
+    kinds: experimentalApi ? ["model", "effort", "steer", "stop-task"] : ["model", "effort", "steer"],
     diagnostics: () =>
       redacted(async (): Promise<LiveSessionDiagnostics> => {
         const c = liveConnection();
-        const [models, servers, hooks] = await Promise.allSettled([
+        const [models, servers, hooks, terminals] = await Promise.allSettled([
           listModels(c),
           mcpNames.size ? listMcpServers(c) : Promise.resolve([]),
           c.client.request("hooks/list", { threadId }, { timeoutMs: LIVE_PART_MS }),
+          experimentalApi ? listTerminals(c) : Promise.resolve([]),
         ]);
         const unavailable: LiveSessionDiagnostics["unavailable"] = [];
         if (models.status === "rejected") unavailable.push("models");
@@ -4539,7 +4624,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           models: codexLiveModelChoices(codexVisibleModels(listed, model)),
           commands: [],
           mcpServers: servers.status === "fulfilled" ? servers.value : [],
-          tasks: [],
+          ...(terminals.status === "fulfilled"
+            ? { tasks: terminals.value }
+            : { tasks: [], tasksUnavailable: true as const }),
           ...(current?.efforts.length ? { efforts: [...current.efforts] } : {}),
           ...(hooks.status === "fulfilled" ? { hooks: codexLiveHooks(hooks.value) } : {}),
           settingsApply: "next-turn",
@@ -4617,6 +4704,48 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
             logger.info("Codex reasoning effort switched", { effort });
             return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          case "stop-task": {
+            if (!experimentalApi) throw refuse("Codex sessions do not take that control", { control: "stop-task" });
+            let terminals: LiveSessionDiagnostics["tasks"];
+            try {
+              terminals = await listTerminals(c);
+            } catch {
+              throw new OrreryError(
+                "AGENT_PROTOCOL",
+                `agent ${agent.id}: Codex did not list its background terminals`,
+                {
+                  agentId: agent.id,
+                },
+              );
+            }
+            stillOn(c, scope);
+            // Only an id Codex just listed for this thread goes back to it.
+            const terminal = terminals.find((t) => t.taskId === control.taskId);
+            if (!terminal) throw refuse("no background terminal with that id is running", { control: "stop-task" });
+            let stopped: unknown;
+            try {
+              const answer: unknown = await c.client.request(
+                "thread/backgroundTerminals/terminate",
+                { threadId, processId: terminal.taskId },
+                { timeoutMs: LIVE_PART_MS },
+              );
+              stopped = isObject(answer) ? answer.terminated : undefined;
+            } catch {
+              // No answer, or a refusal: whether it still runs is not known.
+            }
+            if (stopped === false)
+              throw refuse(`background terminal ${terminal.taskId} was not stopped: Codex no longer has it running`, {
+                control: "stop-task",
+              });
+            if (stopped !== true)
+              throw new OrreryError(
+                "AGENT_PROTOCOL",
+                `agent ${agent.id}: Codex did not confirm that it stopped background terminal ${terminal.taskId}; it may still be running`,
+                { agentId: agent.id },
+              );
+            logger.info("Codex background terminal stopped", { processId: terminal.taskId });
+            return { record: `background terminal ${terminal.taskId} stopped` };
           }
           case "steer": {
             stillOn(c, scope);
@@ -4946,6 +5075,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.asks.abort();
           turn.knowTurnId();
           active = undefined;
+          // However the turn ended: what it used is spent. Once a turn, not at each model call.
+          reportTokenUsage();
         }
       }),
 

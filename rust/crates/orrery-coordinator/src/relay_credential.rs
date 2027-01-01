@@ -12,7 +12,7 @@
 //!   daemon's own workspace is refused: a daemon is never its own linked daemon.
 //! - The issuer may confer authority and holds everything it hands out: `permissions.grant`,
 //!   `config.write` and `coordinator.use` (the guard checks those first), an unrestricted scope, and
-//!   every permission the preset grants now. Checked from the credential as the file holds it before
+//!   every read the preset grants. Checked from the credential as the file holds it before
 //!   anything happens, and again inside the issuing transaction, so an issuer revoked or narrowed while
 //!   the issue waited for the lock issues nothing.
 //! - Short-lived: it ends within `COORDINATOR_RELAY_CREDENTIAL_TTL_MS`, and never after the issuer's
@@ -27,7 +27,7 @@ use std::rc::Rc;
 
 use orrery_auth::credentials::{CredentialCheck, CredentialStore, IssueOptions};
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
-use orrery_auth::principal::{Permission, PresetName, coordinator_preset_permissions, holds, is_unrestricted};
+use orrery_auth::principal::{Permission, PresetName, holds, is_unrestricted};
 use orrery_base::{Clock, ErrorCode, OrreryError, Result};
 use orrery_js::{date, string};
 use orrery_protocol::{
@@ -59,6 +59,14 @@ const ISSUER_PERMISSIONS: &[Permission] = &[
     Permission::CoordinatorUse,
 ];
 
+/// What a relay credential grants: exactly the `coordinator` preset's reads, as enrollment asks of a
+/// dialled daemon. Named, not left to the preset, which with peer collaboration on also grants
+/// `peers.participate`: that reaches no peer method from another daemon, and the remote refuses a
+/// credential that holds anything beyond the reads (#1902).
+fn relay_permissions() -> Vec<Permission> {
+    PresetName::Coordinator.permissions()
+}
+
 /// The label of a relay credential `issuer` issued: the only kind it may revoke.
 pub fn relay_credential_label(issuer: &str) -> String {
     string::slice(
@@ -83,11 +91,10 @@ pub fn relay_credential_issuer(
     if principal.id != issuer.principal_id {
         return Err(auth_forbidden());
     }
-    let preset = coordinator_preset_permissions();
     if !is_unrestricted(&principal.scope)
         || ISSUER_PERMISSIONS
             .iter()
-            .chain(&preset)
+            .chain(&relay_permissions())
             .any(|permission| !holds(&principal, *permission))
     {
         return Err(auth_forbidden());
@@ -130,6 +137,7 @@ pub async fn relay_credential(
     let options = IssueOptions {
         principal: format!("coordinator-{coordinator}"),
         preset: Some(PresetName::Coordinator),
+        permissions: Some(relay_permissions()),
         label: Some(label),
         expires_at: Some(end),
         ..IssueOptions::default()

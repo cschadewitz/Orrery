@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-model/src/generated/model_run_provenance.rs"]
 [[source]]
 ts = "packages/core/src/schemas.ts"
 state = "not-needed"
-blob = "c44195619dc102692011a63ce477ed686bdfc08d"
+blob = "bfdaf6b622af0d755495a3cc7e911344add1879a"
 note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
@@ -33,6 +33,12 @@ ts = "packages/daemon/src/files/media-type.ts"
 state = "ported"
 blob = "dfbb8487bd01ef3bb36adc7299d2515f5cdb3dcc"
 rust = ["rust/crates/orrery-reads/src/files/media_type.rs"]
+
+[[source]]
+ts = "packages/daemon/src/files/media.ts"
+state = "ported"
+blob = "2d743c7e332d2f6944650f70e6519deb0b45a506"
+rust = ["rust/crates/orrery-reads/src/files/media.rs"]
 
 [[source]]
 ts = "packages/daemon/src/files/methods.ts"
@@ -55,7 +61,7 @@ rust = ["rust/crates/orrery-reads/src/files/name.rs"]
 [[source]]
 ts = "packages/daemon/src/files/prepared-bodies.ts"
 state = "ported"
-blob = "09a2cccbf2468219044e88c1ef3d379ed23abc63"
+blob = "211ee5574c7d68f61a1db768f21412f67762d886"
 rust = ["rust/crates/orrery-reads/src/files/prepared_bodies.rs"]
 
 [[source]]
@@ -66,8 +72,9 @@ rust = ["rust/crates/orrery-reads/src/files/protected_bytes.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-operator.ts"
-state = "todo"
-blob = "dd7c382ff4c4e222e34dcd2e069f32332a726e9f"
+state = "ported"
+blob = "e7954a69afb89ab520bcd701650c815c6d426b54"
+rust = ["rust/crates/orrery-server/src/hook_operator.rs"]
 
 [[source]]
 ts = "packages/daemon/src/host-workstreams.ts"
@@ -77,7 +84,7 @@ blob = "f17d858bab0211fba4f09ef9f940c18c69512d66"
 [[source]]
 ts = "packages/daemon/src/index.ts"
 state = "not-needed"
-blob = "4f698ef448641646673dd0c5fe22a17afd2b5d57"
+blob = "b590cebc581e38e0ff3a8615e0109092dcba675b"
 note = "re-exports only; each crate's lib.rs has its own"
 
 [[source]]
@@ -99,10 +106,22 @@ blob = "a75cb47ded6714da35099f9f5dabbf4147af0347"
 rust = ["rust/crates/orrery-reads/src/operator_workspace_collections.rs"]
 
 [[source]]
+ts = "packages/daemon/src/run-media.ts"
+state = "ported"
+blob = "003d1a7eaf6e6f4bf0077839314116c4aae11171"
+rust = ["rust/crates/orrery-reads/src/run_media.rs"]
+
+[[source]]
 ts = "packages/protocol/src/artifacts.ts"
 state = "ported"
 blob = "22a2c39c4158925a5939e66e1cc3c3c6b3be791d"
 rust = ["rust/crates/orrery-protocol/src/artifacts.rs", "rust/crates/orrery-protocol/src/generated/artifacts.rs"]
+
+[[source]]
+ts = "packages/protocol/src/eval-suites.ts"
+state = "ported"
+blob = "aaa667f639daf4a62cfb64484021cfec7b2843db"
+rust = ["rust/crates/orrery-protocol/src/generated/eval_suites.rs"]
 
 [[source]]
 ts = "packages/protocol/src/evals.ts"
@@ -113,7 +132,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/evals.rs"]
 [[source]]
 ts = "packages/protocol/src/files.ts"
 state = "ported"
-blob = "ebb3cdf4aa8336883a10a6d1da4bdbdd0e9cad66"
+blob = "ccae0e1111a31419776c6df27ac62ac08eb3c4a1"
 rust = ["rust/crates/orrery-protocol/src/files.rs", "rust/crates/orrery-protocol/src/generated/files.rs"]
 
 [[source]]
@@ -155,7 +174,7 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "37d66cf790613a55902023c3cea3daa0bfac38fa"
+blob = "2a4edc83aba0881d205a05c59dafa9f91d07dbd7"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
@@ -185,7 +204,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "d313404ceb45ef7e9c34bc7e702ec499fe5e65af"
+blob = "bfcae4bb2b206fefd20ef7f6e7680238def40851"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]
@@ -193,6 +212,12 @@ ts = "packages/protocol/src/operator-sessions.ts"
 state = "ported"
 blob = "d3b184d1ee2ad86cc1e11edcb57ca1ca5280d65d"
 rust = ["rust/crates/orrery-protocol/src/generated/operator_sessions.rs"]
+
+[[source]]
+ts = "packages/protocol/src/remote-files.ts"
+state = "not-needed"
+blob = "892f4148762920c6fbdbad486276a33488e7f274"
+note = "Only the desktop app uses it."
 
 [[source]]
 ts = "packages/protocol/src/run-follower.ts"
@@ -247,6 +272,12 @@ blob = "df2378a94b12c5df35bab03a192d0249bca090f3"
 rust = ["rust/crates/orrery-server/tests/it/files.rs"]
 
 [[test]]
+ts = "packages/daemon/test/files-media-2536.test.ts"
+state = "ported"
+blob = "408b4391a532b641b0bb20f7bf1d2372a56a2ed1"
+rust = ["rust/crates/orrery-server/tests/it/files.rs"]
+
+[[test]]
 ts = "packages/daemon/test/files-parts-2534.test.ts"
 state = "ported"
 blob = "f66c6966945ce9d1ced614adf35b13d2f3719fec"
@@ -296,6 +327,12 @@ blob = "62e61a761fa6fa4867459cc721f6f239eedef8a7"
 rust = ["rust/crates/orrery-server/tests/it/operator_sessions.rs", "rust/crates/orrery-coordinator/tests/coordinator/action_gate.rs"]
 
 [[test]]
+ts = "packages/daemon/test/run-media-2536.test.ts"
+state = "ported"
+blob = "74cc8ae10a88a3e3e2b0a38f13eae2a1efe146ed"
+rust = ["rust/crates/orrery-reads/tests/it/run_media.rs", "rust/crates/orrery-engine/tests/engine/run_media.rs"]
+
+[[test]]
 ts = "packages/protocol/test/docker-images-flags-1863.test.ts"
 state = "todo"
 blob = "9e55a1b6ecdd75f4505a2c5701dea61fbcd2e06c"
@@ -321,7 +358,7 @@ note = "builds the files of fixtures/agent-ui-v1/limits, which orrery-protocol's
 [[test]]
 ts = "packages/protocol/test/fixtures/fence-ports.ts"
 state = "not-needed"
-blob = "553a1df1c6f72480aa2fcb20b4f39aa2847d6249"
+blob = "7fc6c84777fb62d543c1087cee26e1c3634532cb"
 note = "for tests of the update window and the first-run fence; first_run_fence_tests.rs picks its own ports"
 
 [[test]]
@@ -341,6 +378,12 @@ state = "todo"
 blob = "a9b5e0a5268a116bf487277fa7b6bf18745cbf1a"
 
 [[test]]
+ts = "packages/protocol/test/media-ref-2536.test.ts"
+state = "ported"
+blob = "1d266e39ecde7e7ddc9186c235c8753f16b71476"
+rust = ["rust/crates/orrery-protocol/tests/it/media_ref_2536.rs"]
+
+[[test]]
 ts = "packages/protocol/test/one-off-2440.test.ts"
 state = "ported"
 blob = "7eb2a24dd94e760d9154eb03272a61cc7023760e"
@@ -351,6 +394,12 @@ ts = "packages/protocol/test/one-off-card-2445.test.ts"
 state = "ported"
 blob = "8c316d7f790c7eeb7b0a4b3c31a9c72ce7e33823"
 rust = ["rust/crates/orrery-protocol/tests/one_off_card.rs"]
+
+[[test]]
+ts = "packages/protocol/test/remote-files.test.ts"
+state = "not-needed"
+blob = "abfba1ac474c19bddc8be614e01b7dc49fe38fd2"
+note = "Tests only remote-files.ts, which the daemon never reaches."
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

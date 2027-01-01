@@ -6,7 +6,7 @@
  * is behind it, and that neither of its fields reaches the daemon, whose params are strict.
  */
 import { describe, expect, it, vi } from "vitest";
-import { EvalsCancelParamsSchema, EvalsStartParamsSchema } from "@orrery/protocol";
+import { EvalsCancelParamsSchema, EvalsStartParamsSchema, EvalsSuitesSaveParamsSchema } from "@orrery/protocol";
 import { evalsBindingHandlers, type EvalsClient } from "../src/main/evals-binding.js";
 import { uiConnectionBinding } from "../src/ui-connection-binding.js";
 
@@ -28,6 +28,11 @@ function setup() {
     evalsPlan: vi.fn(() => Promise.resolve({ experimentId })),
     evalsStart: vi.fn(() => Promise.resolve({ experiment: {} })),
     evalsCancel: vi.fn(() => Promise.resolve({ experiment: {} })),
+    evalsSuitesGet: vi.fn(() => Promise.resolve({ file: "refunds.yaml", revision: digest, document: {} })),
+    evalsSuitesChoices: vi.fn(() => Promise.resolve({ workflows: [] })),
+    evalsSuitesCheck: vi.fn(() => Promise.resolve({ savable: true })),
+    evalsCasesFromRun: vi.fn(() => Promise.resolve({ case: { id: "one" } })),
+    evalsSuitesSave: vi.fn(() => Promise.resolve({ file: "refunds.yaml", revision: digest })),
   };
   const client = vi.fn(() => methods as unknown as EvalsClient);
   const binding = (): string => uiConnectionBinding(connection.epoch, connection.authority, connection.identity)!;
@@ -50,6 +55,10 @@ describe("evals bound to their connection", () => {
       (expected: string) => handlers.experiment({ expected, experimentId }),
       (expected: string) => handlers.trials({ expected, experimentId }),
       (expected: string) => handlers.plan({ expected, suiteId: "refunds" }),
+      (expected: string) => handlers.suite({ expected, file: "refunds.yaml" }),
+      (expected: string) => handlers.choices({ expected }),
+      (expected: string) => handlers.check({ expected, document: {} }),
+      (expected: string) => handlers.caseFromRun({ expected, runId: "run_1" }),
     ];
     for (const read of reads) expect(await read(at)).toMatchObject({ binding: at });
     client.mockClear();
@@ -75,6 +84,22 @@ describe("evals bound to their connection", () => {
     });
     connection.authority = undefined;
     await expect(handlers.cancel({ experimentId, binding: at })).rejects.toMatchObject({
+      error: { code: "CONNECTION_STALE" },
+    });
+    expect(client).not.toHaveBeenCalled();
+  });
+
+  it("saves a suite only to the daemon its draft was read from (#2476)", async () => {
+    const { handlers, connection, methods, client, binding } = setup();
+    const save = { file: "refunds.yaml", expectedRevision: digest, document: { id: "refunds" } };
+    const at = binding();
+    await handlers.save({ ...save, binding: at });
+    expect(methods.evalsSuitesSave).toHaveBeenCalledWith(save);
+    expect(EvalsSuitesSaveParamsSchema.safeParse(save).success).toBe(true);
+
+    client.mockClear();
+    connection.epoch = 2;
+    await expect(handlers.save({ ...save, binding: at })).rejects.toMatchObject({
       error: { code: "CONNECTION_STALE" },
     });
     expect(client).not.toHaveBeenCalled();

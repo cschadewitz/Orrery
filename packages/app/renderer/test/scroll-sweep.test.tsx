@@ -31,6 +31,8 @@ import { SURFACES } from "../src/chrome/surfaces.js";
 import { PLAN_MODES } from "../src/plan/index.js";
 import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
 import { installEvals } from "./fixtures-evals.js";
+import { installSuites } from "./fixtures-suites.js";
+import { installMemory } from "./fixtures-memory.js";
 import { installViews } from "./fixtures-views.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
@@ -57,6 +59,8 @@ beforeEach(() => {
   installViews(fake);
   /* And one that has eval suites and experiments (#2475). */
   installEvals(fake);
+  /* And that keeps memory (#1407), with a note open beside the list of them. */
+  installMemory(fake);
   h = harness();
   teardown.push(h.dispose);
 });
@@ -216,6 +220,21 @@ describe("every surface declares where it scrolls", () => {
     fireEvent.click((await screen.findAllByRole("gridcell"))[0]!);
     fireEvent.click((await screen.findAllByRole("button", { name: "Compare…" }))[0]!);
     await check(".orrery-evals__compare");
+  });
+
+  it("the suite editor scrolls its form, and keeps the draft bar out of it (#2476)", async () => {
+    installSuites(fake);
+    renderChrome(h);
+    await goTo("Evals");
+    fireEvent.click(await screen.findByRole("button", { name: "New suite…" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Name\s*name$/ }), { target: { value: "Shipping" } });
+    const bar = await screen.findByRole("group", { name: "Unsaved changes to the suite" });
+    const form = document.querySelector<HTMLElement>(".orrery-evals__form")!;
+    expect(scrolls(form)).toBe(true);
+    expect(form.contains(bar)).toBe(false);
+    for (let box = form.parentElement; box !== null && box !== pane(); box = box.parentElement) {
+      expect(bounded(box), `${box.className || box.tagName} is unbounded`).toBe(true);
+    }
   });
 
   it("scrolls the Attention surface at its root, because its cards are not rows", async () => {

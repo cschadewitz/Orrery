@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, Work, spawn};
-use orrery_model::{AgentPermission, OrreryEvent, OrreryEventInput, OrreryEventType, RunState, StepWaiting};
+use orrery_model::{
+    AgentPermission, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType, RunState, StepWaiting,
+};
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl as _};
 use orrery_run::run_context::RunContext;
 use orrery_store::{
@@ -302,37 +304,6 @@ fn lets_nothing_follow_a_write_that_had_just_been_made() {
     });
 }
 
-/// A session reports a decision while the process stops, or just before. Its record is not made then, and nobody is
-/// told: the log ends as after a kill.
-#[test]
-fn makes_no_record_of_a_decision_once_the_process_is_stopping() {
-    local(async {
-        let f = Working::new().await;
-        let failed = Rc::new(Cell::new(0));
-        let decide = || {
-            let step = f.rc.state.borrow().step_order.last().unwrap().clone();
-            let (event, failed) = (
-                AgentPermission::new(step, "sess_1".into(), "Read a.md".into(), "allow".into()),
-                failed.clone(),
-            );
-            f.rc.emit_detached(event, move |_| failed.set(failed.get() + 1));
-        };
-        let (held, holds) = Promise::with_resolver();
-        let (released, release) = Promise::with_resolver();
-        f.leases.queue.replace(Some((holds, released)));
-        let before = f.types().await;
-        decide();
-        held.await;
-        f.engine.orchestrator.halt();
-        decide();
-        release.resolve(());
-        settle().await;
-        assert_eq!(f.types().await, before);
-        assert_eq!(failed.get(), 0);
-        f.free().await.unwrap();
-    });
-}
-
 #[test]
 fn refuses_a_caller_that_is_not_the_interpreter_instead_of_holding_it() {
     local(async {
@@ -340,6 +311,87 @@ fn refuses_a_caller_that_is_not_the_interpreter_instead_of_holding_it() {
         f.engine.orchestrator.halt();
         let refused = f.rc.owned_write(async || Ok(())).await.unwrap_err();
         assert_eq!(*refused.code(), ErrorCode::RunState);
+    });
+}
+
+// the record of a decision that waits for the lease
+
+/// What an agent was allowed, told by its session: nothing there waits for the record.
+struct Deciding {
+    f: Working,
+    before: Vec<&'static str>,
+    failed: Rc<RefCell<Vec<OrreryError>>>,
+}
+
+impl Deciding {
+    /// With the record of the first decision behind another holder of the lease, which lets go when what is
+    /// returned is resolved.
+    async fn new() -> (Self, Resolver<()>) {
+        let f = Working::new().await;
+        let (queued, waits) = Promise::with_resolver();
+        let (released, release) = Promise::with_resolver();
+        let before = f.types().await;
+        f.leases.queue.replace(Some((waits, released)));
+        let deciding = Deciding {
+            f,
+            before,
+            failed: Rc::default(),
+        };
+        deciding.decide("Read a.md");
+        queued.await;
+        (deciding, release)
+    }
+
+    fn decide(&self, title: &str) {
+        let step = self.f.rc.state.borrow().step_order.last().unwrap().clone();
+        let event = AgentPermission::new(step, "sess_1".into(), title.into(), "allow".into());
+        let failed = self.failed.clone();
+        self.f
+            .rc
+            .emit_detached(event, move |error| failed.borrow_mut().push(error.clone()));
+    }
+}
+
+#[test]
+fn is_made_when_the_runs_authority_ends_meanwhile_and_none_that_comes_later() {
+    local(async {
+        let (deciding, queue) = Deciding::new().await;
+        let f = &deciding.f;
+        let error = OrreryError::new(ErrorCode::RunState, "authority ended");
+        f.rc.interrupt(&error);
+        deciding.decide("Read b.md");
+        f.finish.resolve(());
+        queue.resolve(());
+        assert_eq!(f.outcome.clone().await.unwrap_err().message(), error.message());
+        assert_eq!(f.types().await, [&deciding.before[..], &["agent.permission"]].concat());
+        let decided = f.events.read(&f.run_id).await.unwrap().pop().unwrap();
+        let OrreryEventPayload::AgentPermission(decided) = decided.payload else {
+            panic!("{decided:?}")
+        };
+        assert_eq!(decided.title, "Read a.md");
+        let failed: Vec<_> = deciding
+            .failed
+            .borrow()
+            .iter()
+            .map(|error| error.message().to_owned())
+            .collect();
+        assert_eq!(failed, [error.message()]);
+        assert_eq!(f.next.get(), 0);
+    });
+}
+
+#[test]
+fn is_not_made_once_the_process_is_stopping_and_nobody_is_told() {
+    local(async {
+        let (deciding, queue) = Deciding::new().await;
+        let f = &deciding.f;
+        f.engine.orchestrator.halt();
+        deciding.decide("Read b.md");
+        queue.resolve(());
+        settle().await;
+        assert_eq!(f.types().await, deciding.before);
+        assert!(deciding.failed.borrow().is_empty());
+        f.free().await.unwrap();
     });
 }
 

@@ -20,6 +20,7 @@ pub mod dashboard_sessions;
 pub mod dashboard_signin;
 pub mod devices;
 pub mod files;
+pub mod hooks;
 pub mod host_resources;
 pub mod linked_daemons;
 pub mod mobile;
@@ -44,6 +45,7 @@ pub use dashboard::{DashboardPacketKind, is_dashboard_unchanged, parse_dashboard
 pub use dashboard_signin::*;
 pub use devices::{PairingDelivery, PairingProof, pairing_delivery_proof_message, pairing_proof_message};
 pub use generated::*;
+pub use hooks::{hook_delivery_for_reader, hooks_test_for_reader};
 pub use mobile::{
     MobileConsequence, MobileErrorCode, MobilePacketKind, MobileRenewal, MobileSignedCommand,
     mobile_command_signing_message, mobile_renew_proof_message, parse_mobile_invalidated, parse_mobile_packet,

@@ -57,6 +57,7 @@ use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
     announced_capabilities, deployment_for_reader,
 };
+use orrery_protocol::hooks::HOOK_FIELDS;
 use orrery_protocol::host_resources::host_reading_methods_of;
 use orrery_protocol::legacy_wire::{LEGACY_VERSION_FIELD, VERSION_FIELD};
 use orrery_protocol::subscriptions::{
@@ -533,6 +534,11 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         let fields = admissions::admit_fields(sources.bridges_collaboration());
         put(&mut hello, "admitFields", Some(&fields));
     }
+    put(
+        &mut hello,
+        "hookFields",
+        sources.hooks.as_ref().map(|_| HOOK_FIELDS).as_ref(),
+    );
     Ok(Json::Object(hello))
 }
 
