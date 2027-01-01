@@ -1,0 +1,17 @@
+{"case":"1","input":"d: {}","output":"sha256:9340f7d1f5422dec6512e785fc7fef1d2e5d524fc7df8a2a0a129461cd280fc9"}
+{"case":"2","input":"d: null","output":"sha256:f8501cb68a3a99b139973b5e1ba59722e0bf3e569ce94be5c26ea7200ad7d3ae"}
+{"case":"3","input":"d: []","output":"sha256:161fe4154887bc3f8af8900de8c2b7565c2487d2e594537c955ce47d9f6b1813"}
+{"case":"4","input":"d: .nan","output":"sha256:f8501cb68a3a99b139973b5e1ba59722e0bf3e569ce94be5c26ea7200ad7d3ae"}
+{"case":"5","input":"d: .inf","output":"sha256:f8501cb68a3a99b139973b5e1ba59722e0bf3e569ce94be5c26ea7200ad7d3ae"}
+{"case":"6","input":"d: -.inf","output":"sha256:f8501cb68a3a99b139973b5e1ba59722e0bf3e569ce94be5c26ea7200ad7d3ae"}
+{"case":"7","input":"d: !!timestamp 2024-01-01","output":"sha256:9340f7d1f5422dec6512e785fc7fef1d2e5d524fc7df8a2a0a129461cd280fc9"}
+{"case":"8","input":"d: !!set {a, b}","output":"sha256:9340f7d1f5422dec6512e785fc7fef1d2e5d524fc7df8a2a0a129461cd280fc9"}
+{"case":"9","input":"d: !!omap [a: 1]","output":"sha256:9340f7d1f5422dec6512e785fc7fef1d2e5d524fc7df8a2a0a129461cd280fc9"}
+{"case":"10","input":"d: !!set {}","output":"sha256:9340f7d1f5422dec6512e785fc7fef1d2e5d524fc7df8a2a0a129461cd280fc9"}
+{"case":"11","input":"d: [.nan, { e: .nan }]","output":"sha256:aa5ca83e9ac7f0f709f69e02cc37cd28c15e6b139b8b294e6f276c307e348198"}
+{"case":"12","input":"d: [.inf, { e: .inf }]","output":"sha256:aa5ca83e9ac7f0f709f69e02cc37cd28c15e6b139b8b294e6f276c307e348198"}
+{"case":"13","input":"d: [-.inf, { e: -.inf }]","output":"sha256:aa5ca83e9ac7f0f709f69e02cc37cd28c15e6b139b8b294e6f276c307e348198"}
+{"case":"14","input":"d: [!!timestamp 2024-01-01, { e: !!timestamp 2024-01-01 }]","output":"sha256:a5a619816249911d3f4136a704e30fb8e244667d0f8d1c679480fe1b326b3ef7"}
+{"case":"15","input":"d: [!!set {a, b}, { e: !!set {a, b} }]","output":"sha256:a5a619816249911d3f4136a704e30fb8e244667d0f8d1c679480fe1b326b3ef7"}
+{"case":"16","input":"d: [!!omap [a: 1], { e: !!omap [a: 1] }]","output":"sha256:a5a619816249911d3f4136a704e30fb8e244667d0f8d1c679480fe1b326b3ef7"}
+{"case":"17","input":"d: [!!set {}, { e: !!set {} }]","output":"sha256:a5a619816249911d3f4136a704e30fb8e244667d0f8d1c679480fe1b326b3ef7"}

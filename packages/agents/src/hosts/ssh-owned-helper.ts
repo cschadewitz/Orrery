@@ -141,10 +141,16 @@ export class OwnedHelper {
           this.fail(s, new OwnedHelperConnectionError("the helper sent a line that is not JSON"));
           return;
         }
+        if (typeof message !== "object" || message === null) {
+          this.fail(s, new OwnedHelperConnectionError("the helper sent a line that is not a message"));
+          return;
+        }
         if (hello) {
           clearTimeout(timer);
+          // `fail` settles `ready` through `hello`, so it is cleared only once that is done.
           if (message.hello !== 1) {
             this.fail(s, new OwnedHelperConnectionError("the helper did not say hello"));
+            hello = undefined;
             return;
           }
           if (message.usable !== true) {
@@ -153,9 +159,9 @@ export class OwnedHelper {
               s,
               new OwnedHelperUnavailableError("the helper cannot bind I/O on this host (no dir_fd or O_NOFOLLOW)"),
             );
+            hello = undefined;
             return;
           }
-          // Only now: until it is accepted, a failure is the hello's to report (`failHello`).
           hello.resolve();
           hello = undefined;
           continue;

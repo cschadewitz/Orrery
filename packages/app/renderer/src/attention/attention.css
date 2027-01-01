@@ -57,6 +57,20 @@
   outline-offset: var(--stroke-hairline);
 }
 
+/* A memory note's card (#1403): its words, where they came from and its answers are each a line. */
+.orrery-attn__note,
+.orrery-attn__note > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orrery-attn__note > [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .orrery-attn__consequences {
   list-style: none;
   margin: var(--space-2) 0 0;
@@ -109,6 +123,14 @@
 /* type: caption */
 .orrery-attn__report {
   color: var(--ink-secondary);
+}
+
+/* A run whose answer is saved and which waits to be resumed (#2598): what it is, and its button. */
+.orrery-attn__answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* Composing a pending correction (#398): mode, copy, preview and earlier versions. */

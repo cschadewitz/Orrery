@@ -1,5 +1,5 @@
 /** Durable receipts across response loss, real process restart and concurrent production writers. */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { OperatorMutationContracts, OPERATOR_MAX_RESULT_BYTES } from "@orrery/protocol";
@@ -249,9 +249,9 @@ describe.each(transports)("compiled production recovery via %s", (transport) => 
     await refused(peer, "continue_run", params, "AGENT_TRANSPORT");
     expect(proxy.count()).toBe(1);
     const first = resolved(OperatorMutationContracts["operator.continueRun"].result.parse(proxy.dropped()));
-    // Random SIGKILL can leave an empty journal mutex, which production correctly
-    // refuses to break. Select the supported dead-owner boundary without waiting
-    // for workflow settlement or changing any journal/recovery implementation.
+    // Kill the daemon while it certainly holds the journal's lock, so the restart has a dead
+    // owner to recover from, without waiting for workflow settlement or changing any
+    // journal/recovery implementation.
     await crash.arm(join(f.dir, "state/runs", `${runId}.jsonl.lock`));
     const observation = f
       .rpc("operator.continuation", { target: originalPeer.target, continuationId: first.result.continuationId })
@@ -259,11 +259,15 @@ describe.each(transports)("compiled production recovery via %s", (transport) => 
         () => "replied",
         () => "interrupted",
       );
-    expect(await crash.publishedOwner()).toMatchObject({ pid: f.daemon.pid, host: hostname() });
+    // On Windows the Rust daemon is a child of the process started here, which it ends with.
+    const child = process.platform === "win32" && process.env.ORRERY_DAEMON_IMPL === "rust";
+    const owner = (await crash.publishedOwner()) as { pid: number };
+    expect(owner).toMatchObject({ pid: child ? expect.any(Number) : f.daemon.pid, host: hostname() });
     expect(await crash.ownerPresent()).toBe(true);
     await f.stop(f.daemon, "SIGKILL");
     expect(f.daemon.signalCode).toBe("SIGKILL");
     expect(await observation).toBe("interrupted");
+    await vi.waitFor(() => expect(() => process.kill(owner.pid, 0)).toThrow());
     expect(await crash.ownerPresent()).toBe(true);
     await f.boot();
     const restarted = await f.connect(transport);

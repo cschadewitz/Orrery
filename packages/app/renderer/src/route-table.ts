@@ -41,6 +41,11 @@
  *   person's own agent-designed views, on the revision they see or on one named. The route
  *   resolves in every app that knows it; whether this daemon has views is the chrome's to say
  *   when the link lands, in words, rather than this table's to guess.
+ * - **`?node=<id>` on `orrery://workflow/<id>`** (#2253) opens the viewer with that node selected.
+ *   A node id is unique within its workflow's graph and is what an edge names it by. It is where a
+ *   node of a graph in an agent-designed view opens. A node that is not there selects nothing.
+ * - **`orrery://memory` and `orrery://memory/<id>`** (#1407) are added with the Memory surface: the
+ *   notes, or one of them. Like a view's, the link lands only where the daemon keeps memory.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -67,8 +72,8 @@ export type Route =
   /** `orrery://plan?mode=deps&focus=<id>` (#171): the Plan surface in a mode, something selected. */
   | { kind: "plan"; surface: "plan"; mode?: string; focus?: string }
   | { kind: "artifact"; surface: "runs"; name: string; version?: number; runId?: string }
-  /** `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
-  | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
+  /** `?node` selects a node in the viewer (#2253). `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
+  | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean; nodeId?: string }
   /** `orrery://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
   /**
@@ -90,7 +95,21 @@ export type Route =
   /** `orrery://config/agents/<id>` (#1369): the Config form on that agent's entry. */
   | { kind: "agent-settings"; surface: "config"; agentId: string }
   /** `orrery://view/<id>[?rev=<n>]` (#1971): one of the person's views, on a named revision or the one they see. */
-  | { kind: "view"; surface: "views"; viewId: string; revision?: number };
+  | { kind: "view"; surface: "views"; viewId: string; revision?: number }
+  /** `orrery://evals[/<suite id>]` (#2475): the eval suites, one of them chosen when it is named. */
+  | { kind: "evals"; surface: "evals"; suiteId?: string }
+  /**
+   * `orrery://evals?new`, `?edit=<file in evals/>` and `?run=<run id>` (#2476): making a suite,
+   * editing one, and choosing which suite a finished run becomes a case of.
+   */
+  | { kind: "evals"; surface: "evals"; edit: EvalsEdit }
+  /** `orrery://eval/<experiment id>` (#2475): one experiment. */
+  | { kind: "eval"; surface: "evals"; experimentId: string }
+  /** `orrery://memory[/<id>]` (#1407): the notes, one of them selected. */
+  | { kind: "memory"; surface: "memory"; entryId?: string };
+
+/** What the suite editor is asked for (#2476). A file, since one that cannot run may have no id. */
+export type EvalsEdit = { create: true } | { file: string } | { fromRun: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -178,6 +197,7 @@ export function resolveRoute(url: string): Route | undefined {
             workflowId: first,
             ...(run !== undefined ? { runId: run } : {}),
             ...(parsed.searchParams.has("edit") ? { edit: true } : {}),
+            ...(parsed.searchParams.get("node") ? { nodeId: parsed.searchParams.get("node")! } : {}),
           };
     case "agent":
       if (first === undefined) return undefined;
@@ -226,6 +246,28 @@ export function resolveRoute(url: string): Route | undefined {
         ? { kind: "view", surface: "views", viewId: first, revision: Number(rev) }
         : undefined;
     }
+    case "evals":
+      if (second !== undefined) return undefined;
+      if (first === undefined) {
+        const file = parsed.searchParams.get("edit");
+        const edit: EvalsEdit | undefined = parsed.searchParams.has("new")
+          ? { create: true }
+          : file
+            ? { file }
+            : run
+              ? { fromRun: run }
+              : undefined;
+        if (edit !== undefined) return { kind: "evals", surface: "evals", edit };
+      }
+      return { kind: "evals", surface: "evals", ...(first === undefined ? {} : { suiteId: first }) };
+    case "eval":
+      return first === undefined || second !== undefined
+        ? undefined
+        : { kind: "eval", surface: "evals", experimentId: first };
+
+    case "memory":
+      if (second !== undefined) return undefined;
+      return { kind: "memory", surface: "memory", ...(first === undefined ? {} : { entryId: first }) };
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -360,9 +402,32 @@ export const workflowUrl = (workflowId: string, runId?: string): string =>
     ? path("workflow", workflowId)
     : `${path("workflow", workflowId)}?run=${encodeURIComponent(runId)}`;
 
+/** The workflow viewer with one node of its graph selected (#2253). */
+export const workflowNodeUrl = (workflowId: string, nodeId: string): string =>
+  `${path("workflow", workflowId)}?node=${encodeURIComponent(nodeId)}`;
+
 /** One of the person's views (#1971): the revision they see, or the one named. */
 export const viewUrl = (viewId: string, revision?: number): string =>
   revision === undefined ? path("view", viewId) : `${path("view", viewId)}?rev=${revision}`;
+
+/** The eval suites (#2475), or one of them with its experiments. */
+export const evalsUrl = (suiteId?: string): string =>
+  suiteId === undefined ? "orrery://evals" : path("evals", suiteId);
+
+/** Making a suite, editing one, or a case from a run (#2476). */
+export const evalsEditUrl = (edit: EvalsEdit): string =>
+  "create" in edit
+    ? "orrery://evals?new"
+    : "file" in edit
+      ? `orrery://evals?edit=${encodeURIComponent(edit.file)}`
+      : `orrery://evals?run=${encodeURIComponent(edit.fromRun)}`;
+
+/** One experiment (#2475). */
+export const evalUrl = (experimentId: string): string => path("eval", experimentId);
+
+/** One note on the Memory surface (#1407), or the surface. */
+export const memoryUrl = (entryId?: string): string =>
+  entryId === undefined ? "orrery://memory" : path("memory", entryId);
 
 /** The workflow editor on `workflowId`'s draft (#181): the viewer's route, with `?edit`. */
 export const workflowEditUrl = (workflowId: string): string => `${path("workflow", workflowId)}?edit`;
@@ -387,6 +452,9 @@ export function urlForCrumb(crumbs: readonly Crumb[], crumb: Crumb): string | un
     agent: () => agentUrl(crumb.id),
     // The view itself, never a revision: a copied link opens whichever one the person then sees.
     view: () => viewUrl(crumb.id),
+    suite: () => evalsUrl(crumb.id),
+    experiment: () => evalUrl(crumb.id),
+    memory: () => memoryUrl(crumb.id),
     /* The Config surface's crumb is one of its two documents, and the crumb's label is the
        file name — which is how the sidecar is told from the YAML without putting an
        absolute path in a URL that would then differ between two checkouts of one repo. */
@@ -477,6 +545,17 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent settings", id: route.agentId };
     case "view":
       return { type: "view", id: route.viewId };
+    case "evals":
+      if (!("edit" in route)) return { type: "eval suite", id: route.suiteId ?? "list" };
+      return "create" in route.edit
+        ? { type: "eval suite", id: "new suite" }
+        : "file" in route.edit
+          ? { type: "eval suite", id: route.edit.file }
+          : { type: "run", id: route.edit.fromRun };
+    case "eval":
+      return { type: "experiment", id: route.experimentId };
+    case "memory":
+      return { type: "note", id: route.entryId ?? "memory" };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orrery.permissions.json" }

@@ -23,9 +23,10 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { repoRoot } from "./child-bundle.js";
 import type { RpcAnswer } from "./two-daemons.js";
@@ -38,9 +39,11 @@ export const MACHINE_USER = "orrery";
 export const MACHINE_WORKSPACE = "/home/orrery/ws";
 /** The port each daemon listens on, on its own loopback (the default an enrollment assumes). */
 export const MACHINE_DAEMON_PORT = 6722;
+/** Where a machine has the server bundle. */
+const MACHINE_BUNDLE = "/opt/orrery-server";
 /** The bundle's Node and scripted agent, for an agent spec on a machine. */
-export const MACHINE_NODE = "/opt/orrery-server/runtime/bin/node";
-export const MACHINE_SCRIPTED_AGENT = "/opt/orrery-server/scripted-agent/main.js";
+export const MACHINE_NODE = `${MACHINE_BUNDLE}/runtime/bin/node`;
+export const MACHINE_SCRIPTED_AGENT = `${MACHINE_BUNDLE}/scripted-agent/main.js`;
 
 const MACHINE_DIR = join(repoRoot, "packages", "testing", "machine");
 const RPC = "/opt/orrery-test/rpc.mjs";
@@ -98,6 +101,65 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
 }
 
 /**
+ * What makes `orrery serve` on a machine the Rust daemon (incubating flag `rust-daemon`, #2519) where
+ * this process is asked for it: the same three settings, and the program at the path it has here. The
+ * conformance runner's program (rust/conformance/program.mjs) notes its start and its panics in two
+ * files and becomes the daemon, so a machine sees those too. `own` is what the fixture sets on its
+ * machines: a flag it turns on there stays on. The bundle on the machine is the one a release has,
+ * without the Node programs the Rust daemon starts beside the entry, so those come along too.
+ */
+async function rustDaemonArgs(own: readonly string[] = []): Promise<string[]> {
+  const { ORRERY_DAEMON_IMPL, ORRERY_DAEMON_BIN, ORRERY_INCUBATING = "" } = process.env;
+  if (ORRERY_DAEMON_IMPL !== "rust" || !ORRERY_DAEMON_BIN) return [];
+  const name = "ORRERY_INCUBATING=";
+  const flags = [...own.filter((arg) => arg.startsWith(name)).map((arg) => arg.slice(name.length)), ORRERY_INCUBATING];
+  const settings = { ORRERY_DAEMON_IMPL, ORRERY_DAEMON_BIN, ORRERY_INCUBATING: flags.filter(Boolean).join(",") };
+  const { ORRERY_CONFORMANCE_BIN: daemon, ORRERY_CONFORMANCE_LOG: starts } = process.env;
+  const notes = daemon && starts ? [starts, join(dirname(ORRERY_DAEMON_BIN), "panics.jsonl")] : [];
+  for (const path of notes) {
+    // Written by the machine's own user. The directory they are in stays closed to others here.
+    await appendFile(path, "");
+    await chmod(path, 0o666);
+  }
+  const programs = await rustDaemonPrograms(daemon ?? ORRERY_DAEMON_BIN);
+  return [
+    ...Object.entries(settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
+    ...programs.flatMap((path) => ["-v", `${path}:${join(MACHINE_BUNDLE, basename(path))}:ro`]),
+    ...[ORRERY_DAEMON_BIN, ...(daemon ? [daemon] : [])].flatMap((path) => ["-v", `${path}:${path}:ro`]),
+    ...notes.flatMap((path) => ["-v", `${path}:${path}`]),
+  ];
+}
+
+let programsBuilt: Promise<string[]> | undefined;
+
+/** The Node programs a server bundle with the Rust daemon has beside its entry, built once. */
+function rustDaemonPrograms(daemon: string): Promise<string[]> {
+  return (programsBuilt ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-rust-programs-"));
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+    await buildDaemon(dir, ["--rust-daemon", daemon]);
+    // The daemon itself is mounted from its own place, and a debug build is large.
+    await rm(join(dir, "orrery-daemon"), { force: true });
+    return ["claude-sdk-adapter.mjs", "plugin-host.mjs"].map((name) => join(dir, name));
+  })());
+}
+
+/** What `build-daemon.js --server` puts in `dir`. Needs `pnpm run build`. */
+async function buildDaemon(dir: string, more: readonly string[] = []): Promise<void> {
+  await must(
+    process.execPath,
+    [
+      join(repoRoot, "packages", "app", "scripts", "build-daemon.js"),
+      "--outfile",
+      join(dir, "orrery-daemon.mjs"),
+      "--server",
+      ...more,
+    ],
+    { cwd: repoRoot, timeoutMs: 300_000 },
+  );
+}
+
+/**
  * The machines without the switch, for a fixture with its own (./tailnet-machines.ts): the image
  * to run, and any more `docker run` options its machines need. The ones named in `servers` run
  * another image whose own first process is systemd.
@@ -114,6 +176,7 @@ export async function startContainers(
   if (docker.status !== 0) throw new Error(`Machines were asked for but Docker is not usable: ${docker.stderr}`);
   const image = await options.image();
   const serverImage = options.servers?.names.length ? await options.servers.image() : undefined;
+  const daemon = await rustDaemonArgs(options.runArgs);
   const id = randomBytes(4).toString("hex");
   const network = `orrery-machines-${id}`;
   const containers: string[] = [];
@@ -142,6 +205,7 @@ export async function startContainers(
         "--network-alias",
         name,
         ...(options.runArgs ?? []),
+        ...(server ? [] : daemon),
         server ? serverImage! : image,
       ]);
       containers.push(container);
@@ -284,16 +348,7 @@ async function buildBundle(dir: string): Promise<string> {
   const daemon = join(dir, "daemon");
   const out = join(dir, "bundle");
   await mkdir(daemon, { recursive: true });
-  await must(
-    process.execPath,
-    [
-      join(repoRoot, "packages", "app", "scripts", "build-daemon.js"),
-      "--outfile",
-      join(daemon, "orrery-daemon.mjs"),
-      "--server",
-    ],
-    { cwd: repoRoot, timeoutMs: 300_000 },
-  );
+  await buildDaemon(daemon);
   const version = (JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as { version: string }).version;
   const sha = (await must("git", ["rev-parse", "HEAD"], { cwd: repoRoot })).trim();
   await must(

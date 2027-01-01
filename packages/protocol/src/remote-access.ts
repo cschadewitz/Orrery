@@ -385,6 +385,31 @@ export interface RemoteResult {
  */
 export const RENAMED_SERVER_COMMAND = "orca-cli"; // rename-keep: the CLI's name on a server installed before the rename
 
+/**
+ * `auth list --json`'s answer as unchecked JSON, also when the server's shell printed lines
+ * before it. `undefined` when no list can be read from it. An empty list counts only when it is
+ * the whole output: among other text, `[]` may be anything.
+ */
+export function listedJson(stdout: string): unknown[] | undefined {
+  const parse = (text: string): unknown[] | undefined => {
+    try {
+      const value: unknown = JSON.parse(text);
+      return Array.isArray(value) ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const whole = parse(stdout);
+  if (whole) return whole;
+  let tries = 0;
+  for (const match of stdout.matchAll(/^\[/gm)) {
+    if (++tries > 64) return undefined;
+    const value = parse(stdout.slice(match.index));
+    if (value?.length) return value;
+  }
+  return undefined;
+}
+
 /** The shell found no such command: 127 (sh), 9009 or "is not recognized as" (cmd). */
 export function commandNotFound(result: RemoteResult): boolean {
   return result.code === 127 || result.code === 9009 || /is not recognized as/i.test(result.serverLines.join("\n"));
@@ -1169,6 +1194,10 @@ export class SshTunnel {
         socket.destroy();
         return;
       }
+      // A stream ends with an error when ssh refuses, times out or exits. Its client learns that
+      // from its own connection closing (below); with no listener here the error would be an
+      // uncaught exception in whichever process holds the tunnel.
+      upstream.on("error", () => {});
       socket.pipe(upstream).pipe(socket);
       socket.once("close", () => upstream.destroy());
       upstream.once("close", () => socket.destroy());

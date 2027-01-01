@@ -59,21 +59,13 @@ import type {
   UiViewsPinParams,
   UiViewsRenameParams,
 } from "@orrery/protocol";
-import { DaemonClientError, type DaemonClient } from "../client/daemon-client.js";
-import type { UiAct, UiBound, UiRead } from "../bridge.js";
-import type { DaemonIdentity } from "../daemon-connection.js";
-import { uiConnectionBinding } from "../ui-connection-binding.js";
+import type { DaemonClient } from "../client/daemon-client.js";
+import { CONNECTION_STALE, boundCalls, type BoundCallsDeps, type ConnectionFacts } from "./bound-calls.js";
 
 /** The error code a call from another connection or grant is refused with. App-local; never sent by a daemon. */
-export const UI_BINDING_STALE = "CONNECTION_STALE";
+export const UI_BINDING_STALE = CONNECTION_STALE;
 
-/** What the binding is made of, read at call time. */
-export interface UiConnectionFacts {
-  epoch: number;
-  /** Undefined after an authentication refusal, until a fresh hello grants a new one. */
-  authority: number | undefined;
-  identity?: DaemonIdentity;
-}
+export type UiConnectionFacts = ConnectionFacts;
 
 export type UiClient = Pick<
   DaemonClient,
@@ -91,64 +83,10 @@ export type UiClient = Pick<
   | "coordinatorSend"
 >;
 
-export interface UiBindingDeps {
-  connection: () => UiConnectionFacts;
-  /** The client of the moment; called only once the binding has been read. */
-  client: () => UiClient;
-}
-
-function stale(): DaemonClientError {
-  return new DaemonClientError({
-    code: UI_BINDING_STALE,
-    message:
-      "The connection changed since this was shown. Nothing was changed; look again and repeat it if it still applies.",
-  });
-}
+export type UiBindingDeps = BoundCallsDeps<UiClient>;
 
 export function uiBindingHandlers(deps: UiBindingDeps) {
-  /** Opaque to the renderer: compared for equality, never parsed. Undefined without a grant. */
-  const current = (): string | undefined => {
-    const { epoch, authority, identity } = deps.connection();
-    return uiConnectionBinding(epoch, authority, identity);
-  };
-
-  /**
-   * A read for the view that asked: refused before a client is selected unless `expected` is
-   * the connection of the moment, answered with the binding it ran under, and refused when the
-   * connection moved while the daemon was asked. `expected` is stripped before the daemon sees
-   * the params.
-   */
-  const read =
-    <P extends object, R extends object>(run: (client: UiClient, params: P) => Promise<R>) =>
-    async (params: UiRead<P>): Promise<UiBound<R>> => {
-      const { expected, ...rest } = params ?? ({} as UiRead<P>);
-      const binding = current();
-      // The view that asked is drawn for another daemon or grant, or named none: not read at all.
-      if (binding === undefined || typeof expected !== "string" || expected !== binding) throw stale();
-      const result = await run(deps.client(), rest as unknown as P);
-      // Answered across a switch or a new grant: not this connection's to show.
-      if (current() !== binding) throw stale();
-      return { ...result, binding };
-    };
-
-  /** Check the expected binding, then take the client in the same turn: nothing can switch between. */
-  const checked = (expected: unknown): UiClient => {
-    const now = current();
-    if (typeof expected !== "string" || now === undefined || expected !== now) throw stale();
-    return deps.client();
-  };
-
-  /**
-   * A person's act: refused unless it carries the binding of the current connection. The binding
-   * is stripped before the daemon sees the params: its strict schema knows nothing of it.
-   */
-  const act =
-    <P extends object, R>(run: (client: UiClient, params: P) => Promise<R>) =>
-    async (params: UiAct<P>): Promise<R> => {
-      const { binding, ...rest } = params ?? ({} as UiAct<P>);
-      return run(checked(binding), rest as unknown as P);
-    };
-
+  const { current, read, act } = boundCalls(deps);
   return {
     current,
     /** A stored revision's bindings, for this client's principal on this connection. */

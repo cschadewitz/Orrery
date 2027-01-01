@@ -1,12 +1,14 @@
 /** Immutable launch generations. Persistence uses the existing protected execution store. */
 import { collaborationChecker } from "./peers/collaboration.js";
 import { capabilityChecker } from "./capabilities.js";
+import type { StartProblem } from "./configuration-start.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { AgentRegistry } from "@orrery/agents";
 import {
   AgentSpecSchema,
+  EVAL_GIVEN_NODE,
   OrreryConfigSchema,
   OrreryError,
   PromptTemplateSchema,
@@ -18,6 +20,7 @@ import {
   validateWorkflow,
   workflowHooks,
   validateWorkflowInputs,
+  type OneOffCheckContext,
   type OrreryConfig,
   type PromptTemplate,
   type WorkflowDefinition,
@@ -36,7 +39,7 @@ export interface LaunchSelection {
 }
 export type BoundLaunchOptions = Omit<
   StartRunOptions,
-  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline"
+  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline" | "unrecorded"
 >;
 export interface CapturedLaunch {
   readonly requestAdmissionCorrelation: true;
@@ -169,6 +172,8 @@ export class ConfigurationGenerations {
        * (no plugins), as `validateCustomNode` stands in for its checks (#1376).
        */
       nodeTypes?: () => readonly string[];
+      /** What would stop a daemon from starting with a configuration (#2603); absent, nothing is checked. */
+      startProblem?: (config: OrreryConfig) => Promise<StartProblem | undefined>;
       /** Trusted loader: isolated candidate, only recorded non-secret inputs, never current registrations. */
       restorePluginExecutors?: (snapshot: GenerationSnapshot) => Promise<NodeExecutorRegistry>;
     },
@@ -198,15 +203,18 @@ export class ConfigurationGenerations {
    * What a workflow draft is validated against (#180): the active generation's templates,
    * workflows and agents, and the node executors that validate custom node types - the same
    * checks `prepare` runs before a generation is activated, so a draft that validates clean
-   * here is one publication will accept.
+   * here is one publication will accept. A one-off workflow (#2442) is checked with it too, and
+   * needs the published workflows themselves.
    */
-  validationContext(): NonNullable<Parameters<typeof validateWorkflow>[1]> {
-    const material = this.current;
+  validationContext(
+    material: GenerationMaterial = this.current,
+  ): NonNullable<Parameters<typeof validateWorkflow>[1]> & OneOffCheckContext {
     const custom = this.options.validateCustomNode;
     const executors = material.executors;
     return {
       hasTemplate: (id) => material.templates.has(id),
       hasWorkflow: (id) => material.workflows.has(id),
+      workflow: (id) => (material.workflows.has(id) ? material.workflows.get(id) : undefined),
       hasAgent: (selector) => material.agents.canResolve(selector),
       checkCapabilities: capabilityChecker(material.agents),
       checkCollaboration: collaborationChecker(material.snapshot.config.collaboration),
@@ -224,7 +232,8 @@ export class ConfigurationGenerations {
    */
   customNodeTypes(): string[] {
     const types = this.current.executors?.types() ?? this.options.nodeTypes?.() ?? [];
-    return types.filter((type) => type.startsWith("custom:")).sort();
+    // One is Orrery's own, and refused in any workflow a person writes (#2472).
+    return types.filter((type) => type.startsWith("custom:") && type !== EVAL_GIVEN_NODE).sort();
   }
   onChange(listener: (status: GenerationStatus, workflows: WorkflowChange[]) => void): () => void {
     this.listeners.add(listener);
@@ -253,6 +262,16 @@ export class ConfigurationGenerations {
       restartRequired: restart,
     };
   }
+  /**
+   * Why a daemon could not start with this candidate, for a save that waits for a restart (#2603). A change that
+   * applies without one is checked by `apply`, and undefined here.
+   */
+  async restartProblem(raw: unknown): Promise<StartProblem | undefined> {
+    const parsed = OrreryConfigSchema.safeParse(raw);
+    if (!parsed.success || !this.options.startProblem) return undefined;
+    if (!this.status(raw, "").restartRequired.length && !parsed.data.plugins.length) return undefined;
+    return this.options.startProblem(OrreryConfigSchema.parse(parsed.data));
+  }
   /** Called under the config file writer's lock; recheck() also detects noncooperating external edits. */
   async apply(
     raw: unknown,
@@ -279,11 +298,14 @@ export class ConfigurationGenerations {
       );
       return result("invalid");
     }
-    if (status.restartRequired.length) return result("restart-required");
-    if (parsed.data.plugins.length) {
+    if (parsed.data.plugins.length && !status.restartRequired.length) {
       status.state = "restart-required";
       status.restartRequired = ["plugins"];
-      return result("restart-required");
+    }
+    if (status.restartRequired.length) {
+      const problem = await this.options.startProblem?.(parsed.data);
+      if (problem) errors.push(problem);
+      return result(problem ? "invalid" : "restart-required");
     }
     let candidate: GenerationMaterial;
     try {
@@ -375,20 +397,42 @@ export class ConfigurationGenerations {
     );
   };
 
+  /**
+   * Capture a launch of a workflow Orrery itself writes and no configuration lists (#2472), from the
+   * configuration in use. Nothing is recorded, so this launch only checks: record the definition in
+   * the workflow-version store, then start it by its identity with `restoreDirectLaunch`.
+   */
+  async captureUnlisted(write: (material: GenerationMaterial) => WorkflowDefinition): Promise<{
+    definition: WorkflowDefinition;
+    launch: Pick<CapturedLaunch, "generationId" | "workflow" | "validateStartRun">;
+  }> {
+    const material = this.current; // Capture before the first await.
+    const definition = write(material);
+    const launch = await this.captureMaterial(
+      { purpose: "workflow", workflowId: definition.id, workflowVersion: definition.version },
+      material,
+      undefined,
+      definition,
+    );
+    return { definition, launch };
+  }
+
   private async captureMaterial(
     selection: LaunchSelection,
     material: GenerationMaterial,
     recordedRequestId?: string,
+    unrecorded?: WorkflowDefinition,
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> {
     const id =
       selection.workflowId ?? (selection.purpose === "request" ? material.snapshot.config.program.workflow : undefined);
     if (!id) throw new OrreryError("WORKFLOW_NOT_FOUND", "workflow launch requires a workflow id");
     const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
     const definition =
-      selection.workflowVersion === undefined
+      unrecorded ??
+      (selection.workflowVersion === undefined
         ? live
         : ((await this.options.workflows.get(id, selection.workflowVersion)) ??
-          (live?.version === selection.workflowVersion ? live : undefined));
+          (live?.version === selection.workflowVersion ? live : undefined)));
     if (!definition) throw new OrreryError("WORKFLOW_VERSION_NOT_FOUND", "selected workflow version is unavailable");
     if (selection.workflowVersion === undefined) {
       const kept = await this.options.workflows.get(definition.id, definition.version);
@@ -416,6 +460,8 @@ export class ConfigurationGenerations {
         coordinator,
         collaboration,
         evalTrial,
+        oneOff,
+        turnLimit,
         gitRef,
         gitRefObject,
         allowedGitRef,
@@ -456,6 +502,7 @@ export class ConfigurationGenerations {
         workflowId: workflow.id,
         workflowVersion: workflow.version,
         expectedWorkflowRevision: workflow.revision,
+        ...(unrecorded ? { unrecorded } : {}),
         ...(actor ? { actor } : {}),
         ...(vars ? { vars: structuredClone(vars) } : {}),
         ...(vars && vars !== options.vars && !Object.hasOwn(options.vars ?? {}, "itemWorkflow")
@@ -474,6 +521,8 @@ export class ConfigurationGenerations {
         ...(coordinator ? { coordinator: structuredClone(coordinator) } : {}),
         ...(collaboration ? { collaboration: structuredClone(collaboration) } : {}),
         ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
+        ...(oneOff ? { oneOff: { ...oneOff } } : {}),
+        ...(turnLimit ? { turnLimit: { ...turnLimit } } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
         ...(allowedGitRef !== undefined

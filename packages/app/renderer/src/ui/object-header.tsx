@@ -383,6 +383,8 @@ const CRUMB_KIND: Partial<Record<CrumbType, ObjectKind>> = {
   run: "run",
   step: "step",
   view: "view",
+  experiment: "experiment",
+  memory: "memory",
 };
 
 /** A crumb with an id kind whose label is its id: it has no name, and its token stands in. */

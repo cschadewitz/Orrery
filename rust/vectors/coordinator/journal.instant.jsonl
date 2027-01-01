@@ -1,0 +1,57 @@
+{"case":"the coordinator thread reducer > folds a conversation into its messages, turns, tool calls and actions","input":["2026-12-11T00:00:00.000Z"],"output":1796947200000}
+{"case":"the coordinator thread reducer > folds a conversation into its messages, turns, tool calls and actions (2)","input":["2026-12-10T00:00:10.000Z"],"output":1796860810000}
+{"case":"the coordinator thread reducer > folds a conversation into its messages, turns, tool calls and actions (3)","input":["2026-12-10T00:00:13.000Z"],"output":1796860813000}
+{"case":"the coordinator thread reducer > folds a conversation into its messages, turns, tool calls and actions (4)","input":["2026-12-12T00:00:00.000Z"],"output":1797033600000}
+{"case":"the coordinator thread reducer > folds a conversation into its messages, turns, tool calls and actions (5)","input":["2026-12-10T00:00:14.000Z"],"output":1796860814000}
+{"case":"the coordinator thread reducer > answers a gated call only as its action came out","input":["2026-12-10T00:00:04.000Z"],"output":1796860804000}
+{"case":"the coordinator thread reducer > answers a gated call only as its action came out (2)","input":["2026-12-10T00:00:06.000Z"],"output":1796860806000}
+{"case":"the coordinator thread reducer > answers a gated call only as its action came out (3)","input":["2026-12-10T00:00:07.000Z"],"output":1796860807000}
+{"case":"the coordinator thread reducer > keeps the reserved action records in order: proposed, decided, executed only when approved","input":["2026-12-10T00:00:05.000Z"],"output":1796860805000}
+{"case":"the coordinator thread reducer > decides by event time at the expiry boundary, without an expiry event","input":["2026-12-10T23:59:59.999Z"],"output":1796947199999}
+{"case":"the coordinator thread reducer > decides by event time at the expiry boundary, without an expiry event (2)","input":["2026-12-11T00:00:01.000Z"],"output":1796947201000}
+{"case":"the coordinator thread reducer > enforces the execution deadline separately from the decision deadline","input":["2026-12-10T23:00:00.000Z"],"output":1796943600000}
+{"case":"the coordinator thread reducer > enforces the execution deadline separately from the decision deadline (2)","input":["2026-12-11T01:00:00.000Z"],"output":1796950800000}
+{"case":"the coordinator thread reducer > enforces the execution deadline separately from the decision deadline (3)","input":["2026-12-11T00:30:00.000Z"],"output":1796949000000}
+{"case":"the coordinator thread reducer > enforces the execution deadline separately from the decision deadline (4)","input":["2026-12-11T00:20:00.000Z"],"output":1796948400000}
+{"case":"the coordinator thread reducer > enforces the execution deadline separately from the decision deadline (5)","input":["2026-12-11T00:59:59.999Z"],"output":1796950799999}
+{"case":"a call covered by a draft's approval (#1891) > names an executed, ok approval, and keeps it on the call's result","input":["2026-12-10T00:00:08.000Z"],"output":1796860808000}
+{"case":"a call covered by a draft's approval (#1891) > refuses an approval not yet made, one that is not there, and a call that is an action itself","input":["2026-12-10T00:00:12.000Z"],"output":1796860812000}
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse","input":["2026-12-11T01:00:00.000+01:00"],"output":1796947200000}
+{"case":"the shared instant comparator (#1885) > compares deadlines as instants across offsets, and fails closed on what does not parse (2)","input":["2026-12-11T00:00:00"],"output":{"$":"number","v":"NaN"}}
+{"case":"watches in the journal (#1895) > folds a watch set in a person's turn, owned by the thread's owner","input":["2026-12-10T01:00:00.000Z"],"output":1796864400000}
+{"case":"watches in the journal (#1895) > sets a watch only for a watch_run call of the running turn a person started, within the limits","input":["2026-12-10T00:00:09.000Z"],"output":1796860809000}
+{"case":"watches in the journal (#1895) > sets a watch only for a watch_run call of the running turn a person started, within the limits (2)","input":["2026-12-10T00:00:03.000Z"],"output":1796860803000}
+{"case":"watches in the journal (#1895) > sets a watch only for a watch_run call of the running turn a person started, within the limits (3)","input":["2026-12-10T00:00:11.000Z"],"output":1796860811000}
+{"case":"watches in the journal (#1895) > sets a watch only for a watch_run call of the running turn a person started, within the limits (4)","input":["2026-12-10T00:00:15.000Z"],"output":1796860815000}
+{"case":"watches in the journal (#1895) > sets a watch only for a watch_run call of the running turn a person started, within the limits (5)","input":["2026-12-10T00:00:17.000Z"],"output":1796860817000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread","input":["2026-12-10T20:00:00.000Z"],"output":1796932800000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (2)","input":["2026-12-10T00:00:16.000Z"],"output":1796860816000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (3)","input":["2026-12-10T00:00:19.000Z"],"output":1796860819000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (4)","input":["2026-12-10T00:00:20.000Z"],"output":1796860820000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (5)","input":["2026-12-10T00:00:22.000Z"],"output":1796860822000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (6)","input":["2026-12-10T00:00:23.000Z"],"output":1796860823000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (7)","input":["2026-12-10T00:00:25.000Z"],"output":1796860825000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (8)","input":["2026-12-10T00:00:26.000Z"],"output":1796860826000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (9)","input":["2026-12-10T00:00:28.000Z"],"output":1796860828000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (10)","input":["2026-12-10T00:00:29.000Z"],"output":1796860829000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (11)","input":["2026-12-10T00:00:31.000Z"],"output":1796860831000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (12)","input":["2026-12-10T00:00:32.000Z"],"output":1796860832000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (13)","input":["2026-12-10T00:00:34.000Z"],"output":1796860834000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (14)","input":["2026-12-10T00:00:35.000Z"],"output":1796860835000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (15)","input":["2026-12-10T00:00:37.000Z"],"output":1796860837000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (16)","input":["2026-12-10T00:00:38.000Z"],"output":1796860838000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (17)","input":["2026-12-10T00:00:40.000Z"],"output":1796860840000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (18)","input":["2026-12-10T00:00:41.000Z"],"output":1796860841000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (19)","input":["2026-12-10T00:00:43.000Z"],"output":1796860843000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (20)","input":["2026-12-10T00:00:44.000Z"],"output":1796860844000}
+{"case":"watches in the journal (#1895) > starts at most 12 watch turns an hour in a thread (21)","input":["2026-12-10T02:00:00.000Z"],"output":1796868000000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn","input":["2026-12-10T00:00:18.000Z"],"output":1796860818000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn (2)","input":["2026-12-10T00:00:21.000Z"],"output":1796860821000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn (3)","input":["2026-12-10T00:00:24.000Z"],"output":1796860824000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn (4)","input":["2026-12-10T00:00:27.000Z"],"output":1796860827000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn (5)","input":["2026-12-10T00:00:30.000Z"],"output":1796860830000}
+{"case":"watches in the journal (#1895) > journals at most 10 notifications an hour, each for a notify_user call of the running turn (6)","input":["2026-12-10T00:00:33.000Z"],"output":1796860833000}
+{"case":"mandates in the coordinator journal (#1894) > grants a mandate while an approved request is carried out, and a covered call is decided by it","input":["2026-12-10T00:05:00.000Z"],"output":1796861100000}
+{"case":"mandates in the coordinator journal (#1894) > grants a mandate while an approved request is carried out, and a covered call is decided by it (2)","input":["2026-12-10T12:00:00.000Z"],"output":1796904000000}
+{"case":"mandates in the coordinator journal (#1894) > never grants wider than the request, nor outside its carrying-out, nor for another principal","input":["2026-12-11T00:00:30.000Z"],"output":1796947230000}
+{"case":"mandates in the coordinator journal (#1894) > gives an uncovered, excluded, expired, over-count or ended call no mandate decision","input":["2026-12-10T12:00:01.000Z"],"output":1796904001000}

@@ -64,6 +64,8 @@ export interface TreeRow {
    * runs too, so each status chip in the tree reads "… · dry".
    */
   dry?: boolean;
+  /** The row is a one-off run (#2446), so it says so. Only its root is marked, as in the record. */
+  oneOff?: boolean;
   /** The run this row belongs to; for a `child-run` row, the child's own id. */
   runId: string;
   /** The step run this row is about, for the rows that are about one. */
@@ -226,6 +228,7 @@ export function buildTree(input: TreeInput): TreeRow[] {
       finished: run.finishedAt !== undefined,
       agent: run.agentId,
       kind: "run",
+      oneOff: run.oneOff !== undefined,
     });
     // A dry run's whole tree is simulated: children of a dry run are dry runs too.
     if (run.dryRun) for (let at = from; at < rows.length; at += 1) rows[at] = { ...rows[at]!, dry: true };
@@ -247,6 +250,7 @@ interface RunRowSeed {
   agent?: string | undefined;
   branch?: string | undefined;
   kind: "run" | "child-run";
+  oneOff?: boolean | undefined;
 }
 
 function pushRun(rows: TreeRow[], input: TreeInput, seed: RunRowSeed): void {
@@ -269,6 +273,7 @@ function pushRun(rows: TreeRow[], input: TreeInput, seed: RunRowSeed): void {
     ...(seed.finished === undefined ? {} : { finished: seed.finished }),
     ...(seed.agent === undefined ? {} : { agent: seed.agent }),
     ...(seed.branch === undefined ? {} : { branch: seed.branch }),
+    ...(seed.oneOff ? { oneOff: true } : {}),
     hasChildren,
     expanded: expanded && hasChildren,
     loading: expanded && detail === undefined,

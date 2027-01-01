@@ -451,7 +451,12 @@ the list filters are then exactly those of a direct call. Each binding answers o
 | `unavailable` | A source or params this daemon does not know, a read that failed, or an answer that does not fit the bounds even with no rows. |
 
 An answer lists its fields with their types once, then values by field name, so a reader
-without the catalog entry still knows what each value is. A value is a string, a number,
+without the catalog entry still knows what each value is. Where every row belongs to one object,
+the answer names it once as `subject` (`{ idKind, id }`, protocol 2.188): the run of `run.steps`
+and the workflow of `workflow.nodes`. The daemon reads that id from the method's result, no spec
+can name it, and it is how a node of a workflow graph opens its step or its workflow. A run's `subject` also has
+`workflowId`, the workflow it ran: the graph overlays no run of another workflow, and offers a
+step only where the two ids match. A value is a string, a number,
 `{ id, name? }` or `null`. Every text and machine cell is made one inert line of at most 200
 characters by the daemon (`uiInertText`). Rows past a byte bound are left out from the end and
 the answer says `truncated`.
@@ -572,7 +577,9 @@ test holds each row.
   keeps the common mistake from passing silently; it cannot prevent a program from calling the
   daemon directly with it.
 - **How often a real model is steered.** The injection tests use a scripted agent that obeys
-  everything. That bounds the outcome and says nothing about a model's rate.
+  everything. That bounds the outcome and says nothing about a model's rate. One recorded pass
+  with three Claude models (#2253) had none of them put the planted text in a view; it is one run,
+  not a rate ([AGENT-UI-SECURITY.md](AGENT-UI-SECURITY.md)).
 - **The approval card is the coordinator's only gate.** Through the coordinator, the first
   proposal of a view in a thread is a card the person approves (#1974), and that approval covers
   later revisions of the same view from the same thread. Nothing reads a `threadId` or any other

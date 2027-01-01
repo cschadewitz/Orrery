@@ -1,0 +1,9 @@
+{"case":"malformed 0","input":null,"output":[]}
+{"case":"malformed 1","input":[],"output":[]}
+{"case":"malformed 2","input":"x","output":[]}
+{"case":"malformed 3","input":1,"output":[]}
+{"case":"malformed 4","input":{},"output":[]}
+{"case":"malformed 5","input":{"data":null},"output":[]}
+{"case":"malformed 6","input":{"data":{}},"output":[]}
+{"case":"malformed 7","input":{"data":[null,1,"x",[],{}]},"output":[]}
+{"case":"every state","input":{"data":[{"name":"files","runtimeStatus":"connected","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"failed","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"cancelled","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"authenticationRequired","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"notStarted","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"starting","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"disabled","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":"new","tools":{"a":{},"b":{}}},{"name":"files","runtimeStatus":null,"tools":{"a":{},"b":{}}},{"name":"hub","runtimeStatus":"connected","tools":[1]},{"name":"hub","runtimeStatus":"connected"},{"name":"other","runtimeStatus":"connected"}]},"output":[{"name":"files","status":"connected","tools":2},{"name":"files","status":"failed"},{"name":"files","status":"failed"},{"name":"files","status":"needs-auth"},{"name":"files","status":"pending"},{"name":"files","status":"pending"},{"name":"files","status":"disabled"},{"name":"files","status":"pending"},{"name":"files","status":"pending"},{"name":"hub","status":"connected"},{"name":"hub","status":"connected"}]}

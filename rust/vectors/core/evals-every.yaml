@@ -1,0 +1,58 @@
+# A suite that uses every field but a case's `artifacts`, which only a prompt's may have, for evals.rec.mjs to change one thing at a time.
+id: every
+name: Every field
+description: All of it
+target: { workflow: every, version: "7" }
+cases:
+  - id: first
+    description: The first case
+    vars:
+      {
+        title: Fix the null check,
+        key: npm,
+        count: 2,
+        "10": ten,
+        "9": nine,
+        tags: [a, b],
+        deep: { b: [1, null], a: true },
+      }
+    expected: { finds: [null check], "2": two, "1": one }
+    graders:
+      - { id: finds, type: text, artifact: plan, contains: "null", description: Names it }
+      - { id: clean, type: text, artifact: notes, notContains: [password, token], ignoreCase: true, required: false }
+      - { id: lines, type: text, artifact: plan, matches: "^Line \\d+" }
+    answers: { gate: approve, human: go }
+    gitRef: refs/heads/main
+  - { id: second, vars: { title: Second, key: npm }, expected: null }
+  - { id: third, vars: { title: Third, key: npm }, expected: false, answers: { gate: reject } }
+variants:
+  - { id: baseline, description: As it is }
+  - { id: pinned, workflow: { id: every, version: "7" } }
+  - { id: other, workflow: { id: ai-sdlc } }
+  - id: chosen
+    overrides:
+      model: { claude: some-model }
+      roles: { planner: claude }
+      templatePack: strict
+      itemWorkflow: program
+  - { id: one-model, overrides: { model: some-model } }
+repeats: 2
+graders:
+  - { id: ended, type: outcome, expect: failure }
+  - { id: verdict, type: field, artifact: review, field: verdict, equals: null }
+  - { id: either, type: field, artifact: review, field: a.b, oneOf: [yes, 1, true, null] }
+  - { id: score, type: field, artifact: review, field: score, min: 0.5, max: 1 }
+  - { id: says, type: expression, when: "artifacts.plan.version > 0 && case.expected.finds[0] == 'null check'" }
+  - { id: cheap, type: usage, maxTurns: 10, maxDurationMs: 60000, maxCostUsd: 1.5 }
+  - {
+      id: useful,
+      type: judge,
+      agent: { role: planner },
+      rubric: "Pass when it helps.\n",
+      artifacts: [plan],
+      passAt: 0.7,
+    }
+  - { id: judged, type: judge, agent: claude, rubric: Is it good?, artifacts: [plan, notes], required: false }
+answers: { gate: approve, asked: a }
+workspace: isolated
+limits: { maxTrials: 100, concurrency: 2, trialTimeoutMs: 900000, maxCostUsd: 2.5 }

@@ -13,17 +13,24 @@ import { sensitiveInputNames, type SubworkflowRef, type WorkflowDefinition } fro
 import { validateWorkflowInputs } from "../workflow/inputs.js";
 import type { ValidationIssue, ValidationResult } from "../workflow/validate.js";
 import { evalAnswersFor, evalTrialCount } from "./plan.js";
+import { evalGivenNames, evalPromptIssues, evalPromptWorkflow, type EvalTemplates } from "./prompt.js";
 
 export interface EvalValidationContext {
   /** The definition a launch of this id would run; at `version` when one is named. */
   workflow?: (id: string, version?: string) => WorkflowDefinition | undefined;
   hasTemplate?: (id: string) => boolean;
   hasTemplatePack?: (pack: string) => boolean;
+  /**
+   * The prompt templates themselves. A suite that tests one needs them to be checked fully: which
+   * values its cases leave out, and what its result is called. They answer the two questions above
+   * when those are not given.
+   */
+  templates?: EvalTemplates;
   hasAgent?: (selector: AgentSelector) => boolean;
 }
 
 /** What a workflow offers a suite: the questions it may ask a person, and the artifacts it says it makes. */
-interface Offers {
+export interface EvalOffers {
   /**
    * Question node id to the option ids of each question with that id, one set for each: a nested
    * graph may use an id again, and an answer goes to all of them.
@@ -34,8 +41,8 @@ interface Offers {
   partial: boolean;
 }
 
-function offersOf(definition: WorkflowDefinition): Offers {
-  const offers: Offers = { questions: new Map(), artifacts: new Set(), partial: false };
+export function evalOffersOf(definition: WorkflowDefinition): EvalOffers {
+  const offers: EvalOffers = { questions: new Map(), artifacts: new Set(), partial: false };
   const nested = (ref: SubworkflowRef | undefined): void => {
     if (!ref) return;
     if ("graph" in ref) walk(ref.graph.nodes);
@@ -67,10 +74,26 @@ function offersOf(definition: WorkflowDefinition): Offers {
   return offers;
 }
 
+const answersTo = (selector: AgentSelector, role: string): boolean =>
+  typeof selector === "string" ? selector === role : "role" in selector && selector.role === role;
+
+/** The inputs a case gives a value that a suite, being a plain file, may not hold. A secret's id is no such value. */
+export const evalProtectedVars = (definition: WorkflowDefinition, vars: Record<string, unknown>): string[] =>
+  sensitiveInputNames(definition.inputSchema).filter(
+    (name) => Object.hasOwn(vars, name) && definition.inputSchema?.fields[name]?.type !== "secret",
+  );
+
 const artifactsRead = (grader: EvalGrader): string[] =>
   grader.type === "judge" ? grader.artifacts : "artifact" in grader ? [grader.artifact] : [];
 
-export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext = {}): ValidationResult {
+export function validateEvalSuite(suite: EvalSuite, context: EvalValidationContext = {}): ValidationResult {
+  const { templates } = context;
+  const ctx: EvalValidationContext = {
+    ...(templates
+      ? { hasTemplate: (id) => templates.has(id), hasTemplatePack: (pack) => templates.packs().includes(pack) }
+      : {}),
+    ...context,
+  };
   const errors: ValidationIssue[] = [];
   const warnings: ValidationIssue[] = [];
   const error = (path: string, message: string) => void errors.push({ path, message });
@@ -113,7 +136,19 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       error("target.template", `no prompt template is called "${template.template}"`);
     if (ctx.hasAgent && !ctx.hasAgent(template.agent)) error("target.agent", "no agent answers to this");
   }
-  const definitions = new Map<string, { definition: WorkflowDefinition; offers: Offers }>();
+  if (!template)
+    suite.cases.forEach((c, i) => {
+      if (c.artifacts) error(`cases.${i}.artifacts`, "only a case that tests a prompt template gives artifacts");
+    });
+  const definitions = new Map<string, { definition: WorkflowDefinition; offers: EvalOffers }>();
+  if (template && templates?.has(template.template)) {
+    const definition = evalPromptWorkflow(template, suite, templates);
+    // It is all here, and a grader may also read what the cases give.
+    const offers = { ...evalOffersOf(definition), partial: false };
+    for (const name of evalGivenNames(suite)) offers.artifacts.add(name);
+    definitions.set("template", { definition, offers });
+    errors.push(...evalPromptIssues(template, suite, templates));
+  }
   const missing = new Set<string>();
   const definitionOf = (variant: EvalVariant, path: string) => {
     const own = variant.workflow;
@@ -134,7 +169,7 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       missing.add(key);
       return undefined;
     }
-    const entry = { definition, offers: offersOf(definition) };
+    const entry = { definition, offers: evalOffersOf(definition) };
     definitions.set(key, entry);
     return entry;
   };
@@ -147,14 +182,26 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
     const pack = variant.overrides?.templatePack;
     if (pack !== undefined && ctx.hasTemplatePack && !ctx.hasTemplatePack(pack))
       error(`${path}.overrides.templatePack`, `no template pack is called "${pack}"`);
+    else if (
+      pack !== undefined &&
+      template &&
+      templates?.has(template.template) &&
+      !templates.has(`${pack}/${template.template}`)
+    )
+      warn(`${path}.overrides.templatePack`, `changes nothing: "${pack}" has no "${template.template}" of its own`);
     for (const [role, agent] of Object.entries(variant.overrides?.roles ?? {}))
       if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
         error(`${path}.overrides.roles.${role}`, `no agent is called "${agent}"`);
+      else if (template && !answersTo(template.agent, role))
+        warn(`${path}.overrides.roles.${role}`, "changes nothing: the target's agent is not this role");
     // Keyed by agent. Only an agent knows which models it takes, so a model's own name is not checked.
     const model = variant.overrides?.model;
-    for (const agent of typeof model === "object" ? Object.keys(model) : [])
+    if (model === "") error(`${path}.overrides.model`, "is needed");
+    for (const [agent, name] of Object.entries(typeof model === "object" ? model : {})) {
+      if (name === "") error(`${path}.overrides.model.${agent}`, "is needed");
       if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
         error(`${path}.overrides.model.${agent}`, `no agent is called "${agent}"`);
+    }
     const item = variant.overrides?.itemWorkflow;
     if (item !== undefined && ctx.workflow && !ctx.workflow(item))
       error(`${path}.overrides.itemWorkflow`, `no workflow is called "${item}"`);
@@ -228,9 +275,8 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       for (const issue of validation.errors) add("error", `cases.${i}.${issue.path}`, issue.message);
       for (const issue of validation.warnings) add("warn", `cases.${i}.${issue.path}`, issue.message);
       // A suite is a plain file and its journal keeps a copy, so neither may hold a protected value.
-      for (const name of sensitiveInputNames(definition.inputSchema))
-        if (Object.hasOwn(c.vars, name) && definition.inputSchema?.fields[name]?.type !== "secret")
-          add("error", `cases.${i}.vars.${name}`, "is a protected input, so its value cannot be written in a suite");
+      for (const name of evalProtectedVars(definition, c.vars))
+        add("error", `cases.${i}.vars.${name}`, "is a protected input, so its value cannot be written in a suite");
       const answers = evalAnswersFor(suite, c);
       for (const node of offers.questions.keys())
         if (!Object.hasOwn(answers, node))

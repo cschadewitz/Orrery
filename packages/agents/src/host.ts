@@ -279,6 +279,30 @@ export interface WrapAgentProcessOptions {
   beforeStream?(child: PipedChildProcess): Promise<void>;
 }
 
+/** Kills each agent process this one started that has not ended. */
+const running = new Set<() => void>();
+const killRunning = () => {
+  for (const kill of running) kill();
+};
+
+/**
+ * Kill `child` when this process exits before it. Closing a session ends its agent in order; this is
+ * for an exit that does not wait for that, such as a daemon ended because its closing took too long.
+ * A closed stdin alone does not end every agent, and one left behind goes on with its turn.
+ */
+export function endWithThisProcess(child: ChildProcess, kill: () => void): void {
+  if (running.size === 0) process.on("exit", killRunning);
+  running.add(kill);
+  const ended = () => {
+    if (running.delete(kill) && running.size === 0) process.off("exit", killRunning);
+  };
+  child.once("exit", ended);
+  // A failed spawn has no process and no exit.
+  child.once("error", () => {
+    if (child.pid === undefined) ended();
+  });
+}
+
 /**
  * Turn a freshly spawned child into an `AgentProcessHandle`.
  *
@@ -291,6 +315,7 @@ export async function wrapAgentProcess(
   child: PipedChildProcess,
   options: WrapAgentProcessOptions,
 ): Promise<AgentProcessHandle> {
+  endWithThisProcess(child, () => killIfRunning(child, "SIGKILL"));
   const tail = new StderrTail();
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => tail.push(d));

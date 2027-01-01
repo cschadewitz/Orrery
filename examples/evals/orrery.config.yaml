@@ -1,0 +1,28 @@
+# A small workspace to try evals in (README.md here, docs/EVALS.md for the guide).
+version: 1
+
+agents:
+  - id: claude
+    command: claude-agent-acp # any ACP agent works
+    roles: [reviewer]
+    # The review needs no commands. Refusing them here means a trial is not stopped by a permission
+    # question that nobody is there to answer.
+    permissions:
+      rules:
+        - { match: { kind: execute }, decision: deny }
+        - { match: { kind: fetch }, decision: deny }
+
+roles:
+  reviewer: claude
+
+workflows: ["workflows/*.yaml"]
+templates: ["templates/**/*.md"]
+
+# Every trial gets a checkout of its own. Only `project/` is checked out, not this directory: an
+# agent can read its checkout, and the suite says what the right answers are.
+workspace:
+  provider: git-worktree
+  repo: ./project
+  worktreeRoot: ./trials
+  baseBranch: main
+  isolateRoots: true

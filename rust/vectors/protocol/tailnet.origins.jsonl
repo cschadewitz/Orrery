@@ -1,0 +1,16 @@
+{"case":"null","input":null,"output":["https://login.tailscale.com"]}
+{"case":"\"\"","input":"","output":["https://login.tailscale.com"]}
+{"case":"\"  \"","input":"  ","output":["https://login.tailscale.com"]}
+{"case":"\"https://headscale.example.org\"","input":"https://headscale.example.org","output":["https://headscale.example.org"]}
+{"case":"\" https://headscale.example.org/ \"","input":" https://headscale.example.org/ ","output":["https://headscale.example.org"]}
+{"case":"\"https://headscale.example.org//\"","input":"https://headscale.example.org//","output":["https://login.tailscale.com"]}
+{"case":"\"https://headscale.example.org:8443\"","input":"https://headscale.example.org:8443","output":["https://headscale.example.org:8443"]}
+{"case":"\"https://headscale.example.org:443\"","input":"https://headscale.example.org:443","output":["https://login.tailscale.com"]}
+{"case":"\"https://headscale.example.org/path\"","input":"https://headscale.example.org/path","output":["https://login.tailscale.com"]}
+{"case":"\"https://HEADSCALE.example.org\"","input":"https://HEADSCALE.example.org","output":["https://login.tailscale.com"]}
+{"case":"\"http://headscale.example.org\"","input":"http://headscale.example.org","output":["https://login.tailscale.com"]}
+{"case":"\"https://user@headscale.example.org\"","input":"https://user@headscale.example.org","output":["https://login.tailscale.com"]}
+{"case":"\"https://user:secret@headscale.example.org\"","input":"https://user:secret@headscale.example.org","output":["https://login.tailscale.com"]}
+{"case":"\"headscale.example.org\"","input":"headscale.example.org","output":["https://login.tailscale.com"]}
+{"case":"\"https://\"","input":"https://","output":["https://login.tailscale.com"]}
+{"case":"\"https://a.example,https://b.example\"","input":"https://a.example,https://b.example","output":["https://login.tailscale.com"]}
