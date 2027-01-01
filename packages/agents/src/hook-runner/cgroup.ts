@@ -59,7 +59,7 @@ import { parseMountInfo } from "../codex-exec-isolation.js";
 import type { HookCommandLine } from "./command-line.js";
 import { HOOK_CGROUP_OBSERVED_REASON, hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
-import { HOOK_HOLDER, hookHolderChannel } from "./holder.js";
+import { HOOK_HOLDER, HOOK_HOLDER_ENV, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
 
 /** Leaves are named so; never anything else in the daemon's cgroup. */
@@ -230,7 +230,7 @@ function launchInCgroup(
   }
   const child = spawn(process.execPath, ["-e", HOOK_HOLDER], {
     cwd: "/",
-    env: {},
+    env: HOOK_HOLDER_ENV,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
     shell: false,
     detached: true,

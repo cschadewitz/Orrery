@@ -6,7 +6,7 @@
  * Both routes start the holder first, put it inside the containment (a cgroup leaf, or as process
  * 1 of a pid namespace), check from outside that it is there, and only then tell it to start the
  * program. So nothing of the hook's runs outside, and everything it starts is born inside. The
- * holder is run with `-e` (this text, no file), in an empty environment (no `NODE_OPTIONS`), with
+ * holder is run with `-e` (this text, no file), in `HOOK_HOLDER_ENV` (empty: no `NODE_OPTIONS`), with
  * the hook's stdin, stdout and stderr as its own 0, 1 and 2, which the program inherits as they
  * are; it writes nothing to them. Its channel is descriptor 3.
  *
@@ -23,6 +23,15 @@
 import type { Socket } from "node:net";
 import type { ProcessExit } from "../host.js";
 import type { HookCommandLine } from "./command-line.js";
+
+/**
+ * The environment every route starts Orrery's own Node in (`process.execPath`): empty, but for the
+ * one variable that makes the desktop app's Electron act as Node. Without it Electron starts as an
+ * app, finds no display and exits, so nothing runs (#2736). The hook's program never gets it: the
+ * holder starts that with the hook's own environment and nothing else.
+ */
+export const HOOK_HOLDER_ENV: Readonly<Record<string, string>> =
+  process.versions.electron === undefined ? {} : { ELECTRON_RUN_AS_NODE: "1" };
 
 export const HOOK_HOLDER = String.raw`"use strict";
 const fs = require("node:fs");
