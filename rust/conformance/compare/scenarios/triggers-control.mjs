@@ -97,9 +97,11 @@ async function broken({ call, record }, workspace, eventId) {
   const ask = () => call("intake.get", { bindingId: "fb-disabled", eventId, payload: true });
   const journal = join(workspace, ".orrery/intake/github-7003.jsonl");
   const good = readFileSync(journal, "utf8");
+  const [line, ...more] = good.split("\n");
+  if (more.length === 0) throw new Error("the journal has no whole line to put another after");
   for (const [way, text] of Object.entries({
     "ends in the middle of a line": good.slice(0, -20),
-    "has a line that is not JSON": good.replace("\n", "\nnot JSON\n"),
+    "has a line that is not JSON": [line, "not JSON", ...more].join("\n"),
     "is empty": "",
   })) {
     writeFileSync(journal, text);
