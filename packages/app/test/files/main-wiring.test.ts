@@ -228,7 +228,12 @@ describe("files kept for a saved HTTPS connection", () => {
     const file = join(shell.directory, "remote-files", hash);
     await writeFile(file, "kept");
     const files = new Map([[hash, { size: 4, used: 1, holders: new Set([urlHolder(saved.value.url)]) }]]);
-    await writeIndex(join(shell.directory, "remote-files"), "0".repeat(32), { clock: 1, runs: [], files });
+    await writeIndex(join(shell.directory, "remote-files"), "0".repeat(32), {
+      clock: 1,
+      runs: [],
+      files,
+      remembered: new Map(),
+    });
     const app = changed.mock.contexts[0] as InstanceType<typeof AppFiles>;
     app.start();
     return { invoke, app, view: saved.value, HttpsConnections, there: () => existsSync(file) };

@@ -166,14 +166,13 @@ describe("save", () => {
 });
 
 describe("save as", () => {
-  it("asks the system where, suggests a safe name, and replaces what it asked about", async () => {
+  it("asks the system where, and suggests a safe name", async () => {
     const chosen = join(root, "mine.png");
-    writeFileSync(chosen, "old");
     system.askWhere.mockResolvedValue(chosen);
     const bytes = randomBytes(50);
     const answer = await run("saveAs", daemon.add("a", "image/png", bytes, "../plot.png"));
     expect(system.askWhere).toHaveBeenCalledWith(WINDOW, join(downloads, "plot.png"));
-    expect(answer).toMatchObject({ state: "saved", name: "mine.png", place: "chosen" });
+    expect(answer).toEqual({ state: "saved", saved: expect.any(String) as string, name: "mine.png", place: "chosen" });
     expect(readFileSync(chosen)).toEqual(bytes);
     expect(saved()).toEqual([]);
   });
@@ -184,13 +183,25 @@ describe("save as", () => {
     expect(saved()).toEqual([]);
   });
 
-  it("does not replace a file that was put there after the dialog", async () => {
+  it.each([
+    // The dialog asked about it and the person said yes. No system call replaces that file and no other.
+    ["was there when the dialog was answered", "before"],
+    ["appeared between the dialog's answer and the first look at it", "answered"],
+    ["appeared while the file was fetched", "fetching"],
+  ])("leaves a file that %s, and saves beside it", async (_, when) => {
     const chosen = join(root, "mine.png");
-    system.askWhere.mockResolvedValue(chosen);
-    daemon.beforePiece = () => writeFileSync(chosen, "somebody else's");
-    const answer = await run("saveAs", daemon.add("a", "image/png", randomBytes(50)));
-    expect(answer).toEqual(failed(/appeared in the meantime/));
+    const appears = () => writeFileSync(chosen, "somebody else's");
+    if (when === "before") appears();
+    system.askWhere.mockImplementation(() => {
+      if (when === "answered") queueMicrotask(appears);
+      return Promise.resolve(chosen);
+    });
+    if (when === "fetching") daemon.beforePiece = appears;
+    const bytes = randomBytes(50);
+    const answer = await run("saveAs", daemon.add("a", "image/png", bytes));
+    expect(answer).toMatchObject({ state: "saved", name: "mine (1).png", place: "chosen", taken: true });
     expect(readFileSync(chosen, "utf8")).toBe("somebody else's");
+    expect(readFileSync(join(root, "mine (1).png"))).toEqual(bytes);
   });
 });
 
@@ -315,6 +326,69 @@ describe("copy and drag", () => {
     expect(copies()).toHaveLength(1);
   });
 
+  describe("a copy asked for without an address", () => {
+    const ready = async () => {
+      const answer = await run("prepareDrag", daemon.add("a", "text/plain", Buffer.from("x"), "notes.txt"));
+      return { drag: (answer as Extract<FileActionResult, { state: "ready" }>).drag };
+    };
+    const changes: [string, () => void][] = [
+      ["another connection or credential", () => void (connection = { ...connection!, generation: "2:1" })],
+      ["a refused credential", () => void (connection = undefined)],
+      ["another workspace behind the address", () => void (connection = { ...connection!, workspaceId: "other" })],
+    ];
+
+    it.each(changes)("cannot be dragged after %s, even if nobody said so", async (_, change) => {
+      connection = { ...connection!, workspaceId: "w" };
+      const old = await ready();
+      change();
+      actions.drag(WINDOW, old);
+      expect(system.drag).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(copies()).toEqual([]));
+    });
+
+    it.each(changes)("is deleted at once on %s", async (_, change) => {
+      connection = { ...connection!, workspaceId: "w" };
+      await ready();
+      change();
+      files.connectionChanged();
+      await vi.waitFor(() => expect(copies()).toEqual([]));
+    });
+
+    it("keeps its address for as long as it can be dragged, and no longer", async () => {
+      const release = vi.spyOn(files, "release");
+      const first = await ready();
+      expect(release).not.toHaveBeenCalled();
+      // The oldest of too many goes, with its copy and its address.
+      for (let i = 0; i < 100; i += 1) await ready();
+      await vi.waitFor(() => expect(copies()).toHaveLength(100));
+      expect(release).toHaveBeenCalledTimes(1);
+      actions.drag(WINDOW, first);
+      expect(system.drag).not.toHaveBeenCalled();
+    });
+
+    it("cannot be dragged once its page is gone, nor a second time after it was", async () => {
+      const [first, second] = [await ready(), await ready()];
+      actions.drag(WINDOW, first);
+      files.windowGone(WINDOW);
+      actions.drag(WINDOW, first);
+      actions.drag(WINDOW, second);
+      expect(system.drag).toHaveBeenCalledTimes(1);
+      // What another program was given stays with it.
+      await vi.waitFor(() => expect(copies()).toHaveLength(1));
+    });
+
+    it.each(changes)("is never ready when %s comes while its icon is fetched", async (_, change) => {
+      connection = { ...connection!, workspaceId: "w" };
+      system.icon.mockImplementationOnce(() => {
+        change();
+        return Promise.resolve(ICON);
+      });
+      const answer = await run("prepareDrag", daemon.add("a", "text/plain", Buffer.from("x"), "notes.txt"));
+      expect(answer).toEqual(failed(/connection changed/));
+      expect(copies()).toEqual([]);
+    });
+  });
+
   it("stops making one ready, without a word, when the view goes", async () => {
     const ref = daemon.add("a", "video/mp4", randomBytes(3 * PIECE), "demo.mp4");
     const handle = await files.open(WINDOW, { ref });
@@ -336,6 +410,50 @@ describe("copy and drag", () => {
     expect(system.showInFolder).toHaveBeenCalledExactlyOnceWith(join(downloads, "plot.png"));
     rmSync(join(downloads, "plot.png"));
     expect(actions.show(WINDOW, { saved: id })).toBe(false);
+  });
+});
+
+describe("right before the file leaves the app", () => {
+  /** Lets the copy be made, and changes the connection without a word before it is handed on. */
+  function changesAfterTheCopy(): void {
+    const real = new OpenedCopies({ dir: opened });
+    const add = async (...file: Parameters<OpenedCopies["add"]>) => {
+      const path = await real.add(...file);
+      connection = { ...connection!, generation: "2:1" };
+      return path;
+    };
+    const copies = { add, drop: (path: string) => real.drop(path), clean: () => real.clean() };
+    actions = new FileActions({ files, copies, system });
+  }
+
+  it("opens nothing if the connection changed after the copy was made", async () => {
+    changesAfterTheCopy();
+    const answer = await run("open", daemon.add("a", "image/png", noisePng(2, 2), "plot.png"));
+    expect(answer).toEqual(failed(/connection changed/));
+    expect(system.open).not.toHaveBeenCalled();
+    expect(copies()).toEqual([]);
+  });
+
+  it("copies and saves nothing if it changed after the last byte was read", async () => {
+    const png = noisePng(2, 2);
+    for (const action of ["copyImage", "save"] as const) {
+      const ref = daemon.add(action, "image/png", png, "plot.png");
+      const open = files.grant.bind(files);
+      const grant = vi.spyOn(files, "grant").mockImplementationOnce((...args) => {
+        const found = open(...args)!;
+        const read = found.transfer.read.bind(found.transfer);
+        vi.spyOn(found.transfer, "read").mockImplementation(async (...at) => {
+          const bytes = await read(...at);
+          connection = { ...connection!, generation: `${action}:1` };
+          return bytes;
+        });
+        return found;
+      });
+      await expect(run(action, ref)).resolves.toEqual(failed(/connection changed/));
+      grant.mockRestore();
+    }
+    expect(system.copyImage).not.toHaveBeenCalled();
+    expect(saved()).toEqual([]);
   });
 });
 

@@ -43,7 +43,7 @@ export class OpenedCopies {
     });
     try {
       const { marks } = this.options;
-      const to = { how: "free", folder, name } as const;
+      const to = { folder, name };
       const copy = { signal, mustMark: true, mode: 0o400, ...(marks ? { marks } : {}) };
       return (await this.write(() => copyOut(file, to, copy))).path;
     } catch (error) {

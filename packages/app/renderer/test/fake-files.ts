@@ -95,9 +95,6 @@ export function fakeFiles(address = (id: string, n: number): string => `orrery-f
   };
 }
 
-/** Only artifacts are asked about here. */
-const idOf = (ref: FileRef): string => (ref.kind === "artifact" ? ref.artifactId : "");
-
 export interface FakeActions {
   bridge: FileActionsBridge;
   /** What an action answers from now on. By default it was cancelled. */

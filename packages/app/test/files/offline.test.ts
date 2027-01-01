@@ -12,6 +12,9 @@ import { DaemonClient } from "../../src/client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import type { FileHandle, KeptFileChecked } from "../../src/files-bridge.js";
 import { AppFiles } from "../../src/main/files/app-files.js";
+import type { FileCache } from "../../src/main/files/cache.js";
+import { FileActions, type ActionSystem } from "../../src/main/files/file-actions.js";
+import { OpenedCopies } from "../../src/main/files/opened-copies.js";
 import { FakeDaemon } from "./fake-daemon.js";
 
 const WINDOW = 3;
@@ -88,6 +91,19 @@ async function back(): Promise<void> {
   await vi.waitFor(() => new DaemonClient(daemon.url).hello("test"));
   offline = false;
   app.reachabilityChanged();
+}
+
+/** After a restart the workspace is not known until a daemon answers. */
+async function restartUnproved(): Promise<void> {
+  await app.close();
+  const { identity: _, ...unproved } = target;
+  methods = undefined;
+  target = unproved;
+  startApp();
+}
+function proveAnother(): void {
+  target = { ...target, identity: { workspaceId: "another", instanceId: "i" } };
+  methods = daemon.methods;
 }
 
 describe("with the connection cut", () => {
@@ -198,6 +214,176 @@ describe("once the connection is back", () => {
     await vi.waitFor(() => expect(kept()).toEqual([]));
     await cut();
     await expect(open()).rejects.toThrow();
+  });
+
+  describe("when the cache no longer remembers what is shown", () => {
+    it("ends an old copy whose file changed, and never calls it current", async () => {
+      await shownThenCut();
+      const { url } = await open();
+      await app.clear();
+      daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      await back();
+      await vi.waitFor(() => expect(checked).toEqual([[WINDOW, { url, state: "ended" }]]));
+      expect((await get(url)).status).toBe(404);
+      await vi.waitFor(() => expect(kept()).toEqual([]));
+    });
+
+    it("keeps one that is still the daemon's file", async () => {
+      await shownThenCut();
+      const { url } = await open();
+      await app.clear();
+      await back();
+      await vi.waitFor(() => expect(checked).toEqual([[WINDOW, { url, state: "current" }]]));
+      expect((await get(url)).status).toBe(200);
+    });
+
+    it("compares each showing by itself, not with what was remembered last", async () => {
+      await shownThenCut();
+      const old = (await open()).url;
+      await app.clear();
+      // The new file is described for somebody else first, so that is what the cache remembers.
+      daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      await daemon.comeBack();
+      await vi.waitFor(() => new DaemonClient(daemon.url).hello("test"));
+      offline = false;
+      const fresh = await open();
+      expect(await (await get(fresh.url)).text()).toBe("another one");
+      expect((await get(old)).status).toBe(404);
+      expect(checked).toEqual([[WINDOW, { url: old, state: "ended" }]]);
+    });
+  });
+
+  it.each(["the same file", "another file"])(
+    "ends it at once when another workspace is proved there, with %s under that name",
+    async (which) => {
+      await shownThenCut();
+      await restartUnproved();
+      const { url } = await open();
+      if (which === "another file") daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      proveAnother();
+      app.connectionChanged();
+      expect(checked).toEqual([[WINDOW, { url, state: "ended" }]]);
+      expect((await get(url)).status).toBe(404);
+      await back();
+      expect(checked).toHaveLength(1);
+    },
+  );
+
+  describe("for a copy made ready to drag", () => {
+    let actions: FileActions;
+    const drag = vi.fn();
+    beforeEach(() => {
+      drag.mockClear();
+      const system = { downloads: () => dir, icon: () => Promise.resolve({}), drag, tell: () => undefined };
+      const copies = new OpenedCopies({ dir: join(dir, "opened") });
+      actions = new FileActions({ files: app.files, copies, system: system as unknown as ActionSystem });
+    });
+    afterEach(() => actions.close());
+    const ready = async (file: { ref: FileRef } | { url: string } = { ref }) => {
+      const answer = await actions.run(WINDOW, { action: "prepareDrag", file });
+      if (answer.state !== "ready") throw new Error(JSON.stringify(answer));
+      return { drag: answer.drag };
+    };
+    const left = () => readdirSync(join(dir, "opened"));
+
+    it("keeps it when the daemon still gives the file", async () => {
+      await shownThenCut();
+      const copy = await ready();
+      await back();
+      await vi.waitFor(() => expect(checked).toHaveLength(1));
+      actions.drag(WINDOW, copy);
+      expect(drag).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["refuses the file", () => daemon.files.delete("plot")],
+      ["has another one", () => (daemon.files.get("plot")!.bytes = Buffer.from("another one"))],
+    ])("ends and deletes it when the daemon %s", async (_, change) => {
+      await shownThenCut();
+      const copy = await ready();
+      expect(left()).toHaveLength(1);
+      change();
+      await back();
+      await vi.waitFor(() => expect(left()).toEqual([]));
+      actions.drag(WINDOW, copy);
+      expect(drag).not.toHaveBeenCalled();
+    });
+
+    describe("from a view that was opened while the daemon could be asked", () => {
+      /** The view itself was asked about, so nothing is asked again for it. */
+      async function readyFromView() {
+        const { url, lastChecked } = await open();
+        expect(lastChecked).toBeUndefined();
+        await (await get(url)).text();
+        await cut();
+        return { url, copy: await ready({ url }) };
+      }
+
+      it("keeps it when the daemon still gives the file", async () => {
+        const { url, copy } = await readyFromView();
+        await back();
+        await vi.waitFor(() => expect(checked).toHaveLength(1));
+        expect((await get(url)).status).toBe(200);
+        actions.drag(WINDOW, copy);
+        expect(drag).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ["refuses the file", () => daemon.files.delete("plot")],
+        ["has another one", () => (daemon.files.get("plot")!.bytes = Buffer.from("another one"))],
+      ])("ends and deletes it when the daemon %s", async (_, change) => {
+        const { copy } = await readyFromView();
+        expect(left()).toHaveLength(1);
+        change();
+        await back();
+        await vi.waitFor(() => expect(left()).toEqual([]));
+        actions.drag(WINDOW, copy);
+        expect(drag).not.toHaveBeenCalled();
+      });
+
+      it("ends and deletes it with the view", async () => {
+        const { url, copy } = await readyFromView();
+        app.files.release(WINDOW, url);
+        await vi.waitFor(() => expect(left()).toEqual([]));
+        actions.drag(WINDOW, copy);
+        expect(drag).not.toHaveBeenCalled();
+      });
+    });
+
+    it("ends and deletes it when another workspace is proved there, even if nobody said so", async () => {
+      await shownThenCut();
+      await restartUnproved();
+      actions = new FileActions({
+        files: app.files,
+        copies: new OpenedCopies({ dir: join(dir, "opened") }),
+        system: { downloads: () => dir, icon: () => Promise.resolve({}), drag, tell: () => undefined } as never,
+      });
+      const copy = await ready();
+      proveAnother();
+      actions.drag(WINDOW, copy);
+      expect(drag).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(left()).toEqual([]));
+    });
+  });
+
+  it("gives no address for a kept file when another workspace is proved while it is checked", async () => {
+    await shownThenCut();
+    await restartUnproved();
+    const cache = (app as unknown as { cache: FileCache }).cache;
+    const real = cache.open.bind(cache);
+    const opened = vi.fn();
+    vi.spyOn(cache, "open").mockImplementationOnce(async (...file) => {
+      const found = await real(...file);
+      opened(found !== undefined);
+      proveAnother();
+      app.connectionChanged();
+      return found;
+    });
+    await expect(open()).rejects.toThrow();
+    expect(opened).toHaveBeenCalledExactlyOnceWith(true);
+    // Nor is it held open for nobody.
+    await app.clear();
+    await vi.waitFor(() => expect(kept()).toEqual([]));
   });
 
   it("ends it when the daemon refuses the credential", async () => {

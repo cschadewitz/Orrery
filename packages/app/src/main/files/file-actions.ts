@@ -12,7 +12,12 @@
  * - **What is opened** is on the list of `file-types.ts`, passes `open-checks.ts`, and is a marked
  *   read-only copy (`opened-copies.ts`) named by its type.
  * - **What is dragged** is a copy like that one, of any file, since a drag starts nothing. It is made
- *   before the drag, and one that nobody dragged goes with the view it was made for.
+ *   before the drag, and keeps the action's own address. That one ends with the connection, the
+ *   page, another workspace, and a daemon that no longer gives the file to somebody it was shown to
+ *   unasked. When the page named the file by an address, the copy ends with that one too. Then it can
+ *   no longer be dragged, and is deleted unless it was: what another program was handed stays with
+ *   that program.
+ * - **Before anything leaves the app** it is asked once more whether the action still stands.
  * - **An action ends** when it is cancelled, when its window closes or leaves its page, and when
  *   the connection changes. What it was writing is then removed (`copies.ts`).
  * - Nothing said to the page quotes the system, the daemon or a path.
@@ -25,7 +30,7 @@ import { FileRefSchema, isTextMediaType, type FileView } from "@orrery/protocol"
 import { z } from "zod";
 import type { FileActionResult, FileProgress } from "../../files-bridge.js";
 import { copiesAsImage, extensionOf, openableExtensions, openedExtension } from "../../file-types.js";
-import { copyOut, identityOf, NameTaken, NotMarked, type CheckedFile, type CopyTo } from "./copies.js";
+import { copyOut, NameTaken, NoFreeName, NotMarked, type CheckedFile, type CopyTo } from "./copies.js";
 import { FileFailure, type FileFailureKind } from "./failure.js";
 import type { MarkTools } from "./marks.js";
 import { whyNotOpened } from "./open-checks.js";
@@ -56,7 +61,7 @@ const DragSchema = z.strictObject({ drag: id });
 
 export interface ActionSystem {
   downloads(): string;
-  /** The system's save dialog, which asks before it answers a file that is there. `undefined`: cancelled. */
+  /** The system's save dialog. Its answer is a place, and no leave to replace a file there. `undefined`: cancelled. */
   askWhere(window: number, suggested: string): Promise<string | undefined>;
   /** Opens the file in the system's program for it. `false`: the system did not. */
   open(path: string): Promise<boolean>;
@@ -86,7 +91,7 @@ interface Running {
   /** When the person began to wait. `undefined` while they are in a dialog. */
   since: number | undefined;
   grant?: LiveGrant;
-  /** The page's own address for the file, when the action was asked for by that. */
+  /** The page's own address for the file, when a copy to drag was asked for by that. */
   shown?: LiveGrant;
 }
 
@@ -95,6 +100,10 @@ interface Ready {
   readonly window: number;
   readonly path: string;
   readonly icon: NativeImage;
+  /** Its own address, given back with it. What the daemon says when it is asked again reaches this one. */
+  readonly grant: LiveGrant;
+  /** The page's address for the file, if it named one. */
+  readonly shown: LiveGrant | undefined;
   used: boolean;
 }
 
@@ -166,7 +175,10 @@ export class FileActions {
   /** `window.orrery.files.actions.drag`, while the page's `dragstart` runs. */
   drag(window: number, params: unknown): void {
     const file = this.drags.get(DragSchema.parse(params).drag);
-    if (file?.window !== window || !existsSync(file.path)) return;
+    if (file?.window !== window) return;
+    // Asking ends the addresses of a connection that changed without a word.
+    const stands = (grant: LiveGrant) => this.options.files.grant(window, grant.url) === grant;
+    if (!stands(file.grant) || (file.shown && !stands(file.shown)) || !existsSync(file.path)) return;
     file.used = true;
     this.options.system.drag(window, file.path, file.icon);
   }
@@ -184,8 +196,13 @@ export class FileActions {
     const { window, action, stop } = running;
     const grant = await this.describe(running, target);
     const { view } = grant;
-    const gone = goneWith(running);
-    const signal = AbortSignal.any([stop.signal, grant.ended, ...(gone ? [gone] : [])]);
+    const signal = AbortSignal.any([stop.signal, grant.ended, ...(running.shown ? [running.shown.ended] : [])]);
+    /** Right before the file leaves the app. Asking `files` notices a connection that changed without a word. */
+    const still = () => {
+      const held = this.options.files.grant(window, grant.url);
+      signal.throwIfAborted();
+      if (held !== grant) throw new FileFailure("closed");
+    };
 
     // Refused before any of it is fetched.
     const extension = openedExtension(view.mediaType, view.name);
@@ -196,14 +213,13 @@ export class FileActions {
 
     const { system, copies, marks } = this.options;
     const name = savedName(view);
-    let to: CopyTo = { how: "free", folder: system.downloads(), name };
+    let to: CopyTo = { folder: system.downloads(), name };
     if (action === "saveAs") {
       running.since = undefined;
       const path = await Promise.race([system.askWhere(window, join(to.folder, name)), aborted(stop.signal)]);
       if (path === undefined) return { state: "cancelled" };
-      // The system asked about the file that is there now, and about none that comes later.
-      const replace = await identityOf(path);
-      to = { how: "named", folder: dirname(path), name: basename(path), ...(replace ? { replace } : {}) };
+      // Only a place. Whatever the dialog said about a file there, that one stays (`copies.ts`).
+      to = { folder: dirname(path), name: basename(path) };
       running.since = Date.now();
     }
 
@@ -221,17 +237,37 @@ export class FileActions {
         const problem = await whyNotOpened(view.mediaType, file);
         if (problem !== undefined) throw new Refused(problem);
         const path = await copies.add(file, safeName(view.name, extension, OPENED_NAME_MAX_BYTES), signal);
+        try {
+          still();
+        } catch (error) {
+          await copies.drop(path);
+          throw error;
+        }
         if (!(await system.open(path)))
           throw new Refused("No program on this computer opened this file. Save it instead.");
         return { state: "opened" };
       }
       case "prepareDrag": {
         const path = await copies.add(file, savedName(view, OPENED_NAME_MAX_BYTES), signal);
-        const ready: Ready = { window, path, icon: await system.icon(path), used: false };
-        const id = remember(this.drags, ready);
-        const end = () => void this.unready(id, ready);
-        gone?.addEventListener("abort", end, { once: true });
-        if (gone?.aborted) end();
+        let ready: Ready;
+        try {
+          const icon = await system.icon(path);
+          still();
+          ready = { window, path, icon, grant, shown: running.shown, used: false };
+        } catch (error) {
+          await copies.drop(path);
+          throw error;
+        }
+        // From here on the address goes with the copy and not with this action.
+        delete running.grant;
+        const id = newId();
+        this.drags.set(id, ready);
+        for (const { ended } of [grant, ...(ready.shown ? [ready.shown] : [])])
+          ended.addEventListener("abort", () => void this.unready(id, ready), { once: true });
+        for (const [oldest, old] of this.drags) {
+          if (this.drags.size <= REMEMBERED) break;
+          void this.unready(oldest, old);
+        }
         return { state: "ready", drag: id };
       }
       case "copyImage": {
@@ -240,38 +276,40 @@ export class FileActions {
         if (pixels === undefined) throw new Refused("This file is not a picture that can be copied. Save it instead.");
         if (pixels > COPIED_IMAGE_MAX_PIXELS)
           throw new Refused("This picture is too large for the clipboard. Save it instead.");
-        signal.throwIfAborted();
+        still();
         if (!(await system.copyImage(bytes)))
           throw new Refused("This file is not a picture that can be copied. Save it instead.");
         return { state: "copied" };
       }
       case "save":
       case "saveAs": {
-        const copy = await copyOut(file, to, { signal, ...(marks ? { marks } : {}) });
+        const copy = await copyOut(file, to, { signal, still, ...(marks ? { marks } : {}) });
         return {
           state: "saved",
           saved: remember(this.saved, { window, path: copy.path }),
           name: copy.name,
           place: action === "saveAs" ? "chosen" : "downloads",
+          ...(copy.name === to.name ? {} : { taken: true as const }),
           ...(copy.mark === "failed" ? { unmarked: true as const } : {}),
         };
       }
     }
   }
 
-  /** A copy nobody dragged, which a pointer alone may have asked for, does not outlive the view it was for. */
-  private async unready(id: string, { used, path }: Ready): Promise<void> {
-    this.drags.delete(id);
+  /** It can no longer be dragged, and a copy nobody dragged is deleted. */
+  private async unready(id: string, { window, grant, used, path }: Ready): Promise<void> {
+    if (!this.drags.delete(id)) return;
+    this.options.files.release(window, grant.url);
     if (!used) await this.options.copies.drop(path);
   }
 
   /** Asks the daemon about the file and gives the action an address of its own. */
   private async describe(running: Running, target: z.infer<typeof ActSchema>["file"]): Promise<LiveGrant> {
     const { files } = this.options;
-    const { window, stop } = running;
+    const { window, stop, action } = running;
     const page = "url" in target ? files.grant(window, target.url) : undefined;
     if ("url" in target && !page) throw new FileFailure("closed");
-    if (page) running.shown = page;
+    if (page && action === "prepareDrag") running.shown = page;
     const shown = page?.view;
     const asked = files.open(window, { ref: "url" in target ? shown!.ref : target.ref });
     // A question that is no longer wanted: its address goes back when it comes.
@@ -291,13 +329,18 @@ export class FileActions {
   }
 
   private failed(running: Running, error: unknown): FileActionResult {
-    const { stop, grant } = running;
-    if (stop.signal.aborted || goneWith(running)?.aborted) return { state: "cancelled" };
+    const { stop, grant, shown } = running;
+    if (stop.signal.aborted || shown?.ended.aborted) return { state: "cancelled" };
     if (error instanceof Refused) return { state: "failed", detail: error.message };
     if (grant?.ended.aborted) return { state: "failed", detail: FAILED.closed };
     if (error instanceof FileFailure) return { state: "failed", detail: FAILED[error.kind] };
     if (error instanceof NameTaken)
-      return { state: "failed", detail: "A file with that name appeared in the meantime, so nothing was saved." };
+      return { state: "failed", detail: "Every name like that one is taken there, so nothing was saved." };
+    if (error instanceof NoFreeName)
+      return {
+        state: "failed",
+        detail: "This disk cannot take a new file without the risk of replacing another one. Save it on another disk.",
+      };
     if (error instanceof NotMarked)
       return {
         state: "failed",
@@ -348,10 +391,6 @@ function savedName({ name, mediaType }: FileView, maxBytes?: number): string {
   const keeps = own !== undefined && (isTextMediaType(mediaType) || own === usual || others.includes(own));
   return safeName(name, keeps ? own : usual, maxBytes);
 }
-
-/** A drag is only of what is on screen, so making one ready ends with the page's own address. */
-const goneWith = ({ action, shown }: Running): AbortSignal | undefined =>
-  action === "prepareDrag" ? shown?.ended : undefined;
 
 const newId = (): string => randomBytes(16).toString("hex");
 
