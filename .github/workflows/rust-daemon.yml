@@ -5,19 +5,21 @@
 #              in which the crates may use each other.
 #   agents     the tests that start the real Codex and Claude Code and the agents that speak ACP, all at the
 #              versions Orrery is pinned to, with a stand-in for each model and no key. Then the existing
-#              suites that need them, and the same runs of each on both daemons, as in `scenarios`.
+#              suites that need them and, in a full round, the same runs of each on both daemons, as in `scenarios`.
 #   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
 #              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
 #              pull request, whose author may not know the port, and a failure of the nightly run.
-#   systems    which systems the jobs below run on: Linux for a pull request, all three at night. They
-#              are some 30 jobs, and few machines with Windows and macOS work for us at a time. A pull
-#              request whose newest commit says `Systems: all` on a line of its own has them all.
+#   systems    whether this is a full round. That is some 30 jobs on Linux, Windows and macOS, and few machines
+#              work for us at a time. So it runs once a week on main, when it is started by hand, and for a pull
+#              request whose newest commit says `Systems: all` on a line of its own. Every other pull request and
+#              the nightly run have `build` and `suites` on Linux, and none of the other jobs below. That is for
+#              as long as the flag is incubating: before it is promoted, pull requests compare again (rust/README.md).
 #   build      the program that the jobs below run, built once for each system as a release would build it.
 #   scenarios  the same requests to both daemons on copies of one store: every answer, message and
 #              file must be the same (rust/conformance/compare.mjs).
 #   handover   one daemon goes on where the other one stopped or was killed, in both directions: runs,
 #              machines that work for each other, feedback triggers, and both writing one store at the same
-#              time. On Linux, when the other systems are asked for too.
+#              time. On Linux.
 #   suites     the existing suites that start a daemon, with the Rust one in its place
 #              (rust/conformance/ledger.toml). A suite fails if its daemon was TypeScript after all.
 #              The ledger's numbers are Linux's, and no other workflow runs most of these suites
@@ -25,12 +27,19 @@
 #              test that passes with it must pass with the Rust one (`--beside`).
 #   desktop    the built app with its daemon, on Windows and macOS, in the same way. On macOS also the packaged
 #              app, installed from its DMG as in mac-app.yml, with the Rust daemon in it.
+#   report     what came of a full round on main, in an issue: what failed, and the pull requests since the last
+#              good one (tools/rust-round.js).
 #
 # rust/conformance/systems.md says what runs on which system, and why the rest does not.
 #
 # Always GitHub-hosted: it installs packages and changes kernel settings, and it must not take
 # Tyler's runners from the required `check`. Not a required check while the flag is incubating.
 name: Rust daemon
+# tools/rust-round.js knows the earlier full rounds by this name and by their event.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && github.event.pull_request.title
+  || (github.event_name == 'workflow_dispatch' || github.event.schedule == '11 6 * * 0') && 'Rust daemon: full round'
+  || 'Rust daemon: nightly' }}
 
 on:
   pull_request:
@@ -40,9 +49,11 @@ on:
       - packages/cli/src/rust-daemon.ts
       - packages/cli/test/rust-daemon-2519.test.ts
       - .github/workflows/rust-daemon.yml
-  # Nightly, for the TypeScript that changes without it.
+  # Nightly, for the TypeScript that changes without it, and the full round instead on Sundays.
   schedule:
-    - cron: "11 6 * * *"
+    - cron: "11 6 * * 1-6"
+    - cron: "11 6 * * 0"
+  # A full round.
   workflow_dispatch:
 
 permissions:
@@ -50,7 +61,8 @@ permissions:
 
 concurrency:
   group: rust-daemon-${{ github.ref }}
-  cancel-in-progress: true
+  # A full round takes hours: nothing that starts on main meanwhile may end it.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -175,6 +187,7 @@ jobs:
 
   agents:
     name: the real agents
+    needs: systems
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -291,7 +304,7 @@ jobs:
       # The same runs of the real agents on both daemons, and runs that go from one daemon to the other. The
       # two agents play beside each other, each pair of daemons on a store of its own.
       - name: Both daemons side by side
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.systems.outputs.full == 'true' }}
         run: |
           set -euo pipefail
           play() {
@@ -378,13 +391,14 @@ jobs:
       build: ${{ steps.choose.outputs.build }}
       scenarios: ${{ steps.choose.outputs.scenarios }}
       suites: ${{ steps.choose.outputs.suites }}
-      desktop: ${{ steps.choose.outputs.desktop }}
+      full: ${{ steps.choose.outputs.full }}
     steps:
       - name: Choose
         id: choose
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          SCHEDULE: ${{ github.event.schedule }}
         # Windows starts programs slowly, and macOS has the fewest machines: hence their numbers of shares.
         run: |
           set -euo pipefail
@@ -392,15 +406,17 @@ jobs:
           if [ -n "$HEAD" ]; then
             message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
             grep -qx 'Systems: all' <<< "$message" || all=false
+          elif [ -n "$SCHEDULE" ] && [ "$SCHEDULE" != '11 6 * * 0' ]; then
+            all=false
           fi
           jq -nr --argjson all "$all" '
             def of(systems): systems | map(select($all or .os == "ubuntu-24.04"));
             def shares(systems): of(systems) | map(.os as $os | .n as $n | range(1; $n + 1) | { os: $os, share: "\(.)/\($n)" });
             {
               build: (of([{ os: "ubuntu-24.04" }, { os: "windows-2025" }, { os: "macos-15" }]) | map(.os)),
-              scenarios: shares([{ os: "ubuntu-24.04", n: 8 }, { os: "windows-2025", n: 10 }, { os: "macos-15", n: 4 }]),
+              scenarios: (if $all then shares([{ os: "ubuntu-24.04", n: 8 }, { os: "windows-2025", n: 10 }, { os: "macos-15", n: 4 }]) else [] end),
               suites: shares([{ os: "ubuntu-24.04", n: 4 }, { os: "windows-2025", n: 4 }, { os: "macos-15", n: 2 }]),
-              desktop: $all
+              full: $all
             } | to_entries[] | "\(.key)=\(.value | tojson)"' | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -461,7 +477,7 @@ jobs:
     name: both daemons side by side (${{ matrix.os }}, ${{ matrix.share }})
     needs: [systems, build]
     # One system's program may be missing: that job fails, and the others still say what they can.
-    if: ${{ !cancelled() && needs.systems.result == 'success' }}
+    if: ${{ !cancelled() && needs.systems.outputs.full == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -548,7 +564,7 @@ jobs:
   handover:
     name: one daemon goes on where the other stopped
     needs: [systems, build]
-    if: ${{ !cancelled() && needs.systems.outputs.desktop == 'true' }}
+    if: ${{ !cancelled() && needs.systems.outputs.full == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -694,7 +710,7 @@ jobs:
   desktop:
     name: the desktop app on the Rust daemon (${{ matrix.os }})
     needs: [systems, build]
-    if: ${{ !cancelled() && needs.systems.outputs.desktop == 'true' }}
+    if: ${{ !cancelled() && needs.systems.outputs.full == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -788,3 +804,29 @@ jobs:
           path: ${{ runner.temp }}/mac-native-report/
           retention-days: 14
           if-no-files-found: ignore
+
+  report:
+    name: report the full round
+    needs: [crates, agents, recorded, systems, build, scenarios, handover, suites, desktop]
+    # Not by what `systems` chose: that job can fail too.
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch' || github.event.schedule == '11 6 * * 0') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Write or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/rust-round.js
