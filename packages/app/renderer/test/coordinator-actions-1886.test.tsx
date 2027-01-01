@@ -325,8 +325,8 @@ describe("the coordinator in Attention", () => {
       "coordinator.actions.decide": ({ threadId }) => ({
         ok: true,
         result: {
-          threadId,
           action: {
+            threadId,
             ...view("act_1", "call_1", DIGEST_A),
             status: "executed",
             decidedBy: "casey",
