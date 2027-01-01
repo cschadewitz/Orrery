@@ -212,6 +212,24 @@ export interface MainOptions {
   program?: boolean;
 }
 
+/**
+ * What a terminal acts on rather than shows: control characters, and the overrides that reorder a
+ * line. Line breaks and tabs stay. In JSON the escape below means the same character.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point here
+const ACTED_ON = /\r(?!\n)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Write to `stream`. Much of what commands print was written by agents, by the programs they ran or
+ * by other daemons, and no command sends a control sequence of its own, so on a terminal each
+ * control character is shown as `\uXXXX`. A file or another program gets the text as it is.
+ */
+export function printTo(stream: Pick<NodeJS.WriteStream, "write"> & { isTTY?: boolean }, text: string): void {
+  stream.write(
+    stream.isTTY ? text.replace(ACTED_ON, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) : text,
+  );
+}
+
 export async function main(argv: string[] = process.argv.slice(2), options: MainOptions = {}): Promise<number> {
   try {
     const { values, positionals } = parseArgs({
@@ -269,14 +287,14 @@ export async function main(argv: string[] = process.argv.slice(2), options: Main
       configPath: values.config,
       flags: values,
       positionals: rest,
-      out: (l) => process.stdout.write(l + "\n"),
-      err: (l) => process.stderr.write(l + "\n"),
+      out: (l) => printTo(process.stdout, l + "\n"),
+      err: (l) => printTo(process.stderr, l + "\n"),
     });
   } catch (e) {
     if (isOrreryError(e) || isProtocolFault(e)) {
-      process.stderr.write(`error [${e.code}]: ${e.message}\n`);
-      if (e.details) process.stderr.write(JSON.stringify(e.details, null, 2) + "\n");
-    } else process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
+      printTo(process.stderr, `error [${e.code}]: ${e.message}\n`);
+      if (e.details) printTo(process.stderr, JSON.stringify(e.details, null, 2) + "\n");
+    } else printTo(process.stderr, `error: ${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
     return 1;
   }
 }

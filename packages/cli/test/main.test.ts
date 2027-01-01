@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrreryError, type Logger } from "@orrery/core";
 import { ORRERY_VERSION } from "../src/commands/index.js";
-import { EXIT_GRACE_MS, exitWhenDone, installProcessErrorHandlers, main } from "../src/main.js";
+import { EXIT_GRACE_MS, exitWhenDone, installProcessErrorHandlers, main, printTo } from "../src/main.js";
 
 function capture() {
   const out: string[] = [];
@@ -14,6 +14,51 @@ function capture() {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("what a command prints", () => {
+  const printed = (isTTY: boolean | undefined, text: string) => {
+    const out: string[] = [];
+    printTo(
+      { ...(isTTY === undefined ? {} : { isTTY }), write: (chunk: unknown) => (out.push(String(chunk)), true) },
+      text,
+    );
+    return out.join("");
+  };
+  // Clears the screen, renames the window, writes over the line, and turns what follows around.
+  const hostile = "a\u001b[2Jb\u001b]0;t\u0007c\rd\u009be\u202ef\u007f";
+
+  it("shows a terminal the control characters of somebody else's text, and does not send them", () => {
+    expect(printed(true, hostile)).toBe("a\\u001b[2Jb\\u001b]0;t\\u0007c\\u000dd\\u009be\\u202ef\\u007f");
+    const plain = "one\n\ttwo\r\nthree é 😀 👩‍🚀 שלום\u200f\n";
+    expect(printed(true, plain)).toBe(plain);
+  });
+
+  it("keeps the meaning of JSON on a terminal", () => {
+    const value = { text: hostile };
+    const json = JSON.stringify(value, null, 2);
+    expect(json).toContain("\u009b");
+    expect(printed(true, json)).not.toContain("\u009b");
+    expect(JSON.parse(printed(true, json))).toEqual(value);
+  });
+
+  it("leaves the text as it is for a file or another program", () => {
+    for (const isTTY of [false, undefined]) expect(printed(isTTY, hostile)).toBe(hostile);
+  });
+
+  it("holds for a command's error too", async () => {
+    const { err } = capture();
+    const was = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+    Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
+    try {
+      expect(await main(["memory", "no\u001b[2Jpe", "--config", "/nowhere/orrery.config.yaml"])).toBe(1);
+    } finally {
+      if (was) Object.defineProperty(process.stderr, "isTTY", was);
+      else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    }
+    expect(err.join("")).toMatch(/^error/);
+    expect(err.join("")).not.toContain("\u001b");
+  });
+});
 
 describe("orrery --help", () => {
   it.each(["run", "demo", "plan"])("prints command-specific help for %s without opening a workspace", async (name) => {

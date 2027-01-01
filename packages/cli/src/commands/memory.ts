@@ -51,6 +51,7 @@ import {
 import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
+import { terminalBody, terminalText } from "./peers.js";
 
 export const MEMORY_HELP =
   "memory <list|show|history|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (experimental, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
@@ -135,11 +136,16 @@ function writeParams(ctx: CommandContext, text: string | undefined): MemoryAddPa
   };
 }
 
+/** A value under its name: its own further lines stand under its first, so none can pass for a field. */
+const field = (text: string): string => terminalBody(text.replaceAll("\r\n", "\n")).join("\n              ");
+
+/** Anybody's text on one line, with every terminal control visible: notes are written by agents too. */
+const inLine = (text: string): string => terminalText(text.replace(/\s+/g, " ").trim());
+
 /** One entry on one line: id, status, level, kind, trust, owner and place, then its text. */
 export function entryLine(entry: MemoryEntry): string {
   const owner = entry.owner.kind === "shared" ? "shared" : "yours";
-  const text = entry.text.replace(/\s+/g, " ").trim();
-  return `${entry.id}  ${entry.status} ${entry.level} ${entry.kind} ${entry.trust} ${owner} ${entry.place.kind}${entry.visibility === "shareable" ? " shareable" : ""}  ${text}`;
+  return `${entry.id}  ${entry.status} ${entry.level} ${entry.kind} ${entry.trust} ${owner} ${entry.place.kind}${entry.visibility === "shareable" ? " shareable" : ""}  ${inLine(entry.text)}`;
 }
 
 function entryDetail(entry: MemoryEntry): string[] {
@@ -148,13 +154,13 @@ function entryDetail(entry: MemoryEntry): string[] {
       ? "everywhere"
       : entry.place.kind === "project"
         ? `project ${entry.place.workspace}`
-        : `repo ${entry.place.repo}`;
+        : `repo ${inLine(entry.place.repo)}`;
   return [
     `${entry.id}`,
-    `  text:       ${entry.text}`,
-    ...(entry.why ? [`  why:        ${entry.why}`] : []),
-    `  kind:       ${entry.kind}${entry.topic ? ` (topic ${entry.topic})` : ""}`,
-    `  owner:      ${entry.owner.kind === "shared" ? "shared" : `yours (${entry.owner.principal})`}`,
+    `  text:       ${field(entry.text)}`,
+    ...(entry.why ? [`  why:        ${field(entry.why)}`] : []),
+    `  kind:       ${entry.kind}${entry.topic ? ` (topic ${inLine(entry.topic)})` : ""}`,
+    `  owner:      ${entry.owner.kind === "shared" ? "shared" : `yours (${inLine(entry.owner.principal)})`}`,
     `  place:      ${place}`,
     `  trust:      ${entry.trust}`,
     `  level:      ${entry.level}${entry.level === "L3" ? " (pinned)" : ""}`,
@@ -168,14 +174,14 @@ function entryDetail(entry: MemoryEntry): string[] {
     `  sources:`,
     ...entry.sources.map(
       (source) =>
-        `    - ${source.kind} ${source.ref}${source.at ? ` at ${source.at}` : ""}${source.quote ? `: "${source.quote}"` : ""}`,
+        `    - ${source.kind} ${inLine(source.ref)}${source.at ? ` at ${source.at}` : ""}${source.quote ? `: "${inLine(source.quote)}"` : ""}`,
     ),
   ];
 }
 
 /** One move on one line: when, what, by whom, then any reason. */
 export function moveLine(move: MemoryMoveView): string {
-  const by = [move.origin.kind, move.origin.policy ?? move.origin.actor].filter(Boolean).join(" ");
+  const by = inLine([move.origin.kind, move.origin.policy ?? move.origin.actor].filter(Boolean).join(" "));
   const what =
     move.kind === "written"
       ? `written ${[move.status, move.level].filter(Boolean).join(" ")}`
@@ -184,10 +190,10 @@ export function moveLine(move: MemoryMoveView): string {
         : move.kind === "superseded"
           ? `superseded by ${move.by}`
           : move.kind === "held"
-            ? `held by gate ${move.gate}${move.failed ? ` (failed${move.failure ? `: ${move.failure}` : ""})` : ""}`
+            ? `held by gate ${move.gate}${move.failed ? ` (failed${move.failure ? `: ${inLine(move.failure)}` : ""})` : ""}`
             : move.kind;
   const replaced = move.replaced?.length ? `, replacing ${move.replaced.join(", ")}` : "";
-  const reason = move.reason ? `: ${move.reason.replace(/\s+/g, " ").trim()}` : "";
+  const reason = move.reason ? `: ${inLine(move.reason)}` : "";
   return `${move.at}  ${what}${replaced}  (${by})${reason}`;
 }
 
@@ -335,7 +341,7 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
       if (digest.suggestionsUnknown !== undefined) ctx.out(`Pin suggestions: unknown, ${digest.suggestionsUnknown}`);
       else if (digest.suggestions?.length) {
         ctx.out(`Suggested for the pinned core (${digest.suggestions.length}):`);
-        for (const item of digest.suggestions) ctx.out(`  ${entryLine(item.entry)}\n    ${item.reason}`);
+        for (const item of digest.suggestions) ctx.out(`  ${entryLine(item.entry)}\n    ${inLine(item.reason)}`);
         ctx.out("Pin one with: orrery memory pin <id> | not now: orrery memory decline-pin <id>");
       }
       return 0;
