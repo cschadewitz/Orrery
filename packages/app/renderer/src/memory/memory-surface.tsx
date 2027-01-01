@@ -354,7 +354,7 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
           {review.state.phase === "off" ? (
             <Text style="caption">This daemon keeps memory but makes no digest of it.</Text>
           ) : (
-            <MemorySection review={review} period={period.words} note={SURFACE_DIGEST_NOTE} />
+            <MemorySection review={review} period={period.words} note={SURFACE_DIGEST_NOTE} onOpen={onOpen} />
           )}
         </div>
       ) : (
@@ -606,7 +606,7 @@ function NoteDetail({
   return (
     <article className="orrery-memory__note" aria-label={`Note: ${noteName(entry.text)}`}>
       {state === "waiting" ? (
-        <ProposalCard entry={entry} review={review} cannot={answerBlocked(review, blocked)} />
+        <ProposalCard entry={entry} review={review} cannot={answerBlocked(review, blocked)} onOpen={onOpen} />
       ) : (
         <>
           <div className="orrery-memory__tags">

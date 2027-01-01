@@ -295,7 +295,9 @@ name and the consolidation run that made it.
 - **In the app.** Memory (below) shows the digest over the last 7, 30 or 90 days. Attention has a
   Memory section, below the waits and out of the count (a note
   blocks no run). Each waiting note has Accept, Edit (accept in your own words) and Reject; each
-  note the policy made active in the last seven days has Undo while it still applies. Reject and
+  note the policy made active in the last seven days has Undo while it still applies. Every learned
+  note is private, so while `memory.privateEntries` is off a waiting note says that no agent is told
+  it, and can put that change in the Settings draft for you to save. Reject and
   undo ask you to confirm first, with Keep focused and `Esc` keeping the note. The app reads the
   digest when Attention opens and again when memory changes, and says so. A daemon that serves
   the digest but not the answers shows it with the controls disabled. Notes suggested for the

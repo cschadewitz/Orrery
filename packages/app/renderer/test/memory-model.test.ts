@@ -10,6 +10,8 @@ import {
   noteActions,
   noteName,
   pauseEdits,
+  privateNotesState,
+  tellPrivateEdits,
   sameDraft,
   supersedeParams,
   visibleNotes,
@@ -114,6 +116,25 @@ describe("learning", () => {
     expect(projectEdits({ version: 2 }, pauseEdits({ version: 2 }, true))).toEqual({
       version: 2,
       memory: { learningPaused: true },
+    });
+  });
+});
+
+describe("private notes (#2678)", () => {
+  it("are kept from agents by default, and say what an unsaved change would do", () => {
+    expect(privateNotesState(undefined, undefined)).toEqual({ told: false, drafted: undefined });
+    expect(privateNotesState({ memory: {} }, { memory: { privateEntries: true } })).toEqual({
+      told: false,
+      drafted: true,
+    });
+    expect(privateNotesState({ memory: { privateEntries: true } }, {})).toEqual({ told: true, drafted: false });
+  });
+
+  it("are let into sessions by one key, and nothing else changes", () => {
+    const config = { version: 2, memory: { search: true } };
+    expect(projectEdits(config, tellPrivateEdits(config))).toEqual({
+      version: 2,
+      memory: { search: true, privateEntries: true },
     });
   });
 });

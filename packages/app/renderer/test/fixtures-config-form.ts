@@ -13,7 +13,9 @@ export const CONFIG_GET_WITH_FORM: ConfigGetResult = {
 };
 
 /** A connected, identified daemon that answers with the form schema: the Config surface's editable case. */
-export function editableConfig(fake: FakeBridge): void {
+export function editableConfig(fake: FakeBridge, memory?: Record<string, unknown>): void {
   fake.bridge.daemonConnection = authoritativeDaemonTarget();
-  fake.script({ "config.get": () => ({ ok: true, result: structuredClone(CONFIG_GET_WITH_FORM) }) });
+  const result = structuredClone(CONFIG_GET_WITH_FORM);
+  if (memory) result.config.parsed = { ...(result.config.parsed as Record<string, unknown>), memory };
+  fake.script({ "config.get": () => ({ ok: true, result: structuredClone(result) }) });
 }
