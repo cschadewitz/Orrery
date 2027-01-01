@@ -1111,7 +1111,7 @@ verified completion**, and no result from it authorizes a dispatch.
 In both, a small program of Orrery's (the holder, `holder.ts`) is started first, put inside the
 containment and checked there from outside before it is told to start the hook's program, so nothing
 of the hook's runs outside and everything it starts is born inside. The holder is run as `node -e`
-in an empty environment; the program gets the hook's argument vector, environment, working directory
+in an empty environment (in the desktop app, whose Node is Electron, with `ELECTRON_RUN_AS_NODE` alone); the program gets the hook's argument vector, environment, working directory
 and stdin, stdout and stderr, and never the holder's channel to Orrery.
 
 | Route | Where it is available | How the end is shown | What it does not hold |
