@@ -73,6 +73,8 @@ interface Stat {
   /** In clock ticks since boot. */
   start: string;
   kernelThread: boolean;
+  /** Whether it was started with an empty environment, which is not the same as having none at the moment. */
+  bare: boolean;
 }
 /** `PF_KTHREAD` in the kernel's `include/linux/sched.h`. */
 const KERNEL_THREAD = 0x00200000;
@@ -98,7 +100,13 @@ function statOf(pid: number): Stat | "gone" | "unknown" {
   if (fields[0] === "Z" || fields[0] === "X") return "gone";
   const [parent, flags, start] = [fields[1], fields[6], fields[19]];
   if (![parent, flags, start].every((field) => field !== undefined && /^\d+$/.test(field))) return "unknown";
-  return { parent: Number(parent), start: start!, kernelThread: (Number(flags) & KERNEL_THREAD) !== 0 };
+  return {
+    parent: Number(parent),
+    start: start!,
+    kernelThread: (Number(flags) & KERNEL_THREAD) !== 0,
+    // `env_start` and `env_end`, where its environment is in memory: both 0 while it has none.
+    bare: Number(fields[48] ?? 0) !== 0 && fields[47] === fields[48],
+  };
 }
 
 /** Whether that very process still runs. Its pid with another start time is another process. */
@@ -109,14 +117,19 @@ function look(p: ProcessId): "runs" | "gone" | "unknown" {
 }
 
 /**
- * The launch token in a process's environment, `none`, `gone` when it exited (or has no environment
- * left, as one that is exiting), `denied` when Orrery may not read it, or `unknown`.
+ * The launch token in a process's environment, `none`, `gone` when it exited, `between` while it has no
+ * environment (it is starting another program, whose environment can hold the token, or is exiting),
+ * `denied` when Orrery may not read it, or `unknown`.
  */
-function tokenOf(pid: number): { token: string } | "none" | "gone" | "denied" | "unknown" {
+function tokenOf(pid: number): { token: string } | "none" | "gone" | "between" | "denied" | "unknown" {
   try {
     const prefix = `${CLAUDE_SDK_LAUNCH_VARIABLE}=`;
     const environment = readFileSync(`/proc/${pid}/environ`, "latin1");
-    if (environment === "") return "gone";
+    if (environment === "") {
+      const stat = statOf(pid);
+      if (typeof stat === "string") return stat;
+      return stat.kernelThread || stat.bare ? "none" : "between";
+    }
     const entry = environment.split("\0").find((e) => e.startsWith(prefix));
     return entry === undefined ? "none" : { token: entry.slice(prefix.length) };
   } catch (error) {
@@ -179,48 +192,50 @@ function outside(pid: number, launch: ClaudeLaunch, adopting: Set<number> | unde
   return again === "gone" || (again !== "unknown" && again.start === stat.start && again.parent === stat.parent);
 }
 
-/** One reading of the process list; `gone` holds the listed processes that had exited when read. */
-function scan(launch: ClaudeLaunch): { pids: number[]; complete: boolean; gone: Set<number> } {
-  const pids: number[] = [];
-  const gone = new Set<number>();
-  let names: string[];
-  try {
-    names = readdirSync("/proc");
-  } catch {
-    return { pids, complete: false, gone };
-  }
-  // Init is always there: one that is not listed means that `/proc` hides other users' processes.
-  let complete = names.includes("1");
-  let adopting: { pids: Set<number> | undefined } | undefined;
-  for (const name of names) {
-    const pid = Number(name);
-    if (!/^\d+$/.test(name) || pid === process.pid) continue;
-    const found = tokenOf(pid);
-    if (typeof found === "object") {
-      if (found.token === launch.token) pids.push(pid);
-    } else if (found === "gone") gone.add(pid);
-    else if (found === "unknown") complete = false;
-    else if (found === "denied" && complete) {
-      if (statOf(pid) === "gone") gone.add(pid);
-      else complete = outside(pid, launch, (adopting ??= { pids: adopters() }).pids);
-    }
-  }
-  return { pids, complete, gone };
-}
+/** The most readings of the process list one look takes; after the first, each reads only new processes. */
+const READINGS = 50;
 
 /**
  * The processes running now that carry this launch's token; Orrery's own is never one of them.
  * `complete` is false when there may be others: a read failed, or was refused for a process that
- * nothing shows to be outside the launch. A process that exits while the list is read can leave a
- * child that is not in that list, so finding none counts once a reading meets no newly exited one.
+ * nothing shows to be outside the launch.
+ *
+ * A process that exits between the listing and its read can leave a child that is not in that
+ * listing. Finding none therefore counts only after a reading that met no newly exited process, and
+ * none whose environment was not in place. One ruled out is not read again: what it starts later is not the launch's either. Without that, this
+ * would never end on a machine where processes start and exit all the time. It relies on no pid being
+ * given to another process during one look.
  */
 export function claudeLaunchProcesses(launch: ClaudeLaunch): { pids: number[]; complete: boolean } {
-  const seen = new Set<number>();
-  for (let pass = 0; pass < 10; pass++) {
-    const { pids, complete, gone } = scan(launch);
+  const ruledOut = new Set([process.pid]);
+  let adopting: { pids: Set<number> | undefined } | undefined;
+  for (let reading = 0; reading < READINGS; reading++) {
+    let names: string[];
+    try {
+      names = readdirSync("/proc");
+    } catch {
+      return { pids: [], complete: false };
+    }
+    const pids: number[] = [];
+    // Init is always there: one that is not listed means that `/proc` hides other users' processes.
+    let complete = names.includes("1");
+    let again = false;
+    for (const name of names) {
+      const pid = Number(name);
+      if (!/^\d+$/.test(name) || ruledOut.has(pid)) continue;
+      const found = tokenOf(pid);
+      if (typeof found === "object" && found.token === launch.token) pids.push(pid);
+      else if (found === "unknown") complete = false;
+      else if (found === "between") again = true;
+      else if (found === "denied" && !outside(pid, launch, (adopting ??= { pids: adopters() }).pids)) complete = false;
+      else {
+        ruledOut.add(pid);
+        // The next listing has whatever this one started before it exited.
+        if (found === "gone" || (found === "denied" && statOf(pid) === "gone")) again = true;
+      }
+    }
     if (pids.length > 0 || !complete) return { pids, complete };
-    if ([...gone].every((pid) => seen.has(pid))) return { pids, complete };
-    for (const pid of gone) seen.add(pid);
+    if (!again) return { pids, complete };
   }
   return { pids: [], complete: false };
 }

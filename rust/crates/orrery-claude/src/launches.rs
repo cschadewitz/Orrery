@@ -46,8 +46,10 @@ use crate::remote::CLAUDE_SDK_LAUNCH_VARIABLE;
 /// How long a leftover Claude Code gets to exit after SIGTERM, and again after SIGKILL.
 const LEFT_STOP: Duration = Duration::from_secs(2);
 const LEFT_POLL: Duration = Duration::from_millis(25);
-/// How often the process list is read again, at most.
+/// How often a kill reads the processes of a launch again, at most.
 const PASSES: usize = 10;
+/// The most readings of the process list one look takes; after the first, each reads only new processes.
+const READINGS: usize = 50;
 
 /// Whether processes can be told apart by what `/proc` says of them.
 const READABLE: bool = cfg!(target_os = "linux");
@@ -87,6 +89,8 @@ struct Stat {
     /// In clock ticks since boot.
     start: String,
     kernel_thread: bool,
+    /// Whether it was started with an empty environment, which is not the same as having none at the moment.
+    bare: bool,
 }
 /// `PF_KTHREAD` in the kernel's `include/linux/sched.h`.
 const KERNEL_THREAD: u64 = 0x0020_0000;
@@ -134,6 +138,8 @@ fn parsed_stat(stat: &[u8]) -> StatFound {
         parent,
         start: start.to_owned(),
         kernel_thread: flags & KERNEL_THREAD != 0,
+        // `env_start` and `env_end`, where its environment is in memory: both 0 while it has none.
+        bare: number(48).is_some_and(|end| end != "0" && number(47) == Some(end)),
     })
 }
 
@@ -158,8 +164,11 @@ fn look(p: &ProcessId) -> Looked {
 enum TokenFound {
     Token(Vec<u8>),
     None,
-    /// It exited, or has no environment left, as one that is exiting.
+    /// It exited.
     Gone,
+    /// It has no environment now: it is starting another program, whose environment can hold the token, or is
+    /// exiting.
+    Between,
     /// Orrery may not read it.
     Denied,
     Unknown,
@@ -167,7 +176,12 @@ enum TokenFound {
 
 fn token_of(pid: i64) -> TokenFound {
     match sync::read_file(format!("/proc/{pid}/environ")) {
-        Ok(environment) if environment.is_empty() => TokenFound::Gone,
+        Ok(environment) if environment.is_empty() => match stat_of(pid) {
+            StatFound::Gone => TokenFound::Gone,
+            StatFound::Unknown => TokenFound::Unknown,
+            StatFound::Stat(stat) if stat.kernel_thread || stat.bare => TokenFound::None,
+            StatFound::Stat(_) => TokenFound::Between,
+        },
         Ok(environment) => {
             let prefix = format!("{CLAUDE_SDK_LAUNCH_VARIABLE}=");
             let mut entries = environment.split(|byte| *byte == 0);
@@ -260,59 +274,61 @@ pub struct ClaudeLaunchProcesses {
     pub complete: bool,
 }
 
-/// One reading of the process list, and the listed processes that had exited when read.
-fn scan(listed: SysResult<Vec<String>>, launch: &ClaudeLaunch) -> (ClaudeLaunchProcesses, HashSet<i64>) {
-    let mut found = ClaudeLaunchProcesses::default();
-    let mut gone = HashSet::new();
-    let Ok(names) = listed else {
-        return (found, gone);
-    };
-    // Init is always there: one that is not listed means that `/proc` hides other users' processes.
-    found.complete = names.iter().any(|name| name == "1");
-    let mut adopting = None;
-    let own = i64::from(process::pid());
-    for name in names.iter().filter(|name| is_digits(name)) {
-        let Ok(pid) = name.parse::<i64>() else { continue };
-        if pid == own {
-            continue;
-        }
-        match token_of(pid) {
-            TokenFound::Token(token) if token == launch.token.as_bytes() => found.pids.push(pid),
-            TokenFound::Token(_) | TokenFound::None => {}
-            TokenFound::Gone => {
-                gone.insert(pid);
-            }
-            TokenFound::Unknown => found.complete = false,
-            TokenFound::Denied if found.complete => {
-                if matches!(stat_of(pid), StatFound::Gone) {
-                    gone.insert(pid);
-                } else {
-                    let adopting: &Option<HashSet<i64>> = adopting.get_or_insert_with(adopters);
-                    found.complete = outside(pid, launch, adopting.as_ref(), 0);
-                }
-            }
-            TokenFound::Denied => {}
-        }
-    }
-    (found, gone)
-}
-
 /// The processes running now that carry this launch's token; Orrery's own is never one of them. `complete` is
 /// false when there may be others: a read failed, or was refused for a process that nothing shows to be
-/// outside the launch. A process that exits while the list is read can leave a child that is not in that
-/// list, so finding none counts once a reading meets no newly exited one.
+/// outside the launch.
+///
+/// A process that exits between the listing and its read can leave a child that is not in that listing.
+/// Finding none therefore counts only after a reading that met no newly exited process, and none whose
+/// environment was not in place. One ruled out is not
+/// read again: what it starts later is not the launch's either. Without that, this would never end on a
+/// machine where processes start and exit all the time. It relies on no pid being given to another process
+/// during one look.
 pub fn claude_launch_processes(launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
     listed_launch_processes(|| sync::readdir("/proc"), launch)
 }
 
 fn listed_launch_processes(list: impl Fn() -> SysResult<Vec<String>>, launch: &ClaudeLaunch) -> ClaudeLaunchProcesses {
-    let mut seen = HashSet::new();
-    for _ in 0..PASSES {
-        let (found, gone) = scan(list(), launch);
-        if !found.pids.is_empty() || !found.complete || gone.is_subset(&seen) {
+    let mut ruled_out = HashSet::from([i64::from(process::pid())]);
+    let mut adopting = None;
+    for _ in 0..READINGS {
+        let Ok(names) = list() else { break };
+        let mut found = ClaudeLaunchProcesses {
+            pids: Vec::new(),
+            // Init is always there: one that is not listed means that `/proc` hides other users' processes.
+            complete: names.iter().any(|name| name == "1"),
+        };
+        let mut again = false;
+        for name in names.iter().filter(|name| is_digits(name)) {
+            let Ok(pid) = name.parse::<i64>() else { continue };
+            if ruled_out.contains(&pid) {
+                continue;
+            }
+            // Whether it had exited: the next listing has whatever it started before that.
+            again |= match token_of(pid) {
+                TokenFound::Token(token) if token == launch.token.as_bytes() => {
+                    found.pids.push(pid);
+                    continue;
+                }
+                TokenFound::Token(_) | TokenFound::None => false,
+                TokenFound::Gone => true,
+                TokenFound::Denied if outside(pid, launch, adopting.get_or_insert_with(adopters).as_ref(), 0) => {
+                    matches!(stat_of(pid), StatFound::Gone)
+                }
+                TokenFound::Between => {
+                    again = true;
+                    continue;
+                }
+                TokenFound::Unknown | TokenFound::Denied => {
+                    found.complete = false;
+                    continue;
+                }
+            };
+            ruled_out.insert(pid);
+        }
+        if !found.pids.is_empty() || !found.complete || !again {
             return found;
         }
-        seen.extend(gone);
     }
     ClaudeLaunchProcesses::default()
 }
@@ -624,6 +640,133 @@ mod tests {
             listed_launch_processes(hiding, &launch),
             ClaudeLaunchProcesses::default()
         );
+    }
+
+    /// A launch that is as old as this test, so that init is older.
+    #[cfg(target_os = "linux")]
+    fn launch() -> ClaudeLaunch {
+        ClaudeLaunch {
+            token: "d".repeat(32),
+            start: claude_launch_start(std::process::id()),
+        }
+    }
+
+    /// Above any pid that the kernel gives out.
+    #[cfg(target_os = "linux")]
+    const NO_PROCESS: usize = 1 << 23;
+
+    #[cfg(target_os = "linux")]
+    fn waiting(marker: &str) -> std::process::Child {
+        let mut command = std::process::Command::new("sleep");
+        command.arg("600").env(CLAUDE_SDK_LAUNCH_VARIABLE, marker);
+        let child = command.spawn().unwrap();
+        // Until its environment is in place.
+        while !carries(i64::from(child.id()), marker) {
+            std::thread::yield_now();
+        }
+        child
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ends_its_look_on_a_machine_where_processes_keep_exiting() {
+        let others = std::cell::RefCell::new((0..12).map(|_| waiting("another")).collect::<Vec<_>>());
+        let mut names: Vec<String> = others.borrow().iter().map(|child| child.id().to_string()).collect();
+        names.push("1".to_owned());
+        let readings = Cell::new(0);
+        // Each listing finds one more of them exited since it was listed.
+        let list = || {
+            if let Some(child) = others.borrow_mut().get_mut(readings.replace(readings.get() + 1)) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+            }
+            Ok(names.clone())
+        };
+        let found = listed_launch_processes(list, &launch());
+        for child in others.borrow_mut().iter_mut() {
+            let _ = child.kill();
+            child.wait().unwrap();
+        }
+        assert_eq!((found.pids, found.complete), (vec![], true));
+        // Once more for the one that had exited before it was ever read; the later ones were ruled out.
+        assert_eq!(readings.get(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_what_a_process_started_that_exited_before_it_was_read() {
+        let launch = launch();
+        let mut left = waiting(&launch.token);
+        let pid = left.id();
+        let first = Cell::new(true);
+        // The first listing was made before the child was there.
+        let list = || {
+            let other = if first.replace(false) {
+                NO_PROCESS.to_string()
+            } else {
+                pid.to_string()
+            };
+            Ok(vec!["1".to_owned(), other])
+        };
+        let found = listed_launch_processes(list, &launch);
+        left.kill().unwrap();
+        left.wait().unwrap();
+        assert_eq!((found.pids, found.complete), (vec![i64::from(pid)], true));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn does_not_take_a_list_for_complete_in_which_a_new_process_had_exited_every_time() {
+        let readings = Cell::new(0);
+        let list = || {
+            let exited = NO_PROCESS + readings.replace(readings.get() + 1);
+            Ok(vec!["1".to_owned(), exited.to_string()])
+        };
+        assert_eq!(
+            listed_launch_processes(list, &launch()),
+            ClaudeLaunchProcesses::default()
+        );
+        assert_eq!(readings.get(), READINGS);
+    }
+
+    #[test]
+    fn an_empty_environment_is_not_one_that_is_not_there_yet() {
+        let bare = |start: &str, end: &str| {
+            let (flags, memory) = ("0 0 0 0", ["0"; 27].join(" "));
+            let line = format!(
+                "7 (n) S 5 {flags} 0 {} 8123 {memory} {start} {end} 0\n",
+                ["0"; 12].join(" ")
+            );
+            let StatFound::Stat(found) = parsed_stat(line.as_bytes()) else {
+                panic!("{line} was not read")
+            };
+            found.bare
+        };
+        assert!(bare("140733", "140733"));
+        // Starting another program, whose environment is not in place, or whose environment now is.
+        assert!(!bare("0", "0"));
+        assert!(!bare("140733", "0"));
+        assert!(!bare("140733", "140799"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rules_out_a_process_that_was_started_with_an_empty_environment() {
+        let mut command = std::process::Command::new("/bin/sleep");
+        let mut child = command.arg("600").env_clear().spawn().unwrap();
+        // Until its environment is in place.
+        while !matches!(stat_of(i64::from(child.id())), StatFound::Stat(stat) if stat.bare) {
+            std::thread::yield_now();
+        }
+        let readings = Cell::new(0);
+        let list = || {
+            readings.set(readings.get() + 1);
+            Ok(vec!["1".to_owned(), child.id().to_string()])
+        };
+        let found = listed_launch_processes(list, &launch());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((found.pids, found.complete), (vec![], true));
     }
 
     #[test]

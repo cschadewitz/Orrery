@@ -59,7 +59,7 @@ async function launch(env: NodeJS.ProcessEnv = {}) {
   return { proc, started };
 }
 
-/** Other test files start and end processes too, and while they do one look can answer `unknown`. */
+/** While another test file runs a process that Orrery may not read, one look can rightly answer `unknown`. */
 const OFTEN = { timeout: 15_000, interval: 10 };
 
 const records = () => readdirSync(dir).filter((name) => name.endsWith(".json"));
