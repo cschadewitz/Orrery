@@ -5,16 +5,16 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{AbortSignal, ErrorCode, OrreryError, Result, json};
+use orrery_base::{AbortSignal, ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::{TurnContext, TurnDeliverable};
 use orrery_model::features::feature_enabled;
 use orrery_protocol::ArtifactView;
 use tokio::time::Instant;
 
-use super::Session;
 use super::remote::Bound;
+use super::{EnrolledPeer, Session, discover, greet};
 use crate::bring_binary::{BringBinary, bring_binary};
-use crate::remote_client::{RemoteFault, RemoteUnreachable, js_string};
+use crate::remote_client::{CallOptions, RemoteFault, RemoteUnreachable, js_string};
 use crate::remote_file::{ConnectionCall, RemoteFileInvalid, RemoteFileLimits, RemoteFileStalled};
 use crate::remote_media::{RemoteMedia, RemoteMediaOptions};
 use crate::step_runs::{StepRun, StepRuns};
@@ -62,7 +62,7 @@ impl Session {
     ) -> Result<Option<String>> {
         let remote = &self.remote;
         let brought = bring_binary(BringBinary {
-            call: self.file_call(),
+            call: self.proven()(),
             sends_files: self.takes.files,
             artifact,
             deliverable,
@@ -116,7 +116,7 @@ impl Session {
     /// How the pictures and recordings `run_id`'s updates name are brought over.
     pub(super) fn media_of(&self, run_id: &str, signal: Option<&AbortSignal>) -> RemoteMedia {
         RemoteMedia::new(RemoteMediaOptions {
-            call: self.file_call(),
+            proven: self.proven(),
             sends_files: self.takes.files,
             run_id: run_id.to_owned(),
             remote_name: self.remote.name.clone(),
@@ -130,11 +130,29 @@ impl Session {
         })
     }
 
-    fn file_call(&self) -> ConnectionCall {
-        let remote = self.remote.clone();
-        Rc::new(move |method, params, within| {
-            let (remote, method) = (remote.clone(), method.to_owned());
-            Box::pin(async move { remote.client.call(&method, params, within).await })
+    /// Gives calls, for reading one file of the remote, that reach only the daemon this session was opened
+    /// with: each connection is proven to be to it before it carries one. A file's bytes go into this run, so
+    /// they never come from a daemon that took its place after a lost connection.
+    fn proven(&self) -> Rc<dyn Fn() -> ConnectionCall> {
+        let (remote, binding) = (self.remote.clone(), self.binding.clone());
+        Rc::new(move || {
+            let (proves, binding) = (remote.clone(), binding.clone());
+            remote.client.proven_connections(Rc::new(move |send| {
+                let (remote, binding) = (proves.clone(), binding.clone());
+                Box::pin(async move {
+                    let peer = EnrolledPeer::of(&binding);
+                    let call = async |method: &str, params: Json| send(method, params, CallOptions::default()).await;
+                    let proven = async {
+                        greet(&remote, &peer, &call).await?;
+                        discover(&remote, &peer, &call).await
+                    };
+                    proven.await.map(drop).map_err(|error| {
+                        // A connection lost while it is proven is a lost connection, and the read tries another one.
+                        let lost = RemoteUnreachable::of(&error).is_some();
+                        if lost { error } else { remote.fault(error) }
+                    })
+                })
+            }))
         })
     }
 

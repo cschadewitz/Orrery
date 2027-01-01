@@ -52,7 +52,8 @@ pub struct RelayedMedia {
 }
 
 pub struct RemoteMediaOptions {
-    pub call: ConnectionCall,
+    /// Gives calls that reach only the enrolled daemon (`RemoteDaemonClient::proven_connections`).
+    pub proven: Rc<dyn Fn() -> ConnectionCall>,
     pub sends_files: bool,
     pub run_id: String,
     pub remote_name: String,
@@ -200,7 +201,8 @@ impl RemoteBytes {
             media_id: self.media_id.clone(),
         }
         .into();
-        let Some(file) = describe_remote_file(&options.call, &r#ref, &limits).await?.file else {
+        let call = (options.proven)();
+        let Some(file) = describe_remote_file(&call, &r#ref, &limits).await?.file else {
             return Err(NotCopied::Because(format!("{name} does not send it"), None));
         };
         if file.content_hash != self.content_hash {
@@ -210,7 +212,7 @@ impl RemoteBytes {
             let most = AGENT_MEDIA_ITEM_MAX_BYTES / (1024 * 1024);
             return Err(NotCopied::Because(format!("it is larger than {most} MiB"), None));
         }
-        let mut pieces = RemoteFilePieces::new(options.call.clone(), file.r#ref.clone(), &file, limits);
+        let mut pieces = RemoteFilePieces::new(call, file.r#ref.clone(), &file, limits);
         let mut bytes = Vec::new();
         while let Some(piece) = pieces.next().await? {
             bytes.extend_from_slice(&piece);

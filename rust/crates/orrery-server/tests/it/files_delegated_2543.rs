@@ -752,6 +752,60 @@ fn goes_on_after_a_dropped_connection_where_the_copy_stopped() {
         });
         assert_eq!(two.file("big.bin").await["contentHash"], sha256_bytes(&body));
         assert_eq!(between.offsets(), [0, MIB, 2 * MIB, 2 * MIB, 2 * MIB + MIB / 2]);
+        // The second connection was proven to be to the same daemon before it carried a piece.
+        let mut methods = between.methods();
+        methods.retain(|method| method != "files.read");
+        let proof = ["hello", "operator.discover"];
+        assert_eq!(methods, [&proof[..], &["files.stat"], &proof].concat());
+    });
+}
+
+#[test]
+fn takes_nothing_of_a_daemon_in_its_place_when_the_connection_is_lost() {
+    run(async {
+        let two = Two::start().await;
+        two.there("big.bin", random(3 * MIB));
+        let discovery = two.worker.rpc(&two.worker.tokens.alice, "operator.discover", json!({}));
+        let discovery = discovery.await["result"].clone();
+        for (at, offset) in [("files.stat", None), ("files.read", Some(MIB))] {
+            for other in ["workspace", "principal"] {
+                // The same route and a daemon that takes the same credential: only what it proves itself to be
+                // differs.
+                let mut theirs = discovery.clone();
+                match other {
+                    "workspace" => {
+                        theirs["target"]["workspaceId"] = json!("11111111-1111-4111-8111-111111111111");
+                    }
+                    _ => theirs["principalId"] = json!("someone-else"),
+                }
+                let after = two.impostor_for("operator.discover", Said::Result(theirs));
+                let way = two.way.clone();
+                let replacement = after.clone();
+                let before = two.impostor(move |method, params| {
+                    let lost = method == at && offset.is_none_or(|offset| params["offset"] == json!(offset));
+                    let said = match method {
+                        "hello" => Said::Result(hello()),
+                        _ if lost => {
+                            way.to.replace(To::Impostor(replacement.clone()));
+                            Said::Drop
+                        }
+                        _ => Said::AsTheWorker,
+                    };
+                    Box::pin(async { said })
+                });
+                let answer = two.stat("big.bin").await;
+                let said = (&answer["ok"], &answer["error"]["code"]);
+                assert_eq!(said, (&json!(false), &json!("NOT_SUPPORTED")), "{at} {other}");
+                assert_says(
+                    &answer["error"]["message"],
+                    "another workspace or principal on Build box",
+                );
+                let reads: &[usize] = if offset.is_some() { &[0, MIB] } else { &[] };
+                assert_eq!(before.offsets(), reads);
+                assert_eq!(after.methods(), ["hello", "operator.discover"]);
+                assert_eq!(fs::read_dir(two.at("parent/copies")).unwrap().count(), 0);
+            }
+        }
     });
 }
 
@@ -827,6 +881,21 @@ fn shows_nothing_of_a_file_that_is_not_the_one_described() {
         });
         let parts = ["Build box sent something else than the file it described"];
         two.told("AGENT_PROTOCOL", &parts).await;
+    });
+}
+
+#[test]
+fn shows_nothing_when_another_file_is_described_than_the_one_asked_for() {
+    run(async {
+        let two = Two::start().await;
+        let file = json!({
+            "ref": { "kind": "workspace", "runId": two.remote_run_id, "path": "b.txt" }, "name": "b.txt",
+            "mediaType": "text/plain", "size": 5, "contentHash": sha256("right"),
+        });
+        let impostor = two.impostor_for("files.stat", Said::Result(json!({ "file": file })));
+        let parts = ["Build box sent something else than the file it described"];
+        two.told("AGENT_PROTOCOL", &parts).await;
+        assert_eq!(impostor.methods(), ["hello", "operator.discover", "files.stat"]);
     });
 }
 

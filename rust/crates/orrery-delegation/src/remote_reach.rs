@@ -3,7 +3,8 @@
 //!
 //! It goes where a session goes and nowhere else: over the enrolled route, to the enrolled host keys, with the
 //! enrolled credential (`factory::remote_reach`). The daemon that answers must name the workspace and the
-//! principal the run was admitted under before anything about the run is asked of it.
+//! principal the run was admitted under before anything about the run is asked of it, on the very connection
+//! that then carries the question, and again on each connection made after a lost one.
 //!
 //! Each use has a tunnel of its own, closed with it. What goes wrong is told as one of a few sentences for the
 //! person who asked for a file. They name the remote as this daemon's configuration does, and nothing of its
@@ -12,7 +13,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result, json, spawn};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, json, spawn};
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::remote_access::RemoteTunnel;
 use orrery_protocol::{CLIENT_PROTOCOL_WINDOW, HelloResult, OperatorDiscovery, daemon_relation};
@@ -102,7 +103,7 @@ pub fn told_of_remote(error: OrreryError, name: &str, profile: &str) -> OrreryEr
 
 /// A tunnel and the client over it. Closed also when whoever uses them is dropped.
 struct Opened {
-    client: Rc<RemoteDaemonClient>,
+    client: RemoteDaemonClient,
     transport: Rc<dyn DelegationTransport>,
     closed: Cell<bool>,
 }
@@ -145,11 +146,11 @@ pub async fn reach_remote<T>(
     };
     let connects = ready.transport.clone();
     let opened = Opened {
-        client: Rc::new(RemoteDaemonClient::new(RemoteClientOptions {
+        client: RemoteDaemonClient::new(RemoteClientOptions {
             connect: Rc::new(move || connects.connect()),
             token: ready.token.clone(),
             timeout_ms: None,
-        })),
+        }),
         transport: ready.transport.clone(),
         closed: Cell::new(false),
     };
@@ -165,13 +166,17 @@ async fn use_remote<T>(
     name: &str,
     r#use: impl AsyncFnOnce(Reached) -> Result<T>,
 ) -> Result<T> {
-    let must_be_theirs = |workspace_id: &str, principal_id: &str| {
-        if workspace_id == target.workspace_id && principal_id == target.principal_id {
-            return Ok(());
+    let must_be_theirs = {
+        let (workspace, principal) = (target.workspace_id.to_owned(), target.principal_id.to_owned());
+        let name = name.to_owned();
+        move |workspace_id: &str, principal_id: &str| {
+            if workspace_id == workspace && principal_id == principal {
+                return Ok(());
+            }
+            Err(refused(format!(
+                "This daemon is enrolled with another workspace or principal on {name} than when this step ran there, so it cannot read the step's files."
+            )))
         }
-        Err(refused(format!(
-            "This daemon is enrolled with another workspace or principal on {name} than when this step ran there, so it cannot read the step's files."
-        )))
     };
     must_be_theirs(&ready.workspace_id, &ready.principal_id)?;
     ready
@@ -182,22 +187,25 @@ async fn use_remote<T>(
             Some(_) => enroll_again(name, target.profile),
             None => OrreryError::foreign(RemoteUnreachable::new("ssh", error)),
         })?;
-    let client = &opened.client;
-    let hello = client.call("hello", hello_params("orrery-daemon/files"), Default::default());
-    let hello = HelloResult::parse(&hello.await?)?;
-    if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() || !sends_files(&hello) {
-        return Err(refused(cannot_send_files(name)));
-    }
-    let discovery = client.call("operator.discover", json!({}), Default::default());
-    let discovery = OperatorDiscovery::parse(&discovery.await?)?;
-    must_be_theirs(&discovery.target.workspace_id, &discovery.principal_id)?;
-    let (calls, transport) = (client.clone(), opened.transport.clone());
+    let must_be_theirs = Rc::new(must_be_theirs);
+    let called = name.to_owned();
+    let is_theirs = Rc::new(move |call: ConnectionCall| -> LocalBoxFuture<'static, Result<()>> {
+        let (must_be_theirs, name) = (must_be_theirs.clone(), called.clone());
+        Box::pin(async move {
+            let hello = call("hello", hello_params("orrery-daemon/files"), Default::default());
+            let hello = HelloResult::parse(&hello.await?)?;
+            if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() || !sends_files(&hello) {
+                return Err(refused(cannot_send_files(&name)));
+            }
+            let discovery = call("operator.discover", json!({}), Default::default());
+            let discovery = OperatorDiscovery::parse(&discovery.await?)?;
+            must_be_theirs(&discovery.target.workspace_id, &discovery.principal_id)
+        })
+    });
+    let transport = opened.transport.clone();
     r#use(Reached {
         name: name.to_owned(),
-        call: Rc::new(move |method, params, within| {
-            let (client, method) = (calls.clone(), method.to_owned());
-            Box::pin(async move { client.call(&method, params, within).await })
-        }),
+        call: opened.client.proven_connections(is_theirs),
         lost: Rc::new(move || transport.failed().is_some()),
     })
     .await

@@ -28,6 +28,7 @@ use tokio::task::JoinHandle;
 use crate::member::read_request;
 
 pub const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
+const ANOTHER_WORKSPACE: &str = "33333333-3333-4333-8333-333333333333";
 pub const PRINCIPAL: &str = "parent-direct";
 const AT: &str = "2026-12-01T00:00:00.000Z";
 const REDACTED: &str = "[REDACTED]";
@@ -170,6 +171,8 @@ pub struct Worker {
     held: RefCell<Vec<Call>>,
     network: RefCell<Vec<JoinHandle<()>>>,
     down: Cell<bool>,
+    /// How many calls there had been when another daemon took its place.
+    replaced_at: Cell<Option<usize>>,
 }
 
 type Answer = std::result::Result<Json, (&'static str, String)>;
@@ -206,6 +209,7 @@ impl Worker {
             held: RefCell::default(),
             network: RefCell::default(),
             down: Cell::default(),
+            replaced_at: Cell::default(),
         })
     }
 
@@ -234,6 +238,31 @@ impl Worker {
     /// What becomes of the next call for the piece of a file that begins at `offset`.
     pub fn next_piece(&self, offset: usize, fault: Fault) {
         self.rule_at(Some(offset), "files.read", None, Some(fault), false);
+    }
+
+    /// The next call of `method`, for the piece that begins at `offset` if one is given, breaks its
+    /// connection. A daemon of another workspace, or for another principal, then answers in the worker's
+    /// place: all else is as the worker has it.
+    pub fn is_replaced_at(self: &Rc<Self>, method: &'static str, offset: Option<usize>, other: &'static str) {
+        let worker = Rc::downgrade(self);
+        let replaced = move || {
+            let worker = worker.upgrade().unwrap();
+            match other {
+                "workspace" => worker.hello.borrow_mut()["identity"]["workspaceId"] = json!(ANOTHER_WORKSPACE),
+                _ => drop(worker.principal.replace("someone-else".to_owned())),
+            }
+            worker.replaced_at.set(Some(worker.calls.borrow().len()));
+        };
+        self.rule_at(offset, method, Some(Rc::new(replaced)), Some(Fault::Drop), false);
+    }
+
+    /// What the daemon in the worker's place was sent.
+    pub fn sent_since_replaced(&self) -> Vec<String> {
+        let from = self.replaced_at.get().expect("another daemon took its place");
+        self.calls.borrow()[from..]
+            .iter()
+            .map(|call| call.method.clone())
+            .collect()
     }
 
     /// What becomes of every such call, until `answers_again`.

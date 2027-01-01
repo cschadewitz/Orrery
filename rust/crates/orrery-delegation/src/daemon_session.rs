@@ -80,6 +80,7 @@ use orrery_protocol::{
     CLIENT_PROTOCOL_WINDOW, FILE_METHODS, HelloResult, OpenInputView, OperatorDiscovery, PEERS_BRIDGE_METHODS,
     ViewError, daemon_relation, format_protocol_version,
 };
+use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_uuid;
 
 pub use self::files::MediaMs;
@@ -412,6 +413,15 @@ struct EnrolledPeer<'a> {
     principal_id: &'a str,
 }
 
+impl<'a> EnrolledPeer<'a> {
+    fn of(binding: &'a DelegationBinding) -> Self {
+        EnrolledPeer {
+            workspace_id: &binding.workspace_id,
+            principal_id: &binding.principal_id,
+        }
+    }
+}
+
 fn scope_changed(remote: &Remote, what: &str) -> OrreryError {
     let message = format!(
         "The daemon on {} now names a different {what} than when it was enrolled. Nothing was sent to run. If the change is intended, run `orrery remote enroll {}` again.",
@@ -421,10 +431,14 @@ fn scope_changed(remote: &Remote, what: &str) -> OrreryError {
 }
 
 /// `hello`: the protocol must match, every delegation method be served, the workspace be the enrolled one.
-async fn greet(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<HelloResult> {
+async fn greet(
+    remote: &Remote,
+    peer: &EnrolledPeer<'_>,
+    call: &impl AsyncFn(&str, Json) -> Result<Json>,
+) -> Result<HelloResult> {
     use DelegationRefusalReason as Reason;
     let name = &remote.name;
-    let hello: HelloResult = remote.ask("hello", hello_params(CLIENT), Default::default()).await?;
+    let hello = HelloResult::parse(&call("hello", hello_params(CLIENT)).await?)?;
     if daemon_relation(&hello.protocol, &CLIENT_PROTOCOL_WINDOW).is_none() {
         let speaks = format_protocol_version(&hello.protocol);
         let message = format!(
@@ -452,8 +466,12 @@ async fn greet(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<HelloResult> 
 }
 
 /// `operator.discover`: the workspace and the credential's principal must be the enrolled ones.
-async fn discover(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<OperatorDiscovery> {
-    let discovery: OperatorDiscovery = remote.ask("operator.discover", json!({}), Default::default()).await?;
+async fn discover(
+    remote: &Remote,
+    peer: &EnrolledPeer<'_>,
+    call: &impl AsyncFn(&str, Json) -> Result<Json>,
+) -> Result<OperatorDiscovery> {
+    let discovery = OperatorDiscovery::parse(&call("operator.discover", json!({})).await?)?;
     if discovery.target.workspace_id != peer.workspace_id {
         return Err(scope_changed(remote, "workspace"));
     }
@@ -468,11 +486,9 @@ async fn discover(remote: &Remote, peer: &EnrolledPeer<'_>) -> Result<OperatorDi
 async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result<Takes> {
     use DelegationRefusalReason as Reason;
     let name = &remote.name;
-    let peer = EnrolledPeer {
-        workspace_id: &options.binding.workspace_id,
-        principal_id: &options.binding.principal_id,
-    };
-    let hello = greet(remote, &peer).await?;
+    let peer = EnrolledPeer::of(&options.binding);
+    let call = async |method: &str, params: Json| remote.call(method, params, Default::default()).await;
+    let hello = greet(remote, &peer, &call).await?;
     // A named ref is never dropped: a daemon that cannot take one would run the wrong code.
     if options.agent.git_ref.is_some() && !takes_git_ref(&hello) {
         let speaks = format_protocol_version(&hello.protocol);
@@ -481,7 +497,7 @@ async fn enrolled_daemon(remote: &Remote, options: &OpenDaemonSession) -> Result
         );
         return Err(remote.refusal(Reason::Protocol, message, json!({ "remoteProtocol": speaks })));
     }
-    let discovery = discover(remote, &peer).await?;
+    let discovery = discover(remote, &peer, &call).await?;
     // Only the enrolled daemon, proven above, may set the cap its sessions are counted against.
     if let Some(on_capacity) = &options.on_capacity {
         on_capacity(hello.session_slots.as_ref().and_then(|slots| slots.max_agent_sessions));

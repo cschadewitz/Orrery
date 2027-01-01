@@ -5,8 +5,9 @@
 //!   as they come, and the last piece is given out only when size and hash are the ones described: whoever
 //!   publishes at the last piece never publishes anything else. A file that changes meanwhile ends in
 //!   [`RemoteFileChanged`]; it is for the caller to describe it again.
-//! - **Resumed, not started again.** A call that got no answer is repeated for the same bytes, on whatever
-//!   connection there is by then. Pieces that came are not asked for twice. After a lost piece the next ones
+//! - **Resumed, not started again.** A call that got no answer is repeated for the same bytes. The `call` it is
+//!   given proves each new connection to be to the same daemon before it carries one
+//!   (`RemoteDaemonClient::proven_connections`). Pieces that came are not asked for twice. After a lost piece the next ones
 //!   are smaller, so a slow link still gets one through within a call's limit.
 //! - **Bounded.** One piece is held in memory. It ends when `signal` aborts, at `deadline`, and when the
 //!   other daemon has sent nothing new for `stall_ms`.
@@ -152,6 +153,11 @@ pub async fn describe_remote_file(
     let answer = answered(call, "files.stat", |_| asked.clone(), limits).await?;
     let described =
         FilesStatResult::parse(&answer).map_err(|_| RemoteFileInvalid::error("the file was not described"))?;
+    // Every piece is asked for by this ref, so it is the one that was named here and no other.
+    if described.file.as_ref().is_some_and(|file| file.r#ref != *r#ref) {
+        let message = "another file was described than the one asked for";
+        return Err(RemoteFileInvalid::error(message));
+    }
     if described.file.as_ref().is_some_and(|file| file.size > FILE_MAX_BYTES) {
         return Err(RemoteFileInvalid::error("the file is larger than any daemon sends"));
     }

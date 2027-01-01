@@ -201,6 +201,26 @@ fn goes_on_after_a_dropped_connection_where_it_stopped_and_does_not_start_again(
 }
 
 #[test]
+fn brings_nothing_from_a_daemon_in_the_workers_place_after_a_lost_connection() {
+    let _on = only_features(ON);
+    local(async {
+        for (method, offset) in [("files.stat", None), ("files.read", Some(MIB))] {
+            for other in ["workspace", "principal"] {
+                let step = Step::taking(&picture(3 * MIB, 1));
+                step.worker.is_replaced_at(method, offset, other);
+                let error = step.attempt(1, None, |_| {}).await.unwrap_err();
+                assert!(error.is(ErrorCode::DelegationRefused), "{method} {other}: {error:?}");
+                assert_eq!(json!(error.details().unwrap())["reason"], "scope-changed");
+                let sent = step.worker.sent_since_replaced();
+                assert!(sent.iter().any(|sent| sent == "hello"), "{sent:?}");
+                assert!(!sent.iter().any(|sent| sent.starts_with("files.")), "{sent:?}");
+                assert_eq!(step.folder(), [""; 0]);
+            }
+        }
+    });
+}
+
+#[test]
 fn describes_a_file_again_that_the_worker_says_has_changed_but_not_for_ever() {
     let _on = only_features(ON);
     local(async {
@@ -568,6 +588,22 @@ fn copies_the_pictures_of_the_remote_runs_agents_into_the_parents_store_under_id
         for id in theirs(&worker) {
             assert!(!ran.log.contains(&id));
         }
+    });
+}
+
+#[test]
+fn takes_no_picture_from_a_daemon_in_the_workers_place_after_a_lost_connection() {
+    let _on = only_features(ON);
+    local(async {
+        let worker = showing(&[picture(MIB + 5, 7)]);
+        worker.is_replaced_at("files.read", Some(MIB), "workspace");
+        let ran = parent_run(&worker, None, json!({}), async {}).await;
+        assert_eq!(ran.media, []);
+        assert_eq!(ran.omitted.len(), 1);
+        assert_eq!(ran.omitted[0].reason, "notCopied");
+        let sent = worker.sent_since_replaced();
+        assert!(sent.iter().any(|sent| sent == "hello"), "{sent:?}");
+        assert!(!sent.iter().any(|sent| sent.starts_with("files.")), "{sent:?}");
     });
 }
 
