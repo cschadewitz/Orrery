@@ -1054,7 +1054,9 @@ export async function session(session) {
         }
       for (const asking of everyone())
         await ask(asking, "memory.add", { kind: "convention", text: `Spaces, says ${asking.name}.` });
-      for (const asking of everyone()) await read(asking, ["memory.list", "memory.digest"]);
+      // By now each note is superseded or forgotten, by whoever may.
+      for (const asking of everyone())
+        await read(asking, ["memory.list", "memory.digest", "memory.get", "memory.history"]);
     },
     "ui.views.save": async () => {
       for (const { viewId, feedbackId } of flagged.views)
