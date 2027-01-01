@@ -86,6 +86,12 @@ function Test-CrashCases([string]$root, [int]$port) {
   Assert ((Get-CrashLaunchers $root).Count -eq 1) "no launcher waits"
   Stop-ScheduledTask @crashTask
   Wait-CrashTaskEnd 10
+  # The task can show as stopped a moment before its launcher is gone. That has to be well before
+  # the launcher's 10 s wait is over, or it would start a daemon again.
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  while ((Get-CrashLaunchers $root).Count -and $clock.Elapsed.TotalSeconds -lt 4) { Start-Sleep -Milliseconds 100 }
+  Assert ((Get-CrashLaunchers $root).Count -eq 0) "the launcher outlived its stopped task by 4 s"
+  Write-Host "    the launcher was gone $([int]$clock.ElapsedMilliseconds) ms after its task showed as stopped"
   Assert-CrashStaysStopped $root 30 "the task was stopped"
 
   # A release whose program only notes its start and ends with a chosen code.
