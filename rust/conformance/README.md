@@ -340,7 +340,9 @@ no record in the journal of retried commands, and are all runs of one small work
 Each measure ends after two minutes (`--patience`), since on a long history one listing of the runs can take longer.
 The table says what was cut short, and has a ratio only where every round of both daemons completed. The file of
 `--json` has for each round whether a measure completed, how long it took and how much was done in it.
-`node --test rust/conformance/speed/speed.test.mjs` tries this on a daemon that stops answering.
+`node --test rust/conformance/speed/speed.test.mjs` tries this on a daemon that stops answering. The daemons take
+turns at being first, and the file says which was. The store is a fresh copy each time, but the machine still has
+some of its files in memory: these are not the times of a cold machine.
 
 `.github/workflows/daemon-speed.yml` measures 10, 100, 1,000 and 5,000 runs every Thursday, for each release
 candidate and release, and when you start it by hand. It takes one machine for about two hours. Its tables are in

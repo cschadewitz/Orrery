@@ -5,6 +5,7 @@
  *   { status: "timeout", duration, done, … }          time was up with requests under way: no values. Where not one
  *                                                     was answered, `atLeast` has what each took at the least
  *   { status: "not measured", why }
+ *   { status: "failed", why, … }                      it went wrong, and its numbers count for nothing (runs.mjs)
  */
 const percentile = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 

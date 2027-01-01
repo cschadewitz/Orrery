@@ -42,6 +42,7 @@ import { demoStore } from "./compare/workspace.mjs";
 import { clientOf } from "./speed/client.mjs";
 import { lengthen, newestRun, runsOf } from "./speed/history.mjs";
 import { measureReads } from "./speed/reads.mjs";
+import { submit } from "./speed/runs.mjs";
 import { markdown, plain, rowsOf } from "./speed/report.mjs";
 
 const CLI = fileURLToPath(new URL("../../packages/cli/dist/main.js", import.meta.url));
@@ -85,6 +86,8 @@ const WORKFLOW = {
   },
   edges: ["start", ...STEPS].map((from, index) => ({ from, to: STEPS[index] ?? "done" })),
 };
+
+const RUN = { workflowId: WORKFLOW.id, steps: STEPS, patience };
 
 const HELLO = { protocol: { major: 2, minor: 0 }, client: "speed/1.0.0" };
 
@@ -177,52 +180,6 @@ async function serve({ workspace, home }, impl) {
   };
 }
 
-/**
- * Submit `count` runs one after the other, and wait until all have succeeded or time is up. They run side by side.
- * Requests that come at the same time are refused with STORE_LOCK_TIMEOUT once one of them waits for more than
- * 100 ms. Gives a reading (speed/reads.mjs) of the steps done.
- */
-async function submit(daemon, count, title) {
-  const ended = new Map();
-  const nodes = new Map();
-  const started = [];
-  let [done, look, close] = [0, () => {}, () => {}];
-  const began = performance.now();
-  const until = began + patience * 1000;
-  const work = (async () => {
-    close = await daemon.events(({ type, runId, payload }) => {
-      if (type === "step.completed" && STEPS.includes(nodes.get(payload.stepRunId))) done++;
-      if (type === "step.scheduled") nodes.set(payload.stepRunId, payload.nodeId);
-      if (!["run.completed", "run.failed", "run.cancelled"].includes(type)) return;
-      ended.set(runId, type);
-      look();
-    });
-    for (let next = 0; next < count; next++) {
-      const name = `${title} ${next}`;
-      const params = { title: name, body: name, workflowId: "speed" };
-      const text = await daemon.call("requests.submit", params, until);
-      if (text === undefined) return false;
-      started.push(JSON.parse(text).result.runId);
-    }
-    await new Promise((all) => {
-      look = () => started.every((runId) => ended.has(runId)) && all();
-      look();
-    });
-    return true;
-  })();
-  let timer;
-  const late = new Promise((end) => (timer = setTimeout(end, patience * 1000, false)));
-  const all = await Promise.race([work, late]);
-  // What is still under way fails when the daemon ends.
-  work.catch(() => {});
-  clearTimeout(timer);
-  const duration = performance.now() - began;
-  close();
-  const failed = started.find((runId) => ended.has(runId) && ended.get(runId) !== "run.completed");
-  if (failed) throw new Error(`${ended.get(failed)} ${failed}`);
-  return { status: all ? "completed" : "timeout", duration, done, expected: count * STEPS.length };
-}
-
 const storeOf = ({ workspace }) => join(workspace, ".orrery");
 
 /** Give the store the workflow above and `history` finished runs of it, made by the TypeScript daemon or copied. */
@@ -241,7 +198,7 @@ async function makeHistory(dir, store, history) {
   const originals = Math.max(0, Math.min(ORIGINALS, history) - present);
   if (originals > 0) {
     const daemon = await serve(store, "node");
-    const { status, done, expected } = await submit(daemon, originals, "History");
+    const { status, done, expected } = await submit(daemon, { ...RUN, count: originals, title: "History" });
     if (status !== "completed") throw new Error(`only ${done} of ${expected} steps of the history were done in time`);
     await daemon.stop();
   }
@@ -308,16 +265,14 @@ async function measure(store, impl) {
   memory("memory after the reads");
 
   const before = look();
-  const runs = await submit(daemon, RUNS, "Measured");
+  const runs = await submit(daemon, { ...RUN, count: RUNS, title: "Measured" });
   const after = look();
   const { done } = runs;
-  note(`${RUNS} runs of ${STEPS.length} steps`, {
-    ...runs,
-    values: {
-      "steps/s": (done * 1000) / runs.duration,
-      ...(before && done > 0 && { "processor ms/step": (after.processor - before.processor) / done }),
-    },
-  });
+  const values = {
+    "steps/s": (done * 1000) / runs.duration,
+    ...(before && done > 0 && { "processor ms/step": (after.processor - before.processor) / done }),
+  };
+  note(`${RUNS} runs of ${STEPS.length} steps`, runs.status === "failed" ? runs : { ...runs, values });
   const all = runs.status === "completed";
   same &&= all;
   memory("memory after the runs");
@@ -347,15 +302,20 @@ try {
   mkdirSync(work, { recursive: true });
   const store = demoStore(work);
   const results = [];
-  for (const history of histories) {
+  for (const [size, history] of histories.entries()) {
     await makeHistory(work, store, history);
     const taken = { TypeScript: [], Rust: [] };
-    results.push({ history, taken });
-    for (let round = 0; round < rounds; round++)
-      // In turn, so that a slow moment of the machine does not fall on one of them alone.
-      for (const [name, impl] of Object.entries(IMPLS)) {
+    const order = [];
+    results.push({ history, order, taken });
+    for (let round = 0; round < rounds; round++) {
+      // In turn, so that a slow moment of the machine does not fall on one of them alone, and each first in turn,
+      // because the files that the first one has read are in the machine's memory for the second.
+      const pair = Object.keys(IMPLS);
+      if ((size + round) % 2) pair.reverse();
+      order.push(pair);
+      for (const name of pair) {
         const began = performance.now();
-        taken[name].push(await measure(store, impl));
+        taken[name].push(await measure(store, IMPLS[name]));
         // After each, so that what was measured is kept if something later fails or takes too long.
         if (flags.json)
           writeFileSync(
@@ -365,6 +325,7 @@ try {
         const took = ((performance.now() - began) / 1000).toFixed(0);
         console.error(`${history} runs, round ${round + 1} of ${rounds}, ${name}: ${took} s`);
       }
+    }
     report(history, taken);
   }
 } finally {

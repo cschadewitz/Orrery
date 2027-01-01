@@ -4,6 +4,9 @@ import { createRequire } from "node:module";
 
 const WebSocket = createRequire(new URL("../../../packages/daemon/package.json", import.meta.url))("ws");
 
+/** What may be asked twice. A daemon may have done anything else although its answer was lost. */
+const READS = new Set(["hello", "runs.list", "runs.get", "runs.events", "config.get"]);
+
 /** A client of the daemon at `hostname` and `port`, with at most `atOnce` connections for its requests. */
 export function clientOf({ hostname, port, headers, atOnce }) {
   const agent = new Agent({ keepAlive: true, maxSockets: atOnce });
@@ -12,18 +15,23 @@ export function clientOf({ hostname, port, headers, atOnce }) {
   const call = (method, params, until) =>
     new Promise((answered, reject) => {
       const body = JSON.stringify({ kind: "request", id: "1", method, params });
+      // What is not a read goes out on a connection of its own, which no daemon closes for having been idle.
+      const again = READS.has(method);
       let late = false;
-      const sent = request({ hostname, port, method: "POST", path: "/rpc", headers, agent }, (answer) => {
-        const chunks = [];
-        answer.on("data", (chunk) => chunks.push(chunk));
-        answer.once("error", reject);
-        answer.once("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          // Reading each answer would measure this client. A refusal is short.
-          if (text.length < 10_000 && !JSON.parse(text).ok) reject(new Error(`${method}: ${text}`));
-          else answered(text);
-        });
-      });
+      const sent = request(
+        { hostname, port, method: "POST", path: "/rpc", headers, agent: again && agent },
+        (answer) => {
+          const chunks = [];
+          answer.on("data", (chunk) => chunks.push(chunk));
+          answer.once("error", reject);
+          answer.once("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            // Reading each answer would measure this client. A refusal is short.
+            if (text.length < 10_000 && !JSON.parse(text).ok) reject(new Error(`${method}: ${text}`));
+            else answered(text);
+          });
+        },
+      );
       const timer = setTimeout(
         () => {
           late = true;
@@ -35,7 +43,7 @@ export function clientOf({ hostname, port, headers, atOnce }) {
       sent.once("close", () => clearTimeout(timer));
       // A daemon closes a connection that was idle for some seconds, perhaps just as this request goes out on it.
       sent.on("error", (error) =>
-        sent.reusedSocket && error.code === "ECONNRESET" && !late
+        again && sent.reusedSocket && error.code === "ECONNRESET" && !late
           ? call(method, params, until).then(answered, reject)
           : reject(error),
       );

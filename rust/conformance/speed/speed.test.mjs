@@ -1,10 +1,14 @@
 /** What speed.mjs makes of a daemon that stops answering, and of rounds that did not all complete. */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { clientOf } from "./client.mjs";
 import { measureReads } from "./reads.mjs";
 import { rowsOf } from "./report.mjs";
+import { submit } from "./runs.mjs";
+
+const { WebSocketServer } = createRequire(new URL("../../../packages/daemon/package.json", import.meta.url))("ws");
 
 const LIMITS = { atOnce: 4, seconds: 0.2, patience: 1.5 };
 const READS = ["hello", "stuck", "after"].map((name) => ({ name, method: name, params: {} }));
@@ -74,6 +78,37 @@ test("a read that stalls only when many ask at once ends in time, and the next a
   assert.equal(notes.stuck.status, "completed");
   assert.equal(notes["stuck, 4 at once"].status, "timeout");
   assert.equal(notes["after, 4 at once"].status, "completed");
+});
+
+test("a submission whose answer is lost is not sent again, and its round is not compared", async () => {
+  const methods = [];
+  const server = createServer(async (asked, answer) => {
+    let body = "";
+    for await (const chunk of asked) body += chunk;
+    const { method } = JSON.parse(body);
+    methods.push(method);
+    if (method === "requests.submit" && methods.length > 2) return asked.socket.destroy();
+    answer.end(JSON.stringify({ ok: true, result: { runId: "run" } }));
+  });
+  const sockets = new WebSocketServer({ server });
+  sockets.on("connection", (socket) =>
+    socket.on("message", () => socket.send(JSON.stringify({ kind: "response", ok: true }))),
+  );
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  const client = clientOf({ hostname: "127.0.0.1", port: server.address().port, headers: {}, atOnce: 1 });
+  // So that a connection is there to be used again.
+  await client.must("hello", {}, performance.now() + 1_000);
+  const work = { count: 3, title: "Lost", workflowId: "speed", steps: ["step0"], patience: 2 };
+  const runs = await submit(client, work);
+  client.close();
+  for (const socket of sockets.clients) socket.terminate();
+  server.closeAllConnections();
+  await new Promise((end) => server.close(end));
+  assert.deepEqual(methods, ["hello", "requests.submit", "requests.submit"]);
+  assert.equal(runs.status, "failed");
+  const completed = { status: "completed", values: { "steps/s": 1 } };
+  const rows = rowsOf({ TypeScript: [{ runs }], Rust: [{ runs: completed }] });
+  assert.deepEqual(rows, [["runs, steps/s", "completed in 0 of 1 rounds", "1.00", "-"]]);
 });
 
 const done = (values) => ({ status: "completed", duration: 1, done: 200, expected: 200, values });
