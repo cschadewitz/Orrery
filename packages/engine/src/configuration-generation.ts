@@ -360,10 +360,29 @@ export class ConfigurationGenerations {
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> => {
     selection = { ...selection };
     const material = this.current; // Capture before the first await.
-    if (selection.expectedConfigGeneration !== undefined && selection.expectedConfigGeneration !== material.snapshot.id)
+    const expected = selection.expectedConfigGeneration;
+    if (expected !== undefined && expected !== material.snapshot.id && !(await this.unchangedSince(expected, material)))
       throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before launching");
     return this.captureMaterial(selection, material);
   };
+
+  /**
+   * Whether `material` is the recorded generation `id` under another id (#2677): every start of the
+   * daemon makes a new generation, so a start proposed before a restart names one that is gone while
+   * the configuration is the same. Everything recorded has to match but the ids this process drew, and
+   * a runtime it did not draw itself has to have been reported as the same one. The launch is captured
+   * from `material` either way: the old generation is only compared, never run.
+   */
+  private async unchangedSince(id: string, material: GenerationMaterial): Promise<boolean> {
+    const recorded = GenerationSnapshotSchema.safeParse(await this.options.store.getGeneration(id).catch(() => null));
+    if (!recorded.success || recorded.data.id !== id) return false;
+    const before = recorded.data;
+    // As a store returns it, so that what JSON drops is absent from both.
+    const now = GenerationSnapshotSchema.parse(JSON.parse(JSON.stringify(material.snapshot)));
+    if (before.runtimeBinding !== now.runtimeBinding && !(before.runtimeBinding && before.runtimeFingerprint))
+      return false;
+    return isDeepStrictEqual({ ...before, id: "", runtimeBinding: "" }, { ...now, id: "", runtimeBinding: "" });
+  }
 
   /** Distinct from fresh capture: never expose historical selection directly to RPC callers. */
   readonly restoreLaunch: RestoreLaunch = async (recorded) => {

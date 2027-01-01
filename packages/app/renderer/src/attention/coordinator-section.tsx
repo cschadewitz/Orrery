@@ -49,7 +49,10 @@ export function CoordinatorSection({
         Coordinator
       </Text>
       {report && !onCard && (
-        <p className={`orrery-attn__report ${textClass("caption")}`} role="status">
+        <p
+          className={`orrery-attn__report${report.failed ? " orrery-attn__report--failed" : ""} ${textClass("caption")}`}
+          role="status"
+        >
           {report.message}
         </p>
       )}
