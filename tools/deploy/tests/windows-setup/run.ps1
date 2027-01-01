@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
 . (Join-Path $PSScriptRoot "left-behind.ps1")
+. (Join-Path $PSScriptRoot "crash.ps1")
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
 $stem = "orrery-server-$Version-win-x64"
@@ -263,24 +264,7 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "start" "ok" "healthy"
 
-  Case "a daemon that crashes is started again, and one that keeps crashing is not started without end"
-  $crashed = @(Get-Daemons $root)[0].ProcessId
-  Stop-Process -Id $crashed -Force
-  $deadline = [DateTime]::UtcNow.AddSeconds(60)
-  while (-not @(Get-Daemons $root | Where-Object { $_.ProcessId -ne $crashed }).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
-  Assert ([string](Get-Task).State -eq "Running") "the task ended with the daemon that crashed"
-  $run = Invoke-Setup "trust"
-  Assert ($run.code -eq 0) "exit $($run.code)"
-  Assert-Step $run "start" "ok" "healthy"
-  # Counted by the hour of the clock, so a run across a new hour sees up to twice as many starts.
-  $crashes = 1
-  $deadline = [DateTime]::UtcNow.AddSeconds(240)
-  while ([string](Get-Task).State -eq "Running" -and [DateTime]::UtcNow -lt $deadline) {
-    foreach ($daemon in @(Get-Daemons $root)) { Stop-Process -Id $daemon.ProcessId -Force -ErrorAction SilentlyContinue; $crashes++ }
-    Start-Sleep -Seconds 1
-  }
-  Assert ([string](Get-Task).State -ne "Running") "still started again after $crashes crashes"
-  Assert ($crashes -ge 6 -and $crashes -le 12) "given up after $crashes crashes"
+  Test-CrashCases $root 6722
   $run = Invoke-Setup "trust"
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "start" "repaired" "healthy"

@@ -1035,8 +1035,9 @@ function Get-Launcher([string]$kind, $s) {
     "rem ${SetupMarker}: the managed Orrery $kind launcher (#1238).",
     "setlocal"
   )
-  # Only a start the task scheduler could not make is retried by the task's own restart settings,
-  # never a daemon that ended, so the launcher starts a daemon that crashed again (#2727).
+  # The launcher starts a daemon that crashed again (#2727). The task's own restart settings were not
+  # seen to: on Windows 11 a task whose launcher ended with an error stayed ended. That they do not
+  # add to this launcher's limit is checked in tests/windows-setup/crash.ps1.
   if ($kind -eq "daemon") { $head += @('set "ORRERY_CRASHES="', 'set "ORRERY_CRASH_HOUR="', ":start") }
   $head += @(
     'set "ORRERY_CURRENT="',
@@ -1058,7 +1059,8 @@ function Get-Launcher([string]$kind, $s) {
     "daemon" { "$run --config ""%~dp0orrery.config.yaml"" --cwd ""%~dp0."" serve --host 127.0.0.1 --port $($s.Port)" }
   }
   $ended = if ($kind -ne "daemon") { @($line, "exit /b %ERRORLEVEL%") } else {
-    # Crashes are counted within one hour of the clock, compared as text: its format is the machine's.
+    # Crashes are counted within one hour of the clock (date and hour, compared as text: their format
+    # is the machine's) and from 0 again in the next, so across a full hour there can be twice as many.
     # One line up to the goto: cmd.exe reads this file as it goes, and an update may have rewritten it.
     @("$line && exit /b 0 || goto crashed", ":crashed",
       'set "ORRERY_CODE=%ERRORLEVEL%"',
