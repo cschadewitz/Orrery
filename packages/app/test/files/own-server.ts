@@ -81,8 +81,15 @@ export class OwnServer {
     await this.stop();
     this.port ||= await freePort();
     this.commandHasFlag(remoteFiles);
-    const main = spawn(this.command, ["serve", "--port", String(this.port), "--config", this.config], {
+    // Not through `command`, so that a runner of the conformance suites can choose the daemon by its environment.
+    const main = spawn(process.execPath, [CLI, "serve", "--port", String(this.port), "--config", this.config], {
       cwd: join(this.dir, "project"),
+      env: {
+        ...process.env,
+        HOME: this.dir,
+        XDG_CACHE_HOME: join(this.dir, "cache"),
+        ORRERY_INCUBATING: remoteFiles ? "remote-files" : "",
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const exited = new Promise<void>((resolve) => main.once("exit", () => resolve()));

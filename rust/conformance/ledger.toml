@@ -304,6 +304,22 @@ rust = "passing"
 rust_passed = 40
 
 [[suite]]
+file = "packages/app/test/smoke/current-files.spec.ts"
+how = "browser"
+project = "smoke"
+node = 6
+rust = "passing"
+rust_passed = 6
+
+[[suite]]
+file = "packages/app/test/smoke/open-file-daemon.spec.ts"
+how = "browser"
+project = "smoke"
+node = 7
+rust = "passing"
+rust_passed = 7
+
+[[suite]]
 file = "packages/app/test/smoke/remote-files-daemon.spec.ts"
 how = "browser"
 project = "smoke"
@@ -336,10 +352,25 @@ rust = "passing"
 rust_passed = 9
 
 [[suite]]
+file = "packages/app/test/smoke/workspace-files.spec.ts"
+how = "browser"
+project = "smoke"
+node = 1
+rust = "passing"
+rust_passed = 1
+
+[[suite]]
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
 how = "inside"
 node = 1
 stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `socket` of `compare.mjs`."
+
+[[suite]]
+file = "packages/app/test/workspace-files-live-2540.test.ts"
+how = "process"
+node = 3
+rust = "passing"
+rust_passed = 3
 
 [[suite]]
 file = "packages/cli/test/admission-retry-wiring.test.ts"
@@ -471,9 +502,9 @@ rust_passed = 61
 [[suite]]
 file = "packages/cli/test/delegation-files-2543.test.ts"
 how = "process"
-node = 20
+node = 23
 rust = "passing"
-rust_passed = 20
+rust_passed = 23
 
 [[suite]]
 file = "packages/cli/test/delegation-lost-connection-2606.test.ts"
@@ -987,14 +1018,14 @@ how = "inside"
 node = 15
 
 [[suite]]
-file = "packages/daemon/test/files-list-2544.test.ts"
-how = "inside"
-node = 25
-
-[[suite]]
 file = "packages/daemon/test/files-delegated-2543.test.ts"
 how = "inside"
-node = 19
+node = 30
+
+[[suite]]
+file = "packages/daemon/test/files-list-2544.test.ts"
+how = "inside"
+node = 28
 
 [[suite]]
 file = "packages/daemon/test/files-media-2536.test.ts"
@@ -1014,7 +1045,7 @@ node = 2
 [[suite]]
 file = "packages/daemon/test/files-workspace-2539.test.ts"
 how = "inside"
-node = 28
+node = 29
 
 [[suite]]
 file = "packages/daemon/test/hooks-acts-1944.test.ts"

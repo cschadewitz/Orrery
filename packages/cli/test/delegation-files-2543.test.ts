@@ -390,7 +390,7 @@ describe("through a proxy the test controls", () => {
 
   /** Loses the connection at `lose`, once; from then on a daemon of another workspace is in the worker's place. */
   async function replacedAt(lose: (method: string, params: Record<string, unknown>) => boolean) {
-    const discovery = await worker.daemon.call("operator.discover", {}, tokens.get(worker)!);
+    const discovery = await worker.daemon.call("operator.discover", {}, tokens.get(worker));
     const { result } = discovery as { result: { target: object } };
     const workspaceId = "11111111-1111-4111-8111-111111111111";
     const other = { ...result, target: { ...result.target, workspaceId } };
