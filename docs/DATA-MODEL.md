@@ -219,6 +219,31 @@ Incubating behind the `planning-trackers` flag (#348); the design is
   never apart. Only `orrery trackers` writes it. A save names the `creation` and `revision` it was
   read at. A slug is unique across sources.
 
+## Usage ledger (`model/usage-ledger.ts`)
+
+Incubating behind the `usage-ledger` flag (#345). One entry for each agent turn, with the id
+`<runId>#<seq>` of its `agent.turn.started`, so reading a run again or an event delivered twice names
+the same entry. `runUsageEntries` (`usage/run-entries.ts`) makes them from a run's log by the rule the
+run board's figure uses, so the entries of a run add up to it. Each of `tokens` and `cost` has a state:
+
+| state | meaning |
+| --- | --- |
+| `reported` (tokens) | the agent's own count; `partial` when it says it did work these leave out |
+| `estimated` (cost) | worked out by the agent, or by Orrery from a named price list |
+| `actual` (cost) | what the provider says it charged. Nothing collects this yet |
+| `carried` | the turn ended without a report, and a later turn's figure includes it (`to`) |
+| `unknown` | no figure, and why: `not-reported`, or `fork-unsettled`. It is never counted as zero |
+
+A corrected entry is written again with the next `revision`; the old one stays as the trace, and sums
+use the last. An older reading of a log never replaces a newer one, and an estimate never replaces an
+actual charge. `summarizeUsage` sums a window (`from` included, `to` not) by the time each turn
+started, for each agent, model, project, account, workflow or step, and keeps currencies, estimates
+and actual charges apart. An entry holds no prompt, output, credential or provider payload.
+
+`packages/store/src/usage-ledger-store.ts` keeps `usage/<YYYY-MM>.jsonl`, a file for each UTC month
+turns started in, on every backend. A damaged file is refused with `USAGE_INVALID`; the run logs still
+hold what it did, so moving it away and recording the runs again writes it anew.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

@@ -64,6 +64,7 @@ pub mod model_secrets;
 pub mod model_tool_telemetry;
 pub mod model_trackers;
 pub mod model_ui_view;
+pub mod model_usage_ledger;
 pub mod model_workflow;
 pub mod model_workflow_inputs;
 pub mod peers_apply;
@@ -93,6 +94,8 @@ pub mod trackers_sync;
 mod typed;
 pub mod ui_view_reduce;
 pub mod ui_view_spec;
+pub mod usage_ledger;
+pub mod usage_run_entries;
 pub mod util_clock;
 pub mod util_jsonl;
 pub mod util_legacy_names;
@@ -606,6 +609,11 @@ pub use model_ui_view::{
     UiViewFeedback, UiViewFeedbackText, UiViewId, UiViewLimits, UiViewNote, UiViewRevision, UiViewRoute, UiViewStatus,
     UiViewTitle,
 };
+pub use model_usage_ledger::{
+    USAGE_COST_SCHEMA, USAGE_ENTRY_SCHEMA, USAGE_LEDGER_FLAG, USAGE_RECORD_SCHEMA, USAGE_TOKENS_SCHEMA,
+    USAGE_UNKNOWN_REASON_SCHEMA, UsageCost, UsageCostActual, UsageCostEstimated, UsageCostEstimatedMethod, UsageEntry,
+    UsageRecord, UsageTokens, UsageTokensReported, UsageUnknownReason,
+};
 pub use model_workflow::{
     AGENT_NODE_SCHEMA, AgentNode, AgentNodeFork, AgentNodeForkAt, AgentNodeSubagents, COMPLETION_POLICY_SCHEMA,
     CONDITION_SCHEMA, CONTAINER_NODE_TYPES, CUSTOM_NODE_SCHEMA, CompletionPolicy, CompletionPolicyMode, Condition,
@@ -687,6 +695,8 @@ pub use trackers_sync::{
     TRACKER_SOURCE_RECORD_SCHEMA, TrackerSourceRecord, TrackerSourceRecordScan, TrackerSourceRecordState,
 };
 pub use ui_view_spec::UI_SPEC_MAX_DEPTH;
+pub use usage_ledger::USAGE_GROUPS;
+pub use usage_run_entries::USAGE_LEDGER_EVENT_TYPES;
 pub use util_legacy_names::{ENV_PREFIX, LEGACY_ENV_PREFIX};
 pub use workflow_phone_gate::{PHONE_GATE_SHAPE, PHONE_GATE_STEP_NAME_MAX};
 

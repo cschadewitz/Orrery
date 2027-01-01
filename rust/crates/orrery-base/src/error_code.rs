@@ -88,6 +88,7 @@ error_codes! {
     UiViewInvalid => "UI_VIEW_INVALID",
     EvalInvalid => "EVAL_INVALID",
     ExperimentInvalid => "EXPERIMENT_INVALID",
+    UsageInvalid => "USAGE_INVALID",
     UiRateLimited => "UI_RATE_LIMITED",
     DependencyCycle => "DEPENDENCY_CYCLE",
     StoreLockTimeout => "STORE_LOCK_TIMEOUT",

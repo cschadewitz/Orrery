@@ -115,7 +115,7 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 [[source]]
 ts = "packages/store/src/index.ts"
 state = "ported"
-blob = "23198dcf5b27eb667c0f6de299cf96c223a0b24a"
+blob = "8db7ecfb64372bebfc60b28f9d3c3f5204c2abc5"
 rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
@@ -207,6 +207,12 @@ ts = "packages/store/src/ui-view-store.ts"
 state = "ported"
 blob = "d19a845a897426e0a8161735a069b7b1a39fcd10"
 rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
+
+[[source]]
+ts = "packages/store/src/usage-ledger-store.ts"
+state = "not-needed"
+blob = "ded7a22914d942d9af44ae12b75d37b6fdc85815"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[source]]
 ts = "packages/store/src/workflow-store.ts"
@@ -678,6 +684,12 @@ ts = "packages/store/test/ui-view-store.test.ts"
 state = "ported"
 blob = "4ce7170497c1e9bec40f6b6523f463bbd5fdaea2"
 rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
+
+[[test]]
+ts = "packages/store/test/usage-ledger-345.test.ts"
+state = "not-needed"
+blob = "996cadb2c4151b7e31ca59fae591ca9cbff06a12"
+note = "The daemon does not reach the usage ledger yet; what records it there ports it (#345)."
 
 [[test]]
 ts = "packages/store/test/user-memory-home.test.ts"

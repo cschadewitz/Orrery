@@ -168,6 +168,11 @@ export type OrreryErrorCode =
    */
   | "EXPERIMENT_INVALID"
   /**
+   * A file of the usage ledger is damaged (#345). `details` has its `month` and the first bad `line`,
+   * never what the line holds. The run logs it was read from are not affected.
+   */
+  | "USAGE_INVALID"
+  /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
    * answered) and `limit` (calls a minute).

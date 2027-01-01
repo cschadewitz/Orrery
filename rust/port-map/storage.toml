@@ -346,7 +346,7 @@ note = "SWITCH_PENDING of a restore or an import stays in TypeScript: the daemon
 [[test]]
 ts = "packages/store/test/store-backup-coverage-2429.test.ts"
 state = "ported"
-blob = "f44662735407a8ccae21328cd4dba67014694ddf"
+blob = "96efba0ce8dcd11df3778100e9d9f85fca98588a"
 rust = ["rust/crates/orrery-store-format/tests/store_format/agent_lock_files.rs"]
 note = "the recovery inventory, the conversion into another directory and the scan for new store locations stay in TypeScript"
 
