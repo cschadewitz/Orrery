@@ -31,7 +31,7 @@
     "@anthropic-ai/claude-agent-sdk": "0.3.357",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@orrery/core": "workspace:*",
-    "ws": "^8.23.2"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"
