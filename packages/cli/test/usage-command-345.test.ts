@@ -60,9 +60,12 @@ describe("orrery usage", () => {
       "claude          2  12,000         9,000     300  1.0000 USD charged, 0.2500 USD estimated",
       "(not said)      1       -             -       -  not known",
       "total           3  12,000         9,000     300  1.0000 USD charged, 0.2500 USD estimated",
-      "Tokens are not known for 1 turn (not in the sums).",
-      "Tokens are at least this much: 1 turn left some work out.",
-      "Cost is not known for 1 turn (not in the sums).",
+      "Not all of it is in these sums:",
+      "  claude: tokens 1 turn a lower bound",
+      "  (not said): tokens 1 turn not known",
+      "  (not said): cost 1 turn not known",
+      "  total: tokens 1 turn not known, 1 turn a lower bound",
+      "  total: cost 1 turn not known",
       "As set up now, Orrery cannot learn tokens from: x.",
       "1 run may have used more: not recorded yet.",
     ]);
@@ -72,7 +75,39 @@ describe("orrery usage", () => {
     const carried = totals({ tokens: { carried: 1 }, cost: { carried: 1 } });
     expect(usageLines(summary({ total: carried }), "step").slice(1)).toEqual([
       "total      1      -             -       -  with a later turn",
-      "The use of 1 turn is in a later turn's figure, maybe past this window or in another group.",
+      "Not all of it is in these sums:",
+      "  total: tokens 1 turn counted with a later turn",
+      "  total: cost 1 turn counted with a later turn",
+      "A later turn can be past this window, or in another group.",
+    ]);
+  });
+
+  it("counts a turn without its tokens and another without its cost apart, and says which group has each", () => {
+    const costs = [{ currency: "USD", amount: 1 }];
+    const plan = totals({ tokens: { carried: 1 }, cost: { estimated: costs, estimatedTurns: 1 } });
+    const code = totals({ tokens: { input: 5, reported: 1 }, cost: { carried: 1 } });
+    const total = totals({
+      turns: 2,
+      tokens: { input: 5, reported: 1, carried: 1 },
+      cost: { estimated: costs, estimatedTurns: 1, carried: 1 },
+    });
+    const lines = usageLines(
+      summary({
+        total,
+        groups: [
+          { key: "code", ...code },
+          { key: "plan", ...plan },
+        ],
+      }),
+      "step",
+    );
+    expect(lines.slice(4)).toEqual([
+      "Not all of it is in these sums:",
+      "  code: cost 1 turn counted with a later turn",
+      "  plan: tokens 1 turn counted with a later turn",
+      "  total: tokens 1 turn counted with a later turn",
+      "  total: cost 1 turn counted with a later turn",
+      "A later turn can be past this window, or in another group.",
     ]);
   });
 

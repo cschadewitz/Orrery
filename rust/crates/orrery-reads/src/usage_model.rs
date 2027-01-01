@@ -1,9 +1,10 @@
 //! The usage ledger in the daemon (#345, incubating flag `usage-ledger`): a run is recorded when it
 //! ends, and `usage.summary` first records what is missing. That covers runs still going, runs that
-//! ended while no daemon was up, and those from before the flag was turned on.
+//! ended while no daemon was up, and those from before the flag was turned on. A run counts as recorded
+//! only by the ledger's receipt for its log as it is now, never by when something of it was written.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 
 use futures_util::future::join_all;
@@ -12,8 +13,7 @@ use orrery_base::{Logger, OrreryError, Promise, Result, Subscription, describe_e
 use orrery_core::usage::{
     UsageAmounts, UsageGroup, UsageGroupTotals, UsageTotals, UsageWindow, summarize_usage, usage_source_of,
 };
-use orrery_js::date;
-use orrery_model::{OrreryEventType, UsageEntry};
+use orrery_model::{OrreryEventType, UsageEntry, UsageReceipt};
 use orrery_protocol::generated::usage::{
     CostsItem, UsageSummaryParams, UsageSummaryParamsBy, UsageSummaryResult, UsageSummaryResultGroups,
     UsageSummaryResultSources, UsageTotalsView, UsageTotalsViewCost, UsageTotalsViewTokens,
@@ -38,8 +38,6 @@ const ENDED: [OrreryEventType; 3] = [
 
 pub struct UsageModel {
     options: UsageModelOptions,
-    /// When each run this process has recorded had ended, by its log.
-    settled: RefCell<HashMap<String, String>>,
     pending: RefCell<Vec<Promise<()>>>,
     listening: RefCell<Option<Subscription>>,
 }
@@ -48,7 +46,6 @@ impl UsageModel {
     pub fn new(options: UsageModelOptions) -> Rc<Self> {
         let model = Rc::new(UsageModel {
             options,
-            settled: RefCell::default(),
             pending: RefCell::default(),
             listening: RefCell::default(),
         });
@@ -60,7 +57,7 @@ impl UsageModel {
             let listener = Rc::downgrade(&model);
             let listener = Rc::new(move |event: &orrery_model::OrreryEvent| {
                 if let Some(model) = Weak::upgrade(&listener) {
-                    model.ended(event.run_id.clone(), event.at.clone());
+                    model.ended(event.run_id.clone());
                 }
             });
             let events = &model.options.orchestrator.stores().events;
@@ -70,10 +67,10 @@ impl UsageModel {
         model
     }
 
-    fn ended(self: Rc<Self>, run_id: String, at: String) {
+    fn ended(self: Rc<Self>, run_id: String) {
         let model = self.clone();
         let work = Promise::spawn(async move {
-            model.record(&run_id, Some(&at)).await;
+            model.record(&run_id).await;
         });
         let mut pending = self.pending.borrow_mut();
         pending.retain(|work| !work.is_settled());
@@ -90,7 +87,7 @@ impl UsageModel {
             orchestrator, ledger, ..
         } = &self.options;
         let as_of = orchestrator.clock().iso_now();
-        let recorded_at = ledger.recorded_at().await?;
+        let receipts = ledger.receipts().await?;
         let mut runs = HashSet::new();
         let mut missing_runs = 0;
         for run_id in orchestrator.list_runs().await? {
@@ -99,7 +96,7 @@ impl UsageModel {
             {
                 continue;
             }
-            if !self.up_to_date(&run_id, recorded_at.get(&run_id)).await {
+            if !self.up_to_date(&run_id, receipts.get(&run_id)).await {
                 missing_runs += 1;
             }
             runs.insert(run_id);
@@ -128,41 +125,30 @@ impl UsageModel {
     }
 
     /// Whether the ledger has all the run used so far, recording it first where this daemon may.
-    async fn up_to_date(&self, run_id: &str, recorded_at: Option<&String>) -> bool {
-        let ended = match self.options.orchestrator.get_summary(run_id).await {
-            Ok(summary) => summary.completed_at,
-            Err(error) => {
-                self.warn(run_id, &error);
-                return false;
-            }
-        };
-        if let Some(ended) = &ended {
-            if self.settled.borrow().get(run_id) == Some(ended) {
-                return true;
-            }
-            let recorded = recorded_at.and_then(|at| date::parse(at)).zip(date::parse(ended));
-            if recorded.is_some_and(|(recorded, ended)| recorded > ended) {
-                return true;
+    async fn up_to_date(&self, run_id: &str, receipt: Option<&UsageReceipt>) -> bool {
+        if let Some(receipt) = receipt {
+            let events = &self.options.orchestrator.stores().events;
+            match self.options.ledger.recorded(&**events, receipt).await {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(error) => {
+                    self.warn(run_id, &error);
+                    return false;
+                }
             }
         }
-        !self.options.read_only && self.record(run_id, ended.as_deref()).await
+        !self.options.read_only && self.record(run_id).await
     }
 
-    async fn record(&self, run_id: &str, ended: Option<&str>) -> bool {
-        let UsageModelOptions {
-            orchestrator, ledger, ..
-        } = &self.options;
-        let events = orchestrator.stores().events.clone();
-        if let Err(error) = ledger.record_run(&*events, run_id).await {
-            self.warn(run_id, &error);
-            return false;
+    async fn record(&self, run_id: &str) -> bool {
+        let events = &self.options.orchestrator.stores().events;
+        match self.options.ledger.record_run(&**events, run_id).await {
+            Ok(_) => true,
+            Err(error) => {
+                self.warn(run_id, &error);
+                false
+            }
         }
-        let mut settled = self.settled.borrow_mut();
-        match ended {
-            Some(ended) => settled.insert(run_id.to_owned(), ended.to_owned()),
-            None => settled.remove(run_id),
-        };
-        true
     }
 
     fn sources(&self, entries: &[UsageEntry]) -> Vec<UsageSummaryResultSources> {

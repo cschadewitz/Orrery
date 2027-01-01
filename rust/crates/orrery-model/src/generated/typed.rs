@@ -2604,4 +2604,9 @@ pub static TYPES: &[(&str, u32, Again)] = &[
         2504,
         again::<super::model_usage_ledger::UsageRecord>,
     ),
+    (
+        "UsageReceiptSchema",
+        2505,
+        again::<super::model_usage_ledger::UsageReceipt>,
+    ),
 ];

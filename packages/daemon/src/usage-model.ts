@@ -1,7 +1,8 @@
 /**
  * The usage ledger in the daemon (#345, incubating flag `usage-ledger`): a run is recorded when it
  * ends, and `usage.summary` first records what is missing. That covers runs still going, runs that
- * ended while no daemon was up, and those from before the flag was turned on.
+ * ended while no daemon was up, and those from before the flag was turned on. A run counts as recorded
+ * only by the ledger's receipt for its log as it is now, never by when something of it was written.
  */
 import {
   describeError,
@@ -10,13 +11,14 @@ import {
   type Logger,
   type OrreryEvent,
   type UsageEntry,
+  type UsageReceipt,
 } from "@orrery/core";
 import type { Orchestrator } from "@orrery/engine";
 import type { UsageSummaryParams, UsageSummaryResult } from "@orrery/protocol";
-import type { UsageLedger } from "@orrery/store";
+import type { EventStore, UsageLedger } from "@orrery/store";
 
 export interface UsageModelOptions {
-  orchestrator: Pick<Orchestrator, "listRuns" | "getSummary" | "eventsRange" | "subscribe" | "agents" | "clock">;
+  orchestrator: Pick<Orchestrator, "listRuns" | "eventsRange" | "subscribe" | "agents" | "clock">;
   ledger: UsageLedger;
   logger: Pick<Logger, "warn">;
   /** A `--read-only` daemon records nothing. */
@@ -26,17 +28,17 @@ export interface UsageModelOptions {
 const ENDED: ReadonlySet<OrreryEvent["type"]> = new Set(["run.completed", "run.failed", "run.cancelled"]);
 
 export class UsageModel {
-  /** When each run this process has recorded had ended, by its log. */
-  private readonly settled = new Map<string, string>();
+  private readonly events: Pick<EventStore, "readRange">;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly stopListening: () => void;
 
   constructor(private readonly options: UsageModelOptions) {
+    this.events = { readRange: (runId, range) => options.orchestrator.eventsRange(runId, range) };
     this.stopListening = options.readOnly
       ? () => undefined
       : options.orchestrator.subscribe((event) => {
           if (!ENDED.has(event.type)) return;
-          const work = this.record(event.runId, event.at).finally(() => this.pending.delete(work));
+          const work = this.record(event.runId).finally(() => this.pending.delete(work));
           this.pending.add(work);
         });
   }
@@ -48,13 +50,13 @@ export class UsageModel {
   ): Promise<UsageSummaryResult> {
     const { ledger, orchestrator } = this.options;
     const asOf = orchestrator.clock.isoNow();
-    const recordedAt = await ledger.recordedAt();
+    const receipts = await ledger.receipts();
     const runs = new Set<string>();
     let missingRuns = 0;
     for (const runId of await orchestrator.listRuns()) {
       if (visible && !(await visible(runId))) continue;
       runs.add(runId);
-      if (!(await this.upToDate(runId, recordedAt.get(runId)))) missingRuns++;
+      if (!(await this.upToDate(runId, receipts.get(runId)))) missingRuns++;
     }
     const window = { from, to };
     // A run whose log is gone still used what it used, but nobody can say who may see it.
@@ -74,27 +76,19 @@ export class UsageModel {
   }
 
   /** Whether the ledger has all the run used so far, recording it first where this daemon may. */
-  private async upToDate(runId: string, recordedAt: string | undefined): Promise<boolean> {
-    let ended: string | undefined;
+  private async upToDate(runId: string, receipt: UsageReceipt | undefined): Promise<boolean> {
     try {
-      ended = (await this.options.orchestrator.getSummary(runId)).completedAt;
+      if (receipt && (await this.options.ledger.recorded(this.events, receipt))) return true;
     } catch (error) {
       this.warn(runId, error);
       return false;
     }
-    if (ended !== undefined) {
-      if (this.settled.get(runId) === ended) return true;
-      if (recordedAt !== undefined && Date.parse(recordedAt) > Date.parse(ended)) return true;
-    }
-    return !this.options.readOnly && this.record(runId, ended);
+    return !this.options.readOnly && this.record(runId);
   }
 
-  private async record(runId: string, ended: string | undefined): Promise<boolean> {
+  private async record(runId: string): Promise<boolean> {
     try {
-      const { ledger, orchestrator } = this.options;
-      await ledger.recordRun({ readRange: (id, range) => orchestrator.eventsRange(id, range) }, runId);
-      if (ended === undefined) this.settled.delete(runId);
-      else this.settled.set(runId, ended);
+      await this.options.ledger.recordRun(this.events, runId);
       return true;
     } catch (error) {
       this.warn(runId, error);

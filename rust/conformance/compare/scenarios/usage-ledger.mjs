@@ -1,7 +1,7 @@
 /**
  * The usage ledger (#345): what `usage.summary` says of runs that were there before the daemon, of one that ends under
  * it and of one that goes on; whose runs are summed; windows and groups; and a ledger that is damaged, or that a
- * read-only daemon may not write. The workspaces are compared, so the ledger's own files are too.
+ * read-only daemon may not write or has no receipt of a run in. The workspaces are compared, so the ledger's own files are too.
  */
 import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -120,7 +120,7 @@ export async function session({ start, cli, workspace, record }) {
   for (const [runId, log] of Object.entries(LOGS))
     for (const event of log) times[runId] = (await append(runId, event)).at;
   const ledger = join(workspace, ".orrery/usage");
-  const files = () => (existsSync(ledger) ? readdirSync(ledger).filter((name) => name.endsWith(".jsonl")) : []);
+  const files = () => (existsSync(ledger) ? readdirSync(ledger).filter((name) => /^\d.*\.jsonl$/.test(name)) : []);
   const issue = async (principal, ...options) =>
     JSON.parse(await cli(["auth", "issue", principal, ...options, "--json"])).token;
   const limited = await issue("lim", "--permission", "runs.read", "--workflow-scope", "build", "--runs-scope", "all");
@@ -178,6 +178,21 @@ export async function session({ start, cli, workspace, record }) {
   await daemon.stop();
   record("records after another daemon read it", held().length);
 
+  // One that may not write trusts the receipts alone.
+  const readOnly = async (name) => {
+    daemon = await start({ args: ["--read-only"] });
+    record(name, (await daemon.call("usage.summary", {})).result?.missingRuns);
+    await daemon.stop();
+  };
+  await readOnly("runs a reader misses once all are recorded");
+  const receipts = join(ledger, "runs.jsonl");
+  const whole = readFileSync(receipts, "utf8");
+  writeFileSync(receipts, whole.split("\n").slice(1).join("\n"));
+  await readOnly("without the first receipt");
+  appendFileSync(receipts, "{}\n");
+  await readOnly("with a damaged one");
+  writeFileSync(receipts, whole);
+
   // What was cut off is left out; a line that is none refuses the file.
   const last = join(ledger, files().at(-1));
   for (const [name, text] of [
@@ -198,4 +213,9 @@ export async function session({ start, cli, workspace, record }) {
   const at = (line) => JSON.parse(line).entry.at;
   const sorted = held().toSorted((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0));
   writeFileSync(last, sorted.map((line) => `${line}\n`).join(""));
+  const began = new Map(sorted.toReversed().map((line) => [JSON.parse(line).entry.runId, at(line)]));
+  const place = (line) => ((id) => began.get(id) ?? id)(JSON.parse(line).runId);
+  const read = readFileSync(receipts, "utf8").trimEnd().split("\n");
+  const inOrder = read.toSorted((a, b) => (place(a) < place(b) ? -1 : place(a) > place(b) ? 1 : 0));
+  writeFileSync(receipts, inOrder.map((line) => `${line}\n`).join(""));
 }

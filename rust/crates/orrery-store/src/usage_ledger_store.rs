@@ -7,6 +7,10 @@
 //! is new, corrected or read further on ([`usage_revision`]). Recording a run again, from this process or
 //! another, adds nothing. An old revision stays in the file, which is the trace of an adjustment.
 //!
+//! `record_run` then adds a receipt to `usage/runs.jsonl`: how far the run's log was read, and how many
+//! records of it there are. It is written last, so a run read while it went on, or whose recording was cut
+//! short between two months, has none that fits its log, and [`UsageLedger::recorded`] says so.
+//!
 //! A last line with no newline was never acknowledged: reads leave it out and the next write removes
 //! it. Any other line that is not a record means the file is damaged; it is refused (`USAGE_INVALID`)
 //! rather than skipped, because a sum without it would look complete. The run logs still hold what the
@@ -25,8 +29,8 @@ use orrery_core::usage::{
 };
 use orrery_js::{date, json as js, string};
 use orrery_model::features::{FeatureContext, feature_enabled_in};
-use orrery_model::{USAGE_LEDGER_EVENT_TYPES, USAGE_LEDGER_FLAG, UsageEntry, UsageRecord};
-use orrery_schema::Parse as _;
+use orrery_model::{USAGE_LEDGER_EVENT_TYPES, USAGE_LEDGER_FLAG, UsageEntry, UsageReceipt, UsageRecord};
+use orrery_schema::Parse;
 use orrery_sys::SysResultExt as _;
 use orrery_sys::file_lock::{FileLockOptions, HeldLock, with_file_lock};
 use orrery_sys::fs;
@@ -35,6 +39,7 @@ use crate::coordinator_store::ReadEnv;
 use crate::event_store::{EventRange, EventStore};
 use crate::jsonl_log::{JsonlLogDir, LockedJsonlLog, line_of};
 use crate::queue::Queues;
+use crate::store_contracts::MAX_SAFE_INTEGER;
 
 /// The directory under a store root that holds the ledger.
 pub const USAGE_LEDGER_DIR: &str = "usage";
@@ -56,6 +61,25 @@ struct Files {
     recording: Queues,
     clock: Rc<dyn Clock>,
     env: Option<ReadEnv>,
+}
+
+/// The receipts' log, beside the months.
+const RECEIPTS: &str = "runs";
+
+/// What entries are made from.
+fn entry_events() -> EventRange {
+    EventRange {
+        types: Some(USAGE_LEDGER_EVENT_TYPES.iter().map(|one| (*one).to_owned()).collect()),
+        usage_updates_only: true,
+        ..EventRange::default()
+    }
+}
+
+/// How far a run's log was read.
+struct Read {
+    run_id: String,
+    seq: i64,
+    event_id: String,
 }
 
 /// `<runId>#<seq>`: the run is in the id, so one id cannot be of two runs.
@@ -96,13 +120,19 @@ impl UsageLedger {
     /// Record what `run_id`'s log says its turns used. Answers how many entries were new or corrected.
     pub async fn record_run(&self, events: &dyn EventStore, run_id: &str) -> Result<usize> {
         self.0.check()?;
-        let range = EventRange {
-            types: Some(USAGE_LEDGER_EVENT_TYPES.iter().map(|one| (*one).to_owned()).collect()),
-            usage_updates_only: true,
-            ..EventRange::default()
+        let read = events.read_range(run_id, entry_events()).await?;
+        let Some(last) = read.last() else {
+            return Err(OrreryError::new(
+                ErrorCode::RunNotFound,
+                format!("run {run_id} has no events"),
+            ));
         };
-        let read = events.read_range(run_id, range).await?;
-        self.record(&run_usage_entries(&read)).await
+        let through = Read {
+            run_id: run_id.to_owned(),
+            seq: last.seq,
+            event_id: last.id.clone(),
+        };
+        self.write(&run_usage_entries(&read), Some(through)).await
     }
 
     /// Write the entries that are new, corrected or read further on, and answer how many were new or
@@ -110,6 +140,10 @@ impl UsageLedger {
     /// the turn its id names.
     pub async fn record(&self, entries: &[UsageEntry]) -> Result<usize> {
         self.0.check()?;
+        self.write(entries, None).await
+    }
+
+    async fn write(&self, entries: &[UsageEntry], read: Option<Read>) -> Result<usize> {
         let mut months: IndexMap<String, Vec<UsageEntry>> = IndexMap::new();
         let mut turns: HashMap<String, UsageEntry> = HashMap::new();
         for given in entries {
@@ -123,7 +157,7 @@ impl UsageLedger {
             let month = month_of(&entry.at).unwrap_or_default();
             months.entry(month).or_default().push(entry);
         }
-        if months.is_empty() {
+        if months.is_empty() && read.is_none() {
             return Ok(0);
         }
         let files = self.0.clone();
@@ -133,14 +167,21 @@ impl UsageLedger {
                 // One lock over all months: no month's own could keep a turn out of two of them.
                 let lock = node_path::join(&[files.logs.dir(), "record.lock"]);
                 with_file_lock(lock, &FileLockOptions::default(), async |ledger: &HeldLock| {
-                    files.check_turns(&turns).await?;
-                    let mut written = 0;
+                    let of = read.as_ref().map(|read| read.run_id.as_str());
+                    let mut records = files.check_turns(&turns, of).await?;
+                    let mut changed = 0;
                     for (month, entries) in &months {
                         let append =
                             async |log: LockedJsonlLog<'_>| files.append_locked(month, entries, ledger, log).await;
-                        written += files.logs.with_locked_log(month, append).await?;
+                        let appended = files.logs.with_locked_log(month, append).await?;
+                        changed += appended.changed;
+                        records += appended.records;
                     }
-                    Ok(written)
+                    if let Some(read) = &read {
+                        let receive = async |log: LockedJsonlLog<'_>| files.receive(read, records, ledger, log).await;
+                        files.logs.with_locked_log(RECEIPTS, receive).await?;
+                    }
+                    Ok(changed)
                 })
                 .await
             };
@@ -165,18 +206,32 @@ impl UsageLedger {
         Ok(out)
     }
 
-    /// When each run in the ledger last had an entry written.
-    pub async fn recorded_at(&self) -> Result<HashMap<String, String>> {
-        let mut latest: HashMap<String, String> = HashMap::new();
+    /// The last receipt of each run whose records are all still there.
+    pub async fn receipts(&self) -> Result<HashMap<String, UsageReceipt>> {
+        self.0.check()?;
+        // Before the months: a receipt is written after the records it counts.
+        let receipts = replay::<UsageReceipt>(RECEIPTS, &self.0.bytes(RECEIPTS).await?)?.0;
+        let mut held: HashMap<String, i64> = HashMap::new();
         for month in self.0.months(&UsageWindow::default()).await? {
-            for UsageRecord { recorded_at, entry, .. } in self.0.records(&month).await? {
-                let last = latest.entry(entry.run_id).or_default();
-                if recorded_at > *last {
-                    *last = recorded_at;
-                }
+            for UsageRecord { entry, .. } in self.0.records(&month).await? {
+                *held.entry(entry.run_id).or_default() += 1;
             }
         }
+        let latest = receipts.into_iter().map(|receipt| (receipt.run_id.clone(), receipt));
+        let mut latest: HashMap<String, UsageReceipt> = latest.collect();
+        latest.retain(|run_id, receipt| held.get(run_id).copied().unwrap_or(0) >= receipt.records);
         Ok(latest)
+    }
+
+    /// Whether the run's log has the event of its `receipt`, and nothing after it that entries are made from.
+    pub async fn recorded(&self, events: &dyn EventStore, receipt: &UsageReceipt) -> Result<bool> {
+        let range = EventRange {
+            before: Some(MAX_SAFE_INTEGER),
+            since: Some(receipt.seq - 1),
+            ..entry_events()
+        };
+        let since = events.read_range(&receipt.run_id, range).await?;
+        Ok(matches!(&since[..], [only] if only.id == receipt.event_id))
     }
 
     /// Every record of the entry `id` of a turn started `at`, oldest first: how its figures came to be what
@@ -205,13 +260,16 @@ impl Files {
         ))
     }
 
-    /// Refuses an entry whose turn is held as another one, looking in every month that names its run.
-    async fn check_turns(&self, turns: &HashMap<String, UsageEntry>) -> Result<()> {
-        let runs: HashSet<&str> = turns.values().map(|entry| entry.run_id.as_str()).collect();
+    /// Refuses an entry whose turn is held as another one, looking in every month that names its run. Answers
+    /// how many records of the run `of` there are.
+    async fn check_turns(&self, turns: &HashMap<String, UsageEntry>, of: Option<&str>) -> Result<i64> {
+        let runs = turns.values().map(|entry| entry.run_id.as_str());
+        let runs: HashSet<&str> = runs.chain(of).collect();
         let runs: Vec<String> = runs
             .into_iter()
             .map(|run| format!("\"runId\":{}", js::stringify(run)))
             .collect();
+        let mut records = 0;
         for month in self.months(&UsageWindow::default()).await? {
             let bytes = fs::read_file(self.logs.file(&month)).await?;
             if !runs
@@ -220,34 +278,34 @@ impl Files {
             {
                 continue;
             }
-            for record in replay(&month, &bytes)?.0 {
-                if let Some(next) = turns.get(&record.entry.id) {
-                    same_turn(&record.entry, next)?;
+            for UsageRecord { entry, .. } in replay::<UsageRecord>(&month, &bytes)?.0 {
+                if let Some(next) = turns.get(&entry.id) {
+                    same_turn(&entry, next)?;
                 }
+                records += i64::from(of == Some(&entry.run_id));
             }
         }
-        Ok(())
+        Ok(records)
     }
 
-    /// `ledger` is asked too before each write: once its lock is another's, that writer may have put a turn
-    /// elsewhere.
     async fn append_locked(
         &self,
         month: &str,
         entries: &[UsageEntry],
         ledger: &HeldLock,
         log: LockedJsonlLog<'_>,
-    ) -> Result<usize> {
+    ) -> Result<Appended> {
         let (records, end) = replay(month, &log.bytes)?;
         let mut current = current_usage(records);
         let recorded_at = self.clock.iso_now();
-        let (mut lines, mut changed) = (String::new(), 0);
+        let (mut lines, mut appended) = (String::new(), Appended::default());
         for entry in entries {
             let held = current.get(&entry.id);
             let Some(next) = usage_revision(held, entry) else {
                 continue;
             };
-            changed += usize::from(held.is_none_or(|held| held.revision != next.revision));
+            appended.records += 1;
+            appended.changed += usize::from(held.is_none_or(|held| held.revision != next.revision));
             let record = UsageRecord {
                 revision: next.revision,
                 recorded_at: recorded_at.clone(),
@@ -256,19 +314,24 @@ impl Files {
             lines.push_str(&line_of(&record));
             current.insert(entry.id.clone(), record);
         }
-        if lines.is_empty() {
-            return Ok(0);
+        extend(&log, end, lines, ledger).await?;
+        Ok(appended)
+    }
+
+    async fn receive(&self, read: &Read, records: i64, ledger: &HeldLock, log: LockedJsonlLog<'_>) -> Result<()> {
+        let (receipts, end) = replay::<UsageReceipt>(RECEIPTS, &log.bytes)?;
+        let held = receipts.iter().rfind(|receipt| receipt.run_id == read.run_id);
+        if held.is_some_and(|held| held.seq == read.seq && held.event_id == read.event_id && held.records == records) {
+            return Ok(());
         }
-        if end < log.bytes.len() {
-            ledger.still_held().await?;
-            log.still_held().await?;
-            log.truncate(end).await?;
-        }
-        ledger.still_held().await?;
-        log.still_held().await?;
-        log.append(lines).await?;
-        log.sync().await?;
-        Ok(changed)
+        let receipt = UsageReceipt {
+            run_id: read.run_id.clone(),
+            seq: read.seq,
+            event_id: read.event_id.clone(),
+            records,
+            recorded_at: self.clock.iso_now(),
+        };
+        extend(&log, end, line_of(&receipt), ledger).await
     }
 
     async fn months(&self, window: &UsageWindow) -> Result<Vec<String>> {
@@ -290,8 +353,12 @@ impl Files {
     }
 
     async fn records(&self, month: &str) -> Result<Vec<UsageRecord>> {
-        let bytes = fs::read_file(self.logs.file(month)).await.unless("ENOENT")?;
-        Ok(replay(month, &bytes.unwrap_or_default())?.0)
+        Ok(replay(month, &self.bytes(month).await?)?.0)
+    }
+
+    async fn bytes(&self, log: &str) -> Result<Vec<u8>> {
+        let bytes = fs::read_file(self.logs.file(log)).await.unless("ENOENT")?;
+        Ok(bytes.unwrap_or_default())
     }
 }
 
@@ -308,20 +375,50 @@ fn same_turn(held: &UsageEntry, next: &UsageEntry) -> Result<()> {
     usage_turn_conflict(held, next).map_or(Ok(()), |field| Err(conflict(next, field)))
 }
 
+/// What was written to a month.
+#[derive(Default)]
+struct Appended {
+    /// Of `records`, how many are of entries that were new or corrected.
+    changed: usize,
+    records: i64,
+}
+
+/// Write `lines` after the first `end` bytes, while both the log's lock and the ledger's are held: once the
+/// ledger's is another's, that writer may have put a turn elsewhere.
+async fn extend(log: &LockedJsonlLog<'_>, end: usize, lines: String, ledger: &HeldLock) -> Result<()> {
+    if lines.is_empty() {
+        return Ok(());
+    }
+    if end < log.bytes.len() {
+        ledger.still_held().await?;
+        log.still_held().await?;
+        log.truncate(end).await?;
+    }
+    ledger.still_held().await?;
+    log.still_held().await?;
+    log.append(lines).await?;
+    log.sync().await
+}
+
 /// The acknowledged records of a file, and where they end.
-fn replay(month: &str, bytes: &[u8]) -> Result<(Vec<UsageRecord>, usize)> {
+fn replay<T: Parse>(name: &str, bytes: &[u8]) -> Result<(Vec<T>, usize)> {
     let end = memchr::memrchr(b'\n', bytes).map_or(0, |last| last + 1);
     let mut records = Vec::new();
     for line in bytes[..end].split_inclusive(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let stored = js::parse(&String::from_utf8_lossy(line)).ok();
-        let Some(record) = stored.and_then(|stored| UsageRecord::parse(&stored).ok()) else {
+        let Some(record) = stored.and_then(|stored| T::parse(&stored).ok()) else {
             let number = records.len() + 1;
+            let details = if name == RECEIPTS {
+                json!({ "line": number })
+            } else {
+                json!({ "month": name, "line": number })
+            };
             return Err(OrreryError::new(
                 ErrorCode::UsageInvalid,
-                format!("usage ledger {month}: line {number} is not a usage record"),
+                format!("usage ledger {name}: line {number} is not a usage record"),
             )
-            .with_details(json!({ "month": month, "line": number })));
+            .with_details(details));
         };
         records.push(record);
     }

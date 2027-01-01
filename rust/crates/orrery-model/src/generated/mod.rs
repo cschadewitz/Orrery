@@ -611,9 +611,10 @@ pub use model_ui_view::{
     UiViewTitle,
 };
 pub use model_usage_ledger::{
-    USAGE_COST_SCHEMA, USAGE_ENTRY_SCHEMA, USAGE_LEDGER_FLAG, USAGE_RECORD_SCHEMA, USAGE_TOKENS_SCHEMA,
-    USAGE_UNKNOWN_REASON_SCHEMA, UsageCost, UsageCostActual, UsageCostEstimated, UsageCostEstimatedMethod, UsageEntry,
-    UsageRecord, UsageTokens, UsageTokensReported, UsageUnknownReason,
+    USAGE_COST_SCHEMA, USAGE_ENTRY_SCHEMA, USAGE_LEDGER_FLAG, USAGE_RECEIPT_SCHEMA, USAGE_RECORD_SCHEMA,
+    USAGE_TOKENS_SCHEMA, USAGE_UNKNOWN_REASON_SCHEMA, UsageCost, UsageCostActual, UsageCostEstimated,
+    UsageCostEstimatedMethod, UsageEntry, UsageReceipt, UsageRecord, UsageTokens, UsageTokensReported,
+    UsageUnknownReason,
 };
 pub use model_workflow::{
     AGENT_NODE_SCHEMA, AgentNode, AgentNodeFork, AgentNodeForkAt, AgentNodeSubagents, COMPLETION_POLICY_SCHEMA,

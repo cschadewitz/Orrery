@@ -249,7 +249,10 @@ hold what it did, so moving it away and recording the runs again writes it anew.
 
 The daemon (`packages/daemon/src/usage-model.ts`) records a run when it ends. `usage.summary` first
 records the runs it finds missing or still going, so a run that ended with no daemon up is counted
-too. `usage/sources.ts` declares what each way of running an agent can say: no usage API is assumed to
+too. A run counts as recorded only by its receipt in `usage/runs.jsonl` (`UsageReceiptSchema`): the last
+event read that entries are made from, and how many records of the run there are, written after all of
+them. A later such event, another log, a missing record or a recording that was cut short leaves no receipt
+that fits, and the run is read again; a `--read-only` daemon counts it in `missingRuns`. `usage/sources.ts` declares what each way of running an agent can say: no usage API is assumed to
 exist for every provider.
 
 ## Artifact (`model/artifact.ts`)

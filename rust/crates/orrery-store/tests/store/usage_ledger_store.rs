@@ -321,8 +321,6 @@ async fn records_a_run_once_however_often_it_is_read_and_a_late_report_as_a_trac
         .map(|record| (record.revision, record.entry.tokens.state()))
         .collect();
     assert_eq!(history, [(1, "unknown"), (2, "reported")]);
-    let recorded = ledger.recorded_at().await.unwrap();
-    assert_eq!(recorded.get(RUN).map(String::as_str), Some("2026-12-31T23:59:59.000Z"));
 }
 
 #[tokio::test(flavor = "local")]
@@ -411,6 +409,81 @@ async fn refuses_an_entry_that_is_not_of_the_turn_its_id_names_in_any_month_and_
     assert!(one.is_ok() != two.is_ok());
     assert_eq!(ledger.entries(&everything()).await.unwrap().len(), 2);
     assert!(read(&file).starts_with(&before));
+}
+
+#[tokio::test(flavor = "local")]
+async fn has_a_receipt_for_how_far_a_run_was_read_which_holds_only_for_that_log_and_with_all_its_records() {
+    let dir = TempDir::new();
+    let ledger = ledger(&dir);
+    let add = async |events: &InMemoryEventStore, said: Said| {
+        let event = log([said]).remove(0);
+        let input = OrreryEventInput::new(event.run_id, event.payload);
+        events.append(input).await.unwrap();
+    };
+    let recorded = async |events: &InMemoryEventStore| {
+        let receipts = ledger.receipts().await.unwrap();
+        let Some(receipt) = receipts.get(RUN) else {
+            return false;
+        };
+        ledger.recorded(events, receipt).await.unwrap()
+    };
+    let events = InMemoryEventStore::default();
+    let none = ledger.record_run(&events, RUN).await.unwrap_err();
+    assert!(none.is(ErrorCode::RunNotFound), "{none:?}");
+    // A run no agent has worked in uses nothing, and that is known too.
+    add(&events, created()).await;
+    assert_eq!(ledger.record_run(&events, RUN).await.unwrap(), 0);
+    let receipt = ledger.receipts().await.unwrap().remove(RUN).unwrap();
+    assert_eq!((receipt.seq, receipt.records), (0, 0));
+    assert!(recorded(&events).await);
+    add(&events, opened("a")).await;
+    add(&events, turn("a")).await;
+    assert!(!recorded(&events).await);
+    ledger.record_run(&events, RUN).await.unwrap();
+    // What no entry is made from changes nothing.
+    add(&events, ("run.completed", json!({ "outcome": "success" }))).await;
+    assert!(recorded(&events).await);
+    let file = dir.join("usage/runs.jsonl");
+    let receipts = read(&file);
+    ledger.record_run(&events, RUN).await.unwrap();
+    assert_eq!(read(&file), receipts);
+    add(&events, said("a", Some(1.0), Some(100))).await;
+    assert!(!recorded(&events).await);
+    ledger.record_run(&events, RUN).await.unwrap();
+    assert!(recorded(&events).await);
+
+    // A log that took the place of this one, just as long.
+    let other = InMemoryEventStore::default();
+    for event in [
+        created(),
+        opened("a"),
+        turn("a"),
+        turn("a"),
+        said("a", Some(2.0), Some(200)),
+    ] {
+        add(&other, event).await;
+    }
+    assert!(!recorded(&other).await);
+    // A month that was moved away, or a part of it.
+    let month = names_in(&dir.join("usage"))
+        .into_iter()
+        .find(|name| name.ends_with(".jsonl") && name != "runs.jsonl");
+    let month = dir.join(&format!("usage/{}", month.unwrap()));
+    let first = read(&month).split_inclusive('\n').next().unwrap().to_owned();
+    write(&month, first);
+    assert!(!recorded(&events).await);
+    std::fs::remove_file(&month).unwrap();
+    assert!(!recorded(&events).await);
+    ledger.record_run(&events, RUN).await.unwrap();
+    assert!(recorded(&events).await);
+
+    append(&file, r#"{"v":1,"run"#);
+    assert!(recorded(&events).await);
+    append(&file, "\n");
+    let damaged = ledger.receipts().await.unwrap_err();
+    assert!(damaged.is(ErrorCode::UsageInvalid), "{damaged:?}");
+    let details = damaged.details().map(to_value).unwrap();
+    assert!(details["line"].is_i64() && details.get("month").is_none(), "{details}");
 }
 
 /// Takes the ledger's lock away when it is asked for the time the `lose_at`th time: under both locks, after

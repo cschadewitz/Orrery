@@ -88,6 +88,27 @@ function costText({ cost }: UsageTotalsView): string {
   return parts.join(", ") || (cost.carried && !cost.unknown ? "with a later turn" : "not known");
 }
 
+const nameOf = ({ key }: { key?: string | undefined }) => (key === undefined ? "(not said)" : inert(key));
+
+/** What the sums leave out, for tokens and for cost: one can be missing of a turn whose other is there. */
+function gapsOf({ tokens, cost }: UsageTotalsView): string[] {
+  const of = (figure: string, parts: [number, string][]) => {
+    const said = parts.filter(([n]) => n > 0).map(([n, what]) => `${turns(n)} ${what}`);
+    return said.length ? [`${figure} ${said.join(", ")}`] : [];
+  };
+  return [
+    ...of("tokens", [
+      [tokens.unknown, "not known"],
+      [tokens.carried, "counted with a later turn"],
+      [tokens.partial, "a lower bound"],
+    ]),
+    ...of("cost", [
+      [cost.unknown, "not known"],
+      [cost.carried, "counted with a later turn"],
+    ]),
+  ];
+}
+
 export function usageLines(summary: UsageSummaryResult, by?: UsageSummaryParams["by"]): string[] {
   const { total, groups, sources, missingRuns } = summary;
   const lines: string[] = [];
@@ -100,7 +121,7 @@ export function usageLines(summary: UsageSummaryResult, by?: UsageSummaryParams[
     };
     const rows = [
       [by ?? "", "turns", "input", "of it cached", "output", "cost"],
-      ...groups.map((group) => row(group.key === undefined ? "(not said)" : inert(group.key), group)),
+      ...groups.map((group) => row(nameOf(group), group)),
       row("total", total),
     ];
     const widths = rows[0]!.map((_, i) => Math.max(...rows.map((r) => r[i]!.length)));
@@ -111,15 +132,12 @@ export function usageLines(summary: UsageSummaryResult, by?: UsageSummaryParams[
           .join("  ")
           .trimEnd(),
       );
-    const { tokens, cost } = total;
-    if (tokens.unknown) lines.push(`Tokens are not known for ${turns(tokens.unknown)} (not in the sums).`);
-    if (tokens.partial) lines.push(`Tokens are at least this much: ${turns(tokens.partial)} left some work out.`);
-    if (cost.unknown) lines.push(`Cost is not known for ${turns(cost.unknown)} (not in the sums).`);
-    const carried = Math.max(tokens.carried, cost.carried);
-    if (carried)
-      lines.push(
-        `The use of ${turns(carried)} is in a later turn's figure, maybe past this window or in another group.`,
-      );
+    const gaps = [...groups.map((g) => [nameOf(g), g] as const), ["total", total] as const].flatMap(([name, t]) =>
+      gapsOf(t).map((gap) => `  ${name}: ${gap}`),
+    );
+    if (gaps.length) lines.push("Not all of it is in these sums:", ...gaps);
+    if (total.tokens.carried || total.cost.carried)
+      lines.push("A later turn can be past this window, or in another group.");
     const never = (kind: "tokens" | "cost") =>
       sources.filter((source) => source[kind] === "unavailable").map((source) => inert(source.agentId));
     for (const kind of ["tokens", "cost"] as const)

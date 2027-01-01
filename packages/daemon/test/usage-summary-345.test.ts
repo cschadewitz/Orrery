@@ -2,6 +2,7 @@
  * `usage.summary` (#345) through the real transport and guard: runs are recorded as they end and
  * caught up when asked, a caller sums only the runs it may see, and what is unknown is said.
  */
+import { rmSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -170,6 +171,59 @@ describe("usage.summary", () => {
     expect(seen).toMatchObject({ total: { turns: 1, tokens: { input: 100 } }, groups: [{ key: "build" }] });
     expect(JSON.stringify(seen)).not.toMatch(/secret|codex/);
     expect((await call("none", "usage.summary")).error?.code).toBe("AUTH_FORBIDDEN");
+  });
+
+  it("does not take a run for recorded whose prefix was written after it had ended", async () => {
+    const { dir, fixture } = await place();
+    const { stores, clock } = fixture;
+    const going = await run(fixture, "run-1", { input: 10, end: false });
+    // A summary read this much and stalled. The run went on and ended, and whoever should record that failed.
+    const prefix = await stores.events.readRange("run-1");
+    await going.report(70, 0.5);
+    await going.finish();
+    await new UsageLedger(dir, { clock }).recordRun({ readRange: async () => prefix }, "run-1");
+
+    const reader = await serve(dir, fixture, { readOnly: true });
+    expect(await reader.summary()).toMatchObject({ total: { tokens: { input: 10 } }, missingRuns: 1 });
+    await reader.close();
+    const { summary, close } = await serve(dir, fixture);
+    expect(await summary()).toMatchObject({ total: { turns: 1, tokens: { input: 70 } }, missingRuns: 0 });
+    await close();
+    const after = await serve(dir, fixture, { readOnly: true });
+    expect(await after.summary()).toMatchObject({ total: { tokens: { input: 70 } }, missingRuns: 0 });
+  });
+
+  it("finishes a run whose recording was cut short between two months, and says it is missing until then", async () => {
+    const { dir, fixture } = await place();
+    const { stores, clock } = fixture;
+    const { finish } = await run(fixture, "run-1", { input: 10, end: false });
+    clock.advance(40 * 24 * 3600 * 1000);
+    const at = { stepRunId: "s", sessionId: "a" };
+    await stores.events.append({
+      type: "agent.turn.started",
+      runId: "run-1",
+      payload: { ...at, promptHash: "h", promptPreview: "p", followUp: 1 },
+    });
+    await finish();
+    // The writer loses the ledger when it comes to the second month.
+    const lock = join(dir, "usage", "record.lock");
+    let asked = 0;
+    const losing = Object.create(clock) as typeof clock;
+    losing.isoNow = () => {
+      if (++asked === 2) rmSync(lock, { recursive: true });
+      return clock.isoNow();
+    };
+    const cut = new UsageLedger(dir, { clock: losing });
+    await expect(cut.recordRun(stores.events, "run-1")).rejects.toMatchObject({ code: "STORE_LOCK_LOST" });
+
+    const reader = await serve(dir, fixture, { readOnly: true });
+    expect(await reader.summary()).toMatchObject({ total: { turns: 1 }, missingRuns: 1 });
+    await reader.close();
+    const { summary, close } = await serve(dir, fixture);
+    expect(await summary()).toMatchObject({ total: { turns: 2, tokens: { unknown: 1 } }, missingRuns: 0 });
+    await close();
+    const after = await serve(dir, fixture, { readOnly: true });
+    expect(await after.summary()).toMatchObject({ total: { turns: 2 }, missingRuns: 0 });
   });
 
   it("takes a window's start and leaves out its end", async () => {

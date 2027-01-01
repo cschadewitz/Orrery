@@ -10,11 +10,11 @@ use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, Permission, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource};
-use orrery_base::{Clock, FakeClock, Json, json, silent_logger};
+use orrery_base::{Clock, ErrorCode, FakeClock, Json, json, silent_logger};
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::usage::UsageWindow;
-use orrery_model::AGENT_SPEC_SCHEMA;
+use orrery_model::{AGENT_SPEC_SCHEMA, OrreryEventInput};
 use orrery_protocol::generated::usage::USAGE_SUMMARY_RESULT_SCHEMA;
 use orrery_reads::ReadModel;
 use orrery_reads::usage_model::UsageModelOptions;
@@ -105,6 +105,14 @@ impl Place {
         self.finish(run_id).await;
     }
 
+    fn ledger(&self, clock: Rc<dyn Clock>) -> UsageLedger {
+        let options = UsageLedgerOptions {
+            clock: Some(clock),
+            ..UsageLedgerOptions::default()
+        };
+        UsageLedger::new(self.dir.path().to_str().unwrap(), options)
+    }
+
     async fn serve(&self, read_only: bool) -> Served {
         self.serve_with(Some(read_only)).await
     }
@@ -128,11 +136,7 @@ impl Place {
         let reader = token(Grant::All, Permission::RunsRead).await;
         let build = token(Grant::Only(vec!["build".to_owned()]), Permission::RunsRead).await;
         let none = token(Grant::All, Permission::AgentsRead).await;
-        let options = UsageLedgerOptions {
-            clock: Some(Rc::new(self.clock.clone())),
-            ..UsageLedgerOptions::default()
-        };
-        let usage = UsageLedger::new(self.dir.path().to_str().unwrap(), options);
+        let usage = self.ledger(Rc::new(self.clock.clone()));
         let engine = EngineSource::new(self.orchestrator.clone());
         let mut sources = MethodSources::new("test", vec![orrery_protocol::DaemonCapability::RunsRead]);
         sources.reads = Some(Rc::new(ReadModel::new(self.orchestrator.clone(), None)));
@@ -278,6 +282,91 @@ fn sums_only_the_runs_a_restricted_caller_may_see_and_refuses_one_that_may_read_
         let refused = served.call(&served.none, "usage.summary", json!({})).await;
         assert_eq!(refused["error"]["code"], json!("AUTH_FORBIDDEN"));
         served.daemon.close().await.unwrap();
+    });
+}
+
+/// The input tokens of a summary, its turns and the runs it may be missing.
+async fn told(served: &Served) -> (Json, Json, Json) {
+    let summary = served.summary(json!({})).await;
+    let total = &summary["total"];
+    (
+        total["tokens"]["input"].clone(),
+        total["turns"].clone(),
+        summary["missingRuns"].clone(),
+    )
+}
+
+/// What a read-only daemon, one that records and a read-only one after it say.
+async fn told_by_three(place: &Place) -> [(Json, Json, Json); 3] {
+    let mut all = Vec::new();
+    for read_only in [true, false, true] {
+        let served = place.serve(read_only).await;
+        all.push(told(&served).await);
+        served.daemon.close().await.unwrap();
+    }
+    all.try_into().unwrap()
+}
+
+#[test]
+fn does_not_take_a_run_for_recorded_whose_prefix_was_written_after_it_had_ended() {
+    run(async {
+        let place = Place::new();
+        place.start("run-1", "build", "claude", 10, None).await;
+        // A summary read this much and stalled. The run went on and ended, and whoever should record that failed.
+        let prefix = memory_stores(Some(Rc::new(place.clock.clone()))).events;
+        for event in place.stores.events.read("run-1").await.unwrap() {
+            let input = OrreryEventInput::new(event.run_id, event.payload);
+            prefix.append(input).await.unwrap();
+        }
+        place.report("run-1", 70, Some(0.5)).await;
+        place.finish("run-1").await;
+        let ledger = place.ledger(Rc::new(place.clock.clone()));
+        ledger.record_run(&*prefix, "run-1").await.unwrap();
+
+        let of = |input: i64, missing: i64| (json!(input), json!(1), json!(missing));
+        assert_eq!(told_by_three(&place).await, [of(10, 1), of(70, 0), of(70, 0)]);
+    });
+}
+
+/// A clock that takes the ledger's lock away the second time it is asked: when the writer comes to the second
+/// month.
+struct Losing {
+    clock: FakeClock,
+    lock: String,
+    asked: Cell<usize>,
+}
+
+impl Clock for Losing {
+    fn now(&self) -> i64 {
+        self.asked.update(|asked| asked + 1);
+        if self.asked.get() == 2 {
+            std::fs::remove_dir_all(&self.lock).unwrap();
+        }
+        self.clock.now()
+    }
+}
+
+#[test]
+fn finishes_a_run_whose_recording_was_cut_short_between_two_months_and_says_it_is_missing_until_then() {
+    run(async {
+        let place = Place::new();
+        place.start("run-1", "build", "claude", 10, None).await;
+        place.clock.advance(40 * 24 * 3600 * 1000);
+        let turn =
+            json!({ "stepRunId": "s", "sessionId": "a", "promptHash": "h", "promptPreview": "p", "followUp": 1 });
+        place.append("run-1", "agent.turn.started", turn).await;
+        place.finish("run-1").await;
+        let lock = place.dir.path().join("usage/record.lock");
+        let cut = place.ledger(Rc::new(Losing {
+            clock: place.clock.clone(),
+            lock: lock.to_str().unwrap().to_owned(),
+            asked: Cell::new(0),
+        }));
+        let error = cut.record_run(&*place.stores.events, "run-1").await.unwrap_err();
+        assert!(error.is(ErrorCode::StoreLockLost), "{error:?}");
+
+        let of = |turns: i64, missing: i64| (json!(10), json!(turns), json!(missing));
+        assert_eq!(told_by_three(&place).await, [of(1, 1), of(2, 0), of(2, 0)]);
     });
 }
 
