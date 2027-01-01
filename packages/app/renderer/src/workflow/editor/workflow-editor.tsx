@@ -47,6 +47,7 @@ import { useWorkflowDraft } from "./use-workflow-draft.js";
 import { readDaemon, sameDaemon, writeConnection, type Daemon } from "../create-offer.js";
 import { registerWorkflowFolder } from "../new-workflow.js";
 import { useTypedTextHeld, useTypedTextOwner } from "../../typed-text.js";
+import { useUpdateDraft } from "../../update-drafts.js";
 import "./editor.css";
 
 export interface WorkflowEditorProps {
@@ -122,6 +123,8 @@ function Editor({
   const announce = useAnnounce();
   const typed = useTypedTextHeld();
   useTypedTextOwner(controller.settled);
+  // An edit without an answer holds back a restart for an update too.
+  useUpdateDraft(controller.busy, true);
   const root = useRef<HTMLDivElement>(null);
   const returnReviewFocus = useCallback(() => {
     // The draft bar survives review invalidation, including a switch to read-only.

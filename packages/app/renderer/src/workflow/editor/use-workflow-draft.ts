@@ -46,6 +46,7 @@ import type {
 } from "@orrery/protocol";
 import type { BridgeResult } from "../../../../src/bridge.js";
 import { connectionScopeOf } from "../../chrome/use-connection-scope.js";
+import { holdUntilAnswered } from "../../typed-text.js";
 import { readDaemon, sameDaemon, type Daemon } from "../create-offer.js";
 
 export type DraftPhase =
@@ -406,6 +407,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
         }
       });
       queue.current = next.catch(() => undefined);
+      holdUntilAnswered(next);
       return next;
     },
     [],

@@ -10,14 +10,36 @@ const holding = new Set<symbol>();
 const owners = new Set<() => Promise<unknown>>();
 const listeners = new Set<() => void>();
 const holds = () => holding.size > 0;
+/** What was handed over and has no answer yet. The window waits for it too, and no field holds it any more. */
+const sent = new Set<symbol>();
+let told = false;
+
+function tell(): void {
+  const waits = holds() || sent.size > 0;
+  if (waits === told) return;
+  told = waits;
+  window.orrery?.typedText?.hold(waits);
+}
 
 function hold(key: symbol, held: boolean): void {
   const before = holds();
   if (held) holding.add(key);
   else holding.delete(key);
+  tell();
   if (holds() === before) return;
-  window.orrery?.typedText?.hold(holds());
   for (const listener of [...listeners]) listener();
+}
+
+/** An edit is on its way to its owner: the window is not to close before `answered` settles. */
+export function holdUntilAnswered(answered: Promise<unknown>): void {
+  const key = Symbol("sent");
+  sent.add(key);
+  tell();
+  const done = () => {
+    sent.delete(key);
+    tell();
+  };
+  answered.then(done, done);
 }
 
 /** This field holds text its owner does not have. */

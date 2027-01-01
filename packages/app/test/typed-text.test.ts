@@ -19,6 +19,41 @@ it("asks only the windows that hold text, and waits until each has answered", as
   await handed;
 });
 
+it("stays open for a second close or quit while the first hand-over has no answer", async () => {
+  const text = new TypedText();
+  const window = { id: 1, ask: vi.fn() };
+  const [close, closeAgain, quit, quitAgain] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+  expect(text.deferClose(window, close)).toBe(false);
+  expect(text.deferQuit([window], quit)).toBe(false);
+  text.hold(1, true);
+  expect(text.deferClose(window, close)).toBe(true);
+  expect(text.deferClose(window, closeAgain)).toBe(true);
+  expect(text.deferQuit([window], quit)).toBe(true);
+  expect(text.deferQuit([window], quitAgain)).toBe(true);
+  expect(window.ask).toHaveBeenCalledOnce();
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(close).not.toHaveBeenCalled();
+  expect(quit).not.toHaveBeenCalled();
+  // The daemon has answered: each goes on once.
+  text.hold(1, false);
+  await vi.waitFor(() => expect(quit).toHaveBeenCalledOnce());
+  expect(close).toHaveBeenCalledOnce();
+  expect(closeAgain).not.toHaveBeenCalled();
+  expect(quitAgain).not.toHaveBeenCalled();
+  expect(text.deferClose(window, close)).toBe(false);
+  expect(text.deferQuit([window], quit)).toBe(false);
+});
+
+it("lets the window go after the limit when nobody answers", async () => {
+  const text = new TypedText(5);
+  const window = { id: 1, ask: () => undefined };
+  text.hold(1, true);
+  const close = vi.fn(() => expect(text.deferClose(window, close)).toBe(false));
+  expect(text.deferClose(window, close)).toBe(true);
+  expect(text.deferClose(window, close)).toBe(true);
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
 it("does not hold a close twice, or for longer than the limit", async () => {
   const text = new TypedText(5);
   text.hold(1, true);

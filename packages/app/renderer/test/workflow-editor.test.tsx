@@ -198,6 +198,30 @@ describe("the workflow editor", () => {
     expect(hasUpdateDrafts()).toBe(false);
   });
 
+  it("keeps the window waiting for text that left its field until the daemon has answered (#2684)", async () => {
+    const held: boolean[] = [];
+    const { drafts } = await openEditor({
+      typedText: { hold: (value) => void held.push(value), onHandOver: () => () => {} },
+    });
+    const bridge = window.orrery.workflowDrafts as unknown as { call: (...args: unknown[]) => Promise<unknown> };
+    const call = bridge.call;
+    let answer = (): void => {};
+    bridge.call = async (...args) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return call(...args);
+    };
+    const description = screen.getByLabelText(/^Description/);
+    act(() => description.focus());
+    fireEvent.change(description, { target: { value: "Left the field" } });
+    await act(async () => description.blur());
+    expect(held).toEqual([true]);
+    expect(hasUpdateDrafts()).toBe(true);
+    await act(async () => answer());
+    await waitFor(() => expect(held).toEqual([true, false]));
+    expect(hasUpdateDrafts()).toBe(false);
+    expect(drafts.ops()).toEqual([{ op: "setWorkflow", description: "Left the field" }]);
+  });
+
   it("deletes the selected node with Delete and leaves its edges for validation to name", async () => {
     const { canvas, drafts } = await openEditor();
     fireEvent.click(

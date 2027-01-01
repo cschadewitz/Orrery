@@ -60,7 +60,7 @@ import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
 import { Updates, type UpdateGuards } from "./updates.js";
-import { TypedText } from "./typed-text.js";
+import { TypedText, type TypedTextWindow } from "./typed-text.js";
 import { AutoUpdates, idleThreshold } from "./auto-updates.js";
 import { MacUpdateWindows } from "./mac-update-windows.js";
 import { MacUpdateGuards } from "./mac-update-guards.js";
@@ -3225,13 +3225,10 @@ function createWindow(): void {
   // and the same guards as an idle install pass (#566). Refused, the window closes as usual.
   win.on("close", (event) => {
     // Text still in a field is handed over first (#2684).
-    if (typedText.waits(diagnosticsWindowId)) {
-      event.preventDefault();
-      void handOverTypedText([win]).finally(() => {
-        if (!win.isDestroyed()) win.close();
-      });
-      return;
-    }
+    const closeAgain = () => {
+      if (!win.isDestroyed()) win.close();
+    };
+    if (typedText.deferClose(typedTextWindow(win), closeAgain)) return event.preventDefault();
     if (BrowserWindow.getAllWindows().length !== 1 || !autoUpdates.installsOnClose) return;
     event.preventDefault();
     win.hide();
@@ -3368,14 +3365,10 @@ ipcMain.on("orrery:typedText.hold", (event, held: unknown) => {
 ipcMain.on("orrery:typedText.handedOver", (event) => {
   if (event.senderFrame === event.sender.mainFrame) typedText.handedOver(event.sender.id);
 });
-function handOverTypedText(windows: readonly BrowserWindow[]): Promise<void> {
-  return typedText.handOver(
-    windows.map((win) => ({
-      id: win.webContents.id,
-      ask: () => win.webContents.send("orrery:typedText.handOver"),
-    })),
-  );
-}
+const typedTextWindow = (win: BrowserWindow): TypedTextWindow => ({
+  id: win.webContents.id,
+  ask: () => win.webContents.send("orrery:typedText.handOver"),
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
@@ -3384,14 +3377,8 @@ app.on("window-all-closed", () => {
 // Stop pushing at a process that is going. Text still in a field needs the connection this
 // closes, so it is handed over first and the quit is started again (#2684).
 app.on("before-quit", (event) => {
-  const windows = BrowserWindow.getAllWindows().filter(
-    (win) => !win.isDestroyed() && typedText.waits(win.webContents.id),
-  );
-  if (windows.length > 0) {
-    event.preventDefault();
-    void handOverTypedText(windows).finally(() => app.quit());
-    return;
-  }
+  const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed());
+  if (typedText.deferQuit(windows.map(typedTextWindow), () => app.quit())) return event.preventDefault();
   stopDiagnosticObservations();
   targets.cancel();
   linuxReleases?.stop();
