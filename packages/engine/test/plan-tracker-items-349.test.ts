@@ -1,6 +1,13 @@
 /** Putting chosen tracker items in a plan (#349): once, whatever stopped or came first. */
 import { beforeEach, describe, expect, it } from "vitest";
-import { FakeClock, planTrackerImport, type Plan, type TrackerMapping, type WorkItem } from "@orrery/core";
+import {
+  FakeClock,
+  planTrackerImport,
+  type Plan,
+  type TrackerItem,
+  type TrackerMapping,
+  type WorkItem,
+} from "@orrery/core";
 import { addTrackerItems, PlanService } from "@orrery/engine";
 import { memoryStores, type Stores } from "@orrery/store";
 import { FakeTracker } from "@orrery/testing/fake-tracker";
@@ -36,6 +43,13 @@ async function read() {
 }
 beforeEach(() => void (mappings = []));
 
+/** A later sync finds that the item waits for nothing any more. */
+async function unblock({ ref, displayId }: TrackerItem) {
+  tracker.edit(ref, { dependencies: [] });
+  const lookup = await tracker.lookup({ ref, displayId });
+  mappings = planTrackerImport(mappings, [{ kind: "lookup", ref, lookup }]).mappings;
+}
+
 const pick = (titles: string[], into = plan) =>
   addTrackerItems(
     { plan: service, stores },
@@ -51,31 +65,110 @@ const waits = async (item: WorkItem) =>
   (await service.snapshot(plan.id)).dependencies.filter((d) => d.from === item.id).map((d) => d.target);
 
 describe("adding tracker items to a plan", () => {
-  it("adds one again without a second work item, and completes one a crash left without its dependencies", async () => {
+  it("adds one once, with what it waited for when it was picked", async () => {
     const a = tracker.add({ title: "a" });
     const b = tracker.add({ title: "b" });
-    tracker.add({ title: "c", dependencies: [a.ref, b.ref] });
+    const c = tracker.add({ title: "c", dependencies: [a.ref, b.ref] });
     await read();
     await pick(["a"]);
-    const add = service.registerWorkItems.bind(service);
-    service.registerWorkItems = async (id, input, by) => {
-      await add(id, { ...input, items: input.items.map((item) => ({ ...item, dependsOn: [] })) }, by);
+    const [first] = await pick(["c", "c"]);
+    expect(first).toMatchObject({ added: true, waitsOutside: [mappings[1]!.slug] });
+    const complete = await waits(first!.workItem);
+    expect(complete.map((target) => target.kind).sort()).toEqual(["external", "work-item"]);
+    expect(await stores.requests.get(first!.workItem.requestId)).toMatchObject({
+      source: { kind: "issue", url: mappings[2]!.item.url },
+    });
+
+    await unblock(c);
+    expect(mappings[2]!.item.dependencies).toEqual([]);
+    expect(await pick(["c"])).toMatchObject([{ added: false, workItem: { id: first!.workItem.id } }]);
+    expect(await waits(first!.workItem)).toEqual(complete);
+    expect(await stores.workItems.list()).toHaveLength(2);
+    expect(await stores.requests.list()).toHaveLength(2);
+  });
+
+  it("offers an item only once all it waits for is stored, wherever a pick stops", async () => {
+    const [a, b] = ["a", "b"].map((title) => tracker.add({ title }));
+    tracker.add({ title: "c", dependencies: [a!.ref, b!.ref] });
+    await read();
+    const titles = async (by: PlanService) => {
+      const { ready } = await by.schedule(plan.id);
+      const { items } = await by.snapshot(plan.id);
+      return ready.map((r) => items.find((item) => item.id === r.workItemId)!.title).sort();
+    };
+    const written = [stores.requests, stores.workItems, stores.plan.plans, stores.plan.dependencies] as {
+      put(doc: unknown): Promise<void>;
+      putMany(docs: readonly unknown[]): Promise<void>;
+    }[];
+    const collections = written.map((store) => ({
+      store,
+      put: store.put.bind(store),
+      putMany: store.putMany.bind(store),
+    }));
+    const restore = () => collections.forEach(({ store, put, putMany }) => Object.assign(store, { put, putMany }));
+
+    let stops = 0;
+    for (let at = 1, done = false; !done; at++) {
+      let writes = 0;
+      for (const { store, put, putMany } of collections) {
+        const write = async (real: (value: never) => Promise<void>, value: unknown) => {
+          // Whoever schedules between two writes: another process, reading the same store.
+          expect(await titles(new PlanService({ stores }))).not.toContain("c");
+          if (++writes === at) throw new Error("stopped");
+          await real(value as never);
+        };
+        store.put = (doc) => write(put, doc);
+        store.putMany = (docs) => write(putMany, docs);
+      }
+      done = await pick(["c", "a"]).then(
+        () => true,
+        (error: Error) => {
+          expect(error.message).toBe("stopped");
+          return false;
+        },
+      );
+      restore();
+      // Opened again before anyone retries.
+      expect(await titles(new PlanService({ stores }))).not.toContain("c");
+      if (!done) stops++;
+    }
+    expect(stops).toBeGreaterThanOrEqual(5);
+
+    await pick(["b"]);
+    expect(await titles(service)).toEqual(["a", "b"]);
+    for (const item of (await service.snapshot(plan.id)).items)
+      if (item.title !== "c") await service.updateWorkItem(item.id, { status: "done" }, origin);
+    expect(await titles(service)).toEqual(["c"]);
+  });
+
+  it("forgets what a pick that added nothing had stored", async () => {
+    const a = tracker.add({ title: "a" });
+    const c = tracker.add({ title: "c", dependencies: [a.ref] });
+    await read();
+    const put = stores.workItems.put.bind(stores.workItems);
+    stores.workItems.put = async () => {
       throw new Error("stopped");
     };
     await expect(pick(["c"])).rejects.toThrow("stopped");
-    service.registerWorkItems = add;
+    stores.workItems.put = put;
+    await unblock(c);
+    const [added] = await pick(["c"]);
+    expect(await waits(added!.workItem)).toEqual([]);
+  });
 
-    const [again] = await pick(["c"]);
-    expect(again).toMatchObject({ added: false, waitsOutside: [mappings[1]!.slug] });
-    const complete = await waits(again!.workItem);
-    expect(complete.map((target) => target.kind).sort()).toEqual(["external", "work-item"]);
-    await pick(["c", "c"]);
-    expect(await waits(again!.workItem)).toEqual(complete);
-    expect(await stores.workItems.list()).toHaveLength(2);
-    expect(await stores.requests.list()).toHaveLength(2);
-    expect(await stores.requests.get(again!.workItem.requestId)).toMatchObject({
-      source: { kind: "issue", url: mappings[2]!.item.url },
-    });
+  it("is not taken for free by a schedule that began to read before the item was there", async () => {
+    const a = tracker.add({ title: "a" });
+    tracker.add({ title: "c", dependencies: [a.ref] });
+    await read();
+    const list = stores.workItems.list.bind(stores.workItems);
+    stores.workItems.list = async (predicate) => {
+      stores.workItems.list = list;
+      await pick(["c"]);
+      return list(predicate);
+    };
+    const schedule = await service.schedule(plan.id);
+    expect(schedule.ready).toEqual([]);
+    expect(schedule.waiting).toHaveLength(1);
   });
 
   it("links parent and child whichever is picked first", async () => {

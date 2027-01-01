@@ -493,7 +493,7 @@ rust = ["rust/crates/orrery-reads/src/plan_model/mod.rs", "rust/crates/orrery-re
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
 state = "ported"
-blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
+blob = "1a8a3cea0571de6e220e8afddb33672ae0d6175b"
 rust = ["rust/crates/orrery-plan/src/executors/mod.rs", "rust/crates/orrery-plan/src/executors/register.rs", "rust/crates/orrery-plan/src/executors/decision_matrix.rs", "rust/crates/orrery-plan/src/executors/schedule.rs", "rust/crates/orrery-plan/src/executors/dispatch.rs", "rust/crates/orrery-plan/src/executors/await_dependencies.rs"]
 
 [[source]]
@@ -511,13 +511,13 @@ rust = ["rust/crates/orrery-plan/src/generated/plan_nodes.rs", "rust/crates/orre
 [[source]]
 ts = "packages/engine/src/plan/service.ts"
 state = "ported"
-blob = "eb41c876f6ce046c159eb3f735b9ce5ca71304a4"
+blob = "ca33f2a1098912ac9abbf9e08424e56bc793ea6b"
 rust = ["rust/crates/orrery-plan/src/service/mod.rs", "rust/crates/orrery-plan/src/service/items.rs", "rust/crates/orrery-plan/src/service/dependencies.rs", "rust/crates/orrery-plan/src/service/risks.rs", "rust/crates/orrery-plan/src/service/decisions.rs", "rust/crates/orrery-plan/src/service/schedule.rs", "rust/crates/orrery-plan/src/service/intake.rs"]
 
 [[source]]
 ts = "packages/engine/src/plan/tracker-items.ts"
 state = "not-needed"
-blob = "a1a85aa804476bbddd7ad516f0edb80e4195f904"
+blob = "625d60492b174d717b9d50d9f13c946c24cc5f86"
 note = "Only `orrery trackers` uses it."
 
 [[source]]
@@ -793,7 +793,7 @@ rust = ["rust/crates/orrery-plan/src/service/intake_tests.rs"]
 [[test]]
 ts = "packages/engine/test/plan-dispatch.test.ts"
 state = "ported"
-blob = "e83ddfcd3a9085aabba6513bf1dc8931b4395709"
+blob = "901772ecd58d00578490bea45df71fa5f819f597"
 rust = ["rust/crates/orrery-engine/tests/engine/plan_dispatch.rs"]
 
 [[test]]
@@ -805,7 +805,7 @@ rust = ["rust/crates/orrery-plan/tests/plan/multiprocess.rs"]
 [[test]]
 ts = "packages/engine/test/plan-tracker-items-349.test.ts"
 state = "not-needed"
-blob = "6c50a2b744f1b2ce5c73136ab39175e9e4be5f03"
+blob = "9e5da1d8ba7abbff86ce56eb79d56fe5d8511379"
 note = "Tests `orrery trackers`, which stays TypeScript."
 
 [[test]]

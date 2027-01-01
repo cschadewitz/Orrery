@@ -564,8 +564,8 @@ export const planDispatchExecutor: NodeExecutor<PlanDispatchNode> = {
     const waitTimeoutMs = n.waitTimeoutMs;
     const deadline = waitTimeoutMs > 0 ? Date.now() + waitTimeoutMs : Number.POSITIVE_INFINITY;
 
-    const allItems = await ctx.stores.workItems.list((w) => w.planId === plan.id);
-    const parents = new Set(allItems.map((w) => w.parentId).filter(Boolean));
+    const parentsOf = (items: readonly WorkItem[]) => new Set(items.map((w) => w.parentId).filter(Boolean));
+    let parents = parentsOf(await ctx.stores.workItems.list((w) => w.planId === plan.id));
     const inScope = (w: WorkItem) =>
       (scope === "plan" || w.requestId === requestId) && (n.leavesOnly === false || !parents.has(w.id));
 
@@ -691,7 +691,12 @@ export const planDispatchExecutor: NodeExecutor<PlanDispatchNode> = {
       // An item another dispatcher owns stays "ready" as far as *this* plan is concerned, so it
       // has to come out of the ready set: otherwise it takes a launch slot every pass and the
       // loop below never settles.
-      const ready = schedule.ready.filter((r) => !claimed.has(r.workItemId));
+      // So does an item that has become a parent since the last pass: its children are written first.
+      parents = parentsOf([...byId.values()]);
+      const ready = schedule.ready.filter((r) => {
+        const item = byId.get(r.workItemId);
+        return !claimed.has(r.workItemId) && (!item || inScope(item));
+      });
 
       for (const u of schedule.unschedulable) {
         const item = byId.get(u.workItemId);
