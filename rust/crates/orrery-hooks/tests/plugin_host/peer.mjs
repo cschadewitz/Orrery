@@ -20,6 +20,8 @@ if (mode === "silent") process.exit(3);
 say({ op: "ready", protocol: mode === "newer" ? 4 : 3 });
 
 const cancelled = [];
+/** What has been cancelled, by call: it may be before the method waits for it. */
+const reasons = new Map();
 const answers = new Map();
 let calls = 0;
 const ask = (method, params) => {
@@ -104,7 +106,8 @@ const get = async (method, params) => {
   return value;
 };
 /** The reason that call `id` is cancelled with. */
-const cancellation = (id) => new Promise((resolve) => cancelled.push([id, resolve]));
+const cancellation = (id) =>
+  new Promise((resolve) => (reasons.has(id) ? resolve(reasons.get(id)) : cancelled.push([id, resolve])));
 const notify = (method, params) => say({ op: "notify", method, params });
 if (own) {
   const tools = { ask, get, cancellation, notify, say };
@@ -114,6 +117,7 @@ if (own) {
 const received = new Map();
 async function hear(message) {
   if (message.op === "cancel") {
+    reasons.set(message.id, message.reason);
     const found = cancelled.find(([id]) => id === message.id);
     found?.[1](message.reason);
   } else if (message.op === "result" || message.op === "error") {
