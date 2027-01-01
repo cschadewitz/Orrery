@@ -5185,7 +5185,7 @@ note = "generated; no Rust code names this type, tools/codex-protocol-rust.mjs a
 [[source]]
 ts = "packages/agents/src/codex-sandbox-leftovers.ts"
 state = "ported"
-blob = "5f55b3b0b8f1f48a69b4120032014a9b66cd43d4"
+blob = "f02c19f65102d6efe96231e956402e3242b7f6f5"
 rust = ["rust/crates/orrery-guards/src/codex_sandbox_leftovers.rs"]
 
 [[source]]

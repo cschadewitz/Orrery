@@ -19,7 +19,7 @@
 //! It goes with `rmdir`, which refuses a directory that holds anything. In every other case, and
 //! on a host without `bash`, `flock` or the registry, everything stays as it is. The registry's
 //! entries are left to Codex. Its layout is Codex's and can change with a version: the real-Codex
-//! evidence suites (#1165, #1026) fail when a cancelled command's directories stay.
+//! suites of #1068 and #1026 fail when a cancelled command's directories stay.
 
 use orrery_base::{Logger, describe_error, json};
 use orrery_contracts::agents::{AgentHost, ExecOptions, HostSpec, shell_quote};
