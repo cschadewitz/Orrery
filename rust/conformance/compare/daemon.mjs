@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { witness } from "../program.mjs";
 import { watchedEnv } from "../starts.mjs";
+import { besideInOrder } from "./beside.mjs";
 import { letGo } from "./stores.mjs";
 import { homeEnv, inOrder } from "./workspace.mjs";
 
@@ -119,19 +120,6 @@ const JUDGE_READY = /Claude Code session ready (?!.*"runId")/;
 /** So is what is said of the work that ended runs left on a remote: it is looked for every five seconds (#2606). */
 const CLEAN_UP = /work left on a remote by ended runs/;
 const isBeside = (line) => BESIDE.test(line) || JUDGE_READY.test(line) || CLEAN_UP.test(line);
-
-/**
- * Such lines by what they say. Of two that say the same, one may name its run and the other have none: which of them
- * came first is a matter of speed too, so they go by the names of their fields. All of both is still compared.
- */
-export const besideInOrder = (lines) => {
-  const said = (line) => (line.line ?? line).replace(/^\S+ /, "");
-  const names = (line) =>
-    Object.keys(line.fields ?? {})
-      .sort()
-      .join();
-  return lines.sort((a, b) => said(a).localeCompare(said(b)) || names(a).localeCompare(names(b)));
-};
 
 /** What several runs say that one thing stops at once: which of them says it first is a matter of speed. */
 const STOPPED_TOGETHER =
