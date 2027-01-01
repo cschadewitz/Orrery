@@ -268,12 +268,12 @@ For maintainers: the evidence the promotion pull request needs (#2463).
 
 | What | Evidence |
 | --- | --- |
-| With a real model, a weaker prompt is found worse and an identical one is not | [run 52666600581](https://github.com/cschadewitz/Orrery/actions/runs/52666600581) on Claude Haiku 5.5, 2026-12-30: 3 of 12 against 12 of 12, "worse"; the identical one 12 of 12, "not clear"; all 18 judge answers agreed with the fixed checks |
-| What that run cost | about $0.10 as the agents reported it, for 36 trials and 18 judge answers |
+| With a real model, a weaker prompt is found worse and an identical one is not | [run 52666600581](https://github.com/cschadewitz/Orrery/actions/runs/52666600581) on Claude Haiku 5.5, 2026-12-30: 3 of 12 against 12 of 12, "worse"; the identical one 12 of 12, "not clear"; all 18 judge answers agreed with the fixed checks. One suite of four cases, through the CLI on Linux, with the same model as reviewer and judge: it says nothing about another model or the app |
+| What that run cost | the agents reported about $0.10, of which $0.02 for the judge. The proxy counted $3.81 for the same 144 calls, at dearer prices on purpose; none was refused, over its reservation or left open. Both are estimates: neither is the provider's bill, or a limit on what another run costs |
 | The same path in CI, without a model | `evals-acceptance.yml`, `stand-in` |
 | Someone new to evals reaches a finished experiment with this page alone | **not yet done** |
 | A stop in the middle, a cancel, and the cost limit each end as this page says | tests of the runner (#2471) and the commands (#2473) |
-| A suite can be written, run and read in the app | #2475, #2476, and [In the app](#in-the-app) |
+| A suite can be written, run and read in the app | built and driven in the real app (#2475, #2476). [In the app](#in-the-app) was checked against the app's source; **nobody has followed it yet** |
 | No open bug in the main path | issues labelled `ship-group:evals` |
 
 The flag needs this `warning` when it is promoted, since turning it on is what makes the risk real:
