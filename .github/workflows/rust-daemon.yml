@@ -27,8 +27,9 @@
 #              test that passes with it must pass with the Rust one (`--beside`).
 #   desktop    the built app with its daemon, on Windows and macOS, in the same way. On macOS also the packaged
 #              app, installed from its DMG as in mac-app.yml, with the Rust daemon in it.
-#   report     what came of a full round on main, in an issue: what failed, and the pull requests since the last
-#              good one (tools/rust-round.js).
+#   report     what came of a full round on main, in an issue: what failed or is missing, and the pull requests
+#              since the last good one (tools/rust-round.js).
+#   watch      nightly, whether there was such a round in the last eight days. If not, it says so in that issue.
 #
 # rust/conformance/systems.md says what runs on which system, and why the rest does not.
 #
@@ -60,9 +61,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: rust-daemon-${{ github.ref }}
-  # A full round takes hours: nothing that starts on main meanwhile may end it.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer commit of a pull request ends the run of the one before, and a nightly run the one before it. A full
+  # round has a group of its own: GitHub keeps one waiting run for each group, and would drop a round that waits.
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('rust-daemon-{0}', github.ref)
+    || github.event.schedule == '11 6 * * 1-6' && 'rust-daemon-nightly'
+    || format('rust-daemon-full-{0}', github.run_id) }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -398,6 +403,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
           SCHEDULE: ${{ github.event.schedule }}
         # Windows starts programs slowly, and macOS has the fewest machines: hence their numbers of shares.
         run: |
@@ -405,7 +411,15 @@ jobs:
           all=true
           if [ -n "$HEAD" ]; then
             message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD" --jq .commit.message)
-            grep -qx 'Systems: all' <<< "$message" || all=false
+            if ! grep -qx 'Systems: all' <<< "$message"; then
+              all=false
+              # Where the two daemons would differ with the most harm: what is stored, who may do what, what goes
+              # over the wire, and runs that one daemon takes over from the other.
+              files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files?per_page=100" --jq '.[].filename')
+              if grep -qE '^(rust/crates/orrery-(admission|auth|contracts|control|delegation|engine|guards|hooks|judge|peers|protocol|run|store|store-format|triggers)/src/.*\.rs|packages/(daemon|engine|protocol|store)/src/.*\.ts)$' <<< "$files"; then
+                echo "::warning title=Not compared::This changes storage, permissions, the protocol or how runs go on, and only the next weekly round compares both daemons. To compare them here, put 'Systems: all' on a line of its own in the newest commit's message."
+              fi
+            fi
           elif [ -n "$SCHEDULE" ] && [ "$SCHEDULE" != '11 6 * * 0' ]; then
             all=false
           fi
@@ -829,4 +843,26 @@ jobs:
       - name: Write or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node tools/rust-round.js
+        run: node tools/rust-round.js report
+
+  watch:
+    name: there was a full round
+    if: ${{ github.ref == 'refs/heads/main' && github.event.schedule == '11 6 * * 1-6' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Write the issue if there was none
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/rust-round.js watch

@@ -1,11 +1,23 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LABEL, lastGood, MARKER, pullRequests, report, ROUND } from "../rust-round.js";
+import { FEATURES } from "../../packages/core/src/features.ts";
+import {
+  EXPECTED,
+  missing,
+  pullRequests,
+  report,
+  ROUND,
+  rounds,
+  stateOf,
+  STEPS,
+  watch,
+  withState,
+} from "../rust-round.js";
 
 const { parse } = createRequire(new URL("../../packages/core/package.json", import.meta.url))("yaml");
 const workflow = parse(readFileSync(new URL("../../.github/workflows/rust-daemon.yml", import.meta.url), "utf8"));
@@ -17,24 +29,31 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
   /** What the workflow's own step gives, with a `gh` that answers with the newest commit's message. */
-  const choose = ({ message, schedule = "" }) => {
-    writeFileSync(join(dir, "gh"), `#!/bin/sh\ncat "${dir}/message"\n`);
+  const choose = ({ message, schedule = "", files = [] }) => {
+    writeFileSync(
+      join(dir, "gh"),
+      `#!/bin/sh\ncase "$*" in *pulls/5/files*) cat "${dir}/files" ;; *) cat "${dir}/message" ;; esac\n`,
+    );
+    writeFileSync(join(dir, "files"), files.map((file) => `${file}\n`).join(""));
     chmodSync(join(dir, "gh"), 0o755);
     writeFileSync(join(dir, "message"), message ?? "");
     writeFileSync(join(dir, "output"), "");
-    execFileSync("bash", ["-c", workflow.jobs.systems.steps[0].run], {
+    const said = execFileSync("bash", ["-c", workflow.jobs.systems.steps[0].run], {
+      encoding: "utf8",
       env: {
         PATH: `${dir}:${process.env.PATH}`,
         GITHUB_OUTPUT: join(dir, "output"),
         GITHUB_REPOSITORY: "o/r",
         HEAD: message === undefined ? "" : "abc",
+        NUMBER: "5",
         SCHEDULE: schedule,
       },
     });
     const lines = readFileSync(join(dir, "output"), "utf8").trim().split("\n");
-    return Object.fromEntries(
+    const chosen = Object.fromEntries(
       lines.map((line) => [line.slice(0, line.indexOf("=")), JSON.parse(line.slice(line.indexOf("=") + 1))]),
     );
+    return { ...chosen, warned: said.includes("::warning") };
   };
   const count = (shares) =>
     Object.fromEntries(Object.entries(Object.groupBy(shares, ({ os }) => os)).map(([os, of]) => [os, of.length]));
@@ -58,6 +77,64 @@ describe.skipIf(process.platform === "win32")("which jobs a run has", () => {
     expect(count(chosen.scenarios)).toEqual({ "ubuntu-24.04": 8, "windows-2025": 10, "macos-15": 4 });
     expect(count(chosen.suites)).toEqual({ "ubuntu-24.04": 4, "windows-2025": 4, "macos-15": 2 });
   });
+
+  it("warns about a pull request that changes what the comparison is for, and does not compare", () => {
+    const warned = (files, message = "Change a thing") => choose({ message, files }).warned;
+    for (const file of [
+      "rust/crates/orrery-store/src/lib.rs",
+      "rust/crates/orrery-store-format/src/a.rs",
+      "packages/protocol/src/version.ts",
+      "packages/daemon/src/auth/a.ts",
+    ]) {
+      expect(warned(["docs/a.md", file]), file).toBe(true);
+      expect(warned([file], "Change a thing\n\nSystems: all"), file).toBe(false);
+    }
+    expect(choose({ message: "x", files: ["packages/store/src/a.ts"] }).full).toBe(false);
+    for (const file of [
+      "rust/port-map/engine.toml",
+      "rust/crates/orrery-store/README.md",
+      "packages/store/test/a.test.ts",
+    ])
+      expect(warned([file]), file).toBe(false);
+  });
+
+  it("is what the report expects of a full round, job for job", () => {
+    const { build, scenarios, suites } = choose({ schedule: WEEKLY });
+    const { jobs } = workflow;
+    const systems = (matrix) => (matrix.os ?? matrix.include.map(({ os }) => os)).map((os) => ({ os }));
+    const matrix = {
+      build: build.map((os) => ({ os })),
+      scenarios,
+      suites,
+      crates: systems(jobs.crates.strategy.matrix),
+      desktop: systems(jobs.desktop.strategy.matrix),
+    };
+    const names = Object.entries(jobs)
+      .filter(([id]) => !["report", "watch"].includes(id))
+      .flatMap(([id, { name }]) =>
+        (matrix[id] ?? [{}]).map((of) => name.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key) => of[key])),
+      );
+    expect(EXPECTED.toSorted()).toEqual(names.toSorted());
+    for (const [name, step] of Object.entries(STEPS))
+      expect(
+        Object.values(jobs)
+          .find((job) => job.name === name)
+          .steps.map((one) => one.name),
+      ).toContain(step);
+  });
+
+  it("may leave the comparison out of pull requests only while the daemon is incubating and in no release", () => {
+    const incubating = FEATURES.find(({ name }) => name === "rust-daemon")?.stage === "incubating";
+    const at = new URL("../../.github/workflows/", import.meta.url);
+    const carries = readdirSync(at).filter(
+      (file) => file !== "rust-daemon.yml" && readFileSync(new URL(file, at), "utf8").includes("--rust-daemon"),
+    );
+    const compares = choose({ message: "Change a thing" }).full;
+    expect(
+      compares || (incubating && carries.length === 0),
+      "compare on every pull request again: rust/README.md",
+    ).toBe(true);
+  });
 });
 
 describe("the workflow", () => {
@@ -77,10 +154,21 @@ describe("the workflow", () => {
     expect(workflow["run-name"]).toContain(`github.event.schedule == '${WEEKLY}') && '${ROUND}'`);
   });
 
-  it("reports on every other job, on main only, and alone may write issues", () => {
+  it("gives each full round a group of its own, so that none is dropped while it waits", () => {
+    const { group, "cancel-in-progress": cancel } = workflow.concurrency;
+    expect(cancel).toBe(true);
+    expect(group.replaceAll(/\s+/g, " ")).toBe(
+      "${{ github.event_name == 'pull_request' && format('rust-daemon-{0}', github.ref) " +
+        "|| github.event.schedule == '11 6 * * 1-6' && 'rust-daemon-nightly' " +
+        "|| format('rust-daemon-full-{0}', github.run_id) }}",
+    );
+    expect(jobs.watch.if).toContain("github.event.schedule == '11 6 * * 1-6'");
+  });
+
+  it("reports on every other job, on main only, and only the two that report may write issues", () => {
     expect(jobs.report.needs.toSorted()).toEqual(
       Object.keys(jobs)
-        .filter((name) => name !== "report")
+        .filter((name) => !["report", "watch"].includes(name))
         .toSorted(),
     );
     expect(jobs.report.if).toContain("always() && github.ref == 'refs/heads/main'");
@@ -88,115 +176,195 @@ describe("the workflow", () => {
       `github.event_name == 'workflow_dispatch' || github.event.schedule == '${WEEKLY}'`,
     );
     expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(Object.keys(jobs).filter((name) => jobs[name].permissions)).toEqual(["report"]);
+    expect(Object.keys(jobs).filter((name) => jobs[name].permissions)).toEqual(["report", "watch"]);
+  });
+});
+
+// Main, from the oldest commit to the newest.
+const [A, B, C] = ["a", "b", "c"].map((letter) => letter.repeat(40));
+const line = [A, B, C];
+const log = [
+  "Change a daemon (#11)\n\npackages/daemon/src/a.ts\n",
+  "Merge pull request #12: several\n\nrust/crates/a.rs\ndocs/a.md\n",
+  "Words @everyone (#13)\n\ndocs/b.md\n",
+  "Pushed by itself\n\npackages/a\n",
+]
+  .map((commit) => `\0${commit}`)
+  .join("");
+const DAY = 24 * 3_600_000;
+const NOW = Date.parse("2027-02-10T06:00:00Z");
+const round = (id, head_sha, more) => ({
+  id,
+  head_sha,
+  event: "schedule",
+  head_branch: "main",
+  display_title: ROUND,
+  conclusion: "success",
+  created_at: new Date(NOW - DAY).toISOString(),
+  html_url: `https://x/${id}`,
+  ...more,
+});
+const passed = () =>
+  EXPECTED.map((name) => ({
+    name,
+    conclusion: "success",
+    html_url: "https://x/job",
+    steps: STEPS[name] ? [{ name: STEPS[name], conclusion: "success" }] : [],
+  }));
+const own = { name: workflow.jobs.report.name, conclusion: null };
+const but = (name, change) => passed().map((job) => (job.name === name ? { ...job, ...change } : job));
+
+/** Stands in for GitHub, with issues that last from one round to the next. */
+function github(issues = []) {
+  const wrote = [];
+  const state = { jobs: [], runs: [], issues, asked: [] };
+  const option = (args, name) => args[args.indexOf(name) + 1];
+  const gh = (...args) => {
+    const [what, how, id] = args;
+    if (what === "api") {
+      const page = Number(/&page=(\d+)/.exec(how)?.[1] ?? 1);
+      const part = (all) => all.slice((page - 1) * 100, page * 100);
+      if (how.includes("/jobs?")) return (state.asked.push(how), JSON.stringify({ jobs: part(state.jobs) }));
+      if (how.includes("/issues?")) return JSON.stringify(part(state.issues));
+      return JSON.stringify({ workflow_runs: state.runs.filter(({ event }) => how.includes(`event=${event}&`)) });
+    }
+    wrote.push(`${what} ${how}`);
+    if (what !== "issue") return "";
+    if (how === "create") state.issues.push({ number: 7, user: { type: "Bot" }, body: option(args, "--body") });
+    if (how === "edit") state.issues.find(({ number }) => String(number) === id).body = option(args, "--body");
+    if (how === "close") state.issues = state.issues.filter(({ number }) => String(number) !== id);
+    return "";
+  };
+  const git = (...args) => {
+    if (args[0] !== "merge-base")
+      return (state.asked.push(args), args.includes("--diff-filter=A") ? `${NOW / 1000 - 60}\n` : log);
+    if (line.indexOf(args[2]) > line.indexOf(args[3])) throw new Error("not an ancestor");
+    return "";
+  };
+  const context = { gh, git, repo: "o/r", server: "https://github.com", owner: "o", now: NOW };
+  const play = (run, sha, jobs, attempt = 1) => {
+    state.jobs = jobs;
+    return report({ ...context, run, attempt, sha });
+  };
+  return { state, wrote, play, look: (sha, now = NOW) => watch({ ...context, sha, now }) };
+}
+
+describe("a full round", () => {
+  it("is good only with every job there once and passed, and the comparison of the real agents", () => {
+    expect(missing([...passed(), own])).toEqual([]);
+    for (const name of EXPECTED) {
+      expect(missing(passed().filter((job) => job.name !== name))).toEqual([{ name, conclusion: "not in the run" }]);
+      for (const conclusion of ["skipped", "cancelled", "failure", "timed_out", null])
+        expect(missing(but(name, { conclusion }))).toHaveLength(1);
+    }
+    expect(missing([...passed(), passed()[0]])).toHaveLength(1);
+    expect(missing([...passed(), { name: "a new job", conclusion: "failure" }])).toHaveLength(1);
+    for (const steps of [[], undefined, [{ name: STEPS["the real agents"], conclusion: "skipped" }]])
+      expect(missing(but("the real agents", { steps }))).toHaveLength(1);
+  });
+
+  it("is found by its name and event, on main, the newest first", () => {
+    const others = [
+      round(8, A, { display_title: "Rust daemon: nightly" }),
+      round(7, A, { event: "pull_request" }),
+      round(6, A, { head_branch: "x" }),
+    ];
+    expect(rounds([round(4, A), ...others, round(5, B)]).map(({ id }) => id)).toEqual([5, 4]);
   });
 });
 
 describe("the report", () => {
-  const good = {
-    id: 5,
-    event: "schedule",
-    head_branch: "main",
-    display_title: ROUND,
-    conclusion: "success",
-    head_sha: "a".repeat(40),
-    html_url: "https://x/5",
-  };
-  const job = (name, conclusion, status = "completed") => ({ name, conclusion, status, html_url: `https://x/${name}` });
-  const log = [
-    "Change a daemon (#11)\n\npackages/daemon/src/a.ts\n",
-    "Merge pull request #12: several\n\nrust/crates/a.rs\ndocs/a.md\n",
-    "Words @everyone (#13)\n\ndocs/b.md\n",
-    "Pushed by itself\n\npackages/a\n",
-  ]
-    .map((commit) => `\0${commit}`)
-    .join("");
-
-  /** Runs the report on answers of GitHub, and returns its text and what it had written. */
-  const run = ({ jobs, runs = [good], issues = [] }) => {
-    const wrote = [];
-    const asked = [];
-    const gh = (...args) => {
-      if (args[0] !== "api") return wrote.push(args) && "";
-      const path = args[1];
-      if (path.includes("/jobs?")) {
-        const page = Number(/&page=(\d+)/.exec(path)[1]);
-        return JSON.stringify({ jobs: jobs.slice((page - 1) * 100, page * 100) });
-      }
-      if (path.includes("/issues?")) return JSON.stringify(issues);
-      return JSON.stringify({ workflow_runs: runs.filter(({ event }) => path.includes(`event=${event}&`)) });
-    };
-    const git = (...args) => asked.push(args) && log;
-    const text = report({
-      gh,
-      git,
-      repo: "o/r",
-      server: "https://github.com",
-      run: 9,
-      sha: "b".repeat(40),
-      owner: "o",
-    });
-    return { text, wrote, asked };
-  };
-  const managed = { number: 7, user: { type: "Bot" }, body: `${MARKER}\nold` };
-
-  it("finds the last good full round on main", () => {
-    const others = [
-      { ...good, id: 10 },
-      { ...good, id: 9 },
-      { ...good, id: 8, display_title: "Rust daemon: nightly" },
-      { ...good, id: 7, event: "pull_request" },
-      { ...good, id: 6, conclusion: "failure" },
-      { ...good, id: 6, head_branch: "other" },
-    ];
-    expect(lastGood([...others, good, { ...good, id: 4 }], 9)).toBe(good);
-    expect(lastGood(others, 9)).toBeUndefined();
-  });
-
   it("sorts the pull requests by whether they can change a daemon", () => {
     expect(pullRequests(log)).toEqual({ daemon: [11, 12], other: [13], without: 1 });
     expect(pullRequests("")).toEqual({ daemon: [], other: [], without: 0 });
   });
 
-  it("opens an issue with the jobs that failed and the pull requests since, and nothing that others wrote", () => {
-    const many = Array.from({ length: 100 }, (_, n) => job(`fine ${n}`, "success"));
-    const jobs = [
-      ...many,
-      job("bad", "failure"),
-      job("slow", "timed_out"),
-      job("left out", "skipped"),
-      job("this", null, "in_progress"),
-    ];
-    const { text, wrote, asked } = run({ jobs });
-    expect(asked[0].at(-1)).toBe(`${good.head_sha}..${"b".repeat(40)}`);
-    expect(wrote.map(([what, how]) => `${what} ${how}`)).toEqual(["label create", "issue create"]);
-    expect(wrote[1]).toEqual(expect.arrayContaining([LABEL, "--assignee", "o", `${MARKER}\n${text}`]));
-    expect(text).toContain("- [bad](https://x/bad) (failure)\n- [slow](https://x/slow) (timed_out)\n\n");
-    expect(text).toContain(`compare/${good.head_sha}...${"b".repeat(40)}`);
+  it("opens an issue with what did not pass and the pull requests since, and nothing that others wrote", () => {
+    const { state, wrote, play } = github();
+    state.runs = [round(3, C), round(2, A), round(1, A)];
+    const jobs = but("crates (macos-15)", { conclusion: "failure" }).filter(
+      ({ name }) => !name.startsWith("one daemon"),
+    );
+    const { good, text } = play(
+      9,
+      B,
+      [...Array.from({ length: 100 }, () => ({ name: own.name, conclusion: null })), ...jobs],
+      2,
+    );
+    expect(good).toBe(false);
+    expect(state.asked[0]).toContain("actions/runs/9/attempts/2/jobs");
+    // The round of C is good, but C is not in B.
+    expect(state.asked.at(-1).at(-1)).toBe(`${A}..${B}`);
+    expect(wrote).toEqual(["label create", "issue create"]);
+    expect(state.issues[0].body).toBe(withState({ failed: B, seen: ["9.2"] }, text));
+    expect(text).toContain(
+      "- one daemon goes on where the other stopped (not in the run)\n- [crates (macos-15)](https://x/job) (failure)\n\n",
+    );
     expect(text).toContain("- #11\n- #12\n\n");
-    expect(text).not.toMatch(/everyone|#13|fine|left out/);
+    expect(text).not.toMatch(/everyone|#13/);
   });
 
-  it("adds to its open issue, and only to its own", () => {
-    const jobs = [job("bad", "cancelled")];
-    const foreign = { ...managed, number: 3, user: { type: "User" } };
-    expect(run({ jobs, issues: [foreign, managed] }).wrote[0].slice(0, 3)).toEqual(["issue", "comment", "7"]);
-    expect(
-      run({ jobs, issues: [foreign] })
-        .wrote.at(-1)
-        .slice(0, 2),
-    ).toEqual(["issue", "create"]);
+  it("closes the issue only for a complete round that has the newest failed commit in it", () => {
+    const { state, wrote, play } = github();
+    const bad = but("crates (macos-15)", { conclusion: "failure" });
+    play(1, A, bad);
+    play(3, C, bad);
+    // An older round that fails once more does not hide the newer one.
+    play(2, B, bad);
+    expect(stateOf(state.issues[0].body)).toEqual({ failed: C, seen: ["1.1", "3.1", "2.1"] });
+    // Started again, the older ones pass: that says nothing about C.
+    expect(play(2, B, passed(), 2).text).toContain("#7 stays open: this round did not test");
+    expect(play(5, C, passed().slice(1)).good).toBe(false);
+    expect(state.issues).toHaveLength(1);
+    expect(play(3, C, [...passed(), own], 2)).toMatchObject({ good: true });
+    expect(state.issues).toEqual([]);
+    expect(wrote.filter((what) => what === "issue create")).toHaveLength(1);
+    expect(wrote.at(-1)).toBe("issue close");
   });
 
-  it("closes its issue after a good round, and is silent without one", () => {
-    const jobs = [job("fine", "success"), job("this", null, "in_progress")];
-    expect(run({ jobs, issues: [managed] }).wrote).toEqual([expect.arrayContaining(["issue", "close", "7"])]);
-    expect(run({ jobs }).wrote).toEqual([]);
+  it("writes each attempt once", () => {
+    const { wrote, play } = github();
+    const bad = but("crates (macos-15)", { conclusion: "cancelled" });
+    for (let time = 0; time < 2; time++) play(1, A, bad);
+    expect(wrote).toEqual(["label create", "issue create"]);
+    play(1, A, bad, 2);
+    expect(wrote.slice(2)).toEqual(["issue comment", "issue edit"]);
+  });
+
+  it("leaves alone an issue of somebody else, and one that no longer says what failed", () => {
+    const body = withState({ failed: A, seen: [] }, "");
+    const foreign = github([{ number: 3, user: { type: "User" }, body }]);
+    foreign.play(1, B, passed());
+    const unclear = github([{ number: 4, user: { type: "Bot" }, body: body.replace(A, "gone") }]);
+    expect(unclear.play(1, B, passed()).text).toContain("#4 stays open: it does not say which commit failed");
+    expect([...foreign.wrote, ...unclear.wrote]).toEqual([]);
   });
 
   it("names the last week when no round was good before", () => {
-    const { text, asked } = run({ jobs: [job("bad", "failure")], runs: [] });
-    expect(asked[0]).toContain("--since=7 days ago");
-    expect(text).toContain("no good round before this one");
+    const { state, play } = github();
+    state.runs = [round(1, A, { conclusion: "failure" })];
+    expect(play(2, B, []).text).toContain("no good round before this one");
+    expect(state.asked.at(-1)).toContain("--since=7 days ago");
+  });
+});
+
+describe("the nightly look for a round", () => {
+  it("says once when none came to its end for eight days, also when one was cancelled or is running", () => {
+    const { state, wrote, look } = github();
+    const old = { created_at: new Date(NOW - 9 * DAY).toISOString() };
+    state.runs = [round(4, C, { conclusion: null }), round(3, C, { conclusion: "cancelled" }), round(2, A, old)];
+    expect(look(C)).toMatchObject({ good: false, text: expect.stringContaining("The last one was [on 2027-02-01]") });
+    look(C);
+    expect(wrote).toEqual(["label create", "issue create"]);
+    expect(stateOf(state.issues[0].body).failed).toBe(C);
+  });
+
+  it("is content with a round that failed, which has its own report, and with the days before the first", () => {
+    const { state, wrote, look } = github();
+    expect(look(C).good).toBe(true);
+    expect(look(C, NOW + 9 * DAY).text).toContain("There was none.");
+    state.runs = [round(2, A, { conclusion: "failure" })];
+    expect(look(C).good).toBe(true);
+    expect(wrote).toEqual(["label create", "issue create"]);
   });
 });
