@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use async_trait::async_trait;
 use hmac::{Hmac, KeyInit as _, Mac as _};
@@ -39,8 +40,8 @@ use crate::support::*;
 
 /// What the daemon process is to do, as JSON: `base`, `mode`, `hook`, `trust` and `backoffMs`.
 const DAEMON: &str = "ORRERY_TEST_HOOK_DAEMON";
-// Synthetic: no real credential.
-const SIGNING: &str = "SYNTHETIC-SIGNING-1948-kill-q7uL2iO9lX4u";
+/// No real credential: a new one in each run. The daemon's process is given it in its environment.
+static SIGNING: LazyLock<String> = LazyLock::new(orrery_sys::crypto::random_uuid);
 
 /// The daemon process. In mode `deliver` it opens the delivery of the run's start and waits to be
 /// killed; in mode `recover` it recovers, waits until every delivery is final, and writes what it
@@ -153,7 +154,7 @@ impl Daemons<'_> {
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &test])
             .env(DAEMON, stringify(&asked))
-            .env("HOOK_SIGNING", SIGNING)
+            .env("HOOK_SIGNING", SIGNING.as_str())
             // A killed daemon leaves its hook's scratch directory: with the fixture, it goes.
             .env("TMPDIR", &self.fixture.base)
             .stdin(Stdio::null())
@@ -244,7 +245,7 @@ fn all_verify(sink: &Sink) -> bool {
     let received = sink.received.borrow();
     received
         .iter()
-        .all(|request| verifies(signature(request), &request.body, SIGNING))
+        .all(|request| verifies(signature(request), &request.body, &SIGNING))
 }
 
 fn http_hook(url: &str) -> Json {
@@ -282,9 +283,9 @@ mod an_http_delivery_survives_a_killed_daemon_signed_every_time {
                 let received = sink.received.borrow();
                 let (first, second) = (&received[0], &received[1]);
                 let changed = [second.body.as_slice(), b" "].concat();
-                assert!(!verifies(signature(second), &changed, SIGNING));
-                assert!(!verifies(signature(second), &second.body, &format!("{SIGNING}x")));
-                assert!(!verifies(signature(first), &second.body, SIGNING));
+                assert!(!verifies(signature(second), &changed, &SIGNING));
+                assert!(!verifies(signature(second), &second.body, &format!("{}x", *SIGNING)));
+                assert!(!verifies(signature(first), &second.body, &SIGNING));
             }
 
             let made = delivery(&fixture).await;
@@ -307,7 +308,7 @@ mod an_http_delivery_survives_a_killed_daemon_signed_every_time {
             assert_eq!(sink.count(), 2);
             // The signing secret is in no store file.
             let kept = files_text(Path::new(&fixture.store_dir));
-            assert!(kept.contains(&id) && !kept.contains(SIGNING));
+            assert!(kept.contains(&id) && !kept.contains(SIGNING.as_str()));
         });
     }
 

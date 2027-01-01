@@ -100,7 +100,7 @@ impl Host {
                 assert_eq!(r#ref, hook.r#ref);
                 reason
             }
-            HookTrustCheck::Trusted(trusted) => panic!("trusted: {trusted:?}"),
+            HookTrustCheck::Trusted(_) => panic!("{} may run", hook.r#ref),
         }
     }
 
