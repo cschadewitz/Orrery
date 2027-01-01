@@ -855,7 +855,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/acceptance.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-control-454.test.ts"
 state = "ported"
-blob = "7214f5819f3e72f9150225e66b2273ccc68e9e19"
+blob = "a5f5163e4e88277f9166ae283566ee12286446d6"
 rust = ["rust/crates/orrery-daemon/tests/feedback/control.rs", "rust/crates/orrery-triggers/src/feedback_reads/tests.rs"]
 
 [[test]]
@@ -885,7 +885,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/child.rs"]
 [[test]]
 ts = "packages/cli/test/feedback-pipeline-fixture.ts"
 state = "ported"
-blob = "183ea88bee2fbca7373e002846645e4d893e1e95"
+blob = "6499b616727fc3eb92eef7b94dd7e5d674f098e0"
 rust = ["rust/crates/orrery-daemon/tests/feedback/world.rs", "rust/crates/orrery-daemon/tests/feedback/daemon.rs", "rust/crates/orrery-daemon/tests/feedback/session.rs"]
 
 [[test]]
@@ -916,7 +916,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify/tests.rs", "rust
 [[test]]
 ts = "packages/cli/test/feedback-serve-454.test.ts"
 state = "covered"
-blob = "7f44e53a996a77cdda04815b30b8eb7491544452"
+blob = "4a8ae5e4a99369ff18f68e5f268c4de35cbc8021"
 note = "Runs against the Rust daemon: rust/conformance/ledger.toml."
 
 [[test]]

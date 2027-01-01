@@ -306,9 +306,14 @@ async fn serve_app(
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
-    if let (Some(auth_dir), Some(reads)) = (&auth_dir, &trigger_reads) {
-        triggers::sources(app, loaded, auth_dir, reads).mount(&auth, &mut sources);
-    }
+    let trigger_control = match (&auth_dir, &trigger_reads) {
+        (Some(auth_dir), Some(reads)) => {
+            let control = triggers::control(app, loaded, auth_dir, reads);
+            triggers::sources(reads, &control).mount(&auth, &mut sources);
+            Some(control)
+        }
+        _ => None,
+    };
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port: port(flags.text("port"))?,
@@ -381,6 +386,7 @@ async fn serve_app(
                 workspace_id: &identity.workspace_id,
                 admissions: admission_retries,
                 reads: trigger_reads,
+                control: trigger_control,
                 configuration: configuration(context),
             };
             triggers::start(app, parts).await?

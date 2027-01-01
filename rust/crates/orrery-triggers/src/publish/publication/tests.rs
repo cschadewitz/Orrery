@@ -729,6 +729,39 @@ async fn reads_an_uncertain_push_read_only_when_the_report_or_its_candidate_is_m
     }
 }
 
+/// Never sent, and the comment claims neither a push nor none (#454).
+#[tokio::test(flavor = "local")]
+async fn stops_an_open_push_for_a_person() {
+    let t = World::of(|f| Some(provisional(f)));
+    t.open_push(true).await;
+    let (ids, key) = (t.ids(), &t.end.batch.lane);
+    let stopped = t.publication.stop_effect(key, &ids.push).await.unwrap();
+    let by_person = Some(Reason::SettledByPerson);
+    assert!(matches!(stopped, FeedbackEffectOutcome::Push(_)), "{stopped:?}");
+    assert_eq!(
+        (stopped.outcome(), stopped.reason()),
+        (FeedbackEffectOutcomeKind::Failed, by_person)
+    );
+    let asked_git = || t.spy.count("push") + t.spy.count("ls-remote");
+    assert_eq!(asked_git(), 0);
+    let result = t.publish().await;
+    assert_push(&result, true, EffectState::Failed, by_person);
+    assert_comment(&result, SUCCESS);
+    assert_eq!(result.reason, by_person);
+    assert_eq!(asked_git(), 0);
+    let body = t.comments.body();
+    assert!(
+        body.contains("A push was stopped before Orrery could confirm it (`settled-by-person`)."),
+        "{body}"
+    );
+    assert!(!body.contains("No commit was pushed"), "{body}");
+    // A settled effect keeps its outcome, and one never recorded is refused.
+    let comment = t.publication.stop_effect(key, &ids.comment).await.unwrap();
+    assert_eq!(comment.outcome(), FeedbackEffectOutcomeKind::Success);
+    let unknown = t.publication.stop_effect(key, "push-unknown").await.unwrap_err();
+    assert!(unknown.is(ErrorCode::InboxInvalid), "{unknown}");
+}
+
 #[tokio::test(flavor = "local")]
 async fn still_reports_an_earlier_push_that_did_land_by_reading_the_remote() {
     let t = World::of(|f| Some(provisional(f)));

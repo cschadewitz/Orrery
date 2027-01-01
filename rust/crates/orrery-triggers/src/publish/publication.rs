@@ -43,8 +43,11 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{Clock, ErrorCode, Result};
-use orrery_model::{FeedbackBatch, FeedbackBinding, FeedbackEffectIntent, FeedbackEffectOutcome, FeedbackReasonCode};
+use orrery_base::{Clock, ErrorCode, OrreryError, Result, json};
+use orrery_model::{
+    FeedbackBatch, FeedbackBinding, FeedbackEffectIntent, FeedbackEffectOutcome, FeedbackEffectOutcomeComment,
+    FeedbackEffectOutcomeKind, FeedbackEffectOutcomePush, FeedbackLaneKey, FeedbackReasonCode,
+};
 use orrery_store::{EffectState, FeedbackEffectOutbox, FeedbackEffectView};
 
 use super::comment_publisher::{
@@ -155,6 +158,11 @@ pub struct FeedbackPublicationResult {
 #[async_trait(?Send)]
 pub trait FeedbackPublisher {
     async fn publish(&self, end: FeedbackRunEnd) -> Result<FeedbackPublicationResult>;
+    /// Stop an open effect of the lane's repository because a person asked to: a `failed` outcome with `settled-by-person`, after
+    /// which nothing sends or reads it again. Contacts nothing: the caller publishes first, so an effect
+    /// a read can still decide is decided by it. An effect settled meanwhile keeps its own outcome,
+    /// which is returned.
+    async fn stop_effect(&self, key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome>;
 }
 
 /// The effect ids of a batch: one push, one comment, never more.
@@ -287,6 +295,41 @@ impl FeedbackPublisher for FeedbackPublication {
             comment: Some(comment),
             reason,
         })
+    }
+
+    async fn stop_effect(&self, _key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome> {
+        let (outbox, outbox_id) = (&self.o.outbox, &self.o.outbox_id);
+        let Some(view) = outbox.get(outbox_id, effect_id).await? else {
+            let message = format!("no intent for effect {effect_id}");
+            return Err(
+                OrreryError::new(ErrorCode::InboxInvalid, message).with_details(json!({ "reason": "effect-unknown" }))
+            );
+        };
+        if let Some(outcome) = view.outcome {
+            return Ok(outcome);
+        }
+        let (id, at) = (effect_id.to_owned(), self.o.clock.iso_now());
+        let (failed, reason) = (
+            FeedbackEffectOutcomeKind::Failed,
+            Some(FeedbackReasonCode::SettledByPerson),
+        );
+        let stopped = match &view.intent {
+            FeedbackEffectIntent::Push(_) => FeedbackEffectOutcome::Push(FeedbackEffectOutcomePush {
+                reason,
+                ..FeedbackEffectOutcomePush::new(id, failed, at)
+            }),
+            FeedbackEffectIntent::Comment(_) => FeedbackEffectOutcome::Comment(FeedbackEffectOutcomeComment {
+                reason,
+                ..FeedbackEffectOutcomeComment::new(id, failed, at)
+            }),
+        };
+        let options = self
+            .o
+            .write_options
+            .as_ref()
+            .map(|options| options())
+            .unwrap_or_default();
+        Ok(outbox.record_outcome(outbox_id, stopped, options).await?.outcome)
     }
 }
 

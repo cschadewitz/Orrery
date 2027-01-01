@@ -211,7 +211,7 @@ pub struct MethodSources {
     pub triggers: Option<Rc<TriggersModel>>,
     /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
     pub intake: Option<Rc<IntakeModel>>,
-    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    /// `triggers.setEnabled` (#1852, 2.81) and `triggers.settleEffect` (#454, 2.180): flag on, a control source given, and never `--read-only`.
     pub triggers_control: Option<Rc<TriggersControl>>,
     /// Evals (#2474), present only with the `evals` flag on and a source wired. The server makes it from
     /// `DaemonOptions::evals`.

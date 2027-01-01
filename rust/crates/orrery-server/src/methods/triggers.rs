@@ -7,6 +7,7 @@ use orrery_core::features::feature_enabled;
 use orrery_protocol::generated::intake::{INTAKE_GET_PARAMS_SCHEMA, INTAKE_LIST_PARAMS_SCHEMA};
 use orrery_protocol::generated::triggers::{
     TRIGGERS_GET_PARAMS_SCHEMA, TRIGGERS_LIST_PARAMS_SCHEMA, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA,
+    TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA,
 };
 use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource, MayReadPayload};
 use orrery_triggers::triggers_control::{TriggersControl, TriggersControlSource};
@@ -21,7 +22,7 @@ pub struct TriggerSources {
     pub reads: Option<Rc<dyn TriggersReadSource>>,
     /// The intake journal's reads (#1852, 2.80), beside `reads`. Read-only by its type.
     pub intake: Option<Rc<dyn IntakeReadSource>>,
-    /// `triggers.setEnabled` (#1852, 2.81), answered only beside `control`.
+    /// `triggers.setEnabled` (#1852, 2.81) and `triggers.settleEffect` (#454, 2.180), answered only beside `control`.
     pub control: Option<TriggersControlSource>,
 }
 
@@ -80,6 +81,12 @@ pub fn add(table: &mut MethodTable, sources: &MethodSources) {
         row!(table, with schema, model, "triggers.setEnabled", |control, params, _ctx| {
             control.set_enabled(&params).await
         });
+        if model.can_settle() {
+            let schema = &TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA;
+            row!(table, with schema, model, "triggers.settleEffect", |control, params, _ctx| {
+                control.settle_effect(&params).await
+            });
+        }
     }
     if let Some(model) = &sources.intake {
         let schema = &INTAKE_LIST_PARAMS_SCHEMA;

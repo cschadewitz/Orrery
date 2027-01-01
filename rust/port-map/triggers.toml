@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/cli/src/feedback-control.ts"
 state = "ported"
-blob = "887f891643e7fc0fef26c804b6a5533f1d8a50bf"
+blob = "fff87dda021bef01d06c7c60502011023bbd4dd9"
 rust = ["rust/crates/orrery-triggers/src/feedback_control.rs"]
 
 [[source]]
@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_intake.rs"]
 [[source]]
 ts = "packages/cli/src/feedback-pipeline.ts"
 state = "ported"
-blob = "127468920b745ac6bb050d1db9bc3c8908d38497"
+blob = "2f437d9826f8a18cf172dae1ab115f22f5b78733"
 rust = ["rust/crates/orrery-triggers/src/feedback_pipeline.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/stages.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/publishing.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/node_source.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/start.rs", "rust/crates/orrery-triggers/src/feedback_files.rs"]
 
 [[source]]
@@ -37,7 +37,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify.rs"]
 [[source]]
 ts = "packages/core/src/model/feedback-triggers.ts"
 state = "ported"
-blob = "82c49509eef7f46026ed42f5385abbd31ea1db34"
+blob = "f1babaccb2d02cd73f49bf0baa10cd86edd2ec3f"
 rust = ["rust/crates/orrery-model/src/feedback_triggers.rs"]
 
 [[source]]
@@ -49,7 +49,7 @@ rust = ["rust/crates/orrery-triggers/src/intake_model.rs"]
 [[source]]
 ts = "packages/daemon/src/triggers-control.ts"
 state = "ported"
-blob = "f8b45f89516c993290ac8408ab61cbb831d8d766"
+blob = "3bcf3227fc7797640f7687d4541a9a39bac07e41"
 rust = ["rust/crates/orrery-triggers/src/triggers_control.rs"]
 
 [[source]]
@@ -120,7 +120,7 @@ rust = ["rust/crates/orrery-triggers/src/profile.rs"]
 [[source]]
 ts = "packages/engine/src/triggers/publish/comment-publisher.ts"
 state = "ported"
-blob = "eb38a4edbcc575cd7a835d4748fa4d6c8b1f6ecb"
+blob = "612c6f993cbfe674ad7972b35417730a7b1e01b9"
 rust = ["rust/crates/orrery-triggers/src/publish/comment_publisher.rs"]
 
 [[source]]
@@ -156,18 +156,18 @@ rust = ["rust/crates/orrery-triggers/src/publish/mod.rs"]
 [[source]]
 ts = "packages/engine/src/triggers/publish/own-effects.ts"
 state = "todo"
-blob = "8c2990ac5f9b491958736a73dc18d9b0c8ea00d8"
+blob = "ae3abaac80d5db13705a42607d5cbffa21fc239b"
 
 [[source]]
 ts = "packages/engine/src/triggers/publish/publication.ts"
 state = "ported"
-blob = "0093871233a0db645a3c34d76e4666fd379a2826"
+blob = "f2fd69b4b694e6749fa6086bfcadd11e5d2bfc56"
 rust = ["rust/crates/orrery-triggers/src/publish/publication.rs"]
 
 [[source]]
 ts = "packages/engine/src/triggers/publish/publishing-sweep.ts"
 state = "ported"
-blob = "c60dea61300d1fb83dffc9d948ab54f55c0db11a"
+blob = "d3714cd72cda1566856b5013b6c311f6c08f3970"
 rust = ["rust/crates/orrery-triggers/src/publish/publishing_sweep.rs"]
 
 [[source]]
@@ -295,7 +295,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/intake.rs"]
 [[source]]
 ts = "packages/protocol/src/triggers.ts"
 state = "ported"
-blob = "53cd53f8a0b19cc9d20aacb93f57a72f16a1a290"
+blob = "b0c8615ac0ed53b3540a76fdf6239dc03f492c43"
 rust = ["rust/crates/orrery-protocol/src/generated/triggers.rs"]
 
 [[test]]
@@ -355,7 +355,7 @@ rust = ["rust/crates/orrery-server/tests/it/triggers_budget.rs", "rust/crates/or
 [[test]]
 ts = "packages/daemon/test/triggers-control-1852.test.ts"
 state = "ported"
-blob = "2889fbbc79cd78fb7a0e3f0d10c091282ea9e1c3"
+blob = "76fe2faf40a7dbc832c339d338050fcfcda51721"
 rust = ["rust/crates/orrery-server/tests/it/triggers_control.rs", "rust/crates/orrery-triggers/src/triggers_control/tests.rs"]
 
 [[test]]
@@ -451,13 +451,13 @@ rust = ["rust/crates/orrery-triggers/src/publish/gates/tests.rs"]
 [[test]]
 ts = "packages/engine/test/feedback-publication.test.ts"
 state = "ported"
-blob = "fa37334913f5e0fad8b451aefe7bb1c9c62d4193"
+blob = "088d3c3e013388603d410cdbb2e93b23b8ea4eff"
 rust = ["rust/crates/orrery-triggers/src/publish/publication/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/feedback-publishing-sweep.test.ts"
 state = "ported"
-blob = "f0097d21a06f348bf0f01a67d140792a8f3e39e5"
+blob = "70f83c1ccbbe3e340abe44a69ca372af92a47f4d"
 rust = ["rust/crates/orrery-triggers/src/publish/publishing_sweep/tests.rs"]
 
 [[test]]
@@ -481,7 +481,7 @@ rust = ["rust/crates/orrery-triggers/src/publish/evidence/tests.rs"]
 [[test]]
 ts = "packages/engine/test/feedback-self-trigger.test.ts"
 state = "not-needed"
-blob = "22e9b14e697312794f2c08a84e564fdb0280a381"
+blob = "ff179e2fdc6ec5a70bd5c9e18d89b774bca0de5c"
 note = "tests publish/own-effects.ts, which the daemon never reaches; the router's own rule is in router::tests"
 
 [[test]]

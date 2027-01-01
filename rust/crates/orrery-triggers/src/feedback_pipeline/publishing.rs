@@ -10,7 +10,9 @@ use orrery_base::{ErrorCode, ExecFile, OrreryError, Result, json, node_path};
 use orrery_hosts::local_host::read_local_secret;
 use orrery_js::{regexp, string};
 use orrery_model::secrets::secret_source;
-use orrery_model::{FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, HostSpec};
+use orrery_model::{
+    FeedbackBatch, FeedbackBinding, FeedbackDispatchIntent, FeedbackEffectOutcome, FeedbackLaneKey, HostSpec,
+};
 use orrery_store::{InboxFence, InboxWriteOptions, feedback_effect_key, feedback_outbox_id};
 
 use super::Tenure;
@@ -90,7 +92,7 @@ pub async fn feedback_publisher_token(
 }
 
 /// The publishing sweep's publisher: a publication under the tenure's fence of the repository's
-/// outbox, made anew for each run that ended.
+/// outbox, made anew for each run that ended and for each effect a person stops.
 pub(super) struct Publisher {
     pub wired: Rc<Wired>,
     pub tenure: Rc<Tenure>,
@@ -99,8 +101,19 @@ pub(super) struct Publisher {
 #[async_trait(?Send)]
 impl FeedbackPublisher for Publisher {
     async fn publish(&self, end: FeedbackRunEnd) -> Result<FeedbackPublicationResult> {
+        let publication = self.publication(end.batch.lane.repository_id).await?;
+        publication.publish(end).await
+    }
+
+    async fn stop_effect(&self, key: &FeedbackLaneKey, effect_id: &str) -> Result<FeedbackEffectOutcome> {
+        let publication = self.publication(key.repository_id).await?;
+        publication.stop_effect(key, effect_id).await
+    }
+}
+
+impl Publisher {
+    async fn publication(&self, repository_id: i64) -> Result<FeedbackPublication> {
         let wired = &self.wired;
-        let repository_id = end.batch.lane.repository_id;
         let outbox_id = feedback_outbox_id(repository_id)?;
         let fence = wired.outbox_fence(&self.tenure, &outbox_id).await?;
         let effect_key = feedback_effect_key(&wired.wiring.auth_dir).await?;
@@ -110,7 +123,7 @@ impl FeedbackPublisher for Publisher {
         });
         let port = source.comment_port()?;
         let options = &wired.wiring.options;
-        let publication = FeedbackPublication::new(FeedbackPublicationOptions {
+        Ok(FeedbackPublication::new(FeedbackPublicationOptions {
             outbox: wired.outbox.clone(),
             outbox_id,
             comments: match &options.comments {
@@ -124,12 +137,9 @@ impl FeedbackPublisher for Publisher {
             git: options.git.clone().unwrap_or_else(spawn_git),
             gates: FeedbackGateLimits::default(),
             clock: wired.clock.clone(),
-        });
-        publication.publish(end).await
+        }))
     }
-}
 
-impl Publisher {
     /// Every outbox write presents the fence, and is refused once the tenure ended.
     fn write_options(&self, fence: InboxFence) -> EffectWriteOptions {
         let tenure = self.tenure.clone();

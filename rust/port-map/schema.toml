@@ -204,7 +204,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/operator_boundary_projection.
 [[source]]
 ts = "packages/protocol/src/operator-reads.ts"
 state = "ported"
-blob = "bfcae4bb2b206fefd20ef7f6e7680238def40851"
+blob = "600edaa3985c9b7bb1d89990a80b6a823a840327"
 rust = ["rust/crates/orrery-protocol/src/operator_reads.rs", "rust/crates/orrery-protocol/src/generated/operator_reads.rs"]
 
 [[source]]
