@@ -193,6 +193,13 @@ proposes notes (#1402). It is off by default (`memory.consolidate.enabled`).
 
 ### When it runs
 
+The configuration has to list the workflow and its prompt template, like any other. Copy
+`workflows/memory-consolidate.yaml` and `templates/memory/consolidate.md` to folders that
+`workflows:` and `templates:` name. The desktop app has both under `resources/starters/` of its
+install folder (`/opt/Orrery/resources/starters` on Linux), a checkout at its root, and a managed
+server under `${ORRERY_RELEASE}`, which the configuration can name without a copy. Without the
+workflow, a save that turns consolidation on is refused and says so.
+
 With `memory.consolidate.enabled`, the daemon runs the shipped `memory-consolidate` workflow after
 each request ends, one at a time. At daemon start it catches up on requests that ended in the last
 14 days and were not consolidated (the daemon was down, or a run failed), at most five per start.
