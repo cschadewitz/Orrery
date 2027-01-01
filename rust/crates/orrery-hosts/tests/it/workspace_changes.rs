@@ -288,6 +288,28 @@ fn works_in_a_repositorys_own_folder_and_with_sha_256_object_names() {
 }
 
 #[test]
+fn takes_a_link_for_the_folder_only_where_one_may_be_and_never_follows_one_that_took_its_place() {
+    in_a_checkout(async |at| {
+        at.write("ws/made.txt", "m");
+        symlink(at.p("ws"), at.p("link")).unwrap();
+        // A link further up is the host's own, as /tmp is on macOS.
+        symlink(at.p(""), at.p("up")).unwrap();
+        let root = |root: &str, root_may_be_link| WorkspaceChangesRequest {
+            root: at.p(root),
+            root_may_be_link,
+            ..at.request()
+        };
+        let made = (WHOLE, names(&["made.txt"]));
+        assert_eq!(
+            at.changes(&root("link", false)).await,
+            (WorkspaceChanges::Gone, Vec::new())
+        );
+        assert_eq!(at.changes(&root("link", true)).await, made);
+        assert_eq!(at.changes(&root("up/ws", false)).await, made);
+    });
+}
+
+#[test]
 fn says_that_there_is_no_checkout_no_folder_or_no_such_commit() {
     in_a_checkout(async |at| {
         let root = |root: &str| WorkspaceChangesRequest {
@@ -622,6 +644,7 @@ fn starts_the_same_script() {
             Ok(saying(&[], 0))
         };
         let request = WorkspaceChangesRequest {
+            root_may_be_link: true,
             root: "/ws".to_owned(),
             base: "0".repeat(40),
             ..WorkspaceChangesRequest::default()
@@ -696,6 +719,7 @@ fn reads_made_up_output_as_the_typescript_daemon_does() {
             base: "0".repeat(40),
             timeout_ms: None,
             max_bytes: Some(max_bytes as u64),
+            root_may_be_link: true,
         };
         let found = RefCell::new(Vec::new());
         let name = |name: Option<&str>| found.borrow_mut().push(name.map(str::to_owned));

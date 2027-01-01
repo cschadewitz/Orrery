@@ -54,6 +54,10 @@ struct Watched {
     looks: RefCell<Vec<usize>>,
     /// The host does not answer.
     lost: Cell<bool>,
+    /// The next look finds that the host serves no file.
+    unable: Cell<bool>,
+    /// How each folder git was asked about may be reached.
+    scans: RefCell<Vec<bool>>,
     /// The host gives the first file a time that no date has.
     undated: Cell<bool>,
 }
@@ -69,6 +73,10 @@ impl WorkspaceReads for Watched {
             let message = format!("lost {}", request.root);
             return Err(OrreryError::new(ErrorCode::AgentTransport, message));
         }
+        if self.unable.take() {
+            let detail = "not here".to_owned();
+            return Ok(WorkspaceLook::Unsupported { detail });
+        }
         let mut look = self.own.workspace().unwrap().look(request).await?;
         if let WorkspaceLook::Looked { files } = &mut look
             && let Some(Some(first)) = files.first_mut()
@@ -83,6 +91,7 @@ impl WorkspaceReads for Watched {
         request: &WorkspaceChangesRequest,
         name: &dyn for<'n> Fn(Option<&'n str>),
     ) -> Result<WorkspaceChanges> {
+        self.scans.borrow_mut().push(request.root_may_be_link);
         self.own.workspace().unwrap().changes(request, name).await
     }
 }
@@ -1025,6 +1034,40 @@ fn the_host_of_a_run_that_serves_no_file_of_a_workspace_has_none_on_the_list_and
         assert_eq!(shorts(&page), [format!("artifact report.md by {STEP}")]);
         let words = "cannot look into the folder the run worked in";
         assert!(incomplete(&page).contains(words), "{page}");
+    });
+}
+
+#[test]
+fn the_host_of_a_run_is_asked_whether_it_serves_files_of_a_folder_before_git_is_run_there_also_when_no_tool_wrote_any()
+{
+    run(async {
+        let (f, ws) = Files::in_worktrees().await;
+        let none = async |why: &str| {
+            f.host.scans.take();
+            let page = f.list(json!({})).await;
+            assert!(entries(&page).is_empty() && incomplete(&page).contains(why), "{page}");
+            assert!(f.host.scans.take().is_empty());
+        };
+        let unsupported = "cannot look into the folder the run worked in";
+        let gone = "The folder the run worked in is not there any more";
+        // Nothing changed: an empty list that is whole.
+        assert_eq!(f.list(json!({})).await, json!({ "entries": [] }));
+        assert_eq!(f.host.scans.take(), [false]);
+        f.host.unable.set(true);
+        none(unsupported).await;
+        // All that a tool wrote is filtered by name, and git has a file to name.
+        write(&ws.join("made.txt"), "m");
+        f.tool(&[&ws.join("a\nb.txt")]).await;
+        f.host.unable.set(true);
+        none(unsupported).await;
+        assert_eq!(shorts(&f.list(json!({})).await), ["changed made.txt"]);
+        // A link that took the folder's place, to another checkout with changes, and then nothing there.
+        fs::rename(&ws, ws.with_extension("was")).unwrap();
+        symlink(f.dir.at("repo"), &ws).unwrap();
+        f.dir.write("repo/elsewhere.txt", "e");
+        none(gone).await;
+        fs::remove_file(&ws).unwrap();
+        none(gone).await;
     });
 }
 

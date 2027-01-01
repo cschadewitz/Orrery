@@ -312,9 +312,10 @@ fn the_files_of_a_workspace_are_looked_at_and_named_by_the_plugins_host() {
         );
 
         let named = RefCell::new(Vec::new());
-        let changes = async |base: &str, timeout_ms| {
+        let changes = async |base: &str, timeout_ms: Option<u64>| {
             let request = WorkspaceChangesRequest {
                 root: "/work".to_owned(),
+                root_may_be_link: timeout_ms.is_some(),
                 base: base.to_owned(),
                 timeout_ms,
                 max_bytes: timeout_ms.map(|limit| limit + 1),
@@ -326,10 +327,10 @@ fn the_files_of_a_workspace_are_looked_at_and_named_by_the_plugins_host() {
         let gaps = vec![Changed, Untracked, Nested, Time, Size];
         assert_eq!(changes("abc", None).await.unwrap(), WorkspaceChanges::Listed { gaps });
         let text = |text: &str| Some(text.to_owned());
-        let asked = text(r#"{"root":"/work","base":"abc"}"#);
+        let asked = text(r#"{"root":"/work","rootMayBeLink":false,"base":"abc"}"#);
         assert_eq!(named.take(), [text("b.txt"), None, asked]);
         assert_eq!(changes("gone", Some(5)).await.unwrap(), WorkspaceChanges::Gone);
-        let asked = text(r#"{"root":"/work","base":"gone","timeoutMs":5,"maxBytes":6}"#);
+        let asked = text(r#"{"root":"/work","rootMayBeLink":true,"base":"gone","timeoutMs":5,"maxBytes":6}"#);
         assert_eq!(named.take(), [text("b.txt"), None, asked]);
         assert_eq!(changes("no-git", None).await.unwrap(), WorkspaceChanges::NoGit);
         let detail = "no answer".to_owned();

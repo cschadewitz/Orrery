@@ -1,7 +1,7 @@
 
 umask 077
 exec 3<&0 </dev/null 2>/dev/null
-root=$1 base=$2 tmp= job= main=$$
+root=$1 base=$2 link=$3 tmp= job= main=$$
 trap '[ -z "$tmp" ] || rm -rf -- "$tmp"' EXIT
 trap '[ -z "$job" ] || kill "$job"; exit 1' HUP INT TERM
 (read -r _ <&3; kill -TERM "$main") >/dev/null &
@@ -10,6 +10,7 @@ word() { printf '\0%s\0' "$1"; }
 end() { word "$1"; kill "$watch"; exit 0; }
 printf '\norrery-changes\n'
 cd -P -- "$root" || end gone
+if [ "$link" != link ]; then [ ! -h "$root" ] && [ "$root" -ef . ] || end gone; fi
 root=$PWD
 if [ -d .git ]; then dir=$root/.git
 elif [ -f .git ]; then

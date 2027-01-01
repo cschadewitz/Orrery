@@ -4,7 +4,8 @@
 //! The names come from two places: the paths the run's own file tools wrote, and what git calls
 //! changed since the commit the run began at. A page takes the next names of both together, and only
 //! those are looked at on the host, in one batch or two. The host decides which of them are files that
-//! may be served, by the rules of a `workspace` ref; the rest are left out without a word.
+//! may be served, by the rules of a `workspace` ref; the rest are left out without a word. It is asked
+//! first, and also about no names: git is not run in a folder from which no file would be served.
 //!
 //! git is asked again for each page and gives every name, but no more than a page of them is kept, so
 //! the number of changed files costs time on the host and no memory here.
@@ -93,9 +94,6 @@ pub async fn page_of_folder(reads: &dyn WorkspaceReads, files: &FolderFiles, ask
     };
     let is_next = |name: &str| compare(name, after) == Ordering::Greater;
     let seen = async |paths: Vec<String>| -> Result<Result<HashMap<String, WorkspaceEntry>, Gap>> {
-        if paths.is_empty() {
-            return Ok(Ok(HashMap::new()));
-        }
         let request = WorkspaceLookRequest {
             root: folder.cwd.clone(),
             root_may_be_link: folder.chosen,
@@ -119,6 +117,7 @@ pub async fn page_of_folder(reads: &dyn WorkspaceReads, files: &FolderFiles, ask
             names.add(name);
         }
     }
+    // Also when there are none: whether the host serves files of this folder at all.
     let by_tools = match seen(names.sorted()).await? {
         Ok(found) => found,
         Err(gap) => return Ok(FolderPage::without(gap)),
@@ -138,6 +137,7 @@ pub async fn page_of_folder(reads: &dyn WorkspaceReads, files: &FolderFiles, ask
         }
         let request = WorkspaceChangesRequest {
             root: folder.cwd.clone(),
+            root_may_be_link: folder.chosen,
             base: base.clone(),
             ..WorkspaceChangesRequest::default()
         };
@@ -169,9 +169,14 @@ pub async fn page_of_folder(reads: &dyn WorkspaceReads, files: &FolderFiles, ask
     let more = page.len() > count;
     page.truncate(count);
     let unwritten = page.iter().filter(|name| !written.contains_key(*name));
-    let by_git = match seen(unwritten.cloned().collect()).await? {
-        Ok(found) => found,
-        Err(gap) => return Ok(FolderPage::without(gap)),
+    let unwritten: Vec<String> = unwritten.cloned().collect();
+    let by_git = if unwritten.is_empty() {
+        HashMap::new()
+    } else {
+        match seen(unwritten).await? {
+            Ok(found) => found,
+            Err(gap) => return Ok(FolderPage::without(gap)),
+        }
     };
     let listed_by_git = listed_by_git.into_inner();
     let mut given = HashSet::new();

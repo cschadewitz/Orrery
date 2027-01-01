@@ -241,11 +241,12 @@ impl WorkspaceReads for Remote {
         let method = "host.fs.workspace.changes";
         let WorkspaceChangesRequest {
             root,
+            root_may_be_link,
             base,
             timeout_ms,
             max_bytes,
         } = request;
-        let mut request = json!({ "root": root, "base": base });
+        let mut request = json!({ "root": root, "rootMayBeLink": root_may_be_link, "base": base });
         for (limit, value) in [("timeoutMs", timeout_ms), ("maxBytes", max_bytes)] {
             if let Some(value) = value {
                 request[limit] = json!(value);
