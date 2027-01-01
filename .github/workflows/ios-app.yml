@@ -236,6 +236,23 @@ jobs:
           xcodegen --version
           xcodegen generate
 
+      # xcodebuild boots a cold simulator itself and launches the test runner at once, which the system
+      # may refuse ("Busy"), and then no test runs at all. So it is up before that.
+      - name: Start the Watch simulator and wait until it is up
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, os, sys
+          runtime = "watchOS-" + os.environ["WATCH_SIMULATOR_OS"].replace(".", "-")
+          for key, devices in json.load(sys.stdin)["devices"].items():
+              if key.endswith(runtime):
+                  for device in devices:
+                      if device["name"] == os.environ["WATCH_SIMULATOR_NAME"]:
+                          print(device["udid"]); sys.exit(0)
+          sys.exit(1)')
+          xcrun simctl bootstatus "$UDID" -b
+
       - name: Build and test on the Watch simulator
         run: |
           set -o pipefail
