@@ -18,6 +18,9 @@ pub const TRIGGERS_READ_METHODS: &[&str] = &["triggers.list", "triggers.get"];
 /// 2.81: pause or resume a binding (`triggers.manage`).
 pub const TRIGGERS_SET_ENABLED_METHOD: &str = "triggers.setEnabled";
 
+/// 2.180: stop an effect left open for a person (`triggers.manage`).
+pub const TRIGGERS_SETTLE_EFFECT_METHOD: &str = "triggers.settleEffect";
+
 /// The most a `triggers.list` or `triggers.get` result encodes to, as UTF-8 JSON. The daemon fills a
 /// page up to this and no further, and the caps below keep one binding or one lane well inside it,
 /// so every page makes progress.
@@ -522,6 +525,50 @@ impl TriggersSetEnabledResult {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriggersSettleEffectParams {
+    pub binding_id: String,
+    pub effect_id: String,
+    /// The reason the effect's lane showed for asking a person. An effect no longer open for it is
+    /// refused with `REVISION_STALE`, and nothing is written.
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriggersSettleEffectResult {
+    pub binding_id: String,
+    pub effect_id: String,
+    /// `person`: stopped as asked, `failed` with `settled-by-person`; whether it had reached the
+    /// provider is not known. `read`: a last read of the provider decided it, and that outcome stands.
+    pub settled_by: TriggersSettleEffectResultSettledBy,
+    pub kind: TriggersSettleEffectResultKind,
+    pub outcome: TriggersSettleEffectResultOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl TriggersSettleEffectResult {
+    /// The fields without a default. The others have theirs.
+    pub fn new(
+        binding_id: String,
+        effect_id: String,
+        settled_by: TriggersSettleEffectResultSettledBy,
+        kind: TriggersSettleEffectResultKind,
+        outcome: TriggersSettleEffectResultOutcome,
+    ) -> Self {
+        Self {
+            binding_id,
+            effect_id,
+            settled_by,
+            kind,
+            outcome,
+            reason: None,
+        }
+    }
+}
+
 orrery_schema::string_enum! {
     pub enum TriggerSourceHealthViewState {
         Unknown = "unknown",
@@ -633,44 +680,72 @@ pub struct TriggersSetEnabledResultNotCancelled {
     pub reason: String,
 }
 
+orrery_schema::string_enum! {
+    /// `person`: stopped as asked, `failed` with `settled-by-person`; whether it had reached the
+    /// provider is not known. `read`: a last read of the provider decided it, and that outcome stands.
+    pub enum TriggersSettleEffectResultSettledBy {
+        Person = "person",
+        Read = "read",
+    }
+}
+
+orrery_schema::string_enum! {
+    pub enum TriggersSettleEffectResultKind {
+        Push = "push",
+        Comment = "comment",
+    }
+}
+
+orrery_schema::string_enum! {
+    pub enum TriggersSettleEffectResultOutcome {
+        Success = "success",
+        Failed = "failed",
+        Held = "held",
+    }
+}
+
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2291);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2297);
 /// `ProviderId`
-pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2292);
+pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2298);
 /// `ObjectId`
-pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2293);
+pub static OBJECT_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2299);
 /// `Digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2294);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2300);
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2295);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2301);
 /// `Reason`
-pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2296);
+pub static REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 2302);
 /// `TriggerSourceHealthViewSchema`
-pub static TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2299);
+pub static TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2305);
 /// `TriggerEventCountsViewSchema`
-pub static TRIGGER_EVENT_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2300);
+pub static TRIGGER_EVENT_COUNTS_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2306);
 /// `TriggerSummaryViewSchema`
-pub static TRIGGER_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2304);
+pub static TRIGGER_SUMMARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2310);
 /// `TriggerEffectViewSchema`
-pub static TRIGGER_EFFECT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2310);
+pub static TRIGGER_EFFECT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2316);
 /// `TriggerBatchViewSchema`
-pub static TRIGGER_BATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2317);
+pub static TRIGGER_BATCH_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2323);
 /// `TriggerLaneViewSchema`
-pub static TRIGGER_LANE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2320);
+pub static TRIGGER_LANE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
 /// `TriggerDetailViewSchema`
-pub static TRIGGER_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2325);
+pub static TRIGGER_DETAIL_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
 /// `TriggersListParamsSchema`
-pub static TRIGGERS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
+pub static TRIGGERS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
 /// `TriggersListResultSchema`
-pub static TRIGGERS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
+pub static TRIGGERS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
 /// `TriggersGetParamsSchema`
-pub static TRIGGERS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
+pub static TRIGGERS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2337);
 /// `TriggersGetResultSchema`
-pub static TRIGGERS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
+pub static TRIGGERS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2338);
 /// `TriggersSetEnabledParamsSchema`
-pub static TRIGGERS_SET_ENABLED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2333);
+pub static TRIGGERS_SET_ENABLED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2339);
 /// `TriggersSetEnabledResultSchema`
-pub static TRIGGERS_SET_ENABLED_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2337);
+pub static TRIGGERS_SET_ENABLED_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2343);
+/// `TriggersSettleEffectParamsSchema`
+pub static TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2344);
+/// `TriggersSettleEffectResultSchema`
+pub static TRIGGERS_SETTLE_EFFECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2347);
 orrery_schema::parsed!(TriggerSourceHealthView, TRIGGER_SOURCE_HEALTH_VIEW_SCHEMA);
 orrery_schema::parsed!(TriggerEventCountsView, TRIGGER_EVENT_COUNTS_VIEW_SCHEMA);
 orrery_schema::parsed!(TriggerSummaryView, TRIGGER_SUMMARY_VIEW_SCHEMA);
@@ -684,3 +759,5 @@ orrery_schema::parsed!(TriggersGetParams, TRIGGERS_GET_PARAMS_SCHEMA);
 orrery_schema::parsed!(TriggersGetResult, TRIGGERS_GET_RESULT_SCHEMA);
 orrery_schema::parsed!(TriggersSetEnabledParams, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA);
 orrery_schema::parsed!(TriggersSetEnabledResult, TRIGGERS_SET_ENABLED_RESULT_SCHEMA);
+orrery_schema::parsed!(TriggersSettleEffectParams, TRIGGERS_SETTLE_EFFECT_PARAMS_SCHEMA);
+orrery_schema::parsed!(TriggersSettleEffectResult, TRIGGERS_SETTLE_EFFECT_RESULT_SCHEMA);
