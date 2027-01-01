@@ -6,11 +6,33 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { copyOut, identityOf, NameTaken, NotMarked, type CheckedFile } from "../../src/main/files/copies.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  copyOut,
+  identityOf,
+  NameTaken,
+  NoFreeName,
+  NotMarked,
+  type CheckedFile,
+} from "../../src/main/files/copies.js";
 import { FileFailure } from "../../src/main/files/failure.js";
 import { sha256 } from "./fake-daemon.js";
 import { fakeMarks, refusedMarks } from "./fake-marks.js";
+
+/** Runs right before the system call, and can throw in its place. */
+const before = vi.hoisted(() => ({
+  link: undefined as ((to: string) => void) | undefined,
+  rename: undefined as ((to: string) => void) | undefined,
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    link: (from: string, to: string) => Promise.resolve(before.link?.(to)).then(() => real.link(from, to)),
+    rename: (from: string, to: string) => Promise.resolve(before.rename?.(to)).then(() => real.rename(from, to)),
+  };
+});
+const fault = (code: string) => Object.assign(new Error(code), { code });
 
 const MB = 1024 * 1024;
 /** Somebody's file under the name a staging file has, and nothing this app made. */
@@ -23,6 +45,8 @@ beforeEach(() => {
   writeFileSync(join(folder, INERT), "inert");
 });
 afterEach(() => {
+  before.link = before.rename = undefined;
+  vi.unstubAllGlobals();
   expect(readFileSync(join(folder, INERT), "utf8")).toBe("inert");
   rmSync(folder, { recursive: true, force: true });
 });
@@ -153,3 +177,89 @@ it.skipIf(process.platform === "win32")(
     expect(statSync(copy.path).mode & 0o777).toBe(statSync(path).mode & 0o777);
   },
 );
+
+describe("when another program writes at the same moment", () => {
+  const asWindows = () => vi.stubGlobal("process", Object.create(process, { platform: { value: "win32" } }));
+
+  it("leaves a file that takes the free name right before the copy does", async () => {
+    before.link = (to) => {
+      if (to.endsWith("plot.png")) writeFileSync(to, "somebody else's");
+    };
+    const copy = await copyOut(checked(Buffer.from("new")), { ...free, folder }, { signal });
+    expect(copy.name).toBe("plot (1).png");
+    expect([text("plot.png"), text("plot (1).png")]).toEqual(["somebody else's", "new"]);
+    expect(there()).toHaveLength(2);
+  });
+
+  it("leaves one that takes it between two tries on Windows", async () => {
+    asWindows();
+    let tries = 0;
+    before.link = (to) => {
+      if (!to.endsWith("plot.png") || ++tries > 1) return;
+      writeFileSync(to, "somebody else's");
+      throw fault("EBUSY");
+    };
+    const copy = await copyOut(checked(Buffer.from("new")), { ...free, folder }, { signal });
+    expect([tries, copy.name, text("plot.png")]).toEqual([2, "plot (1).png", "somebody else's"]);
+  });
+
+  it("does not try again into a file that took the place of the one to replace", async () => {
+    asWindows();
+    const path = join(folder, "plot.png");
+    writeFileSync(path, "old");
+    const replace = (await identityOf(path))!;
+    let tries = 0;
+    before.rename = () => {
+      tries += 1;
+      renameSync(path, join(folder, "moved.png"));
+      writeFileSync(path, "a third one");
+      throw fault("EPERM");
+    };
+    const to = { how: "named", folder, name: "plot.png", replace } as const;
+    await expect(copyOut(checked(Buffer.from("new")), to, { signal })).rejects.toThrow(NameTaken);
+    expect([tries, text("plot.png"), text("moved.png")]).toEqual([1, "a third one", "old"]);
+    expect(there()).toHaveLength(2);
+  });
+
+  it("asks before every try whether the copy may still have its name", async () => {
+    asWindows();
+    const path = join(folder, "old.png");
+    writeFileSync(path, "old");
+    const replace = (await identityOf(path))!;
+    for (const to of [
+      { ...free, folder },
+      { how: "named", folder, name: "old.png", replace },
+    ] as const) {
+      const stop = new AbortController();
+      let tries = 0;
+      before.link = before.rename = () => {
+        tries += 1;
+        stop.abort();
+        throw fault("EBUSY");
+      };
+      await expect(copyOut(checked(Buffer.from("new")), to, { signal: stop.signal })).rejects.toThrow("aborted");
+      expect(tries).toBe(1);
+    }
+    const still = () => {
+      throw new Error("the connection changed");
+    };
+    before.link = undefined;
+    const late = copyOut(checked(Buffer.from("new")), { ...free, folder }, { signal, still });
+    await expect(late).rejects.toThrow("the connection changed");
+    expect(there()).toEqual(["old.png"]);
+    expect(text("old.png")).toBe("old");
+  });
+
+  it("saves nothing under a new name on a disk without links, and can still replace there", async () => {
+    before.link = () => {
+      throw fault("EPERM");
+    };
+    await expect(copyOut(checked(Buffer.from("new")), { ...free, folder }, { signal })).rejects.toThrow(NoFreeName);
+    expect(there()).toEqual([]);
+    const path = join(folder, "old.png");
+    writeFileSync(path, "old");
+    const replace = (await identityOf(path))!;
+    await copyOut(checked(Buffer.from("new")), { how: "named", folder, name: "old.png", replace }, { signal });
+    expect(text("old.png")).toBe("new");
+  });
+});

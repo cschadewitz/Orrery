@@ -26,7 +26,7 @@ import type { FileHandle, KeptFileChecked } from "../../files-bridge.js";
 import type { FileCache } from "./cache.js";
 import { FileFailure } from "./failure.js";
 import { Lane, type Priority } from "./lane.js";
-import { rememberedKey } from "./remembered.js";
+import { rememberedKey, workspaceDigest } from "./remembered.js";
 import { answer, refusal } from "./scheme.js";
 import { TokenTable, type Grant, type LiveGrant } from "./tokens.js";
 import { failureOf, FileTransfer, type FilesClient, type TransferStore, type TransferTiming } from "./transfer.js";
@@ -59,6 +59,8 @@ export interface RemoteFilesOptions {
 interface Link {
   generation: string;
   holder: string;
+  /** The workspace the daemon proved to be, once it did. Another one is another link. */
+  workspaceId: string | undefined;
   client: FilesClient;
   lane: Lane;
   ended: AbortController;
@@ -71,6 +73,9 @@ interface Unasked {
   ref: FileRef;
   /** The record it is, by value. */
   key: string;
+  /** What is shown, and the workspace it came from (`workspaceDigest`), whatever the cache remembers since. */
+  view: FileView;
+  workspace: string;
 }
 
 /** How long the daemon may take to describe a file. It may have to hash it first. */
@@ -84,8 +89,8 @@ const changed = () =>
 
 export class RemoteFiles {
   private link: Link | undefined;
-  /** The page each window shows. Another object is another page. */
-  private readonly pages = new Map<number, object>();
+  /** The page each window shows over this link. Another controller is another page; aborted when either ends. */
+  private readonly pages = new Map<number, AbortController>();
   private readonly tokens = new TokenTable((grant) => {
     this.unasked.delete(grant.url);
     this.unuse(grant);
@@ -125,7 +130,13 @@ export class RemoteFiles {
         throw error;
       }
       const handle = this.show(window, kept.view, transfer);
-      this.unasked.set(handle.url, { window, ref, key: rememberedKey(link.holder, ref) });
+      this.unasked.set(handle.url, {
+        window,
+        ref,
+        key: rememberedKey(link.holder, ref),
+        view: kept.view,
+        workspace: kept.workspace,
+      });
       this.ask(ASK_AGAIN_MS);
       return { ...handle, lastChecked: new Date(kept.checkedAt).toISOString() };
     };
@@ -194,6 +205,14 @@ export class RemoteFiles {
     return this.tokens.find(url, window);
   }
 
+  /**
+   * Lasts as long as this window's page and the connection as they are right now, for what is made
+   * from a file and outlives the address it was made with. `undefined`: there is no connection.
+   */
+  standing(window: number): AbortSignal | undefined {
+    return this.current() && this.page(window).signal;
+  }
+
   /** What the address answers `window`. `undefined`: nobody could say which window asks. */
   async handle(request: Pick<Request, "url" | "method" | "headers">, window: number | undefined): Promise<Response> {
     this.current();
@@ -203,6 +222,7 @@ export class RemoteFiles {
 
   /** The window closed, or left the page it showed. */
   windowGone(window: number): void {
+    this.pages.get(window)?.abort();
     this.pages.delete(window);
     this.tokens.endWindow(window);
   }
@@ -226,8 +246,8 @@ export class RemoteFiles {
     });
   }
 
-  private page(window: number): object {
-    const page = this.pages.get(window) ?? {};
+  private page(window: number): AbortController {
+    const page = this.pages.get(window) ?? new AbortController();
     this.pages.set(window, page);
     return page;
   }
@@ -235,16 +255,30 @@ export class RemoteFiles {
   /** The link of the connection as it is right now. */
   private current(): Link | undefined {
     const now = this.options.connection();
-    if (this.link && (this.link.generation !== now?.generation || this.link.client !== now.client)) this.endLink();
+    const { link } = this;
+    if (
+      link &&
+      (link.generation !== now?.generation ||
+        link.client !== now.client ||
+        (link.workspaceId !== undefined && now.workspaceId !== undefined && link.workspaceId !== now.workspaceId))
+    )
+      this.endLink();
     if (now && !this.link)
       this.link = {
         generation: now.generation,
         holder: now.holder,
+        workspaceId: undefined,
         client: now.client,
         lane: new Lane(),
         ended: new AbortController(),
         transfers: new Map(),
       };
+    if (this.link && this.link.workspaceId === undefined && now?.workspaceId !== undefined) {
+      this.link.workspaceId = now.workspaceId;
+      // Kept from another workspace behind the same address: no answer of this one can speak for it.
+      const proved = workspaceDigest(now.workspaceId);
+      for (const [url, { workspace }] of [...this.unasked]) if (workspace !== proved) this.end(url);
+    }
     return this.link;
   }
 
@@ -252,6 +286,8 @@ export class RemoteFiles {
     clearTimeout(this.askAgain);
     const unasked = [...this.unasked];
     this.tokens.endAll();
+    for (const page of this.pages.values()) page.abort();
+    this.pages.clear();
     this.link?.ended.abort();
     // What is left was fetched for nobody yet.
     for (const { transfer } of this.link?.transfers.values() ?? []) this.finish(transfer);
@@ -261,7 +297,8 @@ export class RemoteFiles {
 
   /**
    * What the daemon says the file is. Its answer is also the answer for every showing of that
-   * record it was not asked about, and for what is remembered of it.
+   * record it was not asked about, and for what is remembered of it. A showing is compared with
+   * the answer itself: what the cache remembers may have been cleared or replaced since.
    */
   private async describe(
     link: Link,
@@ -287,6 +324,10 @@ export class RemoteFiles {
       if (!file || !isDeepStrictEqual(file.ref, ref) || file.size > FILE_MAX_BYTES)
         throw new FileFailure("damaged", undefined, "The daemon described another file than the one asked for");
       const before = await cache.recall(link.holder, ref, undefined).catch(() => undefined);
+      if (this.link !== link) throw changed();
+      const proved = link.workspaceId === undefined ? undefined : workspaceDigest(link.workspaceId);
+      for (const [url, { view, workspace }] of this.showing(link, ref))
+        if (workspace !== proved || view.contentHash !== file.contentHash || view.size !== file.size) this.end(url);
       if (before && before.view.contentHash !== file.contentHash) await this.withdraw(link, ref);
       this.remember(link, file, askedAt);
       for (const [url, { window }] of this.showing(link, ref)) {
@@ -311,10 +352,7 @@ export class RemoteFiles {
    * the file is deleted. One that was described when it was opened keeps its address, as before.
    */
   private async withdraw(link: Link, ref: FileRef): Promise<void> {
-    for (const [url, { window }] of this.showing(link, ref)) {
-      this.tokens.release(url, window);
-      this.options.onChecked?.(window, { url, state: "ended" });
-    }
+    for (const [url] of this.showing(link, ref)) this.end(url);
     await Promise.all(this.closing);
     await this.options.cache.disown(link.holder, ref);
   }

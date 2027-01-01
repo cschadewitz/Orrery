@@ -124,9 +124,9 @@ describe("what a connection was last given", () => {
     const file = await given(first, "a");
     await first.close();
     const one = cache();
-    expect(await one.recall("one", artifact("a"), "w")).toEqual({ view: file, checkedAt: 5 });
+    expect(await one.recall("one", artifact("a"), "w")).toMatchObject({ view: file, checkedAt: 5 });
     // Before a daemon said who it is, the connection's own last one is what there is.
-    expect(await one.recall("one", artifact("a"), undefined)).toEqual({ view: file, checkedAt: 5 });
+    expect(await one.recall("one", artifact("a"), undefined)).toMatchObject({ view: file, checkedAt: 5 });
     expect(await one.recall("two", artifact("a"), "w")).toBeUndefined();
     expect(await one.recall("one", artifact("b"), "w")).toBeUndefined();
     expect(await one.recall("one", { kind: "media", runId: "a", mediaId: "a" }, "w")).toBeUndefined();

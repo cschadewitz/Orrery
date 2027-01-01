@@ -200,6 +200,66 @@ describe("once the connection is back", () => {
     await expect(open()).rejects.toThrow();
   });
 
+  describe("when the cache no longer remembers what is shown", () => {
+    it("ends an old copy whose file changed, and never calls it current", async () => {
+      await shownThenCut();
+      const { url } = await open();
+      await app.clear();
+      daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      await back();
+      await vi.waitFor(() => expect(checked).toEqual([[WINDOW, { url, state: "ended" }]]));
+      expect((await get(url)).status).toBe(404);
+      await vi.waitFor(() => expect(kept()).toEqual([]));
+    });
+
+    it("keeps one that is still the daemon's file", async () => {
+      await shownThenCut();
+      const { url } = await open();
+      await app.clear();
+      await back();
+      await vi.waitFor(() => expect(checked).toEqual([[WINDOW, { url, state: "current" }]]));
+      expect((await get(url)).status).toBe(200);
+    });
+
+    it("compares each showing by itself, not with what was remembered last", async () => {
+      await shownThenCut();
+      const old = (await open()).url;
+      await app.clear();
+      // The new file is described for somebody else first, so that is what the cache remembers.
+      daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      await daemon.comeBack();
+      await vi.waitFor(() => new DaemonClient(daemon.url).hello("test"));
+      offline = false;
+      const fresh = await open();
+      expect(await (await get(fresh.url)).text()).toBe("another one");
+      expect((await get(old)).status).toBe(404);
+      expect(checked).toEqual([[WINDOW, { url: old, state: "ended" }]]);
+    });
+  });
+
+  it.each(["the same file", "another file"])(
+    "ends it at once when another workspace is proved there, with %s under that name",
+    async (which) => {
+      await shownThenCut();
+      await app.close();
+      // After a restart the workspace is not known until a daemon answers.
+      const { identity: _, ...unproved } = target;
+      const known = methods;
+      methods = undefined;
+      target = unproved;
+      startApp();
+      const { url } = await open();
+      if (which === "another file") daemon.files.get("plot")!.bytes = Buffer.from("another one");
+      target = { ...unproved, identity: { workspaceId: "another", instanceId: "i" } };
+      methods = known;
+      app.connectionChanged();
+      expect(checked).toEqual([[WINDOW, { url, state: "ended" }]]);
+      expect((await get(url)).status).toBe(404);
+      await back();
+      expect(checked).toHaveLength(1);
+    },
+  );
+
   it("ends it when the daemon refuses the credential", async () => {
     await shownThenCut();
     const { url } = await open();

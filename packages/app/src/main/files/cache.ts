@@ -249,17 +249,18 @@ export class FileCache {
     holder: string,
     ref: FileRef,
     workspaceId: string | undefined,
-  ): Promise<{ view: FileView; checkedAt: number } | undefined> {
+  ): Promise<{ view: FileView; checkedAt: number; workspace: string } | undefined> {
     if (this.unused) return undefined;
     await this.ready();
     const found = this.index.remembered.get(rememberedKey(holder, ref));
     const entry = found && this.index.files.get(found.hash);
     if (!found || !entry || (workspaceId !== undefined && found.workspace !== workspaceDigest(workspaceId)))
       return undefined;
-    const { hash: contentHash, name, mediaType, redacted, checkedAt } = found;
+    const { hash: contentHash, name, mediaType, redacted, checkedAt, workspace } = found;
     return {
       view: { ref, name, mediaType, size: entry.size, contentHash, ...(redacted ? { redacted } : {}) },
       checkedAt,
+      workspace,
     };
   }
 
