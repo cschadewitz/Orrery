@@ -32,13 +32,13 @@ rust = ["rust/crates/orrery-sys/src/file_lock.rs", "rust/crates/orrery-sys/src/f
 [[source]]
 ts = "packages/store/src/protected-event-store.ts"
 state = "ported"
-blob = "028dc5e10b17a1380e1107efe662e0aa1739d98c"
+blob = "3493dfa5d5e9cc2a1fc84480379e614cb95529ff"
 rust = ["rust/crates/orrery-store/src/protected_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
 state = "ported"
-blob = "ef9fe11ddf5a7efbd10606c9e820e9b298862854"
+blob = "6562d91832a435e95d87328c9eaf3d76567d3290"
 rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
 
 [[source]]

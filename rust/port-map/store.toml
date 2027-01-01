@@ -181,7 +181,7 @@ rust = ["rust/crates/orrery-store/src/plan_store.rs", "rust/crates/orrery-store/
 [[source]]
 ts = "packages/store/src/run-memo.ts"
 state = "ported"
-blob = "32c0fa811295ab86518cb41369b73ccc83879de2"
+blob = "69601764a020a860101a0a31033b5f7d7f1d2f30"
 rust = ["rust/crates/orrery-store/src/run_memo.rs"]
 
 [[source]]
@@ -619,6 +619,12 @@ blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
 rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 
 [[test]]
+ts = "packages/store/test/private-names-2683.test.ts"
+state = "ported"
+blob = "ff6accfcc3f34361a22a7da3970978dfa33ff025"
+rust = ["rust/crates/orrery-sys/src/protected_file_tests.rs"]
+
+[[test]]
 ts = "packages/store/test/private-observation.test.ts"
 state = "ported"
 blob = "79888736dee3808da17cb1ce3f384b89b9d54598"
@@ -639,7 +645,7 @@ rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 [[test]]
 ts = "packages/store/test/run-memo-2683.test.ts"
 state = "ported"
-blob = "bb8444a358ebdb0778633e46fbff220bf7ae0705"
+blob = "20552d3ae01ef0e56858351792e077ea6adc877b"
 rust = ["rust/crates/orrery-store/tests/store/run_memo.rs"]
 
 [[test]]
