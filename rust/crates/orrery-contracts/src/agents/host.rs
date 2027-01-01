@@ -185,6 +185,20 @@ pub struct ReadBytesOptions {
     pub signal: Option<AbortSignal>,
 }
 
+/// The pieces of a file that is written, one after the other (`AsyncIterable<Uint8Array>`).
+#[async_trait(?Send)]
+pub trait BytePieces {
+    /// The next piece, which may be empty; `None` after the last one.
+    async fn next(&mut self) -> Result<Option<Vec<u8>>>;
+}
+
+/// What `write_file_bytes` writes: `pieces` in order, `size` bytes together.
+pub struct WriteBytesSource {
+    pub size: u64,
+    pub pieces: Box<dyn BytePieces>,
+    pub signal: Option<AbortSignal>,
+}
+
 #[async_trait(?Send)]
 pub trait HostFileSystem {
     /// The file's text. A host that can tell the file does not exist marks the error with
@@ -201,6 +215,13 @@ pub trait HostFileSystem {
     async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>>;
 
     async fn write_file(&self, path: &str, content: &str) -> Result<()>;
+
+    /// Writes a file's exact bytes a piece at a time, whole or not at all (#2543): into a staging file
+    /// beside `path` that only the host's account can read, which gets the name `path` once all of
+    /// `size` came. When the pieces fail, come short or are too many, or `signal` aborts before the
+    /// last one, it is an error and what was at `path` stays. The parent folder is made when missing. A
+    /// link at `path` is replaced, not followed.
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()>;
 
     async fn exists(&self, path: &str) -> Result<bool>;
 
@@ -266,6 +287,8 @@ pub enum WorkspaceRefusal {
     Unreadable,
     /// The path came to lead elsewhere while it was opened.
     Swapped,
+    /// Another daemon ran the step, and does not serve it (#2543).
+    Remote,
 }
 
 impl WorkspaceRefusal {
@@ -277,6 +300,7 @@ impl WorkspaceRefusal {
             Self::Missing => "missing",
             Self::Unreadable => "unreadable",
             Self::Swapped => "swapped",
+            Self::Remote => "remote",
         }
     }
 
@@ -288,6 +312,7 @@ impl WorkspaceRefusal {
             Self::Missing,
             Self::Unreadable,
             Self::Swapped,
+            Self::Remote,
         ];
         known.into_iter().find(|refusal| refusal.as_str() == reason)
     }
@@ -309,6 +334,13 @@ pub struct WorkspaceCopyRequest {
     pub known: Option<String>,
 }
 
+/// What another daemon's rules keep back of a file it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceWithheld {
+    Protected,
+    TooLarge,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkspaceCopy {
     Copied {
@@ -317,6 +349,8 @@ pub enum WorkspaceCopy {
         version: String,
         /// Where the file is, relative to the workspace, with links followed and `/` between names.
         path: String,
+        /// Another daemon sent it with its run's protected values taken out (#2543).
+        redacted: bool,
     },
     Unchanged {
         path: String,
@@ -331,6 +365,11 @@ pub enum WorkspaceCopy {
     Changed,
     /// The workspace's folder is not there.
     Gone,
+    /// Another daemon ran the step and does not send the file (#2543); `detail` says why.
+    Withheld {
+        reason: WorkspaceWithheld,
+        detail: String,
+    },
     /// This host cannot show for any path that what it opens is in the workspace, so it opens none.
     /// `detail` says why, and says nothing about the path.
     Unsupported {

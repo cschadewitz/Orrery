@@ -30,7 +30,7 @@ use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundReadOptions, ExecOptions, ExecResult, ExecStatus, HostFileSystem,
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge, ReadBytesOptions,
     RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget, SecretDelivery, SpawnAgentOptions, SshTransport, WorkspaceCopy,
-    WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, child_exit_status, collect_child_process,
+    WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WriteBytesSource, child_exit_status, collect_child_process,
     is_host_file_missing, shell_quote,
 };
 use orrery_js::{buffer, number, regexp, string};
@@ -607,6 +607,9 @@ impl HostFileSystem for SshHostFs {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.files().write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.files().write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         self.files().exists(path).await

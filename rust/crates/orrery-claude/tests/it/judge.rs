@@ -386,6 +386,7 @@ fn report(s: &Stand) -> TurnDeliverable {
         name: Some("report".into()),
         path: s.dir.join("ws/out/report.md"),
         required: true,
+        media_type: None,
     }
 }
 
@@ -403,6 +404,7 @@ fn shows_plan_advice_built_from_the_steps_task_and_required_deliverables_and_nev
             name: None,
             path: s.dir.join("ws/notes.md"),
             required: false,
+            media_type: None,
         };
         let turn = TurnContext {
             deliverables: vec![report(s), notes],

@@ -16,7 +16,7 @@ use orrery_contracts::acp::stream::nd_json_stream;
 use orrery_contracts::agents::host::{
     AgentHost, AgentProcessHandle, AgentStdio, BoundFs, BoundReadOptions, ExecOptions, ExecResult, ExecStatus,
     HostFileSystem, HostFileTooLarge, ProcessExit, ReadBytesOptions, RemoteBoundFs, RemoteOwnedFs, RemoteOwnedTarget,
-    SecretDelivery, Signal, SpawnAgentOptions, SshTransport, WorkspaceReads,
+    SecretDelivery, Signal, SpawnAgentOptions, SshTransport, WorkspaceReads, WriteBytesSource,
 };
 use orrery_contracts::agents::{OwnedFsBinding, OwnedFsTarget};
 use orrery_hosts::LocalFileSystem;
@@ -26,6 +26,7 @@ use orrery_model::{AgentSpec, HostSpec, SshHost as SshSpec};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use super::byte_writes::ByteWrites;
 use super::client::{Answer, PluginHost};
 use super::error::read_error;
 use super::registered::{BoundBy, OwnHost, RegisteredHost, RegisteredRemoteOwned, RegisteredWorkspace};
@@ -133,6 +134,7 @@ pub(super) struct Remote {
     remote_owned: Option<RegisteredRemoteOwned>,
     workspace: Option<RegisteredWorkspace>,
     pub copies: Rc<Copies>,
+    writes: Rc<ByteWrites>,
 }
 
 impl Remote {
@@ -182,6 +184,11 @@ impl HostFileSystem for Remote {
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.tell("host.fs.writeFile", json!({ "path": path, "content": content }))
             .await
+    }
+
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        let (writes, plugins, id) = (self.writes.clone(), self.plugins.clone(), self.id.clone());
+        finish(writes.write(plugins, id, path.to_owned(), source)).await
     }
 
     async fn exists(&self, path: &str) -> Result<bool> {
@@ -409,6 +416,7 @@ impl PluginAgentHost {
                 remote_owned: registered.remote_owned,
                 workspace: registered.workspace,
                 copies: Copies::of(host),
+                writes: ByteWrites::of(host),
             }),
             registered: registered.clone(),
             exits: Exits::heard_from(host),

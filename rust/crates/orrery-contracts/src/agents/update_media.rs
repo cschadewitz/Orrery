@@ -14,8 +14,12 @@
 //! From packages/agents/src/update-media.ts.
 
 use std::borrow::Cow;
+use std::fmt;
+use std::rc::Rc;
 
+use async_trait::async_trait;
 use orrery_js::{json, regexp, string, uri};
+use orrery_model::AgentMediaOmitted;
 use serde_json::{Map, Value};
 
 use crate::acp::{ContentBlock, SessionUpdate, ToolCallUpdate};
@@ -29,6 +33,76 @@ pub struct AgentMediaItem {
     pub media_type: String,
     /// The last part of the name the agent gave it, without folders.
     pub name: Option<String>,
+}
+
+/// One picture or recording that is somewhere else, for a session whose agent ran on another daemon (#2543).
+#[derive(Clone)]
+pub struct RemoteMediaItem {
+    pub media_type: String,
+    pub name: Option<String>,
+    pub bytes: Rc<dyn MediaFetch>,
+}
+
+#[async_trait(?Send)]
+pub trait MediaFetch {
+    /// Called when the item's turn comes to be kept, so that one is held at a time; it answers the bytes
+    /// or why there are none, within a bound of its own.
+    async fn fetch(&self) -> Result<Vec<u8>, AgentMediaOmitted>;
+}
+
+impl fmt::Debug for RemoteMediaItem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoteMediaItem")
+            .field("media_type", &self.media_type)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A picture or recording that an update holds or names.
+#[derive(Clone, Debug)]
+pub enum UpdateMedia {
+    Sent(AgentMediaItem),
+    Remote(RemoteMediaItem),
+}
+
+impl UpdateMedia {
+    pub fn media_type(&self) -> &str {
+        match self {
+            UpdateMedia::Sent(item) => &item.media_type,
+            UpdateMedia::Remote(item) => &item.media_type,
+        }
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            UpdateMedia::Sent(item) => item.name.as_deref(),
+            UpdateMedia::Remote(item) => item.name.as_deref(),
+        }
+    }
+}
+
+impl PartialEq for UpdateMedia {
+    /// One that is elsewhere is equal to itself alone.
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (UpdateMedia::Sent(one), UpdateMedia::Sent(other)) => one == other,
+            (UpdateMedia::Remote(one), UpdateMedia::Remote(other)) => Rc::ptr_eq(&one.bytes, &other.bytes),
+            _ => false,
+        }
+    }
+}
+
+impl PartialEq<AgentMediaItem> for UpdateMedia {
+    fn eq(&self, other: &AgentMediaItem) -> bool {
+        matches!(self, UpdateMedia::Sent(item) if item == other)
+    }
+}
+
+impl From<AgentMediaItem> for UpdateMedia {
+    fn from(item: AgentMediaItem) -> Self {
+        UpdateMedia::Sent(item)
+    }
 }
 
 /// The items found, in order and each once: an agent often sends one both as a tool's raw output and as content.
@@ -45,8 +119,8 @@ fn take(items: &mut Taken, item: AgentMediaItem) {
 const NAME_MAX_CHARS: isize = 200;
 
 /// The file name at the end of a URI or path; `None` when it has none.
-fn file_name(uri: Option<&Value>) -> Option<String> {
-    let uri = uri?.as_str().filter(|uri| !uri.starts_with("data:"))?;
+pub fn media_file_name(uri: Option<&str>) -> Option<String> {
+    let uri = uri.filter(|uri| !uri.starts_with("data:"))?;
     let start = string::slice(uri, 0, Some(4096));
     let path = start.split(['?', '#']).next().unwrap_or_default();
     let path = regexp!(r"^[a-z][a-z0-9+.-]*:\/\/[^/]*", "i").replace(path, "");
@@ -105,7 +179,7 @@ fn encoded(block: &Map<String, Value>) -> Option<(&'static str, AgentMediaItem)>
         media_type,
         name,
     };
-    let name = || file_name(block.get("uri"));
+    let name = || media_file_name(text("uri"));
     if let (Some(kind @ ("image" | "audio")), Some(data), Some(mime_type)) =
         (text("type"), text("data"), text("mimeType"))
     {
@@ -313,7 +387,7 @@ mod tests {
         let event = event_of(done(
             json!({ "content": [block(&json!({ "type": "resource", "resource": resource }))] }),
         ));
-        assert_eq!(*event.media, []);
+        assert!(event.media.is_empty());
         assert!(result_of(&event).contains("[file]"));
     }
 
@@ -325,7 +399,7 @@ mod tests {
             "title": "Edit picture",
             "rawInput": { "source": format!("data:image/png;base64,{}", picture()), "prompt": "brighter" },
         }));
-        assert_eq!(*event.media, []);
+        assert!(event.media.is_empty());
         let args = event.summary.args.unwrap().text;
         assert_eq!(args, r#"{"source":"[image]","prompt":"brighter"}"#);
     }
@@ -340,7 +414,7 @@ mod tests {
         assert_eq!(*event.media, [item(picture(), "image/png")]);
         // A person's own message played back is not something the agent returned.
         let event = event_of(json!({ "sessionUpdate": "user_message_chunk", "content": image(picture()) }));
-        assert_eq!(*event.media, []);
+        assert!(event.media.is_empty());
     }
 
     #[test]
@@ -349,7 +423,7 @@ mod tests {
             "url": "https://example.test/a.png", "type": "image", "note": "see data:image/png;base64, below",
         });
         let event = event_of(done(json!({ "rawOutput": raw })));
-        assert_eq!(*event.media, []);
+        assert!(event.media.is_empty());
         assert_eq!(result_of(&event), stringify(&raw));
     }
 
@@ -373,7 +447,7 @@ mod tests {
 
     #[test]
     fn tells_a_files_name_from_its_address() {
-        let named = |uri: &str| file_name(Some(&json!(uri)));
+        let named = |uri: &str| media_file_name(Some(uri));
         for (uri, name) in [
             ("file:///a/b.png?size=2#top", Some("b.png")),
             (r"C:\shots\b.png", Some("b.png")),
@@ -389,8 +463,7 @@ mod tests {
             assert_eq!(named(uri).as_deref(), name, "{uri}");
         }
         assert_eq!(named(&"x".repeat(300)).unwrap().len(), 200);
-        assert_eq!(file_name(Some(&json!(7))), None);
-        assert_eq!(file_name(None), None);
+        assert_eq!(media_file_name(None), None);
     }
 
     #[test]

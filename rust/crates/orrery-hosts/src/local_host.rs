@@ -13,16 +13,17 @@ use orrery_contracts::agents::model::{
 };
 use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
-    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, WorkspaceReads, collect_child_process,
-    mark_host_file_missing,
+    HostFileTooLarge, OwnedFsBinding, ReadBytesOptions, SpawnAgentOptions, WorkspaceReads, WriteBytesSource,
+    collect_child_process, mark_host_file_missing,
 };
 use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_js::string;
-use orrery_sys::fs::{self, FileHandle, OpenFlags};
+use orrery_sys::fs::{self, FileHandle, OpenFlags, RmOptions};
 
 use orrery_guards::secrets::{secret_text, source_missing, source_not_text, trim_secret, without_withheld};
 use orrery_model::secrets::literal_env;
 
+use crate::ssh_write_bytes::staging_name;
 use crate::until_aborted::until_aborted;
 
 /// `error`, marked as a missing file when opening `path` itself said there is nothing there.
@@ -83,6 +84,55 @@ async fn read_opened_bytes(file: &FileHandle, path: &str, options: &ReadBytesOpt
     }
 }
 
+/// `HostFileSystem::write_file_bytes` here: staged beside the target, flushed, then renamed onto it.
+async fn write_local_bytes(path: &str, source: WriteBytesSource) -> Result<()> {
+    if let Some(signal) = &source.signal {
+        signal.check()?;
+    }
+    let folder = node_path::dirname(path);
+    fs::mkdir_all(folder).await?;
+    let staging = node_path::join(&[folder, &staging_name()]);
+    let file = fs::open_mode(&staging, OpenFlags::WX, 0o600).await?;
+    let staged = async {
+        let written = write_pieces(&file, source).await;
+        file.close().await?;
+        written?;
+        Ok(fs::rename(&staging, path).await?)
+    };
+    let staged = staged.await;
+    if staged.is_err() {
+        let _ = fs::rm(&staging, RmOptions::force()).await;
+    }
+    staged
+}
+
+async fn write_pieces(file: &FileHandle, source: WriteBytesSource) -> Result<()> {
+    let WriteBytesSource {
+        size,
+        mut pieces,
+        signal,
+    } = source;
+    let mut written = 0;
+    while let Some(piece) = pieces.next().await? {
+        if let Some(signal) = &signal {
+            signal.check()?;
+        }
+        written += piece.len() as u64;
+        if written > size {
+            return Err(OrreryError::plain(format!(
+                "more than the {size} bytes of the file came"
+            )));
+        }
+        file.write_file(piece).await?;
+    }
+    if written != size {
+        return Err(OrreryError::plain(format!(
+            "got {written} of the {size} bytes of the file"
+        )));
+    }
+    Ok(file.sync().await?)
+}
+
 /// The file system of this machine.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalFileSystem;
@@ -105,6 +155,11 @@ impl HostFileSystem for LocalFileSystem {
             Ok(())
         })
         .await
+    }
+
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        let path = path.to_owned();
+        finish(async move { write_local_bytes(&path, source).await }).await
     }
 
     async fn exists(&self, path: &str) -> Result<bool> {

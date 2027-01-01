@@ -87,6 +87,7 @@ fn report_in(dir: &TempDir) -> (TurnDeliverable, String) {
         name: Some("report".into()),
         path: path.clone(),
         required: true,
+        media_type: None,
     };
     (report, path)
 }

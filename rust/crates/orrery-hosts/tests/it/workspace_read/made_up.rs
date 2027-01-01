@@ -152,7 +152,12 @@ fn as_json(request: &WorkspaceCopyRequest) -> Value {
 async fn answered(reads: &dyn WorkspaceReads, request: &WorkspaceCopyRequest) -> (WorkspaceCopy, Value) {
     let (answer, text) = copied(reads, request).await;
     let json = match &answer {
-        WorkspaceCopy::Copied { size, version, path } => {
+        WorkspaceCopy::Copied {
+            size,
+            version,
+            path,
+            redacted: false,
+        } => {
             json!({ "outcome": "copied", "size": size, "version": version, "path": path })
         }
         WorkspaceCopy::Unchanged { path } => json!({ "outcome": "unchanged", "path": path }),
@@ -161,6 +166,8 @@ async fn answered(reads: &dyn WorkspaceReads, request: &WorkspaceCopyRequest) ->
         WorkspaceCopy::Changed => json!({ "outcome": "changed" }),
         WorkspaceCopy::Gone => json!({ "outcome": "gone" }),
         WorkspaceCopy::Unsupported { detail } => json!({ "outcome": "unsupported", "detail": detail }),
+        // Of another daemon's files alone (#2543).
+        WorkspaceCopy::Copied { .. } | WorkspaceCopy::Withheld { .. } => panic!("{answer:?}"),
     };
     // The recorder hands bytes on as Latin-1.
     let text: String = text.bytes().map(char::from).collect();

@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use orrery_base::{AbortController, OrreryError, Result, silent_logger};
 use orrery_contracts::agents::{
     BoundFs, BoundReadOptions, FsAuthorizationRecord, HostFileSystem, HostLayer, LocalHost as LocalSpec,
-    OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation, ReadBytesOptions,
+    OwnedFsBinding, OwnedFsNotDispatched, PermissionInvocation, ReadBytesOptions, WriteBytesSource,
 };
 use orrery_hosts::LocalHost;
 use orrery_model::PermissionDecision::{self, Allow, Ask, Deny};
@@ -57,6 +57,9 @@ impl HostFileSystem for WatchedFs {
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.inner.write_file(path, content).await
+    }
+    async fn write_file_bytes(&self, path: &str, source: WriteBytesSource) -> Result<()> {
+        self.inner.write_file_bytes(path, source).await
     }
     async fn exists(&self, path: &str) -> Result<bool> {
         self.inner.exists(path).await
@@ -167,6 +170,7 @@ impl Scene {
             name: Some("report".into()),
             path: self.at("report.md"),
             required: true,
+            media_type: None,
         };
         let seen = self.seen.clone();
         let live: Rc<dyn Fn() -> bool> = Rc::new(move || seen.live.get());

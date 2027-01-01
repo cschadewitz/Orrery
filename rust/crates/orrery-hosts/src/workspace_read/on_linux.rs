@@ -228,7 +228,12 @@ impl OpenFile {
         if copied != size || version_of(&file.stat().await?) != version {
             return Ok(WorkspaceCopy::Changed);
         }
-        Ok(WorkspaceCopy::Copied { size, version, path })
+        Ok(WorkspaceCopy::Copied {
+            size,
+            version,
+            path,
+            redacted: false,
+        })
     }
 }
 

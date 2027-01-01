@@ -8,9 +8,9 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Result, json, silent_logger};
 use orrery_contracts::agents::host::{
-    AgentHost, AgentStdio, BoundReadOptions, ExecOptions, HostFileSystem, HostFileTooLarge, ProcessExit,
+    AgentHost, AgentStdio, BoundReadOptions, BytePieces, ExecOptions, HostFileSystem, HostFileTooLarge, ProcessExit,
     ReadBytesOptions, RemoteOwnedTarget, SecretDelivery, Signal, SpawnAgentOptions, WorkspaceCopy,
-    WorkspaceCopyRequest, WorkspacePieces, WorkspaceRefusal, is_host_file_missing,
+    WorkspaceCopyRequest, WorkspacePieces, WorkspaceRefusal, WorkspaceWithheld, WriteBytesSource, is_host_file_missing,
 };
 use orrery_contracts::agents::{
     OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTarget, OwnedFsTooLarge,
@@ -205,6 +205,7 @@ fn a_file_of_a_workspace_is_read_by_the_plugins_host() {
             size: 6,
             version: "1:2".to_owned(),
             path: orrery_js::json::stringify(asked),
+            redacted: false,
         };
         assert_eq!(workspace.copy(&request, &given).await.unwrap(), copied(&asked));
         assert_eq!(*given.pieces.borrow(), ["abc", "def"]);
@@ -220,6 +221,13 @@ fn a_file_of_a_workspace_is_read_by_the_plugins_host() {
             ("too-large", WorkspaceCopy::TooLarge { size: 9 }),
             ("changed", WorkspaceCopy::Changed),
             ("gone", WorkspaceCopy::Gone),
+            (
+                "withheld",
+                WorkspaceCopy::Withheld {
+                    reason: WorkspaceWithheld::TooLarge,
+                    detail: "not sent".to_owned(),
+                },
+            ),
         ] {
             assert_eq!(workspace.copy(&file(name), &given).await.unwrap(), copy, "{name}");
         }
@@ -516,6 +524,93 @@ fn a_caller_that_stops_waiting_for_bytes_is_let_go_and_the_plugin_hears_of_it() 
         // The second was not asked at all.
         let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
         assert_eq!(cancelled, Some(json!(["enough"])));
+    });
+}
+
+/// Pieces, and how the source ends after the last one.
+struct Pieces {
+    pieces: Vec<&'static [u8]>,
+    fails: bool,
+    /// Aborts after the first piece, and then has no more for a long time.
+    stop: Option<AbortController>,
+}
+
+#[async_trait(?Send)]
+impl BytePieces for Pieces {
+    async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.pieces.len() == 1
+            && let Some(stop) = self.stop.take()
+        {
+            stop.abort(OrreryError::plain("no longer wanted"));
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+        if !self.pieces.is_empty() {
+            return Ok(Some(self.pieces.remove(0).to_vec()));
+        }
+        if self.fails {
+            return Err(OwnedFsNotDispatched("the source broke".to_owned()).into());
+        }
+        Ok(None)
+    }
+}
+
+fn two_pieces(fails: bool) -> WriteBytesSource {
+    WriteBytesSource {
+        size: 5,
+        pieces: Box::new(Pieces {
+            pieces: vec![&[0xff, 0x00, 0x80], b"ab"],
+            fails,
+            stop: None,
+        }),
+        signal: None,
+    }
+}
+
+#[test]
+fn a_file_is_written_byte_for_byte_and_not_when_its_source_fails() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        fs.write_file_bytes(&at("a.bin"), two_pieces(false)).await.unwrap();
+        assert_eq!(std::fs::read(at("a.bin")).unwrap(), b"\xff\x00\x80ab");
+        // One that asks for more when the write is over is told so.
+        let told = plugins.call("test.overdue", json!({}), None).await.unwrap();
+        assert_eq!(told, Some(json!("the write of this file is over")));
+
+        // What the source fails with is what the caller gets, also of a type that the wire does not have.
+        let error = fs.write_file_bytes(&at("b.bin"), two_pieces(true)).await.unwrap_err();
+        assert!(error.downcast_ref::<OwnedFsNotDispatched>().is_some(), "{error}");
+        // What the plugin fails with is its own.
+        let error = fs.write_file_bytes(&at("lost"), two_pieces(false)).await.unwrap_err();
+        assert_eq!(error.message(), "the disk is gone");
+        assert!(!dir.path().join("b.bin").exists() && !dir.path().join("lost").exists());
+    });
+}
+
+#[test]
+fn a_write_of_bytes_that_is_no_longer_wanted_ends_at_once_and_the_plugin_hears_of_it() {
+    local(async {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("a.bin").to_string_lossy().into_owned();
+        let plugins = plugins().await;
+        let fs = PluginAgentHost::new(&plugins, &registered("box")).fs();
+        let stop = AbortController::new();
+        let source = WriteBytesSource {
+            signal: Some(stop.signal().clone()),
+            size: 2,
+            pieces: Box::new(Pieces {
+                pieces: vec![b"a", b"b"],
+                fails: false,
+                stop: Some(stop),
+            }),
+        };
+        let error = fs.write_file_bytes(&path, source).await.unwrap_err();
+        assert_eq!(error.message(), "no longer wanted");
+        let cancelled = plugins.call("test.cancelled", json!({}), None).await.unwrap();
+        assert!(cancelled.unwrap().to_string().contains("no longer wanted"));
+        assert!(!dir.path().join("a.bin").exists());
     });
 }
 

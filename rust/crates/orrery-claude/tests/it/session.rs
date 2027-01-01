@@ -738,7 +738,7 @@ fn leaves_a_note_for_a_picture_given_by_address_or_file_id_and_fetches_nothing()
         to_value(&event.raw)["content"],
         text_blocks(&["[image]\n[image]\n[image]"])
     );
-    assert_eq!(*event.media, []);
+    assert!(event.media.is_empty());
 }
 
 #[test]

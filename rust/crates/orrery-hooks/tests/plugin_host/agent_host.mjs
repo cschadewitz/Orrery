@@ -40,8 +40,14 @@ const exists = (file) =>
     () => false,
   );
 
-const refuse = ({ name, message, code }) => {
-  throw { kind: "error", name, message, ...(code === "ENOENT" ? { missing: true } : {}) };
+const refusal = ({ name, message, code }) => ({
+  kind: "error",
+  name,
+  message,
+  ...(code === "ENOENT" ? { missing: true } : {}),
+});
+const refuse = (error) => {
+  throw refusal(error);
 };
 
 const FAILURES = {
@@ -82,6 +88,7 @@ const COPIES = {
   "too-large": { outcome: "tooLarge", size: 9 },
   changed: { outcome: "changed" },
   gone: { outcome: "gone" },
+  withheld: { outcome: "withheld", reason: "tooLarge", detail: "not sent" },
   unsupported: { outcome: "unsupported", detail: "not here" },
   nonsense: { outcome: "copied", size: "s3cret" },
 };
@@ -117,6 +124,19 @@ const methods = {
     return { bytes: await readFile(file, "base64") };
   },
   "host.fs.writeFile": ({ path: file, content }) => writeFile(file, content),
+  "host.fs.writeFileBytes": async ({ path: file, size, write }) => {
+    const parts = [];
+    for (;;) {
+      const piece = await ask("host.fs.writeFileBytes.piece", { write });
+      if (piece === null) break;
+      parts.push(Buffer.from(piece, "base64"));
+      if (path.posix.basename(file) === "lost") throw refusal({ name: "Error", message: "the disk is gone" });
+    }
+    const all = Buffer.concat(parts);
+    if (all.length !== size) throw refusal({ name: "Error", message: `got ${all.length} of ${size}` });
+    await writeFile(file, all);
+    overdue = () => ask("host.fs.writeFileBytes.piece", { write });
+  },
   "host.fs.exists": ({ path: file }) => exists(file),
   "host.fs.existsMany": ({ paths }) => Promise.all(paths.map(exists)),
   // What a method that promises nothing gives is ignored: `mkdir` gives the first directory it made.
@@ -183,7 +203,7 @@ const nonsense = {
   "host.execStatus": 1.5,
 };
 
-async function hear({ op, id, method, params, reason, stream, bytes: count, error }) {
+async function hear({ op, id, method, params, reason, stream, bytes: count, error, value }) {
   if (op === "cancel") return void cancelled.push(reason);
   if (op === "taken") {
     const outlet = outlets.get(stream);
@@ -191,7 +211,7 @@ async function hear({ op, id, method, params, reason, stream, bytes: count, erro
     return outlet.more();
   }
   if (op === "notify" && method === "process.kill") return void processes.get(params.process).child.kill(params.signal);
-  if (op === "result") return asked.get(id).resolve();
+  if (op === "result") return asked.get(id).resolve(value);
   if (op === "error") return asked.get(id).reject(error);
   if (op !== "call") return;
   try {

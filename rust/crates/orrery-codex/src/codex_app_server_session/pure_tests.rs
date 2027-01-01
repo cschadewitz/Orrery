@@ -391,5 +391,5 @@ fn gives_the_picture_codex_made_and_never_the_path_it_saved_it_to() {
 fn names_a_viewed_picture_only_by_what_codex_calls_the_item() {
     let event = event_of(json!({ "type": "imageView", "path": "/home/someone/a.png" }));
     assert_eq!(event.summary.status.as_deref(), Some("completed"));
-    assert_eq!(*event.media, []);
+    assert!(event.media.is_empty());
 }

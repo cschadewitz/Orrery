@@ -95,7 +95,12 @@ pub(crate) async fn helper_workspace_copy(
     if copied != size || after.get("version").and_then(Value::as_str) != Some(&version) {
         return Ok(Some(WorkspaceCopy::Changed));
     }
-    Ok(Some(WorkspaceCopy::Copied { size, version, path }))
+    Ok(Some(WorkspaceCopy::Copied {
+        size,
+        version,
+        path,
+        redacted: false,
+    }))
 }
 
 /// Every piece of the file the helper has open, and how many bytes came.

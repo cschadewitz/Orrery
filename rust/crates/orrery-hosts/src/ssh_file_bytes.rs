@@ -50,8 +50,8 @@ pub(crate) fn file_bytes_script(path: &str, token: &str, max_bytes: u64) -> Stri
     .join("; ")
 }
 
-/// Kills the command when its read ends before it does.
-struct Running(ChildProcess);
+/// Kills the command when what it is run for ends before it does.
+pub(crate) struct Running(pub(crate) ChildProcess);
 
 impl Drop for Running {
     fn drop(&mut self) {

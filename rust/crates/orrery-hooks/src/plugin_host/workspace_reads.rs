@@ -8,7 +8,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
 use orrery_contracts::agents::host::{
-    WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WorkspaceRefusal,
+    WorkspaceCopy, WorkspaceCopyRequest, WorkspacePieces, WorkspaceReads, WorkspaceRefusal, WorkspaceWithheld,
 };
 use orrery_js::buffer::from_base64;
 use serde::Deserialize;
@@ -97,19 +97,54 @@ fn over() -> OrreryError {
 #[derive(Deserialize)]
 #[serde(tag = "outcome", rename_all = "camelCase")]
 enum Outcome {
-    Copied { size: u64, version: String, path: String },
-    Unchanged { path: String },
-    Refused { reason: String },
-    TooLarge { size: u64 },
+    Copied {
+        size: u64,
+        version: String,
+        path: String,
+        #[serde(default)]
+        redacted: bool,
+    },
+    Unchanged {
+        path: String,
+    },
+    Refused {
+        reason: String,
+    },
+    TooLarge {
+        size: u64,
+    },
     Changed,
     Gone,
-    Unsupported { detail: String },
+    Withheld {
+        reason: Withheld,
+        detail: String,
+    },
+    Unsupported {
+        detail: String,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Withheld {
+    Protected,
+    TooLarge,
 }
 
 impl Outcome {
     fn read(self) -> Option<WorkspaceCopy> {
         Some(match self {
-            Outcome::Copied { size, version, path } => WorkspaceCopy::Copied { size, version, path },
+            Outcome::Copied {
+                size,
+                version,
+                path,
+                redacted,
+            } => WorkspaceCopy::Copied {
+                size,
+                version,
+                path,
+                redacted,
+            },
             Outcome::Unchanged { path } => WorkspaceCopy::Unchanged { path },
             Outcome::Refused { reason } => WorkspaceCopy::Refused {
                 reason: WorkspaceRefusal::parse(&reason)?,
@@ -117,6 +152,13 @@ impl Outcome {
             Outcome::TooLarge { size } => WorkspaceCopy::TooLarge { size },
             Outcome::Changed => WorkspaceCopy::Changed,
             Outcome::Gone => WorkspaceCopy::Gone,
+            Outcome::Withheld { reason, detail } => WorkspaceCopy::Withheld {
+                reason: match reason {
+                    Withheld::Protected => WorkspaceWithheld::Protected,
+                    Withheld::TooLarge => WorkspaceWithheld::TooLarge,
+                },
+                detail,
+            },
             Outcome::Unsupported { detail } => WorkspaceCopy::Unsupported { detail },
         })
     }

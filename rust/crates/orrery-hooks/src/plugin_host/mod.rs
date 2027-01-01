@@ -6,6 +6,7 @@
 //! failed, which is closed. The host is not started again, because what plugins held in memory is lost.
 
 mod agent_host;
+mod byte_writes;
 mod client;
 mod error;
 mod executor;
