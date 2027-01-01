@@ -47,16 +47,37 @@ function staged(change = (r) => r) {
 }
 
 describe("rehearsing the recording", () => {
-  it("records this build's receipts as the proposal would, and finds nothing wrong", async () => {
+  it("records this build's receipts as the proposal would, and keeps exactly the claims there were", async () => {
     const root = checkout();
+    const claimsIn = () => readJson(root, MATRIX).agents.map((a) => [a.id, a.scoped]);
+    const before = new Map(claimsIn());
     expect(await rehearse(staged(), "4242", root)).toEqual({ problems: [], outOfScope: [] });
     for (const id of ["claude", "claude-sdk"]) {
       const row = readJson(root, MATRIX).agents.find((a) => a.id === id);
       expect(row.pin.build).toBe(build);
-      // A claim, where the row holds one, moves with it.
-      if (row.scoped) expect(row.scoped.pin).toEqual(row.pin);
       expect(row.tuple).toContain(`guard-receipts.yml run 4242 at build ${build}`);
     }
+    // No claim is dropped or made up; one that is there follows its row's pin and changes nothing else.
+    for (const [id, scoped] of claimsIn()) {
+      const { pin, receipts } = readJson(root, MATRIX).agents.find((a) => a.id === id);
+      expect(scoped, id).toEqual(before.get(id) && { ...before.get(id), pin, receipts });
+    }
+  });
+
+  it("keeps Claude's claim and makes none for the Agent SDK row when that row holds none", async () => {
+    // The state since the 2.1.340 claim was withdrawn, set here so it stays covered after a new claim.
+    const root = checkout();
+    const matrix = readJson(root, MATRIX);
+    const row = (m, id) => m.agents.find((a) => a.id === id);
+    const claim = row(matrix, "claude").scoped;
+    expect(claim).toMatchObject({ level: "A", route: "claude-native-hook" });
+    delete row(matrix, "claude-sdk").scoped;
+    writeFileSync(join(root, MATRIX), JSON.stringify(matrix, null, 2));
+    expect(await rehearse(staged(), "4242", root)).toEqual({ problems: [], outOfScope: [] });
+    const after = readJson(root, MATRIX);
+    expect(row(after, "claude").scoped).toEqual({ ...claim, pin: row(after, "claude").pin });
+    expect(row(after, "claude-sdk").pin.build).toBe(build);
+    expect(row(after, "claude-sdk")).not.toHaveProperty("scoped");
   });
 
   it("gives each receipt a bundle that names the run and carries no signature", async () => {
