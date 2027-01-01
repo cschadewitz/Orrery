@@ -408,12 +408,8 @@ function report(history, taken) {
       const values = all.map((figures) => figures[what]).filter((value) => value !== undefined);
       return values.length ? median(values) : undefined;
     });
-    return [
-      what,
-      shown(typescript),
-      shown(rust),
-      shown(Number.isFinite(rust) && Number.isFinite(typescript) ? rust / typescript : undefined),
-    ];
+    const ratio = Number.isFinite(rust) && typescript > 0 && typescript < Infinity ? rust / typescript : undefined;
+    return [what, shown(typescript), shown(rust), shown(ratio)];
   });
   const table = [["", "TypeScript", "Rust", "Rust / TypeScript"], ...rows];
   const widths = table[0].map((_, column) => Math.max(...table.map((row) => row[column].length)));
