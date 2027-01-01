@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FILE_PIECE_MAX_BYTES as PIECE } from "@orrery/protocol";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { DaemonClient } from "../../src/client/daemon-client.js";
 import { FileCache } from "../../src/main/files/cache.js";
 import { Lane } from "../../src/main/files/lane.js";
@@ -73,6 +73,10 @@ describe("fetching a file", () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     daemon.beforePiece = () => gate;
+    // The order the pieces are asked for in. They go out on connections of their own, so the daemon
+    // can read two that left together the other way round.
+    const reads = vi.spyOn(DaemonClient.prototype, "filesRead");
+    onTestFinished(() => reads.mockRestore());
     const file = transfer("a");
     const ahead = [0, 1, 2, 3, 4, 5].map((index) => file.piece(index, "background", never));
     await vi.waitFor(() => expect(daemon.asked).toHaveLength(3));
@@ -81,7 +85,7 @@ describe("fetching a file", () => {
     const promoted = file.piece(5, "interactive", never);
     release();
     await Promise.all([...ahead, wanted, promoted]);
-    expect(daemon.asked.slice(3, 5).sort((a, b) => a - b)).toEqual([5 * PIECE, 9 * PIECE]);
+    expect(reads.mock.calls.map(([{ offset }]) => offset / PIECE)).toEqual([0, 1, 2, 5, 9, 3, 4]);
     expect(daemon.asked).toHaveLength(7);
     await file.close();
   });
