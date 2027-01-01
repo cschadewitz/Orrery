@@ -10,6 +10,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isPartial, unfinished } from "./partial-suite.js";
 
 /** @returns {{ file: string, name: string }[]} Throws when `report` is not a Vitest JSON report. */
 export function rescuedTests(report, root = process.cwd()) {
@@ -26,13 +27,16 @@ export function rescuedTests(report, root = process.cwd()) {
 /** The job log's lines and the job summary's Markdown for a report file. */
 export function describeRetries(path, root) {
   let rescued;
+  let partial;
   try {
-    rescued = rescuedTests(JSON.parse(readFileSync(path, "utf8")), root);
+    const report = JSON.parse(readFileSync(path, "utf8"));
+    rescued = rescuedTests(report, root);
+    partial = isPartial(unfinished(report));
   } catch {
     const text = "Retries were on, but the test report is missing or unreadable: rescued tests are unknown.";
     return { log: [`::warning title=Vitest retry pilot::${text}`], summary: `### Vitest retry pilot\n\n${text}\n` };
   }
-  const text = `Retries were on (limit 1). Tests that failed, then passed on the retry: ${rescued.length}.`;
+  const text = `Retries were on (limit 1). Tests that failed, then passed on the retry: ${rescued.length}.${partial ? " The suite stopped early, so this count is partial." : ""}`;
   const files = [...new Set(rescued.map((test) => test.file))].sort();
   return {
     log: [

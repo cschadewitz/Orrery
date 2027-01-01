@@ -134,7 +134,8 @@ then has to install the new version, which the release note must say.
   Pull requests still run their own tests; nothing is deferred to the queue yet.
 - **Manual runs.** A dispatched `ci.yml` run skips the test suite unless you tick `full_tests`,
   which runs the full suite with coverage thresholds. The `bail` input stops that run after
-  that many failed tests (default `0`: run everything; see docs/ci-runners.md).
+  that many failed tests (default `0`: run everything). A pull request's own run stops after the
+  first one (docs/ci-runners.md, "Stopping early").
 - **Other workflows on pull requests.** `check (node 24)` is the only required check. Platform
   and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
   release upgrade check, feed update, the `*-acceptance.yml` family and others) also run on
