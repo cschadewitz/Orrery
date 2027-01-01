@@ -331,7 +331,9 @@ fn a_writer_leaves_its_own_first_run_port_free() {
     local(async {
         let f = Fixture::new(1).await;
         let real = fence_directory(&f.data[0]).unwrap();
-        // Real directories meet this about once in 40,000: only the name is searched.
+        // Real directories meet this about once in 40,000: only the name is searched. The machine is asked
+        // who it is once, because a Mac runs two programs to say so.
+        let (kernel_domain, autobind) = (fence_boot().unwrap().kernel_domain, autobind_range());
         let mut shared = None;
         for n in 0..5_000_000 {
             let identity = FenceDirectory {
@@ -339,7 +341,7 @@ fn a_writer_leaves_its_own_first_run_port_free() {
                 ..real.clone()
             };
             let first_run = fence_port(&identity);
-            if autobind_range().contains(&first_run) || port(&identity, 0).unwrap() != first_run {
+            if autobind.contains(&first_run) || port_in(&kernel_domain, &identity, 0).unwrap() != first_run {
                 continue;
             }
             if listen(first_run).await.is_ok() && CHOSEN.lock().unwrap().insert(first_run) {
