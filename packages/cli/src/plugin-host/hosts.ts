@@ -95,6 +95,20 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
   link.answer("host.fs.writeFile", async (p: OnHost<{ path: string; content: string }>) =>
     host(p.host).fs.writeFile(p.path, p.content),
   );
+  link.answer(
+    "host.fs.writeFileBytes",
+    async (p: OnHost<{ path: string; size: number; write: number }>, { signal }) => {
+      /** The daemon holds the bytes, and gives the next piece when it is asked for. */
+      async function* pieces(): AsyncGenerator<Buffer, void, undefined> {
+        for (;;) {
+          const piece = (await link.call("host.fs.writeFileBytes.piece", { write: p.write }, signal)) as string | null;
+          if (piece === null) return;
+          yield Buffer.from(piece, "base64");
+        }
+      }
+      await host(p.host).fs.writeFileBytes(p.path, { size: p.size, pieces: pieces(), signal });
+    },
+  );
   link.answer("host.fs.exists", async (p: OnHost<{ path: string }>) => host(p.host).fs.exists(p.path));
   link.answer("host.fs.existsMany", async (p: OnHost<{ paths: string[] }>) => host(p.host).fs.existsMany(p.paths));
   link.answer("host.fs.mkdirp", async (p: OnHost<{ path: string }>) => host(p.host).fs.mkdirp(p.path));

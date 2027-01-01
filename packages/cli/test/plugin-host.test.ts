@@ -6,7 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -546,6 +546,33 @@ describe("loading plugins", () => {
       },
     ]);
     expect(await daemon.call("host.fs.readFile", { host: "local", path: "/any" })).toBe("mine");
+  });
+
+  // #2543: what another daemon made is written a piece at a time, for a step on a host that a plugin has.
+  it("writes a file's exact bytes on a host, a piece at a time, and nothing once a piece does not come", async () => {
+    const { daemon } = await started('api.agents.host("local").fs.readFile = async () => "mine";');
+    const dir = await directory();
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe, 0x0a]);
+    const pieces = [bytes.subarray(0, 3), bytes.subarray(3)].map((piece) => piece.toString("base64"));
+    const asked: unknown[] = [];
+    daemon.answers["host.fs.writeFileBytes.piece"] = (params) => {
+      asked.push(params);
+      return pieces.shift() ?? null;
+    };
+    const write = { host: "local", size: bytes.length, write: 4 };
+    await daemon.call("host.fs.writeFileBytes", { ...write, path: join(dir, "whole.png") });
+    expect(await readFile(join(dir, "whole.png"))).toEqual(bytes);
+    expect(asked).toEqual([{ write: 4 }, { write: 4 }, { write: 4 }]);
+
+    let first = true;
+    daemon.answers["host.fs.writeFileBytes.piece"] = () => {
+      if (!first) throw new WireFailure({ kind: "error", name: "Error", message: "the connection is gone" });
+      first = false;
+      return bytes.subarray(0, 3).toString("base64");
+    };
+    const lost = await daemon.refusal("host.fs.writeFileBytes", { ...write, path: join(dir, "lost.png") });
+    expect(lost).toMatchObject({ message: "the connection is gone" });
+    expect(await readdir(dir)).toEqual(["whole.png"]);
   });
 
   const LOCAL = {
