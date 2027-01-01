@@ -331,7 +331,7 @@ runs, in this order and nothing else:
 ```
 <server command> auth list [--config <workspace config>] --json      only after a try whose answer was lost
 <server command> auth issue <the same principal> --preset <the same preset> \
-  --expires-at <now + 90 days> --label orrery-app-<profile>.<20 random letters and digits> \
+  --expires-at <now + 90 days> --label orrery-app-<profile>-<16 random hex digits> \
   [--config <workspace config>] --json
 <server command> auth revoke [--config <workspace config>] --json -- <old credential id>
 ```
@@ -345,19 +345,24 @@ The words follow the same rule as automatic sign-in's, and travel through the sa
 - **For which credential:** only the one the app's record names as issued by the app, from a preset
   that holds the permission. An imported credential, a saved HTTPS connection, a read-only profile and
   a credential without a record are left alone.
-- **The app asks for nothing more.** The preset, the principal and the lifetime are the ones
-  there were. As with every renewal, the new credential holds what the preset holds on the server now.
-- **The order:** the new credential is staged, the daemon must accept it for the same principal and
-  workspace, with `files.read`, with every permission the old one has and for the same runs and
-  workflows. Then it becomes the profile's in one write, the push stream is opened again with it, and
-  only then is the old one revoked. Stopped anywhere, the profile has a sign-in that works.
+- **Nothing but `files.read` is added.** The preset, the principal and the lifetime are the ones there
+  were. If that preset has come to hold anything else on the server meanwhile, the new credential is
+  not used: bringing that is an ordinary sign-in's.
+- **The order:** the daemon must accept the new credential for the same principal and workspace, with
+  `files.read` and otherwise exactly the permissions, runs and workflows of the old one. Only then is it
+  stored and becomes the profile's, in one write. The push stream is opened again with it, and then the
+  old one is revoked. Stopped anywhere, the profile has a sign-in that works.
+- **Until the daemon said so, it is not staged** as an ordinary renewal is, since every connect, also an
+  older app's, switches to what is staged without asking what it holds. It is only a sign-in attempt on
+  record. So one that was never compared is revoked and never used.
 - **What a stopped try leaves is found again.** Each try is written down before the server is asked,
-  with its label, in `<userData>/remote-daemons/workspace-files.json`. The next try looks for exactly
-  that label and that principal in the server's own list, and revokes what it finds. It issues nothing
-  while the server cannot be asked, and stops after eight tries that nobody could follow up on.
+  with its label, in `<userData>/remote-daemons/sign-in-attempts.json`, as every sign-in's is. The next
+  connect or try looks for exactly that label, principal and expiry in the server's own list, and has
+  what it finds revoked. It issues nothing while the server cannot be asked, and stops after 32 tries
+  that nobody could follow up on.
   Removing the profile looks for them too.
 - **A server that cannot:** when its command line issues a credential without the permission, or the
-  daemon says that it is not as good as the old one, it is revoked and the old one stays. The app
+  daemon says that it differs from the old one in anything else, it is revoked and the old one stays. The app
   remembers that for this server, command line and daemon version, and asks again after an update.
   While `remote-files` is incubating, the command line gives the permission only if the flag is on in
   the environment of an SSH session there. The daemon's own environment does not reach it.

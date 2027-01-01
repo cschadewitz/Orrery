@@ -38,13 +38,19 @@ export interface Grants {
   workflows: "*" | readonly string[];
 }
 
-/** Whether `next` can take the place of `held`: it reads workspace files, the scope is the same and nothing is lost. */
+/**
+ * Whether `next` can take the place of `held` with nobody asked: it reads workspace files, and is the
+ * same in everything else. A preset can have come to hold more since `held` was issued. That is an
+ * ordinary sign-in's to bring, not this one's.
+ */
 export function replaces(next: Grants, held: Grants): boolean {
   const scope = ({ runs, workflows }: Grants) =>
     JSON.stringify([runs, workflows === "*" ? "*" : [...workflows].sort()]);
+  const given = new Set(next.permissions);
   return (
-    next.permissions.includes(WORKSPACE_FILES_PERMISSION) &&
-    held.permissions.every((permission) => next.permissions.includes(permission)) &&
+    given.delete(WORKSPACE_FILES_PERMISSION) &&
+    given.size === new Set(held.permissions).size &&
+    held.permissions.every((permission) => given.has(permission)) &&
     scope(next) === scope(held)
   );
 }
