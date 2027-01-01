@@ -374,6 +374,8 @@ pub enum WorkspaceLook {
 pub struct WorkspaceChangesRequest {
     /// The workspace's folder, absolute on the host: the top of a git checkout.
     pub root: String,
+    /// As in a look: whether `root` itself may be a link to the folder.
+    pub root_may_be_link: bool,
     /// The full id of the commit to compare with.
     pub base: String,
     pub timeout_ms: Option<u64>,

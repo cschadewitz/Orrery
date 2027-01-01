@@ -621,6 +621,34 @@ describe("the host of a run", () => {
     expect(incomplete).toMatch(/cannot look into the folder the run worked in/);
   });
 
+  it("is asked whether it serves files of a folder before git is run there, also when no tool wrote any", async () => {
+    const ws = await startInWorktrees();
+    const { look, changes } = reads;
+    const none = async (why: RegExp) => {
+      vi.mocked(changes!).mockClear();
+      expect(await list()).toEqual({ entries: [], incomplete: expect.stringMatching(why) });
+      expect(changes).not.toHaveBeenCalled();
+    };
+    // Nothing changed: an empty list that is whole.
+    expect(await list()).toEqual({ entries: [] });
+    expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({ rootMayBeLink: false }), expect.anything());
+    vi.mocked(look!).mockResolvedValueOnce({ outcome: "unsupported", detail: "not here" });
+    await none(/cannot look into the folder the run worked in/);
+    // All that a tool wrote is filtered by name, and git has a file to name.
+    await writeFile(join(ws, "made.txt"), "m");
+    await tool([join(ws, "a\nb.txt")]);
+    vi.mocked(look!).mockResolvedValueOnce({ outcome: "unsupported", detail: "not here" });
+    await none(/cannot look into the folder the run worked in/);
+    expect((await list()).entries.map(short)).toEqual(["changed made.txt"]);
+    // A link that took the folder's place, to another checkout with changes, and then nothing there.
+    await rename(ws, `${ws}-was`);
+    await symlink(p("repo"), ws);
+    await writeFile(p("repo", "elsewhere.txt"), "e");
+    await none(/The folder the run worked in is not there any more/);
+    await unlink(ws);
+    await none(/The folder the run worked in is not there any more/);
+  });
+
   it("that cannot open a folder takes only the files there off the list, and names no path", async () => {
     await start(localHost());
     await deliver("report");

@@ -4,7 +4,8 @@
  * The names come from two places: the paths the run's own file tools wrote, and what git calls
  * changed since the commit the run began at. A page takes the next names of both together, and only
  * those are looked at on the host, in one batch or two. The host decides which of them are files that
- * may be served, by the rules of a `workspace` ref; the rest are left out without a word.
+ * may be served, by the rules of a `workspace` ref; the rest are left out without a word. It is asked
+ * first, and also about no names: git is not run in a folder from which no file would be served.
  *
  * git is asked again for each page and gives every name, but no more than a page of them is kept, so
  * the number of changed files costs time on the host and no memory here.
@@ -47,7 +48,6 @@ export async function pageOfFolder(
     return false;
   };
   const seen = async (paths: readonly string[]): Promise<Map<string, WorkspaceEntry> | Gap> => {
-    if (paths.length === 0) return new Map();
     const answer = await look({ root: folder.cwd, rootMayBeLink: folder.chosen, paths, refuse });
     if (answer.outcome !== "looked") return answer.outcome;
     return new Map(paths.flatMap((path, n) => (answer.files[n] ? [[path, answer.files[n]] as const] : [])));
@@ -57,6 +57,7 @@ export async function pageOfFolder(
   const names = new Smallest(count + 1);
   for (const name of written.keys()) if (isListed(name) && name > after && !without.has(name)) names.add(name);
   const fromTools = names.sorted();
+  // Also when there are none: whether the host serves files of this folder at all.
   const byTools = await seen(fromTools);
   if (typeof byTools === "string") return { files: [], gaps: [byTools] };
 
@@ -65,7 +66,7 @@ export async function pageOfFolder(
   const listedByGit = new Set<string>();
   if (base !== undefined) {
     if (!changes) return { files: [], gaps: ["unsupported"] };
-    const answer = await changes({ root: folder.cwd, base }, (name) => {
+    const answer = await changes({ root: folder.cwd, rootMayBeLink: folder.chosen, base }, (name) => {
       if (!isListed(name) || without.has(name)) return;
       if (elsewhere.has(name)) listedByGit.add(name);
       if (name > after && !written.has(name)) names.add(name);
@@ -78,7 +79,8 @@ export async function pageOfFolder(
 
   const candidates = names.sorted();
   const page = candidates.slice(0, count);
-  const byGit = await seen(page.filter((name) => !written.has(name)));
+  const unwritten = page.filter((name) => !written.has(name));
+  const byGit = unwritten.length > 0 ? await seen(unwritten) : new Map<string, WorkspaceEntry>();
   if (typeof byGit === "string") return { files: [], gaps: [byGit] };
   const files: FolderPage["files"] = [];
   const given = new Set<string>();

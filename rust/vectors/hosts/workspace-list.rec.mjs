@@ -35,7 +35,7 @@ export default {
     run: async ({ chunks, code, maxBytes }) => {
       const names = [];
       const answer = await workspaceChanges(
-        { root: "/ws", base, maxBytes },
+        { root: "/ws", rootMayBeLink: true, base, maxBytes },
         (name) => names.push(name ?? null),
         () => saying(chunks, code),
       );
@@ -49,7 +49,7 @@ export default {
         started = { script, args };
         return saying([], 0);
       };
-      await workspaceChanges({ root: "/ws", base }, () => {}, start);
+      await workspaceChanges({ root: "/ws", rootMayBeLink: true, base }, () => {}, start);
       return started;
     },
     cases: [{ name: "the script and what it is started with", input: null }],

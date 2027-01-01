@@ -16,6 +16,11 @@
 //!   too. For a file as new as the index git itself reads it, to tell.
 //! - A renamed file is listed under its new name, and a deleted one is not listed.
 //!
+//! - Unless `root_may_be_link`, a folder that is a link is `Gone`, as it is for a look. The shell can only
+//!   ask for the folder by name, so this is checked once the script is in it and is best effort: who
+//!   replaces the folder at that moment can have names from elsewhere listed. Names are all there is
+//!   here, and whoever lists them looks at each (`workspace_look.rs`) before it says anything of it.
+//!
 //! The same `sh` script runs on this machine and over SSH. Its input stays open while it is wanted:
 //! when that ends, because of a limit here or a lost connection, it stops git and removes its folder.
 
@@ -79,7 +84,8 @@ pub async fn workspace_changes(
         let detail = "not a commit id".to_owned();
         return Ok(WorkspaceChanges::Failed { detail });
     }
-    let child = match start(SCRIPT, &[&request.root, &request.base]) {
+    let link = if request.root_may_be_link { "link" } else { "" };
+    let child = match start(SCRIPT, &[&request.root, &request.base, link]) {
         Ok(child) => child,
         Err(error) if error.is_event() => {
             let detail = error.to_string();

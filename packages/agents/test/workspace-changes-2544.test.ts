@@ -53,11 +53,15 @@ afterEach(async () => {
 });
 
 async function changes(
-  options: { root?: string; base?: string; timeoutMs?: number; maxBytes?: number } = {},
+  options: { root?: string; rootMayBeLink?: boolean; base?: string; timeoutMs?: number; maxBytes?: number } = {},
   start?: StartScript,
 ): Promise<{ answer: WorkspaceChanges; names: (string | undefined)[] }> {
   const names: (string | undefined)[] = [];
-  const answer = await workspaceChanges({ root: ws, base, ...options }, (name) => names.push(name), start);
+  const answer = await workspaceChanges(
+    { root: ws, rootMayBeLink: false, base, ...options },
+    (name) => names.push(name),
+    start,
+  );
   return { answer, names: names.sort() };
 }
 const whole = { outcome: "listed", gaps: [] };
@@ -152,6 +156,16 @@ describe("what git calls changed in a workspace", () => {
     await writeFile(p("sha256", "a.txt"), "changed");
     await writeFile(p("sha256", "b.txt"), "b");
     expect(await changes({ root: p("sha256"), base: long })).toEqual({ answer: whole, names: ["a.txt", "b.txt"] });
+  });
+
+  it("takes a link for the folder only where one may be, and never follows one that took its place", async () => {
+    await writeFile(join(ws, "made.txt"), "m");
+    await symlink(ws, p("link"));
+    expect(await changes({ root: p("link") })).toEqual({ answer: { outcome: "gone" }, names: [] });
+    expect(await changes({ root: p("link"), rootMayBeLink: true })).toEqual({ answer: whole, names: ["made.txt"] });
+    // A link further up is the host's own, as /tmp is on macOS.
+    await symlink(dir, p("up"));
+    expect(await changes({ root: p("up", "ws") })).toEqual({ answer: whole, names: ["made.txt"] });
   });
 
   it("says that there is no checkout, no folder, or no such commit", async () => {

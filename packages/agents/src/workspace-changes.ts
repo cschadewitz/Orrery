@@ -17,6 +17,11 @@
  *   too. For a file as new as the index git itself reads it, to tell.
  * - A renamed file is listed under its new name, and a deleted one is not listed.
  *
+ * - Unless `rootMayBeLink`, a folder that is a link is `gone`, as it is for a look. The shell can only
+ *   ask for the folder by name, so this is checked once the script is in it and is best effort: who
+ *   replaces the folder at that moment can have names from elsewhere listed. Names are all there is
+ *   here, and whoever lists them looks at each (`workspace-look.ts`) before it says anything of it.
+ *
  * The same `sh` script runs on this machine and over SSH. Its input stays open while it is wanted:
  * when that ends, because of a limit here or a lost connection, it stops git and removes its folder.
  */
@@ -27,6 +32,8 @@ import type { PipedChildProcess } from "./host.js";
 export interface WorkspaceChangesRequest {
   /** The workspace's folder, absolute on the host: the top of a git checkout. */
   root: string;
+  /** As in a look: whether `root` itself may be a link to the folder. */
+  rootMayBeLink: boolean;
   /** The full id of the commit to compare with. */
   base: string;
   timeoutMs?: number | undefined;
@@ -69,7 +76,7 @@ const MARK = Buffer.from("\norrery-changes\n");
 const SCRIPT = `
 umask 077
 exec 3<&0 </dev/null 2>/dev/null
-root=$1 base=$2 tmp= job= main=$$
+root=$1 base=$2 link=$3 tmp= job= main=$$
 trap '[ -z "$tmp" ] || rm -rf -- "$tmp"' EXIT
 trap '[ -z "$job" ] || kill "$job"; exit 1' HUP INT TERM
 (read -r _ <&3; kill -TERM "$main") >/dev/null &
@@ -78,6 +85,7 @@ word() { printf '\\0%s\\0' "$1"; }
 end() { word "$1"; kill "$watch"; exit 0; }
 printf '\\norrery-changes\\n'
 cd -P -- "$root" || end gone
+if [ "$link" != link ]; then [ ! -h "$root" ] && [ "$root" -ef . ] || end gone; fi
 root=$PWD
 if [ -d .git ]; then dir=$root/.git
 elif [ -f .git ]; then
@@ -143,7 +151,7 @@ export async function workspaceChanges(
   start: StartScript = here,
 ): Promise<WorkspaceChanges> {
   if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(request.base)) return { outcome: "failed", detail: "not a commit id" };
-  const child = start(SCRIPT, [request.root, request.base]);
+  const child = start(SCRIPT, [request.root, request.base, request.rootMayBeLink ? "link" : ""]);
   const words: string[] = [];
   const gaps = new Set<ChangesGap>();
   let stopped: "time" | "size" | undefined;
