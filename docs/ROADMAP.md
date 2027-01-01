@@ -69,7 +69,7 @@ These are on main behind an incubating flag. Do not plan on them until they are 
 | Work | Flag | Read | What is left |
 | --- | --- | --- | --- |
 | The coordinator reaching other daemons | `coordinator-remote` | [Topologies](MULTI-MACHINE.md#coordinator-topologies-incubating) | A recorded run or test for every topology (#1902). |
-| One-off workflows: the coordinator runs a graph it wrote for one task, on one approval | `one-off-workflows` | [Coordinator](COORDINATOR.md#one-off-workflows) | The check, the approval card, the start, and saving a finished graph as a workflow are in. A recorded acceptance with a real Claude is not (#2447). |
+| One-off workflows: the coordinator runs a graph it wrote for one task, on one approval | `one-off-workflows` | [Coordinator](COORDINATOR.md#one-off-workflows) | The check, the approval card, the start, and saving a finished graph as a workflow are in. One recorded request ran to the end with a real Claude (#2447). What promotion needs is in #2440. |
 | Evals: test a workflow or prompt against a set of cases and compare versions | `evals` | [Evals](EVALS.md), [ADR 0017](adr/0017-evals.md) | Suites can be written, run, graded and compared, on the command line and in the app. The acceptance run with a real model is not done (#2463). |
 | Server in Docker: signed amd64 and arm64 images, and connecting the app to one | `docker-images` | [Docker security](docker-security.md) | The flag covers the daemon and app side. Image tags, upgrades and acceptance are open (#1857). |
 | Going back by itself when a Windows desktop update cannot start | `update-go-back` | [Updating](UPDATING.md#automatic-go-back-after-a-failed-update-995-incubating) | Not every stage is wired or proven on a signed installer (#995). |
