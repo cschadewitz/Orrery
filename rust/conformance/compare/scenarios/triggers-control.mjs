@@ -1,6 +1,7 @@
 /** Feedback triggers from the app: pause, resume, pause and cancel, and what a trigger has seen. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { needsLinux } from "../systems.mjs";
 import { configure, env as flagged, serve, write } from "./triggers.mjs";
 
 export const about = "enrolled repositories paused, resumed and their runs cancelled, and the feedback they have seen";
@@ -24,6 +25,7 @@ const NESTS = {
 };
 
 export function prepare(workspace) {
+  needsLinux("a trigger starts runs in checkouts of their own");
   configure(workspace);
   const [file, config] = [join(workspace, "nests.yaml"), join(workspace, "orrery.config.yaml")];
   writeFileSync(file, JSON.stringify(NESTS, undefined, 2));
