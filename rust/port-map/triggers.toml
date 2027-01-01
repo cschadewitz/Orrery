@@ -247,7 +247,7 @@ rust = ["rust/crates/orrery-triggers/src/jev/executor.rs"]
 [[source]]
 ts = "packages/integrations/src/jev/http-provider.ts"
 state = "ported"
-blob = "7bae647203a2f44dd79bcf00d49a7f837fe9ae0a"
+blob = "217e6a7aa353dded3c5732e019afe3d1de496c73"
 rust = ["rust/crates/orrery-triggers/src/jev/http_provider.rs"]
 
 [[source]]
@@ -541,7 +541,7 @@ rust = ["rust/crates/orrery-triggers/tests/jev_eval/live.rs"]
 [[test]]
 ts = "packages/integrations/test/jev-eval.test.ts"
 state = "ported"
-blob = "48c8b0aaa261baf652260556d827174d00967414"
+blob = "a2dcfa80280ea64032dab42831bbadbbed83ad77"
 rust = ["rust/crates/orrery-triggers/tests/jev_eval/main.rs"]
 
 [[test]]

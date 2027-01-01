@@ -1178,7 +1178,7 @@ note = "The command line stays TypeScript, and these commands run the TypeScript
 [[test]]
 ts = "packages/cli/test/lifecycle-plugin-1932.test.ts"
 state = "ported"
-blob = "8b8d578fd2d3dcfc78595936ed1042596a12fbc5"
+blob = "c5125113499aaea41ed453c5bca0763e930d18d2"
 rust = ["rust/crates/orrery-daemon/tests/plugins/lifecycle.rs"]
 
 [[test]]
@@ -1202,7 +1202,7 @@ rust = ["rust/crates/orrery-daemon/tests/program/secret_use.rs"]
 [[test]]
 ts = "packages/cli/test/main.test.ts"
 state = "ported"
-blob = "11ad5274270943d0f109d61de8b45ac68b90557f"
+blob = "4dae97189b19f21978a24d9e517385d37aea62c8"
 rust = ["rust/crates/orrery-daemon/tests/program/process.rs"]
 note = "what the daemon's program does; the command line stays TypeScript"
 
@@ -1227,7 +1227,7 @@ note = "The command line stays TypeScript; the daemon has no part in these cases
 [[test]]
 ts = "packages/cli/test/memory-command-1397.test.ts"
 state = "covered"
-blob = "64a1f776bdbd499958ea9362f1c921a2bdf7601a"
+blob = "7dc7247f89a667bf4cc3db222245f2019dff27f4"
 note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]

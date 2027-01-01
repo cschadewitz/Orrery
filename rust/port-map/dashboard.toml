@@ -335,7 +335,7 @@ rust = ["rust/crates/orrery-dashboard/src/dashboard/invalidations_test.rs", "rus
 [[test]]
 ts = "packages/daemon/test/dashboard-lan-2015.test.ts"
 state = "ported"
-blob = "f9f6bedab50e8833e175f696b4024c496ecf3a9b"
+blob = "0d696a6ae14b5e964d0ab6d100b8b42548859015"
 rust = ["rust/crates/orrery-dashboard/src/dashboard/lan_certificate_test.rs", "rust/crates/orrery-dashboard/src/dashboard/lan_live_test.rs", "rust/crates/orrery-dashboard/src/dashboard/lan_test.rs", "rust/crates/orrery-dashboard/src/dashboard/options_test.rs", "rust/crates/orrery-dashboard/src/dashboard/owner_test.rs", "rust/crates/orrery-dashboard/src/dashboard/routes_test.rs", "rust/crates/orrery-dashboard/src/dashboard/security_test.rs", "rust/crates/orrery-server/tests/it/dashboard/lan.rs"]
 
 [[test]]

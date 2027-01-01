@@ -31,7 +31,7 @@ rust = ["rust/crates/orrery-reads/src/files/artifact.rs"]
 [[source]]
 ts = "packages/daemon/src/files/media-type.ts"
 state = "ported"
-blob = "dfbb8487bd01ef3bb36adc7299d2515f5cdb3dcc"
+blob = "dd8e8041ab2a5428cca34139869172c7b4de6f15"
 rust = ["rust/crates/orrery-reads/src/files/media_type.rs"]
 
 [[source]]
@@ -67,7 +67,7 @@ rust = ["rust/crates/orrery-reads/src/files/prepared_bodies.rs"]
 [[source]]
 ts = "packages/daemon/src/files/protected-bytes.ts"
 state = "ported"
-blob = "8af38efcf52a81596392ce8d08d92b4ac5404a3d"
+blob = "8645e0e1dc0bdd63c9ee1530929a1499d4c33c0a"
 rust = ["rust/crates/orrery-reads/src/files/protected_bytes.rs"]
 
 [[source]]
@@ -280,7 +280,7 @@ rust = ["rust/crates/orrery-server/tests/it/files.rs"]
 [[test]]
 ts = "packages/daemon/test/files-parts-2534.test.ts"
 state = "ported"
-blob = "f66c6966945ce9d1ced614adf35b13d2f3719fec"
+blob = "62f0cf09bb741f7b04e5eda1a6a49282234404ef"
 rust = ["rust/crates/orrery-reads/tests/it/files.rs"]
 
 [[test]]
