@@ -1264,6 +1264,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * assigned to other changes, so a daemon at 2.185 does not by that alone have them. An addition.
  */
 /**
+ * 2.187 (#2331, the daemon dashboard; experimental flag `daemon-dashboard`) adds optional
+ * `configuredMembers` to a hub's `dashboard.fleet` packet (dashboard schema minor 4): the member ids
+ * its saved configuration lists, only while they are not the ones the running daemon reads, so a
+ * page can say that a restart is pending. It landed after 2.200, so a daemon at
+ * 2.200 does not by that alone have it: look for the field. An addition.
+ */
+/**
  * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
  * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
  * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the

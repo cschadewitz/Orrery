@@ -730,6 +730,18 @@ blob = "915f9ab3fffd3bebd61dce34237720606cc3ebf6"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
+ts = "packages/cli/test/dashboard-member-kinds-2014.test.ts"
+state = "covered"
+blob = "9bcc0ab0bf74c812b182a365e7abff45c5dc34f0"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
+ts = "packages/cli/test/dashboard-restart-pending-2331.test.ts"
+state = "covered"
+blob = "85565c2e2b8ae57e1a6d810a69c1196296634d1e"
+note = "the ledger runs it with the Rust daemon"
+
+[[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"
 state = "covered"
 blob = "371e75a50d5d88f2a985df3e5eed6b35f6c29893"
@@ -751,7 +763,7 @@ note = "the command stays TypeScript; scenario dashboard-commands of compare.mjs
 [[test]]
 ts = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 state = "covered"
-blob = "d70851b74f49c34c0767cdcb85c7f3a12d6442e0"
+blob = "92ec79a9f00f2fccabd1fa7ca3a45ca2226cb379"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

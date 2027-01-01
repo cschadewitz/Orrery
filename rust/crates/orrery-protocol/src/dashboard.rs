@@ -192,13 +192,21 @@ pub(crate) static FUNCTIONS: &[Function] = &[
         check_fleet_member,
     ),
     Function::is(
-        "protocol/src/dashboard.ts#DashboardFleetDataSchema",
+        "protocol/src/dashboard.ts#DashboardFleetDataSchema.2",
         "6be6b22f8cdb2d4d",
         |data| {
             let mut ids = HashSet::new();
             data["members"]
                 .as_array()
                 .is_none_or(|members| members.iter().all(|member| ids.insert(&member["id"])))
+        },
+    ),
+    Function::is(
+        "protocol/src/dashboard.ts#DashboardFleetDataSchema",
+        "bed0b011036f47aa",
+        |data| {
+            let (listed, members) = (data["configuredMembers"].as_array(), data["members"].as_array());
+            listed.is_none_or(|listed| !(listed.iter()).eq(members.into_iter().flatten().map(|member| &member["id"])))
         },
     ),
     Function::issues(

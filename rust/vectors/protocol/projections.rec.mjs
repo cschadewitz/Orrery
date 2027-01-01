@@ -125,6 +125,11 @@ for (const kind of ["active", "empty", "partial", "denied"]) {
   snapshot.workstreams = workstreamSummaryFixture(kind);
   base(`operator host ${kind}`, "OperatorHostResourcesResultSchema", snapshot);
 }
+// Behind the others, whose cases stay what they are.
+const listed = dashboard.fleet.data.members.map(({ id }) => id);
+const restart = structuredClone(dashboard.fleet);
+restart.data.configuredMembers = listed.slice(1);
+base("dashboard fleet before a restart", FULL.fleet, restart);
 
 // Named for the packet they are of, as the others.
 const gates = read("mobile-v1/phone-gates.json");
@@ -276,6 +281,15 @@ export default {
             edits: [[["phoneGate", "stepName"], "🚀".repeat(length)]],
           },
         };
+      const saved = (name, members) => ({
+        name: `the saved members, ${name}`,
+        input: { base: "dashboard fleet", edits: [[["data", "configuredMembers"], members]] },
+      });
+      yield saved("the same", listed);
+      yield saved("in another order", listed.toReversed());
+      yield saved("none", []);
+      yield saved("one more", [...listed, "another"]);
+      yield saved("too many", Array(17).fill("another"));
     },
   },
   packets: {
